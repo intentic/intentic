@@ -38,10 +38,10 @@ export const prepareSpeech = (lang: string | undefined): SpeechStatus => {
 // installed yet, which is how a fresh sandbox reads. Speaking itself is voiceSay.ts.
 const LOCAL_VOICES: VoicesView = {
     voices: [
-        { id: `kokoro/af_heart`, label: `Heart`, languages: [`en`], accent: `US`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
-        { id: `kokoro/am_michael`, label: `Michael`, languages: [`en`], accent: `US`, gender: `male`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
-        { id: `kokoro/bf_emma`, label: `Emma`, languages: [`en`], accent: `GB`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
-        { id: `kokoro/ef_dora`, label: `Dora`, languages: [`es`], gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
+        { id: `kokoro/af_heart`, label: `Heart`, languages: [`en`], accent: `US`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
+        { id: `kokoro/am_michael`, label: `Michael`, languages: [`en`], accent: `US`, gender: `male`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
+        { id: `kokoro/bf_emma`, label: `Emma`, languages: [`en`], accent: `GB`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
+        { id: `kokoro/ef_dora`, label: `Dora`, languages: [`es`], gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_894_751, installed: false },
         { id: `piper/pl_PL-gosia-medium`, label: `Gosia`, languages: [`pl`], accent: `PL`, gender: `female`, model: `vits-piper-pl_PL-gosia-medium`, bytes: 67_211_182, installed: false },
         { id: `piper/pl_PL-darkman-medium`, label: `Darkman`, languages: [`pl`], accent: `PL`, gender: `male`, model: `vits-piper-pl_PL-darkman-medium`, bytes: 67_215_635, installed: false },
         { id: `piper/de_DE-thorsten-medium`, label: `Thorsten`, languages: [`de`], accent: `DE`, gender: `male`, model: `vits-piper-de_DE-thorsten-medium`, bytes: 67_214_254, installed: false },
@@ -67,7 +67,7 @@ const speech: { models: readonly SpeechModelInfo[] } = {
     models: [
         { id: `parakeet`, use: `dictation`, name: `Parakeet`, languages: [...PARAKEET_LANGUAGES], bytes: 670_478_772, state: `ready`, builtIn: true },
         { id: `whisper`, use: `dictation`, name: `Whisper`, languages: [], bytes: 1_036_613_791, state: `ready` },
-        { id: `kokoro-multi-lang-v1_0`, use: `voice`, name: `Kokoro`, languages: [`en`, `es`, `fr`, `hi`, `it`, `ja`, `pt`, `zh`], bytes: 349_906_910, state: `absent` },
+        { id: `kokoro-multi-lang-v1_0`, use: `voice`, name: `Kokoro`, languages: [`en`, `es`, `fr`, `hi`, `it`, `ja`, `pt`, `zh`], bytes: 349_894_751, state: `absent` },
     ],
 };
 

@@ -35,12 +35,15 @@ const RELEASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-mod
 export const voiceModelUrl = (model: LocalVoiceModel): string => `${RELEASE}/${model.id}.tar.bz2`;
 
 // Full precision rather than the int8 export: on an x86 sandbox it is the faster of the two (0.4x real time on two
-// busy cores against 0.64x, 2026-10-12), which is what decides whether speech keeps ahead of playback.
+// busy cores against 0.64x, 2026-10-12), which is what decides whether speech keeps ahead of playback. The release replaced
+// this archive in place on 2026-12-26 with corrected Chinese readings (`lexicon-zh.txt`, the one file that moved on the
+// exporter's Hugging Face mirror that day), so the one pinned before can no longer be fetched; a copy of it already
+// unpacked still speaks.
 export const KOKORO_MODEL: LocalVoiceModel = {
     id: "kokoro-multi-lang-v1_0",
     kind: "kokoro",
-    bytes: 349_906_910,
-    sha256: "c5f7e2d2caf082bc1d20fb70334a61d99d20b484500aad32e7cf84c128ea3298",
+    bytes: 349_894_751,
+    sha256: "554078e536e7f426be00f3bda601307dbc26b3baa3607af962abe61fe167c25c",
     attribution: "Kokoro-82M v1.0 by hexgrad (https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0, exported to ONNX by k2-fsa/sherpa-onnx.",
 };
 
