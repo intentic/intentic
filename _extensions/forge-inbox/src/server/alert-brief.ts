@@ -4,8 +4,14 @@ import { type Alert, type AlertKind, AlertKindSchema, type Item } from "../wire.
 
 /* WHAT AN AGENT IS HANDED ABOUT A BATCH OF GITHUB'S SECURITY ALERTS (alerts.ts): the whole list in the opening, a line an
    alert, so no call is spent fetching what the round already read, and how each may end. A fixed alert closes by itself
-   when GitHub scans the pushed fix. One that is not real has to be dismissed, which is a write on the forge and so the
-   owner's: the agent puts the whole batch's dismissals into one approval, one yes for all of them. */
+   when GitHub scans the pushed fix. One that is not real is dismissed by the agent that judged it, its reason on the
+   alert, where anyone can reopen it.
+
+   Until 2026-12-30 every dismissal waited in an approval for the owner's yes, and a second agent then sent it. On
+   intentic/intentic that was 9 approvals over 94 alerts in 9 days: none refused, a day and a half the longest wait, and
+   6 alerts fixed meanwhile. Two still wait for that yes. MALWARE: it is rare, and one wrongly dismissed hides a package
+   that may have run here. A VULNERABILITY THAT IS REAL AND HAS NO FIX: living with it is the owner's call, and once
+   dismissed it does not come back when a fix is out. */
 
 const kindOf = (item: Item): AlertKind => AlertKindSchema.parse(item.kind);
 const packagesIn = (alerts: readonly Alert[]): number => new Set(alerts.map((alert) => alert.rule)).size;
@@ -36,12 +42,6 @@ const listOf = (alerts: readonly Alert[]): string =>
         })
         .join(`\n`);
 
-const DISMISSALS: Readonly<Record<AlertKind, { readonly path: string; readonly reasons: string }>> = {
-    malware: { path: `dependabot/alerts`, reasons: `\`inaccurate\` or \`not_used\`` },
-    dependabot: { path: `dependabot/alerts`, reasons: `\`not_used\` (the vulnerable code is never reached), \`tolerable_risk\` or \`inaccurate\`` },
-    "code-scanning": { path: `code-scanning/alerts`, reasons: `\`false positive\`, \`won't fix\` or \`used in tests\`` },
-};
-
 const RUN_CHECKS = `Run the checks of what you changed once, at the end (its own tests, a typecheck scoped to it), never the whole suite: this machine is shared.`;
 
 const WORK: Readonly<Record<AlertKind, readonly string[]>> = {
@@ -58,23 +58,34 @@ const WORK: Readonly<Record<AlertKind, readonly string[]>> = {
     "code-scanning": [`Judge each by the code it points at. Where one is real, fix the cause, the same way for every alert of a rule.`, RUN_CHECKS],
 };
 
-const NOT_REAL: Readonly<Record<AlertKind, string>> = {
-    malware: `Where one is not real`,
-    dependabot: `Where one cannot be fixed by a version, or does not reach this repository`,
-    "code-scanning": `Where one is not real`,
+const dismissCall = (item: Item, kind: AlertKind, reasons: string): string =>
+    `\`PATCH /repos/${item.project}/${kind === `code-scanning` ? kind : `dependabot`}/alerts/<number>\` with \`state=dismissed\`, a \`dismissed_reason\` of ${reasons} and a \`dismissed_comment\` of at most 280 characters`;
+const dismissed = (which: string, call: string): string =>
+    `${which}, change nothing for its sake and dismiss it yourself: ${call} that says why. This needs no approval, since a dismissed alert can be reopened on GitHub, and covers this batch's alerts only.`;
+const askedFirst = (which: string, call: string): string =>
+    `${which}, do not dismiss it yourself. Put all of those in one approval (the \`approvals\` skill, an \`action\`): \`details\` lists each number with its reason, \`instructions\` name for each the call ${call}.`;
+
+// How an alert no change settles may end.
+const UNFIXED: Readonly<Record<AlertKind, (item: Item) => readonly string[]>> = {
+    malware: (item) => [askedFirst(`Where one is not real`, dismissCall(item, `malware`, `\`inaccurate\` or \`not_used\``))],
+    dependabot: (item) => [
+        dismissed(`Where one does not reach this repository`, dismissCall(item, `dependabot`, `\`not_used\` (the vulnerable code is never reached) or \`inaccurate\``)),
+        askedFirst(`Where one does reach it and no version fixes it`, dismissCall(item, `dependabot`, `\`tolerable_risk\``)),
+    ],
+    "code-scanning": (item) => [dismissed(`Where one is not real`, dismissCall(item, `code-scanning`, `\`false positive\`, \`won't fix\` or \`used in tests\``))],
 };
 
-const endingOf = (item: Item, kind: AlertKind): string => {
-    const { path, reasons } = DISMISSALS[kind];
-    return [
+const endingOf = (item: Item, kind: AlertKind): string =>
+    [
         `How to finish:`,
-        ...WORK[kind].map((line) => `- ${line}`),
-        `- You are in an isolated worktree of the workspace: your fix lands through the normal land, once the owner has looked at it. GitHub closes a fixed alert by itself when the fix is pushed.`,
-        `- ${NOT_REAL[kind]}, change nothing for its sake. Put all of those in one approval (the \`approvals\` skill, an \`action\`): \`details\` lists each number with its reason, \`instructions\` name for each the call \`PATCH /repos/${item.project}/${path}/<number>\` with \`state=dismissed\`, a \`dismissed_reason\` of ${reasons} and a \`dismissed_comment\` of at most 280 characters.`,
-        `- Never dismiss an alert, comment or push to GitHub yourself.`,
-        `- End your final message with a line an alert: its number, fixed or ${kind === `dependabot` ? `to dismiss` : `not real`}, and why. Never write \`Fixes #<number>\` for one: on GitHub that number is an issue's.`,
+        ...[
+            ...WORK[kind],
+            `You are in an isolated worktree of the workspace: your fix lands through the normal land, once the owner has looked at it. GitHub closes a fixed alert by itself when the fix is pushed.`,
+            ...UNFIXED[kind](item),
+            `Never comment or push to GitHub yourself.`,
+            `End your final message with a line an alert: its number, how it ended and why. Never write \`Fixes #<number>\` for one: on GitHub that number is an issue's.`,
+        ].map((line) => `- ${line}`),
     ].join(`\n`);
-};
 
 const ABOUT: Readonly<Record<AlertKind, string>> = {
     malware: `: packages its dependencies name are reported as malicious`,

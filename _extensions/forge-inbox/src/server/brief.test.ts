@@ -1,4 +1,5 @@
 import { aBatch, anAlert, anIssue, aPull, NOW } from "../item.testing.js";
+import type { AlertKind } from "../wire.js";
 import { briefOf } from "./brief.js";
 import type { ForgeItem } from "./daemon.js";
 
@@ -52,4 +53,16 @@ test(`a batch of alerts is handed over whole, a line an alert under its rule, in
         `- 1027 src/files.ts:39 The file may have changed since it was checked.`,
         `- 1018 src/freeze.ts:12 The file may have changed since it was checked.`,
     ]);
+});
+
+test(`an agent dismisses what is not real by itself, and asks first for malware and for a real vulnerability nothing fixes`, () => {
+    const dismissals = (kind: AlertKind): readonly string[] =>
+        briefOf(aBatch({ kind, alerts: [anAlert({ kind })] }), undefined, { now: NOW }, MARK)
+            .split(`\n`)
+            .filter((line) => line.includes(`PATCH /repos/intentic/intentic/`));
+    const own = (path: string) => expect.stringMatching(new RegExp(`and dismiss it yourself: .PATCH /repos/intentic/intentic/${path}/alerts/<number>`, `u`));
+    const asked = (reason: string) => expect.stringMatching(new RegExp(`do not dismiss it yourself.* one approval .*/dependabot/alerts/<number>.*${reason}`, `u`));
+    expect(dismissals(`code-scanning`)).toEqual([own(`code-scanning`)]);
+    expect(dismissals(`dependabot`)).toEqual([own(`dependabot`), asked(`tolerable_risk`)]);
+    expect(dismissals(`malware`)).toEqual([asked(`inaccurate`)]);
 });

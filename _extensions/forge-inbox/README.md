@@ -9,7 +9,9 @@ Pipelines, and your own users' bug reports to the Issues extension.
 ## Rules
 
 - This package never sees a token. It asks the daemon.
-- Every write to GitHub or GitLab (comment, close, reopen, merge, Dependabot alerts on) is a person's press. Nothing writes by itself.
+- Every write to GitHub or GitLab (comment, close, reopen, merge, Dependabot alerts on) is a person's press. The one
+  exception: an agent dismisses the security alerts of its batch that are not real. It asks first for malware, and for a
+  real vulnerability nothing fixes yet.
 - Titles, comments and branch names may be a stranger's. The brief fences them off from the agent's instructions.
 - An agent starts without a press only for items whose author can already write to the repository, so a stranger cannot
   spend your allowance.
