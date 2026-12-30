@@ -2,7 +2,7 @@
 # Builds one Blood entry point for one release target, with the C library, CPU level and AWS-LC that target ships with.
 #   _tools/blood/build.sh <target> <entry> <output> [blood build's own flags...]
 #   targets: linux-x64 linux-arm64 (glibc 2.28), linux-x64-musl linux-arm64-musl, darwin-arm64, windows-x64, android-arm64
-# Run from the workspace root. darwin-x64 and android-x64 are not here: Blood cannot build either
+# Run from the workspace root. darwin-x64 and android-x64 are not here, and ship from Rust
 # (README.md, "What still exists in Rust too").
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +31,7 @@ fi
 mkdir -p "$(dirname "$out")"
 # The packages of Blood's own that ours use, as package.lock names them (an image, a TOML reader).
 blood pkg fetch >&2
-# A store of its own per target: a second build against one store ends the first ("superseded by a newer owner").
+# A store of its own per target: before Blood 0.0.28 a second build against one store ended the first.
 db="${BLOOD_STORES:-.blood}/build-$target"
 # Blood builds for x86-64-v3 unless told otherwise, and owners run these on computers older than that.
 BLOOD_CPU="${BLOOD_CPU:-generic}" exec blood --db "$db" build "$entry" --target "$triple" -o "$out" "$@"

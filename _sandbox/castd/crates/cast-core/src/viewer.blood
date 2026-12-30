@@ -325,7 +325,7 @@ fn Client.trip(mut c: Client, took_ms: u32) -> bool {
     c.trips.push_back(std.num.max(took_ms, 1u32))
     if c.trips.len() > TRIPS { let _ = c.trips.pop_front() }
     let least: u32 = std.u32.MAX
-    for i in 0..c.trips.len() { if c.trips.get(i) is .Some(t) && t < least { least = t.to_owned() } }
+    for i in 0..c.trips.len() { if c.trips.get(i) is .Some(t) && t < least { least = t } }
     let changed: bool = least != c.trip_ms
     c.trip_ms = least
     changed

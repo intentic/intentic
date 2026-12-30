@@ -1003,6 +1003,7 @@
             "packages": [
                 "_hosts/os",
                 "_hosts/os/base",
+                "_hosts/os/base/program",
                 "_hosts/ic/sway-ipc"
             ],
             "areas": [
@@ -1049,7 +1050,6 @@
                 "_devices/machine",
                 "_devices/remoted",
                 "_devices/remoted/crates/terminals",
-                "_devices/remoted/crates/camera-probe",
                 "_shared/vt100",
                 "_devices/desktop-automation",
                 "_devices/local-agent",

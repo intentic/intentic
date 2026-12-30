@@ -13,7 +13,7 @@ COPY . .
 ARG ENTRY
 ARG NAME
 # The compiler and the C libraries stay on the builder between runs, and so does what Blood compiled. Both are locked: two
-# builds at once would unpack the same thing twice, and a second build against one store ends the first.
+# builds at once would unpack the same thing twice, and before Blood 0.0.28 one would end the other in a store they share.
 RUN --mount=type=cache,id=blood-home,target=/root/.blood,sharing=locked \
     --mount=type=cache,id=blood-store,target=/src/.blood,sharing=locked \
     case "$(uname -m)" in x86_64) target=linux-x64 ;; aarch64) target=linux-arm64 ;; *) exit 1 ;; esac \

@@ -139,3 +139,12 @@ test "a pair is a list of two" {
         assert (try decode<(str, Vec<u32>)>(wrong)) is .Err(_)
     }
 }
+
+@derive(jsonx.Json) priv struct Page<T> { items: Vec<T>, next: Option<T> }
+
+test "a type with a parameter is written and read as what it holds" {
+    let page: Page<u64> = Page<u64> { items: [1, 2], next: .Some(3) }
+    assert encode(page) == "{\"items\":[1,2],\"next\":3}"
+    let back: Page<str> = decode<Page<str>>("{\"items\":[\"a\"],\"next\":null}")?
+    assert back.items == ["a"] && back.next is .None
+}

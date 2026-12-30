@@ -3099,19 +3099,6 @@
       "updatedAt": 1798122965000
     },
     {
-      "anchors": [],
-      "behind": 0,
-      "component": "your-computers",
-      "dir": "_devices/remoted/crates/camera-probe",
-      "files": 2,
-      "hasTests": false,
-      "loc": 324,
-      "oneLiner": "A program that looks at a computer's cameras through remoted's own camera code: which there are, what they offer, and a picture from one.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
-      "updatedAt": 1798122965000
-    },
-    {
       "anchors": [
         {
           "path": "_devices/remoted/crates/terminals/src/session.blood",

@@ -67,10 +67,10 @@ let
   # As it was released, byte for byte: its standard library was compiled by exactly this program and is refused by any
   # other, one with another loader written into it too. So the machine that builds needs a C library in the usual place.
   blood = pkgs.stdenv.mkDerivation {
-    name = "blood-0.0.25";
+    name = "blood-0.0.28";
     src = pkgs.fetchurl {
-      url = "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz";
-      sha256 = "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84";
+      url = "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz";
+      sha256 = "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b";
     };
     dontUnpack = true;
     dontStrip = true;

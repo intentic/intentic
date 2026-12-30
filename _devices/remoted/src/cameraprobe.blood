@@ -1,5 +1,7 @@
 /// `cameraprobe`: this computer's cameras through remoted's camera layer, for checking a platform's backend on real hardware.
-/// It prints what it finds and measures as plain lines, and writes the snapshots it takes into `--out`.
+/// A program of its own for development, never shipped:
+/// `_tools/blood/build.sh <target> remoted.cameraprobe.main cameraprobe`. It turns the camera's light on, so ask the person
+/// whose computer it is first. It prints what it finds and measures as plain lines, and writes the snapshots it takes into `--out`.
 ///
 /// `cameraprobe [--camera <id>|default] [--control <id>] [--out <dir>] [--seconds N] [--width W]
 /// [--only list,controls,snapshot,stream,busy]`

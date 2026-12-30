@@ -1,4 +1,4 @@
-// Pins that a job's Blood store is its runner's own, is handed to the next steps, and starts again over its cap.
+// Pins that a job's Blood store is its runner's and its Blood's own, is handed to the next steps, and starts again over its cap.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,9 @@ const script = fileURLToPath(new URL("blood-stores.sh", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "blood-stores-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
-const stores = join(root, "blood-worker-3-target");
+const pins = readFileSync(fileURLToPath(new URL("../../blood/pins.env", import.meta.url)), "utf8");
+const version = /^BLOOD_VERSION=(.+)$/mu.exec(pins)[1];
+const stores = join(root, `blood-${version}-worker-3-target`);
 const kept = join(stores, "verdicts");
 const run = (cap) => {
     const env = join(root, "env");

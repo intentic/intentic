@@ -194,6 +194,7 @@ priv fn derive_schema(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.met
     let attrs: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
     let given: str = std.meta.attr_str(attrs, "ts_name", "")?
     let info: std.meta.DefInfo = std.meta.def_info(s, s.target)
+    if info.type_args.len() > 0 { fail refuse("", "a type with type parameters would be several under one name") }
     let name: str = if given == "" { info.name } else { given }
     let whole: str = std.meta.attr_str(attrs, "ts", "")?
     let doc: str = info.doc

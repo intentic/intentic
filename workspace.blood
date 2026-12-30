@@ -9,6 +9,7 @@ Workspace {
         "_hosts/*"
         "_hosts/ic/*"
         "_hosts/os/base"
+        "_hosts/os/base/program"
         "_platform/*"
         "_sandbox/*"
         "_sandbox/castd/crates/*"

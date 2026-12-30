@@ -5,7 +5,6 @@ Package {
     src: "."
     caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
     deps: [
-        Dep { name: "netd", source: .Path { path: ".." }, allow_ffi: true, caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler] },
         Dep { name: "reactor", source: .Path { path: "../../../../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
         Dep { name: "tunnel", source: .Path { path: "../../tunnel" }, allow_ffi: true, caps: [.Net, .Clock] },
         Dep { name: "quic", source: .Path { path: "../../../../../_shared/quic" }, caps: [.Net, .Clock], allow_ffi: true },
@@ -15,6 +14,8 @@ Package {
         Dep { name: "vt100", source: .Path { path: "../../../../../_shared/vt100" } },
         Dep { name: "awslc", source: .Path { path: "../../../../../_shared/awslc" }, allow_ffi: true },
     ]
+    // Only for tests: a package in another's `deps` is no program to Blood, and netd is one.
+    test_deps: [Dep { name: "netd", source: .Path { path: ".." }, allow_ffi: true, caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler] }]
     test_caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
     ffi: Ffi { symbols: ["fork", "setenv", "kill", "waitpid", "prctl"] }
 }

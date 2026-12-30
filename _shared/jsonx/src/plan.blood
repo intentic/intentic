@@ -67,7 +67,7 @@ priv fn refuse(field: str, reason: str) -> std.meta.Refused {
 
 priv fn plan_of(s: std.meta.Schema) -> Plan fails { std.meta.Refused } {
     let info: std.meta.DefInfo = std.meta.def_info(s, s.target)
-    if info.type_args.len() > 0 || info.generic_path.len() > 0 { fail refuse("", "jsonx derives for a type without type parameters") }
+    if info.generic_path.len() > 0 { fail refuse("", "jsonx derives for a type where it is declared") }
     let attrs: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
     let strict: bool = std.meta.attr_bool(attrs, "deny_unknown_fields")?
     let rule: str = std.meta.attr_str(attrs, "rename_all", "")?

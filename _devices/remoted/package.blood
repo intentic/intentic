@@ -43,6 +43,7 @@ Package {
             caps: [.Clock, .Net], allow_ffi: true,
         }
     ]
+    test_deps: [Dep { name: "rtc", source: .Path { path: "../../_shared/rtc" }, caps: [.Net, .Clock], allow_ffi: true }]
     ffi: Ffi {
         symbols: ["itr_*"]
         common: Link {

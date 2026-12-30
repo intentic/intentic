@@ -1,6 +1,5 @@
 /// `base`: everything of Intentic OS between the Linux kernel and a container. One static program.
 Package {
     name: "base"
-    entry: "base.main"
     ffi: Ffi { symbols: ["memcpy", "syscall"] }
 }

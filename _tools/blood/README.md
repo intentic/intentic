@@ -21,7 +21,7 @@ Blood is new and promises no compatibility before 1.0. So the compiler is pinned
 
 ## What still exists in Rust too
 
-Blood has no Intel Mac target ([blood#179](https://github.com/anomalyco/blood/issues/179)) and none for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)). So [ic](../../_hosts/ic) keeps its Rust for Intel Macs, and [mobile-core](../../_editor/mobile-core) for emulators. The desktop app is a Tauri program and builds the Rust of [pq-suite](../../_shared/pq-suite) and ic's small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
+Blood does not promise Intel Macs ([blood#179](https://github.com/anomalyco/blood/issues/179)): 0.0.28 does build ic for them, which nobody has run on one yet. It has no target for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)). So [ic](../../_hosts/ic) keeps its Rust for Intel Macs, and [mobile-core](../../_editor/mobile-core) for emulators. The desktop app is a Tauri program and builds the Rust of [pq-suite](../../_shared/pq-suite) and ic's small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
 
 ## Key files
 
@@ -44,8 +44,13 @@ Blood writes LLVM output and leaves compiling and linking to a C driver it reads
 
 ## Surprises
 
-- Two builds against one store end each other ("superseded by a newer owner"), so `build.sh` gives each target a store of
-  its own under `.blood/`, or under the folder `BLOOD_STORES` names.
+- A package that another one lists in `deps` is no program: Blood refuses a `main` in it that brings the machine
+  (`std.sys.Host`, an `extern service`). A program whose code others use is a small package of its own beside it, as
+  [_hosts/os/base/program](../../_hosts/os/base/program) is. `test_deps` do not count.
+- `build.sh` gives each target a store of its own under `.blood/`, or under the folder `BLOOD_STORES` names. Before 0.0.28 two
+  commands against one store ended each other ("superseded by a newer owner"); since then they can share one.
+- An older Blood does not read the store of a newer one, and says only "the compiler store could not be read". Delete
+  `.blood/` after going back to a commit that pins one. The other way round works.
 - Blood keeps its store in the home, where it outlives a deleted checkout, unless `--db` says otherwise. `setup.sh` makes `blood`
   a function that does. `BLOOD_DB` may not name a folder in a checkout.
 - `blood cache prune` ignores `--db` for its object cache: it empties the one in your home, which every checkout shares.
@@ -56,7 +61,7 @@ Blood writes LLVM output and leaves compiling and linking to a C driver it reads
 - zig's own `memset`, `memcmp` and `strlen` take a byte at a time, and a program on musl gets them, or one on glibc that divides a
   128-bit number, as AWS-LC does. `cc.sh` links `linux_rt.c` ahead of them. `nm -D <program> | grep memset` printing nothing on
   a glibc build means that they are back. Its test is [tests/linux_rt.c](tests/linux_rt.c), and says how to run it.
-- Every program names `posix_spawn_file_actions_addchdir_np`, which glibc has since 2.29, and would not start on 2.28.
+- A program that starts others names `posix_spawn_file_actions_addchdir_np`, which glibc has since 2.29, and would not start on 2.28.
   `linux_rt.c` has one that asks the system's as it is called, and says `ENOSYS` where there is none.
 - Windows' `emmintrin.h` only declares what Microsoft's compiler knows by itself. clang's own headers have to come before the
   SDK's, or a library with SIMD intrinsics compiles without a word and does not link.

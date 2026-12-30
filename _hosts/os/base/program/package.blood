@@ -1,0 +1,7 @@
+/// The program `base` is, apart from the package: ic reads what `base` answers, and a package in another's `deps` is no
+/// program to Blood.
+Package {
+    name: "base_program"
+    entry: "base.main"
+    deps: [Dep { name: "base", source: .Path { path: ".." }, allow_ffi: true }]
+}
