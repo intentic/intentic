@@ -391,7 +391,7 @@ const serve = async (checkoutArg) => {
 };
 
 // Only start the server when executed as the entrypoint (tests and lint-edit.mjs import helpers from here).
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename);
 if (isMain) {
     cacheCompiles();
     const [checkoutArg] = process.argv.slice(2);
