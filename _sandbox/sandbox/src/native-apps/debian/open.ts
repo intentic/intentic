@@ -9,6 +9,7 @@ import { type AgentDesktop, agentDesktop, desktopAvailable, onDesktopWindows } f
 import { groupOf, rememberWindow, windowFace } from "../../desktop/app-windows.js";
 import { programEnv } from "../../desktop/desktop-bus.js";
 import { GPU_RUN_BIN, gpuHere } from "../../hosts/gpu/gpu-state.js";
+import { earlyExit, type EarlyExit } from "../../workload/early-exit.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { AppRefusal } from "../source.js";
 
@@ -90,6 +91,7 @@ export const newOpenLog = async (name: string): Promise<FileHandle> => {
 const startLogged = async (args: readonly string[], name: string, desk: AgentDesktop): Promise<{ child: ChildProcess; ended: number | null | undefined }> => {
     const log = await newOpenLog(name);
     let child: ChildProcess;
+    let exit: Promise<EarlyExit>;
     try {
         const [program = "", ...rest] = args;
         child = spawnAs({ class: "panel" }, program, rest, {
@@ -98,20 +100,11 @@ const startLogged = async (args: readonly string[], name: string, desk: AgentDes
             env: { ...process.env, ...(process.getuid?.() === 0 ? { ELECTRON_DISABLE_SANDBOX: "1" } : {}), ...programEnv(desk.display) },
             stdio: ["ignore", log.fd, log.fd],
         });
+        exit = earlyExit(child, EARLY_EXIT_MS);
     } finally {
         await log.close();
     }
-    const ended = await new Promise<number | null | undefined>((resolve) => {
-        const timer = setTimeout(() => resolve(undefined), EARLY_EXIT_MS);
-        child.once("error", () => {
-            clearTimeout(timer);
-            resolve(-1);
-        });
-        child.once("exit", (code, signal) => {
-            clearTimeout(timer);
-            resolve(signal === null ? code : -1);
-        });
-    });
+    const { ended } = await exit;
     return { child, ended };
 };
 

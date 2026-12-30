@@ -168,7 +168,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
     // As the core reads it (left.blood `is_settled`): nothing goes to the agent.
     private fun settles(answer: LeftAnswer): Boolean =
         answer.pick == LeftPick.Skip ||
-            (answer.pick == LeftPick.Done || answer.pick == LeftPick.No) && answer.words.isEmpty() && answer.secret == null && over.items.any { it.id == answer.id && it.ends }
+            (answer.pick == LeftPick.Done || answer.pick == LeftPick.No) && answer.words.isNullOrEmpty() && answer.secret == null && over.items.any { it.id == answer.id && it.ends }
 
     private fun given(): List<LeftAnswer> =
         over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.answer(item) }

@@ -7,6 +7,7 @@ import { type ScreenApp, type ScreenApps, ScreenUrlSchema } from "@intentic/sand
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { withRegularFile } from "../store/plain-files/regular-file.js";
+import { earlyExit, type EarlyExit } from "../workload/early-exit.js";
 import { spawnAs } from "../workload/workload-class.js";
 import { drivableBrowser } from "./on-screen.js";
 
@@ -297,29 +298,18 @@ const startOnScreen = async (
     const logPath = join(await mkdtemp(join(tmpdir(), `${SCREEN_APP_LOG_PREFIX}${id}-`)), "output.log");
     // The child gets its own copy of the descriptor as it is spawned, so the daemon's is closed straight after.
     const log = await open(logPath, "wx", 0o600);
-    const child = await (async () => {
-        try {
-            // Read by its shell rather than run as a program: the daemon's own copy is a file of the checkout, whose mode
-            // is whatever git kept (0644, so until 2026-12-27 no app the owner opened ever reached their screen from a
-            // published image, and every one fell back to the picture in a tab).
-            return spawnAs({ class: "panel" }, SHELL, [place.onScreen, ...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
-        } finally {
-            await log.close();
-        }
-    })();
-    let unstarted = "";
-    const ended = await new Promise<number | null | undefined>((resolve) => {
-        const timer = setTimeout(() => resolve(undefined), place.earlyExitMs ?? EARLY_EXIT_MS);
-        child.once("error", (error) => {
-            clearTimeout(timer);
-            unstarted = error.message;
-            resolve(-1);
-        });
-        child.once("exit", (code, signal) => {
-            clearTimeout(timer);
-            resolve(signal === null ? code : -1);
-        });
-    });
+    let child: ChildProcess;
+    let exit: Promise<EarlyExit>;
+    try {
+        // Read by its shell rather than run as a program: the daemon's own copy is a file of the checkout, whose mode
+        // is whatever git kept (0644, so until 2026-12-27 no app the owner opened ever reached their screen from a
+        // published image, and every one fell back to the picture in a tab).
+        child = spawnAs({ class: "panel" }, SHELL, [place.onScreen, ...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
+        exit = earlyExit(child, place.earlyExitMs ?? EARLY_EXIT_MS);
+    } finally {
+        await log.close();
+    }
+    const { ended, unstarted = "" } = await exit;
     return { child, ended, said: async () => `${(await readTextIfExists(logPath)) ?? ""}\n${unstarted}` };
 };
 

@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -200,6 +201,23 @@ test("an app that hands its window over and ends cleanly is a launch; one that e
     const refused = call(patientRoutes.launchScreenApp, { id: "refused" }, { context });
     await expect(refused).rejects.toThrow("Refused ended as it started: on-screen: refusing --ignore-gpu-blocklist");
     expect(await errorCode(refused)).toBe("BAD_GATEWAY");
+});
+
+test("an app that ends before the daemon has let go of its log is seen to end", async () => {
+    await drawing(true);
+    const handle = await open(browser, "r");
+    const files = Object.getPrototypeOf(handle) as { close: () => Promise<void> };
+    await handle.close();
+    const close = files.close;
+    const slow = jest.spyOn(files, "close").mockImplementation(async function (this: unknown) {
+        await close.call(this);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    try {
+        expect(await launchScreenApp({ ...place, earlyExitMs: 2_000 }, "handed-over")).toEqual({ group: undefined });
+    } finally {
+        slow.mockRestore();
+    }
 });
 
 test("an app that finds no X display is started again with one of its own, where this image has one to give", async () => {
