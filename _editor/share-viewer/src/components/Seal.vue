@@ -16,8 +16,8 @@ const { progress, muted = false } = defineProps<{
 <template>
     <div class="relative grid size-20 shrink-0 place-items-center" :class="muted ? `text-subtle` : `text-primary-500`">
         <ProgressRing v-if="progress !== undefined" :value="progress" :size="80" :stroke="2" class="absolute inset-0" />
-        <span class="grid size-16 place-items-center rounded-full text-3xl" :class="muted ? `bg-overlay` : `bg-primary-tint`">
-            <AppBrand shape="mark" :class="muted ? `!text-subtle` : ``" />
+        <span class="ui-picked grid size-16 place-items-center rounded-full text-3xl">
+            <AppBrand shape="mark" :class="muted ? `!text-subtle` : `!text-lotus`" />
         </span>
     </div>
 </template>

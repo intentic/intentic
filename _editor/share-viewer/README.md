@@ -11,6 +11,7 @@ It shows files, folders and conversations, asking for a password or a sign-in fi
 - The frame is built alone, as a classic script, because an opaque origin cannot load the viewer's modules.
 - No inline script and no `eval`: each HTML file gets a strict CSP.
 - A changed, swapped or short blob must refuse to open.
+- Dark wears the editor's Sunset, from its own skin sheets. Never set `data-wallpaper`: those sheets name pictures only the editor serves.
 
 ## Key files
 

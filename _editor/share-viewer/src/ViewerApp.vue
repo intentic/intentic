@@ -62,7 +62,7 @@ const download = async (): Promise<void> => {
     }
 };
 
-// What a link that does not open says: a title in the display face and, where there is one, what to do about it.
+// What a link that does not open says: a title and, where there is one, what to do about it.
 const closedWords = computed((): { readonly title: string; readonly line: string } | undefined => {
     if (!link.ok) {
         return link.reason === `incomplete`
@@ -87,10 +87,17 @@ const closedWords = computed((): { readonly title: string; readonly line: string
             return { title: t(`viewer.closed.unknown`), line: t(`viewer.closed.unknownLine`) };
     }
 });
+
+// The page is one moment rather than a share: a wall, or a link that does not open. It stands on the look's picture.
+const moment = computed(() => {
+    const kind = state.value?.kind;
+    return closedWords.value !== undefined || kind === `unreachable` || kind === `password` || kind === `sign-in`;
+});
 </script>
 
 <template>
-    <div class="flex h-dvh flex-col overflow-hidden">
+    <div class="relative isolate flex h-dvh flex-col overflow-hidden">
+        <div v-if="moment" class="viewer-dusk absolute inset-0 -z-10" aria-hidden="true" />
         <TopBar
             :sender="sender"
             :title="manifest?.title"

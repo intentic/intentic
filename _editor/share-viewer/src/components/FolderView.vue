@@ -27,12 +27,14 @@ const pick = (path: string): void => {
 
 <template>
     <div class="absolute inset-0 flex">
-        <nav class="hidden w-72 shrink-0 overflow-y-auto border-r border-line md:block">
-            <FileList :files="manifest.files" :selected="selectedPath" @pick="pick" />
+        <nav class="ui-pane-edge hidden w-72 shrink-0 bg-card md:block">
+            <div class="h-full overflow-y-auto">
+                <FileList :files="manifest.files" :selected="selectedPath" @pick="pick" />
+            </div>
         </nav>
         <!-- The phone's drawer, over the page: tap outside or Close to go back to the file. -->
         <div v-if="drawer" class="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true" :aria-label="t(`viewer.bar.files`)">
-            <nav class="flex h-full w-[85vw] max-w-xs flex-col overflow-y-auto bg-canvas pt-[env(safe-area-inset-top)] shadow-xl">
+            <nav class="flex h-full w-[85vw] max-w-xs flex-col overflow-y-auto bg-card pt-[env(safe-area-inset-top)] shadow-xl">
                 <div class="flex justify-end px-2 pt-2">
                     <button type="button" :class="ui.iconButton({ size: `lg` })" :aria-label="t(`viewer.folder.close`)" @click="drawer = false">
                         <Icon name="times" />
@@ -40,7 +42,7 @@ const pick = (path: string): void => {
                 </div>
                 <FileList :files="manifest.files" :selected="selectedPath" @pick="pick" />
             </nav>
-            <button type="button" class="flex-1 cursor-default bg-black/40" :aria-label="t(`viewer.folder.close`)" @click="drawer = false" />
+            <button type="button" class="flex-1 cursor-default bg-(--ui-scrim)" :aria-label="t(`viewer.folder.close`)" @click="drawer = false" />
         </div>
         <div class="relative min-w-0 flex-1 overflow-auto">
             <FileView v-if="selected" :key="selected.path" :session="session" :file="selected" :set="manifest.files" @download="emit(`download`)" @navigate="pick" />

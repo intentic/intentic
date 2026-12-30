@@ -137,7 +137,7 @@ const toggleThinking = (index: number): void => {
                     <div v-if="message.thinking" class="w-full overflow-hidden rounded-lg">
                         <button
                             type="button"
-                            class="flex w-full items-center gap-1.5 px-2 py-1 text-2xs tracking-wide uppercase text-subtle"
+                            class="flex w-full items-center gap-1.5 px-2 py-1 text-2xs text-subtle"
                             :aria-expanded="openThinking[index] === true"
                             @click="toggleThinking(index)"
                         >

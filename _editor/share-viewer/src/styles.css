@@ -5,13 +5,46 @@
 
 @import "../../ui/src/styles/index.css";
 @import "../../ui/src/styles/opt-in/prose.css";
+/* The dark look, as the editor wears it: Sunset, over the shapes it takes from Sanctum (scheme.ts puts it on). */
+@import "../../web/src/skins/sanctum.css";
+@import "../../web/src/skins/sunset.css";
 /* A shared conversation is drawn with the chat's own components and classes. */
 @import "../../web/src/features/chat/panel/chat.css";
 @import "./faces.css";
 
-/* The one display face, for the line that says who shared a page or why it does not open. */
+/* The lotus: ember on slate, where the accent is gold, and the accent's own orange on paper. */
 @theme {
-    --font-display: "Spectral", ui-serif, Georgia, "Times New Roman", serif;
+    --color-lotus: var(--color-primary-500);
+}
+[data-skin|="sanctum"] {
+    --color-lotus: #e07b27;
+    /* A field lets a little of what it is cut into through: the picture under a wall, the dialog's slate. */
+    --sanctum-cut: color-mix(in oklab, var(--color-surface-950) 72%, transparent);
+}
+
+/* What only the light look wears. */
+@custom-variant daylight (&:where(:root:not([data-mode="dark"]) *));
+
+/* SUNSET'S PICTURE, AT REST, BEHIND A PAGE THAT IS ONE MOMENT (a wall, a link that does not open). Bundled from the
+   editor's own file: the share host serves nothing but this build. */
+.viewer-dusk {
+    display: none;
+}
+[data-skin="sanctum-sunset"] .viewer-dusk {
+    --dusk: url("../../web/public/assets/wallpaper/dusk-rest-1600.avif");
+    /* The small words stand on its orange band, so it is taken a step toward the canvas. */
+    --dusk-veil: color-mix(in oklab, var(--color-canvas) 30%, transparent);
+    display: block;
+    background: linear-gradient(var(--dusk-veil), var(--dusk-veil)), var(--dusk) center / cover no-repeat;
+    transition: opacity var(--motion-grow) var(--ease-smooth);
+    @starting-style {
+        opacity: 0;
+    }
+}
+@media (max-width: 40rem) and (max-resolution: 1.5dppx) {
+    [data-skin="sanctum-sunset"] .viewer-dusk {
+        --dusk: url("../../web/public/assets/wallpaper/dusk-rest-900.avif");
+    }
 }
 
 /* WHAT TAILWIND SCANS. */

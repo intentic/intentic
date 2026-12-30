@@ -62,17 +62,17 @@ const send = async (): Promise<void> => {
 <template>
     <dialog
         ref="dialog"
-        class="report-dialog m-0 mt-auto w-full max-w-none rounded-t-2xl border border-line bg-canvas p-0 text-content backdrop:bg-black/40 sm:m-auto sm:w-modal-sm sm:rounded-2xl"
+        class="report-dialog ui-dialog-surface m-0 mt-auto w-full max-w-none rounded-b-none p-0 backdrop:bg-(--ui-scrim) sm:m-auto sm:w-modal-sm sm:rounded-b-xl"
         :aria-label="t(`viewer.report.title`)"
         @close="open = false"
     >
         <div v-if="phase === `sent`" class="flex flex-col items-center gap-4 px-6 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] text-center">
             <Icon name="check-circle" class="text-3xl text-success" />
-            <p class="font-display text-xl">{{ t(`viewer.report.sent`) }}</p>
+            <p class="text-xl font-semibold tracking-tight">{{ t(`viewer.report.sent`) }}</p>
             <button type="button" :class="ui.textButton({ tone: `quiet` })" @click="open = false">{{ t(`viewer.report.close`) }}</button>
         </div>
         <form v-else class="flex flex-col gap-4 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]" @submit.prevent="send">
-            <h2 class="font-display text-xl">{{ t(`viewer.report.title`) }}</h2>
+            <h2 class="text-xl font-semibold tracking-tight">{{ t(`viewer.report.title`) }}</h2>
 
             <fieldset class="flex flex-col gap-1">
                 <legend class="mb-1.5 text-xs text-muted">{{ t(`viewer.report.reason`) }}</legend>

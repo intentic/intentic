@@ -30,13 +30,13 @@ const t = useT();
 </script>
 
 <template>
-    <header class="relative flex min-h-14 shrink-0 items-center gap-1.5 border-b border-line bg-canvas px-2 pt-[env(safe-area-inset-top)] sm:gap-2 sm:px-3">
+    <header class="relative flex min-h-14 shrink-0 items-center gap-1.5 border-b border-line px-2 pt-[env(safe-area-inset-top)] sm:gap-2 sm:px-3">
         <!-- From md up the folder's list is a sidebar, always shown. -->
         <button v-if="showFiles" type="button" :class="[ui.iconButton({ size: `lg` }), `md:hidden`]" :aria-label="t(`viewer.bar.files`)" @click="$emit(`files`)">
             <Icon name="bars" />
         </button>
         <a :href="PLATFORM_SITE_ORIGIN" target="_blank" rel="noopener" class="shrink-0 px-1.5 text-xl" aria-label="Intentic">
-            <AppBrand shape="mark" />
+            <AppBrand shape="mark" class="!text-lotus" />
         </a>
         <div class="flex min-w-0 flex-1 flex-col justify-center py-2">
             <p v-if="title" class="truncate text-sm font-medium text-content">{{ title }}</p>
