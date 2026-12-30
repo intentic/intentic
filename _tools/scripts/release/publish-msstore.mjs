@@ -126,6 +126,11 @@ export const checksumFor = (sumsText, name) =>
  * Partner Center is through, every call answers 404 "No Product Found", even for a complete draft. */
 export const isUnseenProduct = ({ status, reason } = {}) => status === 404 && /no product found/i.test(reason ?? "");
 
+/** Whether the Store's answer only says that a module is still being processed. While it scans a package it was just
+ * handed, the status call answers 200 with this as an error, which is a reason to wait and not a refusal. */
+export const isStillProcessing = ({ status, failures } = {}) =>
+    status === 200 && (failures ?? []).length > 0 && failures.every((failure) => /not in ready status/i.test(failure?.message ?? ""));
+
 // --- the run ----------------------------------------------------------------------------------------------------
 
 const json = async (response) => await response.json().catch(() => ({}));
@@ -261,7 +266,7 @@ const requestWithBackoff = async (accessToken, sellerId, method, path, body) => 
 
 /** A caller for the Store's API: every response is an {isSuccess, errors, responseData} envelope and a refusal can
  * arrive inside a 200, so the envelope decides, not the status code. Warnings ride in the same array. */
-const storeCaller = (accessToken, sellerId) => async (method, path, body) => {
+export const storeCaller = (accessToken, sellerId) => async (method, path, body) => {
     const response = await requestWithBackoff(accessToken, sellerId, method, path, body);
     const envelope = await json(response);
     const errors = Array.isArray(envelope.errors) ? envelope.errors : [];
@@ -277,7 +282,21 @@ const storeCaller = (accessToken, sellerId) => async (method, path, body) => {
     const refusal = new Error(`${method} ${path} refused (${response.status}): ${reason}`);
     refusal.reason = reason;
     refusal.status = response.status;
+    refusal.failures = failures;
+    refusal.responseData = envelope.responseData;
     throw refusal;
+};
+
+/** The draft's state, with a module still being processed read as "not ready yet" (isStillProcessing). */
+export const statusOf = async (store, product) => {
+    try {
+        return await store("GET", `${product}/status`);
+    } catch (error) {
+        if (!isStillProcessing(error)) {
+            throw error;
+        }
+        return { ...error.responseData, isReady: false };
+    }
 };
 
 const draftStateOf = async (store, { product, packageUrl, version }) => {
@@ -285,7 +304,7 @@ const draftStateOf = async (store, { product, packageUrl, version }) => {
     const packages = draft.packages ?? [];
     const staged = packages.some((entry) => entry?.packageUrl === packageUrl);
     const draftVersion = versionOfPackageUrl(packages[0]?.packageUrl);
-    const status = await store("GET", `${product}/status`);
+    const status = await statusOf(store, product);
     const ongoing = status.ongoingSubmissionId ?? "";
     return { action: nextAction({ version, staged, draftVersion, ongoing }), draftVersion, ongoing, isReady: status.isReady === true };
 };
@@ -421,7 +440,7 @@ const waitUntilReady = async (store, ready, { product, installerName, version, t
             process.exit(1);
         }
         await new Promise((done) => setTimeout(done, POLL_INTERVAL_MS));
-        const polled = await store("GET", `${product}/status`);
+        const polled = await statusOf(store, product);
         // A submission appearing while the package is being scanned is this run's package under certification,
         // unless somebody submitted from the dashboard at the same moment — either way there is now one in
         // flight, and a second cannot be created.

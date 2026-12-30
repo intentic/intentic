@@ -12,6 +12,8 @@ import {
     isUnseenProduct,
     nextAction,
     releaseVersionOf,
+    statusOf,
+    storeCaller,
     versionOfPackageUrl,
     whatsNewFor,
 } from "./publish-msstore.mjs";
@@ -82,6 +84,26 @@ test("a product the API cannot see before its first submission is told apart fro
     assert.equal(isUnseenProduct({ status: 404, reason: "submission: not found" }), false);
     assert.equal(isUnseenProduct({ status: 401, reason }), false);
     assert.equal(isUnseenProduct(new Error("fetch failed")), false);
+});
+
+test("a package still being scanned is waited for, and any other refusal of the status stops the run", async (t) => {
+    const answers = (envelope) => t.mock.method(globalThis, "fetch", async () => Response.json(envelope));
+    const store = storeCaller("token", "seller");
+    const notReady = { code: "error", target: "packages", message: "Package Module is not in Ready Status." };
+    const scanning = { code: "warning", target: "packages", message: "Package Upload Status for Current Request - InProcessing" };
+
+    answers({ isSuccess: false, errors: [scanning, notReady], responseData: { isReady: false, ongoingSubmissionId: "7" } });
+    assert.deepEqual(await statusOf(store, "/p"), { isReady: false, ongoingSubmissionId: "7" });
+    answers({ isSuccess: false, errors: [notReady] });
+    assert.deepEqual(await statusOf(store, "/p"), { isReady: false });
+
+    answers({ isSuccess: false, errors: [notReady, { code: "error", target: "listings", message: "A logo is missing." }] });
+    await assert.rejects(statusOf(store, "/p"), /A logo is missing/);
+    answers({ isSuccess: false, errors: [] });
+    await assert.rejects(statusOf(store, "/p"), /refused \(200\)/);
+
+    answers({ isSuccess: true, errors: [], responseData: { isReady: true } });
+    assert.deepEqual(await statusOf(store, "/p"), { isReady: true });
 });
 
 test("bullets are read from under one heading and stop at the next", () => {
