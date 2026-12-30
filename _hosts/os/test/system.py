@@ -1925,7 +1925,9 @@ def test_backup():
             vm.run(f"rm -f /tmp/said; ({command} > /tmp/said 2>&1 &)")
             vm.until("test -e /dev/vcsa2", 20)
             shows(vm, r"Recovery key:\n", terminal=2)
-            # The first to open a graphics card that nobody has gets it, and the session's screen would stay dark.
+            # The first to open a graphics card that nobody has gets it, and the session's screen would stay dark. Whoever asks has
+            # it for that long, but only a moment after its words can be read there.
+            vm.until("for p in /proc/[0-9]*; do had=$(ls -l $p/fd 2> /dev/null); case $had in */dev/dri/card*/dev/tty2*|*/dev/tty2*/dev/dri/card*) exit 0;; esac; done; exit 1", 10)
             vm.run("(setsid sleep 600 < /dev/dri/card0 > /dev/null 2>&1 &)")
             for text, answer in typed:
                 shows(vm, r"Recovery key:\n", terminal=2)
@@ -2063,7 +2065,9 @@ def test_backup():
             is_in(state, "{}", before=used)
         except Exception:
             picture(vm, "failed")
-            print(vm.run("tail -n 20 /var/log/os/session.log; dmesg | grep -E 'browser:|drives:' | tail -30; ls -la /var/lib/os/browser; ls -la " + app + "; cat /tmp/said", check=False))
+            # Whether the session was refused its graphics card, and who has it open.
+            print(vm.run("tail -n 10 /var/log/os/seat.log; for p in /proc/[0-9]*; do ls -l $p/fd 2> /dev/null | grep -q /dev/dri/card && echo $p $(tr '\\0' ' ' < $p/cmdline); done; "
+                         "tail -n 20 /var/log/os/session.log; dmesg | grep -E 'browser:|drives:' | tail -30; ls -la /var/lib/os/browser; ls -la " + app + "; cat /tmp/said", check=False))
             raise
         off(vm)
     stick.unlink()
