@@ -40,7 +40,7 @@ const collector = (refusals: number): Collector => {
 test("records written after the address was set are sent in order with the bearer token, and a failure waits for a retry", async () => {
     const historyRoot = mkdtempSync(join(tmpdir(), "audit-forward-"));
     const log = fileAuditLog(historyRoot, failOnWarn);
-    log.record({ actor: { kind: "system" }, action: "before.the.address" });
+    log.record({ actor: { kind: "system" }, action: "settings.change" });
     await log.flush();
     const warnings: string[] = [];
     const remote = collector(1);
@@ -55,8 +55,8 @@ test("records written after the address was set are sent in order with the beare
     // The first round only places the cursor at the newest record: an address gets what is written after it was set.
     forwarder.kick();
     await forwarder.settled();
-    log.record({ actor: { kind: "system" }, action: "first" });
-    log.record({ actor: { kind: "system" }, action: "second" });
+    log.record({ actor: { kind: "system" }, action: "member.grant" });
+    log.record({ actor: { kind: "system" }, action: "member.remove" });
     await log.flush();
 
     forwarder.kick();
@@ -79,7 +79,7 @@ test("records written after the address was set are sent in order with the beare
     });
     restarted.kick();
     await restarted.settled();
-    expect(remote.sent.map((sent) => JSON.parse(sent.body).action)).toEqual(["first", "second"]);
+    expect(remote.sent.map((sent) => JSON.parse(sent.body).action)).toEqual(["member.grant", "member.remove"]);
     expect(remote.sent.every((sent) => sent.authorization === "Bearer s3cret" && sent.url === settings.forwardUrl)).toBe(true);
     expect(await restarted.status()).toMatchObject({ pending: 0 });
     restarted.stop();
@@ -99,7 +99,7 @@ test("a forward secret nobody stored sends nothing rather than sending unauthent
     });
     forwarder.kick();
     await forwarder.settled();
-    log.record({ actor: { kind: "system" }, action: "anything" });
+    log.record({ actor: { kind: "system" }, action: "settings.change" });
     await log.flush();
     forwarder.kick();
     await forwarder.settled();
@@ -121,7 +121,7 @@ test("a record written as a round takes its last look at the trail goes in the r
                 const rows = await log.after(...query);
                 if (late) {
                     late = false;
-                    log.record({ actor: { kind: "system" }, action: "late" });
+                    log.record({ actor: { kind: "system" }, action: "secret.set" });
                     await log.flush();
                     forwarder.kick();
                 }
@@ -133,7 +133,7 @@ test("a record written as a round takes its last look at the trail goes in the r
         fetch: remote.fetch,
         warn: () => undefined,
     });
-    log.record({ actor: { kind: "system" }, action: "before.the.address" });
+    log.record({ actor: { kind: "system" }, action: "settings.change" });
     await log.flush();
     forwarder.kick();
     await forwarder.settled();
@@ -141,6 +141,6 @@ test("a record written as a round takes its last look at the trail goes in the r
     forwarder.kick();
     await forwarder.settled();
     await forwarder.settled();
-    expect(remote.sent.map((sent) => JSON.parse(sent.body).action)).toEqual(["late"]);
+    expect(remote.sent.map((sent) => JSON.parse(sent.body).action)).toEqual(["secret.set"]);
     forwarder.stop();
 });

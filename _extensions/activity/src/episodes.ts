@@ -42,6 +42,10 @@ export interface Episode {
     // The transcript this opens, when there is one to open.
     readonly sessionId?: string | undefined;
     readonly automationIds?: readonly string[] | undefined;
+    // The conversation a turn ran in, and when the turn was over (not included); no end while it still runs. What the
+    // sandbox recorded that agent doing in between is that run's.
+    readonly conversationId?: string | undefined;
+    readonly until?: number | undefined;
     readonly failed: boolean;
     readonly error?: string | undefined;
     readonly durationMs?: number | undefined;
@@ -158,6 +162,8 @@ const turnEpisode = (turnId: string, events: readonly ActivityEvent[]): Episode 
         author: firstOf(events, whoAsked),
         sessionId: firstOf(events, (event) => event.sessionId),
         automationIds: firstOf(events, (event) => event.automationIds),
+        conversationId: firstOf(events, (event) => event.conversationId),
+        until: completed === undefined ? undefined : completed.at + 1,
         failed: failure !== undefined,
         error: failure?.error,
         // Prefers the runtime's own measurement; falls back to the span between marks for an aborted turn.
@@ -192,6 +198,19 @@ const looseEpisode = (event: ActivityEvent): Episode => ({
     events: [event],
 });
 
+// A turn whose end was never written (the sandbox stopped under it) ended by the time its conversation's next one began.
+const withEnds = (newestFirst: readonly Episode[]): Episode[] => {
+    const next = new Map<string, number>();
+    return newestFirst.map((episode) => {
+        if (episode.kind !== `turn` || episode.conversationId === undefined) {
+            return episode;
+        }
+        const until = episode.until ?? next.get(episode.conversationId);
+        next.set(episode.conversationId, episode.at);
+        return { ...episode, until };
+    });
+};
+
 // Newest first, matching the order the daemon serves and a feed is read in.
 export const toEpisodes = (events: readonly ActivityEvent[]): Episode[] => {
     const turns = new Map<string, ActivityEvent[]>();
@@ -209,7 +228,7 @@ export const toEpisodes = (events: readonly ActivityEvent[]): Episode[] => {
         }
         group.push(event);
     }
-    return [...loose, ...[...turns].map(([turnId, group]) => turnEpisode(turnId, group))].toSorted((a, b) => b.at - a.at);
+    return withEnds([...loose, ...[...turns].map(([turnId, group]) => turnEpisode(turnId, group))].toSorted((a, b) => b.at - a.at));
 };
 
 // Every source in the log, unioned with every currently-held connection, so a quiet-but-connected bot still appears.

@@ -1,12 +1,13 @@
 # activity
 
-The turns in the Sandbox hub's Activity section, under Records beside the audit log: a read-only record of what woke the agent, which provider calls it made and how each turn went.
+The turns in the Sandbox hub's Agent runs section, under Records beside Security & changes (the audit trail): a read-only record of what woke the agent, which provider calls it made and how each turn went.
 
 ```mermaid
 flowchart LR
     daemon["Daemon<br/>wakes · turns · outbound calls"] --> log["activity.jsonl<br/>history root"]
     log -->|"GET /activity"| view(["activity"])
     status["Gateway and voice status"] -->|"GET /activity/status"| view
+    audit["Audit trail"] -->|"GET /audit"| view
     manifests["Listener manifests"] -->|"GET /extensions"| view
     view --> rail["Source filter"]
     view --> timeline["Episode timeline"]
@@ -16,7 +17,8 @@ flowchart LR
 - `episodes.ts` folds the event-per-append log into episodes (one turn, message or event) and sources (who set it off: a connection or the owner typing). Pure functions, tested without Vue.
 - A connection is named by its listener manifest's automation label (`useSourceNames.ts`, from `GET /extensions`), so a newly installed gateway is named without a release here; only the sources no extension owns (you, a schedule, web chat) carry this extension's own translated words.
 - Pages back through the log as far as the chosen time window needs, up to the daemon's prune ceiling. It never polls: the daemon's `activity` push refreshes the feed, and writes to `automations.json` or extension enablement refresh the status.
-- It never badges. The editor's Activity section shows it as Turns (`embeds` in `sandboxNav.ts`), beside the safety judge's and privacy shield's records, which stay when this is off.
+- An open turn says how many audit records its agent caused while it ran (`RunChanges.vue`, `GET /audit`, maintainers only) and opens them in Security & changes.
+- It never badges. The editor's Agent runs section shows it as Turns (`embeds` in `sandboxNav.ts`), beside the safety judge's and privacy shield's records, which stay when this is off.
 
 ## Key files
 

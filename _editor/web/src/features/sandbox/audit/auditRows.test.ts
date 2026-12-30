@@ -1,7 +1,7 @@
 // How audit records become rows: a burst of the same record as one, under the reader's own day, and the export period
 // covering both of the days a person picked.
-import type { AuditRecord } from "@intentic/sandbox-contract/schemas/audit";
-import { byDay, entryActor, exportSpan, presetDays, toEntries } from "./auditRows";
+import { AUDIT_ACTIONS, type AuditRecord } from "@intentic/sandbox-contract/schemas/audit";
+import { actionTitle, actorShort, byDay, conversationOf, entryActor, exportSpan, presetDays, runOf, toEntries } from "./auditRows";
 
 const auditRecord = (at: number, fields: Partial<AuditRecord> = {}): AuditRecord => ({
     v: 1,
@@ -53,4 +53,28 @@ test(`each one-press period names the two days it covers`, () => {
     expect(presetDays(`thisMonth`, today)).toEqual({ from: `2026-01-01`, to: `2026-01-15` });
     expect(presetDays(`lastMonth`, today)).toEqual({ from: `2025-12-01`, to: `2025-12-31` });
     expect(presetDays(`last30`, today)).toEqual({ from: `2025-12-17`, to: `2026-01-15` });
+});
+
+test(`every action the daemon writes reads as a sentence, and one it does not know keeps its name`, () => {
+    expect(AUDIT_ACTIONS.filter((action) => actionTitle(action).includes(action) || actionTitle(action).includes(`sandboxAudit`))).toEqual([]);
+    expect(actionTitle(`wallet.card.used`)).toBe(`Payment card used`);
+    expect(actionTitle(`moon.landing`)).toBe(`moon.landing`);
+});
+
+test(`a row leads to the conversation whose agent did it, or that it was done to`, () => {
+    const lead = (fields: Partial<AuditRecord>): string | undefined => conversationOf(toEntries([auditRecord(1000, fields)])[0]!);
+    const agent = { kind: `agent`, conversationId: `c-1` } as const;
+    expect(lead({ action: `wallet.payment.paid`, target: `shop.example`, actor: agent })).toBe(`c-1`);
+    expect(lead({ action: `conversation.discard`, target: `c-2` })).toBe(`c-2`);
+    expect(lead({ action: `seal.make`, target: `c-3` })).toBe(`c-3`);
+    // Deleted for good, a house rule, and a setting: nothing to open.
+    expect([lead({ action: `conversation.purge`, target: `c-4` }), lead({ action: `seal.house.set`, target: `own` }), lead({ action: `secret.set`, target: `TOKEN` })]).toEqual([undefined, undefined, undefined]);
+    expect(actorShort(agent, () => `Renew the domain`)).toBe(`Renew the domain`);
+    expect(actorShort(agent, () => undefined)).toBe(`Agent c-1`);
+});
+
+test(`an address names one run by its conversation and start, still open-ended while it runs`, () => {
+    expect(runOf({ agent: `c-1`, from: `1000`, to: `2000` })).toEqual({ conversation: `c-1`, from: 1000, to: 2000 });
+    expect(runOf({ agent: `c-1`, from: `1000` })).toEqual({ conversation: `c-1`, from: 1000 });
+    expect([runOf({ from: `1000` }), runOf({ agent: `c-1` }), runOf({ agent: `c-1`, from: `soon` })]).toEqual([undefined, undefined, undefined]);
 });

@@ -616,5 +616,5 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         ],
     },
 
-    // Records (Activity, the audit log, Usage) are read and never set: found by their pages' names alone.
+    // Records (Agent runs, Security & changes, Usage) are read and never set: found by their pages' names alone.
 ];

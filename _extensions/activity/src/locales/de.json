@@ -19,7 +19,8 @@
         "openTranscript": "Transkript öffnen",
         "outboundCalls": "{count} ausgehender Aufruf | {count} ausgehende Aufrufe",
         "session": "Session {sessionId}",
-        "source": "Quelle {sourceKey}"
+        "source": "Quelle {sourceKey}",
+        "changes": "{count} Aufzeichnung zu Sicherheit & Änderungen | {count} Aufzeichnungen zu Sicherheit & Änderungen"
     },
     "episodes": {
         "today": "Heute",
@@ -75,5 +76,5 @@
         "webchat": "Webchat",
         "you": "Du"
     },
-    "title": "Aktivität"
+    "title": "Agentenläufe"
 }

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
+import type { AuditAction, AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import type { Context, Next } from "hono";
@@ -14,7 +14,7 @@ import type { AuditService } from "./audit-service.js";
 
 // Changes, recorded always: who may reach the sandbox and as what, what may leave it, what decides for the agent, and
 // what was exported or deleted.
-export const AUDITED_CHANGES = new Map<string, string>([
+export const AUDITED_CHANGES = new Map<string, AuditAction>([
     ["settings.set", "settings.change"],
     ["settings.patch", "settings.change"],
     ["settings.setAgentDomain", "settings.agent_domain.change"],
@@ -141,7 +141,7 @@ export const AUDITED_CHANGES = new Map<string, string>([
 ]);
 
 // Reads, recorded only while `settings.audit.recordReads` is on: each is a page someone opened.
-export const AUDITED_READS = new Map<string, string>([
+export const AUDITED_READS = new Map<string, AuditAction>([
     ["agents.transcript", "conversation.read"],
     ["sessions.get", "conversation.read"],
     ["workspace.file", "file.read"],

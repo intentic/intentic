@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { DEVICE_MEDIA_PATH, DEVICE_TERMINAL_PATH } from "@intentic/sandbox-contract/browser-wire";
-import type { AuditActor, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
+import type { AuditAction, AuditActor, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import type {
     RemoteAccessAllow as RemoteAllow,
     RemoteIceServer,
@@ -198,7 +198,10 @@ const tokenOf = (held: Held, keys: RemoteKeys, scope: string, readOnly: boolean)
     return { token: mintMediaToken(Buffer.from(keys.mediaKey, "base64url"), { session: scope, expiresAt, readOnly, issuedAt }), expiresAt };
 };
 
-const record = (held: Held, caller: RemoteCaller, action: string, device: string, details: Readonly<Record<string, string | boolean>>): void => {
+// What is recorded of a device's remote access, named below `device.remote.`.
+type RemoteAct = AuditAction extends infer Action ? (Action extends `device.remote.${infer Act}` ? Act : never) : never;
+
+const record = (held: Held, caller: RemoteCaller, action: RemoteAct, device: string, details: Readonly<Record<string, string | boolean>>): void => {
     held.deps.audit({ actor: caller.actor, action: `device.remote.${action}`, target: device, details: { ...details } });
 };
 

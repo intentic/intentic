@@ -11,7 +11,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 // The first page is a query keyed by the filters; older pages are fetched on asking and appended, since a trail two
 // years long is never read whole.
 
-export type AuditFilters = Pick<AuditQuery, "action" | "actor">;
+export type AuditFilters = Pick<AuditQuery, "action" | "actor" | "from" | "to">;
 
 // Fifty, not the daemon's hundred: a page is a couple of days of an ordinary sandbox, which is what a reader scans
 // before they reach for the filter, and "Show older" is one press under the last day.
@@ -19,8 +19,14 @@ const PAGE = 50;
 
 export function useAuditLog(filters: MaybeRefOrGetter<AuditFilters>) {
     const input = computed(() => {
-        const { action, actor } = toValue(filters);
+        const { action, actor, from, to } = toValue(filters);
         const read: AuditQuery = { limit: PAGE };
+        if (from !== undefined) {
+            read.from = from;
+        }
+        if (to !== undefined) {
+            read.to = to;
+        }
         if (action !== undefined) {
             read.action = action;
         }

@@ -185,9 +185,12 @@ describe(`what people type`, () => {
         expect(ask(`icon rail`, phone).some((result) => result.setting === `icon-rail`)).toBe(false);
     });
 
-    // The audit log is a part of Records, a tab of its own beside Activity: an answer for it opens it by its own name.
+    // Security & changes (the audit log) is a part of Records, a tab of its own beside Agent runs: an answer for it opens it by its own name.
     it(`opens a tabbed row's part at its own address`, () => {
         const audit = ask(`audit`).find((result) => result.slug === `audit` && result.setting === undefined);
         expect(audit?.to).toEqual({ path: sandboxTab(`audit`), query: {}, hash: `` });
+        // Both pages were renamed on 2026-12-30: a reader who knows the old name still lands on them.
+        expect(ask(`audit log`).some((result) => result.slug === `audit` && result.setting === undefined)).toBe(true);
+        expect(ask(`activity`).some((result) => result.slug === `activity` && result.setting === undefined)).toBe(true);
     });
 });

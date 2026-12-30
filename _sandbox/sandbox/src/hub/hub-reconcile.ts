@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { errorMessage } from "@intentic/base/errors";
+import type { AuditAction } from "@intentic/sandbox-contract/schemas/audit";
 import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type ConnectionEnvelope, type HubTarget, isHubEntryName } from "@intentic/sandbox-contract/schemas/connection-hub";
 import { collidesWithReservedServer } from "@intentic/sandbox-contract/policy/reserved-servers";
@@ -28,7 +29,7 @@ export const hashOf = (value: string): string => createHash("sha256").update(val
 
 export const describeTarget = (target: HubTarget): string => (target.type === "card" ? target.id : `${target.provider}/${target.id}`);
 
-export const auditHub = (deps: HubDeps, action: string, target: string, details: Readonly<Record<string, string>>): void =>
+export const auditHub = (deps: HubDeps, action: Extract<AuditAction, `hub.${string}`>, target: string, details: Readonly<Record<string, string>>): void =>
     deps.whole().audit.record({ actor: { kind: "system", reason: "connections hub" }, action, target, details: { ...details } });
 
 const ID_MAX = 60;

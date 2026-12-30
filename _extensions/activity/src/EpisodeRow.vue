@@ -4,6 +4,7 @@ import { computed, inject, ref } from "vue";
 import { type Episode, sourceLabel, typeLabel } from "./episodes";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import RunChanges from "./RunChanges.vue";
 import { SOURCE_NAMES } from "./useSourceNames";
 
 // One thing that happened, one line collapsed; expanded shows the daemon's raw events and the transcript link. A
@@ -95,14 +96,17 @@ const facts = computed(() =>
                     <span v-if="episode.sessionId">{{ t(`episodeRow.session`, { sessionId: episode.sessionId }) }}</span>
                     <span>{{ t(`episodeRow.source`, { sourceKey: nameOf(episode.sourceKey) }) }}</span>
                 </div>
-                <button
-                    v-if="episode.sessionId"
-                    type="button"
-                    :class="ui.textButton({ size: `xs` })"
-                    @click="api.chat.openSession(episode.sessionId)"
-                >
-                    <Icon name="external-link" class="shrink-0" /> {{ t(`episodeRow.openTranscript`) }}
-                </button>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <button
+                        v-if="episode.sessionId"
+                        type="button"
+                        :class="ui.textButton({ size: `xs` })"
+                        @click="api.chat.openSession(episode.sessionId)"
+                    >
+                        <Icon name="external-link" class="shrink-0" /> {{ t(`episodeRow.openTranscript`) }}
+                    </button>
+                    <RunChanges v-if="episode.kind === `turn` && episode.conversationId" :conversation-id="episode.conversationId" :from="episode.at" :until="episode.until" />
+                </div>
             </div>
         </template>
     </DisclosureRow>

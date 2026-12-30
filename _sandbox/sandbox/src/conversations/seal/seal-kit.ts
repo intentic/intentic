@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
+import type { AuditAction, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { assistantRoleOf } from "@intentic/sandbox-contract/schemas/members";
 import type { Seal, SealHouse } from "@intentic/sandbox-contract/schemas/seal";
 import { ORPCError } from "@orpc/server";
@@ -83,7 +83,7 @@ export const sealKit = (services: Services, replaceShells: () => void) => {
     const tell = async (to: string, title: string, conversationId: string, body: string): Promise<void> => {
         await services.pushSender.notifyIfAway({ title, body, url: conversationUrl(conversationId), tag: `seal-${conversationId}` }, peopleAudience([to]));
     };
-    const record = (caller: Caller, action: string, target: string, details?: AuditEvent["details"]): void => {
+    const record = (caller: Caller, action: AuditAction, target: string, details?: AuditEvent["details"]): void => {
         services.audit.record({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier }, action, target, ...opt("details", details) });
     };
     // Every home that is not private yet, made private to its own person: under any rule but `everyone` a home is one

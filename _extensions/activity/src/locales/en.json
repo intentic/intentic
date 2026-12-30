@@ -19,7 +19,8 @@
         "openTranscript": "Open transcript",
         "outboundCalls": "{count} outbound call | {count} outbound calls",
         "session": "session {sessionId}",
-        "source": "source {sourceKey}"
+        "source": "source {sourceKey}",
+        "changes": "{count} security & change record | {count} security & change records"
     },
     "episodes": {
         "today": "Today",
@@ -75,5 +76,5 @@
         "webchat": "Web chat",
         "you": "You"
     },
-    "title": "Activity"
+    "title": "Agent runs"
 }

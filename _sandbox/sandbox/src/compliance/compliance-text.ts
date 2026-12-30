@@ -187,12 +187,12 @@ const PL: Words = {
         "audit-reads": {
             name: "Rejestrowanie odczytów",
             what: "Dziennik zapisuje także, kto otworzył którą rozmowę, plik lub dziennik.",
-            where: "Sandbox ▸ Przechowywanie danych ▸ Jak prowadzony jest dziennik zdarzeń",
+            where: "Sandbox ▸ Przechowywanie danych ▸ Jak przechowywane są zapisy bezpieczeństwa i zmian",
         },
         "audit-forward": {
             name: "Kopia dziennika poza systemem",
             what: "Każdy wpis dziennika jest równolegle wysyłany do systemu urzędu (SIEM), poza zasięgiem osób pracujących w systemie.",
-            where: "Sandbox ▸ Przechowywanie danych ▸ Jak prowadzony jest dziennik zdarzeń",
+            where: "Sandbox ▸ Przechowywanie danych ▸ Jak przechowywane są zapisy bezpieczeństwa i zmian",
         },
         "encryption-at-rest": {
             name: "Szyfrowanie danych w spoczynku",
@@ -398,12 +398,12 @@ const EN: Words = {
         "audit-reads": {
             name: "Recording reads",
             what: "The audit trail also records who opened which conversation, file or log.",
-            where: "Sandbox ▸ Keeping ▸ How the audit log is kept",
+            where: "Sandbox ▸ Keeping ▸ How the security & change records are kept",
         },
         "audit-forward": {
             name: "Copy of the audit trail outside the system",
             what: "Each audit record is also sent to the office's own system (SIEM), out of reach of the people working in this one.",
-            where: "Sandbox ▸ Keeping ▸ How the audit log is kept",
+            where: "Sandbox ▸ Keeping ▸ How the security & change records are kept",
         },
         "encryption-at-rest": {
             name: "Encryption at rest",

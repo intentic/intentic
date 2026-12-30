@@ -1,6 +1,7 @@
+import { FEATURED_AGENT_ID } from "./fleet";
 import type { AuditExport, AuditList, AuditQuery, AuditRecord, AuditStatus, AuditVerify } from "@intentic/sandbox-contract/schemas/audit";
 
-// A short audit trail for the Audit log page, over three days: a member granted, a setting changed, sign-ins, a refused
+// A short audit trail for the Security & changes page, over three days: an agent's payment, a member granted, a setting changed, sign-ins, a refused
 // attempt, a read, and presses the daemon wrote twice in a moment. The hashes are placeholders, not a real chain: the
 // demo has no daemon to seal one, and the page only shows them.
 
@@ -18,6 +19,7 @@ const DAY = 24 * 60;
 // often written twice in the same moment: the page folds those into one row, and the trail below shows it doing so.
 const rows: Omit<AuditRecord, `v` | `id` | `prevHash` | `hash`>[] = [
     { at: at(2), actor: clerk, action: `conversation.read`, target: `c-budget-review` },
+    { at: at(8), actor: { kind: `agent`, conversationId: FEATURED_AGENT_ID }, action: `wallet.payment.paid`, target: `api.stripe.com`, details: { network: `base`, amountUsd: `0.02`, approval: `unasked` } },
     { at: at(9), actor: clerk, action: `secret.gate.remove`, target: `EZD_TOKEN`, outcome: `refused` },
     { at: at(14), actor: clerk, action: `auth.sign_in`, details: { methods: [`passkey`] } },
     { at: at(31), actor: owner, action: `conversation.break_policy`, target: `c-budget-review` },
@@ -49,7 +51,8 @@ const demoAuditRecords: readonly AuditRecord[] = rows.map((row, index) => ({
 export const demoAuditList = (query: AuditQuery): AuditList => ({
     records: demoAuditRecords
         .filter((record) => query.action === undefined || record.action.startsWith(query.action))
-        .filter((record) => query.actor === undefined || (record.actor.kind === `member` && record.actor.email.includes(query.actor.toLowerCase())))
+        .filter((record) => query.actor === undefined || (record.actor.kind === `member` && record.actor.email.includes(query.actor.toLowerCase())) || (record.actor.kind === `agent` && record.actor.conversationId.includes(query.actor)))
+        .filter((record) => (query.from === undefined || record.at >= query.from) && (query.to === undefined || record.at < query.to))
         .slice(0, query.limit),
 });
 

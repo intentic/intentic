@@ -160,12 +160,12 @@ Advanced side opens Advanced for that visit. Simple is the few answers most owne
 | **Messages** | its public card (face, address, description, whether it is one person's own), whether the directory lists it, whom it blocked, and a line for a domain or vouch that needs a look (the threads are the rail's Messages) | the card's keywords, languages and what it is open to, other platforms it is listed on, **Custom domains**, **Vouched for by**, **Security** (keys, fingerprint, recovery) |
 | **Access map** | who gets in and everything the sandbox reaches, on one drawing | |
 | **Shared** | everything shared, with Update and Stop | |
-| **Privacy & safety** | tabs **Data protection** (recommended protections, places in use, the documents), **Privacy shield** (Off / Report / On, analytics), **Guardrails** (the posture and its **Exceptions**), **Keeping** (conversations, restore points, finished agents) | Data protection: what else could be on, what is in place. The shield: what it looks for, trusted providers, leaks, datasets. Guardrails: every use case. Keeping: idle agents' files, shield memory, converted documents, full command output, the audit log's keeping |
-| **Records** | tabs **Activity** (turns), **Audit log** (what people did), **Usage** (cost by job) | Activity: commands checked, personal data |
+| **Privacy & safety** | tabs **Data protection** (recommended protections, places in use, the documents), **Privacy shield** (Off / Report / On, analytics), **Guardrails** (the posture and its **Exceptions**), **Keeping** (conversations, restore points, finished agents) | Data protection: what else could be on, what is in place. The shield: what it looks for, trusted providers, leaks, datasets. Guardrails: every use case. Keeping: idle agents' files, shield memory, converted documents, full command output, the security and change records' keeping |
+| **Records** | tabs **Agent runs** (what woke each agent and how its turn went), **Security & changes** (who changed a setting, access or a secret, sign-ins, payments, cameras; tamper-evident), **Usage** (cost by job) | Agent runs: commands checked, personal data |
 
 Addresses: `/sandbox/<page>` with `?section=` for a tab (Agent's `jobs`, `instructions`, `tools`, `finishing`,
-Access's `people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`). Keeping is `/sandbox/retention`, the audit log
-`/sandbox/audit`.
+Access's `people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`). Keeping is `/sandbox/retention`, Agent runs
+`/sandbox/activity`, Security & changes `/sandbox/audit`.
 
 **Settings** (`/settings`) are the person's own: Appearance, Notifications & voice, Organisation and the rest, with the
 same switch where Advanced adds something.
@@ -173,4 +173,4 @@ same switch where Advanced adds something.
 ## Who changes what
 
 Settings and config are the owner's to change from the editor. Read them to answer. Edit them only when asked. What
-happened is on Records: Activity, the Audit log and Usage.
+happened is on Records: Agent runs, Security & changes and Usage.

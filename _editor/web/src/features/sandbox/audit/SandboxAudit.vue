@@ -24,7 +24,8 @@ import { noticeFrom } from "@intentic/ui/async";
 import { formatClock, formatTimestamp } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { agentById } from "../../../models/fleet/useAgents-fleet";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import {
     actionFilters,
@@ -34,11 +35,13 @@ import {
     actorShort,
     type AuditEntry,
     byDay,
+    conversationOf,
     detailLines,
     entryActor,
     type ExportPreset,
     exportSpan,
     presetDays,
+    runOf,
     toEntries,
     verdictLine,
 } from "./auditRows";
@@ -46,7 +49,7 @@ import AuditRecordsOutline from "./AuditRecordsOutline.vue";
 import { downloadAudit, useAuditLog, useAuditStatus, useAuditVerify } from "./useAudit";
 import { here, page } from "../../../lib/routes/links";
 
-// The audit trail, for the owner and maintainers: a part of Records, after what agents did (Activity), since it answers
+// Security & changes, the audit trail, for the owner and maintainers: a part of Records, after Agent runs, since it answers
 // "who changed this, and when" for people. It was Activity's last part from 2026-10-17 to 2026-12-20. The records alone:
 // how they are kept (how long, whether reads are recorded, where a copy goes) is Keeping's (retention/AuditKeeping.vue),
 // since 2026-10-17, when its second part, "How it is kept", moved there beside the period. The hub draws the way there
@@ -60,6 +63,10 @@ import { here, page } from "../../../lib/routes/links";
 // twice in a moment into one row.
 
 const t = useT();
+const route = useRoute();
+const router = useRouter();
+
+const titleOf = (conversationId: string): string | undefined => agentById(conversationId)?.title;
 
 type ChipTone = `success` | `warning` | `danger` | `neutral`;
 
@@ -179,7 +186,19 @@ const clearFilters = (): void => {
     actorQuery.value = ``;
     actionFilter.value = ``;
 };
-const filters = computed(() => ({ actor: actorQuery.value.trim(), action: actionFilter.value === `` ? undefined : actionFilter.value }));
+// One run's records, where its row in Agent runs sent the reader here. The run is the whole question then: the filters
+// kept from an earlier visit are neither drawn nor applied, or they would hide records the link promised.
+const run = computed(() => runOf(route.query));
+const runTitle = computed(() => {
+    const title = run.value === undefined ? undefined : titleOf(run.value.conversation);
+    return title === undefined ? t(`sandbox.sandboxAudit.runUnnamed`) : t(`sandbox.sandboxAudit.runOf`, { title });
+});
+const showAll = (): void => void router.push({ query: { ...route.query, agent: undefined, from: undefined, to: undefined } });
+const filters = computed(() =>
+    run.value === undefined
+        ? { actor: actorQuery.value.trim(), action: actionFilter.value === `` ? undefined : actionFilter.value }
+        : { actor: run.value.conversation, from: run.value.from, to: run.value.to },
+);
 const { records, error: listError, retry, isLoading, hasOlder, loadingOlder, loadOlder } = useAuditLog(filters);
 const days = computed(() => byDay(toEntries(records.value)));
 
@@ -287,7 +306,16 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
         <!-- Said whole, not behind the tag: an altered record is the one state on this page nobody may miss. -->
         <Notice v-if="verdictText?.tone === `danger`" tone="danger">{{ verdictText.text }}</Notice>
 
+        <div v-if="run !== undefined" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span class="flex min-w-0 max-w-full items-center gap-1.5">
+                <Icon name="robot" class="shrink-0 text-muted" />
+                <span class="min-w-0 truncate text-content" v-tooltip.top.overflow="runTitle">{{ runTitle }}</span>
+            </span>
+            <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ formatTimestamp(run.from) }}</span>
+            <button type="button" :class="ui.textButton({ size: `xs` })" @click="showAll">{{ t(`sandbox.sandboxAudit.showAll`) }}</button>
+        </div>
         <FilterBar
+            v-else
             v-model="actorQuery"
             :placeholder="t(`sandbox.sandboxAudit.filterPlaceholder`)"
             :busy="isLoading"
@@ -302,8 +330,8 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
             <Notice v-if="listError !== undefined" tone="danger" :retry>{{ listError }}</Notice>
             <AuditRecordsOutline v-else-if="isLoading" />
             <div v-else-if="days.length === 0" :class="ui.emptyState(`flex flex-col items-center gap-2 py-10`)">
-                <span>{{ filtering ? t(`sandbox.sandboxAudit.nothingMatchesFilter`) : t(`sandbox.sandboxAudit.empty`) }}</span>
-                <Button v-if="filtering" tier="boring" size="small" :label="t(`ui.action.clearFilter`)" @click="clearFilters" />
+                <span>{{ run !== undefined || filtering ? t(`sandbox.sandboxAudit.nothingMatchesFilter`) : t(`sandbox.sandboxAudit.empty`) }}</span>
+                <Button v-if="run === undefined && filtering" tier="boring" size="small" :label="t(`ui.action.clearFilter`)" @click="clearFilters" />
             </div>
             <!-- `overflow-clip`, not `hidden`: it rounds the rows' corners without becoming the scroller the day headings stick to. -->
             <div v-else class="overflow-clip rounded-xl bg-card shadow-sm">
@@ -338,8 +366,8 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                                     <span v-if="entry.records.length > 1" class="text-2xs tabular-nums text-subtle" v-tooltip.top="burstTip(entry)">
                                         ×{{ entry.records.length }}
                                     </span>
-                                    <span class="max-w-48 truncate text-2xs text-muted" v-tooltip.top.overflow="actorShort(entryActor(entry).actor)">
-                                        {{ actorShort(entryActor(entry).actor) }}<span v-if="entryActor(entry).others > 0" class="text-subtle"> +{{ entryActor(entry).others }}</span>
+                                    <span class="max-w-48 truncate text-2xs text-muted" v-tooltip.top.overflow="actorShort(entryActor(entry).actor, titleOf)">
+                                        {{ actorShort(entryActor(entry).actor, titleOf) }}<span v-if="entryActor(entry).others > 0" class="text-subtle"> +{{ entryActor(entry).others }}</span>
                                     </span>
                                     <span class="w-9 shrink-0 text-right text-2xs tabular-nums text-subtle" v-tooltip.top="formatTimestamp(entry.at)">
                                         {{ formatClock(entry.at) }}
@@ -366,13 +394,16 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                                             <!-- 10rem before the seal goes under who it was, who had no room left at all beside it on a phone. -->
                                             <li v-for="record in entry.records" :key="record.id" class="flex min-w-0 flex-wrap items-center gap-x-3">
                                                 <span class="shrink-0 tabular-nums text-subtle">{{ formatTimestamp(record.at) }}</span>
-                                                <span class="truncate-hover min-w-[min(100%,10rem)] flex-1 text-content" v-tooltip.top.overflow="actorLine(record.actor)">{{ actorLine(record.actor) }}</span>
+                                                <span class="truncate-hover min-w-[min(100%,10rem)] flex-1 text-content" v-tooltip.top.overflow="actorLine(record.actor, titleOf)">{{ actorLine(record.actor, titleOf) }}</span>
                                                 <span class="flex shrink-0 items-center gap-1 font-mono text-subtle">
                                                     {{ t(`sandbox.sandboxAudit.hash`) }} {{ record.hash.slice(0, 8) }}…
                                                     <CopyButton :text="record.hash" />
                                                 </span>
                                             </li>
                                         </ul>
+                                        <RouterLink v-if="conversationOf(entry) !== undefined" :to="here(page.agent(conversationOf(entry)!))" :class="ui.textButton({ size: `xs` })" class="self-start">
+                                            <Icon name="comments" class="shrink-0" /> {{ t(`sandbox.sandboxAudit.openConversation`) }}
+                                        </RouterLink>
                                     </div>
                                 </template>
                             </DisclosureRow>

@@ -19,7 +19,8 @@
         "openTranscript": "Otwórz zapis rozmowy",
         "outboundCalls": "{count} wywołanie wychodzące | {count} wywołania wychodzące | {count} wywołań wychodzących",
         "session": "sesja {sessionId}",
-        "source": "źródło {sourceKey}"
+        "source": "źródło {sourceKey}",
+        "changes": "{count} zapis bezpieczeństwa i zmian | {count} zapisy bezpieczeństwa i zmian | {count} zapisów bezpieczeństwa i zmian"
     },
     "episodes": {
         "today": "Dziś",
@@ -75,5 +76,5 @@
         "webchat": "Czat w przeglądarce",
         "you": "Ty"
     },
-    "title": "Aktywność"
+    "title": "Przebiegi agentów"
 }

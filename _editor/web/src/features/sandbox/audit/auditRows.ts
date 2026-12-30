@@ -1,4 +1,4 @@
-import type { AuditActor, AuditRecord, AuditVerify } from "@intentic/sandbox-contract/schemas/audit";
+import { AUDIT_ACTIONS, type AuditAction, type AuditActor, type AuditRecord, type AuditVerify } from "@intentic/sandbox-contract/schemas/audit";
 import type { IconName } from "@intentic/ui";
 import { formatDayHeading } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -8,28 +8,37 @@ import { z } from "zod";
 // `secret.gate.set`); a person reads it as what happened ("Access granted"), under a glyph for the part of the sandbox
 // it touched, and the full name stays in the record's drawer for whoever compares it with an export.
 
-// The parts an action name starts with, each with its word and glyph. An action this build has no word for reads as
-// its own name.
-const SUBJECTS = {
+// An action the daemon writes, or one only an older record still holds (areas went with 2026-12-27's accesses).
+type KnownAction = AuditAction | `area.save` | `area.remove`;
+type FirstPart<Name extends string> = Name extends `${infer Part}.${string}` ? Part : Name;
+type Subject = FirstPart<KnownAction>;
+
+// The parts an action name starts with, each with its glyph; its word is the catalog's `subject`. Every one the daemon
+// writes is here, or this does not build.
+const SUBJECTS: Readonly<Record<Subject, IconName>> = {
     settings: `cog`,
     privacy: `eye-slash`,
     member: `users`,
     access: `shield`,
     bot: `robot`,
-    // Only on what a daemon from before 2026-12-27 recorded: an access names its folders itself since.
     area: `folder`,
     secret: `key`,
     capability: `plug`,
     approval: `approvals`,
+    approvals: `approvals`,
     grant: `shield`,
     safety: `shield`,
+    guardrails: `shield`,
+    block: `eye-slash`,
     role: `id-card`,
     automation: `automations`,
     extension: `extensions`,
     environment: `box`,
     card: `question-circle`,
     conversation: `comments`,
+    seal: `lock`,
     workspace: `folder-open`,
+    page: `file`,
     auth: `sign-in`,
     passkey: `key`,
     preview: `eye`,
@@ -43,10 +52,19 @@ const SUBJECTS = {
     ai_notice: `sparkles`,
     retention: `trash`,
     file: `file`,
+    files: `file`,
     activity: `wave-pulse`,
     agent: `robot`,
-} as const satisfies Record<string, IconName>;
-type Subject = keyof typeof SUBJECTS;
+    sandbox: `box`,
+    phone: `mobile`,
+    device: `desktop`,
+    audio: `microphone`,
+    camera: `camera`,
+    wallet: `credit-card`,
+    hub: `plug`,
+    org: `users`,
+    owner: `id-card`,
+};
 
 const isSubject = (part: string): part is Subject => Object.hasOwn(SUBJECTS, part);
 const subjectOf = (action: string): Subject | undefined => {
@@ -56,106 +74,12 @@ const subjectOf = (action: string): Subject | undefined => {
 
 const subjectWord = (subject: Subject): string => t(`sandbox.sandboxAudit.subject.${subject}`);
 
-// Every action the daemon writes (audit/audit-http.ts, and the sweeps that record as the sandbox itself), each with a
-// sentence under `act` in the catalog, its dots as dashes. One this build does not list reads as its subject and name.
-const ACTIONS = new Set([
-    `settings.change`,
-    `settings.agent_domain.change`,
-    `settings.repo_checks.adopt`,
-    `privacy.policy.change`,
-    `privacy.vault.learn`,
-    `privacy.vault.forget`,
-    `privacy.reveal`,
-    `member.grant`,
-    `member.remove`,
-    `member.leave`,
-    `access.save`,
-    `access.hold`,
-    `access.remove`,
-    `bot.save`,
-    `bot.remove`,
-    `area.save`,
-    `area.remove`,
-    `secret.set`,
-    `secret.generate`,
-    `secret.remove`,
-    `secret.reveal`,
-    `secret.gate.set`,
-    `secret.gate.remove`,
-    `secret.hosts.set`,
-    `secret.policy.set`,
-    `secret.provide`,
-    `capability.add`,
-    `capability.remove`,
-    `capability.secret.set`,
-    `capability.otp.read`,
-    `approval.answer`,
-    `approval.decide`,
-    `approval.remove`,
-    `approval.hooks.approve`,
-    `approval.hooks.dismiss`,
-    `grant.revoke`,
-    `safety.policy.change`,
-    `role.save`,
-    `role.remove`,
-    `role.prompt.save`,
-    `role.skill.save`,
-    `role.skill.remove`,
-    `automation.approve`,
-    `automation.reject`,
-    `extension.approve`,
-    `environment.approve`,
-    `environment.reject`,
-    `card.answer`,
-    `agent.press`,
-    `conversation.discard`,
-    `conversation.purge`,
-    `conversation.break_policy`,
-    `conversation.read`,
-    `workspace.restore`,
-    `auth.sign_in`,
-    `auth.sign_in_recovery`,
-    `auth.sign_in_code`,
-    `auth.sessions.revoke`,
-    `auth.access.disable`,
-    `passkey.add`,
-    `passkey.remove`,
-    `passkey.policy.set`,
-    `passkey.recovery.regenerate`,
-    `preview.guard.set`,
-    `token.mint`,
-    `token.revoke`,
-    `export.bundle.create`,
-    `export.bundle.delete`,
-    `export.bundle.download`,
-    `export.workspace.download`,
-    `export.compliance.document`,
-    `definition.publish`,
-    `share.create`,
-    `share.update`,
-    `share.remove`,
-    `public.publish`,
-    `public.unpublish`,
-    `audit.export`,
-    `audit.read`,
-    `audit.verify`,
-    `audit.pruned`,
-    `audit.settings.changed_outside`,
-    `audit.torn_write_dropped`,
-    `compliance.preset.apply`,
-    `compliance.read`,
-    `ai_notice.confirm`,
-    `ai_notice.confirmations.read`,
-    `retention.delete`,
-    `file.read`,
-    `file.computer.open`,
-    `file.send`,
-    `activity.read`,
-]);
+const KNOWN_ACTIONS: ReadonlySet<string> = new Set<KnownAction>([...AUDIT_ACTIONS, `area.save`, `area.remove`]);
 
-/** What happened, as a reader says it: "Access granted". An action this build has no sentence for keeps its name. */
+// Each has a sentence under `act` in the catalog, its dots as dashes; auditRows.test.ts fails for one that has none.
+/** What happened, as a reader says it: "Access granted". An action a newer sandbox writes keeps its name. */
 export const actionTitle = (action: string): string => {
-    if (ACTIONS.has(action)) {
+    if (KNOWN_ACTIONS.has(action)) {
         return t(`sandbox.sandboxAudit.act.${action.replaceAll(`.`, `-`)}`);
     }
     const subject = subjectOf(action);
@@ -188,8 +112,11 @@ const roleWord = (role: string): string => {
     }
 };
 
+/** What a conversation is called, where the reader's fleet holds it. */
+export type TitleOf = (conversationId: string) => string | undefined;
+
 /** Who did it, whole: the address and the tier they held, the key's name, the conversation, or why the sandbox acted. */
-export const actorLine = (actor: AuditActor): string => {
+export const actorLine = (actor: AuditActor, titleOf: TitleOf): string => {
     switch (actor.kind) {
         case `member`: {
             return t(`sandbox.sandboxAudit.actorMember`, { email: actor.email, role: roleWord(actor.role) });
@@ -198,7 +125,8 @@ export const actorLine = (actor: AuditActor): string => {
             return t(`sandbox.sandboxAudit.actorToken`, { label: actor.label });
         }
         case `agent`: {
-            return t(`sandbox.sandboxAudit.actorAgent`, { id: actor.conversationId });
+            const title = titleOf(actor.conversationId);
+            return title === undefined ? t(`sandbox.sandboxAudit.actorAgent`, { id: actor.conversationId }) : t(`sandbox.sandboxAudit.actorAgentNamed`, { title });
         }
         default: {
             return actor.reason === undefined ? t(`sandbox.sandboxAudit.actorSystem`) : t(`sandbox.sandboxAudit.actorSystemBecause`, { reason: actor.reason });
@@ -207,7 +135,7 @@ export const actorLine = (actor: AuditActor): string => {
 };
 
 /** Who did it, at a list's column width: the address alone, the key's name, the conversation, or "Sandbox". */
-export const actorShort = (actor: AuditActor): string => {
+export const actorShort = (actor: AuditActor, titleOf: TitleOf): string => {
     switch (actor.kind) {
         case `member`: {
             return actor.email;
@@ -216,7 +144,7 @@ export const actorShort = (actor: AuditActor): string => {
             return t(`sandbox.sandboxAudit.actorTokenShort`, { label: actor.label });
         }
         case `agent`: {
-            return t(`sandbox.sandboxAudit.actorAgentShort`, { id: actor.conversationId });
+            return titleOf(actor.conversationId) ?? t(`sandbox.sandboxAudit.actorAgentShort`, { id: actor.conversationId });
         }
         default: {
             return t(`sandbox.sandboxAudit.actorSystemShort`);
@@ -319,6 +247,39 @@ export const entryActor = (entry: AuditEntry): EntryActor => {
     const [lead] = distinct.toSorted((a, b) => ACTOR_RANK[a.kind] - ACTOR_RANK[b.kind]);
     // SAFETY: an entry is built around at least one record, so it has at least one actor.
     return { actor: lead!, others: distinct.length - 1 };
+};
+
+// What a record is about is a conversation for these, its target the conversation's id. One deleted for good is not
+// here: there is nothing left to open.
+const ABOUT_A_CONVERSATION = /^(?:conversation\.(?!purge$)|seal\.(?!house\.)|card\.answer$)/u;
+
+/** The conversation a row leads to: the one whose agent did it, else the one it was done to. */
+export const conversationOf = (entry: AuditEntry): string | undefined => {
+    const { actor } = entryActor(entry);
+    return actor.kind === `agent` ? actor.conversationId : ABOUT_A_CONVERSATION.test(entry.action) ? entry.target : undefined;
+};
+
+/* ---- One agent run's records ---- */
+
+/** The records one run of an agent caused, as Agent runs links to them: its conversation, and when it ran. */
+export interface RunSpan {
+    readonly conversation: string;
+    readonly from: number;
+    /** The end, not included; absent while the run goes on. */
+    readonly to?: number;
+}
+
+const instant = (value: unknown): number | undefined => {
+    const at = typeof value === `string` && value !== `` ? Number(value) : Number.NaN;
+    return Number.isFinite(at) ? at : undefined;
+};
+
+/** The run an address names (`?agent=<conversation>&from=&to=`), if it names one. */
+export const runOf = (query: Readonly<Record<string, unknown>>): RunSpan | undefined => {
+    const conversation = query[`agent`];
+    const from = instant(query[`from`]);
+    const to = instant(query[`to`]);
+    return typeof conversation !== `string` || conversation === `` || from === undefined ? undefined : { conversation, from, ...(to === undefined ? {} : { to }) };
 };
 
 /** One calendar day of the list, the reader's own: its heading and its rows (a section header carries no tally). */

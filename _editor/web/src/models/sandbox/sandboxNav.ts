@@ -153,10 +153,11 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
                 ],
             },
             {
-                // What happened, read and never set: what the agents did (Activity, whose turns are the Activity
-                // extension's view; core, since an extension can be switched off), what people did (the audit log, its
-                // last part from 2026-10-17 to 2026-12-20) and what it all used. A member opens Activity alone, its turns
-                // narrowed to the conversations they may see; the daemon refuses them the other two.
+                // What happened, read and never set, each page named for what it answers since 2026-12-30: Agent runs
+                // (`activity`, whose turns are the Activity extension's view; core, since an extension can be switched off),
+                // Security & changes (`audit`, the audit trail: Agent runs' last part from 2026-10-17 to 2026-12-20) and what it
+                // all used. A member opens Agent runs alone, its turns narrowed to the conversations they may see; the daemon
+                // refuses them the other two.
                 key: `records`,
                 label: t(`sandbox.sandboxNav.records`),
                 icon: `wave-pulse`,

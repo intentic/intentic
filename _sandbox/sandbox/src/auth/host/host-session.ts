@@ -116,7 +116,8 @@ export const drainAuditInbox = async (
         if (event === undefined) {
             warn(`audit: ${name} in the inbox is not an audit event; deleted unrecorded`);
         } else {
-            record(event);
+            // SAFETY: a note is one this file wrote (`leaveAuditNote`), whose `action` came from a typed event.
+            record(event as AuditEvent);
             recorded += 1;
         }
         await rm(path, { force: true });

@@ -243,3 +243,16 @@ describe("day dividers across a clock change", () => {
         expect(labels(local(2, 29, 0, 30), local(2, 30, 9))).toEqual([`Yesterday`]);
     });
 });
+
+test("a run ends when its turn completed, or by the time its conversation's next one began when the end was never written", () => {
+    const started = (id: string, minutes: number, conversationId: string): ActivityEvent =>
+        event({ id, at: at(minutes), direction: `system`, type: `turn.started`, turnId: id, conversationId });
+    expect(toEpisodes(TURN)[0]).toMatchObject({ conversationId: `c1`, until: at(4) + 1 });
+    // Newest first: c1's cut-off run, a run elsewhere in between, then c1's next, still going.
+    const runs = toEpisodes([started(`later`, 30, `c1`), started(`elsewhere`, 20, `c2`), started(`cut-off`, 10, `c1`)]);
+    expect(runs.map((run) => [run.key, run.until])).toEqual([
+        [`later`, undefined],
+        [`elsewhere`, undefined],
+        [`cut-off`, at(30)],
+    ]);
+});

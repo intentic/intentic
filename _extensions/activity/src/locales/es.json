@@ -19,7 +19,8 @@
         "openTranscript": "Abrir la transcripción",
         "outboundCalls": "{count} llamada saliente | {count} llamadas salientes",
         "session": "sesión {sessionId}",
-        "source": "origen {sourceKey}"
+        "source": "origen {sourceKey}",
+        "changes": "{count} registro de seguridad y cambios | {count} registros de seguridad y cambios"
     },
     "episodes": {
         "today": "Hoy",
@@ -75,5 +76,5 @@
         "webchat": "Chat web",
         "you": "Tú"
     },
-    "title": "Actividad"
+    "title": "Ejecuciones de agentes"
 }

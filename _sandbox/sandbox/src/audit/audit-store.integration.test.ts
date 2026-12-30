@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AuditEvent, AuditRecord } from "@intentic/sandbox-contract/schemas/audit";
+import type { AuditAction, AuditEvent, AuditRecord } from "@intentic/sandbox-contract/schemas/audit";
 import { GENESIS_HASH, sealRecord } from "./audit-chain.js";
 import { fileAuditLog } from "./audit-store.js";
 
@@ -13,8 +13,8 @@ const failOnWarn = (message: string, error: Error): never => {
 };
 
 const owner = { kind: "member", email: "owner@example.com", role: "owner" } as const;
-const event = (action: string): AuditEvent => ({ actor: owner, action });
-const eventOn = (action: string, target: string): AuditEvent => ({ actor: owner, action, target });
+const event = (action: AuditAction): AuditEvent => ({ actor: owner, action });
+const eventOn = (action: AuditAction, target: string): AuditEvent => ({ actor: owner, action, target });
 
 // Writes a chain of records at the given times straight into their month files, as an older build would have.
 const seed = async (historyRoot: string, times: readonly number[]): Promise<AuditRecord[]> => {
