@@ -247,8 +247,8 @@ catalogs:
       specifier: 0.180.0
       version: 0.180.0
     '@opencode/client':
-      specifier: 2.6.7
-      version: 2.6.7
+      specifier: 2.7.0
+      version: 2.7.0
     '@opentelemetry/api':
       specifier: 1.10.0
       version: 1.10.0
@@ -3217,7 +3217,7 @@ importers:
         version: 0.180.0
       '@opencode/client':
         specifier: 'catalog:'
-        version: 2.6.7(effect@4.1.0)
+        version: 2.7.0(effect@4.1.0)
       '@orpc/client':
         specifier: 'catalog:'
         version: 1.17.4(@opentelemetry/api@1.10.0)
@@ -5553,8 +5553,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@opencode/client@2.6.7':
-    resolution: {integrity: sha512-fNna0WhAGtfW6PTRwFM469bhlXDzK5JbXWQTCTVa5lJBYIEWr/fbSdeS9a2AVfXbUdD0KeD5e+0TQY5iVNhjmA==}
+  '@opencode/client@2.7.0':
+    resolution: {integrity: sha512-o2KF++i1Td+06a1rtfZa02IVeuHXmXoAWB53iVLmrQDsPep/ChjZ0axxVEmHzJNLntnDO2t/w2nzSIOf1ykDjA==}
     peerDependencies:
       effect: 4.1.0
       solid-js: '>=1.9.0'
@@ -5564,11 +5564,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.6.7':
-    resolution: {integrity: sha512-RG/QTyeAax5sHiHyJpkhboiSHOxcrFGbMgHUGAWpLwkfcFZkBLIm2d0/sefzDb1BMyEnkltj7AOXeE4oOUBc8Q==}
+  '@opencode/protocol@2.7.0':
+    resolution: {integrity: sha512-CX7BXs/YyvHhIRjtkrxaxT+R0dTGF3ZhjrZPrtV9EnPV5gWTTgw/0+d6nWI7RRgkL38KUfU8ySVWwZK7triwtw==}
 
-  '@opencode/schema@2.6.7':
-    resolution: {integrity: sha512-kxcds3f+0CW9Xq1muuxgroPVezREYdsEpi8mixQTXaoebEwO/1/6zDIkRq3O7DPokyYGkVkFyTz1FMbtbrDXUQ==}
+  '@opencode/schema@2.7.0':
+    resolution: {integrity: sha512-GOUYZgMkuWpzKYnL0gBIysU15+BESSFr17ATZWtgJKX+LVavOpPK/f9fBoViccJlobP91tb9BQbfShv1dZROZQ==}
 
   '@opentelemetry/api-config@0.303.0':
     resolution: {integrity: sha512-tpMc1X29W4e7YH8BzHxXPZJUXVQ8QwEngXUVq0QgzlgB8IhBIh7MvZ8EO8t1HWAo1Jo3ZX0FEqEMYpHwn2DBzw==}
@@ -13191,19 +13191,19 @@ snapshots:
   '@openai/codex@0.180.0-win32-x64':
     optional: true
 
-  '@opencode/client@2.6.7(effect@4.1.0)':
+  '@opencode/client@2.7.0(effect@4.1.0)':
     dependencies:
-      '@opencode/protocol': 2.6.7
-      '@opencode/schema': 2.6.7
+      '@opencode/protocol': 2.7.0
+      '@opencode/schema': 2.7.0
     optionalDependencies:
       effect: 4.1.0
 
-  '@opencode/protocol@2.6.7':
+  '@opencode/protocol@2.7.0':
     dependencies:
-      '@opencode/schema': 2.6.7
+      '@opencode/schema': 2.7.0
       effect: 4.1.0
 
-  '@opencode/schema@2.6.7':
+  '@opencode/schema@2.7.0':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
