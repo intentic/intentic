@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type Ask, checkMachine, type Proof, startOf } from "./machine.mjs";
+import { type Ask, checkMachine, type Proof, startsOf } from "./machine.mjs";
 
 const sha = (...b: Uint8Array[]): Buffer => {
     const h = createHash("sha256");
@@ -96,8 +96,10 @@ test("what a real chip said is understood", { skip: !process.env["PROOF"] }, asy
     const { Attested } = JSON.parse(readFileSync(`${from}/proof.json`, "utf8")) as { Attested: Proof };
     const nonce = Buffer.from(readFileSync(`${from}/nonce`, "utf8").trim(), "hex");
     const kernel = readFileSync(`${from}/kernel.efi`);
-    const start = await startOf(kernel, readFileSync(`${from}/shimx64.efi`));
-    assert.notEqual(start, await startOf(kernel));
-    const seen = await checkMachine(Attested, { nonce, releases: new Map([[start, "this one"]]) });
+    const byShim = await startsOf(kernel, readFileSync(`${from}/shimx64.efi`));
+    const alone = await startsOf(kernel);
+    assert.equal(new Set([...byShim, ...alone]).size, 6);
+    await refused(Attested, { nonce, releases: new Map(alone.map((start) => [start, "this one"])) }, /accepted release/);
+    const seen = await checkMachine(Attested, { nonce, releases: new Map(byShim.map((start) => [start, "this one"])) });
     assert.deepEqual(seen.good ? seen.release : seen.why, "this one");
 });

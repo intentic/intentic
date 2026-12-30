@@ -236,10 +236,18 @@ pub fn after(things: Vec<Vec<u8>>) -> Vec<u8> {
     r
 }
 
-/// What register 4 holds when the firmware starts `next` the way it started what runs, `was`: the sums of the programs that are
-/// started one after the other. `None` when this start's own number cannot be explained, because then the next one cannot be
-/// foretold.
-pub fn Chip.foretell(c: Chip, was: Vec<Vec<u8>>, next: Vec<Vec<u8>>) -> Option<Vec<u8>> needs { Kernel } {
+/// A program by either of the sums a start can write down for it.
+pub struct Sums {
+    /// All of it but its check number and its signature, as the firmware takes it of what it starts itself.
+    pub signed: Vec<u8>
+    /// The whole file: shim has the firmware sum up the kernel, and where the firmware refuses the first way for that (AMI's on an
+    /// ASUS G731GV does), shim asks for this one.
+    pub whole: Vec<u8>
+}
+
+/// What register 4 holds when the firmware starts `next` the way it started what runs, `was`: the programs that are started one
+/// after the other. `None` when this start's own number cannot be explained, because then the next one cannot be foretold.
+pub fn Chip.foretell(c: Chip, was: Vec<Sums>, next: Vec<Sums>) -> Option<Vec<u8>> needs { Kernel } {
     let log = read_file(LOG) catch { std.os.Errno { .. } => return .None }
     let things = started_things(log.view_of())
     let now = c.register(4) catch { std.os.Errno { .. } => return .None }
@@ -247,30 +255,35 @@ pub fn Chip.foretell(c: Chip, was: Vec<Vec<u8>>, next: Vec<Vec<u8>>) -> Option<V
     .Some(after(in_place_of(things, was, next)?))
 }
 
-/// The same things with other programs among them. `None` when the ones before are not all there.
-pub fn in_place_of(things: Vec<Vec<u8>>, was: Vec<Vec<u8>>, next: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
+/// The same things with other programs among them, each by the sum that was taken of the one before. `None` when the ones before
+/// are not all there.
+pub fn in_place_of(things: Vec<Vec<u8>>, was: Vec<Sums>, next: Vec<Sums>) -> Option<Vec<Vec<u8>>> {
     if was.len() != next.len() { return .None }
     let out = things.clone()
     for n in 0..was.len() {
         let last: Option<u64> = .None
-        for i in 0..things.len() { if things[i] == was[n] { last = .Some(i) } }
-        out[last?] = next[n].clone()
+        for i in 0..things.len() { if things[i] == was[n].signed || things[i] == was[n].whole { last = .Some(i) } }
+        let at = last?
+        out[at] = if things[at] == was[n].signed { next[n].signed.clone() } else { next[n].whole.clone() }
     }
     .Some(out)
 }
 
 /// The usual course of a start: the firmware says that it starts something, draws a line, and names the program; shim, when it
 /// is that, names the kernel. A stick picked from a menu can leave more behind than that, and the disk afterwards does not.
-pub fn plain_start(programs: Vec<Vec<u8>>) -> Vec<u8> {
+pub fn plain_start(programs: Vec<Sums>) -> Vec<u8> {
     let things: Vec<Vec<u8>> = [
         [x for x in std.crypto.sha256(b"Calling EFI Application from Boot Option")]
         [x for x in std.crypto.sha256(zeros(4))]
     ]
-    for p in programs { things.push(p.clone()) }
+    for p in programs { things.push(p.signed.clone()) }
     after(things)
 }
 
-/// The sum the firmware takes of a program: all of it but its check number and its signature.
+/// The sums of a program, or none when it is not one.
+pub fn program_sums(p: [u8]) -> Option<Sums> { .Some(Sums { signed: program_sum(p)?, whole: [x for x in std.crypto.sha256(p)] }) }
+
+/// All of a program but its check number and its signature.
 pub fn program_sum(p: [u8]) -> Option<Vec<u8>> {
     let entry = signature_entry(p)?
     let check = le32(p, 60).to_u64() + 24 + 64

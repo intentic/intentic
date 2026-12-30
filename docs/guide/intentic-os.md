@@ -18,10 +18,10 @@ A stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where
 
 ## With Secure Boot on
 
-PCs know Microsoft's key, so the first start stops at **Security Violation**. Confirm ours once, with arrows and Enter:
+The first start stops at **Security Violation**. Confirm ours once, with arrows and Enter:
 
 1. **OK**, then any key within ten seconds
-2. **Enroll key from disk ▸ INTENTIC ▸ intentic-key.cer**
+2. **Enroll key from disk ▸ INTENTIC ▸ intentic-key.cer** (one of two INTENTICs has it)
 3. **Continue ▸ Yes ▸ Reboot**
 
 If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (F2 or Del), or turn Secure Boot off.

@@ -157,7 +157,7 @@ pub fn protect(node: str, passphrase: str) -> (str, Keys) needs { Kernel } fails
 
 /// Once the data is there: keeps the keys in it, and teaches the chip which starts may have the secret. `running` is what the
 /// stick starts, `next` what the disk will (`started_from`, `started_with`).
-pub fn keep_keys(node: str, keys: Keys, running: Vec<Vec<u8>>, next: Vec<Vec<u8>>) needs { Kernel } fails { std.os.Errno } {
+pub fn keep_keys(node: str, keys: Keys, running: Vec<Sums>, next: Vec<Sums>) needs { Kernel } fails { std.os.Errno } {
     if keys.recovery == "" { return () }
     save_file(RECOVERY, keys.recovery, 0o600)?
     if keys.secret.len() == 0 { return () }
@@ -233,7 +233,7 @@ priv fn chip_disk() -> Option<str> needs { Kernel } {
 
 /// Lets the system that goes into `slot` open the disk, before it has ever run. `running` and `next` are what is started for
 /// this one and for that (`started_from`).
-pub fn trust_next(slot: str, running: Vec<Vec<u8>>, next: Vec<Vec<u8>>, hash: str) needs { Kernel } fails { std.os.Errno } {
+pub fn trust_next(slot: str, running: Vec<Sums>, next: Vec<Sums>, hash: str) needs { Kernel } fails { std.os.Errno } {
     let .Some(node) = chip_disk() else { return () }
     let secret = read_file(SECRET)?
     let .Some(c) = chip() else { fail std.os.Errno { code: ENODEV } }

@@ -24,7 +24,7 @@ export interface Enrolled {
 export interface Ask {
     /** The random bytes sent to the machine, 16 to 64 of them, used once. */
     nonce: Uint8Array;
-    /** What register 4 holds under each release that is accepted (`startOf`), and what to call it. */
+    /** What register 4 can hold under each release that is accepted (`startsOf`), and what to call it. */
     releases: Map<string, string>;
     /** Left out, the machine is a stranger: the answer then says what to keep, and proves nothing about the chip. */
     enrolled?: Enrolled;
@@ -71,19 +71,22 @@ const programSum = async (program: Uint8Array): Promise<Uint8Array> => {
 };
 
 /**
- * What register 4 holds, in hexadecimal, once this `kernel.efi` was started from the disk: by `shim`, the `shimx64.efi` of a
+ * What register 4 can hold, in hexadecimal, once this `kernel.efi` was started from the disk: by `shim`, the `shimx64.efi` of a
  * release, or, on a machine installed before there was one, by the firmware itself. An update is started by the shim of the
- * release before it, so where two releases have different ones, both starts are good.
+ * release before it, so where two releases have different ones, the starts of both are good.
+ *
+ * Firmwares differ in two things, and every one of these numbers stands for these two files alone. Not all of them write down
+ * first that they start something. And shim has them sum up the kernel, which some refuse to do as for a signed program: then
+ * it is the sum of the whole file (AMI's on an ASUS G731GV does both).
  */
-export const startOf = async (kernel: Uint8Array, shim?: Uint8Array): Promise<string> =>
-    hex(
-        await after([
-            await sha256(encoder.encode("Calling EFI Application from Boot Option")),
-            await sha256(new Uint8Array(4)),
-            ...(shim ? [await programSum(shim)] : []),
-            await programSum(kernel),
-        ]),
-    );
+export const startsOf = async (kernel: Uint8Array, shim?: Uint8Array): Promise<string[]> => {
+    const line = await sha256(new Uint8Array(4));
+    const said = await sha256(encoder.encode("Calling EFI Application from Boot Option"));
+    const before = shim ? [await programSum(shim)] : [];
+    const kernels = [await programSum(kernel), ...(shim ? [await sha256(joined(kernel))] : [])];
+    const starts = [[said, line], [line]].flatMap((first) => kernels.map((last) => after([...first, ...before, last])));
+    return (await Promise.all(starts)).map(hex);
+};
 
 /** Register 11 once the system closed its disk's key to everything that starts later. */
 const closed = async (): Promise<string> => hex(await after([await sha256(encoder.encode("intentic: the data had its chance"))]));

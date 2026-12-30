@@ -93,6 +93,9 @@ test "a program's sum leaves out its check number and its signature" {
     for _ in 0..8 { signed_one.push(7) }
     assert program_sum(signed_one) == .Some(plain.clone())
     assert program_sum("not a program") == .None
+    let .Some(both) = program_sums(signed_one) else { assert false; return () }
+    assert both.signed == plain && both.whole == copied(std.crypto.sha256(signed_one))
+    assert program_sums("not a program").is_none()
 }
 
 test "a program names the certificate it was signed for, and only in its signature" {
@@ -118,24 +121,45 @@ const SHIM_SUM: str = "9e9a31db05a5df7f3ac1def4633eae26fb2ead788c0642fddcc103067
 const STICK_SUM: str = "3177b88931e6c9125599babdda71e43a3b09eb7909029b305bb04a8afd3c9f36"
 
 test "a start by shim is foretold: the firmware names shim, and shim the kernel" {
-    let shim = unhex(SHIM_SUM) ?? []
-    let kernel = unhex(STICK_SUM) ?? []
-    assert hex(plain_start([shim.clone(), kernel.clone()])) == "80dfa3c69634a10af3eca776e47131963c221995de4b428291608991a4285aca"
-    assert plain_start([shim.clone(), kernel.clone()]) != plain_start([kernel.clone()])
+    let shim = Sums { signed: unhex(SHIM_SUM) ?? [], whole: sum("shim") }
+    let kernel = Sums { signed: unhex(STICK_SUM) ?? [], whole: sum("kernel") }
+    let alone = plain_start([Sums { signed: kernel.signed.clone(), whole: [] }])
+    let by_shim = plain_start([shim, kernel])
+    assert hex(by_shim) == "80dfa3c69634a10af3eca776e47131963c221995de4b428291608991a4285aca"
+    assert by_shim != alone
+}
+
+/// What an ASUS G731GV wrote (AMI's firmware G731GV.309, Secure Boot on), and what its chip then held: nothing before the line,
+/// shim by the sum of a signed program, and the kernel by that of its file. Its first update went back, the start being foretold
+/// with the other sum.
+const ASUS_KERNEL: str = "c18ff47a61ebff6ed8870f8d3412659f69191ac726d7c0ca91c4c1a9394977fa"
+const ASUS_NEXT: str = "6379436a61372897cc91adbf6697e87388aee7ebceac4a68746b1f033dfa6ee4"
+
+test "a firmware that has shim sum up the whole kernel file is followed in that" {
+    let shim = Sums { signed: unhex(SHIM_SUM) ?? [], whole: sum("shim") }
+    let same = Sums { signed: unhex(SHIM_SUM) ?? [], whole: sum("shim") }
+    let old = Sums { signed: sum("signed old"), whole: unhex(ASUS_KERNEL) ?? [] }
+    let new = Sums { signed: sum("signed new"), whole: unhex(ASUS_NEXT) ?? [] }
+    let things: Vec<Vec<u8>> = [copied(std.crypto.sha256(zeros(4))), unhex(SHIM_SUM) ?? [], unhex(ASUS_KERNEL) ?? []]
+    assert hex(after(things)) == "238e1bd23b786fb9120b6eb3260a4251d84dfffa46576c1e76f22fbfdc55fc97"
+    let .Some(next) = in_place_of(things, [shim, old], [same, new]) else { assert false; return () }
+    assert hex(after(next)) == "8634894d91943734ce1b129ae99ef4742313ce773bf888b7f6c1319714477e7e"
 }
 
 priv fn sum(word: str) -> Vec<u8> { copied(std.crypto.sha256(word)) }
+/// A program by that name, by either sum.
+priv fn program(word: str) -> Sums { Sums { signed: sum(word), whole: sum("all of $word") } }
 
 test "the next start is this one with other programs in the same places" {
     let things: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim"), sum("old")]
     let kernel: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim"), sum("new")]
     let both: Vec<Vec<u8>> = [sum("menu"), sum("line"), sum("shim 2"), sum("new")]
-    assert in_place_of(things, [sum("old")], [sum("new")]) == .Some(kernel)
-    assert in_place_of(things, [sum("shim"), sum("old")], [sum("shim 2"), sum("new")]) == .Some(both)
+    assert in_place_of(things, [program("old")], [program("new")]) == .Some(kernel)
+    assert in_place_of(things, [program("shim"), program("old")], [program("shim 2"), program("new")]) == .Some(both)
     // The same system picked twice from a menu: the last is the one that runs.
     let twice: Vec<Vec<u8>> = [sum("old"), sum("new")]
-    assert in_place_of([sum("old"), sum("old")], [sum("old")], [sum("new")]) == .Some(twice)
+    assert in_place_of([sum("old"), sum("old")], [program("old")], [program("new")]) == .Some(twice)
     // What cannot be explained is not guessed at.
-    assert in_place_of(things, [sum("other")], [sum("new")]) == .None
-    assert in_place_of(things, [sum("old")], [sum("shim"), sum("new")]) == .None
+    assert in_place_of(things, [program("other")], [program("new")]) == .None
+    assert in_place_of(things, [program("old")], [program("shim"), program("new")]) == .None
 }

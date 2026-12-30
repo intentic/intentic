@@ -148,21 +148,21 @@ pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std
 
 /// The sums of the programs that are started one after the other from a slot's place, or, when a stick is asked, from the one
 /// it starts from itself.
-pub fn started_from(node: str, label: str) -> Option<Vec<Vec<u8>>> needs { Kernel } fails { std.os.Errno } {
+pub fn started_from(node: str, label: str) -> Option<Vec<Sums>> needs { Kernel } fails { std.os.Errno } {
     open_boot(node)?
     defer close_boot()
     let p = if label == "" { as_fallback() } else { start_place(label) }
     let kernel = kernel_in(p)
-    let last = program_sum(read_file(kernel)?.view_of())?
+    let last = program_sums(read_file(kernel)?.view_of())?
     if kernel == on_boot(p.kernel) { return .Some([last]) }
-    .Some([program_sum(read_file(on_boot(p.shim))?.view_of())?, last])
+    .Some([program_sums(read_file(on_boot(p.shim))?.view_of())?, last])
 }
 
 /// The same of a kernel that `put_kernel` has still to put anywhere.
-pub fn started_with(kernel: [u8]) -> Option<Vec<Vec<u8>>> needs { Kernel } fails { std.os.Errno } {
-    let last = program_sum(kernel)?
+pub fn started_with(kernel: [u8]) -> Option<Vec<Sums>> needs { Kernel } fails { std.os.Errno } {
+    let last = program_sums(kernel)?
     if !by_shim() { return .Some([last]) }
-    .Some([program_sum(read_file("$START_FILES/shimx64.efi")?.view_of())?, last])
+    .Some([program_sums(read_file("$START_FILES/shimx64.efi")?.view_of())?, last])
 }
 
 /// Whether this PC would start such a kernel. With Secure Boot on, shim stops at one that is not signed with the key its owner
