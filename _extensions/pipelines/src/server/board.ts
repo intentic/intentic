@@ -8,9 +8,10 @@ import {
     type CiJobsResponse,
     CiRunParamSchema,
     type PipelineJob,
+    type PipelineRun,
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
-import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
+import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUN_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
 import { workflowOf } from "../ciStreaks.js";
 import { branchPushOf } from "./branch-fixer/branch-push.js";
 import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
@@ -27,7 +28,7 @@ import { resolveRun, type RunJob } from "./workflow-graph.js";
    graph drawn here from the run's workflow file; a failure set aside; and Fix, which starts the turn as whoever pressed
    (`api.caller`, handed back to POST /agent). A refusal the daemon answered comes back with its status and words. */
 
-type Answer = BoardRuns | CiJobsResponse | CiFixResponse | CiVerdictResponse | { readonly ok: true } | { readonly error: string };
+type Answer = BoardRuns | { readonly run: PipelineRun } | CiJobsResponse | CiFixResponse | CiVerdictResponse | { readonly ok: true } | { readonly error: string };
 
 const json = (status: number, body: Answer): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -151,6 +152,10 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
         }
         if (request.method !== "POST") {
             return undefined;
+        }
+        if (route === RUN_ROUTE) {
+            const input = await bodyOf(request, CiRunParamSchema);
+            return input instanceof Response ? input : json(200, { run: await repair.daemon.run(input.repo, input.runId) });
         }
         if (route === JOBS_ROUTE) {
             const input = await bodyOf(request, CiRunParamSchema);

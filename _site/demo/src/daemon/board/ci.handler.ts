@@ -7,7 +7,7 @@ import {
     CiRunParamSchema,
 } from "@intentic/sandbox-contract/schemas/ci";
 import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { cancelCi, ciJobs, ciRunsResponse, dispatchCi, forgetCi, rerunCi } from "../../fixture/ci";
+import { cancelCi, ciJobs, ciRun, ciRunsResponse, dispatchCi, forgetCi, rerunCi } from "../../fixture/ci";
 import { demoMode, demoQuiet } from "../../mode";
 import { pushRuntime } from "../runtimePush";
 import { putCard, workCard } from "./workCards";
@@ -75,6 +75,10 @@ const PIPELINES = `/x/intentic.pipelines`;
 
 export const pipelinesBackend = {
     [`GET ${PIPELINES}/runs`]: () => json(ciDoors.runs()),
+    [`POST ${PIPELINES}/run`]: async ({ request }: RawContext) => {
+        const { repo, runId } = await inputOf(CiRunParamSchema, request);
+        return json({ run: ciRun(repo, runId, Date.now(), demoQuiet()) ?? refuse(`No run ${runId} on ${repo}.`, 404) });
+    },
     [`POST ${PIPELINES}/jobs`]: async ({ request }: RawContext) => json(ciDoors.jobs(await inputOf(CiRunParamSchema, request))),
     [`POST ${PIPELINES}/forget`]: async ({ request }: RawContext) => json(forget(await inputOf(CiForgetParamSchema, request))),
     [`POST ${PIPELINES}/fix`]: async ({ request }: RawContext) => json(await fix(await inputOf(CiFixParamSchema, request))),

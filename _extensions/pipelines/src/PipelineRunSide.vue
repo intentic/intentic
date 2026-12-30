@@ -4,10 +4,10 @@ import { formatTimestamp, Icon, Section, StatusBadge, timeAgo, toneTint, ui, use
 import { computed, ref } from "vue";
 import PipelineDagGraph from "./graph/PipelineDagGraph.vue";
 import { pipelineStages } from "./graph/pipelineDag";
-import { forgeRunUrl, runOf, runRefOf } from "./runSide";
+import { forgeRunUrl, runRefOf } from "./runSide";
 import { runDuration, STATUS_TONE } from "./statusVisual";
 import { useFailureHistory } from "./useFailureHistory";
-import { usePipelines } from "./usePipelines";
+import { useRun } from "./useRun";
 import { useRunJobs } from "./useRunJobs";
 import { t } from "./i18n.js";
 
@@ -17,9 +17,8 @@ import { t } from "./i18n.js";
 
 const { input } = defineProps<{ input: SideViewInput }>();
 
-const { runs, repos } = usePipelines();
 const runRef = computed(() => runRefOf(input));
-const run = computed(() => (runRef.value === undefined ? undefined : runOf({ runs: runs.value, repos: repos.value }, runRef.value)));
+const { run, runs, repos, reading } = useRun(runRef);
 const repo = computed(() => repos.value.find((entry) => entry.repo === runRef.value?.repo));
 const page = computed(() => (runRef.value === undefined ? undefined : forgeRunUrl(runRef.value.runId, run.value, repo.value)));
 
@@ -84,16 +83,16 @@ const forgeName = computed(() => (repo.value?.host === `gitlab` ? `GitLab` : `Gi
             <div v-if="runRef === undefined" class="flex flex-1 items-center justify-center px-6 text-center text-xs text-muted">
                 {{ t(`runSide.unreadable`) }}
             </div>
-            <!-- Older than the list the sandbox keeps, or not read yet: the forge still has it. -->
+            <div v-else-if="reading || jobsLoading" class="flex flex-1 items-center justify-center" role="status" aria-busy="true" :aria-label="t(`pipelineRunRow.loadingJobs`)">
+                <Icon name="spinner" spin class="text-xl text-subtle" aria-hidden="true" />
+            </div>
+            <!-- Its forge would not say, or this sandbox cannot ask it: the run's page there is still a press away. -->
             <div v-else-if="run === undefined" class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
                 <Icon name="pipelines" class="text-2xl text-subtle" />
-                <p class="text-xs text-muted">{{ t(`runSide.notListed`, { number: runRef.runId, repo: runRef.repo }) }}</p>
+                <p class="text-xs text-muted">{{ t(`runSide.notRead`, { number: runRef.runId, repo: runRef.repo }) }}</p>
                 <a v-if="page !== undefined" :href="page" target="_blank" rel="noopener" :class="ui.textButton()">
                     {{ t(`runSide.openOn`, { forge: forgeName }) }}
                 </a>
-            </div>
-            <div v-else-if="jobsLoading" class="flex flex-1 items-center justify-center" role="status" aria-busy="true" :aria-label="t(`pipelineRunRow.loadingJobs`)">
-                <Icon name="spinner" spin class="text-xl text-subtle" aria-hidden="true" />
             </div>
             <!-- The whole graph, given the tab: pan and zoom inside it rather than a band cropped to a row. -->
             <PipelineDagGraph

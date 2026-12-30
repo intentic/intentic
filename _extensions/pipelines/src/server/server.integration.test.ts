@@ -4,7 +4,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiFailedStep, CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
-import { FIX_ROUTE } from "../backendRoutes.js";
+import { FIX_ROUTE, RUN_ROUTE } from "../backendRoutes.js";
 import { resetMainFixer } from "./main-fixer.js";
 import { opt } from "./opt.js";
 import { repairStore } from "./repair-store.js";
@@ -55,6 +55,8 @@ interface Daemon {
     failedSteps?: readonly CiFailedStep[];
     // The runs the board shows (GET /ci/runs); absent, none.
     runs?: readonly PipelineRun[];
+    // The runs the forge answers one by one (POST /ci/runs/run), listed or not; absent, it has none of them.
+    forge?: readonly PipelineRun[];
     // Where the owner placed this extension's jobs, by job id (the sandbox's `roleSetups`): a job absent from it is "Not
     // assigned", where nothing starts its agent unasked. Undefined is a sandbox whose owner never placed a job, where
     // each runs on its suggested setup.
@@ -128,6 +130,12 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
         }
         case "POST /ci/runs/list":
             return json({ runs: [] });
+        case "POST /ci/runs/run": {
+            // SAFETY: the extension's own question, as its daemon adapter sends it.
+            const { repo, runId } = (await request.json()) as { repo: string; runId: number };
+            const held = state.forge?.find((candidate) => candidate.repo === repo && candidate.runId === runId);
+            return held === undefined ? json({ message: "not found" }, 404) : json({ run: held });
+        }
         case "POST /ci/runs/failed-steps":
             return json({ steps: state.failedSteps ?? [{ job: "verify-core", id: 410, step: "Run tests", steps: ["Run tests"] }] });
         case "POST /ci/runs/passed-jobs":
@@ -442,6 +450,16 @@ test("the verdict route tells a cancelled run from a code failure, as the press 
         notCode: ["it was cancelled mid-run with no step of its own failing (verify-core / verify)"],
     });
     expect((await post("verdict", { repo: "nowhere", runId: 42 })).status).toBe(404);
+});
+
+// A link to a run the list no longer holds opened on "isn't among the recent runs": the forge still has it.
+test("the run route answers one run from its forge, on the list or not", async () => {
+    const fake = await started({ ...fresh(), runs: [], forge: [run(41, "failed")] });
+    const post = (body: object): Promise<Response> =>
+        fake.route(RUN_ROUTE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect(await (await post({ repo: "web", runId: 41 })).json()).toEqual({ run: run(41, "failed") });
+    expect((await post({ repo: "nowhere", runId: 41 })).status).toBe(404);
+    expect((await post({ repo: "web" })).status).toBe(400);
 });
 
 // A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be

@@ -207,7 +207,7 @@
         }
     },
     "runSide": {
-        "notListed": "La ejecución #{number} de {repo} no está entre las recientes que guarda el sandbox.",
+        "notRead": "No se pudo leer la ejecución #{number} de {repo}.",
         "openOn": "Abrir en {forge}",
         "run": "Ejecución {number}",
         "unreadable": "Esta pestaña no nombra ninguna ejecución."

@@ -207,7 +207,7 @@
         }
     },
     "runSide": {
-        "notListed": "Przebiegu #{number} z {repo} nie ma wśród ostatnich przebiegów, które przechowuje sandbox.",
+        "notRead": "Nie udało się odczytać przebiegu #{number} z {repo}.",
         "openOn": "Otwórz w: {forge}",
         "run": "Przebieg {number}",
         "unreadable": "Ta karta nie wskazuje żadnego przebiegu."

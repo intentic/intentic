@@ -207,7 +207,7 @@
         }
     },
     "runSide": {
-        "notListed": "L'exécution #{number} de {repo} ne fait pas partie des exécutions récentes que la sandbox conserve.",
+        "notRead": "Impossible de lire l'exécution #{number} de {repo}.",
         "openOn": "Ouvrir sur {forge}",
         "run": "Exécution {number}",
         "unreadable": "Cet onglet ne désigne aucune exécution."

@@ -18,6 +18,10 @@ export const FIX_ROUTE = `fix`;
 // presses (`CiVerdictResponse`). No daemon from before the backend answers it, and none is needed: unanswered, the row
 // offers Fix as it always did and the press says the refusal itself.
 export const VERDICT_ROUTE = `verdict`;
+// POST run { repo, runId }: one run as its forge says it is now (`{ run }`), for a run the list no longer holds: the daemon
+// keeps each repository's newest few, and a release that takes hours has left them before it ends. No daemon from before
+// the backend answers it.
+export const RUN_ROUTE = `run`;
 
 /** Why a failed run is no code failure (a runner that died, a cancel no step of its own caused), each reason in words; empty
  *  when the code is what failed, which is the one case an agent on it can fix. */

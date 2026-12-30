@@ -443,7 +443,7 @@ export const ciJobs = (repo: string, runId: number, now: number, green = false):
     if (rerun !== undefined) {
         return rerunJobs(rerun, now);
     }
-    const run = allRuns(now, green).find((candidate) => candidate.repo === repo && candidate.runId === runId);
+    const run = ciRun(repo, runId, now, green);
     if (run === undefined) {
         return [];
     }
@@ -459,6 +459,28 @@ export const ciJobs = (repo: string, runId: number, now: number, green = false):
     const failed = run.failedJobs ?? [];
     return run.host === `gitlab` ? gitlabJobs(run.createdAt, failed) : githubJobs(run.createdAt, failed, run.runId);
 };
+
+// Last week's release, which the list has long let go of and its forge still has: what a link to an old run opens on.
+export const ciRun = (repo: string, runId: number, now: number, green = false): PipelineRun | undefined =>
+    allRuns(now, green).find((run) => run.repo === repo && run.runId === runId) ??
+    (repo === `web` && runId === 4_702
+        ? {
+              repo,
+              host: `github`,
+              project: `acme/shop-web`,
+              runId,
+              title: `Release v2.3.0`,
+              workflow: `Release`,
+              trigger: `manual`,
+              branch: `main`,
+              sha: `7be20d4`,
+              status: `failed`,
+              url: `https://github.com/acme/shop-web/actions/runs/4702`,
+              createdAt: now - minutes(8 * 24 * 60),
+              durationSeconds: 8_940,
+              failedJobs: [`unit`],
+          }
+        : undefined);
 
 // The feature branch's failure is the newest run on its branch, so the rail badge stays lit truthfully. `failures` as a
 // current daemon always sends it, empty or not; only the whole recording's main is failing, and a green board has none.

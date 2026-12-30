@@ -207,7 +207,7 @@
         }
     },
     "runSide": {
-        "notListed": "Run #{number} of {repo} isn't among the recent runs the sandbox keeps.",
+        "notRead": "Couldn't read run #{number} of {repo}.",
         "openOn": "Open on {forge}",
         "run": "Run {number}",
         "unreadable": "This tab doesn't name a run."

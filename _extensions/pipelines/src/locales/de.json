@@ -207,7 +207,7 @@
         }
     },
     "runSide": {
-        "notListed": "Lauf #{number} von {repo} gehört nicht zu den letzten Läufen, die die Sandbox vorhält.",
+        "notRead": "Lauf #{number} von {repo} konnte nicht gelesen werden.",
         "openOn": "Auf {forge} öffnen",
         "run": "Lauf {number}",
         "unreadable": "Dieser Tab nennt keinen Lauf."
