@@ -17,6 +17,7 @@ import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
 import { BackupDestinationSchema } from "./git/backup.js";
 import { givenFields } from "./given-fields.js";
 import { voiceSetting } from "./voice.js";
+import { ResultsBesideSchema, SKILL_TRIALS_MAX, SkillTrialReadingSchema, SkillTrialSchema } from "./results.js";
 import {
     AiNoticeSchema,
     AuditSettingsSchema,
@@ -200,6 +201,14 @@ export const SkillSummarySchema = z.object({
     uses: SkillUsesSchema.optional().describe(
         "How often turns have loaded it lately. Absent where nothing counts (a sandbox from before the count), which is not the same as never.",
     ),
+    results: ResultsBesideSchema.optional().describe("How the conversations that loaded it turned out for the people who started them. Absent until one has been judged."),
+    trial: SkillTrialReadingSchema.optional().describe("The test of whether it helps, running or done. Absent for a skill nobody tests."),
+    testable: z
+        .boolean()
+        .optional()
+        .describe(
+            "Whether a test may hold it out of half the conversations that reach for it. Never for one that only says how to use a computer, an account or a service that is connected: without it the agent cannot reach the thing at all.",
+        ),
 });
 export type SkillSummary = z.infer<typeof SkillSummarySchema>;
 export const SkillsListSchema = z.array(SkillSummarySchema);
@@ -311,6 +320,15 @@ export const SandboxSettingsSchema = z.object({
             "Which clock this sandbox's schedules are set by, as a zone name like Europe/Warsaw. Automations that repeat on a clock fire by this, not by the machine's own time. Leave it empty and they fire by UTC, which is almost certainly not what you meant when you typed a time.",
         ),
     skills: z.array(z.string()).default(["lsp", "fileq"]).describe("Which built-in tools are switched on. A skill of your own is not listed here: it is on while the agent's copy of it exists."),
+    // (2026-12-30) Of the conversations people start that reach for one of these, half are told it is held out, and the two
+    // halves are compared on how they turned out for the person (the daemon's results/). Never one where they named it.
+    skillTrials: z
+        .array(SkillTrialSchema)
+        .max(SKILL_TRIALS_MAX)
+        .default([])
+        .describe(
+            "Which skills are being tested, and since when. Half the conversations that reach for one go without it, unless its person named it, and the two halves are compared on how they turned out.",
+        ),
     // One half of the reading a new chat gets between send and its first turn (chat-router.ts): with this on, the
     // message and one line per card are put to the same model that chooses what the chat runs on, in the same call.
     // Never asked of a draft: only a sent message is a finished one. Attended chats only: routing onto a card would

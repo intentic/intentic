@@ -13080,6 +13080,10 @@
                 "label": "Travail laissé ouvert",
                 "blurb": "Lit ce qu'une réponse terminée vous demande et ce qu'elle dit avoir laissé en suspens, pour qu'une question attende sur sa carte et non à la fin d'une longue réponse."
             },
+            "conversationResults": {
+                "label": "Résultats des conversations",
+                "blurb": "Lit une conversation deux jours après le dernier message et dit ce qu'elle a donné pour vous. Les résultats de vos skills et de vos notes en viennent."
+            },
             "spokenReply": {
                 "label": "Réponses vocales",
                 "blurb": "Les quelques phrases que vous entendez quand vous parlez à l'agent en mains libres : ce qu'il a fait et ce qu'il attend de vous, pendant que la réponse complète reste à l'écran."
@@ -15019,6 +15023,24 @@
             "phoneHome": "Accueil",
             "phoneRecents": "Applis récentes",
             "phoneKeyboardField": "Clavier pour le téléphone"
+        },
+        "results": {
+            "results": "Résultats",
+            "rightFirst": "{percent} justes du premier coup",
+            "ofConversations": "sur {count} conversation ({all} sur toutes) | sur {count} conversations ({all} sur toutes)",
+            "test": "Test",
+            "startTest": "Tester s'il aide",
+            "testMeans": "La moitié des conversations s'en passe",
+            "withIt": "Avec",
+            "without": "Sans",
+            "waitsFor": "sur {count} conversations chacune",
+            "stopTest": "Arrêter",
+            "testAgain": "Tester à nouveau",
+            "helps": "Il aide",
+            "hurts": "Il dégrade les résultats",
+            "same": "Il ne change rien",
+            "points": "{points} points (de {low} à {high})",
+            "couldntTest": "Impossible de modifier le test de {name}"
         },
         "skillPage": {
             "used": "Utilisation",

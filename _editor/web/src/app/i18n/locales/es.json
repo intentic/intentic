@@ -13080,6 +13080,10 @@
                 "label": "Trabajo pendiente",
                 "blurb": "Lee lo que una respuesta terminada te pregunta y lo que dice que dejó sin hacer, para que una pregunta espere en su tarjeta y no al final de una respuesta larga."
             },
+            "conversationResults": {
+                "label": "Resultados de conversaciones",
+                "blurb": "Lee una conversación dos días después del último mensaje y dice cómo le salió. De ahí vienen los resultados de sus skills y notas."
+            },
             "spokenReply": {
                 "label": "Respuestas habladas",
                 "blurb": "Las pocas frases que oyes al hablar con el agente en modo manos libres: qué ha hecho y qué necesita de ti, mientras la respuesta completa queda en pantalla."
@@ -15019,6 +15023,24 @@
             "phoneHome": "Inicio",
             "phoneRecents": "Apps recientes",
             "phoneKeyboardField": "Teclado para el teléfono"
+        },
+        "results": {
+            "results": "Resultados",
+            "rightFirst": "{percent} bien a la primera",
+            "ofConversations": "de {count} conversación ({all} de todas) | de {count} conversaciones ({all} de todas)",
+            "test": "Prueba",
+            "startTest": "Probar si ayuda",
+            "testMeans": "La mitad de las conversaciones va sin ella",
+            "withIt": "Con",
+            "without": "Sin",
+            "waitsFor": "de {count} conversaciones cada una",
+            "stopTest": "Detener",
+            "testAgain": "Probar de nuevo",
+            "helps": "Ayuda",
+            "hurts": "Empeora los resultados",
+            "same": "No cambia nada",
+            "points": "{points} puntos (de {low} a {high})",
+            "couldntTest": "No se pudo cambiar la prueba de {name}"
         },
         "skillPage": {
             "used": "Uso",

@@ -1,7 +1,10 @@
 import type { SkillBody, SkillDraft, SkillSummary, SkillSwitch } from "@intentic/sandbox-contract/schemas/settings";
+import { TRIAL_SIDE } from "@intentic/sandbox-contract/schemas/results";
 import { STATE_DIR } from "@intentic/constants";
 import { refuse } from "@intentic/contract-serve";
+import { RECORDED_TRIALS } from "../../fixture/skillTrials";
 import { deskEdition, freshEdition } from "../../mode";
+import { currentSettings } from "../account/preferences";
 
 // What the agent knows how to do, one of each kind the Skills catalog draws differently: the owner's own (one switched
 // off, one whose trigger line is a label rather than an occasion), a role's kit, a file dropped into the workspace with a
@@ -14,7 +17,11 @@ type DemoSkill = SkillSummary & { body: string; folder?: string; files?: readonl
 const HOUR = 3_600_000;
 const ago = (hours: number): string => new Date(Date.now() - hours * HOUR).toISOString();
 
-const own = (name: string, description: string, body: string, enabled = true, uses: SkillSummary[`uses`] = { week: 0 }): DemoSkill => ({
+// What the store's conversations came to, against which each skill's are read.
+const ALL = { judged: 412, right: 330, failed: 21 };
+const results = (judged: number, right: number, failed: number): Pick<SkillSummary, `results`> => ({ results: { own: { judged, right, failed }, all: ALL } });
+
+const own = (name: string, description: string, body: string, enabled = true, uses: SkillSummary[`uses`] = { week: 0 }, measured: Partial<SkillSummary> = {}): DemoSkill => ({
     id: name,
     name,
     description,
@@ -24,6 +31,8 @@ const own = (name: string, description: string, body: string, enabled = true, us
     editable: true,
     removable: true,
     uses,
+    testable: true,
+    ...measured,
     body,
 });
 
@@ -50,6 +59,7 @@ const codeSkills: DemoSkill[] = [
         `# Release notes\n\n1. Read the merged pull requests since the last tag: \`gh pr list --state merged --base main\`.\n2. Group them under **Added**, **Changed** and **Fixed**.\n3. One line each, written for the customer, not the reviewer.\n\nNever mention internal ticket numbers.`,
         true,
         { week: 9, last: ago(2) },
+        results(164, 144, 5),
     ),
     own(
         `refund-policy`,
@@ -64,6 +74,7 @@ const codeSkills: DemoSkill[] = [
         `# Storefront copy review\n\nRead every product page changed this week and flag claims we can't back up.`,
         true,
         { week: 1, last: ago(30) },
+        results(171, 135, 9),
     ),
     {
         id: `role:support:triage`,
@@ -76,6 +87,8 @@ const codeSkills: DemoSkill[] = [
         editable: false,
         removable: false,
         uses: { week: 4, last: ago(5) },
+        testable: true,
+        ...results(23, 20, 1),
         body: `# Triage\n\nLabel, prioritise, draft. Never promise a date.`,
         folder: `${STATE_DIR}/config/roles/support/skills/triage`,
         files: [],
@@ -90,6 +103,8 @@ const codeSkills: DemoSkill[] = [
         editable: false,
         removable: true,
         uses: { week: 6, last: ago(20) },
+        testable: true,
+        ...results(58, 49, 2),
         body: `# unsloppify\n\nSlop is text that performs instead of informs. The fix is never decoration. State the plain version.\n\n## When to load\n\nLoad this skill when a text artifact is the deliverable or a major part of one: a document, PR or commit text, release notes, a report, marketing copy.\n\n## Procedure\n\n1. Read the draft once for what it says.\n2. Strike every sentence that only performs.\n3. Say the rest plainly.`,
         folder: `.agents/skills/unsloppify`,
         files: [`references/patterns.md`, `references/phrases.txt`, `scripts/scan.sh`, `LICENSE`],
@@ -134,7 +149,18 @@ const codeSkills: DemoSkill[] = [
 // A fresh sandbox has written nothing yet, and the desk carries no code workspace's skills.
 const store: DemoSkill[] = deskEdition || freshEdition ? [] : codeSkills;
 
-const summary = ({ body: _body, folder: _folder, files: _files, ...skill }: DemoSkill): SkillSummary => skill;
+// The test the settings name, as recorded; one started in this tab has nobody in it yet.
+const trialOf = (name: string): Pick<SkillSummary, `trial`> => {
+    const started = currentSettings().skillTrials?.find(({ skill }) => skill === name);
+    const recorded = RECORDED_TRIALS[name];
+    if (started === undefined) {
+        return {};
+    }
+    const nobody = { judged: 0, right: 0, failed: 0 };
+    return { trial: recorded?.since === started.since ? recorded : { since: started.since, outcome: `running`, with: nobody, without: nobody, side: TRIAL_SIDE } };
+};
+
+const summary = ({ body: _body, folder: _folder, files: _files, ...skill }: DemoSkill): SkillSummary => ({ ...skill, ...trialOf(skill.name) });
 
 const read = ({ id }: { id: string }): SkillBody => {
     const skill = store.find((entry) => entry.id === id);

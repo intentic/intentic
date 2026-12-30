@@ -10,8 +10,10 @@ import { here, page } from "../../../../lib/routes/links";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { useExtensions } from "../../../../models/extensions/useExtensions";
 import { useSkills } from "../../environment/useSkills";
+import ResultsFact from "../ResultsFact.vue";
 import SkillDelete from "./SkillDelete.vue";
 import SkillEditor from "./SkillEditor.vue";
+import SkillTest from "./SkillTest.vue";
 import { dropDraft, heldDraft, holdDraft, NEW_SKILL } from "./skillDrafts";
 import { triggerDoubt, triggerDoubtWords } from "./skillList";
 import { useSkillSave } from "./skillSave";
@@ -22,7 +24,7 @@ import { useT } from "@intentic/ui/i18n";
 // One skill as a page: a tab of the side panel beside whatever section is open (SideSkill.vue), a sheet over Settings on a
 // phone (AgentSkills). The reader's own skill is written where it is read (<SkillEditor>); anybody else's is read as the
 // document it is. Beside it, the facts a reader asks of a skill and the list had no room for: whether turns still reach
-// for it, what it costs when they do, where it came from, and the files in its folder, each opening as a file of the
+// for it, how their conversations turned out and whether that is its doing (<SkillTest>), what it costs when they do, where it came from, and the files in its folder, each opening as a file of the
 // workspace when the folder is what the agent reads (a dropped skill is edited that way, as the file it is). What
 // becomes of the tab or sheet holding it (closed, replaced, kept) is its host's to decide, from what the page reports.
 
@@ -51,7 +53,7 @@ const emit = defineEmits<{
 }>();
 
 const creating = id === NEW_SKILL;
-const { skills, settings, loaded: listLoaded, save, remove, setEnabled, refusal } = useSkills();
+const { skills, settings, loaded: listLoaded, save, remove, setEnabled, refusal, setTested, testRefusal } = useSkills();
 const { capabilities } = useCapabilities();
 const { enabled: enabledExtensions } = useExtensions();
 
@@ -211,6 +213,7 @@ const LABEL = `text-xs text-subtle pt-0.5`;
             </header>
 
             <Notice v-if="refusal !== undefined" :of="refusal" />
+            <Notice v-if="testRefusal !== undefined" :of="testRefusal" />
 
             <Await :of="loaded" :imprint="`sandbox.skill.${id}`" :label="t(`ui.status.reading`)">
                 <!-- The detail layout the skill lands in: its properties beside its text once there is room. -->
@@ -244,6 +247,15 @@ const LABEL = `text-xs text-subtle pt-0.5`;
                                     <span class="block text-content">{{ used.lead }}</span>
                                     <span v-if="used.last !== undefined" class="block text-xs text-muted">{{ used.last }}</span>
                                 </dd>
+                            </template>
+                            <template v-if="summary.results !== undefined">
+                                <dt :class="LABEL">{{ t(`sandbox.results.results`) }}</dt>
+                                <dd class="min-w-0"><ResultsFact :results="summary.results" /></dd>
+                            </template>
+                            <!-- A test already going stays, whatever the skill became since. -->
+                            <template v-if="summary.trial !== undefined || (summary.testable && summary.enabled)">
+                                <dt :class="LABEL">{{ t(`sandbox.results.test`) }}</dt>
+                                <dd class="min-w-0"><SkillTest :skill="summary" :disabled="disabled" @test="(on: boolean) => summary !== undefined && setTested(summary, on)" /></dd>
                             </template>
                             <template v-if="words > 0">
                                 <dt :class="LABEL">{{ t(`sandbox.skillPage.size`) }}</dt>

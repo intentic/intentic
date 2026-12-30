@@ -16,6 +16,7 @@ const skills = ref<SkillSummary[]>([]);
 const body = ref<SkillBody | undefined>();
 const saveMutate = jest.fn();
 const removeMutate = jest.fn();
+const setTested = jest.fn();
 const gone = jest.fn();
 const edited = jest.fn();
 
@@ -30,6 +31,8 @@ jest.doMock(`../../environment/useSkills`, () => ({
         remove: { mutate: removeMutate },
         setEnabled: () => undefined,
         refusal: ref(undefined),
+        setTested,
+        testRefusal: ref(undefined),
     }),
 }));
 jest.doMock(`../../../../client/sandbox/useSandboxQuery`, () => ({
@@ -89,7 +92,7 @@ afterEach(() => {
     unmount();
     skills.value = [];
     body.value = undefined;
-    for (const fn of [removeMutate, gone, edited]) {
+    for (const fn of [removeMutate, setTested, gone, edited]) {
         fn.mockClear();
     }
     saveMutate.mockReset();
@@ -156,6 +159,44 @@ test(`a refused save keeps what was typed and says why beside Save`, async () =>
     expect(host.textContent).toContain(`disk is full`);
     expect(host.querySelector<HTMLTextAreaElement>(`textarea`)?.value).toBe(`Use when the user asks for meeting notes.`);
     expect(heldDraft(`notes`)).toMatchObject({ description: `Use when the user asks for meeting notes.` });
+});
+
+test(`a skill nobody tests offers the test, one that cannot go without says nothing of it`, async () => {
+    const all = { judged: 412, right: 330, failed: 21 };
+    skills.value = [own({ testable: true, results: { own: { judged: 58, right: 49, failed: 2 }, all } })];
+    body.value = { id: `notes`, name: `notes`, body: `Take notes.`, files: [] };
+    const host = mount(`notes`);
+    await settle();
+    expect(host.textContent).toContain(`84% right the first time`);
+    expect(host.textContent).toContain(`of 58 conversations (80% of all)`);
+    button(host, `Test if it helps`)?.click();
+    expect(setTested).toHaveBeenCalledWith(expect.objectContaining({ name: `notes` }), true);
+
+    skills.value = [own({ testable: false })];
+    await nextTick();
+    expect(button(host, `Test if it helps`)).toBeUndefined();
+});
+
+test(`a running test counts each half and can be stopped, a finished one says what it found and by how much`, async () => {
+    const since = `2026-12-30T00:00:00.000Z`;
+    const running = { since, outcome: `running` as const, with: { judged: 46, right: 40, failed: 1 }, without: { judged: 41, right: 33, failed: 2 }, side: 150 };
+    skills.value = [own({ testable: true, trial: running })];
+    body.value = { id: `notes`, name: `notes`, body: `Take notes.`, files: [] };
+    const host = mount(`notes`);
+    await settle();
+    expect(host.textContent).toContain(`of 150 conversations each`);
+    // How far it is, never how it is going: a test read half way and stopped there finds what is not there.
+    expect(host.textContent).not.toContain(`%`);
+    button(host, `Stop`)?.click();
+    expect(setTested).toHaveBeenLastCalledWith(expect.objectContaining({ name: `notes` }), false);
+
+    const full = { judged: 150, failed: 2 };
+    skills.value = [own({ testable: true, trial: { ...running, outcome: `hurts`, with: { ...full, right: 114 }, without: { ...full, right: 133 }, difference: { points: -13, low: -21, high: -4 } } })];
+    await nextTick();
+    expect(host.textContent).toContain(`It makes results worse`);
+    expect(host.textContent).toContain(`-13 points (-21 to -4)`);
+    button(host, `Test again`)?.click();
+    expect(setTested).toHaveBeenLastCalledWith(expect.objectContaining({ name: `notes` }), true);
 });
 
 test(`a new skill can't take a name already in the list`, async () => {

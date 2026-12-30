@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
@@ -15,6 +15,7 @@ import { filePeerStore } from "../../peers/peer-store.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { CapabilityCtx } from "../capability.js";
 import { deviceHandler, refreshDeviceSkill } from "./device.handler.js";
+import { DEVICE_REFERENCES, hostToolsNote } from "./host-skills.js";
 
 // The real first-party `devices` extension provides each OS pack; the tool surface it wraps is core.
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
@@ -77,6 +78,19 @@ test("apply installs the contributed OS pack with the core tools note and this i
         state: "pending",
         detail: "click Connect and run the one-liner on that device",
     });
+});
+
+test("every file the note sends an agent to is one the image ships, and what they hold is in no computer's own skill", () => {
+    const os = { intenticOs: { name: "intentic-os", edition: "server", version: "1", channel: "stable" } } as Parameters<typeof hostToolsNote>[0];
+    const note = hostToolsNote(os);
+    const named = [...new Set([...note.matchAll(/`(?:[^`\s]*\/)?(device-[a-z-]+\.md)`/gu)].map((match) => match[1] ?? ""))].toSorted();
+    expect(named).toEqual(["device-android.md", "device-gpu-page.md", "device-intentic-os.md", "device-programs.md", "device-screen.md"]);
+    const shipped = join(repoRoot(import.meta.url), "_sandbox/sandbox/seed-skills", DEVICE_REFERENCES.slice("/root/.claude/skills/".length));
+    for (const file of named) {
+        expect(existsSync(join(shipped, file)), file).toBe(true);
+        const headings = readFileSync(join(shipped, file), "utf8").match(/^#+ .+$/gmu) ?? [];
+        expect(headings.filter((heading) => note.includes(heading)), file).toEqual([]);
+    }
 });
 
 // (2026-10-13) An Intentic OS box says so in its facts at connect, usually long after its card was applied: its skill

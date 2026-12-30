@@ -11940,6 +11940,10 @@
                 "label": "Pozostawiona praca",
                 "blurb": "Czyta, o co pyta zakończona odpowiedź i co zostawiła niezrobione, żeby pytanie czekało na karcie, a nie na końcu długiej odpowiedzi."
             },
+            "conversationResults": {
+                "label": "Wyniki rozmów",
+                "blurb": "Czyta rozmowę dwa dni po ostatniej wiadomości i mówi, jak wyszła dla ciebie. Stąd biorą się wyniki przy skillach i notatkach."
+            },
             "spokenReply": {
                 "label": "Odpowiedzi głosowe",
                 "blurb": "Kilka zdań, które słyszysz, gdy rozmawiasz z agentem bez użycia rąk: co zrobił i czego od ciebie potrzebuje, a pełna odpowiedź zostaje na ekranie."
@@ -13879,6 +13883,24 @@
             "phoneHome": "Ekran główny",
             "phoneRecents": "Ostatnie aplikacje",
             "phoneKeyboardField": "Klawiatura dla telefonu"
+        },
+        "results": {
+            "results": "Wyniki",
+            "rightFirst": "{percent} dobrze za pierwszym razem",
+            "ofConversations": "z {count} rozmowy ({all} ze wszystkich) | z {count} rozmów ({all} ze wszystkich) | z {count} rozmów ({all} ze wszystkich)",
+            "test": "Test",
+            "startTest": "Sprawdź, czy pomaga",
+            "testMeans": "Połowa rozmów obywa się bez niej",
+            "withIt": "Z nią",
+            "without": "Bez niej",
+            "waitsFor": "z {count} rozmów po każdej stronie",
+            "stopTest": "Zatrzymaj",
+            "testAgain": "Sprawdź ponownie",
+            "helps": "Pomaga",
+            "hurts": "Pogarsza wyniki",
+            "same": "Niczego nie zmienia",
+            "points": "{points} pkt ({low} do {high})",
+            "couldntTest": "Nie udało się zmienić testu {name}"
         },
         "skillPage": {
             "used": "Użycie",

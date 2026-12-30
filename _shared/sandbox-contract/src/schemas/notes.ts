@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResultsBesideSchema } from "./results.js";
 
 // The notes agents look up when they need one, as Agent > Instructions lists them beside the instruction files every turn
 // reads (2026-12-23). Which folders hold them is declared by an extension (`contributes.notes`); what is known of each is
@@ -6,6 +7,8 @@ import { z } from "zod";
 
 // One conversation that opened a note. An open says an agent chose the note over the others it could have read, never that
 // the note helped: that is for whoever reads the conversation to judge, which is why it is named rather than only counted.
+// (2026-12-30) Since then a model judges how each conversation turned out for its person (schemas/results.ts), and a note
+// says that of the ones that opened it.
 export const NoteOpenSchema = z.object({
     conversation: z.string().describe("The conversation that opened it."),
     title: z.string().optional().describe("What that conversation is called, where it has a name."),
@@ -24,6 +27,7 @@ export const NoteSummarySchema = z.object({
         .nonnegative()
         .describe("How many conversations opened it, counted since this sandbox began counting. The one that wrote it is not among them."),
     opens: z.array(NoteOpenSchema).describe("The latest of those conversations, newest first, leaving out the ones you may not see."),
+    results: ResultsBesideSchema.optional().describe("How the conversations that opened it turned out for the people who started them. Absent until one has been judged."),
     keep: z.boolean().describe("Whether its header says `keep: true`, so it stays however long nobody opens it."),
     leaves: z
         .number()

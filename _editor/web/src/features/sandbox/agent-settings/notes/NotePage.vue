@@ -8,10 +8,11 @@ import { noteParts, withKeep } from "../../../../models/notes/noteHeader";
 import { noteNameOf, useNotes } from "../../../../models/notes/useNotes";
 import { operationKey, useOperation } from "../../../../workbench/operations/operations";
 import { useMemoryDocument } from "../memory/useMemoryDocument";
+import ResultsFact from "../ResultsFact.vue";
 
 // One note agents look up, as a page: a tab of the side panel beside whatever is open (SideNote.vue), a sheet over Settings
 // on a phone. Its words are written where they are read. Beside them, what the note cannot say about itself: which
-// conversations opened it, which is the only sign of whether it is worth keeping, and when it leaves if none does again.
+// conversations opened it and how those turned out, and when it leaves if none does again.
 
 const NOTE_DELETE = operationKey<void>()((note: string) => `agent-settings/notes/${note}/delete`);
 
@@ -127,6 +128,10 @@ watch(edited, (now) => {
                             </li>
                         </ul>
                     </dd>
+                    <template v-if="note.results !== undefined">
+                        <dt :class="LABEL">{{ t(`sandbox.results.results`) }}</dt>
+                        <dd class="min-w-0"><ResultsFact :results="note.results" /></dd>
+                    </template>
                     <!-- Only where notes leave at all: in a folder the owner pointed at, none ever does. -->
                     <template v-if="note.folder.managed">
                         <dt :class="LABEL">{{ t(`sandbox.agentNotes.removed`) }}</dt>

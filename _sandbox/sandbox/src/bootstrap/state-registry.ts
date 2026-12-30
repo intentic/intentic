@@ -114,6 +114,7 @@ import { privacyVaultDocument } from "../privacy/privacy-vault.js";
 import { panelRecordsDocument } from "../processes/panel-records.js";
 import { productUsageDocument } from "../product-usage/usage-tally.js";
 import { pushDocument } from "../push/push-store.js";
+import { resultLedgerDocument } from "../results/result-ledger.js";
 import { roleAccessStep } from "../roles/role-access-step.js";
 import { roleKitsFolderStep } from "../roles/roles-folder-step.js";
 import { rolesDocument } from "../roles/roles-store.js";
@@ -252,10 +253,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     capabilitiesDocument,
     capabilitySecretsDocument,
     extensionSecretsDocument,
+    extensionHoldsDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionHoldsDocument,
     extensionDevDocument,
     extensionEnablementDocument,
     dismissalsDocument,
@@ -304,11 +305,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
+    hostEnrollmentsDocument,
+    hostPairConsumedDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    hostEnrollmentsDocument,
-    hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
@@ -330,6 +331,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     panelRecordsDocument,
     productUsageDocument,
     pushDocument,
+    resultLedgerDocument,
     rolesDocument,
     ruleFiringsDocument,
     runnerStopsDocument,
@@ -356,11 +358,11 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
+    secretProgramGuardsDocument,
+    secretMarksDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
-    secretProgramGuardsDocument,
-    secretMarksDocument,
     secretNotesDocument,
     sandboxSecretsDocument,
     secretUsesDocument,

@@ -9,6 +9,9 @@ import { accountGroupOf } from "../capabilities/account-skills.js";
 import { listRoleSkills, readRoleSkill, roleSkillsRoot } from "../roles/role-kit.js";
 import { loadedSkillsRoot, skillWriterOf } from "../store/loaded-skills.js";
 import { readSkillUses } from "../store/skills/skill-uses.js";
+import { opt } from "../opt.js";
+import { readResultLedger } from "../results/result-ledger.js";
+import { resultsBeside, trialReading } from "../results/result-tally.js";
 import { parseSkillFile, scanSkillFolders, SKILL_FILE, skillDocument } from "../skill-file.js";
 import { retiredSkillReason } from "./skill-retirement.js";
 import { bakedSkillNames, bakedSkillText, isBakedSkill, listOwnSkills, ownSkillDir, ownSkillOn } from "./skills.js";
@@ -144,9 +147,23 @@ export const skillInventory = async (services: Services): Promise<SkillSummary[]
 
     // Joined by name, the one key a skill tool and a file read both carry; every row answers once the count exists, a
     // skill no turn has loaded since as zero.
-    const uses = await readSkillUses(services.config.historyRoot);
-    return rows.map((row) => ({ ...row, uses: uses.get(row.name) ?? { week: 0 } }));
+    const { historyRoot } = services.config;
+    const [uses, ledger] = await Promise.all([readSkillUses(historyRoot), readResultLedger(historyRoot)]);
+    return rows.map((row) => {
+        const trial = settings.skillTrials.find(({ skill }) => skill === row.name);
+        return {
+            ...row,
+            uses: uses.get(row.name) ?? { week: 0 },
+            ...opt("results", resultsBeside(ledger, (_id, { skills }) => skills.includes(row.name))),
+            ...opt("trial", trial === undefined ? undefined : trialReading(ledger, trial)),
+            testable: testable(row),
+        };
+    });
 };
+
+// Whether half the conversations could go without it: never one that says how to work something of the owner's (a computer,
+// an account, a server) or of the sandbox itself, where going without is the work not done rather than done worse.
+const testable = ({ origin, switchable, id }: SkillSummary): boolean => origin !== "capability" && (origin !== "builtin" || switchable || id.includes(":"));
 
 // A baked tool's description, parsed from the registry's own skill text so there's no second copy to disagree with it;
 // read from the registry since an off tool has no file on disk.

@@ -109,6 +109,17 @@ export const CORE_MODEL_ROLES = [
         setup: "low",
     },
     {
+        // Reads what a person wrote and was told in one conversation, once nobody has written in it for two days, and how the
+        // ones they opened meanwhile began (the daemon's results/judge-chore.ts), about 4,000 tokens. Medium: over 30 real
+        // conversations a small model passed work as fine that its person had called broken in another one (2026-12-30).
+        id: "conversation-results",
+        label: "Conversation results",
+        blurb: "Reads a conversation two days after it went quiet and says how it turned out for you. The results on your skills and notes come from this.",
+        kind: "helper",
+        icon: "check-circle",
+        setup: "medium",
+    },
+    {
         // One reading answering both halves of "what does this chat open on": an offered `provider:model` line with an
         // effort and an account, and a role id, each a classification over a fixed list rather than free text. The
         // id predates the role half and stays as it is, since it is what a settings file already carries.

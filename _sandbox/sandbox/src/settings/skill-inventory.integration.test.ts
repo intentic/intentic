@@ -14,6 +14,7 @@ import { recordSkillUses } from "../store/skills/skill-uses.js";
 import { stampSkill } from "../store/loaded-skills.js";
 import { roleSkillsRoot, writeRoleSkill } from "../roles/role-kit.js";
 import { scanSkillFolders, SKILL_FILE } from "../skill-file.js";
+import { recordJudged, recordReach, recordSkillsHad } from "../results/result-ledger.js";
 import { ownSkillDir, reconcileBakedSkills, switchOwnSkill, writeOwnSkill } from "./skills.js";
 
 // The image's own plugin dirs; none by default, as on a bare dev run.
@@ -160,6 +161,28 @@ test("whatever sits in the loaded folder is told apart: a connection's, a featur
         expect(rowFor(rows, id)).toMatchObject({ origin: "dropped", removable: true, editable: false, switchable: false });
         expect(rowFor(rows, id).owner).toBeUndefined();
     }
+});
+
+// Going without how to work a connection, or the sandbox itself, is work not done rather than done worse, so those are never tested.
+test("a row says how the work that had it turned out, how its test stands, and whether it may be tested", async () => {
+    const root = temp();
+    const loaded = join(root, ".agents", "skills");
+    for (const name of ["house-rules", "github", "approvals"]) {
+        await writeSkill(loaded, name, `Use for ${name}.`);
+    }
+    const trial = { skill: "house-rules", since: "2026-12-30T00:00:00.000Z" };
+    const services = stubServices(root, [{ id: "github", kind: "cli", config: { provider: "github" } }], SandboxSettingsSchema.parse({ skills: ["lsp"], skillTrials: [trial] }));
+    for (const [id, held, result] of [["a", false, "right"], ["b", true, "corrected"]] as const) {
+        await recordReach(`${root}-history`, id, trial, held);
+        await recordSkillsHad(`${root}-history`, id, held ? [] : ["house-rules"]);
+        await recordJudged(`${root}-history`, id, { at: 1, result, corrections: held ? 1 : 0, why: "" });
+    }
+
+    const rows = await skillInventory(services);
+    expect(rowFor(rows, "house-rules")).toMatchObject({ testable: true, trial: { since: trial.since }, results: { own: { judged: 1, right: 1 }, all: { judged: 2, right: 1 } } });
+    expect(rowFor(rows, "lsp").testable).toBe(true);
+    expect(rowFor(rows, "lsp").trial).toBeUndefined();
+    expect([rowFor(rows, "github").testable, rowFor(rows, "approvals").testable]).toEqual([false, false]);
 });
 
 // Every id `skillInventory` mints must read back the same skill; opening the wrong text is worse than failing to open.

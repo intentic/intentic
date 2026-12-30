@@ -67,8 +67,8 @@ export const SETTINGS_SECTIONS: Readonly<Record<string, Section>> = {
 
 // About this sandbox and the machines it has: whether its own files are backed up as a copy, which paired machine heavy work
 // goes to, the graphics card it may borrow. And which repository's own checks were agreed to, which is asked again where the
-// repository arrives.
-export const SETTINGS_LEFT_OUT: readonly Key[] = ["stateCopy", "offload", "gpu", "adoptedChecks"];
+// repository arrives. And which skills are being tested, by conversations only this sandbox has.
+export const SETTINGS_LEFT_OUT: readonly Key[] = ["stateCopy", "offload", "gpu", "adoptedChecks", "skillTrials"];
 
 const DEFAULTS = SandboxSettingsSchema.parse({});
 

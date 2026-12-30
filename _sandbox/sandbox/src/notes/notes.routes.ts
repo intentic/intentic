@@ -6,6 +6,7 @@ import { listedTo, provenanceOf } from "../auth/fleet-scope.js";
 import type { Services } from "../composition.js";
 import { sharedTitleOf } from "../conversations/seal/seal-family.js";
 import { opt } from "../opt.js";
+import { noteResults } from "../results/note-results.js";
 import { fencedTo } from "../workspace/layout/workspace-fence.js";
 import { workspaceReads } from "../workspace/workspace-reads.js";
 import { noteInventory } from "./note-inventory.js";
@@ -22,11 +23,11 @@ export const createNotesRoutes = (services: Services) => {
                 const entry = services.agents.entry(open.conversation);
                 return entry === undefined || !listedTo(context.actor.reach, provenanceOf(entry)) ? [] : [{ ...open, ...opt("title", sharedTitleOf(entry)) }];
             };
-            const folders = await noteInventory(services);
+            const [folders, resultsOf] = await Promise.all([noteInventory(services), noteResults(services)]);
             return {
                 folders: folders.map((folder) => ({
                     ...folder,
-                    notes: folder.notes.filter(readable).map((note) => ({ ...note, opens: note.opens.flatMap(named) })),
+                    notes: folder.notes.filter(readable).map((note) => ({ ...note, opens: note.opens.flatMap(named), ...opt("results", resultsOf(note.path)) })),
                 })),
             };
         }),

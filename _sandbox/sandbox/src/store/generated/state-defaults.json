@@ -853,6 +853,12 @@
         "since": "2026-12-03"
       }
     ],
+    "skillTrials": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ],
     "skills": [
       {
         "value": [

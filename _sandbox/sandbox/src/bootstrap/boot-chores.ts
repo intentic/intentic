@@ -14,6 +14,7 @@ import { pruneTurnRecordings } from "../browser/media/recordings.js";
 import { deleteAgedConversations } from "../conversations/registry/transcript-retention.js";
 import { cacheDirsOf, rawOutputDirsOf, removeAgedCaptures, RETENTION_KINDS, type RetentionDeps, type RetentionPass, runRetentionSweep } from "../retention/retention-sweep.js";
 import { unopenedNotesChore } from "../notes/unopened-notes.js";
+import { judgeQuietChore } from "./judge-wiring.js";
 import { orphanCheckoutsChore } from "../conversations/worktrees/orphan-checkouts.js";
 import { branchCheckoutsChore } from "../conversations/worktrees/branches/branch-checkouts.js";
 import { liveBranchStarts } from "../conversations/land/branch/branch-repos.js";
@@ -159,6 +160,8 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
         ...(role.roots ? dataRetentionChores(phase) : []),
         // Notes no conversation opened in a long while (notes/note-life.ts); a runner keeps none of its own.
         ...(role.roots ? [unopenedNotesChore(services)] : []),
+        // How the conversations that went quiet turned out for whoever started them (results/).
+        ...(role.roots ? [judgeQuietChore(services)] : []),
         // What arrived from outside, let go once no agent could still flag it (blocks/).
         ...(role.roots ? [{ name: "blocks-inputs", everyMs: DAY_MS, run: () => services.blocks.expire() }] : []),
         ...(role.roots

@@ -6,7 +6,8 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { conversationFence } from "../../../auth/caller-fence.js";
-import { parentOfActor, supervisorOf } from "../../../auth/principal.js";
+import { parentOfActor } from "../../../auth/principal.js";
+import { rootConversationOf } from "../../../conversations/people/root-conversation.js";
 import { compactedSinceLastTurn, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { capRole, roleFence, type TurnRole, turnRole } from "../../../roles/roles.js";
 import type { ConversationTurn } from "../../../seams/turn-starter.js";
@@ -131,33 +132,12 @@ const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined
 const toolSearchReaches = (runtime: TurnRuntime): boolean =>
     providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
 
-// Further up than any nesting the sandbox allows (SUBAGENT_DEPTH), so a loop in the records cannot hold a turn; the same
-// bound decide/proceed.ts walks the same chain with.
-const MAX_HOPS = 16;
-
-/** The conversation a turn's prompt and tool-loading arms are drawn for: the top of the tree it hangs in, walked up the
- *  conversations that started it (supervisorOf). A child drawing arms of its own composed another system prompt and
+/** The conversation a turn's prompt and tool-loading arms are drawn for: the top of the tree it hangs in. A child drawing arms of its own composed another system prompt and
  *  tool list than its parent's in about seven of eight spawns (three arms held out at half by default), so neither it
  *  nor its siblings could read the prefix the parent had cached; drawn for the tree, the parent, its children and theirs
  *  draw alike (2026-12-03, child-prompt-parity.test.ts). The experiments then count a tree's turns in its root's arm
- *  rather than each spawn as a fresh draw. Where a record up the chain is gone, the last id named stands. Undefined for a
- *  turn with no conversation. */
-export const armKeyOf = (
-    entry: Pick<PersistedAgent, "id" | "identity"> | undefined,
-    entryOf: (id: string) => Pick<PersistedAgent, "id" | "identity"> | undefined,
-): string | undefined => {
-    let key = entry?.id;
-    let current = entry;
-    for (let hop = 0; current !== undefined && hop < MAX_HOPS; hop += 1) {
-        const up = supervisorOf(current.identity);
-        if (up === undefined) {
-            break;
-        }
-        key = up;
-        current = entryOf(up);
-    }
-    return key;
-};
+ *  rather than each spawn as a fresh draw. */
+export const armKeyOf = rootConversationOf;
 
 type Loading = Omit<TurnPremise["arms"], "map"> & {
     readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand" | "contextPrune" | "meterLine">;

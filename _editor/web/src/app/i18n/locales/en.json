@@ -13080,6 +13080,10 @@
                 "label": "Left-open work",
                 "blurb": "Reads what a finished reply asks you and what it says it left undone, so a question waits on its card and not at the end of a long reply."
             },
+            "conversationResults": {
+                "label": "Conversation results",
+                "blurb": "Reads a conversation two days after it went quiet and says how it turned out for you. The results on your skills and notes come from this."
+            },
             "spokenReply": {
                 "label": "Spoken replies",
                 "blurb": "The few sentences you hear when you talk to the agent hands-free: what it did and what it needs from you, while the full reply stays on screen."
@@ -15019,6 +15023,24 @@
             "phoneHome": "Home",
             "phoneRecents": "Recent apps",
             "phoneKeyboardField": "Keyboard for the phone"
+        },
+        "results": {
+            "results": "Results",
+            "rightFirst": "{percent} right the first time",
+            "ofConversations": "of {count} conversation ({all} of all) | of {count} conversations ({all} of all)",
+            "test": "Test",
+            "startTest": "Test if it helps",
+            "testMeans": "Half the conversations go without it",
+            "withIt": "With",
+            "without": "Without",
+            "waitsFor": "of {count} conversations each",
+            "stopTest": "Stop",
+            "testAgain": "Test again",
+            "helps": "It helps",
+            "hurts": "It makes results worse",
+            "same": "It makes no difference",
+            "points": "{points} points ({low} to {high})",
+            "couldntTest": "Couldn't change the test of {name}"
         },
         "skillPage": {
             "used": "Used",

@@ -13080,6 +13080,10 @@
                 "label": "Offen gelassene Arbeit",
                 "blurb": "Liest, was eine fertige Antwort Sie fragt und was sie als nicht erledigt nennt, damit eine Frage auf der Karte wartet und nicht am Ende einer langen Antwort."
             },
+            "conversationResults": {
+                "label": "Ergebnisse von Unterhaltungen",
+                "blurb": "Liest eine Unterhaltung zwei Tage nach der letzten Nachricht und sagt, wie sie für Sie ausgegangen ist. Daraus kommen die Ergebnisse bei Ihren Skills und Notizen."
+            },
             "spokenReply": {
                 "label": "Gesprochene Antworten",
                 "blurb": "Die wenigen Sätze, die Sie beim freihändigen Gespräch mit dem Agenten hören: was er getan hat und was er von Ihnen braucht. Die vollständige Antwort bleibt auf dem Bildschirm."
@@ -15019,6 +15023,24 @@
             "phoneHome": "Startbildschirm",
             "phoneRecents": "Letzte Apps",
             "phoneKeyboardField": "Tastatur für das Telefon"
+        },
+        "results": {
+            "results": "Ergebnisse",
+            "rightFirst": "{percent} auf Anhieb richtig",
+            "ofConversations": "von {count} Unterhaltung ({all} von allen) | von {count} Unterhaltungen ({all} von allen)",
+            "test": "Test",
+            "startTest": "Testen, ob er hilft",
+            "testMeans": "Die Hälfte der Unterhaltungen läuft ohne ihn",
+            "withIt": "Mit",
+            "without": "Ohne",
+            "waitsFor": "von je {count} Unterhaltungen",
+            "stopTest": "Beenden",
+            "testAgain": "Erneut testen",
+            "helps": "Er hilft",
+            "hurts": "Er verschlechtert die Ergebnisse",
+            "same": "Er macht keinen Unterschied",
+            "points": "{points} Punkte ({low} bis {high})",
+            "couldntTest": "Der Test von {name} konnte nicht geändert werden"
         },
         "skillPage": {
             "used": "Genutzt",

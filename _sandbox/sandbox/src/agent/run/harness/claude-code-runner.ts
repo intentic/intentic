@@ -74,6 +74,7 @@ import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
 import { settingsHookChangeHooks } from "./settings-hook-gate.js";
+import { skillTrialHooks } from "../../../results/skill-trial-hooks.js";
 import { checklistSeedOf } from "../task-store.js";
 import { carriedCostOf } from "../carried-cost.js";
 import { thawClaudeSession } from "../../../sessions/session-freeze.js";
@@ -509,6 +510,8 @@ const baseOptions = (
                 ),
                 namedHooks("tool-results", toolResultHooks(request, taint)),
                 namedHooks("meter-line", request.hooks.meterLine?.hooks() ?? {}),
+                // A skill the owner is testing, held out of half the conversations that reach for it.
+                namedHooks("skill-trial", request.hooks.skillsHeldOut === undefined ? {} : skillTrialHooks(request.hooks.skillsHeldOut)),
                 ...policyBoundaryHooks(request.policy),
                 ...sessionHooks(request.spec, request.hooks.children),
                 // What keeps an isolated turn's work landable: the main line caught up, the repositories' `turn` checks.

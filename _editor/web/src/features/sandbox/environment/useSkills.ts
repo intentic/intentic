@@ -9,6 +9,7 @@ import { rpcKey } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useSkillPress } from "./skillPress";
+import { useSkillTest } from "./skillTest";
 
 // What the agent knows: the list is a daemon read, since only the daemon sees all the sources a skill can arrive from.
 // Switching a baked tool is a settings write riding useSandboxSettings' optimistic write; switching one of the owner's
@@ -52,6 +53,14 @@ export function useSkills() {
         client: sharedClient,
     });
 
+    const { setTested, testRefusal } = useSkillTest({
+        settings,
+        saveTrials: async (skillTrials) => {
+            await saveSettings.mutateAsync({ skillTrials });
+        },
+        client: sharedClient,
+    });
+
     return {
         skills,
         settings,
@@ -60,5 +69,7 @@ export function useSkills() {
         remove,
         setEnabled,
         refusal,
+        setTested,
+        testRefusal,
     };
 }

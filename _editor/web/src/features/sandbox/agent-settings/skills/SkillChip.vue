@@ -9,7 +9,7 @@ import { useT } from "@intentic/ui/i18n";
 
 // One skill, whatever brought it, as its name on a pill: the list is read for what is there, and what a skill says and
 // does is its page's to show (SkillPage.vue, opened by a press). A mark only where it tells something the shelf does not
-// (a brand, a kind of work), a warning beside a trigger line the reader can fix that names no occasion, and a switch where
+// (a brand, a kind of work), a warning beside a trigger line the reader can fix that names no occasion, a mark where a test found it no help, and a switch where
 // this surface can switch it, kept smaller than the pill it sits in.
 
 const t = useT();
@@ -31,6 +31,16 @@ const doubt = computed(() => {
     const found = isWorkspaceSkill(skill) ? triggerDoubt(skill.description) : undefined;
     return found === `empty` ? t(`sandbox.agentSkills.noTrigger`) : found === `vague` ? t(`sandbox.agentSkills.vagueTrigger`) : undefined;
 });
+
+// What a finished test said against it: the two answers a reader would retire a skill on.
+const verdict = computed(() => {
+    const outcome = skill.trial?.outcome;
+    return outcome === `hurts`
+        ? { icon: `exclamation-triangle` as const, tone: `text-warning`, words: t(`sandbox.results.hurts`) }
+        : outcome === `same`
+          ? { icon: `equals` as const, tone: `text-subtle`, words: t(`sandbox.results.same`) }
+          : undefined;
+});
 </script>
 
 <template>
@@ -47,6 +57,10 @@ const doubt = computed(() => {
             <template v-if="doubt !== undefined">
                 <Icon name="exclamation-circle" class="text-2xs text-warning" aria-hidden="true" v-tooltip.top="doubt" />
                 <span class="sr-only">{{ doubt }}</span>
+            </template>
+            <template v-if="verdict !== undefined">
+                <Icon :name="verdict.icon" class="text-2xs" :class="verdict.tone" aria-hidden="true" v-tooltip.top="verdict.words" />
+                <span class="sr-only">{{ verdict.words }}</span>
             </template>
         </button>
         <!-- Above the stretched press, never dimmed: on an off built-in it is the offer to turn it on. -->

@@ -17,6 +17,11 @@ const headerField = (text: string, name: string): string | undefined => {
     return new RegExp(`^${name}:\\s*(.+)$`, `mu`).exec(header)?.[1]?.trim();
 };
 
+const resultsOf = (judged: number): NoteSummary[`results`] => ({
+    own: { judged, right: Math.round(judged * 0.86), failed: 0 },
+    all: { judged: 412, right: 330, failed: 21 },
+});
+
 const summaryOf = (path: string, text: string, now: number): NoteSummary => {
     const recorded = recordedNote(path);
     const type = headerField(text, `type`);
@@ -34,6 +39,8 @@ const summaryOf = (path: string, text: string, now: number): NoteSummary => {
         bytes: text.length,
         conversations: opened.length + (recorded?.earlier ?? 0),
         opens,
+        // Its conversations of the recording's, about as many right the first time as everybody's.
+        ...(opened.length === 0 ? {} : { results: resultsOf(opened.length + (recorded?.earlier ?? 0)) }),
         keep,
         ...(keep ? {} : { leaves: Math.max(0, KEEP_DAYS - (recorded?.idle ?? 0)) }),
     };

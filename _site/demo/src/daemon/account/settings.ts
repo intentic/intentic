@@ -3,6 +3,7 @@ import { REPO_CHECKS_FILE, type RepoChecksList, type SavingsReport } from "@inte
 import { RUN_TARGETS_FILE, RunTargetsFileSchema, type RunTargetsList } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { automationJob } from "@intentic/sandbox-contract/schemas/automations";
+import { RECORDED_TRIALS } from "../../fixture/skillTrials";
 import { automationsList } from "../../fixture/automations";
 import { ROOT_RUN_JSON, WEB_RUN_JSON } from "../../fixture/workspace";
 import { STARTED_AT } from "../board/roster";
@@ -19,6 +20,7 @@ export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
     rules: [],
     systemPromptMode: `intentic`,
     skills: [],
+    skillTrials: Object.entries(RECORDED_TRIALS).map(([skill, { since }]) => ({ skill, since })),
     modelSetups: [
         { id: `low`, pins: [{ provider: `gemini`, model: `gemini-3-1-pro` }, { provider: `claude`, model: `claude-haiku-4-5-20251001` }] },
         { id: `setup-1`, name: `Reviews`, pins: [{ provider: `claude`, model: `claude-opus-5`, effort: `high` }, { provider: `codex`, model: `gpt-5.2-codex` }] },

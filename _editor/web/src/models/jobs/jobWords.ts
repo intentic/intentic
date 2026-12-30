@@ -34,6 +34,7 @@ const LABELS = {
     "loop-iteration": () => t(`sandbox.modelRoles.loopIteration.label`),
     "spoken-reply": () => t(`sandbox.modelRoles.spokenReply.label`),
     "left-open": () => t(`sandbox.modelRoles.leftOpen.label`),
+    "conversation-results": () => t(`sandbox.modelRoles.conversationResults.label`),
     "backlog-batch": () => t(`sandbox.modelRoles.backlogBatch.label`),
 } satisfies Readonly<Record<TranslatedRole, () => string>>;
 
@@ -60,6 +61,7 @@ const BLURBS = {
     "loop-iteration": () => t(`sandbox.modelRoles.loopIteration.blurb`),
     "spoken-reply": () => t(`sandbox.modelRoles.spokenReply.blurb`),
     "left-open": () => t(`sandbox.modelRoles.leftOpen.blurb`),
+    "conversation-results": () => t(`sandbox.modelRoles.conversationResults.blurb`),
     "backlog-batch": () => t(`sandbox.modelRoles.backlogBatch.blurb`),
 } satisfies Readonly<Record<TranslatedRole, () => string>>;
 

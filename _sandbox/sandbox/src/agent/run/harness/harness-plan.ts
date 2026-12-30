@@ -13,7 +13,7 @@ import { declaredChecks } from "../../../rules/repo-checks.js";
 import { standing } from "../../../rules/rules.js";
 import { offloadRunEnabled } from "../../../offload/offload-prefix.js";
 import { armPlan, type TurnArmPlan, type TurnContext } from "../../providers/adapter.js";
-import type { HarnessCredential, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
+import type { HarnessCredential, TurnHooks, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
 import { commandListOf, isUnknownSlashCommand, publishedCommandOf } from "../../providers/agent-commands.js";
 import {
     type HarnessCredentialDeps,
@@ -42,6 +42,7 @@ import { pageMediaKeyPath } from "../../../workspace/files/stored/stored-page-me
 import { profileSettings } from "../decide/harness-profile.js";
 import { turnResultCharsOf } from "../decide/profile-loop.js";
 import { outputHoldout } from "../decide/experiments.js";
+import { skillsHeldOut, type SkillTrialsDeps } from "../../../results/skill-trials.js";
 
 // The Claude Code loop's own arm: the request no single provider owns, built for native Claude and every provider routed
 // through the harness. Everything it reads of the daemon is named in HarnessPlanDeps; the planner never imports it.
@@ -52,6 +53,7 @@ export type HarnessPlanDeps = HarnessCredentialDeps &
     HarnessServersDeps &
     TurnToolsDeps &
     FleetReadDeps &
+    SkillTrialsDeps &
     Pick<Services, "agent" | "capabilities" | "files" | "guardrails" | "heavyCommands" | "hostReach" | "perf" | "phoneReach" | "sandboxSettings" | "webextReach">;
 
 // Credential resolution and the settings read, run together rather than chained, so a turn later refused for its
@@ -215,6 +217,9 @@ const mountedFlags = (
     ...opt("watch", sdkServers["watch"] === undefined ? false : role.powers.shell ? undefined : "later"),
 });
 
+const heldOutIn = (deps: HarnessPlanDeps, { conversationId }: RoutedAgentTurn): TurnHooks["skillsHeldOut"] =>
+    conversationId === undefined ? undefined : (skills) => skillsHeldOut(deps, conversationId, skills);
+
 // A `run_in_background` job outlives this turn, so its completion is delivered to a conversation rather than to the process
 // that started it; the same profile the watch takes, for the same reason. A call filed as a job when it ran past its soft
 // timeout is told about to this turn as it goes, where the runtime takes words mid-turn (job-news.ts).
@@ -328,6 +333,7 @@ export const planHarnessTurn = async (
                 // the moment came back stays inert (repo-checks.ts's declaredChecks).
                 ...harnessHooks(deps, context, standing(settings.rules, "file.edited"), declaredChecks(standing(settings.rules, "turn.ending"))),
                 ...opt("backgroundJobs", jobSeedOf(deps, input)),
+                ...opt("skillsHeldOut", heldOutIn(deps, input)),
             },
         },
         resolved.credentials.account,

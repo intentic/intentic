@@ -562,6 +562,7 @@
                 "_sandbox/sandbox/src/sessions",
                 "_sandbox/sandbox/src/runners",
                 "_sandbox/sandbox/src/roles",
+                "_sandbox/sandbox/src/results",
                 "_editor/web/src/features/chat",
                 "_editor/web/src/models/conversations",
                 "_editor/web/src/features/agents",

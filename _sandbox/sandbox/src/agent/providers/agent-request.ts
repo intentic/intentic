@@ -432,6 +432,9 @@ export interface TurnHooks {
     // The line after a tool result saying what the turn has spent (run/spend/meter-line.ts), on a Claude Code turn in
     // that experiment's arm (TurnSpec.meterLine); absent, none is said.
     readonly meterLine?: MeterLine;
+    // Of the skills a call would load, the ones a test the owner started holds out of this conversation
+    // (results/skill-trials.ts); absent, none is held.
+    readonly skillsHeldOut?: (skills: readonly string[]) => Promise<readonly string[]>;
 }
 
 export interface AgentRequest<C extends TurnCredential = TurnCredential> {
