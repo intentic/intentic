@@ -93,7 +93,7 @@ const ROLE_COLORS = [
     { name: `overlay`, swatch: `bg-overlay` },
     { name: `line`, swatch: `bg-line` },
     { name: `line-strong`, swatch: `bg-line-strong` },
-    { name: `content`, swatch: `bg-content` },
+    { name: `content`, swatch: `bg-(--color-content)` },
     { name: `muted`, swatch: `bg-muted` },
     { name: `subtle`, swatch: `bg-subtle` },
     { name: `faint`, swatch: `bg-faint` },
@@ -758,6 +758,8 @@ const pickedTier = ref(`collaborator`);
                     <button type="button" :class="ui.textButton({ tone: `danger` })">{ tone: "danger" } — removes</button>
                     <button type="button" :class="ui.chip()"><Icon name="filter" />ui.chip()</button>
                     <button type="button" :class="ui.chip({ on: true })"><Icon name="filter" />ui.chip({ on: true })</button>
+                    <button type="button" :class="ui.chip({ offer: true })"><Icon name="eye" />offer: a press adds it</button>
+                    <button type="button" :class="ui.chip({ float: true })"><Icon name="eye" />float: over content</button>
                     <button type="button" :class="ui.chip()" disabled><Icon name="filter" />disabled</button>
                     <button type="button" :class="ui.addTile(`px-3 py-1.5`)">ui.addTile</button>
                     <button type="button" :class="ui.overlayChip()"><Icon name="copy" class="text-2xs" />ui.overlayChip</button>

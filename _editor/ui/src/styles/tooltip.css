@@ -14,15 +14,11 @@
     .ui-tooltip-body {
         animation: ui-fade-in 0.12s ease-out both;
         border-radius: var(--radius-sm);
-        background: color-mix(in oklab, var(--ui-tooltip-fill) 70%, transparent);
-        -webkit-backdrop-filter: blur(24px) saturate(1.5);
-        backdrop-filter: blur(24px) saturate(1.5);
+        --ui-glass-fill: var(--ui-tooltip-fill);
         color: var(--ui-tooltip-content);
-        border: 1px solid var(--ui-tooltip-border);
         padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
         font-size: var(--text-xs);
         line-height: var(--text-xs--line-height);
-        box-shadow: var(--ui-shadow-2);
         overflow-wrap: anywhere; /* a path or a branch name has no spaces to break at */
         display: -webkit-box;
         -webkit-box-orient: vertical;
@@ -132,15 +128,6 @@
     .ui-tip-rows dd[data-tone="success"] { color: var(--color-success); }
     .ui-tip-rows dd[data-tone="warning"] { color: var(--color-warning); }
     .ui-tip-rows dd[data-tone="danger"] { color: var(--color-danger); }
-}
-
-/* A reader who asks for less transparency gets the fill whole. */
-@media (prefers-reduced-transparency: reduce) {
-    .ui-tooltip-body {
-        background: var(--ui-tooltip-fill);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
 }
 
 /* Under the motion switch (motion.css) the label is simply there. */

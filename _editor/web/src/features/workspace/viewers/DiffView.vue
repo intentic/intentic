@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDevice, useNarrow } from "@intentic/ui";
+import { ui, useDevice, useNarrow } from "@intentic/ui";
 import type * as Monaco from "monaco-editor-core";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useLayout } from "../../../workbench/window/useLayout";
@@ -286,16 +286,13 @@ onBeforeUnmount(() => {
             <button
                 v-if="changeless === `comments`"
                 type="button"
-                class="ui-chip ui-chip-lg pointer-events-auto border-line bg-card/95 shadow-sm backdrop-blur"
+                :class="ui.chip({ size: `lg`, float: true }, `pointer-events-auto`)"
                 @click="toggleShowComments()"
             >
                 <Icon name="eye-slash" class="text-2xs" />
                 {{ t(`workspace.diffView.onlyCommentsChangedShow`) }}
             </button>
-            <p
-                v-else
-                class="flex items-center gap-1.5 rounded-full border border-line bg-card/95 px-3 py-1 text-2xs text-muted shadow-sm backdrop-blur"
-            >
+            <p v-else class="ui-glass flex items-center gap-1.5 rounded-full px-3 py-1 text-2xs text-muted">
                 <Icon name="info-circle" class="text-2xs" />
                 {{ t(`workspace.diffView.noChangesBothSides`) }}
             </p>

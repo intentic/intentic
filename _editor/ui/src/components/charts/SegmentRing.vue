@@ -38,9 +38,9 @@ const HELD = 0.45;
 // notch leaves this much clear rim on either side of it.
 const BEAD = 1.1;
 const SEAM_PAD = 2;
-const TRACK = `color-mix(in srgb, var(--color-content) 12%, transparent)`;
+const TRACK = `color-mix(in srgb, var(--ui-light) 12%, transparent)`;
 // A step still to come is a dot the track's ink would lose at this size, so it is drawn a shade stronger.
-const SEAL_OPEN = `color-mix(in srgb, var(--color-content) 24%, transparent)`;
+const SEAL_OPEN = `color-mix(in srgb, var(--ui-light) 24%, transparent)`;
 const ASK = `var(--color-info)`;
 
 const radius = computed(() => (size - stroke) / 2);

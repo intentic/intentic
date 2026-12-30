@@ -98,10 +98,10 @@ const caption = computed(() => {
     return `${phone.label} · ${phone.width} × ${phone.height}${zoom}`;
 });
 
-// ONE STONE FOR THE FRAME AND EVERYTHING CUT OUT OF IT: the panel's own material with the page's ink mixed into it, so
+// ONE STONE FOR THE FRAME AND EVERYTHING CUT OUT OF IT: the panel's own material with the look's light mixed into it, so
 // the plate stands a clear step off the wall in daylight and a clear step off the dark at night without naming a colour
 // of its own. A literal here would be a cold slab on a warm wall in one look and invisible in another.
-const STONE = { backgroundColor: `color-mix(in oklab, var(--color-content) 26%, var(--color-overlay))` };
+const STONE = { backgroundColor: `color-mix(in oklab, var(--ui-light) 26%, var(--color-overlay))` };
 
 // The base the handset stands on: two courses of the same stone, each one proud of the course above it, which is the
 // shape under every tower on the site's temple. Widths ride the laid-out device; heights do not, so the steps stay one

@@ -249,7 +249,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
             box.setAttribute(`role`, `tooltip`);
             box.style.visibility = `hidden`; // measured before it is placed; revealed once it is
             const body = doc.createElement(`div`);
-            body.className = `ui-tooltip-body`;
+            body.className = `ui-tooltip-body ui-glass`;
             if (said.kind === `label`) {
                 body.textContent = said.text; // a text node, so a label can never inject markup
                 if (state.lines) {

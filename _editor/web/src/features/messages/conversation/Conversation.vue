@@ -323,7 +323,7 @@ const sent = (): void => {
                     <button
                         v-if="!atBottom && entries.length > 0 && !composerAside"
                         type="button"
-                        class="absolute bottom-3 left-1/2 z-10 flex h-9 min-w-9 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-line bg-card/85 text-xs font-medium shadow-md backdrop-blur-xl transition-colors hover:border-line-strong hover:text-content"
+                        class="absolute bottom-3 left-1/2 z-10 flex h-9 min-w-9 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full ui-glass text-xs font-medium transition-colors hover:border-line-strong hover:text-content"
                         :class="missed > 0 ? `px-4 text-link` : `text-muted`"
                         :aria-label="missed > 0 ? undefined : t(`sandbox.messages.chat.toNewest`)"
                         data-to-newest

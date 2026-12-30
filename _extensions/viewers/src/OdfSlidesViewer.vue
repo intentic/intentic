@@ -222,7 +222,7 @@ onBeforeUnmount(release);
     margin-top: 0.35rem;
     border-radius: 0.375rem;
     padding: 0.4rem 0.6rem;
-    background: color-mix(in srgb, var(--color-content) 5%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 5%, transparent);
     max-width: 48rem;
     color: var(--color-muted);
     font-size: 0.75rem;

@@ -506,7 +506,7 @@ const onBackgroundMenu = (event: MouseEvent): void => {
                 </button>
             </template>
             <!-- Says why there is no New File here and why a drop bounces; the menu's own note only shows on a right-click. -->
-            <span v-if="archiveHere" class="ui-chip ui-chip-sm ml-2 shrink-0 text-muted">
+            <span v-if="archiveHere" class="ui-chip ui-chip-sm ml-2 shrink-0">
                 <Icon name="archive" aria-hidden="true" />
                 {{ t(`workspace.words.readOnly`) }}
             </span>
@@ -678,7 +678,7 @@ const onBackgroundMenu = (event: MouseEvent): void => {
             class="pointer-events-none sticky inset-x-0 bottom-0 z-10 flex justify-center pb-3"
             aria-hidden="true"
         >
-            <span class="rounded-full border border-primary-500/60 bg-canvas/90 px-3 py-1 text-2xs font-medium text-accent backdrop-blur">
+            <span class="ui-glass rounded-full border-primary-500/60 px-3 py-1 text-2xs font-medium text-accent">
                 {{ dragging ? t(`workspace.homeView.moveInto`, { here }) : t(`workspace.homeView.dropToAddTo`, { here }) }}
             </span>
         </div>

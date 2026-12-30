@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, isOverlayTarget } from "@intentic/ui";
+import { Icon, isOverlayTarget, ui } from "@intentic/ui";
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { chatParked, showChat } from "../../../models/conversations/panel/chatPanelLayout";
 import { chatBarSlot } from "../../../workbench/window/panelSlots";
@@ -203,7 +203,7 @@ const restingLine = computed(() => {
                 <button
                     ref="pill"
                     type="button"
-                    class="chat-quick-pill ui-chip ui-chip-lg ui-chip-lead max-w-[22rem] border-line bg-card/85 text-left shadow-lg backdrop-blur-md hover:border-line-strong hover:bg-overlay"
+                    :class="ui.chip({ size: `lg`, lead: true, float: true }, `chat-quick-pill max-w-[22rem] text-left`)"
                     :inert="open || undefined"
                     :aria-expanded="standing === `asking` ? undefined : open"
                     :aria-label="standing === `asking` ? t(`chat.chatQuickBar.openChatAgentWaiting`) : t(`chat.chatQuickBar.writeToAgentHere`)"
@@ -239,7 +239,7 @@ const restingLine = computed(() => {
                      addressed to nobody; the whole header is the way to the conversation itself. -->
                 <button
                     type="button"
-                    class="chat-quick-context group mb-1.5 flex w-full flex-col gap-1 rounded-xl border border-line-strong bg-card/90 px-3 py-2 text-left shadow-lg backdrop-blur-md transition-colors hover:bg-overlay"
+                    class="chat-quick-context ui-glass group mb-1.5 flex w-full flex-col gap-1 rounded-xl px-3 py-2 text-left transition-colors hover:bg-overlay"
                     :aria-label="t(`chat.chatQuickBar.openFullChat`)"
                     @click="openChat"
                 >

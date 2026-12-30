@@ -375,7 +375,7 @@ watch(
                     <button
                         v-if="coarse && !atLatest"
                         type="button"
-                        class="absolute bottom-3 left-1/2 z-10 flex size-10 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-card/85 text-muted shadow-md backdrop-blur-xl"
+                        class="absolute bottom-3 left-1/2 z-10 flex size-10 -translate-x-1/2 items-center justify-center rounded-full ui-glass text-muted"
                         :aria-label="t(`chat.transcriptView.toNewest`)"
                         @mousedown.prevent
                         @click="toLatest"

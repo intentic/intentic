@@ -43,7 +43,7 @@
     <color name="series_5">#FFCA449A</color>
     <color name="series_other">#FF7F7974</color>
     <!-- The faces' own colours (scripts/lib/faces.mjs says where each is read from). -->
-    <color name="card_face_top">#FF26231F</color>
+    <color name="card_face_top">#FF272320</color>
     <color name="card_face_bottom">#FF1E1B17</color>
     <color name="card_lip">#08FFF6E4</color>
     <color name="button_accent">#FFBFB39F</color>
@@ -68,14 +68,14 @@
     <color name="land_content">#FF142118</color>
     <color name="land_line">#801A281C</color>
     <color name="land_lip">#61FFFCF4</color>
-    <color name="bubble">#FF2C2823</color>
+    <color name="bubble">#FF2C2925</color>
     <color name="ask">#FF2B251E</color>
     <color name="ask_line">#1AC9A05C</color>
-    <color name="raised_top">#0FFFF6E4</color>
-    <color name="raised_bottom">#0AFFF6E4</color>
-    <color name="raised_lip">#0BFFF0D2</color>
+    <color name="raised_top">#12FFF6E4</color>
+    <color name="raised_bottom">#0BFFF6E4</color>
+    <color name="raised_lip">#0BFFF6E4</color>
     <color name="raised_edge">#00000000</color>
-    <color name="lip">#0FFFF6E4</color>
+    <color name="lip">#0EFFF6E4</color>
     <color name="face_sheen">#08FFF6E4</color>
     <color name="scrim">#8C090807</color>
     <color name="room_light">#13ECC88C</color>
@@ -83,13 +83,13 @@
     <color name="chat_ground">#FF0F0D0A</color>
     <color name="dock">#BD201C19</color>
     <color name="dock_edge">#17FFF0D2</color>
-    <color name="dock_lip">#1AFFF6E4</color>
+    <color name="dock_lip">#18FFF6E4</color>
     <color name="badge">#FFDCC48F</color>
     <color name="badge_content">#FF1D160E</color>
     <color name="logo">#FF2C2721</color>
     <color name="logo_content">#FFE5C489</color>
     <color name="effort_rung">#FFC9A05C</color>
-    <color name="effort_rung_off">#1AEFE3CD</color>
+    <color name="effort_rung_off">#1AFFF6E4</color>
     <color name="syntax_keyword">#FFD6A46A</color>
     <color name="syntax_string">#FF9FBE8F</color>
     <color name="syntax_function">#FF92B3C9</color>

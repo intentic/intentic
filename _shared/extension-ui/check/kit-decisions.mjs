@@ -231,14 +231,16 @@ const noteChild = (holder, name, led) => {
 
 // ── Chips and pills ──────────────────────────────────────────────────────────────────────────────────────────────
 
-// What a chip's or a pill's size owns: a padding, a height, a gap, a type size, a line height, a radius, at any variant.
+// What a chip or a pill owns, at any variant: its size (a padding, a height, a gap, a type size, a line height, a radius) and
+// its material (a fill, a rim, a shadow, a blur). While only the size was the kit's, a chip's paint was restated at eight
+// call sites, and each kept the old one when the kit's changed (2026-12-30).
 const BOX_WORD =
-    /^(?:p[xytblrse]?-|(?:min-|max-)?h-|size-|gap(?:-[xy])?-|leading-|rounded(?:-|$)|text-(?:4xs|3xs|2xs|xs|sm|base|lg|xl|2xl|\[[\d.]+r?em\]))/u;
+    /^(?:p[xytblrse]?-|(?:min-|max-)?h-|size-|gap(?:-[xy])?-|leading-|rounded(?:-|$)|text-(?:4xs|3xs|2xs|xs|sm|base|lg|xl|2xl|\[[\d.]+r?em\])|bg-|border(?:-|$)|shadow(?:-|$)|ring(?:-|$)|backdrop-)/u;
 const bareWord = (token) => token.replace(/^!/u, ``).replace(/^(?:[\w@[\]&>*/-]+:)+/u, ``).replace(/^!/u, ``);
 
 /**
- * The words of a class list that restate a chip's or a status pill's box, which utilities.css decides once per size
- * (`ui.chip({ size, lead, trail })`, `ui-status-pill[-md|-inline]`): `kind` is which of the two the list draws, if
+ * The words of a class list that restate a chip's or a status pill's box, which utilities.css decides once per variant
+ * (`ui.chip({ size, lead, trail, on, offer, float })`, `ui-status-pill[-md|-inline]`): `kind` is which of the two the list draws, if
  * either. A `ui.chip(…)` call's own arguments are left out, since the recipe check reads those on their own.
  */
 export const boxOverrides = (classes) => {

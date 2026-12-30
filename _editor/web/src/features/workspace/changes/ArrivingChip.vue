@@ -16,7 +16,7 @@ const emit = defineEmits<{ press: [] }>();
     <span role="status" class="flex min-w-0 max-w-full shrink" :aria-label="t(`workspace.reviewPanel.landingTitle`, { title: agent.title })">
         <button
             type="button"
-            :class="ui.chip({}, `min-w-0 max-w-full shrink border-dashed ${scheduled ? `border-current/50 ${originHue(agent.id).chip}` : `border-line bg-transparent`}`)"
+            :class="ui.chip({ offer: true }, `min-w-0 max-w-full shrink`, scheduled && originHue(agent.id).chip)"
             :aria-label="t(`workspace.reviewPanel.stageOnceLanded`, { origin: agent.title })"
             :aria-pressed="scheduled"
             @click="emit(`press`)"

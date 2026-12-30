@@ -51,7 +51,7 @@
 /* A SWITCH'S KNOB (ChatChangesSwitch's sliding thumb): raised, a step lighter than the ground, lit along its top and set
    on a small drop. A switch's fill is its value, so it stays drawn. */
     .ui-pill-on {
-        background-color: var(--ui-pill-on, color-mix(in oklab, var(--color-content) 10%, var(--color-card)));
+        background-color: var(--ui-pill-on, color-mix(in oklab, var(--ui-light) 10%, var(--color-card)));
         background-image: var(--ui-face);
         box-shadow: var(--ui-lip-bright), var(--ui-edge), var(--ui-drop-sm);
         color: var(--ui-pill-on-content, var(--color-content));
@@ -73,7 +73,7 @@
     }
 
     .scrollbar-hover:hover {
-        scrollbar-color: var(--ui-scrollbar-ink, color-mix(in srgb, var(--color-content) 16%, transparent)) transparent;
+        scrollbar-color: var(--ui-scrollbar-ink, color-mix(in srgb, var(--ui-light) 16%, transparent)) transparent;
     }
 
     .scrollbar-hover:not(:hover)::-webkit-scrollbar-thumb {
@@ -308,17 +308,18 @@
     .skeleton {
         max-inline-size: 100%;
         border-radius: 0.3125rem;
-        background-color: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent));
+        background-color: var(--ui-skeleton-ink);
         mask-image: var(--ui-skeleton-sheen);
         mask-size: 100% 100%;
         mask-repeat: no-repeat;
     }
     :root {
+        --ui-skeleton-ink: color-mix(in oklab, var(--ui-light) 11%, transparent);
         /* Full ink at rest, a band dipping to 45% of it sweeping left to right in 1.3s, then 0.5s still. */
         --ui-skeleton-sheen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3ClinearGradient id='s' x1='-.7' x2='0'%3E%3Cstop offset='0' stop-opacity='1'/%3E%3Cstop offset='.5' stop-opacity='.45'/%3E%3Cstop offset='1' stop-opacity='1'/%3E%3Canimate id='a' attributeName='x1' values='-.7;1' calcMode='spline' keySplines='.45 0 .25 1' dur='1.296s' begin='0s;a.end+.504s' fill='freeze'/%3E%3Canimate attributeName='x2' values='0;1.7' calcMode='spline' keySplines='.45 0 .25 1' dur='1.296s' begin='a.begin' fill='freeze'/%3E%3C/linearGradient%3E%3Crect width='1' height='1' fill='url(%23s)'/%3E%3C/svg%3E");
     }
     :root[data-mode="dark"] {
-        --ui-skeleton-ink: color-mix(in oklab, var(--color-content) 15%, transparent);
+        --ui-skeleton-ink: color-mix(in oklab, var(--ui-light) 15%, transparent);
         /* 62% of the ink at rest, the band rising to all of it. */
         --ui-skeleton-sheen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3ClinearGradient id='s' x1='-.7' x2='0'%3E%3Cstop offset='0' stop-opacity='.62'/%3E%3Cstop offset='.5' stop-opacity='1'/%3E%3Cstop offset='1' stop-opacity='.62'/%3E%3Canimate id='a' attributeName='x1' values='-.7;1' calcMode='spline' keySplines='.45 0 .25 1' dur='1.296s' begin='0s;a.end+.504s' fill='freeze'/%3E%3Canimate attributeName='x2' values='0;1.7' calcMode='spline' keySplines='.45 0 .25 1' dur='1.296s' begin='a.begin' fill='freeze'/%3E%3C/linearGradient%3E%3Crect width='1' height='1' fill='url(%23s)'/%3E%3C/svg%3E");
     }
@@ -376,7 +377,7 @@
         background-color: transparent !important;
     }
     .skeleton-block.skeleton {
-        background-color: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent)) !important;
+        background-color: var(--ui-skeleton-ink) !important;
         mask: var(--ui-skeleton-sheen) 0 0 / 100% 100% no-repeat !important;
     }
     .skeleton-block::before,
@@ -398,7 +399,7 @@
        shape and is drawn in the bar's ink: a page still being read raises no alarm and wears nobody's colours. */
     .skeleton-quiet {
         border-color: transparent !important;
-        background: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent)) !important;
+        background: var(--ui-skeleton-ink) !important;
         box-shadow: none !important;
     }
     /* A list's numbers are words too: "1." and "2." stood among the bars as if the list had loaded. */
@@ -471,13 +472,13 @@
 /* Light re-answers this in the accent, for the reason `--ui-hover-wash` gives: 5% of the ink on paper is 1.06:1 against the card under it. */
     @media (hover: hover) {
         .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
-            background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
+            background: var(--ui-point-wash);
         }
     }
 
     /* The press every pointer gets, a finger included: the hover wash, drawn at once. */
     .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
-        background: var(--ui-press-wash, var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent)));
+        background: var(--ui-press-wash, var(--ui-point-wash));
         transition-duration: 0s;
     }
 
@@ -499,14 +500,14 @@
 
     /* The keyboard's cursor: the hover wash, laid over the plate when it rests on the pick. */
     .ui-row-cursor {
-        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
+        background: var(--ui-point-wash);
     }
 
     .ui-row-cursor.ui-row-select-on {
         background:
             linear-gradient(
-                var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent)),
-                var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent))
+                var(--ui-point-wash),
+                var(--ui-point-wash)
             ),
             var(--ui-plate);
     }
@@ -529,6 +530,11 @@
        - chip `lg` 32px: the phone bar's filter, a chip floating over content, a chip that is a pane's main control.
        - `lead`: it opens on a mark (an avatar, a face, a glyph plate), so the start padding is the curve's own.
        - `trail`: it ends in its own small button (a token's ×), so the end padding is the curve's own.
+       A CHIP'S MATERIAL IS THE KIT'S TOO (2026-12-30): one sheet of the look's light (`--ui-light`, semantic-colors.css) that
+       gets nearer as it is wanted: a thin wash at rest, more of it under the pointer, the plate when it is on. A call site
+       never states a fill, a rim, a shadow or a blur; the two that kept being painted by hand are named:
+       - `offer`: a dashed rim round nothing yet, for what a press would add (the file in view, a session still landing).
+       - `float`: `.ui-glass`, for a chip that lies on a picture, a diff or a page rather than in a toolbar.
        - `.ui-status-pill` (20px, `-md` 24px, `-inline` 16px): deprecated (2026-12-20). A tag is <StatusBadge>; the
          class stays only so an installed extension that spelled it still draws a box. */
     .ui-status-pill {
@@ -607,7 +613,7 @@
         line-height: var(--text-2xs--line-height);
         white-space: nowrap;
         color: var(--color-muted);
-        background: color-mix(in srgb, var(--color-content) 6%, transparent);
+        background: var(--ui-face) border-box color-mix(in oklab, var(--ui-light) 6%, transparent);
         cursor: pointer;
         transition:
             background-color var(--motion-hover),
@@ -645,10 +651,23 @@
         padding-inline-end: var(--spacing);
     }
 
-/* NOT the accent wash the rail and the rows take in light, and the reason is the chip's own resting plate: it already carries 6% of the ink. */
-    .ui-chip:where(:not(.ui-chip-on, .ui-row-select-on)):hover:not(:disabled) {
-        background: color-mix(in srgb, var(--color-content) 11%, transparent);
-        color: var(--color-content);
+    /* An offer is an edge and no sheet; the pointer brings the sheet. Its rim is its ink's, so a tinted one keeps its hue. */
+    .ui-chip-offer {
+        border: 1px dashed color-mix(in oklab, currentColor 26%, transparent);
+        background: transparent;
+    }
+
+/* NOT the accent wash the rail and the rows take in light, and the reason is the chip's own resting plate: it already carries
+   6% of the light. The pointer's alone, as every hover is: on a touch screen it stayed lit after the tap that turned it off. */
+    @media (hover: hover) {
+        .ui-chip:where(:not(.ui-chip-on, .ui-row-select-on)):hover:not(:disabled) {
+            background-color: color-mix(in oklab, var(--ui-light) 9%, transparent);
+            color: var(--color-content);
+        }
+
+        .ui-chip-offer:hover {
+            background-image: var(--ui-face);
+        }
     }
 
     /* A chip whose words are a button of their own beside its × (`trail`) wears the ring itself: round them it was a square
@@ -664,10 +683,10 @@
     }
 
 /* A LIT CHIP stands on the plate every pick stands on (`.ui-row-select-on`, above), over the ground every chip rests on,
-   with the accent on its words. The pointer adds nothing to it. */
+   with the accent on its words, so a press never leaves it dimmer than the pointer had it. The pointer adds nothing to it. */
     .ui-chip-on {
         border-color: transparent;
-        background: var(--ui-plate);
+        background-image: var(--ui-plate);
         box-shadow: var(--ui-plate-shadow);
         color: var(--color-link);
     }
@@ -678,6 +697,35 @@
         border-color: var(--ui-button-off-line);
         color: var(--ui-button-off-content);
         cursor: default;
+    }
+
+/* FROSTED GLASS, one recipe (2026-12-22, the owner: the glass of Usage left on the agents board), for what floats on content
+   and is not a menu or a dialog: the hover label (tooltip.css), a floating chip, a pill over a diff or a picture. What a
+   thing is tinted with is `--ui-glass-fill`. */
+    .ui-glass,
+    .ui-chip-float {
+        border: 1px solid var(--color-line);
+        background: color-mix(in oklab, var(--ui-glass-fill, var(--color-card)) 70%, transparent);
+        -webkit-backdrop-filter: blur(24px) saturate(1.5);
+        backdrop-filter: blur(24px) saturate(1.5);
+        box-shadow: var(--ui-lip), var(--ui-drop);
+    }
+
+    /* A reader who asks for less transparency gets the fill whole. */
+    @media (prefers-reduced-transparency: reduce) {
+        .ui-glass,
+        .ui-chip-float {
+            background: var(--ui-glass-fill, var(--color-card));
+            -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+        }
+    }
+
+    @media (hover: hover) {
+        .ui-chip-float.ui-chip-float:hover:not(:disabled) {
+            border-color: var(--color-line-strong);
+            background: var(--color-overlay);
+        }
     }
 
     /* Meter fills show usage against their track. */
@@ -758,8 +806,8 @@
    inset band crowds the words: the edge is one pixel, and the change of ground says the rest. */
 @layer components {
     .ui-search {
-        --ui-search-fill: color-mix(in srgb, var(--color-content) 5.5%, transparent);
-        --ui-search-fill-hover: color-mix(in srgb, var(--color-content) 8%, transparent);
+        --ui-search-fill: color-mix(in srgb, var(--ui-light) 5.5%, transparent);
+        --ui-search-fill-hover: color-mix(in srgb, var(--ui-light) 8%, transparent);
         --ui-search-fill-focus: var(--color-card);
         --ui-search-edge-focus: var(--ui-field-focus-line);
         border: 1px solid transparent;
@@ -820,7 +868,7 @@
     }
 
     .ui-search-toggle:hover {
-        background-color: color-mix(in srgb, var(--color-content) 8%, transparent);
+        background-color: color-mix(in srgb, var(--ui-light) 8%, transparent);
         color: var(--color-content);
     }
 
@@ -838,7 +886,7 @@
         align-items: center;
         justify-content: center;
         border-radius: 9999px;
-        background-color: color-mix(in srgb, var(--color-content) 12%, transparent);
+        background-color: color-mix(in srgb, var(--ui-light) 12%, transparent);
         font-size: 0.5rem;
         color: var(--color-muted);
         transition:
@@ -852,7 +900,7 @@
     }
 
     .ui-search-clear:hover {
-        background-color: color-mix(in srgb, var(--color-content) 22%, transparent);
+        background-color: color-mix(in srgb, var(--ui-light) 22%, transparent);
         color: var(--color-content);
     }
 
@@ -881,7 +929,7 @@
         justify-content: center;
         border: 1px solid transparent;
         border-radius: var(--radius-sm);
-        background-color: color-mix(in oklab, var(--color-content) 6%, var(--color-card));
+        background-color: color-mix(in oklab, var(--ui-light) 6%, var(--color-card));
         background-image: var(--ui-face);
         box-shadow:
             var(--ui-lip),
@@ -900,23 +948,23 @@
 @layer components {
     .ui-softscroll {
         scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--color-content) 10%, transparent) transparent;
+        scrollbar-color: color-mix(in srgb, var(--ui-light) 10%, transparent) transparent;
 /* The .scrollbar-stable gutter, baked in rather than opted into — here it is what lets the whisper stay a whisper. */
         scrollbar-gutter: stable;
         transition: scrollbar-color var(--motion-hover);
     }
 
     .ui-softscroll:hover {
-        scrollbar-color: color-mix(in srgb, var(--color-content) 26%, transparent) transparent;
+        scrollbar-color: color-mix(in srgb, var(--ui-light) 26%, transparent) transparent;
     }
 
 /* Chromium reads these instead of `scrollbar-color` once base.css's global bar matches the same scroller, so the whisper is said twice. */
     .ui-softscroll::-webkit-scrollbar-thumb {
-        background: color-mix(in srgb, var(--color-content) 10%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 10%, transparent);
     }
 
     .ui-softscroll:hover::-webkit-scrollbar-thumb {
-        background: color-mix(in srgb, var(--color-content) 26%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 26%, transparent);
     }
 }
 
@@ -991,7 +1039,7 @@
         --ui-freshness-breath: linear-gradient(#000a, #000a);
     }
     .ui-freshness-edge {
-        background-color: color-mix(in oklab, var(--color-content) 38%, transparent);
+        background-color: color-mix(in oklab, var(--ui-light) 38%, transparent);
         mask-image: var(--ui-freshness-edge);
         mask-size: 100% 100%;
         mask-repeat: no-repeat;
@@ -1121,7 +1169,7 @@
    itself. Its box is taller than the track, so the knob is easy to catch. */
 @layer components {
     .ui-range {
-        --ui-range-track: color-mix(in srgb, var(--color-content) 16%, transparent);
+        --ui-range-track: color-mix(in srgb, var(--ui-light) 16%, transparent);
         --ui-range-knob: 0.75rem;
         height: 1rem;
         appearance: none;

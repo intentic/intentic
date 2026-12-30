@@ -730,9 +730,7 @@ defineExpose({ listen: toggleVoice });
                                         v-if="editorChip"
                                         v-tooltip.top="editorContextChip.hint.value"
                                         type="button"
-                                        :class="
-                                            ui.chip({ on: includeEditorContext }, !includeEditorContext && `border-dashed border-line`)
-                                        "
+                                        :class="ui.chip({ on: includeEditorContext, offer: !includeEditorContext })"
                                         @click="includeEditorContext = !includeEditorContext"
                                         :aria-pressed="includeEditorContext"
                                         :aria-label="t(`chat.chatPane.viewingLabel`, { file: editorChipLabel })"

@@ -168,6 +168,9 @@ const processTiers = {
 const TINT =
     /(?<![\w-])(?:[\w@[\]&>*:/-]+:)?!?(?:bg|border(?:-[xytblrse])?|ring|outline|decoration|from|via|to|shadow|fill|stroke|text|divide)-(?:success|warning|danger|info)\/\d+(?![\w/])/gu;
 
+/** A wash mixed from the ink. Past two fifths a mix is a mark drawn in ink, a chart's step or a cut, and not a ground. */
+const INK_WASH = /color-mix\(in[ _]\w+,[ _]?var\(--color-content\)[ _](?:[1-3]?\d)(?:\.\d+)?%/gu;
+
 /** The one file allowed to spell a strength. */
 const TONE_HOME = `_editor/ui/src/lib/tone.ts`;
 
@@ -183,7 +186,7 @@ const TONE_HOME = `_editor/ui/src/lib/tone.ts`;
 // <Notice>/<StatusBadge>, which already wear them. A strength that is the component's own rather than a tone's says
 // why at the site with `allow(tones): <reason>`.
 const tones = {
-    subjects: (path) => UI_AREAS.test(path) && /\.(?:vue|ts|mts)$/u.test(path) && path !== TONE_HOME && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
+    subjects: (path) => UI_AREAS.test(path) && /\.(?:vue|ts|mts|css)$/u.test(path) && path !== TONE_HOME && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
     // Comments name these tokens to explain them; only code and markup count.
     comments: `markup`,
     patterns: [
@@ -192,8 +195,13 @@ const tones = {
             why: ([token]) =>
                 `\`${token}\` writes a tone at a strength by hand: name it instead — \`toneTint(tone, "strong" | "soft")\` for a tinted box, \`toneWash(tone)\` for a glyph's disc, <StatusBadge> for a tag, \`toneHover(tone)\` for a control that turns the tone under the pointer, \`diffMark(mark)\` for a diff, or <Notice>/<StatusBadge>, which wear them already (_editor/ui/src/lib/tone.ts)`,
         },
+        {
+            reach: INK_WASH,
+            why: ([mix]) =>
+                `\`${mix}\` lays the ink down as a ground, which no look can answer: mix it from \`var(--ui-light)\` (_editor/ui/src/styles/semantic-colors.css), the one light every wash, plate and chip of a look is made of`,
+        },
     ],
-    heading: `a status colour written as an opacity: a tone at a strength is named in tone.ts, never written as an opacity`,
+    heading: `a colour at a strength written by hand: a status's is named in tone.ts, and a wash is mixed from the look's light (--ui-light)`,
 };
 
 const TS_SOURCE = /\.(?:[cm]?[jt]sx?|vue)$/u;

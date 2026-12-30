@@ -34,7 +34,7 @@ defineExpose({ focus });
     <button
         ref="press"
         type="button"
-        class="terminal-bookmark z-30 flex h-7 items-center gap-1.5 rounded-t-lg border border-b-0 border-line bg-card/85 px-2.5 text-muted shadow-lg backdrop-blur-md transition-[height,color,background-color,border-color] hover:h-8 hover:border-line-strong hover:bg-overlay hover:text-content motion-reduce:transition-none"
+        class="terminal-bookmark z-30 flex h-7 items-center gap-1.5 ui-glass rounded-t-lg border-b-0 px-2.5 text-muted transition-[height,color,background-color,border-color] hover:h-8 hover:border-line-strong hover:bg-overlay hover:text-content motion-reduce:transition-none"
         :aria-label="label"
         v-tooltip.top="{ title: t(`terminal.terminalPanel.showTerminal`), keys: commandShortcut(`terminal.toggle`) }"
         @click="emit('reveal')"

@@ -402,8 +402,8 @@ onBeforeUnmount(() => {
                             v-if="pill !== undefined"
                             v-bind="pill.link ? fixerLink : {}"
                             data-fixer
-                            class="ui-chip inline-flex shrink-0 items-center bg-card font-medium"
-                            :class="[pill.ink, pill.link ? pill.chip : `border-line`]"
+                            class="ui-chip shrink-0 font-medium"
+                            :class="[pill.ink, pill.link && pill.chip]"
                             v-tooltip.top="
                                 pill.link
                                     ? { title: t(`mainFailure.openFixer`), rows: [{ label: t(`tip.model`), value: view.fixer?.model ?? `` }] }

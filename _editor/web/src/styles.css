@@ -136,7 +136,7 @@
 /* WHICH SURFACE A REGION'S CARDS LIE ON, declared by whoever paints it rather than guessed at by the card. Nothing in a rail paints anything else: a lane is a header over cards, and a skin's own texture belongs to the panel, so any fill of ours would sit on it as a flat patch. */
     .ground-card {
 /* A CARD CANNOT REST AT THE COLOUR IT LIES ON: with no slab under it, this step up is the only thing separating a card from its ground. Stays below `--color-overlay`, which hover and selection still have to move to. */
-        --card-rest: color-mix(in oklab, var(--color-content) 4%, var(--color-card));
+        --card-rest: color-mix(in oklab, var(--ui-light) 4%, var(--color-card));
     }
 /* Canvas lies a full step below `--color-card`, so a card on it needs no step of its own. `initial` sends `--card-fill` back to its fallback: a canvas ground nested inside a card one would otherwise inherit the step. */
     .ground-canvas {
@@ -328,7 +328,7 @@
 /* Canvas ground — the fleet board: a hair toward canvas at the low stop. */
 .agents-board .session-card,
 .ground-canvas .session-card {
-    --session-card-fill-hi: color-mix(in oklab, var(--color-content) 4%, var(--color-card));
+    --session-card-fill-hi: color-mix(in oklab, var(--ui-light) 4%, var(--color-card));
     --session-card-fill-lo: color-mix(in oklab, var(--color-canvas) 10%, var(--color-card));
 }
 /* Card ground — the chat rail and panel: step toward overlay, never toward canvas, or the row vanishes into its slab. */
@@ -432,17 +432,17 @@
     transition: none;
 }
 .agents-board [data-lane-box]:hover {
-    scrollbar-color: color-mix(in srgb, var(--color-content) 6%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--ui-light) 6%, transparent) transparent;
 }
 .agents-board [data-lane-box]::-webkit-scrollbar-track {
     background: transparent;
     box-shadow: none;
 }
 .agents-board [data-lane-box]:hover::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--color-content) 6%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 6%, transparent);
 }
 .agents-board [data-lane-box]::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--color-content) 10%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 10%, transparent);
 }
 
 /* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same
@@ -454,7 +454,7 @@
    picture. So the stone runs from side to side, the one way it meets the row under it without a seam; the light falls on
    the first row alone, and the drop is cut where one row meets the next. */
 .agents-board {
-    --sheet-hi: color-mix(in oklab, var(--color-content) 4%, var(--color-card));
+    --sheet-hi: color-mix(in oklab, var(--ui-light) 4%, var(--color-card));
     --sheet-lo: color-mix(in oklab, var(--color-canvas) 10%, var(--color-card));
     --sheet-ledge: inset 0 0 #0000;
     --sheet-drop: var(--wallpaper-card-drop, 0 0 #0000);
@@ -464,7 +464,7 @@
 }
 /* By night the first row is lit from above, as deep as it stands. Paper by day is lit evenly. */
 [data-mode="dark"] .agents-board {
-    --sheet-glow: linear-gradient(180deg, color-mix(in oklab, var(--color-content) 3%, transparent), transparent);
+    --sheet-glow: linear-gradient(180deg, color-mix(in oklab, var(--ui-light) 3%, transparent), transparent);
 }
 .agents-board :is(.sheet-ground, .sheet-row) {
     -webkit-backdrop-filter: var(--sheet-frost);
@@ -561,7 +561,7 @@
     left: 0.375rem;
     width: 0.4375rem;
     height: 0.4375rem;
-    border: 0 solid var(--tray-elbow, color-mix(in oklab, var(--color-content) 28%, transparent));
+    border: 0 solid var(--tray-elbow, color-mix(in oklab, var(--ui-light) 28%, transparent));
     border-width: 0 0 1px 1px;
     border-bottom-left-radius: 2px;
 }

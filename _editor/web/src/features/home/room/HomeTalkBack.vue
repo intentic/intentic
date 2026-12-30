@@ -2,7 +2,7 @@
      above): which conversation it is, where that is not
      the assistant's own. -->
 <script setup lang="ts">
-import { Icon, SandboxLogo } from "@intentic/ui";
+import { Icon, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
@@ -23,7 +23,9 @@ const name = computed(() => (conversation === homeConversation.value ? undefined
 <template>
     <RouterLink
         :to="homeChatOf(route)"
-        class="touch-target absolute top-2 left-2 z-20 flex h-8 max-w-[min(24rem,30%)] items-center gap-2 rounded-full bg-overlay/85 pr-3.5 pl-2.5 text-xs text-muted shadow-(--ui-drop) backdrop-blur-sm transition-colors hover:text-content max-md:static max-md:m-2 max-md:max-w-[calc(100%-1rem)] max-md:self-start"
+        :class="
+            ui.chip({ size: `lg`, float: true }, `absolute top-2 left-2 z-20 max-w-[min(24rem,30%)] max-md:static max-md:m-2 max-md:max-w-[calc(100%-1rem)] max-md:self-start`)
+        "
         :aria-label="t(`home.room.back`)"
         data-home-back
     >

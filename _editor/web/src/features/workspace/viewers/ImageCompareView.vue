@@ -88,10 +88,10 @@ const onKeyDown = (event: KeyboardEvent): void => {
         <img :src="after" alt="" draggable="false" class="absolute inset-0 h-full w-full object-contain" :style="afterStyle" />
         <!-- The seam, drawn only where there is one to see. -->
         <div v-if="mode === `swipe`" class="pointer-events-none absolute inset-y-0 w-px bg-content/70 shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" :style="{ left: `${percent}%` }">
-            <span class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line bg-card/90 px-1.5 py-0.5 text-2xs text-muted shadow-sm">⇆</span>
+            <span class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ui-glass px-1.5 py-0.5 text-2xs text-muted">⇆</span>
         </div>
         <div class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
-            <span class="rounded-lg border border-line bg-card/90 px-2 py-0.5 text-2xs tabular-nums text-muted shadow-sm backdrop-blur">
+            <span class="ui-glass rounded-lg px-2 py-0.5 text-2xs tabular-nums text-muted">
                 {{ mode === `swipe` ? t(`workspace.imageCompareView.swipeCaption`, { percent }) : t(`workspace.imageCompareView.onionCaption`, { percent }) }}
             </span>
         </div>

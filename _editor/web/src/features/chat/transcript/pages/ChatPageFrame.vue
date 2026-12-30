@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
         <Transition leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0">
             <span
                 v-if="!isDrawn && !failed"
-                class="skeleton pointer-events-none absolute inset-0 rounded-xl [--ui-skeleton-ink:color-mix(in_oklab,var(--color-content)_5%,transparent)]"
+                class="skeleton pointer-events-none absolute inset-0 rounded-xl [--ui-skeleton-ink:color-mix(in_oklab,var(--ui-light)_5%,transparent)]"
                 aria-hidden="true"
                 data-page-waiting
             />

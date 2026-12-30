@@ -24,7 +24,7 @@ const offset = computed(() => circumference.value * (1 - safe.value / 100));
             fill="none"
             :stroke-width="stroke"
             :style="{
-                stroke: tintTrack ? 'color-mix(in srgb, currentColor 35%, transparent)' : 'color-mix(in srgb, var(--color-content) 12%, transparent)',
+                stroke: tintTrack ? 'color-mix(in srgb, currentColor 35%, transparent)' : 'color-mix(in srgb, var(--ui-light) 12%, transparent)',
             }"
         />
         <circle

@@ -54,7 +54,8 @@ const PAIRS = `grid-cols-1 @[520px]:grid-cols-2 @[600px]:grid-cols-1`;
                 </section>
                 <!-- The secrets, folded to one chip as the compact box draws them. -->
                 <div class="flex flex-wrap gap-1.5">
-                    <span class="ui-chip border border-line-subtle"><Icon name="key" /><span>{{ t(`sandbox.sandboxMap.secrets`) }}</span><span class="skeleton block h-2.5 w-2.5" /></span>
+                    <!-- allow(recipes): the map draws its nodes by their edges, chips among them (MapNodeButton.vue) -->
+                    <span class="ui-chip border-line-subtle"><Icon name="key" /><span>{{ t(`sandbox.sandboxMap.secrets`) }}</span><span class="skeleton block h-2.5 w-2.5" /></span>
                 </div>
             </div>
 

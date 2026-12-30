@@ -161,6 +161,10 @@ const addTile: Recipe<object> = recipe((props: { class?: ClassArg[] }) => addTil
 export interface ChipVariants {
     /** Lit: the filter is applied, the option is the chosen one. */
     on?: boolean;
+    /** Not there yet, and a press would add it: a dashed rim round nothing, until the pointer brings the sheet. */
+    offer?: boolean;
+    /** Lies on content (a diff, a page, a picture) rather than in a toolbar: frosted glass with a drop. */
+    float?: boolean;
     /** `sm` 20px (a viewer toolbar's toggle, a token in a field), `md` 26px (default: the dense
      *  control's height, as `<Button size="small">` and the `sm` field), `lg` 32px (a phone bar's filter, a chip floating
      *  over content, a pane's main control). */
@@ -174,11 +178,14 @@ export interface ChipVariants {
 // Chips carry state; buttons carry actions. `.ui-chip` keeps its CSS (utilities.css): the coarse-pointer target is an
 // `::after`, and its lit hover has to outrank its resting one. The recipe is how a template asks for it, so the lit
 // state is a variant rather than forty ternaries each spelling `ui-chip-on`.
-// The sizes are decided in utilities.css, beside the pill's; a call site passes layout only (`recipes` check).
+// The sizes and the material are decided in utilities.css, beside the pill's; a call site passes layout and ink only
+// (`recipes` check).
 const chipRecipe = tv({
     base: `ui-chip`,
     variants: {
         on: { true: `ui-chip-on` },
+        offer: { true: `ui-chip-offer` },
+        float: { true: `ui-chip-float` },
         size: { sm: `ui-chip-sm`, md: ``, lg: `ui-chip-lg` },
         lead: { true: `ui-chip-lead` },
         trail: { true: `ui-chip-trail` },

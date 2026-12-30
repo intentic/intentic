@@ -1442,17 +1442,17 @@ defineExpose({
              The 2px above and below keep a focus ring inside the scroller's clip; the negative margin gives it back. -->
         <div v-if="chipRowShown" class="scrollbar-none -mb-0.5 flex shrink-0 items-center gap-1 overflow-x-auto pl-3 pr-2 pt-1.5 pb-0.5">
             <span class="shrink-0 text-2xs text-subtle">{{ t(`workspace.reviewPanel.from`) }}</span>
-            <!-- Resting chips are hollow: a hairline edge, no plate, the logo's hue (the same hue its rows' badges wear)
-                 held back until hover. A filled resting plate read as already lit next to the lit one's /15 wash, so
-                 "on" is the whole change at once: fill, hued edge and full-strength logo arriving together. -->
+            <!-- allow(recipes): this legend's resting chips are hollow, a hairline edge and no sheet, the logo's hue (the same
+                 hue its rows' badges wear) held back until hover. A filled one read as already lit next to the lit one's /15
+                 wash, so "on" is the whole change at once: fill, hued edge and full-strength logo arriving together. -->
             <button
                 v-for="entry in legend.agents"
                 :key="entry.id"
                 type="button"
-                class="group/origin ui-chip min-w-0 max-w-full shrink"
                 :class="[
+                    ui.chip({ offer: scheduledChip === entry.id }, `group/origin min-w-0 max-w-full shrink`),
                     originFilter === entry.id ? ['chip-blade border-current/30', originHue(entry.id).chip] : '',
-                    scheduledChip === entry.id ? ['border-dashed border-current/50', originHue(entry.id).chip] : '',
+                    scheduledChip === entry.id ? originHue(entry.id).chip : '',
                     originFilter !== entry.id && scheduledChip !== entry.id ? ['border-line bg-transparent', originFilter === undefined ? '' : 'opacity-40'] : '',
                 ]"
                 v-selection-blade="originFilter === entry.id"
@@ -1495,6 +1495,7 @@ defineExpose({
                 <Icon v-if="originFilter === entry.id || scheduledChip === entry.id" name="times" class="shrink-0 text-[0.6rem] opacity-70" />
             </button>
             <ArrivingChip v-for="agent in schedule.incoming.value" :key="agent.id" :agent="agent" :scheduled="scheduledChip === agent.id" @press="schedule.press(agent.id)" />
+            <!-- allow(recipes): hollow at rest, as the chips beside it -->
             <button
                 v-if="legend.yours > 0"
                 type="button"

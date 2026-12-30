@@ -38,7 +38,7 @@ defineExpose({ focusTabs: () => tabsEl.value?.focusActive(), focusChat: () => ch
 <template>
     <!-- Fixed to the viewport, so it stays on the edge whatever column the panel leaves; slides out a little on hover. -->
     <div
-        class="side-bookmark fixed top-1/2 right-0 z-30 flex max-h-[calc(100dvh-6rem)] w-7 -translate-y-1/2 flex-col items-center rounded-l-lg border border-r-0 border-line bg-card/85 shadow-lg backdrop-blur-md transition-[width,background-color,border-color] hover:w-8 hover:border-line-strong hover:bg-overlay motion-reduce:transition-none"
+        class="side-bookmark fixed top-1/2 right-0 z-30 flex max-h-[calc(100dvh-6rem)] w-7 -translate-y-1/2 flex-col items-center ui-glass rounded-l-lg border-r-0 transition-[width,background-color,border-color] hover:w-8 hover:border-line-strong hover:bg-overlay motion-reduce:transition-none"
     >
         <SideTucked
             v-if="tabs.length > 0"

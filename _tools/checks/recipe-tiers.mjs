@@ -77,7 +77,7 @@ const ternaryPicks = (text) => {
     return picks;
 };
 
-const CHIP_SAYS = `the chip's box is its size variant: \`ui.chip({ size: "sm" | "md" | "lg" })\` (20, 26, 32px), with \`{ lead: true }\` when it opens on a mark and \`{ trail: true }\` when it ends in its own ×`;
+const CHIP_SAYS = `the chip's box is its size variant: \`ui.chip({ size: "sm" | "md" | "lg" })\` (20, 26, 32px), with \`{ lead: true }\` when it opens on a mark and \`{ trail: true }\` when it ends in its own ×; its material is \`{ on: true }\` when lit, \`{ offer: true }\` dashed for what a press would add, \`{ float: true }\` glass over content, and a tone is toneRim()/toneHover()`;
 const PILL_SAYS = `the pill's box is the kit's, and the pill itself is retired: a tag is <StatusBadge>`;
 OWNS.chip = [{ test: (t) => boxOverrides(`ui-chip ${t}`).words.length > 0, say: CHIP_SAYS }];
 
@@ -195,7 +195,7 @@ const boxFindings = (code, markup) => {
     const attributes = (markup ?? []).map(({ attrs, index }) => ({ index, words: classWordsOf(attrs) }));
     const restated = [...literals, ...attributes].flatMap(({ index, words }) => {
         const { kind, words: owned } = boxOverrides(words);
-        return owned.map((word) => ({ index, word, why: `\`${word}\` on a ${kind} restates its box: ${kind === `chip` ? CHIP_SAYS : PILL_SAYS}; pass layout only` }));
+        return owned.map((word) => ({ index, word, why: `\`${word}\` on a ${kind} restates its box: ${kind === `chip` ? CHIP_SAYS : PILL_SAYS}; pass layout and ink only` }));
     });
     return oncePerLine(code, restated, ({ word }) => word).map(({ index, why }) => ({ index, why }));
 };

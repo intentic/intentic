@@ -85,11 +85,15 @@ test(`an inline flex box led by a glyph, on a line of words, is refused: it sits
     assert.deepEqual(glyphs(`<Button><span class="inline-flex items-center"><Icon name="x" />t</span></Button>`), []);
 });
 
-test(`a chip's or a pill's box restated at its call site is refused; layout, weight and ink are the call site's`, () => {
+test(`a chip's or a pill's box or material restated at its call site is refused; layout, weight and ink are the call site's`, () => {
     assert.deepEqual(boxOverrides(`ui-chip shrink-0 gap-1 px-2 py-px`), { kind: `chip`, words: [`gap-1`, `px-2`, `py-px`] });
     assert.deepEqual(boxOverrides(`ui-status-pill shrink-0 text-2xs font-semibold`), { kind: `pill`, words: [`text-2xs`] });
     assert.deepEqual(boxOverrides(`ui.chip({ on: x }, \`h-6 px-1.5\`) max-md:h-8 rounded-md`), { kind: `chip`, words: [`max-md:h-8`, `rounded-md`] });
-    assert.deepEqual(boxOverrides(`ui-chip ui-chip-sm ml-1 shrink-0 font-medium text-content hover:bg-overlay`), { kind: `chip`, words: [] });
+    assert.deepEqual(boxOverrides(`ui-chip ui-chip-sm ml-1 shrink-0 font-medium text-content`), { kind: `chip`, words: [] });
+    assert.deepEqual(boxOverrides(`ui-chip border-line bg-card/85 shadow-lg backdrop-blur-md hover:bg-overlay`), {
+        kind: `chip`,
+        words: [`border-line`, `bg-card/85`, `shadow-lg`, `backdrop-blur-md`, `hover:bg-overlay`],
+    });
     assert.deepEqual(boxOverrides(`ui-status-pill ui-status-pill-inline shrink-0`), { kind: `pill`, words: [] });
     assert.deepEqual(boxOverrides(`ui-chip-on px-2 text-xs`), { kind: undefined, words: [] });
     assert.deepEqual(boxOverrides(`flex gap-2 px-3`), { kind: undefined, words: [] });

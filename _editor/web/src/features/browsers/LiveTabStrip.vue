@@ -655,7 +655,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 /* Behind, the ones that stand as one are on a faint tray. Fainter than the plate below, or a pair behind reads as on screen too. */
 .browser-tab[data-unit][data-front="false"]:not(.tab-carried, [data-joining]) .tab-ground {
-    background: color-mix(in srgb, var(--color-content) 3.5%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 3.5%, transparent);
 }
 
 /* A tab under the pointer previews the lifted one at half strength. */
@@ -753,7 +753,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 
 .tab-carried .tab-ground {
     background: var(--color-card);
-    box-shadow: 0 1px 6px color-mix(in srgb, var(--color-content) 18%, transparent);
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--ui-light) 18%, transparent);
 }
 
 /* The one in use, carried by itself, has its plate along. */

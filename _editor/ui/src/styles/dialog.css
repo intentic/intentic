@@ -58,9 +58,9 @@
        onto the dialog instead, each the same step from it as from a card. Sanctum's rules are gold at an alpha and read
        on any stone, so it keeps them. */
     :root[data-mode="dark"]:not([data-skin|="sanctum"]) :is(.p-dialog, .ui-dialog-surface) {
-        --color-line: color-mix(in srgb, var(--color-content) 6%, var(--ui-dialog-fill));
-        --color-line-strong: color-mix(in srgb, var(--color-content) 11%, var(--ui-dialog-fill));
-        --color-line-subtle: color-mix(in srgb, var(--color-content) 3%, var(--ui-dialog-fill));
+        --color-line: color-mix(in srgb, var(--ui-light) 6%, var(--ui-dialog-fill));
+        --color-line-strong: color-mix(in srgb, var(--ui-light) 11%, var(--ui-dialog-fill));
+        --color-line-subtle: color-mix(in srgb, var(--ui-light) 3%, var(--ui-dialog-fill));
     }
 
     /* THE HEADER. Top-aligned, so a title that wraps or a description under it keeps the × at the first line. */

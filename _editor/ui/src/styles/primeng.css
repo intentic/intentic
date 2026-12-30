@@ -37,7 +37,7 @@
 
 /* Secondary's own hover is defined with the tier, below in @layer components — a later layer, so it wins whatever this says. */
     [data-mode="dark"] .p-button-text:enabled:hover {
-        background: color-mix(in srgb, var(--color-content) 12%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 12%, transparent);
     }
 
     [data-mode="dark"] .p-button-danger.p-button-text:enabled:hover {
@@ -155,19 +155,19 @@
 /* THE BORING TIER — the neutral fill that stands beside an accent button, and now the app's ONE spelling of a non-primary action. */
 /* The edge is stated, not inherited. */
     .p-button-secondary:where(:not(.p-button-text, .p-button-link)) {
-        background: color-mix(in srgb, var(--color-content) 8%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 8%, transparent);
         color: var(--color-content);
-        border: 1px solid color-mix(in srgb, var(--color-content) 16%, transparent);
+        border: 1px solid color-mix(in srgb, var(--ui-light) 16%, transparent);
     }
 
     .p-button-secondary:where(:not(.p-button-text, .p-button-link)):enabled:hover {
-        background: color-mix(in srgb, var(--color-content) 14%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 14%, transparent);
         color: var(--color-content);
-        border-color: color-mix(in srgb, var(--color-content) 26%, transparent);
+        border-color: color-mix(in srgb, var(--ui-light) 26%, transparent);
     }
 
     .p-button-secondary:where(:not(.p-button-text, .p-button-link)):enabled:active {
-        background: color-mix(in srgb, var(--color-content) 18%, transparent);
+        background: color-mix(in srgb, var(--ui-light) 18%, transparent);
     }
 
 /* THE LOUD TIER — the accent as a SOLID fill, and the only button in the app that shouts. */
@@ -610,7 +610,7 @@
         z-index: -1;
         border-radius: inherit;
         pointer-events: none;
-        background-color: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 4%, transparent));
+        background-color: var(--ui-point-wash);
         opacity: 0;
         transition: opacity var(--motion-hover);
     }
@@ -645,12 +645,12 @@
     /* A menu is lighter than the card the look's wash is mixed for, and on a dark one the row under the pointer was not to
        be told from the rest; nor was a rule, Sanctum's gold one included. Both are mixed onto the menu here. */
     .p-contextmenu {
-        --ui-menu-lit: color-mix(in srgb, var(--color-content) 9%, transparent);
+        --ui-menu-lit: color-mix(in srgb, var(--ui-light) 9%, transparent);
         --p-contextmenu-item-focus-background: var(--ui-menu-lit);
         --p-contextmenu-item-active-background: var(--ui-menu-lit);
     }
     :root[data-mode="dark"] .p-contextmenu {
-        --color-line-subtle: color-mix(in srgb, var(--color-content) 10%, transparent);
+        --color-line-subtle: color-mix(in srgb, var(--ui-light) 10%, transparent);
     }
 
 /* Centered, width-constrained page shell. The cap is the content's (tokens.css, --container-page): the gutters are added to it. */

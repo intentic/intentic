@@ -181,7 +181,7 @@
     display: inline-block;
     margin-right: 0.3em;
     border-radius: var(--radius-xs);
-    background: color-mix(in srgb, var(--color-content) 7%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 7%, transparent);
     padding: 0.05em 0.4em;
 }
 /* Metadata with no rows to draw (nesting, a block scalar) keeps the file's own line breaks instead of a guessed
@@ -208,7 +208,7 @@
 
 /* A WORKSPACE PICTURE ON ITS WAY (markdownImages.ts marks it while its bytes load) holds a placeholder of the size it will be, painted as every loading placeholder in the app is (utilities.css `.skeleton`), rather than a broken-image glyph that then pops into a picture and pushes the page down. Its own `width`/`height` size it when it has them; one this sandbox has drawn before (`data-md-sized`) draws a transparent picture of the size it last loaded at, which sizes it as the real one will; otherwise it takes a picture's usual shape. */
 .md-prose img[data-md-pending] {
-    background-color: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent));
+    background-color: var(--ui-skeleton-ink);
     mask-image: var(--ui-skeleton-sheen);
     mask-size: 100% 100%;
     mask-repeat: no-repeat;
@@ -232,7 +232,7 @@
     font-family: var(--font-mono, ui-monospace, monospace);
     font-feature-settings: var(--font-mono--font-feature-settings);
     font-size: var(--prose-code);
-    background: color-mix(in srgb, var(--color-content) 7%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 7%, transparent);
     padding: 0.12em 0.3em;
     border-radius: var(--radius-xs);
     /* A long path or model id breaks instead of pushing the column wider than its measure. */
@@ -301,7 +301,7 @@
     overflow-x: auto;
     /* The rare table that still cannot fit SAYS SO: an overlay scrollbar is invisible until something touches it. */
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--color-content) 18%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--ui-light) 18%, transparent) transparent;
     margin: var(--prose-gap) 0;
     border-collapse: collapse;
     font-size: var(--prose-size);

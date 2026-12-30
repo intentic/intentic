@@ -869,7 +869,7 @@ const onEditorSave = (value: string): void =>
                 <CopyButton
                     :text="editorSeed"
                     :label="t(`ui.action.copy`)"
-                    class="bg-card/90 shadow-sm backdrop-blur"
+                    class="ui-glass"
                     v-tooltip.bottom="t(`workspace.words.wholeFile`)"
                     :aria-label="t(`workspace.fileViewer.copyFileContent`)"
                 />

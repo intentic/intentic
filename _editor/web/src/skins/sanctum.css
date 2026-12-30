@@ -60,31 +60,16 @@
     --sanctum-rule: rgba(201, 160, 92, 0.1);
     --sanctum-rule-strong: rgba(201, 160, 92, 0.2);
 
-    /* THE LIGHT, the kit's elevation tokens in Sanctum's warmth. One warm source above and to the left: every raised
-       surface catches it as a lit lip in the stone's pale ink, and every shadow is the room's warm black rather than pure
-       black, so a drop reads as depth and not as a hole. */
-    --ui-lip: inset 0 1px 0 rgb(255 246 228 / 0.06);
-    --ui-lip-bright: inset 0 1px 0 rgb(255 246 228 / 0.1);
-    --ui-edge: 0 0 0 1px rgb(255 240 210 / 0.045);
-    --ui-edge-line: rgb(255 240 210 / 0.07);
-    --ui-drop-sm: 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
-    --ui-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 12px 28px -14px rgb(6 4 2 / 0.7);
-    --ui-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
-    --ui-face: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 40%);
-    --ui-well-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
+    /* THE LIGHT AND ITS SHADE, which the kit's elevation tokens are all mixed from (semantic-colors.css). One warm source
+       above and to the left: every raised surface catches it as a lit lip in the stone's pale ink, and every shadow is the
+       room's warm black rather than pure black, so a drop reads as depth and not as a hole. A rule below that lights
+       something says `--ui-light`, never this colour: Sunset wears the same rules under a cooler sky. */
+    --ui-light: rgb(255 246 228);
+    --ui-shadow-tint: 6 4 2;
     /* The room's light is the body's own gold from the top left (below), and a plate in it wears a lip and a drop with no
        rim, as the session cards do: a ring round every plate read as shiny rims (2026-12-03, the owner). */
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
-    --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
-    --ui-seam-line: rgb(6 4 2 / 0.3);
-    --ui-rail-cast: -8px 0 14px -8px rgb(6 4 2 / 0.26);
-    --ui-bar-cast: 0 -8px 14px -8px rgb(6 4 2 / 0.26);
-    --ui-side-cast: linear-gradient(to left, rgb(6 4 2 / 0.2), rgb(6 4 2 / 0.09) 35%, rgb(6 4 2 / 0.025) 70%, transparent);
-
-    /* THE PLATE A PICK STANDS ON is the stone itself, a breath lighter and lit along its top: never gold, which turned an
-       orange logo to mud, and no gold hatch or hairline, which out-shouted the words on it (2026-12-03, 2026-12-17). */
-    --ui-plate: linear-gradient(180deg, rgb(255 246 228 / 0.06), rgb(255 246 228 / 0.038));
-    --ui-plate-shadow: inset 0 1px 0 rgb(255 240 210 / 0.045), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
+    --ui-card-shadow: var(--ui-lip), var(--ui-drop);
 
     /* The window's tooth: a faint grain, on the body alone. */
     --sanctum-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.04 0 0 0 -0.012'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
@@ -102,7 +87,7 @@
     --ui-scrim: rgb(9 8 7 / 0.55);
     --ui-dialog-fill: var(--sanctum-overlay);
     /* Its edge is the hairline of light, not the strong gold rule. */
-    --ui-dialog-line: rgb(255 240 210 / 0.07);
+    --ui-dialog-line: var(--ui-edge-line);
 
     --sanctum-lotus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.3 32 32' fill='%23c9a05c' fill-opacity='0.22'%3E%3Cpath d='M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z' opacity='.42'/%3E%3Cpath d='M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z' opacity='.42'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(-74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(-39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z'/%3E%3C/svg%3E");
 
@@ -176,7 +161,7 @@
        board is many cards side by side, and the ring with the kit's lip round every one read as shiny rims (2026-12-03,
        the owner): the plate's own gradient and the drop already set it off the canvas. */
     [data-skin|="sanctum"] .session-card {
-        --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
+        --card-ledge: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 3%, transparent);
         --card-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 20px -12px rgb(6 4 2 / 0.6);
     }
 
@@ -234,7 +219,7 @@
     /* A search FIELD is a soft well, round enough to read as a field and not a slot. */
     [data-skin|="sanctum"] .ui-search {
         --ui-search-fill: var(--sanctum-cut);
-        --ui-search-fill-hover: color-mix(in oklab, var(--color-content) 3%, var(--sanctum-cut));
+        --ui-search-fill-hover: color-mix(in oklab, var(--ui-light) 3%, var(--sanctum-cut));
         --ui-search-fill-focus: color-mix(in oklab, var(--sanctum-gold) 5%, var(--sanctum-cut));
         border-color: rgb(var(--sanctum-hairline) / 0.06);
     }
@@ -261,9 +246,9 @@
 
     /* The keycap's chip a step brighter, its shadow lip deeper: on stone the kit's read as flat. */
     [data-skin|="sanctum"] .ui-keycap {
-        background-color: color-mix(in oklab, var(--color-content) 9%, var(--color-card));
+        background-color: color-mix(in oklab, var(--ui-light) 9%, var(--color-card));
         box-shadow:
-            inset 0 1px 0 rgb(255 246 228 / 0.08),
+            inset 0 1px 0 color-mix(in oklab, var(--ui-light) 8%, transparent),
             0 1px 0 rgb(6 4 2 / 0.5);
     }
 
@@ -276,7 +261,7 @@
     }
 
     [data-skin|="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)) {
-        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.05), transparent 60%);
+        background-image: linear-gradient(180deg, color-mix(in oklab, var(--ui-light) 5%, transparent), transparent 60%);
         border-color: color-mix(in oklab, var(--ui-button-tone, var(--sanctum-gold)) 20%, transparent);
         box-shadow: var(--ui-lip), var(--ui-drop-sm);
     }
@@ -325,12 +310,12 @@
             :not(.p-button-text, .p-button-outlined, .p-button-link)
         ) {
         background-color: color-mix(in oklab, var(--ui-button-tone) 8%, var(--sanctum-basalt));
-        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
+        background-image: linear-gradient(180deg, color-mix(in oklab, var(--ui-light) 6%, transparent), transparent 60%);
         background-position: 0 0;
         background-size: 100% 100%;
         background-repeat: no-repeat;
         border-color: rgb(6 4 2 / 0.55);
-        box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.08), var(--ui-drop-sm);
+        box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 8%, transparent), var(--ui-drop-sm);
         text-shadow: none;
     }
     [data-skin|="sanctum"]
@@ -339,7 +324,7 @@
         ):enabled:hover {
         background-color: color-mix(in oklab, var(--ui-button-tone) 11%, var(--sanctum-basalt-lit));
         border-color: rgb(6 4 2 / 0.55);
-        box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.12), var(--ui-drop-sm);
+        box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 12%, transparent), var(--ui-drop-sm);
     }
     /* Pressed sinks the plate: the lip goes and the shadow moves inside. */
     [data-skin|="sanctum"]
@@ -524,12 +509,12 @@
        so a pointed-at row never reads as the picked one beside it (2026-12-17: at 4.5% the two were one shade). */
     @media (hover: hover) {
         [data-skin|="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
-            background: rgb(255 246 228 / 0.025);
+            background: color-mix(in oklab, var(--ui-light) 2.5%, transparent);
         }
     }
 
     [data-skin|="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
-        background: rgb(255 246 228 / 0.045);
+        background: color-mix(in oklab, var(--ui-light) 4.5%, transparent);
     }
 
     [data-skin|="sanctum"] .p-progressbar {
@@ -589,7 +574,8 @@
         }
     }
 
-    :root[data-skin|="sanctum"][data-mode="dark"] {
+    /* Sanctum's alone: gilt on Sunset's slate is a dead grey, so there the bars are the kit's, in the sky's light. */
+    :root[data-skin="sanctum"][data-mode="dark"] {
         --ui-skeleton-ink: color-mix(in oklab, color-mix(in oklab, var(--color-content) 55%, var(--sanctum-gold)) 18%, transparent);
     }
 }
@@ -618,7 +604,7 @@
    system's layer, which the open sandbox's columns stand in front of (wallpapers.css, 2026-12-03). A second, specular
    streak across its lower half read as a shine on the glass and went (2026-12-04, the owner). */
 [data-skin|="sanctum"] .ui-side-pane {
-    background-image: linear-gradient(115deg, rgb(255 246 228 / 0.041) 0, rgb(255 246 228 / 0.013) 240px, transparent 420px);
+    background-image: linear-gradient(115deg, color-mix(in oklab, var(--ui-light) 4.1%, transparent) 0, color-mix(in oklab, var(--ui-light) 1.3%, transparent) 240px, transparent 420px);
     background-attachment: fixed;
     background-repeat: no-repeat;
 }
@@ -641,10 +627,10 @@
 /* HOVER IS A BREATH OF LIGHT, half the plate's, as on a row (above); the picked tile keeps its plate under the pointer and
    the switcher answers the kit's wash (iconRail.css). */
 [data-skin|="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {
-    background: rgb(255 246 228 / 0.025);
+    background: color-mix(in oklab, var(--ui-light) 2.5%, transparent);
 }
 [data-skin|="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):active {
-    background: rgb(255 246 228 / 0.045);
+    background: color-mix(in oklab, var(--ui-light) 4.5%, transparent);
 }
 [data-skin|="sanctum"] .icon-rail-tile:focus-visible {
     outline: 2px solid var(--sanctum-gold);
@@ -662,14 +648,14 @@
 }
 /* THE READER'S OWN WORDS are a smooth plate of the card's stone, lit along its top. */
 [data-skin|="sanctum"] .chat-surface {
-    --chat-prompt-fill: color-mix(in oklab, var(--color-content) 7%, var(--color-card));
-    --chat-prompt-face: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent);
-    --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
+    --chat-prompt-fill: color-mix(in oklab, var(--ui-light) 7%, var(--color-card));
+    --chat-prompt-face: linear-gradient(180deg, color-mix(in oklab, var(--ui-light) 3%, transparent), transparent);
+    --chat-prompt-lift: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 6%, transparent);
 }
 
 /* The board's sheets are lit and dropped as the card at rest is (above). */
 [data-skin|="sanctum"] .agents-board {
-    --sheet-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
+    --sheet-ledge: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 3%, transparent);
     --sheet-drop: var(--wallpaper-card-drop, 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 20px -12px rgb(6 4 2 / 0.6));
 }
 
@@ -678,7 +664,7 @@
    was too faint to find the card by, and a 17%-to-7% gradient too loud (2026-12-04, the owner). */
 [data-skin|="sanctum"] .session-card.session-card-on {
     --card-tint: rgb(214 172 104 / 0.1);
-    --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.04);
+    --card-ledge: inset 0 1px 0 color-mix(in oklab, var(--ui-light) 4%, transparent);
     --card-drop: 0 1px 3px rgb(6 4 2 / 0.4), 0 5px 11px -4px rgb(6 4 2 / 0.4), 0 16px 24px -16px rgb(6 4 2 / 0.85);
 }
 

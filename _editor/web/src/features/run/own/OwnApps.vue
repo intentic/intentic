@@ -254,8 +254,8 @@ const hidden = computed(() => standing.value.length - shown.value.length);
     -webkit-backdrop-filter: blur(24px) saturate(1.5);
     backdrop-filter: blur(24px) saturate(1.5);
     box-shadow:
-        inset 0 1px 0 color-mix(in oklab, var(--color-content) 12%, transparent),
-        inset 0 0 0 1px color-mix(in oklab, var(--color-content) 7%, transparent),
+        inset 0 1px 0 color-mix(in oklab, var(--ui-light) 12%, transparent),
+        inset 0 0 0 1px color-mix(in oklab, var(--ui-light) 7%, transparent),
         var(--ui-card-shadow);
 }
 </style>

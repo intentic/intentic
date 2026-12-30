@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ui, ResponsiveOverlay } from "@intentic/ui";
+import { ui, ResponsiveOverlay, toneHover } from "@intentic/ui";
 import { ref } from "vue";
 import ValuePress from "../../components/pick/ValuePress.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -84,7 +84,7 @@ const remove = (path: string): void => {
                 v-for="path in picked"
                 :key="path"
                 type="button"
-                :class="ui.chip({ on: true, size: `sm` }, disabled ? `` : `group hover:border-danger`)"
+                :class="ui.chip({ on: true, size: `sm` }, !disabled && toneHover(`danger`, `group`))"
                 :aria-label="t(`sandbox.folderPicker.remove`, { path })"
                 :disabled="disabled"
                 @click="remove(path)"

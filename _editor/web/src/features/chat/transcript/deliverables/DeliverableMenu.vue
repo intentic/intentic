@@ -35,7 +35,7 @@ const act = (action: ActionItem): void => {
         class="flex shrink-0"
         :class="
             reveal &&
-            `rounded-md border border-line bg-card/70 shadow-md backdrop-blur-xl transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${open ? `opacity-100` : `opacity-0`}`
+            `ui-glass rounded-md transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${open ? `opacity-100` : `opacity-0`}`
         "
     >
         <button

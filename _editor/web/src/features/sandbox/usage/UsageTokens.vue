@@ -39,6 +39,7 @@ const KIND = {
         label: () => t(`sandbox.usageTokens.cacheWrite`),
     },
     cacheRead: {
+        // allow(tones): the lightest of the four steps of ink, not a ground.
         fill: `color-mix(in oklab, var(--color-content) 16%, transparent)`,
         ink: `var(--color-content)`,
         label: () => t(`sandbox.usageTokens.cacheRead`),

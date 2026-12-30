@@ -109,7 +109,7 @@ const secretsEdge = computed(() => {
                     :data-node="SECRETS"
                     :aria-expanded="false"
                     :title="t(`sandbox.sandboxMap.openGroup`)"
-                    class="ui-chip border transition-[opacity,border-color,box-shadow,background-color]"
+                    class="ui-chip"
                     :class="secretsEdge"
                     @pointerenter="emit(`point`, { kind: `node`, id: SECRETS })"
                     @pointerleave="emit(`point`, undefined)"

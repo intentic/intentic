@@ -35,16 +35,9 @@
     --sanctum-rule: rgb(196 208 245 / 0.08);
     --sanctum-rule-strong: rgb(196 208 245 / 0.15);
 
-    /* The light is the sky's, not a lamp's: cool along an edge, and no gold falling across the room. */
-    --ui-lip: inset 0 1px 0 rgb(214 224 255 / 0.055);
-    --ui-lip-bright: inset 0 1px 0 rgb(214 224 255 / 0.09);
-    --ui-edge: 0 0 0 1px rgb(196 208 245 / 0.04);
-    --ui-edge-line: rgb(196 208 245 / 0.07);
-    --ui-dialog-line: rgb(196 208 245 / 0.07);
+    /* The light is the sky's, not a lamp's: cool on every plate, chip and edge, and no gold falling across the room. */
+    --ui-light: rgb(206 216 250);
     --ui-room-light: none;
-    --ui-plate: linear-gradient(180deg, rgb(206 216 250 / 0.075), rgb(206 216 250 / 0.05));
-    --ui-plate-shadow: var(--sunset-ledge), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
-    --ui-card-shadow: var(--sunset-ledge), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
 
     --role-terminal: oklch(15.1% 0.021 267);
     /* A step lighter than Sanctum's, so both hold 4.5:1 on a picked card, the lightest surface small type stands on. */

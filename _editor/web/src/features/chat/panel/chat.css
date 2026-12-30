@@ -311,7 +311,7 @@
 }
 .chat-prompt-toggle:hover {
     color: var(--color-content);
-    background-color: color-mix(in srgb, var(--color-content) 8%, transparent);
+    background-color: color-mix(in srgb, var(--ui-light) 8%, transparent);
 }
 /* The open prompt toggle stays clear of the scrollbar thumb. */
 .chat-prompt-open .chat-prompt-toggle {
@@ -353,7 +353,7 @@
    where everything the agent opened (`--chat-inset`, a plain ink-on-paper wash) is not; the lift is the room's warm
    shadow at its faintest. */
 .chat-surface {
-    --chat-prompt-fill: color-mix(in oklab, var(--color-primary-500) 8%, color-mix(in oklab, var(--color-content) 4%, var(--color-card)));
+    --chat-prompt-fill: color-mix(in oklab, var(--color-primary-500) 8%, color-mix(in oklab, var(--ui-light) 4%, var(--color-card)));
     --chat-prompt-face: none;
     --chat-prompt-lift: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.08);
     border-radius: 1.125rem 0.375rem 1.125rem 1.125rem;
@@ -369,7 +369,7 @@
    the heaviest shape on the screen; a sheen and a drop under it read as a 3D button. So: a small step of the stone's
    own ink, no more than a card's hover, and the faint glint the dark looks give a pane's top edge. */
 [data-mode="dark"] .chat-surface {
-    --chat-prompt-fill: color-mix(in oklab, var(--color-content) 6.5%, var(--color-card));
+    --chat-prompt-fill: color-mix(in oklab, var(--ui-light) 6.5%, var(--color-card));
     --chat-prompt-lift: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 /* A PROMPT THAT DID NOT GO OUT (ChatHeldBubble): the same shape, drawn as an outline on a dashed edge with only a
@@ -999,7 +999,7 @@
    spent everywhere else. Opaque rather than an alpha wash, so a sticky gutter inside one can
    reuse the fill and still hide what scrolls under it. */
 .chat-turns {
-    --chat-inset: color-mix(in srgb, var(--color-content) 6%, var(--color-card));
+    --chat-inset: color-mix(in srgb, var(--ui-light) 6%, var(--color-card));
 }
 .chat-inset {
     border-radius: var(--radius-lg);
@@ -1158,14 +1158,14 @@
 /* WHERE EVERYTHING UNDER THE HEADER STARTS: the title's own edge. The card hangs off its icon, so the eye reads one
    column of words down a card instead of a title indented over a body that is not. */
     --chat-card-text: calc(var(--chat-card-inset) + var(--chat-card-mark) + var(--chat-card-gap));
-    --chat-inset: color-mix(in srgb, var(--color-content) 6%, var(--color-card));
+    --chat-inset: color-mix(in srgb, var(--ui-light) 6%, var(--color-card));
 }
 /* WHAT ARRIVED FOR THE AGENT (NoticeArrival): a subagent's report, another chat's message, a watch that fired. It came in
    from outside the turn, so it is a surface, signed by its sender, where the agent's own words stay bare: the two never
    read as one voice. Faint, and flat: a step of the stone's own ink and a hairline, quieter than the person's prompt.
    One line until it is opened, so it clips its own line's wash to its corners. */
 .chat-arrival {
-    --chat-arrival-fill: color-mix(in oklab, var(--color-content) 3.5%, var(--color-card));
+    --chat-arrival-fill: color-mix(in oklab, var(--ui-light) 3.5%, var(--color-card));
     overflow: hidden;
     border-radius: var(--radius-xl);
     background-color: var(--chat-arrival-fill);
@@ -1176,7 +1176,7 @@ button.chat-arrival-line {
     cursor: pointer;
 }
 button.chat-arrival-line:hover {
-    background-color: color-mix(in oklab, var(--color-content) 3%, transparent);
+    background-color: color-mix(in oklab, var(--ui-light) 3%, transparent);
 }
 button.chat-arrival-line:focus-visible {
     outline: 2px solid var(--color-link);
@@ -1272,7 +1272,7 @@ button.chat-arrival-line:focus-visible {
     max-height: 14rem;
     overflow: auto;
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--color-content) 7%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 7%, transparent);
     padding: 6px 8px;
     color: var(--color-muted);
     font-family: var(--font-mono);
@@ -1318,7 +1318,7 @@ button.chat-arrival-line:focus-visible {
     visibility: hidden;
 }
 .chat-dock-sheet {
-    --chat-dock-fill: color-mix(in oklab, var(--color-content) 5%, var(--color-card));
+    --chat-dock-fill: color-mix(in oklab, var(--ui-light) 5%, var(--color-card));
     position: absolute;
     inset: auto 0 0;
     border: 1px solid var(--ui-edge-line);
@@ -1341,7 +1341,7 @@ button.chat-arrival-line:focus-visible {
    fill is a step off the footer's ground; while the line is something the agent waits on the reader for, a warm wash
    of the accent instead, so what holds the turn is a colour rather than a border. */
 .chat-dock-row {
-    --chat-dock-fill: color-mix(in oklab, var(--color-content) 5%, var(--color-card));
+    --chat-dock-fill: color-mix(in oklab, var(--ui-light) 5%, var(--color-card));
     border-radius: var(--radius-xl);
     background: var(--chat-dock-fill);
     transition:
@@ -1499,7 +1499,7 @@ button.chat-arrival-line:focus-visible {
         color var(--motion-hover);
 }
 .composer-ghost:hover {
-    background: color-mix(in srgb, var(--color-content) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 8%, transparent);
     color: var(--color-content);
 }
 /* A PILL DOWN TO ITS GLYPH IN A NARROW COMPOSER (ChatPane's control row, under the same 28rem the names hide at): as wide
@@ -1628,14 +1628,14 @@ button.chat-arrival-line:focus-visible {
     height: 0.75rem;
     width: 0.25rem;
     border-radius: var(--radius-sm);
-    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--color-content) 10%, transparent));
+    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--ui-light) 10%, transparent));
     transition:
         background-color var(--motion-hover),
         filter var(--motion-hover);
 }
 /* A lit rung sets --effort-rung-fill, so it keeps its colour here and only brightens; an unlit one takes the darker default. */
 .composer-effort-seg:hover::before {
-    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--color-content) 22%, transparent));
+    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--ui-light) 22%, transparent));
     filter: brightness(1.15);
 }
 /* Touch sizing stays here because the snap-down gap is structural. */
@@ -1664,7 +1664,7 @@ button.chat-arrival-line:focus-visible {
     width: 0.1875rem;
 }
 .composer-effort-seg-static:hover::before {
-    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--color-content) 10%, transparent));
+    background-color: var(--effort-rung-fill, color-mix(in srgb, var(--ui-light) 10%, transparent));
     filter: none;
 }
 /* SEND IS THE KIT'S ACCENT BUTTON AND STOP ITS BORING ONE (ChatPane, the messages composer), so each look paints them as

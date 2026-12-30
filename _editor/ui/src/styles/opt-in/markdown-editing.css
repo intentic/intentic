@@ -194,9 +194,9 @@
 
 /* The faintest possible statement of "this is the one you are typing in". */
 .md-editing .md-block-active {
-    background: color-mix(in srgb, var(--color-content) 3.5%, transparent);
+    background: color-mix(in srgb, var(--ui-light) 3.5%, transparent);
     border-radius: 3px;
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-content) 3.5%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--ui-light) 3.5%, transparent);
 }
 
 /* An empty paragraph has no text to size the wash against, so it would paint as a stray grey bar. */
@@ -382,7 +382,7 @@
     position: absolute;
     inset: 0;
     border-radius: var(--radius-md);
-    background-color: var(--ui-skeleton-ink, color-mix(in oklab, var(--color-content) 11%, transparent));
+    background-color: var(--ui-skeleton-ink);
     mask-image: var(--ui-skeleton-sheen);
     mask-size: 100% 100%;
     mask-repeat: no-repeat;

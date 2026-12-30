@@ -471,7 +471,7 @@ onBeforeUnmount(() => {
         <div
             v-if="findOpen && ready"
             role="search"
-            class="absolute right-3 top-2 z-20 flex items-center rounded-lg border border-line bg-card/95 p-1 shadow-sm backdrop-blur"
+            class="absolute right-3 top-2 z-20 flex items-center ui-glass rounded-lg p-1"
             :class="{ 'left-3': coarse }"
         >
             <SearchBar
@@ -523,7 +523,7 @@ onBeforeUnmount(() => {
         <!-- The reader's whole toolbar: page, zoom, fit and find, dimmed until the pointer is over the pages, as the image
              viewer's zoom bar is. -->
         <div v-if="ready && coarse && !findOpen" class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3">
-            <div class="pointer-events-auto flex items-center rounded-full border border-line bg-card/95 text-sm text-muted shadow-sm backdrop-blur">
+            <div class="pointer-events-auto flex items-center ui-glass rounded-full text-sm text-muted">
                 <label v-if="pageCount > 1" class="flex min-h-11 items-center gap-1 pl-4 pr-1 tabular-nums">
                     <input
                         v-model="pageDraft"
@@ -544,7 +544,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="ready && !coarse" class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-2">
             <div
-                class="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-line bg-card/90 px-1 py-0.5 text-2xs text-muted opacity-60 shadow-sm backdrop-blur transition-opacity focus-within:opacity-100 group-hover/bar:opacity-100"
+                class="pointer-events-auto flex items-center gap-0.5 ui-glass rounded-lg px-1 py-0.5 text-2xs text-muted opacity-60 transition-opacity focus-within:opacity-100 group-hover/bar:opacity-100"
             >
                 <input
                     v-model="pageDraft"

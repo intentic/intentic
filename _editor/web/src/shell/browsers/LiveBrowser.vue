@@ -13,6 +13,7 @@ import {
     menuGroups,
     Picker,
     quickRow,
+    toneRim,
     ui,
     useDevice,
     usePageBack,
@@ -1742,7 +1743,7 @@ const { floats } = useBrowsersFloating();
                 >
                     <div v-if="watchHint && !interactive" class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
                         <div
-                            class="pointer-events-auto flex min-h-9 items-center gap-3 rounded-full border border-line bg-card px-3.5 py-1 shadow-lg"
+                            class="ui-glass pointer-events-auto flex min-h-9 items-center gap-3 rounded-full px-3.5 py-1"
                         >
                             <span class="text-xs text-content">{{ t(`browsers.browsers.watchingOnly`) }}</span>
                             <!-- A phone has it in the bar under the picture. -->
@@ -1763,7 +1764,7 @@ const { floats } = useBrowsersFloating();
                         <button
                             v-if="!helpOpen"
                             type="button"
-                            class="ui-chip ui-chip-lg pointer-events-auto border-warning-600/40 bg-card text-content shadow-lg hover:bg-overlay"
+                            :class="ui.chip({ size: `lg`, float: true }, `pointer-events-auto text-content`, toneRim(`warning`))"
                             @click="helpOpen = true"
                         >
                             <Icon name="exclamation-triangle" class="shrink-0 text-2xs text-warning" />
@@ -1838,7 +1839,7 @@ const { floats } = useBrowsersFloating();
                         </div>
                         <button
                             type="button"
-                            class="ui-chip ui-chip-lg border-line bg-card text-content shadow-lg hover:bg-overlay"
+                            :class="ui.chip({ size: `lg`, float: true }, `text-content`)"
                             :aria-expanded="queueOpen"
                             @click="queueOpen = !queueOpen"
                         >

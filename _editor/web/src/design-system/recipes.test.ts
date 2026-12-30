@@ -37,6 +37,8 @@ describe(`ui recipes`, () => {
         expect(words(ui.iconButton({ size: `md` }, `ml-auto`, false, undefined))).toContain(`ml-auto`);
         expect(ui.chip({ on: true }, `shrink-0`)).toBe(`ui-chip ui-chip-on shrink-0`);
         expect(ui.chip({ on: false })).toBe(`ui-chip`);
+        expect(ui.chip({ offer: true, float: false })).toBe(`ui-chip ui-chip-offer`);
+        expect(ui.chip({ float: true })).toBe(`ui-chip ui-chip-float`);
         expect(ui.tab(true)).toBe(ui.tab({ active: true }));
     });
 

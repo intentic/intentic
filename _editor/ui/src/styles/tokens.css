@@ -133,7 +133,7 @@
     --ui-button-padding-x: calc(var(--spacing) * 4);
 
     /* Disabled buttons keep size and use neutral, low-contrast tokens. */
-    --ui-button-off-fill: color-mix(in srgb, var(--color-content) 4%, transparent);
+    --ui-button-off-fill: color-mix(in srgb, var(--ui-light) 4%, transparent);
     --ui-button-off-line: transparent;
     --ui-button-off-content: var(--color-subtle);
 

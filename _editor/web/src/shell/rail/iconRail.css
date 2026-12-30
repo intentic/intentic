@@ -181,7 +181,7 @@
 }
 @media (hover: hover) {
     .icon-rail .sandbox-switcher.icon-rail-tile:not(.ui-row-select-on):hover {
-        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
+        background: var(--ui-point-wash);
     }
 }
 
