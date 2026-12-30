@@ -1,6 +1,7 @@
 import { afterResize } from "@intentic/ui";
 import { computed, type InjectionKey, inject, onScopeDispose, provide, type Ref, ref, shallowRef, watch } from "vue";
 import { watchLine } from "../../transcript/promptPins";
+import { slidBy } from "../capacity/railRoom";
 
 // THE CHAT HAS ONE LINE AT ITS TOP, NOT TWO (2026-12-27). The bar used to be a row over the transcript, the day a second one
 // and the pinned prompt a third: 87px before a new chat's first word, 92px for as long as an answer was read. Now the bar
@@ -122,7 +123,7 @@ export const provideBarLine = (shares: () => boolean): BarLine => {
         }
         // Where the column comes to rest, not where it is on its way there: the rail's coming and going slides the content it
         // stands in (railRoom.ts), and a box read on the way would be kept.
-        const slid = column.parentElement === null ? 0 : Number.parseFloat(getComputedStyle(column.parentElement).translate) || 0;
+        const slid = slidBy(column.parentElement);
         const origin = at.bar.getBoundingClientRect().left;
         const { paddingLeft, paddingRight } = getComputedStyle(column);
         const next = placeLine({

@@ -105,13 +105,13 @@ describe(`the column moving without resizing`, () => {
         expect(line?.place.value).toMatchObject({ room: `beside`, first: 756 });
 
         // The rail has come: the column rests 120px further left, and is drawn where it was, about to slide over.
-        content.style.setProperty(`translate`, `120px 0`);
+        content.style.setProperty(`margin-left`, `120px`);
         line?.moved();
         expect(line?.place.value).toMatchObject({ room: `beside`, first: 636 });
 
         // Arrived, and read again: nothing changes.
         left = 120;
-        content.style.removeProperty(`translate`);
+        content.style.removeProperty(`margin-left`);
         line?.moved();
         expect(line?.place.value).toMatchObject({ first: 636 });
 
