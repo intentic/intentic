@@ -456,7 +456,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxy | {count} sandboxów",
                 "restart": "Czeka na ponowne uruchomienie",
                 "failing": "Wykryto problem",
-                "keyNotKept": "Klucz odzyskiwania niezapisany",
+                "keyNotKept": "Klucz odzyskiwania niezachowany",
                 "bluetoothOff": "Wyłączony",
                 "bluetoothOn": "Włączony",
                 "connected": "{count} urządzenie połączone | {count} urządzenia połączone | {count} urządzeń połączonych",
@@ -604,7 +604,7 @@
         },
         "recovery": {
             "key": "Klucz odzyskiwania",
-            "keyNotKept": "Jeszcze niezapisany",
+            "keyNotKept": "Jeszcze niezachowany",
             "show": "Pokaż",
             "keyFailed": "Nie udało się pokazać klucza odzyskiwania",
             "menu": "Menu odzyskiwania",

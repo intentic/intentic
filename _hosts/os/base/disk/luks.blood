@@ -2,7 +2,7 @@
 /// `cryptsetup open` and the recovery key; nothing here is a format of our own.
 ///
 /// The data is encrypted with one random key. That key is kept on the disk a few times over, each time locked with
-/// something else: a secret only this machine's security chip gives out, a recovery key on paper, a passphrase.
+/// something else: a secret only this machine's security chip gives out, a recovery key its owner keeps, a passphrase.
 namespace base
 
 @derive(std.Json) pub struct Luks {
@@ -21,7 +21,7 @@ namespace base
 }
 @derive(std.Json) pub struct Spread { @std.Json(rename: "type") pub kind: str, pub stripes: u64, pub hash: str }
 @derive(std.Json) pub struct Area { @std.Json(rename: "type") pub kind: str, pub offset: str, pub size: str, pub encryption: str, pub key_size: u64 }
-/// How the words an owner types become a key: slow and with much memory for a passphrase, quick for what is random.
+/// How the words an owner types become a key: slow and with much memory for what a person types, quick for the chip's secret.
 @derive(std.Json) pub struct Kdf {
     @std.Json(rename: "type") pub kind: str
     pub salt: str
@@ -274,10 +274,25 @@ priv fn mix(stripes: [u8]) -> Vec<u8> {
 
 // ---- words into keys
 
+/// What stretches what a person types: a quarter of a gigabyte for three rounds on four processors, about a second here and
+/// as long for every guess of somebody who has the disk. A passphrase needs it, and so does a recovery key of today, which has
+/// 80 random bits and not 256 (recovery_key.blood). Those of before were made to do without: theirs is quick.
+pub const SLOW_MEMORY: u64 = 262144
+pub const SLOW_ROUNDS: u64 = 3
+pub const SLOW_CPUS: u64 = 4
+
 priv fn kdf_for(kind: str, salt: [u8]) -> Kdf {
-    let k = Kdf { kind: "pbkdf2", salt: b64(salt), hash: .Some("sha256"), iterations: .Some(1000), time: .None, memory: .None, cpus: .None }
-    if kind == BY_PASSPHRASE { k = Kdf { kind: "argon2id", salt: b64(salt), hash: .None, iterations: .None, time: .Some(3), memory: .Some(262144), cpus: .Some(4) } }
-    k
+    if kind == BY_CHIP { return Kdf { kind: "pbkdf2", salt: b64(salt), hash: .Some("sha256"), iterations: .Some(1000), time: .None, memory: .None, cpus: .None } }
+    Kdf { kind: "argon2id", salt: b64(salt), hash: .None, iterations: .None, time: .Some(SLOW_ROUNDS), memory: .Some(SLOW_MEMORY), cpus: .Some(SLOW_CPUS) }
+}
+
+/// How many groups the recovery key of a disk has: a key of today has a slot that is stretched slowly, one of before has not.
+pub fn recovery_groups(l: Luks) -> u64 {
+    for t in l.tokens.values() {
+        if t.kind != BY_RECOVERY { continue }
+        for name in t.keyslots { if l.keyslots.lookup_str(name) is .Some(s) { return if s.kdf.kind == "argon2id" { KEY_GROUPS } else { OLD_GROUPS } } }
+    }
+    KEY_GROUPS
 }
 
 /// The key of a slot out of what locks it.
@@ -305,37 +320,6 @@ pub fn pbkdf2(words: [u8], salt: [u8], rounds: u64, n: u64) -> Vec<u8> {
         block += 1
     }
     out
-}
-
-/// Letters that are the same key on every keyboard layout, the way security keys and systemd write such keys.
-const LETTERS: str = "cbdefghijklnrtuv"
-
-/// 32 random bytes as eight groups of eight letters, for paper.
-pub fn recovery_text(b: [u8]) -> str {
-    let out = std.bytes.Bytes.with_capacity(72)
-    for i in 0..b.len {
-        if i > 0 && i % 4 == 0 { out.push_byte('-') }
-        out.push_byte(LETTERS.byte((b[i] >> 4).to_u64()))
-        out.push_byte(LETTERS.byte((b[i] & 15).to_u64()))
-    }
-    out.to_str() ?? ""
-}
-
-/// What was typed, as the recovery key it is meant to be; `None` when it is not one.
-pub fn recovery_typed(s: str) -> Option<str> {
-    let out = std.bytes.Bytes.with_capacity(72)
-    let n: u64 = 0
-    for i in 0..s.len() {
-        let c = s.byte(i) | 32
-        if c == ' ' || c == '-' | 32 { continue }
-        let known = false
-        for k in 0..16 { if LETTERS.byte(k) == c { known = true } }
-        if !known { return .None }
-        if n > 0 && n % 8 == 0 { out.push_byte('-') }
-        out.push_byte(c)
-        n += 1
-    }
-    if n == 64 { .Some(out.to_str() ?? "") } else { .None }
 }
 
 pub fn b64(b: [u8]) -> str { std.enc.base64_str(b, .Standard) }

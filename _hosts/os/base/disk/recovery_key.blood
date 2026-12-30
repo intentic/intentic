@@ -1,0 +1,145 @@
+/// THE RECOVERY KEY AS PEOPLE SEE, KEEP AND TYPE IT.
+///
+/// A key of today is 80 random bits in five groups of five letters, `CBDEF-GHIJK-LNRTU-VCBDE-FGHIJ`: four letters of each group
+/// are the key, and the fifth checks them, so that a group typed wrong is told at once and by its number. 80 bits are enough
+/// because what they open is stretched slowly (luks.blood, `kdf_for`; vault/sealed.blood): somebody with the disk who has a
+/// million graphics cards needs millions of years to try half of them.
+///
+/// A key of before is 256 bits in eight groups of eight small letters, with no check. It opens its disk as it always did.
+///
+/// Both have only these sixteen letters. None of them is somewhere else on a QWERTZ or AZERTY keyboard, which a terminal
+/// reads as an American one, and none is a digit, which a French keyboard has under Shift. So there is no O beside a 0, nor
+/// an I beside a 1, and a letter read wrong off a page is one its group's check tells.
+namespace base
+
+const LETTERS: str = "cbdefghijklnrtuv"
+const CAPITALS: str = "CBDEFGHIJKLNRTUV"
+
+/// A key of today: so many groups of five letters, the last one of each a check.
+pub const KEY_GROUPS: u64 = 5
+pub const KEY_BYTES: u64 = 10
+/// A key of before: eight groups of eight letters.
+pub const OLD_GROUPS: u64 = 8
+
+/// How many letters a group of a key with that many groups has.
+pub fn group_size(groups: u64) -> u64 { if groups == OLD_GROUPS { 8 } else { 5 } }
+
+/// 10 random bytes as a key of today.
+pub fn key_in_groups(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(30)
+    for g in 0..KEY_GROUPS {
+        if g > 0 { out.push_byte('-') }
+        let four = [(b[g * 2] >> 4).to_u64(), (b[g * 2] & 15).to_u64(), (b[g * 2 + 1] >> 4).to_u64(), (b[g * 2 + 1] & 15).to_u64()]
+        for v in four { out.push_byte(CAPITALS.byte(v)) }
+        out.push_byte(CAPITALS.byte(group_check(g, four)))
+    }
+    out.to_str() ?? ""
+}
+
+/// The fifth letter of group `g` (from 0): its four letters and its place, each times another number, in the field of 16.
+/// So a letter typed wrong changes it, and so do two letters that change places, or a group put where another one goes.
+pub fn group_check(g: u64, four: [u64]) -> u64 {
+    let weights: [u64; 4] = [2, 4, 8, 3]
+    let c = g + 1
+    for i in 0..4 { c = c ^ times16(weights[i], four[i]) }
+    c
+}
+
+/// Multiplies in GF(16), with x⁴ + x + 1.
+priv fn times16(a: u64, b: u64) -> u64 {
+    let (r, x, y): (u64, u64, u64) = (0, a, b)
+    for _ in 0..4 {
+        if y & 1 == 1 { r = r ^ x }
+        y = y >> 1
+        x = x << 1
+        if x & 16 != 0 { x = x ^ 0x13 }
+    }
+    r
+}
+
+/// What a letter stands for, or `None` when no key has it. Small and capital are the same.
+pub fn key_value(c: u8) -> Option<u64> {
+    let small = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+    for k in 0..16 { if LETTERS.byte(k) == small { return .Some(k) } }
+    .None
+}
+
+/// 32 random bytes as eight groups of eight letters, the way keys were made before.
+pub fn recovery_text(b: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(72)
+    for i in 0..b.len {
+        if i > 0 && i % 4 == 0 { out.push_byte('-') }
+        out.push_byte(LETTERS.byte((b[i] >> 4).to_u64()))
+        out.push_byte(LETTERS.byte((b[i] & 15).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// Only the letters of what was typed, in capitals; `None` when there is a letter no key has, or a sign beyond English. What
+/// stands between groups is left out, whatever it is: a French keyboard read as an American one types 6 for a dash.
+pub fn key_letters(s: str) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 128 { return .None }
+        let is_letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+        if !is_letter { continue }
+        let .Some(v) = key_value(c) else { return .None }
+        out.push_byte(CAPITALS.byte(v))
+    }
+    .Some(out.to_str() ?? "")
+}
+
+/// What was typed, as the recovery key it is meant to be, the way the disk knows it; `None` when it is not one. A key of
+/// today is in capitals, one of before in small letters, as each was made.
+pub fn recovery_typed(s: str) -> Option<str> {
+    let letters = key_letters(s)?
+    let n = letters.len()
+    if n == KEY_GROUPS * 5 {
+        if wrong_group(letters, KEY_GROUPS).is_some() { return .None }
+        return .Some(in_groups(letters, 5))
+    }
+    if n == 64 { return .Some(in_groups(letters, 8).lower()) }
+    .None
+}
+
+/// Capitals with a dash after every `size` of them.
+pub fn in_groups(letters: str, size: u64) -> str {
+    let out = ""
+    for i in 0..letters.len() {
+        if i > 0 && i % size == 0 { out.push("-") }
+        out.push(letters[i..i + 1])
+    }
+    out
+}
+
+/// The first whole group of a key of today that does not agree with its check, from 1. Keys of before have none.
+pub fn wrong_group(letters: str, groups: u64) -> Option<u64> {
+    if groups != KEY_GROUPS { return .None }
+    for g in 0..std.num.min(groups, letters.len() / 5) {
+        if !group_is_right(letters[g * 5..g * 5 + 5].clone(), g) { return .Some(g + 1) }
+    }
+    .None
+}
+
+/// Whether five capitals are group `g` (from 0) of some key of today.
+pub fn group_is_right(five: str, g: u64) -> bool {
+    if five.len() != 5 { return false }
+    let v = [key_value(five.byte(i)) ?? 99 for i in 0..5]
+    for x in v { if x > 15 { return false } }
+    group_check(g, [v[0], v[1], v[2], v[3]]) == v[4]
+}
+
+/// A typed group in a place of a key: whether its letters are those, small and capital being the same.
+pub fn is_group_of(typed: str, key: str, n: u64) -> bool {
+    let groups = key.split("-")
+    if n == 0 || n > groups.len() { return false }
+    (key_letters(typed) ?? "-") == (key_letters(groups[n - 1]) ?? "")
+}
+
+/// How many groups a key has, as the disk knows it: 5, 8, or 0 for what is no key.
+pub fn groups_of(key: str) -> u64 {
+    if key.len() == KEY_GROUPS * 6 - 1 { return KEY_GROUPS }
+    if key.len() == 71 { return OLD_GROUPS }
+    0
+}

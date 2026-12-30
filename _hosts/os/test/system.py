@@ -455,11 +455,12 @@ def test_settings():
         assert vm.run(owner("os recovery-key")) == '"Done"'
         # On a terminal of its own, where a session on the first one neither reads nor writes, and nothing of it stays there.
         key = (folder / "recovery").read_text()
-        shows(vm, key, terminal=2)
+        key_shown(vm, key, terminal=2)
         assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
-        vm.type("\n")
+        # Esc leaves it, and nothing says that the key is kept.
+        vm.press("esc")
         vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
-        assert key not in screen(vm, 2)
+        assert key_gone(vm, key, 2) and status(vm)["keyOnPaper"] is False
         worked(vm)
         # The power button stops the machine in order.
         vm.qmp("system_powerdown")
@@ -688,8 +689,9 @@ def shows(vm, pattern, timeout=30, terminal=1):
     # A terminal can have its text while the screen still has the session's last picture, or nothing. So each of its lines has to
     # be there, in its place, and no other one but the cursor's.
     while terminal != 1:
-        there = {n for n, line in enumerate(written_out(vm, terminal).split("\n")) if line[:20].strip()}
-        seen = lit(vm)
+        lines = written_out(vm, terminal).split("\n")
+        there = {n for n, line in enumerate(lines) if line[:20].strip()}
+        seen = lit(vm, len(lines))
         if there and there <= seen and len(seen - there) <= 1:
             return
         if time.time() > until:
@@ -721,6 +723,56 @@ def reads(vm, *texts, timeout=30, terminal=1):
         time.sleep(0.1)
 
 
+CAPITALS = "CBDEFGHIJKLNRTUV"
+
+
+def key_of(data):
+    """10 bytes as a recovery key of today, five groups of four letters and a check, as base/disk/recovery_key.blood makes one."""
+    def times(a, b):
+        r = 0
+        for _ in range(4):
+            r ^= a if b & 1 else 0
+            b, a = b >> 1, a << 1
+            a ^= 0x13 if a & 16 else 0
+        return r
+    groups = []
+    for g in range(5):
+        four = [data[2 * g] >> 4, data[2 * g] & 15, data[2 * g + 1] >> 4, data[2 * g + 1] & 15]
+        check = g + 1
+        for weight, value in zip((2, 4, 8, 3), four):
+            check ^= times(weight, value)
+        groups.append("".join(CAPITALS[v] for v in [*four, check]))
+    return "-".join(groups)
+
+
+def key_shown(vm, key, timeout=30, terminal=1):
+    """Until the key's screen has it: each group after its number, beside a code for a phone."""
+    groups = key.split("-")
+    shows(vm, rf"(?s)1   {groups[0]}\b.*{len(groups)}   {groups[-1]}\b", timeout, terminal)
+    seen = written_out(vm, terminal)
+    assert all(f"{n}   {group}" in seen for n, group in enumerate(groups, 1)) and "▀" in seen, seen
+
+
+def key_gone(vm, key, terminal=1):
+    return not any(group in screen(vm, terminal) for group in key.split("-"))
+
+
+def keeps(vm, key, terminal=1, wrong=True):
+    """Says at the key's screen that it is kept: Enter takes the key away and asks for one of its groups, which is typed back as
+    from the paper. A group typed wrong is told first."""
+    vm.press("ret")
+    shows(vm, r"Group \d:", 10, terminal)
+    n = int(re.search(r"Group (\d):", screen(vm, terminal))[1])
+    assert key_gone(vm, key, terminal), screen(vm, terminal)
+    group = key.split("-")[n - 1]
+    if wrong:
+        vm.type(group[:-1] + ("C" if group[-1] != "C" else "B") + "\n")
+        reads(vm, f"That is not group {n}.", timeout=10, terminal=terminal)
+        vm.press(*["backspace"] * len(group))
+    vm.type(group.lower() + "\n")
+    reads(vm, "Kept. This PC does not ask again.", timeout=10, terminal=terminal)
+
+
 def test_language():
     """The installer asks for the language first, and all that has no app behind it speaks it: the installer, a disk that wants
     its key, the recovery menu, the pairing. Another one set later holds from the next word on."""
@@ -740,11 +792,18 @@ def test_language():
         vm.type("1\n")
         reads(vm, "zostanie wymazane. Wpisz ERASE")
         vm.type("ERASE\n")
-        reads(vm, "Zapisz go teraz:", timeout=90)
-        reads(vm, "Gotowe. Wyjmij pendrive.", timeout=300)
+        reads(vm, "Bez klucza nikt nie otworzy tych plików", "Zeskanuj kod telefonem", timeout=90)
+        reads(vm, "Gotowe. Wyjmij pendrive.", "Enter Mam go", "Esc Nie teraz", timeout=300)
         print("    " + written_out(vm).strip().replace("\n", "\n    "))
         picture(vm, "installed")
         recovery = vm.os("recovery-key")["RecoveryKey"]["key"]
+        key_shown(vm, recovery)
+        vm.press("ret")
+        reads(vm, "Wpisz grupę", timeout=10)
+        picture(vm, "asked back")
+        vm.press("esc")
+        key_shown(vm, recovery, 10)
+        vm.press("esc")
         reads(vm, "połącz ten komputer ze swoim kontem Intentic", "wybierz „Nowy sandbox”", timeout=60)
         picture(vm, "pairing")
         off(vm)
@@ -752,8 +811,15 @@ def test_language():
     with VM(folder, [main], chip=False) as vm:
         vm.ready()
         vm.until("test -e /run/os/locked", 30)
-        reads(vm, "Ten dysk jest zablokowany", "Klucz odzyskiwania:")
+        reads(vm, "Ten komputer nie może sam odblokować dysku", "To 5 grup po 5 liter.", "Klucz odzyskiwania:")
+        # A group typed wrong is told as soon as it is whole, and by its number.
+        first = recovery.split("-")[0]
+        vm.type(first[:-1] + ("C" if first[-1] != "C" else "B"))
+        reads(vm, "Grupa 1 się nie zgadza.", timeout=10)
+        # The screen draws a moment after the terminal has the text.
+        time.sleep(1)
         picture(vm, "locked")
+        vm.press("esc")
         vm.type(recovery + "\n")
         vm.until("test -d /var/lib/os", 30)
         # Somebody picks another in the app, or at a shell.
@@ -764,7 +830,7 @@ def test_language():
         vm.os("restart")
         vm.restarted()
         vm.until("test -e /run/os/locked", 30)
-        reads(vm, "Dieses Laufwerk ist gesperrt", "Wiederherstellungsschlüssel:")
+        reads(vm, "Dieser PC kann sein Laufwerk nicht von selbst entsperren", "Wiederherstellungsschlüssel:")
         vm.type(recovery + "\n")
         reads(vm, "Wiederherstellung von Intentic OS", "1 Wie gewohnt starten", "Nummer:")
         picture(vm, "recovery")
@@ -792,10 +858,15 @@ def test_welcome():
         vm.type("1\n")
         vm.type("ERASE\n")
         shows(vm, "Take the stick out", 90)
-        seen = screen(vm)
-        print("    " + seen.strip().replace("\n", "\n    "))
-        assert vm.os("recovery-key")["RecoveryKey"]["key"] in seen, seen
+        print("    " + written_out(vm).strip().replace("\n", "\n    "))
+        key = vm.os("recovery-key")["RecoveryKey"]["key"]
+        key_shown(vm, key)
+        picture(vm, "key")
+        assert status(vm)["keyOnPaper"] is False
+        keeps(vm, key)
+        picture(vm, "kept")
         shows(vm, "(?s)Take the stick out.*(code|pair|connect)", 60)
+        assert key_gone(vm, key) and status(vm)["keyOnPaper"] is True
         vm.os("off")
         vm.ended()
     # Asked nothing any more: the machine is somebody's.
@@ -1429,13 +1500,16 @@ def colours(vm):
     return len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)})
 
 
-def lit(vm):
-    """The lines of text there are at the screen's left edge. What QEMU and the firmware show before that is in its middle."""
+def lit(vm, rows=0):
+    """The lines of text there are at the screen's left edge, of a terminal with so many rows, or of letters 16 dots high. What
+    QEMU and the firmware show before that is in its middle."""
     vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
     size, _, dots = (vm.folder / "drawn.ppm").read_bytes().removeprefix(b"P6\n").partition(b"\n255\n")
-    across = int(size.split()[0]) * 3
-    tops = range(0, len(dots), 16 * across)
-    return {n for n, line in enumerate(tops) if any(any(dots[at : at + 480]) for at in range(line, line + 16 * across, across))}
+    wide, high = map(int, size.split())
+    across = wide * 3
+    tall = high // rows if rows else 16
+    tops = range(0, len(dots) - tall * across + 1, tall * across)
+    return {n for n, line in enumerate(tops) if any(any(dots[at : at + 480]) for at in range(line, line + tall * across, across))}
 
 
 def written(vm):
@@ -1505,19 +1579,26 @@ def test_desktop():
         shows(vm, "Type ERASE")
         began = time.time()
         vm.type("ERASE\n")
-        shows(vm, "Write it down now", 60)
+        shows(vm, "This PC's recovery key|Recovery key of", 60)
         note("desktop, install to a usable machine", time.time() - began)
         # Promised before the copy is done: the app asks as it starts, and fetches the sandbox's image from then on.
         vm.until("test -e /var/lib/intentic-os/own-sandbox.json", 5)
         assert vm.run("test -e /run/os/installing && echo copying"), "promised only once the copy was done"
+        # While the system is copied, the keys do nothing: the session would take the screen, and the key with it.
+        reads(vm, "Leave the stick in while the system is copied.", timeout=30)
+        picture(vm, "key while copied")
+        vm.press("esc")
         shows(vm, "Take the stick out", 300)
         note("desktop, install to a stick that can come out", time.time() - began)
         assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
         # The key stays on the screen until its owner says so.
         time.sleep(2)
-        assert not vm.run("ls /run/user/1000/sway.sock 2> /dev/null || true") and "Press Enter" in screen(vm), screen(vm)
+        key = vm.os("recovery-key")["RecoveryKey"]["key"]
+        key_shown(vm, key)
+        assert not vm.run("ls /run/user/1000/sway.sock 2> /dev/null || true") and "I have kept it" in screen(vm), screen(vm)
+        picture(vm, "key")
         began = time.time()
-        vm.type("\n")
+        keeps(vm, key)
         drawn(vm)
         note("desktop, the key put away to the app drawn", time.time() - began)
         # What this session opened is noted for the next start.
@@ -1562,22 +1643,38 @@ def test_desktop():
                 if not re.search(has, said):
                     wrong.append(f"ic os {words}: {said[:400]}")
             assert not wrong, "\n".join(wrong)
-            # The disk's recovery key comes up beside the session, where no program of the owner's can look, until Enter.
+            # The disk's recovery key comes up beside the session, where no program of the owner's can look, until it is typed
+            # back or left.
             assert json.loads(asked("status --json"))["keyOnPaper"] is True
-            vm.run("rm /var/lib/os/recovery-key-on-paper")
+            vm.run("rm /var/lib/os/recovery-key-kept")
             assert json.loads(asked("status --json"))["keyOnPaper"] is False
             key = vm.os("recovery-key")["RecoveryKey"]["key"]
             said = asked("recovery show --json")
             assert "on this machine's own screen" in said and key not in said, said
-            shows(vm, key, terminal=2)
+            key_shown(vm, key, terminal=2)
+            # What the app waits for (key_kept.rs): the note, or this gone.
+            assert vm.run(owner("test -e /run/os/screen-aside && echo there")) == "there"
             time.sleep(1)
-            picture(vm, "key")
+            picture(vm, "key beside the session")
             assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
             assert "Permission denied" in vm.run(owner("cat /dev/vcs2") + " 2>&1", check=False)
-            vm.type("\n")
-            vm.until("test -e /var/lib/os/recovery-key-on-paper", 10)
+            # Esc leaves without, and the status says so still.
+            vm.press("esc")
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active && ! test -e /run/os/screen-aside", 10)
+            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyOnPaper"] is False
+            drawn(vm)
+            assert "on this machine's own screen" in asked("recovery show --json")
+            key_shown(vm, key, terminal=2)
+            vm.press("ret")
+            shows(vm, r"Group \d:", 10, 2)
+            time.sleep(1)
+            picture(vm, "key asked back")
+            vm.press("esc")
+            key_shown(vm, key, 10, 2)
+            keeps(vm, key, 2, wrong=False)
+            vm.until("test -e /var/lib/os/recovery-key-kept", 10)
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
-            assert key not in screen(vm, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
+            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
             drawn(vm)
             # Whoever has the graphics card can read what is on the screen and keep the session's dark, and nobody has it as the
             # terminals switch. A program that is after it does not get it, and the session does.
@@ -1586,12 +1683,12 @@ def test_desktop():
             # Nor do the keys keep it there that switch terminals or hold what one shows.
             for keys in (), (("ctrl", "alt", "f1"), ("ctrl", "s")), (("scroll_lock",),):
                 assert "on this machine's own screen" in asked("recovery show --json")
-                shows(vm, key, terminal=2)
+                key_shown(vm, key, terminal=2)
                 for each in keys:
                     person.press(vm, *each)
                 time.sleep(1)
                 assert vm.run("cat /sys/class/tty/tty0/active") == "tty2"
-                vm.type("\n")
+                vm.press("esc")
                 vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
                 vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
             assert vm.run("pkill -x /var/tmp/card && cat /var/tmp/card.said && rm /var/tmp/card*") == "wants it"
@@ -1599,7 +1696,7 @@ def test_desktop():
             # With a key on its screen the machine stays awake, and with what nobody put away as long as it takes to clear that.
             assert "on this machine's own screen" in asked("recovery show --json")
             assert "a key is on its screen" in vm.run("os sleep 60 2>&1", check=False)
-            vm.type("\n")
+            vm.press("esc")
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active && ! test -e /run/os/screen-aside", 10)
             vm.run("echo > /run/os/screen-aside")
             assert "a key is on its screen" in vm.run("os sleep 60 2>&1", check=False)
@@ -1612,12 +1709,12 @@ def test_desktop():
             time.sleep(10)
             assert vm.run("cat /sys/class/tty/tty0/active; pkill -CONT /seatd") == "tty1"
             time.sleep(3)
-            assert vm.run("cat /sys/class/tty/tty0/active") == "tty1" and key not in screen(vm, 2)
+            assert vm.run("cat /sys/class/tty/tty0/active") == "tty1" and key_gone(vm, key, 2)
             vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
             drawn(vm)
             assert "on this machine's own screen" in asked("recovery show --json")
-            shows(vm, key, terminal=2)
-            vm.type("\n")
+            key_shown(vm, key, terminal=2)
+            vm.press("esc")
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
             drawn(vm)
             # A sandbox is still to come, for whoever signs in first.
@@ -2298,10 +2395,12 @@ def test_backup():
 
             # On another PC, which has a key of its own.
             key = vm.os("recovery-key")["RecoveryKey"]["key"]
-            other = "".join({"c": "b", "b": "c"}.get(letter, letter) for letter in key)
+            other = key_of(os.urandom(10))
             vm.run(f"cp -p /var/lib/os/recovery-key /tmp/key; printf %s '{other}' > /var/lib/os/recovery-key")
             assert types_a_key(("", ""))[1] == {"no": "key"}
-            state, said = types_a_key(("cbdef", "not a whole recovery key"), (other, "does not open it"), (key, ""))
+            # A letter read wrong is told by its group, typed as a French keyboard does it, with 6 for a dash.
+            typo = key[:7] + ("C" if key[7] != "C" else "B") + key[8:]
+            state, said = types_a_key(("cbdef", "not a whole recovery key"), (typo.replace("-", "6"), "Group 2 does not match"), (other, "does not open it"), (key.lower(), ""))
             assert said == made
             vm.run("cat /tmp/key > /var/lib/os/recovery-key")
             starts_again()
@@ -2757,7 +2856,9 @@ def test_keys():
     folder = work / "stick"
     recovery = (folder / "recovery").read_text()
     dump = cryptsetup(folder / "disk.img", "", "luksDump")
-    assert dump.returncode == 0 and "argon2id" not in dump.stdout and "intentic-tpm2" in dump.stdout, dump
+    # The chip's slot is quick, and the recovery key's as slow as a passphrase's: its 80 bits are all there is to guess.
+    assert dump.returncode == 0 and dump.stdout.count("argon2id") == 1 and re.search(r"Memory:\s+262144\n", dump.stdout) and "intentic-tpm2" in dump.stdout, dump
+    assert re.fullmatch(r"([CBDEFGHIJKLNRTUV]{5}-){4}[CBDEFGHIJKLNRTUV]{5}", recovery), recovery
     for words, opens in ((recovery, True), (recovery[:-1] + ("c" if recovery[-1] != "c" else "b"), False)):
         r = cryptsetup(folder / "disk.img", words, "open", "--test-passphrase", "--key-file", "-")
         assert (r.returncode == 0) == opens, r
@@ -2836,7 +2937,7 @@ def test_passphrase():
         began = time.time()
         recovery = install(vm, "/dev/nvme0n1", "correct horse battery")
         note("install with a passphrase", time.time() - began)
-        assert len(recovery) == 71
+        assert len(recovery) == 29
         vm.until("test -d /var/lib/os && ! test -e /run/os/installing", 60)
         assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
         vm.os("off")
@@ -2856,6 +2957,10 @@ def test_passphrase():
         vm.os("restart")
         vm.restarted()
         vm.until("test -e /run/os/locked", 20)
+        # A recovery key read wrong is no passphrase either, and which group it is helps more.
+        typo = recovery[:13] + ("C" if recovery[13] != "C" else "B") + recovery[14:]
+        vm.type(typo + "\n")
+        reads(vm, "Group 3 does not match.", timeout=20)
         vm.type("correct horse battery\n")
         vm.until("test -d /var/lib/os", 20)
         vm.os("off")

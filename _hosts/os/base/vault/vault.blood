@@ -134,7 +134,7 @@ priv fn back_up(app: i32, asked: Js) -> u64 needs { Kernel } fails { No } {
     if drive != "" { note_made(label.at, on) catch { std.os.Errno { code } => warn("browser", "when it was backed up could not be noted: ${errno_text(code)}") } }
     say("browser", "what it keeps was backed up")
     // Without it the backup is good for nothing once this PC is gone.
-    if !key_on_paper() { let _ = show_key(paper) }
+    if !key_kept() { let _ = show_key(paper) }
     label.at
 }
 
@@ -270,7 +270,12 @@ priv fn key_for(from: i32, label: Label, start: [u8]) -> Sealer needs { Kernel }
         if recovery_typed(typed) is .Some(paper) {
             if opened_by(paper, from, label, start) is .Some(s) { return s }
             show(tty, "\n${paragraph(words.text("console.backup.wrong"))}$prompt")
-        } else { show(tty, "\n${paragraph(words.text("console.backup.notWhole"))}$prompt") }
+        } else {
+            let letters = key_letters(typed) ?? ""
+            let off: Option<u64> = if letters.len() == KEY_GROUPS * 5 { wrong_group(letters, KEY_GROUPS) } else { .None }
+            let said = match off { .Some(g) => words.filled("console.locked.groupWrong", [("n", "$g")]), .None => words.text("console.backup.notWhole") }
+            show(tty, "\n${paragraph(said)}$prompt")
+        }
     }
     fail No { why: "key" }
 }

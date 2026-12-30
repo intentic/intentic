@@ -1,0 +1,60 @@
+/// The keys here were worked out by another program first, from the same bytes.
+namespace base
+
+test "a key of today is five groups of five capitals, the last of each its check" {
+    let key = key_in_groups(std.crypto.sha256("a")[0..10])
+    assert key == "RLKIK-JBBDN-RLBNC-NTRLI-VLRDL"
+    assert key_in_groups(zeros(10)) == "CCCCB-CCCCD-CCCCE-CCCCF-CCCCG"
+    assert key_in_groups([255u8 for _ in 0..10]) == "VVVVH-VVVVG-VVVVF-VVVVE-VVVVD"
+    assert groups_of(key) == 5 && wrong_group(key_letters(key) ?? "", 5).is_none()
+}
+
+test "a key of today survives the way people type it" {
+    let key = "RLKIK-JBBDN-RLBNC-NTRLI-VLRDL"
+    for typed in [key.clone(), "rlkik jbbdn rlbnc ntrli vlrdl", "RLKIKJBBDNRLBNCNTRLIVLRDL", "rlkik6jbbdn6rlbnc6ntrli6vlrdl", " Rlkik - Jbbdn - rlbnc-ntrli-vlrdl\n"] {
+        assert recovery_typed(typed) == .Some(key.clone())
+    }
+    // One letter short, a letter that no key has, a letter beyond English.
+    for not_one in ["RLKIK-JBBDN-RLBNC-NTRLI-VLRD", "RLKIK-JBBDN-RLBNC-NTRLI-VLRDLA", "RLKIK-JBBDN-RLBNC-NTRLI-VLRDŁ", "correct horse battery staple"] {
+        assert recovery_typed(not_one) == .None
+    }
+}
+
+test "a letter typed wrong, two that change places and a group in another place are each told by the group's number" {
+    let letters = key_letters("RLKIK-JBBDN-RLBNC-NTRLI-VLRDL") ?? ""
+    for at in 0..25 {
+        for v in 0..16 {
+            let other = CAPITALS[v..v + 1].clone()
+            if other == letters[at..at + 1] { continue }
+            let typed = "${letters[0..at]}$other${letters[at + 1..25]}"
+            assert wrong_group(typed, 5) == .Some(at / 5 + 1)
+            assert recovery_typed(typed).is_none()
+        }
+        if at % 5 < 4 && letters[at..at + 1] != letters[at + 1..at + 2] {
+            let swapped = "${letters[0..at]}${letters[at + 1..at + 2]}${letters[at..at + 1]}${letters[at + 2..25]}"
+            assert wrong_group(swapped, 5) == .Some(at / 5 + 1)
+        }
+    }
+    assert wrong_group("${letters[5..10]}${letters[0..5]}${letters[10..25]}", 5) == .Some(1)
+    // Of what is typed so far, only whole groups are judged.
+    assert wrong_group(letters[0..9].clone(), 5).is_none() && wrong_group("RLKIC", 5) == .Some(1)
+}
+
+test "a group is checked back against its place in the key" {
+    let key = "RLKIK-JBBDN-RLBNC-NTRLI-VLRDL"
+    assert is_group_of("rlbnc", key, 3) && is_group_of(" R L B N C ", key, 3)
+    assert !is_group_of("rlbnc", key, 1) && !is_group_of("rlbn", key, 3) && !is_group_of("rlbnc", key, 6) && !is_group_of("", key, 3)
+    assert is_group_of("JKLNRTUV", "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv", 2)
+}
+
+test "a key of before opens as it did, typed as it was" {
+    let key = recovery_text(copied(std.crypto.sha256("a")))
+    assert key.len() == 71 && groups_of(key) == 8
+    assert recovery_typed(key) == .Some(key.clone())
+    assert recovery_typed(key.replace("-", " ")) == .Some(key.clone())
+    assert recovery_typed("CBDEFGHI JKLNRTUV cbdefghi jklnrtuv CBDEFGHI JKLNRTUV cbdefghi jklnrtuv") == .Some("cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv")
+    assert recovery_typed(key.replace("-", "")) == .Some(key.clone())
+    assert recovery_typed(key[0..70].clone()) == .None
+    // It has no checks, so nothing tells a group of it.
+    assert wrong_group(key_letters(key) ?? "", 8).is_none()
+}

@@ -1,0 +1,428 @@
+/// THE RECOVERY KEY ON THIS PC'S OWN SCREEN: shown at the end of an install, from the settings and after the browser's first
+/// backup, and typed when the disk does not open by itself.
+///
+/// Shown, it is a QR code for a phone beside its groups in large letters, and what it is for. It counts as kept once somebody
+/// typed one group of it back from where they keep it, with the key off the screen. Esc leaves without that, and so does
+/// nobody pressing a key for five minutes; then nothing is noted, and the app goes on saying that it is not kept.
+///
+/// Typed, every group is checked as it is finished, so a wrong one is told at once and by its number, in the same large
+/// letters where the screen has room for them.
+///
+/// Who sees it: whoever looks at this screen, and the phone that takes it. Not the owner's programs, nor an agent that drives
+/// one: on the settings' and the backup's screen only root has the graphics card (control/serve.blood, `step_aside`), at an
+/// install and at a locked disk there is no session yet, and no program reads what a terminal shows (`/dev/vcs*` is root's).
+namespace base
+
+/// How long the key stays when nobody presses a key.
+pub const KEY_FOR_MS: u64 = 300_000
+/// How long "kept" stands there before the screen goes.
+const KEPT_FOR_MS: u64 = 1500
+
+const BRIGHT: str = "\x1b[1m"
+const PLAIN: str = "\x1b[0m"
+const GOOD: str = "\x1b[1;32m"
+const BAD: str = "\x1b[1;31m"
+
+/// What is on the key's screen.
+pub struct KeyShown {
+    pub key: str
+    /// It opens the disk and the browser's backups, or only the backups, where the disk is open to all.
+    pub disk: bool = true
+    pub pc: str = ""
+    /// The group asked back, from 1, while the key is off the screen; 0 while it is on it.
+    pub asks: u64 = 0
+    pub typed: str = ""
+    /// What is said under what is typed, and whether it is that the key is kept.
+    pub note: str = ""
+    pub good: bool = false
+    /// What an install does meanwhile, at the foot.
+    pub doing: str = ""
+    /// Whether the keys at the foot do anything yet: not while an install still copies.
+    pub open: bool = true
+}
+
+/// One screenful, and where its cursor stands while somebody types.
+pub struct Page { pub lines: Vec<str>, pub row: u64 = 0, pub col: u64 = 0, pub typing: bool = false }
+
+/// The page as it goes onto a terminal: over what was there, so that nothing flickers, and with the cursor where it types.
+pub fn Page.drawn(p: Page) -> str {
+    let out = "\x1b[?25l\x1b[H"
+    for i in 0..p.lines.len() {
+        if i > 0 { out.push("\n") }
+        out.push(p.lines[i])
+        out.push("$PLAIN\x1b[K")
+    }
+    out.push("\x1b[J")
+    if p.typing { out.push("\x1b[${p.row + 1};${p.col + 1}H\x1b[?25h") }
+    out
+}
+
+/// A line of what stands on the right of the code, then under it.
+enum Flow {
+    /// Words, broken into lines where they meet the edge.
+    Words(str)
+    /// A line as it is, with `wide` signs that show.
+    Line { text: str, wide: u64 }
+    Gap
+}
+
+/// Parts in lines beside something `beside` lines tall on the left and then under it: those beside it have `narrow` signs
+/// at most, the others `wide`. A paragraph that would begin beside it and end under it begins under it, so that its lines
+/// all start in one place. Each answer is a line and the signs of it that show.
+priv fn flowed(parts: [Flow], beside: u64, narrow: u64, wide: u64) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for part in parts {
+        match part {
+            .Gap => out.push(("", 0))
+            .Line { text, wide: n } => out.push((text.clone(), n))
+            .Words(text) => {
+                if out.len() < beside {
+                    let lines = broken(text, narrow)
+                    if out.len() + lines.len() <= beside { for line in lines { out.push(line.clone()) }; continue }
+                    while out.len() < beside { out.push(("", 0)) }
+                }
+                for line in broken(text, wide) { out.push(line.clone()) }
+            }
+        }
+    }
+    out
+}
+
+/// Words in lines of `room` signs at most, each with the signs it has.
+priv fn broken(text: str, room: u64) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let line = ""
+    let at: u64 = 0
+    for word in text.split(" ") {
+        let long = letters(word)
+        if at > 0 && at + 1 + long > room { out.push((line, at)); line = ""; at = 0 }
+        if at > 0 { line.push(" "); at += 1 }
+        line.push(word)
+        at += long
+    }
+    if at > 0 { out.push((line, at)) }
+    out
+}
+
+/// The groups of a key under each other, each after its number.
+priv fn group_pieces(key: str) -> Vec<Flow> {
+    let groups = key.split("-")
+    [Flow.Line { text: "$BRIGHT${i + 1}$PLAIN   $BRIGHT${groups[i]}$PLAIN", wide: 4 + groups[i].len() } for i in 0..groups.len()]
+}
+
+/// Keys to press at the foot, each with what it does.
+priv fn keys_line(pairs: [(str, str)]) -> (str, u64) {
+    let out = ""
+    let n: u64 = 0
+    for (key, does) in pairs {
+        if n > 0 { out.push("      "); n += 6 }
+        out.push("$BRIGHT$key$PLAIN  $does")
+        n += letters(key) + 2 + letters(does)
+    }
+    (out, n)
+}
+
+/// The key's page for a terminal of `cols` by `rows`, or `None` where it does not fit. With `code`, the QR code stands on the
+/// left; without, the rest has the whole width.
+pub fn key_page(w: Phrases, s: KeyShown, cols: u64, rows: u64, code: bool) -> Option<Page> {
+    if cols < 40 { return .None }
+    let qr: Vec<str> = []
+    if s.asks == 0 && code { if qr_of(s.key) is .Some(q) { qr = qr_lines(q, 2) } }
+    let left = if qr.len() > 0 { 2 + letters(qr[0]) + 4 } else { 2 }
+    if cols < left + 30 + 2 { return .None }
+    let narrow = cols - left - 2
+    let wide = cols - 4
+    let title = if s.pc == "" { w.text("console.paper.thisPc") } else { w.filled("console.paper.title", [("pc", s.pc.clone())]) }
+    let parts: Vec<Flow> = []
+    for (line, n) in flowed([Flow.Words(title)], qr.len(), narrow, wide) { parts.push(Flow.Line { text: "$BRIGHT$line$PLAIN", wide: n }) }
+    parts.push(.Gap)
+    let typed_at: u64 = 0
+    let prompt = ""
+    if s.asks == 0 {
+        for p in group_pieces(s.key) { parts.push(p.clone()) }
+        parts.push(.Gap)
+        if s.disk {
+            parts.push(.Words(w.text("console.paper.what")))
+            parts.push(.Gap)
+            parts.push(.Words(w.text("console.paper.without")))
+        } else { parts.push(.Words(w.text("console.paper.backups"))) }
+        parts.push(.Gap)
+        parts.push(.Words(w.text("console.paper.keep")))
+    } else {
+        parts.push(.Words(w.filled("console.paper.check", [("n", "${s.asks}")])))
+        parts.push(.Gap)
+        prompt = w.filled("console.paper.group", [("n", "${s.asks}")])
+        typed_at = flowed(parts, 0, wide, wide).len()
+        parts.push(Flow.Line { text: "$prompt  $BRIGHT${s.typed}$PLAIN", wide: letters(prompt) + 2 + letters(s.typed) })
+        let colour = if s.good { GOOD } else { "" }
+        for (line, n) in flowed([Flow.Words(s.note.clone())], 0, wide, wide) { parts.push(Flow.Line { text: "$colour$line$PLAIN", wide: n }) }
+    }
+    let foot: Vec<(str, u64)> = if s.doing == "" { [] } else { flowed([Flow.Words(s.doing.clone())], 0, wide, wide) }
+    if s.open {
+        let enter = w.text("console.keys.enter")
+        let esc = w.text("console.keys.esc")
+        foot.push(if s.asks == 0 { keys_line([(enter, w.text("console.paper.kept")), (esc, w.text("console.paper.later"))]) } else { keys_line([(esc, w.text("console.paper.again"))]) })
+    }
+    let lines = flowed(parts, qr.len(), narrow, wide)
+    for (_, n) in foot { if n > wide { return .None } }
+    for r in 0..lines.len() { if lines[r].1 > (if r < qr.len() { narrow } else { wide }) { return .None } }
+    let body = std.num.max(qr.len(), lines.len())
+    if 1 + body + 1 + foot.len() > rows { return .None }
+    let out: Vec<str> = [""]
+    for r in 0..body {
+        let line = if r < qr.len() { "  \x1b[1;37m${qr[r]}$PLAIN    " } else { "  " }
+        if r < lines.len() { line.push(lines[r].0) }
+        out.push(line)
+    }
+    // The foot on the last lines: the last ends where the screen does, as a new line after it would push the rest up.
+    while out.len() + foot.len() < rows { out.push("") }
+    for (text, _) in foot { out.push("  $text") }
+    let page = Page { lines: out }
+    if s.asks > 0 {
+        page.typing = true
+        page.row = 1 + typed_at
+        page.col = 2 + letters(prompt) + 2 + letters(s.typed)
+    }
+    .Some(page)
+}
+
+/// What has been typed so far of a key or of one of its groups: its letters in capitals, and nothing else that was pressed.
+/// `odd` is a letter that no key has, to be told.
+pub struct Typing { pub letters: str = "", pub most: u64, pub odd: str = "" }
+
+pub enum Pressed { Keys, Enter, Escape }
+
+/// Takes in what a terminal gave at once. Letters of a key go in, Backspace takes the last one out and Ctrl-U all of them;
+/// spaces, dashes and digits are nothing. Escape alone is a key of its own, and anything that comes with it one that is no
+/// letter, an arrow or F1.
+pub fn Typing.took(mut t: Typing, keys: [u8]) -> Pressed {
+    if keys.len == 1 && keys[0] == 0x1b { return .Escape }
+    t.odd = ""
+    for c in keys {
+        if c == 0x1b { break }
+        if c == '\r' || c == '\n' { return .Enter }
+        if c == 0x7f || c == 8 {
+            if t.letters.len() > 0 { t.letters = t.letters[0..t.letters.len() - 1].clone() }
+            continue
+        }
+        if c == 0x15 { t.letters = ""; continue }
+        if key_value(c) is .Some(v) {
+            if t.letters.len() < t.most { t.letters.push(CAPITALS[v..v + 1]) }
+            continue
+        }
+        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+            let one = std.bytes.Bytes.new()
+            one.push_byte(if c >= 'a' { c - 32 } else { c })
+            t.odd = one.to_str() ?? ""
+        }
+    }
+    .Keys
+}
+
+/// Letters of a key as they stand while typed: with a dash after each whole group and before the next, every group of a key
+/// of today that is whole green when it agrees with its check and red when not. A key of before is in small letters, as on
+/// its paper. Answers the signs that show, too.
+pub fn typed_shown(letters: str, groups: u64) -> (str, u64) {
+    let size = group_size(groups)
+    let out = ""
+    let n: u64 = 0
+    let g: u64 = 0
+    while g * size < letters.len() {
+        let part = letters[g * size..std.num.min(letters.len(), g * size + size)].clone()
+        if g > 0 { out.push("-"); n += 1 }
+        let colour = if part.len() < size || groups != KEY_GROUPS { BRIGHT } else { if group_is_right(part, g) { GOOD } else { BAD } }
+        out.push("$colour${if groups == OLD_GROUPS { part.lower() } else { part.clone() }}$PLAIN")
+        n += part.len()
+        g += 1
+    }
+    if letters.len() > 0 && letters.len() % size == 0 && letters.len() < groups * size { out.push("-"); n += 1 }
+    (out, n)
+}
+
+/// What to say of a key typed so far: the first group that disagrees with its check, or a letter that no key has.
+pub fn typed_note(w: Phrases, t: Typing, groups: u64) -> str {
+    if t.odd != "" { return w.filled("console.locked.noSuch", [("letter", t.odd.clone())]) }
+    if wrong_group(t.letters, groups) is .Some(g) { return w.filled("console.locked.groupWrong", [("n", "$g")]) }
+    ""
+}
+
+/// The page of a disk that waits for its recovery key, of `groups` groups. `pc` is what this PC is called, or empty.
+pub fn locked_page(w: Phrases, groups: u64, typed: str, note: str, pc: str, cols: u64, rows: u64) -> Page {
+    let wide = if cols > 6 { cols - 4 } else { 2 }
+    let out: Vec<str> = ["", "  Intentic OS${if pc == "" { "" } else { " · $pc" }}", "", "  $BRIGHT${w.text("console.locked.title")}$PLAIN", ""]
+    let text = [w.text("console.locked.why"), w.filled("console.locked.where", [("groups", "$groups"), ("letters", "${group_size(groups)}")])]
+    for p in text {
+        for line in flowed([Flow.Words(p.clone())], 0, wide, wide) { out.push("  ${line.0}") }
+        out.push("")
+    }
+    out.push("  ${w.text("console.locked.recoveryKey")}")
+    let (shown, n) = typed_shown(typed, groups)
+    let row = out.len()
+    out.push("  $shown")
+    out.push("  $note")
+    out.push("")
+    for line in flowed([Flow.Words(w.text("console.locked.without"))], 0, wide, wide) { out.push("  ${line.0}") }
+    // A small screen keeps what is typed and what is said of it.
+    while out.len() > rows && out.len() > row + 2 { let _ = out.pop() catch { NotFound { .. } => "" } }
+    Page { lines: out, row, col: 2 + n, typing: true }
+}
+
+// ---- on the screen
+
+/// The height of letters a terminal came with, and whether it wants them larger for the key.
+struct KeyTerminal { tty: i32, came_with: u64 }
+
+/// The page at the largest letters it fits, with those letters put on the terminal: twice as large where the screen has room
+/// for 80 columns and 25 lines of them. A page without the code is the last resort, for a screen too small for both.
+priv fn KeyTerminal.page(t: KeyTerminal, w: Phrases, s: KeyShown) -> Page needs { Kernel } {
+    let (rows, cols) = terminal_size(t.tty)
+    let (width, height, _) = font_size(t.tty) ?? (8, 16, 0)
+    let (x, y) = (cols * width, rows * height)
+    for big in [true, false] {
+        let h: u64 = if big { 32 } else { t.came_with }
+        if big && (x / 16 < 80 || y / 32 < 25) { continue }
+        let .Some(page) = key_page(w, s, x / (h / 2), y / h, true) else { continue }
+        if height != h || !is_dressed(t.tty) {
+            let _ = put_letters(t.tty, h)
+            let (now_rows, now_cols) = terminal_size(t.tty)
+            return key_page(w, s, now_cols, now_rows, true) ?? key_page(w, s, now_cols, now_rows, false) ?? Page { lines: [] }
+        }
+        return page
+    }
+    if !is_dressed(t.tty) { let _ = put_letters(t.tty, t.came_with) }
+    let (now_rows, now_cols) = terminal_size(t.tty)
+    key_page(w, s, now_cols, now_rows, false) ?? Page { lines: ["", "  ${s.key}"] }
+}
+
+/// Twice as large letters where the screen has room for 80 columns and 25 lines of them, as for the key: whoever types it
+/// reads off a phone or a page and then off this screen, maybe from a step away.
+priv fn KeyTerminal.larger(t: KeyTerminal) needs { Kernel } {
+    let (rows, cols) = terminal_size(t.tty)
+    let (width, height, _) = font_size(t.tty) ?? (8, 16, 0)
+    if height < 32 && cols * width / 16 >= 80 && rows * height / 32 >= 25 { let _ = put_letters(t.tty, 32) }
+}
+
+/// The letters it came with, again.
+priv fn KeyTerminal.back(t: KeyTerminal) needs { Kernel } {
+    let (_, height, _) = font_size(t.tty) ?? (0, 0, 0)
+    if height != t.came_with { let _ = put_letters(t.tty, t.came_with) }
+}
+
+priv fn key_terminal(tty: i32) -> KeyTerminal needs { Kernel } {
+    let (_, height, _) = font_size(tty) ?? (0, 16, 0)
+    KeyTerminal { tty, came_with: if height > 24 { 32 } else { 16 } }
+}
+
+/// Puts `key` on `tty`, a terminal that no program of the owner's reads, and stays until somebody presses Esc, types back the
+/// group asked for, or presses nothing for five minutes. Whether it is kept, and noted so. During an install, the foot says how
+/// the copy goes and the keys do nothing before it is done.
+pub fn show_key_on(tty: i32, key: str, installs: bool) -> bool needs { Kernel } {
+    let w = phrases()
+    let t = key_terminal(tty)
+    let s = KeyShown { key: key.clone(), disk: installs || recovery_key().is_some(), pc: computer_model() }
+    let groups = groups_of(key)
+    let typing = Typing { most: group_size(groups) }
+    key_by_key(tty, true)
+    let drawn = ""
+    let last = now_ms()
+    let kept = false
+    while true {
+        if installs { let said = install_said(w); s.doing = said.0; s.open = said.1 }
+        let text = t.page(w, s).drawn()
+        if text != drawn { show(tty, text); drawn = text }
+        if kept { sleep_ms(KEPT_FOR_MS); break }
+        if !s.open { last = now_ms() }
+        if !ready_within(tty, 250) {
+            if now_ms() > last + KEY_FOR_MS { break }
+            continue
+        }
+        let keys = keys_pressed(tty)
+        last = now_ms()
+        if !s.open { continue }
+        match typing.took(keys) {
+            .Escape => {
+                if s.asks == 0 { break }
+                s.asks = 0
+                s.note = ""
+                typing.letters = ""
+            }
+            .Enter => {
+                if s.asks == 0 {
+                    s.asks = random(1)[0].to_u64() % std.num.max(groups, 1) + 1
+                } else {
+                    if typing.letters != "" && is_group_of(typing.letters, key, s.asks) {
+                        note_key_kept()
+                        kept = true
+                        s.note = w.text("console.paper.noted")
+                        s.good = true
+                        s.open = false
+                    } else { if typing.letters != "" { s.note = w.filled("console.paper.notIt", [("n", "${s.asks}")]) } }
+                }
+            }
+            // Only a group asked for is typed: letters while the key is there are nothing.
+            .Keys => { if s.asks == 0 { typing.letters = "" } else { s.note = if typing.odd != "" { typed_note(w, typing, groups) } else { "" } } }
+        }
+        s.typed = if groups == OLD_GROUPS { typing.letters.lower() } else { typing.letters.clone() }
+    }
+    key_by_key(tty, false)
+    show(tty, "\x1b[0m\x1b[2J\x1b[H\x1b[?25h")
+    t.back()
+    kept
+}
+
+/// What an install does, at the foot of the key's screen, and whether it is done.
+priv fn install_said(w: Phrases) -> (str, bool) needs { Kernel } {
+    if exists("/run/os/installing") { return (w.text(if has_desktop() { "console.install.wait" } else { "console.install.usable" }), false) }
+    if exists("/run/os/install-failed") { return (w.filled("console.install.copyFailed", [("why", read_text("/run/os/install-failed") ?? "")]), true) }
+    (w.text("console.install.done"), true)
+}
+
+/// Asks at the console for the recovery key of a disk whose key has `groups` groups, and opens the disk with it. Ends once the
+/// disk is open, by what was typed here or by whoever sent the key through the owner's socket (`os unlock`).
+pub fn ask_for_key(groups: u64) needs { Kernel } {
+    let c = console_at("/dev/tty1")
+    let w = c.words.clone()
+    let pc = computer_model()
+    let typing = Typing { most: groups * group_size(groups) }
+    let note = ""
+    let _ = try save_file(ASKED_AT_CONSOLE, "", 0o644)
+    let t = key_terminal(c.tty)
+    t.larger()
+    key_by_key(c.tty, true)
+    let drawn = ""
+    let opened = ""
+    while exists(LOCKED) && opened == "" {
+        let (rows, cols) = terminal_size(c.tty)
+        let text = locked_page(w, groups, typing.letters, note, pc, cols, rows).drawn()
+        if !is_dressed(c.tty) { let _ = give_letters(c.tty); drawn = "" }
+        if text != drawn { show(c.tty, if drawn == "" { "\x1b[2J$text" } else { text }); drawn = text }
+        if !ready_within(c.tty, 200) { continue }
+        match typing.took(keys_pressed(c.tty)) {
+            .Escape => { typing.letters = ""; note = "" }
+            .Keys => { note = typed_note(w, typing, groups) }
+            .Enter => {
+                let size = group_size(groups)
+                if typing.letters.len() < groups * size {
+                    note = w.filled("console.locked.short", [("count", "${typing.letters.len() / size}"), ("groups", "$groups")])
+                    continue
+                }
+                if wrong_group(typing.letters, groups) is .Some(g) { note = w.filled("console.locked.groupWrong", [("n", "$g")]); continue }
+                show(c.tty, locked_page(w, groups, typing.letters, w.text("console.locked.opening"), pc, cols, rows).drawn())
+                drawn = ""
+                match unlock_by_words(typing.letters) {
+                    .Ok(device) => { opened = device }
+                    .Err(why) => {
+                        note = if why == NOT_THAT { w.text(if groups == KEY_GROUPS { "console.locked.notThis" } else { "console.locked.wrong" }) } else { w.filled("console.failed", [("why", why)]) }
+                    }
+                }
+            }
+        }
+    }
+    // The terminal as it was before PID 1 hears of the data: it may go on to the recovery menu here.
+    key_by_key(c.tty, false)
+    show(c.tty, "\x1b[0m\x1b[2J\x1b[H\x1b[?25h")
+    t.back()
+    c.put("  ${w.text("console.locked.open")}\n")
+    let _ = try unlink(ASKED_AT_CONSOLE)
+    if opened != "" { opened_by_hand(opened) }
+}

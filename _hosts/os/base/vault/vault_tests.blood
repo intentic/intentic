@@ -42,6 +42,14 @@ test "a piece opens in its own place of its own backup, with the right key" {
     assert opened_with(PAPER, other, 3, false, body) is .None && opened_with(PAPER, salted, 3, false, body) is .None
 }
 
+test "a key of today is stretched like a passphrase before it seals, and one of before is not" {
+    // Worked out with argon2-cffi and cryptography from the same label.
+    let today = sealed_with("RLKIK-JBBDN-RLBNC-NTRLI-VLRDL", a_label(), 3, false, std.bytes.of_str("a sign-in"))
+    assert hex(today[4..today.len()]) == "ff74e5ca7e37d214ce7e90d30958d8b086ec7fa86caed67aab"
+    let before = sealed_with(PAPER, a_label(), 3, false, std.bytes.of_str("a sign-in"))
+    assert hex(before[4..before.len()]) == "221055b4aa0abddfdca81cadc31b40135e6b7333065837a796"
+}
+
 test "a piece says how long it is, and that it is the last" {
     assert piece_head(sealed_with(PAPER, a_label(), 0, true, [])) == .Some((16, true))
     assert piece_head(sealed_with(PAPER, a_label(), 0, false, zeros(VAULT_PIECE))) == .Some((VAULT_PIECE + 16, false))

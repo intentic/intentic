@@ -1,14 +1,16 @@
 /// Who may open the data, and when. A machine with a security chip opens its disk by itself, but only for a system of
 /// ours that the firmware started the usual way. A passphrase asks a person at every start instead. Either way there is
-/// a recovery key for paper, and a machine with neither chip nor passphrase keeps its data in the open.
+/// a recovery key its owner keeps, and a machine with neither chip nor passphrase keeps its data in the open.
 namespace base
 
 const SECRET: str = "/var/lib/os/chip-secret"
 const RECOVERY: str = "/var/lib/os/recovery-key"
 /// What opens the backups of a PC whose disk has no key.
 const BACKUPS: str = "/var/lib/os/backup-key"
-/// There once somebody said that they wrote it down.
-const ON_PAPER: str = "/var/lib/os/recovery-key-on-paper"
+/// There once somebody typed a group of the key back from where they keep it, with the key off the screen (paper.blood).
+const KEY_KEPT: str = "/var/lib/os/recovery-key-kept"
+/// There once somebody pressed Enter at the key's screen, which was also the only way away from it: it says nothing.
+const SAID_ON_PAPER: str = "/var/lib/os/recovery-key-on-paper"
 /// There while the disk waits for somebody to type what opens it.
 pub const LOCKED: str = "/run/os/locked"
 const BY_HAND: str = "/run/os/opened-by-hand"
@@ -81,18 +83,20 @@ priv fn by_chip(c: Chip, node: str, l: Luks) -> Option<str> needs { Kernel } {
     .None
 }
 
-/// Waits at the console, and for the owner's socket, until somebody gives the right words.
+/// Waits at the console, and for the owner's socket, until somebody gives the right words. A disk with no passphrase asks for
+/// its key group by group (paper.blood).
 priv fn by_hand(node: str, l: Luks) needs { Kernel } {
     let secret_words = false
     for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { secret_words = true } }
     let _ = try save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644)
+    if !secret_words { ask_for_key(recovery_groups(l)); return () }
     let c = console_at("/dev/tty1")
-    if secret_words { hide_typing(c.tty, true) }
+    hide_typing(c.tty, true)
     c.clear()
     c.put("  Intentic OS\n\n")
-    c.say(if secret_words { "console.locked.passphraseHelp" } else { "console.locked.keyHelp" })
+    c.say("console.locked.passphraseHelp")
     c.put("\n")
-    let prompt = c.words.text(if secret_words { "console.locked.passphrase" } else { "console.locked.recoveryKey" })
+    let prompt = c.words.text("console.locked.passphrase")
     c.ask(prompt)
     let ep = epoll() catch { std.os.Errno { .. } => -1 }
     let _ = try epoll_add(ep, c.tty, 1)
@@ -101,35 +105,62 @@ priv fn by_hand(node: str, l: Luks) needs { Kernel } {
         let words = typed_line(c.tty) ?? ""
         if words == "" { continue }
         c.put("\n")
-        if open_by_words(words) is .Some(why) {
-            if why == NOT_THAT { c.say("console.locked.wrong") } else { c.say_filled("console.failed", [("why", why)]) }
-            c.put("\n")
-            c.ask(prompt)
+        // A key of today with a group typed wrong is no passphrase either: which group it is helps more.
+        let letters = key_letters(words) ?? ""
+        let off: Option<u64> = if letters.len() == KEY_GROUPS * 5 { wrong_group(letters, KEY_GROUPS) } else { .None }
+        if off is .Some(g) { c.say_filled("console.locked.groupWrong", [("n", "$g")]) } else {
+            if open_by_words(words) is .Some(why) {
+                if why == NOT_THAT { c.say("console.locked.wrong") } else { c.say_filled("console.failed", [("why", why)]) }
+            }
         }
+        if exists(LOCKED) { c.put("\n"); c.ask(prompt) }
     }
-    if secret_words { hide_typing(c.tty, false) }
+    hide_typing(c.tty, false)
     c.say("console.locked.open")
 }
 
 /// What is said to words that are not the right ones.
 const NOT_THAT: str = "that does not open it"
 
-/// Opens a locked disk with a passphrase or the recovery key. Answers what is wrong, if anything is.
+/// There while the console asks for the recovery key on terminal 1, with its own letters and keys (paper.blood).
+pub const ASKED_AT_CONSOLE: str = "/run/os/key-asked"
+
+/// Opens a locked disk with a passphrase or the recovery key sent through the owner's socket, or typed at a passphrase's
+/// prompt. Answers what is wrong, if anything is. The console's page for the key goes first: PID 1 may go on to the
+/// recovery menu on the same terminal.
 pub fn open_by_words(words: str) -> Option<str> needs { Kernel } {
-    if !exists(LOCKED) { return .Some("the disk is not locked") }
-    let root = root_slice()?
-    let s = slice_on(root.disk, PART_DATA)?
-    let l = luks_read(s.node)?
-    let lock = match recovery_typed(words) {
-        .Some(r) => Lock { kind: BY_RECOVERY, words: copied(r) }
-        .None => Lock { kind: BY_PASSPHRASE, words: copied(words) }
+    let device = match unlock_by_words(words) { .Ok(d) => d, .Err(why) => return .Some(why) }
+    let _ = try unlink(LOCKED)
+    let until = now_ms() + 2000
+    while exists(ASKED_AT_CONSOLE) && now_ms() < until { sleep_ms(20) }
+    opened_by_hand(device)
+    .None
+}
+
+/// Opens a locked disk's data with a passphrase or the recovery key, and answers its device, without handing it over yet.
+pub fn unlock_by_words(words: str) -> Result<str, str> needs { Kernel } {
+    if !exists(LOCKED) { return .Err("the disk is not locked") }
+    let .Some(root) = root_slice() else { return .Err(NOT_THAT.clone()) }
+    let .Some(s) = slice_on(root.disk, PART_DATA) else { return .Err(NOT_THAT.clone()) }
+    let .Some(l) = luks_read(s.node) else { return .Err(NOT_THAT.clone()) }
+    let locks: Vec<Lock> = []
+    if recovery_typed(words) is .Some(r) { locks.push(Lock { kind: BY_RECOVERY, words: copied(r) }) }
+    // A passphrase may look like a key, rarely as that is.
+    locks.push(Lock { kind: BY_PASSPHRASE, words: copied(words) })
+    let opened: Option<str> = .None
+    for lock in locks {
+        if opened.is_some() { break }
+        opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Err(errno_text(code)) }
     }
-    let opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
-    let .Some(device) = opened else { return .Some(NOT_THAT.clone()) }
+    let .Some(device) = opened else { return .Err(NOT_THAT.clone()) }
+    .Ok(device)
+}
+
+/// Hands data opened by somebody's words to PID 1.
+pub fn opened_by_hand(device: str) needs { Kernel } {
     let _ = try save_file(BY_HAND, "", 0o600)
     let _ = try unlink(LOCKED)
     hand_over(device)
-    .None
 }
 
 priv fn hide_typing(tty: i32, hide: bool) needs { Kernel } {
@@ -145,7 +176,7 @@ priv fn hide_typing(tty: i32, hide: bool) needs { Kernel } {
 pub fn protect(node: str, passphrase: str) -> (str, Keys) needs { Kernel } fails { std.os.Errno } {
     let has_chip = chip().is_some()
     if passphrase == "" && !has_chip { return ("/dev/$node", Keys { recovery: "", secret: [] }) }
-    let recovery = recovery_text(random(32))
+    let recovery = key_in_groups(random(KEY_BYTES))
     let locks: Vec<Lock> = [Lock { kind: BY_RECOVERY, words: copied(recovery) }]
     let secret: Vec<u8> = []
     if passphrase != "" { locks.push(Lock { kind: BY_PASSPHRASE, words: copied(passphrase) }) } else {
@@ -173,23 +204,23 @@ pub fn keep_keys(node: str, keys: Keys, running: Vec<Sums>, next: Vec<Sums>) nee
     change_token(node, |mut t| { t.sealed = sealed.clone() })?
 }
 
-pub fn note_key_on_paper() needs { Kernel } { let _ = try save_file(ON_PAPER, "", 0o644) }
-pub fn key_on_paper() -> bool needs { Kernel } { exists(ON_PAPER) }
+pub fn note_key_kept() needs { Kernel } { let _ = try save_file(KEY_KEPT, "", 0o644) }
+pub fn key_kept() -> bool needs { Kernel } { exists(KEY_KEPT) }
 
 pub fn recovery_key() -> Option<str> needs { Kernel } { read_text(RECOVERY) }
 
 /// Whether there is a key for backups alone. The disk's is shown with what is said of the disk.
 pub fn has_backup_key() -> bool needs { Kernel } { recovery_key().is_none() && exists(BACKUPS) }
 
-/// The key for paper: the disk's own, or where that is open to all, one for what leaves this PC (vault/vault.blood). One that
-/// is there and cannot be read whole is no reason to make another: the one on paper would open nothing from then on.
+/// The key to keep: the disk's own, or where that is open to all, one for what leaves this PC (vault/vault.blood). One that
+/// is there and cannot be read whole is no reason to make another: the one that is kept would open nothing from then on.
 pub fn paper_key() -> Option<str> needs { Kernel } {
     let one = open_lock("paper", true) catch { std.os.Errno { .. } => return .None }
     defer close(one)
     for file in [RECOVERY, BACKUPS] { if there_is(file) { return recovery_typed(read_text(file)?) } }
-    let key = recovery_text(random(32))
-    // What is on paper is another one, if any is.
-    unlink(ON_PAPER) catch { std.os.Errno { code } => { if code != ENOENT { return .None } } }
+    let key = key_in_groups(random(KEY_BYTES))
+    // What is kept is another one, if any is.
+    for gone in [KEY_KEPT, SAID_ON_PAPER] { unlink(gone) catch { std.os.Errno { code } => { if code != ENOENT { return .None } } } }
     try { save_file(BACKUPS, key, 0o600)?; sync_disk_of("/var/lib/os")? } catch { std.os.Errno { .. } => return .None }
     .Some(key)
 }

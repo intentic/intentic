@@ -23,17 +23,15 @@
             "confirm": "Tout le contenu de {disk} sera effacé. Tapez {word} pour continuer :",
             "copying": "Copie du système. Cela prend quelques minutes ; laissez la clé USB branchée.",
             "putBack": "Terminé. Tout le reste du disque est comme avant.",
-            "restart": "Retirez la clé USB et appuyez sur Entrée pour redémarrer. Si le PC demande ensuite la clé de récupération, tapez celle que vous avez notée lors de l’installation.",
+            "restart": "Retirez la clé USB et appuyez sur Entrée pour redémarrer. Si le PC demande ensuite la clé de récupération, tapez celle que vous avez gardée lors de l’installation.",
             "notClear": "La clé USB demande une installation sans question. Il faut pour cela exactement un disque, sans ce système dessus.",
             "alone": "L’installation se fera sur {disk}.",
             "soon": "Tout son contenu sera effacé dans {seconds} secondes. Appuyez sur Entrée pour l’empêcher.",
-            "key": "Le disque est chiffré, et cette machine l’ouvre toute seule. Si un jour elle n’y arrive plus, seule cette clé l’ouvrira. Notez-la maintenant :",
             "keyLater": "Le disque est chiffré, et cette machine l’ouvre toute seule. {command} affiche la clé pour le jour où elle n’y arriverait plus.",
             "wait": "Laissez la clé USB branchée pendant la copie du système.",
             "usable": "La machine est utilisable dès maintenant. Laissez la clé USB branchée pendant la copie du système.",
             "copyFailed": "La copie a échoué : {why}. Laissez la clé USB branchée.",
             "done": "Terminé. Retirez la clé USB.",
-            "keyWritten": "Appuyez sur Entrée une fois la clé notée.",
             "goOn": "Appuyez sur Entrée pour continuer."
         },
         "server": {
@@ -66,17 +64,39 @@
             "notRepaired": "Le disque n’a pas pu être réparé. Il est peut-être en train de lâcher."
         },
         "locked": {
-            "passphraseHelp": "Ce disque est verrouillé. La clé de récupération l’ouvre aussi.",
-            "keyHelp": "Ce disque est verrouillé : la machine a démarré autrement que d’habitude, ou sa puce de sécurité a été effacée. Tapez la clé de récupération que vous avez notée lors de l’installation.",
+            "passphraseHelp": "Ce disque est verrouillé. Tapez sa phrase secrète, ou sa clé de récupération.",
+            "title": "Ce PC ne peut pas déverrouiller son disque tout seul",
+            "why": "Il a démarré autrement que d’habitude, ou sa puce de sécurité a été effacée. Sa clé de récupération déverrouille le disque.",
+            "where": "La clé a été affichée lors de l’installation d’Intentic OS : cherchez-la dans votre téléphone, votre gestionnaire de mots de passe ou sur papier. Ce sont {groups} groupes de {letters} lettres.",
+            "without": "Sans la clé, les fichiers de ce disque ne peuvent pas être ouverts.",
             "passphrase": "Phrase secrète :",
             "recoveryKey": "Clé de récupération :",
+            "groupWrong": "Le groupe {n} ne correspond pas. Regardez encore ses lettres.",
+            "noSuch": "Une clé de récupération n’a pas de {letter}.",
+            "short": "Cela fait {count} groupes sur {groups}.",
+            "opening": "Déverrouillage…",
+            "notThis": "C’est une clé de récupération, mais pas celle de ce disque. Est-ce celle d’un autre PC ?",
             "wrong": "Cela ne l’ouvre pas.",
-            "open": "Ouvert."
+            "open": "Déverrouillé."
         },
         "paper": {
-            "disk": "La clé de récupération de ce disque. Si ce PC ne peut plus ouvrir le disque, seule cette clé le pourra. Elle ouvre aussi les sauvegardes du navigateur. Notez-la et gardez-la loin du PC :",
-            "backups": "La clé de récupération des sauvegardes du navigateur. Sur un autre PC, seule cette clé les ouvre. Notez-la et gardez-la loin du PC :",
-            "written": "Appuyez sur Entrée une fois qu’elle est notée."
+            "thisPc": "Clé de récupération de ce PC",
+            "title": "Clé de récupération de {pc}",
+            "what": "Les fichiers de ce PC sont chiffrés, et le PC les déverrouille tout seul à chaque démarrage. Si un jour il n’y arrive pas, après une réparation, une nouvelle pièce ou un changement dans son BIOS, il demande cette clé.",
+            "without": "Sans la clé, personne ne peut ouvrir ces fichiers : ni vous, ni Intentic. Elle ouvre aussi les sauvegardes du navigateur.",
+            "backups": "Cette clé ouvre les sauvegardes du navigateur sur un autre PC. Sans elle, personne ne peut les ouvrir : ni vous, ni Intentic.",
+            "keep": "Scannez le code avec votre téléphone et gardez le texte dans un gestionnaire de mots de passe, ou écrivez la clé sur papier. Gardez-la loin de ce PC.",
+            "kept": "Je l’ai gardée",
+            "later": "Plus tard",
+            "check": "Tapez le groupe {n} de la clé, depuis votre téléphone ou votre papier.",
+            "group": "Groupe {n} :",
+            "notIt": "Ce n’est pas le groupe {n}. Regardez-le encore, ou appuyez sur Échap pour voir la clé.",
+            "again": "Revoir la clé",
+            "noted": "Gardée. Ce PC ne la redemande plus."
+        },
+        "keys": {
+            "enter": "Entrée",
+            "esc": "Échap"
         },
         "backup": {
             "from": "Cette sauvegarde vient de {pc}. Tapez la clé de récupération de ce PC-là.",

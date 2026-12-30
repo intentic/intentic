@@ -127,10 +127,11 @@ pub fn show_key(key: str) -> Reply needs { Kernel } {
         setsid()
         dup_to(tell, 3) catch { std.os.Errno { .. } => exit(1) }
         close_from(4)
-        let .Some(a) = step_aside(on_paper(phrases(), key)) else { exit(1); return no }
+        let .Some(a) = step_aside("") else { exit(1); return no }
         let _ = try write_all(3, "y")
         close(3)
-        if ready_within(a.tty, KEY_FOR_MS) && typed_line(a.tty).is_some() { note_key_on_paper() }
+        // Noted there, once a group of it is typed back.
+        let _ = show_key_on(a.tty, key, false)
         step_back(a)
         exit(0)
     }
@@ -139,14 +140,6 @@ pub fn show_key(key: str) -> Reply needs { Kernel } {
     let word: [u8; 1] = [0; 1]
     if (read(told, mut word) ?? 0) == 1 { Reply.Done } else { no }
 }
-
-priv fn on_paper(words: Phrases, key: str) -> str needs { Kernel } {
-    let about = words.text(if recovery_key().is_some() { "console.paper.disk" } else { "console.paper.backups" })
-    "${paragraph(about)}\n    $key\n\n${wrapped(words.text("console.paper.written"), "  ", "  ")}"
-}
-
-/// How long the key stays when nobody presses Enter.
-const KEY_FOR_MS: u64 = 300_000
 
 /// Terminal 2 in place of the first one, for what no program of the owner's may read or type. The first is the session's, or
 /// on a server the owner's own.
@@ -398,7 +391,7 @@ pub fn status() -> StatusReply needs { Kernel } {
         trial: exists("/run/os/trial")
         installed: slice_on(here, PART_DATA).is_some()
         guard: guarded_by(here)
-        keyOnPaper: key_on_paper()
+        keyOnPaper: key_kept()
         locked: exists(LOCKED)
         installing
         failed: failed_update()

@@ -97,6 +97,24 @@ pub fn typed_line(tty: i32) -> Option<str> needs { Kernel } {
     .Some((std.text.from_utf8_slice(b[0..n]) ?? "").trim())
 }
 
+/// Has a terminal hand over each key as it is pressed and show none of them itself, or go back to lines (TCGETS, TCSETS):
+/// ISIG, ICANON and ECHO, with VMIN 1 and VTIME 0 as they are anyway.
+pub fn key_by_key(tty: i32, on: bool) needs { Kernel } {
+    let b: [u8; 60] = [0; 60]
+    let _ = ioctl_buf(tty, 0x5401, mut b) catch { std.os.Errno { .. } => return () }
+    b[12] = if on { b[12] & 0xf4 } else { b[12] | 0x0b }
+    b[17 + 5] = 0
+    b[17 + 6] = 1
+    let _ = ioctl_buf(tty, 0x5402, mut b) catch { std.os.Errno { .. } => 0i64 }
+}
+
+/// What was pressed since the last time, up to 64 bytes: a key that is no letter comes as a few at once.
+pub fn keys_pressed(tty: i32) -> Vec<u8> needs { Kernel } {
+    let b = zeros(64)
+    let n = read(tty, mut b) catch { std.os.Errno { .. } => 0 }
+    copied(b[0..n])
+}
+
 /// Whether a word was typed that is asked for before something is erased. The keys of a bare terminal are those of an American
 /// keyboard, and a French one has Q where that has A.
 pub fn is_the_word(typed: str, word: str) -> bool { typed == word || typed == word.replace("A", "Q") }
@@ -167,21 +185,43 @@ pub fn dress(tty: i32) -> bool needs { Kernel } {
 
 /// The height of a terminal's font and how many signs it has (KDFONTOP, KD_FONT_OP_GET).
 priv fn font_of(tty: i32) -> Option<(u64, u64)> needs { Kernel } {
+    let .Some((_, height, signs)) = font_size(tty) else { return .None }
+    .Some((height, signs))
+}
+
+/// The width and height of a terminal's letters, and how many signs its font has.
+pub fn font_size(tty: i32) -> Option<(u64, u64, u64)> needs { Kernel } {
     let op = zeros(32)
     put32(mut op, 0, 1)
     // The largest one it may be.
     put32(mut op, 8, 64)
     put32(mut op, 12, 128)
     let _ = ioctl_buf(tty, 0x4b72, mut op) catch { std.os.Errno { .. } => return .None }
-    .Some((le32(op, 12).to_u64(), le32(op, 16).to_u64()))
+    .Some((le32(op, 8).to_u64(), le32(op, 12).to_u64(), le32(op, 16).to_u64()))
 }
 
-/// Puts the font in place, in the size of the one that is there: the kernel picked that to be read on this screen. The file
-/// has its width, height, signs and letters in two bytes each, then for each letter what it is and which sign, then the signs.
+/// Whether a terminal has the font with every letter, in either size.
+pub fn is_dressed(tty: i32) -> bool needs { Kernel } { (font_of(tty) ?? (0, 0)).1 == SIGNS }
+
+/// How many lines and columns a terminal has (TIOCGWINSZ).
+pub fn terminal_size(tty: i32) -> (u64, u64) needs { Kernel } {
+    let b: [u8; 8] = [0; 8]
+    let _ = ioctl_buf(tty, 0x5413, mut b) catch { std.os.Errno { .. } => return (25, 80) }
+    (le16(b, 0).to_u64(), le16(b, 2).to_u64())
+}
+
+/// Puts the font in place, in the size of the one that is there: the kernel picked that to be read on this screen.
 priv fn give_letters(tty: i32) -> bool needs { Kernel } {
     let .Some((height, signs)) = font_of(tty) else { return false }
     if signs == SIGNS { return true }
-    let font = read_file("/usr/lib/os/console-${if height > 24 { "32" } else { "16" }}.font") catch { std.os.Errno { .. } => return false }
+    put_letters(tty, if height > 24 { 32 } else { 16 })
+}
+
+/// Puts the font in place in one of its two heights, 16 or 32: twice as tall and wide is for what is to be read from afar. The
+/// file has its width, height, signs and letters in two bytes each, then for each letter what it is and which sign, then the
+/// signs.
+pub fn put_letters(tty: i32, height: u64) -> bool needs { Kernel } {
+    let font = read_file("/usr/lib/os/console-$height.font") catch { std.os.Errno { .. } => return false }
     let b = font.view_of()
     let known = le16(b, 6).to_u64()
     let pictures = b[8 + known * 4..b.len]

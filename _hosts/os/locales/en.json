@@ -23,17 +23,15 @@
             "confirm": "Everything on {disk} will be erased. Type {word} to go on:",
             "copying": "Copying the system. This takes a few minutes; leave the stick in.",
             "putBack": "Done. Everything else on the disk is as it was.",
-            "restart": "Take the stick out and press Enter to restart. If the PC then asks for the recovery key, type the one you wrote down when you installed it.",
+            "restart": "Take the stick out and press Enter to restart. If the PC then asks for the recovery key, type the one you kept when you installed it.",
             "notClear": "The stick says to install without asking. That takes exactly one disk, without this system on it yet.",
             "alone": "This installs on {disk}.",
             "soon": "Everything on it will be erased in {seconds} seconds. Press Enter to stop.",
-            "key": "The disk is encrypted, and this machine opens it by itself. If it ever cannot, only this key will. Write it down now:",
             "keyLater": "The disk is encrypted, and this machine opens it by itself. {command} shows the key for when it cannot.",
             "wait": "Leave the stick in while the system is copied.",
             "usable": "The machine can be used now. Leave the stick in while the system is copied.",
             "copyFailed": "Copying failed: {why}. Leave the stick in.",
             "done": "Done. Take the stick out.",
-            "keyWritten": "Press Enter once the key is written down.",
             "goOn": "Press Enter to go on."
         },
         "server": {
@@ -66,17 +64,39 @@
             "notRepaired": "The disk could not be repaired. It may be failing."
         },
         "locked": {
-            "passphraseHelp": "This disk is locked. The recovery key opens it too.",
-            "keyHelp": "This disk is locked: the machine started in another way than it used to, or its security chip was cleared. Type the recovery key you wrote down when you installed it.",
+            "passphraseHelp": "This disk is locked. Type its passphrase, or its recovery key.",
+            "title": "This PC cannot unlock its disk by itself",
+            "why": "It started in another way than before, or its security chip was cleared. Its recovery key unlocks the disk.",
+            "where": "The key was shown when Intentic OS was installed: look in your phone, your password manager or on paper. It is {groups} groups of {letters} letters.",
+            "without": "Without the key, the files on this disk cannot be opened.",
             "passphrase": "Passphrase:",
             "recoveryKey": "Recovery key:",
+            "groupWrong": "Group {n} does not match. Look at its letters again.",
+            "noSuch": "A recovery key has no letter {letter}.",
+            "short": "That is {count} of {groups} groups.",
+            "opening": "Unlocking…",
+            "notThis": "That is a recovery key, but not this disk's. Is it the key of another PC?",
             "wrong": "That does not open it.",
-            "open": "Open."
+            "open": "Unlocked."
         },
         "paper": {
-            "disk": "This disk's recovery key. If this PC can no longer open the disk, only this key will. It opens the browser's backups too. Write it down and keep it away from the PC:",
-            "backups": "The recovery key of the browser's backups. On another PC, only this key opens them. Write it down and keep it away from the PC:",
-            "written": "Press Enter once it is written down."
+            "thisPc": "This PC's recovery key",
+            "title": "Recovery key of {pc}",
+            "what": "The files on this PC are encrypted, and the PC unlocks them by itself every time it starts. If it ever cannot, after a repair, a new part or a change in its BIOS, it asks for this key.",
+            "without": "Without the key, nobody can open those files: not you, and not Intentic. It opens the browser's backups too.",
+            "backups": "This key opens the browser's backups on another PC. Without it, nobody can open them: not you, and not Intentic.",
+            "keep": "Scan the code with your phone and keep the text in a password manager, or write the key on paper. Keep it away from this PC.",
+            "kept": "I have kept it",
+            "later": "Not now",
+            "check": "Type group {n} of the key, from your phone or your paper.",
+            "group": "Group {n}:",
+            "notIt": "That is not group {n}. Look at it again, or press Esc to see the key.",
+            "again": "Show the key again",
+            "noted": "Kept. This PC does not ask again."
+        },
+        "keys": {
+            "enter": "Enter",
+            "esc": "Esc"
         },
         "backup": {
             "from": "This backup is from {pc}. Type that PC's recovery key.",

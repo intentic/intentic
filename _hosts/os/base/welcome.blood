@@ -161,7 +161,8 @@ priv fn install_alone(mut c: Console) -> bool needs { Kernel } {
     install_on(mut c, disk, false)
 }
 
-/// Installs on `disk` and says how it goes. With nobody `there` nothing waits for the key to be written down.
+/// Installs on `disk` and says how it goes. With somebody `there` the key's screen stays until they kept it or said not now
+/// (paper.blood); with nobody, the key stays on the PC for later.
 priv fn install_on(mut c: Console, disk: str, there: bool) -> bool needs { Kernel } {
     // A desktop's session would take the screen, and the key with it.
     let waits = there && has_desktop()
@@ -169,24 +170,31 @@ priv fn install_on(mut c: Console, disk: str, there: bool) -> bool needs { Kerne
     let said = ask(OWNER_SOCKET, Request.Install { disk: disk.clone(), erase: true, passphrase: "" }) catch { std.os.Errno { code } => errno_text(code) }
     let made = std.json.decode<Said>(said) catch { std.json.Bad { .. } => { let_go(); did_not_work(mut c, said); return false } }
     let key = made.Installed.recovery.clone()
-    if key != "" {
-        if there {
-            c.put("\n")
-            c.say("console.install.key")
-            c.put("\n    $key\n")
-        } else { c.say_filled("console.install.keyLater", [("command", "`os recovery-key`")]) }
+    if key != "" && there {
+        // Kept there or not, it is noted only once there is data to note it in.
+        let until = now_ms() + 60_000
+        let kept = show_key_on(c.tty, key, true)
+        while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
+        if kept { note_key_kept() }
+        c.clear()
+        c.put("  Intentic OS ${release().version}\n\n")
+        if exists("/run/os/install-failed") { c.say_filled("console.install.copyFailed", [("why", read_text("/run/os/install-failed") ?? "")]) } else { c.say("console.install.done") }
+    } else {
+        if key != "" { c.say_filled("console.install.keyLater", [("command", "`os recovery-key`")]) }
+        c.put("\n")
+        c.say(if has_desktop() { "console.install.wait" } else { "console.install.usable" })
+        while exists("/run/os/installing") { sleep_ms(50); c.stay_dressed() }
+        if exists("/run/os/install-failed") { c.say_filled("console.install.copyFailed", [("why", read_text("/run/os/install-failed") ?? "")]) } else { c.say("console.install.done") }
+        c.put("\n")
+        if waits {
+            c.ask(c.words.text("console.install.goOn"))
+            while !c.is_typed_at(1000) {}
+            let _ = typed_line(c.tty)
+        }
     }
-    c.put("\n")
-    c.say(if has_desktop() { "console.install.wait" } else { "console.install.usable" })
-    while exists("/run/os/installing") { sleep_ms(50); c.stay_dressed() }
-    if exists("/run/os/install-failed") { c.say_filled("console.install.copyFailed", [("why", read_text("/run/os/install-failed") ?? "")]) } else { c.say("console.install.done") }
-    c.put("\n")
     let until = now_ms() + 5000
     while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
     if waits {
-        c.ask(c.words.text(if key != "" { "console.install.keyWritten" } else { "console.install.goOn" }))
-        while !c.is_typed_at(1000) {}
-        if typed_line(c.tty).is_some() && key != "" { note_key_on_paper() }
         // This terminal is the session's from now on, and what is on it can be had from there.
         c.shown = ""
         show(c.tty, "\x1b[2J\x1b[3J\x1b[H")

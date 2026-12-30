@@ -44,7 +44,7 @@ pub fn show(json: bool) needs { ic.Device } fails { ic.Fail } {
     // Whole on its own line, to copy.
     ic.ui.Screen.fields([("Recovery key ($VOLUME)", kept.clone())])
     ic.ui.Screen.note(
-        "Write it down and keep it away from the machine. This machine keeps it, and shows it again when the paper is lost.",
+        "Keep it away from the machine, in a password manager or on paper. This machine keeps it too, and shows it again when yours is lost.",
     )
 }
 

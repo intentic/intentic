@@ -1,0 +1,56 @@
+/// Every square here was drawn by another program first (Nayuki's qrcodegen 1.8, which also picks the same masks), and is compared by
+/// the SHA-256 of its rows, `#` for dark.
+namespace base
+
+priv fn qr_rows(q: Qr) -> str {
+    let out = ""
+    for r in 0..q.size {
+        if r > 0 { out.push("\n") }
+        for c in 0..q.size { out.push(if q.at(r, c) { "#" } else { "." }) }
+    }
+    out
+}
+
+priv fn qr_sum(q: Qr) -> str { hex(std.crypto.sha256(qr_rows(q))) }
+
+test "a recovery key in capitals is a code of 25 modules, and the mask is the one that reads best" {
+    let .Some(q) = qr_of("CBDEF-GHIJK-LNRTU-VCBDE-FGHIJ") else { assert false; return () }
+    assert q.size == 25 && q.mask == 2
+    assert qr_sum(q) == "0b46f7c8b4ae87f0b1bb70c0f2256faa2419b0e0b75ac181e14df349035bd257"
+}
+
+test "a key of before, in small letters, goes byte by byte into version 5" {
+    let .Some(q) = qr_of("cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv") else { assert false; return () }
+    assert q.size == 37 && q.mask == 3
+    assert qr_sum(q) == "ed7cd5f2c35868f833621bcad19a7474387a30e73a439d8b74bc2fa1e9c9b9c2"
+}
+
+test "letters beyond English go as their bytes" {
+    let .Some(q) = qr_of("Zażółć") else { assert false; return () }
+    assert q.size == 21 && q.mask == 2
+    assert qr_sum(q) == "770f4f4b5a049967449322c4ae304b2800e66f8765b1d1d9787f2962a4f33ea8"
+}
+
+test "blocks of two lengths, every level and a version with six columns of alignment" {
+    assert qr_sum(qr_made("HELLO WORLD", 5, 2, 0)) == "f4dd8798149f647882e757e3e35cf5268feacc02fe221ac6ea78de056c8fc14e"
+    assert qr_sum(qr_made("HELLO WORLD", 3, 3, 7)) == "d68cfb5bfe3f0047062db13fa09613cd1e5ac8b3df4429daaf92ab81f8b5288e"
+    assert qr_sum(qr_made("https://intentic.dev/os/recovery-key", 6, 1, 2)) == "30808800cdf34bd3f06b483c773f03225d5142650ec835221df5f1750ab8cf95"
+}
+
+test "what version 6 does not hold has no code" {
+    let long = std.text.join(["abcdefghij" for _ in 0..11], "")
+    assert qr_of(long).is_none()
+    assert qr_of(long[0..106].clone()).is_some()
+}
+
+test "two rows of modules go into each line of a terminal, light drawn and dark left out" {
+    let .Some(q) = qr_of("CBDEF-GHIJK-LNRTU-VCBDE-FGHIJ") else { assert false; return () }
+    let lines = qr_lines(q, 2)
+    assert lines.len() == 15
+    for line in lines { assert letters(line) == 29 }
+    // The quiet zone is light all round, and below the last row of modules is the terminal's own.
+    assert lines[0] == std.text.join(["█" for _ in 0..29], "")
+    assert lines[14] == std.text.join(["▀" for _ in 0..29], "")
+    // The top left finder's first two rows, between the quiet zone and its separator.
+    assert lines[1].starts_with("██ ▄▄▄▄▄ █")
+}

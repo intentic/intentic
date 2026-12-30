@@ -2,7 +2,7 @@
 
 Your files, sandboxes and settings are apart from the system, so it can be put back without touching them.
 
-Before anything breaks, write the **recovery key** down: **System settings ▸ System ▸ Recovery key ▸ Show**. Without it, a disk that this PC can no longer open by itself is lost.
+Before anything breaks, keep the **recovery key**: **System settings ▸ System ▸ Recovery key ▸ Show**. Scan its code with your phone or write it down, then type the group it asks for. Without it, a disk this PC cannot open is lost.
 
 ![Recovery escalates from automatic rollback to the recovery menu, then USB repair. Repair choice 1 keeps your files; choice 2 erases them.](intentic-os/recovery.svg)
 
@@ -21,7 +21,7 @@ Before anything breaks, write the **recovery key** down: **System settings ▸ S
 
 ## The recovery menu
 
-**System settings ▸ System ▸ Recovery menu** restarts into it. Without a screen for that, pick **Intentic OS recovery** in the PC's own boot menu, which F12, F9 or Esc opens as it starts.
+**System settings ▸ System ▸ Recovery menu** restarts into it. Without a screen, pick **Intentic OS recovery** in the PC's boot menu: F12, F9 or Esc as it starts.
 
 It starts the other version, puts the screen settings aside, checks the disk, or gives the sandboxes a new container engine. Nothing in it deletes your files.
 
@@ -36,6 +36,6 @@ After a new container engine, connect each sandbox again from its page. It finds
 
 ## When the PC itself is broken
 
-Put its disk into another PC. The recovery key opens it: Intentic OS asks for it once, and any Linux opens it too.
+Put its disk into another PC. The recovery key opens it there, in Intentic OS or any Linux.
 
 A disk that dies takes everything with it but what was elsewhere: repositories online, a sandbox you [copied](copy-sandbox.md), a [browser backup](browser-backup.md).

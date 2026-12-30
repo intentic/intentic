@@ -456,7 +456,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Pendiente de reiniciar",
                 "failing": "Hay un problema",
-                "keyNotKept": "Clave de recuperación sin anotar",
+                "keyNotKept": "Clave de recuperación sin guardar",
                 "bluetoothOff": "Desactivado",
                 "bluetoothOn": "Activado",
                 "connected": "{count} dispositivo conectado | {count} dispositivos conectados",
@@ -604,7 +604,7 @@
         },
         "recovery": {
             "key": "Clave de recuperación",
-            "keyNotKept": "Aún sin anotar",
+            "keyNotKept": "Aún sin guardar",
             "show": "Mostrar",
             "keyFailed": "No se pudo mostrar la clave de recuperación",
             "menu": "Menú de recuperación",

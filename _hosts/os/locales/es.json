@@ -23,17 +23,15 @@
             "confirm": "Se borrará todo lo que hay en {disk}. Escribe {word} para continuar:",
             "copying": "Copiando el sistema. Tarda unos minutos; deja la memoria USB conectada.",
             "putBack": "Listo. Todo lo demás del disco está como estaba.",
-            "restart": "Retira la memoria USB y pulsa Intro para reiniciar. Si después el PC pide la clave de recuperación, escribe la que anotaste al instalarlo.",
+            "restart": "Retira la memoria USB y pulsa Intro para reiniciar. Si después el PC pide la clave de recuperación, escribe la que guardaste al instalarlo.",
             "notClear": "La memoria USB indica que se instale sin preguntar. Para eso hace falta exactamente un disco que aún no tenga este sistema.",
             "alone": "Se instalará en {disk}.",
             "soon": "Todo lo que contiene se borrará en {seconds} segundos. Pulsa Intro para impedirlo.",
-            "key": "El disco está cifrado y este equipo lo abre por sí solo. Si algún día no puede, solo lo abrirá esta clave. Anótala ahora:",
             "keyLater": "El disco está cifrado y este equipo lo abre por sí solo. {command} muestra la clave por si algún día no puede.",
             "wait": "Deja la memoria USB conectada mientras se copia el sistema.",
             "usable": "El equipo ya se puede usar. Deja la memoria USB conectada mientras se copia el sistema.",
             "copyFailed": "La copia ha fallado: {why}. Deja la memoria USB conectada.",
             "done": "Listo. Retira la memoria USB.",
-            "keyWritten": "Pulsa Intro cuando hayas anotado la clave.",
             "goOn": "Pulsa Intro para continuar."
         },
         "server": {
@@ -66,17 +64,39 @@
             "notRepaired": "No se ha podido reparar el disco. Puede que esté fallando."
         },
         "locked": {
-            "passphraseHelp": "Este disco está bloqueado. La clave de recuperación también lo abre.",
-            "keyHelp": "Este disco está bloqueado: el equipo ha arrancado de otra forma que antes o se ha borrado su chip de seguridad. Escribe la clave de recuperación que anotaste al instalarlo.",
+            "passphraseHelp": "Este disco está bloqueado. Escribe su frase de contraseña o su clave de recuperación.",
+            "title": "Este PC no puede desbloquear su disco por sí solo",
+            "why": "Ha arrancado de otra forma que antes, o se ha borrado su chip de seguridad. Su clave de recuperación desbloquea el disco.",
+            "where": "La clave se mostró al instalar Intentic OS: búscala en tu móvil, en tu gestor de contraseñas o en papel. Son {groups} grupos de {letters} letras.",
+            "without": "Sin la clave, los archivos de este disco no se pueden abrir.",
             "passphrase": "Frase de contraseña:",
             "recoveryKey": "Clave de recuperación:",
+            "groupWrong": "El grupo {n} no coincide. Vuelve a mirar sus letras.",
+            "noSuch": "Una clave de recuperación no tiene la letra {letter}.",
+            "short": "Son {count} de {groups} grupos.",
+            "opening": "Desbloqueando…",
+            "notThis": "Es una clave de recuperación, pero no la de este disco. ¿Es la de otro PC?",
             "wrong": "Con eso no se abre.",
-            "open": "Abierto."
+            "open": "Desbloqueado."
         },
         "paper": {
-            "disk": "La clave de recuperación de este disco. Si este PC ya no puede abrir el disco, solo lo hará esta clave. También abre las copias de seguridad del navegador. Anótala y guárdala lejos del PC:",
-            "backups": "La clave de recuperación de las copias de seguridad del navegador. En otro PC, solo esta clave las abre. Anótala y guárdala lejos del PC:",
-            "written": "Pulsa Intro cuando la hayas anotado."
+            "thisPc": "Clave de recuperación de este PC",
+            "title": "Clave de recuperación de {pc}",
+            "what": "Los archivos de este PC están cifrados, y el PC los desbloquea solo cada vez que arranca. Si alguna vez no puede, tras una reparación, una pieza nueva o un cambio en su BIOS, te pide esta clave.",
+            "without": "Sin la clave, nadie puede abrir esos archivos: ni tú ni Intentic. También abre las copias de seguridad del navegador.",
+            "backups": "Esta clave abre las copias de seguridad del navegador en otro PC. Sin ella, nadie puede abrirlas: ni tú ni Intentic.",
+            "keep": "Escanea el código con tu móvil y guarda el texto en un gestor de contraseñas, o escribe la clave en papel. Guárdala lejos de este PC.",
+            "kept": "Ya la he guardado",
+            "later": "Ahora no",
+            "check": "Escribe el grupo {n} de la clave, desde tu móvil o tu papel.",
+            "group": "Grupo {n}:",
+            "notIt": "Ese no es el grupo {n}. Vuelve a mirarlo, o pulsa Esc para ver la clave.",
+            "again": "Ver la clave otra vez",
+            "noted": "Guardada. Este PC no vuelve a pedirla."
+        },
+        "keys": {
+            "enter": "Intro",
+            "esc": "Esc"
         },
         "backup": {
             "from": "Esta copia de seguridad es de {pc}. Escribe la clave de recuperación de ese PC.",

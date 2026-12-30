@@ -200,7 +200,7 @@ export const restartToRecovery = (): Promise<void> =>
 /** Why the disk's recovery key could not be put on the screen, in ic's words. */
 export const osKeyError = ref<string | undefined>(undefined);
 
-/** Put the disk's recovery key on this computer's own screen, until the reader has it written down. */
+/** Put the disk's recovery key on this computer's own screen, until the reader has kept it or left that screen. */
 export const showRecoveryKey = async (): Promise<void> => {
     osKeyError.value = undefined;
     try {

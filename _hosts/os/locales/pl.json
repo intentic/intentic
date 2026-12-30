@@ -23,17 +23,15 @@
             "confirm": "Wszystko na dysku {disk} zostanie wymazane. Wpisz {word}, aby kontynuować:",
             "copying": "Kopiowanie systemu. Potrwa to kilka minut; nie wyjmuj pendrive’a.",
             "putBack": "Gotowe. Wszystko inne na dysku jest takie, jak było.",
-            "restart": "Wyjmij pendrive i naciśnij Enter, aby uruchomić komputer ponownie. Jeśli potem komputer zapyta o klucz odzyskiwania, wpisz ten, który został zapisany podczas instalacji.",
+            "restart": "Wyjmij pendrive i naciśnij Enter, aby uruchomić komputer ponownie. Jeśli potem komputer zapyta o klucz odzyskiwania, wpisz ten, który został pokazany podczas instalacji.",
             "notClear": "Pendrive każe instalować bez pytania. Do tego potrzebny jest dokładnie jeden dysk, na którym nie ma jeszcze tego systemu.",
             "alone": "System zostanie zainstalowany na dysku {disk}.",
             "soon": "Za {seconds} sekund wszystko na nim zostanie wymazane. Naciśnij Enter, aby to zatrzymać.",
-            "key": "Dysk jest zaszyfrowany, a ten komputer otwiera go sam. Jeśli kiedyś nie będzie mógł, otworzy go tylko ten klucz. Zapisz go teraz:",
             "keyLater": "Dysk jest zaszyfrowany, a ten komputer otwiera go sam. {command} pokazuje klucz na wypadek, gdyby kiedyś nie mógł.",
             "wait": "Nie wyjmuj pendrive’a, dopóki system się kopiuje.",
             "usable": "Z komputera można już korzystać. Nie wyjmuj pendrive’a, dopóki system się kopiuje.",
             "copyFailed": "Kopiowanie nie powiodło się: {why}. Nie wyjmuj pendrive’a.",
             "done": "Gotowe. Wyjmij pendrive.",
-            "keyWritten": "Naciśnij Enter, gdy zapiszesz klucz.",
             "goOn": "Naciśnij Enter, aby kontynuować."
         },
         "server": {
@@ -66,17 +64,39 @@
             "notRepaired": "Nie udało się naprawić dysku. Możliwe, że się psuje."
         },
         "locked": {
-            "passphraseHelp": "Ten dysk jest zablokowany. Otwiera go też klucz odzyskiwania.",
-            "keyHelp": "Ten dysk jest zablokowany: komputer uruchomił się inaczej niż dotąd albo wyczyszczono jego układ zabezpieczeń. Wpisz klucz odzyskiwania zapisany podczas instalacji.",
+            "passphraseHelp": "Ten dysk jest zablokowany. Wpisz jego hasło albo klucz odzyskiwania.",
+            "title": "Ten komputer nie może sam odblokować dysku",
+            "why": "Uruchomił się inaczej niż dotąd albo wyczyszczono jego układ zabezpieczeń. Dysk odblokuje jego klucz odzyskiwania.",
+            "where": "Klucz został pokazany podczas instalacji Intentic OS: poszukaj go w telefonie, w menedżerze haseł albo na kartce. To {groups} grup po {letters} liter.",
+            "without": "Bez klucza plików na tym dysku nie da się otworzyć.",
             "passphrase": "Hasło:",
             "recoveryKey": "Klucz odzyskiwania:",
+            "groupWrong": "Grupa {n} się nie zgadza. Spójrz jeszcze raz na jej litery.",
+            "noSuch": "W kluczu odzyskiwania nie ma litery {letter}.",
+            "short": "To {count} z {groups} grup.",
+            "opening": "Odblokowywanie…",
+            "notThis": "To jest klucz odzyskiwania, ale nie tego dysku. Czy to klucz innego komputera?",
             "wrong": "To go nie otwiera.",
-            "open": "Otwarty."
+            "open": "Odblokowany."
         },
         "paper": {
-            "disk": "Klucz odzyskiwania tego dysku. Jeśli ten komputer nie będzie już mógł otworzyć dysku, zrobi to tylko ten klucz. Otwiera też kopie zapasowe przeglądarki. Zapisz go i trzymaj z dala od komputera:",
-            "backups": "Klucz odzyskiwania kopii zapasowych przeglądarki. Na innym komputerze otwiera je tylko ten klucz. Zapisz go i trzymaj z dala od komputera:",
-            "written": "Naciśnij Enter, gdy go zapiszesz."
+            "thisPc": "Klucz odzyskiwania tego komputera",
+            "title": "Klucz odzyskiwania komputera {pc}",
+            "what": "Pliki na tym komputerze są zaszyfrowane, a komputer sam je odblokowuje przy każdym uruchomieniu. Jeśli kiedyś nie będzie mógł, po naprawie, wymianie części albo zmianie w BIOS-ie, zapyta o ten klucz.",
+            "without": "Bez klucza nikt nie otworzy tych plików: ani ty, ani Intentic. Otwiera on też kopie zapasowe przeglądarki.",
+            "backups": "Ten klucz otwiera kopie zapasowe przeglądarki na innym komputerze. Bez niego nikt ich nie otworzy: ani ty, ani Intentic.",
+            "keep": "Zeskanuj kod telefonem i zachowaj tekst w menedżerze haseł albo zapisz klucz na kartce. Trzymaj go z dala od tego komputera.",
+            "kept": "Mam go",
+            "later": "Nie teraz",
+            "check": "Wpisz grupę {n} klucza z telefonu albo z kartki.",
+            "group": "Grupa {n}:",
+            "notIt": "To nie jest grupa {n}. Spójrz na nią jeszcze raz albo naciśnij Esc, aby zobaczyć klucz.",
+            "again": "Pokaż klucz jeszcze raz",
+            "noted": "Zachowany. Ten komputer już o niego nie zapyta."
+        },
+        "keys": {
+            "enter": "Enter",
+            "esc": "Esc"
         },
         "backup": {
             "from": "Ta kopia zapasowa pochodzi z komputera {pc}. Wpisz klucz odzyskiwania tamtego komputera.",

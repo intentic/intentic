@@ -1,0 +1,372 @@
+/// A QR code (ISO/IEC 18004) of a short text, for a phone to read off the screen: the recovery key goes from this PC's own
+/// screen into a password manager, and nobody types it. Versions 1 to 6 only, which hold 106 letters and more than a key.
+namespace base
+
+/// What a QR code in capitals takes in fewer bits.
+const QR_CAPITALS: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+
+/// A square of modules, row after row, and the mask it was drawn with.
+pub struct Qr { pub size: u64, pub dark: Vec<bool>, pub mask: u64 }
+
+pub fn Qr.at(q: Qr, row: u64, col: u64) -> bool { q.dark[row * q.size + col] }
+
+/// The blocks of one version at one level: the error words of each block, and how many blocks of how many data words.
+struct QrBlocks { ec: u64, first: u64, first_data: u64, second: u64, second_data: u64 }
+
+/// Levels in the order they get stronger, as a code names them in its format: L, M, Q, H.
+const QR_LEVEL_BITS: [u64; 4] = [1, 0, 3, 2]
+
+priv fn qr_blocks(version: u64, level: u64) -> QrBlocks {
+    let all: [[u64; 5]; 24] = [
+        [7, 1, 19, 0, 0], [10, 1, 16, 0, 0], [13, 1, 13, 0, 0], [17, 1, 9, 0, 0]
+        [10, 1, 34, 0, 0], [16, 1, 28, 0, 0], [22, 1, 22, 0, 0], [28, 1, 16, 0, 0]
+        [15, 1, 55, 0, 0], [26, 1, 44, 0, 0], [18, 2, 17, 0, 0], [22, 2, 13, 0, 0]
+        [20, 1, 80, 0, 0], [18, 2, 32, 0, 0], [26, 2, 24, 0, 0], [16, 4, 9, 0, 0]
+        [26, 1, 108, 0, 0], [24, 2, 43, 0, 0], [18, 2, 15, 2, 16], [22, 2, 11, 2, 12]
+        [18, 2, 68, 0, 0], [16, 4, 27, 0, 0], [24, 4, 19, 0, 0], [28, 4, 15, 0, 0]
+    ]
+    let b = all[(version - 1) * 4 + level]
+    QrBlocks { ec: b[0], first: b[1], first_data: b[2], second: b[3], second_data: b[4] }
+}
+
+priv fn qr_data_words(b: QrBlocks) -> u64 { b.first * b.first_data + b.second * b.second_data }
+
+/// Whether the text goes in capitals mode, which takes 5.5 bits a letter instead of 8.
+priv fn qr_in_capitals(text: str) -> bool {
+    for i in 0..text.len() {
+        let known = false
+        for k in 0..QR_CAPITALS.len() { if QR_CAPITALS.byte(k) == text.byte(i) { known = true } }
+        if !known { return false }
+    }
+    true
+}
+
+priv fn qr_bits_of(text: str) -> u64 {
+    let n = text.len()
+    if qr_in_capitals(text) { 4 + 9 + n / 2 * 11 + n % 2 * 6 } else { 4 + 8 + n * 8 }
+}
+
+/// The code of a text, at the smallest version with level M, and then the strongest level that still fits it. `None` when it
+/// is longer than version 6 holds.
+pub fn qr_of(text: str) -> Option<Qr> {
+    let bits = qr_bits_of(text)
+    for version in 1..7 {
+        if qr_data_words(qr_blocks(version, 1)) * 8 < bits { continue }
+        let level: u64 = 1
+        while level < 3 && qr_data_words(qr_blocks(version, level + 1)) * 8 >= bits { level += 1 }
+        return .Some(qr_made(text, version, level, 8))
+    }
+    .None
+}
+
+/// The code at that version and level, with `mask` (0 to 7), or with the one that scores best for anything else.
+pub fn qr_made(text: str, version: u64, level: u64, mask: u64) -> Qr {
+    let words = qr_words(text, qr_blocks(version, level))
+    let size = 17 + 4 * version
+    let (dark, taken) = qr_fixed(version)
+    let plain = qr_placed(size, move dark, taken, words)
+    if mask < 8 { return qr_masked(size, move plain, taken, level, mask) }
+    let best: Option<Qr> = .None
+    let least: u64 = std.u64.MAX
+    for m in 0..8 {
+        let copy = plain.clone()
+        let q = qr_masked(size, move copy, taken, level, m)
+        let score = qr_penalty(q)
+        if score < least { least = score; best = .Some(q) }
+    }
+    best ?? Qr { size: 0, dark: [], mask: 0 }
+}
+
+// ---- words
+
+/// Bits, one after the other, the first of each the highest.
+struct QrBits { all: Vec<bool> = [] }
+
+priv fn QrBits.put(mut b: QrBits, value: u64, n: u64) { for i in 0..n { b.all.push((value >> (n - 1 - i)) & 1 == 1) } }
+
+/// The data and error words of a text, in the order they go into the code.
+priv fn qr_words(text: str, b: QrBlocks) -> Vec<u8> {
+    let bits = QrBits {}
+    if qr_in_capitals(text) {
+        bits.put(2, 4)
+        bits.put(text.len(), 9)
+        let i: u64 = 0
+        while i + 1 < text.len() {
+            bits.put(qr_capital(text.byte(i)) * 45 + qr_capital(text.byte(i + 1)), 11)
+            i += 2
+        }
+        if i < text.len() { bits.put(qr_capital(text.byte(i)), 6) }
+    } else {
+        bits.put(4, 4)
+        bits.put(text.len(), 8)
+        for i in 0..text.len() { bits.put(text.byte(i).to_u64(), 8) }
+    }
+    let room = qr_data_words(b) * 8
+    let ending = std.num.min(4, room - bits.all.len())
+    bits.put(0, ending)
+    while bits.all.len() % 8 != 0 { bits.all.push(false) }
+    let data: Vec<u8> = []
+    for i in 0..bits.all.len() / 8 {
+        let v: u64 = 0
+        for k in 0..8 { v = v << 1 | (if bits.all[i * 8 + k] { 1 } else { 0 }) }
+        data.push(v.to_u8())
+    }
+    let filled = data.len()
+    while data.len() < room / 8 { data.push(if (data.len() - filled) % 2 == 0 { 0xec } else { 0x11 }) }
+    qr_interleaved(data, b)
+}
+
+priv fn qr_capital(c: u8) -> u64 {
+    for i in 0..QR_CAPITALS.len() { if QR_CAPITALS.byte(i) == c { return i } }
+    0
+}
+
+/// The blocks' data words in turn, then their error words in turn.
+priv fn qr_interleaved(data: Vec<u8>, b: QrBlocks) -> Vec<u8> {
+    let blocks: Vec<Vec<u8>> = []
+    let at: u64 = 0
+    for i in 0..b.first + b.second {
+        let n = if i < b.first { b.first_data } else { b.second_data }
+        blocks.push(copied(data[at..at + n]))
+        at += n
+    }
+    let out: Vec<u8> = []
+    let longest = std.num.max(b.first_data, b.second_data)
+    for k in 0..longest { for one in blocks { if k < one.len() { out.push(one[k]) } } }
+    let errors = [qr_error_words(one, b.ec) for one in blocks]
+    for k in 0..b.ec { for one in errors { out.push(one[k]) } }
+    out
+}
+
+/// Reed-Solomon over GF(256) with the polynomial 0x11d, as the standard has it.
+priv fn qr_error_words(data: [u8], n: u64) -> Vec<u8> {
+    let (exp, log) = qr_field()
+    // (x - a^0)(x - a^1)...(x - a^(n-1)), the highest power first and left out.
+    let g = zeros(n)
+    g[n - 1] = 1
+    let root: u64 = 1
+    for _ in 0..n {
+        for j in 0..n {
+            g[j] = qr_times(exp, log, g[j], root.to_u8()) ^ (if j + 1 < n { g[j + 1] } else { 0 })
+        }
+        root = qr_times(exp, log, root.to_u8(), 2).to_u64()
+    }
+    let rest = zeros(n)
+    for d in data {
+        let factor = d ^ rest[0]
+        for j in 0..n - 1 { rest[j] = rest[j + 1] }
+        rest[n - 1] = 0
+        for j in 0..n { rest[j] = rest[j] ^ qr_times(exp, log, g[j], factor) }
+    }
+    rest
+}
+
+priv fn qr_field() -> (Vec<u64>, Vec<u64>) {
+    let exp: Vec<u64> = [0u64 for _ in 0..512]
+    let log: Vec<u64> = [0u64 for _ in 0..256]
+    let x: u64 = 1
+    for i in 0..255 {
+        exp[i] = x
+        log[x] = i
+        x = x << 1
+        if x & 0x100 != 0 { x = x ^ 0x11d }
+    }
+    for i in 255..512 { exp[i] = exp[i - 255] }
+    (exp, log)
+}
+
+priv fn qr_times(exp: [u64], log: [u64], a: u8, b: u8) -> u8 {
+    if a == 0 || b == 0 { return 0 }
+    exp[log[a.to_u64()] + log[b.to_u64()]].to_u8()
+}
+
+// ---- the square
+
+/// What every code of a version has, and which modules that takes: the three finders, the timing, the alignment, the dark
+/// module and the room for the format.
+priv fn qr_fixed(version: u64) -> (Vec<bool>, Vec<bool>) {
+    let size = 17 + 4 * version
+    let dark: Vec<bool> = [false for _ in 0..size * size]
+    let taken: Vec<bool> = [false for _ in 0..size * size]
+    for i in 0..size {
+        qr_set(mut dark, mut taken, size, 6, i, i % 2 == 0)
+        qr_set(mut dark, mut taken, size, i, 6, i % 2 == 0)
+    }
+    for (r, c) in [(3u64, 3u64), (3, size - 4), (size - 4, 3)] {
+        for dr in 0..9 {
+            for dc in 0..9 {
+                let (row, col) = (r + dr, c + dc)
+                if row < 4 || col < 4 || row - 4 >= size || col - 4 >= size { continue }
+                let d = std.num.max(qr_apart(dr, 4), qr_apart(dc, 4))
+                qr_set(mut dark, mut taken, size, row - 4, col - 4, d != 2 && d != 4)
+            }
+        }
+    }
+    if version > 1 {
+        let at = 4 * version + 10
+        for dr in 0..5 { for dc in 0..5 { qr_set(mut dark, mut taken, size, at - 2 + dr, at - 2 + dc, std.num.max(qr_apart(dr, 2), qr_apart(dc, 2)) != 1) } }
+    }
+    // The format's room: written once the mask is known.
+    for i in 0..9 {
+        if i != 6 { taken[8 * size + i] = true; taken[i * size + 8] = true }
+    }
+    for i in 0..8 { taken[8 * size + size - 1 - i] = true; taken[(size - 1 - i) * size + 8] = true }
+    qr_set(mut dark, mut taken, size, size - 8, 8, true)
+    (dark, taken)
+}
+
+priv fn qr_apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+priv fn qr_set(mut dark: Vec<bool>, mut taken: Vec<bool>, size: u64, row: u64, col: u64, is: bool) {
+    dark[row * size + col] = is
+    taken[row * size + col] = true
+}
+
+/// The words, bit by bit, up and down two columns at a time from the right, around what is taken.
+priv fn qr_placed(size: u64, move dark: Vec<bool>, taken: Vec<bool>, words: [u8]) -> Vec<bool> {
+    let out = dark
+    let bit: u64 = 0
+    let col = size - 1
+    let up = true
+    while col > 0 {
+        if col == 6 { col -= 1 }
+        for k in 0..size {
+            let row = if up { size - 1 - k } else { k }
+            for c in [col, col - 1] {
+                if taken[row * size + c] { continue }
+                out[row * size + c] = bit / 8 < words.len && (words[bit / 8].to_u64() >> (7 - bit % 8)) & 1 == 1
+                bit += 1
+            }
+        }
+        up = !up
+        if col < 2 { break }
+        col -= 2
+    }
+    out
+}
+
+priv fn qr_masked(size: u64, move plain: Vec<bool>, taken: Vec<bool>, level: u64, mask: u64) -> Qr {
+    let dark = plain
+    for row in 0..size {
+        for col in 0..size {
+            if !taken[row * size + col] && qr_flips(mask, row, col) { dark[row * size + col] = !dark[row * size + col] }
+        }
+    }
+    let format = qr_format(QR_LEVEL_BITS[level] << 3 | mask)
+    for i in 0..15 {
+        let is = (format >> i) & 1 == 1
+        // Beside the top left finder.
+        let (r, c): (u64, u64) = if i < 6 { (i, 8) } else { if i < 8 { (i + 1, 8) } else { if i == 8 { (8, 7) } else { (8, 14 - i) } } }
+        dark[r * size + c] = is
+        // And again, split between the other two.
+        let (r2, c2): (u64, u64) = if i < 8 { (8, size - 1 - i) } else { (size - 15 + i, 8) }
+        dark[r2 * size + c2] = is
+    }
+    Qr { size, dark, mask }
+}
+
+priv fn qr_flips(mask: u64, i: u64, j: u64) -> bool {
+    match mask {
+        0 => (i + j) % 2 == 0
+        1 => i % 2 == 0
+        2 => j % 3 == 0
+        3 => (i + j) % 3 == 0
+        4 => (i / 2 + j / 3) % 2 == 0
+        5 => i * j % 2 + i * j % 3 == 0
+        6 => (i * j % 2 + i * j % 3) % 2 == 0
+        _ => ((i + j) % 2 + i * j % 3) % 2 == 0
+    }
+}
+
+/// Five bits of level and mask with their ten of BCH, masked so that the format is never all light.
+priv fn qr_format(data: u64) -> u64 {
+    let rest = data << 10
+    for i in 0..5 {
+        let bit = 14 - i
+        if (rest >> bit) & 1 == 1 { rest = rest ^ (0x537 << (bit - 10)) }
+    }
+    (data << 10 | rest) ^ 0x5412
+}
+
+/// How badly a mask reads, by the standard's four rules: long runs, squares, what looks like a finder, and a share of dark
+/// far from a half.
+priv fn qr_penalty(q: Qr) -> u64 {
+    let n = q.size
+    let score: u64 = 0
+    for line in 0..n {
+        for across in [true, false] {
+            let run: u64 = 0
+            let last = false
+            // With four light modules on either side, as the quiet zone has them.
+            let seen: Vec<bool> = [false, false, false, false]
+            for k in 0..n {
+                let is = if across { q.at(line, k) } else { q.at(k, line) }
+                if k > 0 && is == last { run += 1 } else {
+                    if run >= 5 { score += run - 2 }
+                    run = 1
+                }
+                last = is
+                seen.push(is)
+            }
+            if run >= 5 { score += run - 2 }
+            for _ in 0..4 { seen.push(false) }
+            score += qr_finders(seen) * 40
+        }
+    }
+    let dark: u64 = 0
+    for r in 0..n {
+        for c in 0..n {
+            if q.at(r, c) { dark += 1 }
+            if r + 1 < n && c + 1 < n {
+                let one = q.at(r, c)
+                if q.at(r, c + 1) == one && q.at(r + 1, c) == one && q.at(r + 1, c + 1) == one { score += 3 }
+            }
+        }
+    }
+    let total = n * n
+    let off = qr_apart(dark * 20, total * 10)
+    score + ((off + total - 1) / total - 1) * 10
+}
+
+/// How often a line has dark, light, three dark, light, dark with four light before or after.
+priv fn qr_finders(line: [bool]) -> u64 {
+    let pattern: [bool; 7] = [true, false, true, true, true, false, true]
+    let found: u64 = 0
+    if line.len < 11 { return 0 }
+    for at in 0..line.len - 6 {
+        let is = true
+        for k in 0..7 { if line[at + k] != pattern[k] { is = false } }
+        if !is { continue }
+        let before = at >= 4 && !line[at - 4] && !line[at - 3] && !line[at - 2] && !line[at - 1]
+        let after = at + 11 <= line.len && !line[at + 7] && !line[at + 8] && !line[at + 9] && !line[at + 10]
+        if before { found += 1 }
+        if after { found += 1 }
+    }
+    found
+}
+
+// ---- on a terminal
+
+/// The code in lines of a terminal, two rows of modules in each line: light is drawn and dark is the terminal's own black,
+/// with `quiet` light modules around it. Each line is as many signs long as the code is wide.
+pub fn qr_lines(q: Qr, quiet: u64) -> Vec<str> {
+    let n = q.size + 2 * quiet
+    let lines: Vec<str> = []
+    let row: u64 = 0
+    while row < n {
+        let line = ""
+        for col in 0..n {
+            let top = qr_light(q, quiet, row, col)
+            let bottom = row + 1 < n && qr_light(q, quiet, row + 1, col)
+            line.push(if top && bottom { "█" } else { if top { "▀" } else { if bottom { "▄" } else { " " } } })
+        }
+        lines.push(line)
+        row += 2
+    }
+    lines
+}
+
+priv fn qr_light(q: Qr, quiet: u64, row: u64, col: u64) -> bool {
+    if row < quiet || col < quiet || row >= q.size + quiet || col >= q.size + quiet { return true }
+    !q.at(row - quiet, col - quiet)
+}

@@ -24,17 +24,6 @@ test "a header is whole only with its own sum" {
     assert hex(std.crypto.sha256(h)) == hex(sum)
 }
 
-test "a recovery key survives the way people type" {
-    let key = recovery_text(copied(std.crypto.sha256("a")))
-    assert key.len() == 71
-    assert recovery_typed(key) == .Some(key.clone())
-    assert recovery_typed(key.replace("-", " ")) == .Some(key.clone())
-    assert recovery_typed("CBDEFGHI JKLNRTUV cbdefghi jklnrtuv CBDEFGHI JKLNRTUV cbdefghi jklnrtuv") == .Some("cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv")
-    assert recovery_typed(key.replace("-", "")) == .Some(key.clone())
-    assert recovery_typed("correct horse battery staple") == .None
-    assert recovery_typed(key[0..70].clone()) == .None
-}
-
 test "the chip's rule names register 4 and an empty register 11" {
     assert hex(rule(std.crypto.sha256("kernel"))) == "65a26564f75e870ee58a0802b14c936ee21d189b8dec363b72f4bc3487995d2c"
 }

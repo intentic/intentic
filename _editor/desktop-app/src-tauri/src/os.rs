@@ -20,7 +20,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
 #[cfg(target_os = "linux")]
-mod key_on_paper;
+mod key_kept;
 
 pub use crate::machine::{is_intentic_os, kiosk, Image};
 use crate::scripts::{self, Heard, Stream};
@@ -496,8 +496,8 @@ pub async fn os_reboot_to_recovery(app: AppHandle) -> Result<RunEnd, String> {
 }
 
 /// `ic os recovery show`: puts the disk's recovery key on this computer's own screen, beside the session, until its reader
-/// presses Enter there. Answers once they did, or once the system took it away again by itself. The key goes from the system
-/// to the screen and never through this app, so nothing ic printed is handed on.
+/// typed a group of it back there, left it with Esc, or the system took it away by itself. Answers once the session's screen
+/// is back. The key goes from the system to the screen and never through this app, so nothing ic printed is handed on.
 #[tauri::command]
 pub async fn os_show_recovery_key() -> Result<(), String> {
     if !is_intentic_os() {
@@ -510,10 +510,12 @@ pub async fn os_show_recovery_key() -> Result<(), String> {
         }
         // It is on the screen, so a wait that fails is no reason to say that it is not.
         #[cfg(target_os = "linux")]
-        if let Err(error) =
-            key_on_paper::wait_for(Path::new(key_on_paper::NOTE), key_on_paper::SHOWN)
-        {
-            eprintln!("intentic: whether the recovery key was written down: {error}");
+        if let Err(error) = key_kept::wait_for(
+            Path::new(key_kept::NOTE),
+            Path::new(key_kept::ASIDE),
+            key_kept::SHOWN,
+        ) {
+            eprintln!("intentic: whether the recovery key was kept: {error}");
         }
         Ok(())
     })

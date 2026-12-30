@@ -456,7 +456,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Waiting for a restart",
                 "failing": "Problem found",
-                "keyNotKept": "Recovery key not written down",
+                "keyNotKept": "Recovery key not kept yet",
                 "bluetoothOff": "Off",
                 "bluetoothOn": "On",
                 "connected": "{count} device connected | {count} devices connected",
@@ -604,7 +604,7 @@
         },
         "recovery": {
             "key": "Recovery key",
-            "keyNotKept": "Not written down yet",
+            "keyNotKept": "Not kept yet",
             "show": "Show",
             "keyFailed": "The recovery key couldn't be shown",
             "menu": "Recovery menu",

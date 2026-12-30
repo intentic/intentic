@@ -456,7 +456,7 @@
                 "sandboxes": "{count} Sandbox | {count} Sandboxes",
                 "restart": "Wartet auf einen Neustart",
                 "failing": "Problem gefunden",
-                "keyNotKept": "Schlüssel nicht notiert",
+                "keyNotKept": "Schlüssel noch nicht aufbewahrt",
                 "bluetoothOff": "Aus",
                 "bluetoothOn": "An",
                 "connected": "{count} Gerät verbunden | {count} Geräte verbunden",
@@ -604,7 +604,7 @@
         },
         "recovery": {
             "key": "Wiederherstellungsschlüssel",
-            "keyNotKept": "Noch nicht notiert",
+            "keyNotKept": "Noch nicht aufbewahrt",
             "show": "Anzeigen",
             "keyFailed": "Der Wiederherstellungsschlüssel konnte nicht angezeigt werden",
             "menu": "Wiederherstellungsmenü",

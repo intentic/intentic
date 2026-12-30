@@ -51,8 +51,8 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
 /// The status document. `image` is where the releases of the channel followed come from, release.json's repository at that
 /// channel. It, `edition`, `version` and `channel` are always strings (empty for what nothing says), as the contract's
 /// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last system that failed its first start here and was gone
-/// back from, until a newer one proves itself. `keyOnPaper` is whether the owner has the disk's recovery key written down:
-/// null for a disk that opens by itself.
+/// back from, until a newer one proves itself. `keyOnPaper` is whether the owner has kept the disk's recovery key, as
+/// proven by typing part of it back at the machine's own screen: null for a disk that opens by itself.
 fn status_value(read: Read) -> std.json.Value {
     let release = read.release.clone()
     let image = if ic.json.text(release, "/repository") is .Some(repository) { "$repository:${read.channel}" } else { "" }
@@ -131,8 +131,8 @@ fn facts(status: std.json.Value) -> Vec<(str, str)> {
     fields.push(("Health", "${word(status, "/health/verdict")}$checks"))
     let kata = if ic.json.flag(status, "/vmRuntime") == .Some(true) { "kata available" } else { "no kata runtime" }
     fields.push(("Isolation", "${word(status, "/isolation")}, $kata"))
-    if ic.json.flag(status, "/keyOnPaper") is .Some(written) {
-        fields.push(("Recovery key", if written { "written down" } else { "not written down yet: `ic os recovery show`" }))
+    if ic.json.flag(status, "/keyOnPaper") is .Some(kept) {
+        fields.push(("Recovery key", if kept { "kept" } else { "not kept yet: `ic os recovery show`" }))
     }
     fields
 }

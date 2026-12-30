@@ -23,17 +23,15 @@
             "confirm": "Alles auf {disk} wird gelöscht. Geben Sie {word} ein, um fortzufahren:",
             "copying": "Das System wird kopiert. Das dauert einige Minuten; lassen Sie den Stick stecken.",
             "putBack": "Fertig. Alles andere auf dem Laufwerk ist, wie es war.",
-            "restart": "Ziehen Sie den Stick ab und drücken Sie die Eingabetaste, um neu zu starten. Falls der PC danach nach dem Wiederherstellungsschlüssel fragt, geben Sie den ein, den Sie bei der Installation notiert haben.",
+            "restart": "Ziehen Sie den Stick ab und drücken Sie die Eingabetaste, um neu zu starten. Falls der PC danach nach dem Wiederherstellungsschlüssel fragt, geben Sie den ein, den Sie bei der Installation aufbewahrt haben.",
             "notClear": "Der Stick verlangt eine Installation ohne Rückfragen. Dafür braucht es genau ein Laufwerk, auf dem dieses System noch nicht ist.",
             "alone": "Installiert wird auf {disk}.",
             "soon": "Alles darauf wird in {seconds} Sekunden gelöscht. Drücken Sie die Eingabetaste, um das zu verhindern.",
-            "key": "Das Laufwerk ist verschlüsselt, und dieser Computer öffnet es von selbst. Kann er das einmal nicht mehr, hilft nur dieser Schlüssel. Notieren Sie ihn jetzt:",
             "keyLater": "Das Laufwerk ist verschlüsselt, und dieser Computer öffnet es von selbst. {command} zeigt den Schlüssel für den Fall, dass er es nicht mehr kann.",
             "wait": "Lassen Sie den Stick stecken, während das System kopiert wird.",
             "usable": "Der Computer kann jetzt benutzt werden. Lassen Sie den Stick stecken, während das System kopiert wird.",
             "copyFailed": "Das Kopieren ist fehlgeschlagen: {why}. Lassen Sie den Stick stecken.",
             "done": "Fertig. Ziehen Sie den Stick ab.",
-            "keyWritten": "Drücken Sie die Eingabetaste, sobald der Schlüssel notiert ist.",
             "goOn": "Drücken Sie die Eingabetaste, um fortzufahren."
         },
         "server": {
@@ -66,17 +64,39 @@
             "notRepaired": "Das Laufwerk konnte nicht repariert werden. Vielleicht ist es defekt."
         },
         "locked": {
-            "passphraseHelp": "Dieses Laufwerk ist gesperrt. Auch der Wiederherstellungsschlüssel öffnet es.",
-            "keyHelp": "Dieses Laufwerk ist gesperrt: Der Computer ist anders gestartet als sonst, oder sein Sicherheitschip wurde zurückgesetzt. Geben Sie den Wiederherstellungsschlüssel ein, den Sie bei der Installation notiert haben.",
+            "passphraseHelp": "Dieses Laufwerk ist gesperrt. Geben Sie seine Passphrase oder seinen Wiederherstellungsschlüssel ein.",
+            "title": "Dieser PC kann sein Laufwerk nicht von selbst entsperren",
+            "why": "Er ist anders gestartet als sonst, oder sein Sicherheitschip wurde zurückgesetzt. Sein Wiederherstellungsschlüssel entsperrt das Laufwerk.",
+            "where": "Der Schlüssel wurde bei der Installation von Intentic OS angezeigt: Sehen Sie auf Ihrem Handy, in Ihrem Passwortmanager oder auf Papier nach. Er hat {groups} Gruppen zu je {letters} Buchstaben.",
+            "without": "Ohne den Schlüssel lassen sich die Dateien auf diesem Laufwerk nicht öffnen.",
             "passphrase": "Passphrase:",
             "recoveryKey": "Wiederherstellungsschlüssel:",
+            "groupWrong": "Gruppe {n} passt nicht. Sehen Sie sich ihre Buchstaben noch einmal an.",
+            "noSuch": "In einem Wiederherstellungsschlüssel gibt es kein {letter}.",
+            "short": "Das sind {count} von {groups} Gruppen.",
+            "opening": "Wird entsperrt…",
+            "notThis": "Das ist ein Wiederherstellungsschlüssel, aber nicht der dieses Laufwerks. Gehört er zu einem anderen PC?",
             "wrong": "Damit lässt es sich nicht öffnen.",
-            "open": "Geöffnet."
+            "open": "Entsperrt."
         },
         "paper": {
-            "disk": "Der Wiederherstellungsschlüssel dieses Laufwerks. Kann dieser PC das Laufwerk nicht mehr öffnen, hilft nur dieser Schlüssel. Er öffnet auch die Sicherungen des Browsers. Notieren Sie ihn und bewahren Sie ihn nicht beim PC auf:",
-            "backups": "Der Wiederherstellungsschlüssel für die Sicherungen des Browsers. Auf einem anderen PC öffnet sie nur dieser Schlüssel. Notieren Sie ihn und bewahren Sie ihn nicht beim PC auf:",
-            "written": "Drücken Sie die Eingabetaste, sobald er notiert ist."
+            "thisPc": "Wiederherstellungsschlüssel dieses PCs",
+            "title": "Wiederherstellungsschlüssel von {pc}",
+            "what": "Die Dateien auf diesem PC sind verschlüsselt, und der PC entsperrt sie bei jedem Start von selbst. Kann er das einmal nicht, etwa nach einer Reparatur, einem neuen Bauteil oder einer Änderung im BIOS, fragt er nach diesem Schlüssel.",
+            "without": "Ohne den Schlüssel kann niemand diese Dateien öffnen: weder Sie noch Intentic. Er öffnet auch die Sicherungen des Browsers.",
+            "backups": "Dieser Schlüssel öffnet die Sicherungen des Browsers auf einem anderen PC. Ohne ihn kann niemand sie öffnen: weder Sie noch Intentic.",
+            "keep": "Scannen Sie den Code mit Ihrem Handy und bewahren Sie den Text in einem Passwortmanager auf, oder schreiben Sie den Schlüssel auf Papier. Bewahren Sie ihn nicht beim PC auf.",
+            "kept": "Ich habe ihn aufbewahrt",
+            "later": "Später",
+            "check": "Geben Sie Gruppe {n} des Schlüssels ein, von Ihrem Handy oder Ihrem Papier.",
+            "group": "Gruppe {n}:",
+            "notIt": "Das ist nicht Gruppe {n}. Sehen Sie noch einmal nach, oder drücken Sie Esc, um den Schlüssel zu sehen.",
+            "again": "Schlüssel wieder zeigen",
+            "noted": "Aufbewahrt. Dieser PC fragt nicht mehr danach."
+        },
+        "keys": {
+            "enter": "Eingabe",
+            "esc": "Esc"
         },
         "backup": {
             "from": "Diese Sicherung stammt von {pc}. Geben Sie den Wiederherstellungsschlüssel jenes PCs ein.",

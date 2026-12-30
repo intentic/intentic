@@ -456,7 +456,7 @@
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Redémarrage en attente",
                 "failing": "Problème détecté",
-                "keyNotKept": "Clé de récupération non notée",
+                "keyNotKept": "Clé de récupération pas encore gardée",
                 "bluetoothOff": "Désactivé",
                 "bluetoothOn": "Activé",
                 "connected": "{count} appareil connecté | {count} appareils connectés",
@@ -604,7 +604,7 @@
         },
         "recovery": {
             "key": "Clé de récupération",
-            "keyNotKept": "Pas encore notée",
+            "keyNotKept": "Pas encore gardée",
             "show": "Afficher",
             "keyFailed": "La clé de récupération n’a pas pu être affichée",
             "menu": "Menu de récupération",

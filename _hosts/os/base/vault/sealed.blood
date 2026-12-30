@@ -47,9 +47,15 @@ pub fn label_of(start: [u8]) -> Option<(Label, u64)> {
     .Some((l, end + 1))
 }
 
-/// The key of one backup, out of a recovery key and the salt of its label. `label` is that as it stands in the file.
+/// The key of one backup, out of a recovery key and the salt of its label. `label` is that as it stands in the file. A key of
+/// today has 80 bits, and is stretched as slowly as on the disk first: a backup may go through anybody's hands. One of before
+/// has 256 and needs nothing.
 pub fn sealer(paper: str, salt: str, label: [u8]) -> Option<Sealer> {
-    let secret = std.crypto.hkdf_sha256_extract(unb64(salt), std.bytes.of_str(paper))
+    let words = std.bytes.of_str(paper)
+    if groups_of(paper) == KEY_GROUPS {
+        words = std.crypto.argon2id(words, unb64(salt), SLOW_MEMORY.to_u32(), SLOW_ROUNDS.to_u32(), SLOW_CPUS.to_u32(), 32) catch { _ => return .None }
+    }
+    let secret = std.crypto.hkdf_sha256_extract(unb64(salt), words)
     let key = std.crypto.hkdf_sha256_expand(secret, "intentic browser backup 1", 32) catch { std.crypto.HkdfError.OutputTooLong => return .None }
     let made = std.crypto.AesGcmKey.new(key) catch { _ => return .None }
     .Some(Sealer { key: made, label: copied(std.crypto.sha256(label)) })
