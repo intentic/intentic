@@ -232,24 +232,7 @@ test "a shell that slept through the hangup is hung up again" {
         let s: Session = started(bash())?
         let viewer: Seen = seen()
         s.join(1, a_window(80, 24), std.sys.Clock.now())
-        // Bash loses a hangup only now and then. This one goes at its second, always.
-        assert s.input("trap '' TERM; trap 'test $$heard && exit; heard=1' HUP; echo wait-$$((1+1)); while :; do sleep 0.01; done\n")
-        assert shows(mut s, 1, mut viewer, "wait-2")
-        let from: u64 = std.sys.Clock.now()
-        s.end("deleted", from)
-        assert until(mut s, |mut s| s.is_over())
-        assert std.sys.Clock.now() - from < terminals.procs.TERM_PATIENCE
-        s.free()
-    }
-}
-
-test "a shell that slept through the hangup is hung up again" {
-    if !is_here() { return }
-    provide { std.sys.Host, terminals.Native } {
-        let s: Session = started(bash())?
-        let viewer: Seen = seen()
-        s.join(1, a_window(80, 24), std.sys.Clock.now())
-        // Bash loses a hangup only now and then. This one goes at its second, always.
+        // Bash loses a hangup only now and then. This one always goes at its second.
         assert s.input("trap '' TERM; trap 'test $$heard && exit; heard=1' HUP; echo wait-$$((1+1)); while :; do sleep 0.01; done\n")
         assert shows(mut s, 1, mut viewer, "wait-2")
         let from: u64 = std.sys.Clock.now()
