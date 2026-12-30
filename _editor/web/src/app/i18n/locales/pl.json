@@ -15611,6 +15611,14 @@
                 "listen": "Nasłuchuj imion",
                 "dictate": "Albo podyktuj raz",
                 "names": "Każdy pod swoją nazwą"
+            },
+            "reach": {
+                "needsYou": "Potrzebuje cię",
+                "chatDone": "Jeden czat kończy",
+                "allDone": "Wszystko gotowe",
+                "rings": "Dzwoni",
+                "quiet": "Ciche podsumowanie",
+                "notSent": "Nie wysyła"
             }
         }
     },

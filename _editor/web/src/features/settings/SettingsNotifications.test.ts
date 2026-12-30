@@ -139,16 +139,37 @@ test(`an app that opens the phone's own switch offers it as a press, in place of
 });
 
 // The reader's choice for all their devices, so it stands where this window takes no push of its own too: a phone app's page.
-test(`how much rings is chosen from any window, says what the pick means, and is not offered by a sandbox without it`, async () => {
+test(`how much rings is chosen from any window, opens its explanation on the name instead of raising the row, and is not offered by a sandbox without it`, async () => {
     state.value = `unsupported`;
     inPhoneApp = true;
     setsNotifications = true;
     const el = mount();
-    expect(el.textContent).toContain(t(`settings.settingsNotifications.reachSmartLine`));
+    const reachRow = el.querySelector<HTMLElement>(`[data-setting="push-reach"]`)!;
+    expect(reachRow.textContent).not.toContain(t(`settings.settingsNotifications.reachSmartLine`));
+    expect(reachRow.classList.contains(`min-h-12`)).toBe(true);
+    expect(reachRow.classList.contains(`min-h-16`)).toBe(false);
+
+    const hintTrigger = reachRow.querySelector<HTMLElement>(`[data-row-title] [tabindex="0"]`)!;
+    hintTrigger.dispatchEvent(new FocusEvent(`focusin`, { bubbles: true }));
+    await nextTick();
+    expect(document.body.querySelector(`[role="tooltip"]`)?.textContent).toContain(t(`settings.settingsNotifications.reachSmartLine`));
+    hintTrigger.dispatchEvent(new FocusEvent(`focusout`, { bubbles: true }));
+    await nextTick();
+
     const asks = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === t(`settings.settingsNotifications.reachAsks`));
     asks?.click();
     expect(choose.mock.calls).toEqual([[`asks`]]);
     reach.value = undefined;
     await nextTick();
     expect(el.textContent).not.toContain(t(`settings.settingsNotifications.reach`));
+});
+
+test(`notify this device and while I'm away share the bare row height with the rest of the page when push is supported`, () => {
+    const el = mount();
+    const rows = [...el.querySelectorAll<HTMLElement>(`[data-row]`)];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+        expect(row.classList.contains(`min-h-12`)).toBe(true);
+        expect(row.classList.contains(`min-h-16`)).toBe(false);
+    }
 });

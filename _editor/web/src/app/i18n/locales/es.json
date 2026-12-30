@@ -16750,6 +16750,14 @@
                 "listen": "Escucha nombres",
                 "dictate": "O dictar una vez",
                 "names": "Cada uno por su nombre"
+            },
+            "reach": {
+                "needsYou": "Te necesita",
+                "chatDone": "Un chat termina",
+                "allDone": "Todo listo",
+                "rings": "Suena",
+                "quiet": "Resumen silencioso",
+                "notSent": "No se envía"
             }
         }
     },
