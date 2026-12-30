@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { CommitSigner } from "../../git-identity.js";
-import { identity, withPrivateIndex } from "../git.js";
+import { identity, readTreeOnCopy, withPrivateIndex } from "../git.js";
 import { operationInProgress } from "../ops/operation.js";
 import { GITLINK_MODE, submodulePaths } from "./gitlinks.js";
 
@@ -56,7 +56,7 @@ export const followSubmoduleCommit = async (parentDir: string, path: string, sig
     const entry = `${GITLINK_MODE},${head},${path}`;
     await git(parentDir, ["update-index", "--cacheinfo", entry]);
     await withPrivateIndex(async (env) => {
-        await git(parentDir, ["read-tree", "HEAD"], env);
+        await readTreeOnCopy(git, parentDir, "HEAD", env);
         await git(parentDir, ["update-index", "--cacheinfo", entry], env);
         await git(parentDir, [...identity(signer), "commit", "-q", "--no-verify", "-m", message], env);
     });

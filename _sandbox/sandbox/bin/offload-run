@@ -55,6 +55,8 @@ import {
     readFileSync,
     renameSync,
     rmSync,
+    statSync,
+    utimesSync,
     writeFileSync,
     writeSync,
 } from "node:fs";
@@ -280,7 +282,11 @@ const snapshot = (toplevel, runId) => {
         const index = join(scratch, "index");
         const real = git(["rev-parse", "--path-format=absolute", "--git-path", "index"], toplevel);
         if (existsSync(real)) {
+            // With the index's own time, to the second (as @intentic/base copyIndex, which this script cannot import): git reads
+            // a file edited in the second its index was written again only by that time.
+            const second = Number(statSync(real, { bigint: true }).mtimeNs / 1_000_000_000n);
             copyFileSync(real, index);
+            utimesSync(index, second, second);
         }
         const env = { GIT_INDEX_FILE: index };
         git(["add", "-A"], toplevel, env);

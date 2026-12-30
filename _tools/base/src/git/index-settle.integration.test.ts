@@ -57,3 +57,21 @@ test("asks git where the index is for a folder inside a checkout", async () => {
     expect(await settleOnCopy(git, inside)).toBe(true);
     expect(verbs).toEqual(["rev-parse", "status"]);
 });
+
+// One second for the file, the index and the edit, as a fast writer leaves them; `trustctime` is what no test can set back.
+test("an edit of the same size, made in the second the index was written, is still one after the settle", async () => {
+    const clone = join(base, "clone");
+    await mkdir(clone);
+    await sh(clone, "init", "-q");
+    await sh(clone, "config", "core.trustctime", "false");
+    const file = join(clone, "a.ts");
+    await writeFile(file, "one\n");
+    await utimes(file, 1_700_000_000, 1_700_000_000);
+    await sh(clone, "add", "-A");
+    await writeFile(file, "two\n");
+    for (const path of [file, join(clone, ".git/index")]) {
+        await utimes(path, 1_700_000_000, 1_700_000_000);
+    }
+    expect(await settleOnCopy(git, clone)).toBe(true);
+    expect(await sh(clone, "diff-files", "--name-only")).toBe("a.ts");
+});

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
@@ -263,6 +263,112 @@ test("an executable bit a file gained is recorded, by a stage, a whole-repo stag
     await write(dir, { "old.sh": undefined });
     expect(await commitOnly(dir, ["old.sh"], "drop it", author)).toBe(true);
     expect(await sh(dir, "ls-tree", "--name-only", "HEAD", "old.sh")).toBe("");
+});
+
+// A partial commit is made in a copy of the checkout's own index brought to HEAD (git.ts readTreeOnCopy), and must come out as the
+// one made in an index read from HEAD alone, which is what refusing `--reset` leaves it.
+const fromNothing: GitRunner = (at, args, env) => (args.includes("--reset") ? Promise.reject(new Error("refused")) : defaultGit(at, args, env));
+const COMMITTED = ["edited.txt", "gone.txt", "from.txt", "to.txt", "tool.sh", "deep/new.txt", "deep/new.sh"];
+const skip = (dir: string, ...paths: string[]): Promise<string> => sh(dir, "update-index", "--skip-worktree", ...paths);
+
+test.each<[string, (dir: string) => Promise<unknown>]>([
+    ["what the person staged", async () => {}],
+    ["entries a stash pop left unmerged, with no merge to finish", async (dir) => {
+        await sh(dir, "reset", "-q", "--hard");
+        await write(dir, { "a.txt": "stashed\n" });
+        await sh(dir, "stash");
+        await commit(dir, { "a.txt": "committed\n" });
+        await expect(sh(dir, "stash", "pop")).rejects.toThrow();
+        expect(await sh(dir, "ls-files", "-u")).toContain("a.txt");
+    }],
+    ["a file git is told to skip, gone from the disk", async (dir) => {
+        await skip(dir, "kept.txt");
+        await rm(join(dir, "kept.txt"));
+    }],
+    // Marked too, and the one entry `read-tree --reset` would not take back to HEAD.
+    ["a skipped file staged one way and edited another", async (dir) => {
+        await skip(dir, "staged.txt");
+        await write(dir, { "staged.txt": "a third way\n" });
+    }],
+])("a partial commit beside %s holds what one read from HEAD alone does, and leaves the rest of the index", async (_, prepare) => {
+    const dir = await repo({ "edited.txt": "one\n", "gone.txt": "x\n", "from.txt": "moves\n", "tool.sh": "#!/bin/sh\n", "staged.txt": "one\n", "dropped.txt": "x\n", "kept.txt": "x\n", "kept.sh": "#!/bin/sh\n" });
+    await write(dir, { "staged.txt": "theirs\n", "added.txt": "theirs\n", "dropped.txt": undefined });
+    await sh(dir, "add", "-A");
+    await sh(dir, "update-index", "--chmod=+x", "kept.sh", "edited.txt");
+    await prepare(dir);
+    await sh(dir, "config", "core.fileMode", "false");
+    await rename(join(dir, "from.txt"), join(dir, "to.txt"));
+    await write(dir, { "edited.txt": "two\n", "gone.txt": undefined, "deep/new.txt": "new\n", "deep/new.sh": "#!/bin/sh\n" });
+    await Promise.all(["tool.sh", "deep/new.sh"].map((script) => chmod(join(dir, script), 0o755)));
+    const twin = join(await tempDir(), "twin");
+    await cp(dir, twin, { recursive: true, preserveTimestamps: true });
+    const beside = async (at: string): Promise<string[]> => (await sh(at, "ls-files", "-s", "-v")).split("\n").filter((entry) => entry !== "" && !COMMITTED.includes(entry.split("\t")[1]!));
+    const [before, head] = [await beside(dir), await sh(dir, "ls-tree", "-r", "HEAD")];
+
+    const made = [];
+    for (const [at, git] of [[dir, defaultGit], [twin, fromNothing]] as const) {
+        expect(await commitOnly(at, COMMITTED, "feat: moved\n\nConversation-Id: c1", author, git)).toBe(true);
+        expect(await commitOnly(at, COMMITTED.filter((path) => existsSync(join(at, path))), "again", author, git)).toBe(false);
+        made.push([await sh(at, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%T%n%B"), await sh(at, "ls-tree", "-r", "HEAD"), await sh(at, "ls-files", "-s", "-v"), await status(at)]);
+    }
+    expect(made[0]).toEqual(made[1]!);
+    expect(await beside(dir)).toEqual(before);
+    const outside = (tree: string): string[] => tree.split("\n").filter((entry) => !COMMITTED.includes(entry.split("\t")[1]!));
+    expect(outside(made[0]![1]!)).toEqual(outside(head));
+    expect(await sh(dir, "diff", "--no-renames", "--name-status", "HEAD~1", "HEAD")).toBe("A\tdeep/new.sh\nA\tdeep/new.txt\nM\tedited.txt\nD\tfrom.txt\nD\tgone.txt\nA\tto.txt\nM\ttool.sh");
+    expect(await Promise.all(["tool.sh", "deep/new.sh", "deep/new.txt", "kept.sh"].map((path) => mode(dir, path)))).toEqual(["100755", "100755", "100644", "100644"]);
+});
+
+// Git does not look at a marked entry's file, so a copy that kept the mark would leave the edit out without a word.
+test.each<[string, string[], string[]]>([
+    ["assume-unchanged", ["--assume-unchanged"], ["deep/edited.txt", "deep/gone.txt"]],
+    ["skip-worktree", ["--skip-worktree"], ["deep"]],
+    ["both", ["--skip-worktree", "--assume-unchanged"], ["deep"]],
+])("a partial commit holds the edit and the removal of files marked %s, and leaves them marked", async (_, marks, named) => {
+    const dir = await repo({ "deep/edited.txt": "one\n", "deep/gone.txt": "x\n", "deep/plain.txt": "x\n" });
+    for (const mark of marks) {
+        await sh(dir, "update-index", mark, "deep/edited.txt", "deep/gone.txt");
+    }
+    const tags = await sh(dir, "ls-files", "-v");
+    await write(dir, { "deep/edited.txt": "two\n", "deep/gone.txt": undefined });
+    if (marks.includes("--skip-worktree")) {
+        // By its own name, or in a folder with no other file, git refuses to stage one before there is any copy.
+        await expect(commitOnly(dir, ["deep/edited.txt"], "named", author)).rejects.toThrow("sparse-checkout");
+    }
+    expect(await commitOnly(dir, named, "marked", author)).toBe(true);
+    expect(await sh(dir, "diff", "--name-status", "HEAD~1", "HEAD")).toBe("M\tdeep/edited.txt\nD\tdeep/gone.txt");
+    expect([await sh(dir, "show", "HEAD:deep/edited.txt"), await sh(dir, "ls-files", "-v")]).toEqual(["two", tags]);
+});
+
+// `diff-files` names an entry whose recorded time is not its file's: what the commit after it reads and hashes again.
+test("a partial commit reads again only what it commits, and the first commit of a repository is made as before", async () => {
+    const stale: string[] = [];
+    const watching: GitRunner = async (at, args, env) => {
+        if (args.includes("commit")) {
+            stale.push((await defaultGit(at, ["diff-files", "--name-only"], env)).stdout);
+        }
+        return defaultGit(at, args, env);
+    };
+    const dir = await repo({ "b.txt": "b\n", "deep/c.txt": "c\n" });
+    await write(dir, { "a.txt": "two\n", "b.txt": "theirs\n" });
+    await sh(dir, "add", "b.txt");
+    expect(await commitOnly(dir, ["a.txt"], "warm", author, watching)).toBe(true);
+    // Staged by the person, so HEAD's copy of it is not the file's.
+    expect(stale).toEqual(["b.txt\n"]);
+    // With no index to copy, HEAD is read whole.
+    await write(dir, { "a.txt": "three\n", ".git/index": undefined });
+    expect(await commitOnly(dir, ["a.txt"], "cold", author)).toBe(true);
+    expect(await sh(dir, "diff", "--name-status", "HEAD~1", "HEAD")).toBe("M\ta.txt");
+
+    const fresh = await unborn();
+    await write(fresh, { "a.txt": "one\n", "b.txt": "theirs\n" });
+    await sh(fresh, "add", "b.txt");
+    expect(await commitOnly(fresh, ["a.txt"], "first", author)).toBe(true);
+    expect([await sh(fresh, "ls-tree", "-r", "--name-only", "HEAD"), await status(fresh)]).toEqual(["a.txt", "A  b.txt"]);
+    // One git cannot read is refused as it is staged into, with nothing committed.
+    await write(fresh, { "a.txt": "two\n", ".git/index": "no index at all" });
+    await expect(commitOnly(fresh, ["a.txt"], "second", author)).rejects.toThrow("index file");
+    expect(await sh(fresh, "rev-list", "--count", "HEAD")).toBe("1");
 });
 
 // A repository's hooks are programs in it, and the daemon's git runs as root: only a commit a person pressed, where no

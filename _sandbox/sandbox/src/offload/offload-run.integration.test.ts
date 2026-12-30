@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -145,6 +145,21 @@ test("is the command itself to its caller: output, exit code, the files it chang
     expect(asked[0]).toMatchObject({ repo: "root", cwd: "", label: "bun-test", env: { GREETING: "hello from here" }, exports: ["REPORT"] });
     // The snapshot's ref is gone once the run ends.
     expect(git(root, "for-each-ref", OFFLOAD_REF_PREFIX)).toBe("");
+});
+
+// One second for the file, the index and the edit, as a fast writer leaves them; `trustctime` is what no test can set back.
+test("the runner is given an edit of the same size made in the second the index was written", async () => {
+    const root = repo();
+    git(root, "config", "core.trustctime", "false");
+    const second = 1_700_000_000;
+    utimesSync(join(root, "a.txt"), second, second);
+    git(root, "add", "a.txt");
+    writeFileSync(join(root, "a.txt"), "EDITED here, not committed\n");
+    for (const path of ["a.txt", ".git/index"]) {
+        utimesSync(join(root, path), second, second);
+    }
+    const { port } = await runnerDaemon(root);
+    expect(await offloadRun(root, port, ["--to", "r1", "--", "cat", "a.txt"])).toMatchObject({ code: 0, stdout: "EDITED here, not committed\n" });
 });
 
 test.each<[string, string | undefined, readonly string[], string]>([

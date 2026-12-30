@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, symlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultGit } from "@intentic/base/git";
 import { unstubbed } from "@intentic/testing";
@@ -180,6 +180,22 @@ test.each(["committed", "uncommitted"])("merge mode lands the clean paths and le
     expect(await read(work, "added.ts")).toBe("brand new\n");
     expect(await read(work, "app.ts")).toMatch(/<<<<<<<[^]*OWNER[^]*=======[^]*AGENT[^]*>>>>>>>/);
     expect(await sh(work, "diff", "--cached", "--name-only")).toBe("");
+});
+
+// One second for the file, the index and the edit, as a fast writer leaves them; `trustctime` is what no test can set back.
+test("merge mode sees an owner's edit of the same size made in the second the index was written", async () => {
+    const { work, worktrees, cwd, entry } = await landConversation();
+    const second = 1_700_000_000;
+    await sh(work, "config", "core.trustctime", "false");
+    await utimes(join(work, "app.ts"), second, second);
+    await sh(work, "update-index", "--refresh");
+    await write(cwd, { "app.ts": lines({ 1: "AGENT" }) });
+    await write(work, { "app.ts": lines({ 1: "OWNER1" }) });
+    const index = await sh(work, "rev-parse", "--path-format=absolute", "--git-path", "index");
+    await Promise.all([join(work, "app.ts"), index].map((path) => utimes(path, second, second)));
+
+    expect(await landAgent(worktrees, entry, "merge")).toMatchObject({ landed: true, resolving: [{ repo: "root", paths: ["app.ts"] }] });
+    expect(await read(work, "app.ts")).toMatch(/<<<<<<<[^]*OWNER1[^]*=======[^]*AGENT[^]*>>>>>>>/);
 });
 
 test("a conflict in one repository refuses the whole composition, and no landed tip moves until all of it lands", async () => {

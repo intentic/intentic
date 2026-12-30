@@ -7,7 +7,7 @@ import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { changedFiles, headSha } from "./changes.js";
 import { withScratchExcluded } from "./scratch.js";
 import { committedGitlinks, untrackEmbedded } from "../gitlinks/gitlinks.js";
-import { identity, withPrivateIndex } from "../git.js";
+import { identity, readTreeOnCopy, withPrivateIndex } from "../git.js";
 import { parseRawRows } from "./changes-porcelain.js";
 import type { CommitSigner } from "../../git-identity.js";
 
@@ -218,7 +218,7 @@ export const commitOnly = async (
     await stagePaths(dir, paths, git);
     const head = await headSha(dir, git);
     return withPrivateIndex(async (env) => {
-        await git(dir, head === undefined ? ["read-tree", "--empty"] : ["read-tree", head], env);
+        await (head === undefined ? git(dir, ["read-tree", "--empty"], env) : readTreeOnCopy(git, dir, head, env));
         await stagePaths(dir, paths, git, env);
         if (await indexMatches(dir, head, git, env)) {
             return false;

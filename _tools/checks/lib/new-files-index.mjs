@@ -1,7 +1,7 @@
 // The index a check run reads the tree by, new files included. Shared by the turn's check (scripts/verify/verify-turn.mjs)
 // and a run by hand (run.mjs), so the two read the same tree.
 import { spawnSync } from "node:child_process";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, statSync, utimesSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const git = (root, args, env = process.env) => spawnSync("git", args, { cwd: root, encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024 });
@@ -28,7 +28,12 @@ export const indexWithNewFiles = (root, dir) => {
     }
     const copy = join(dir, "index");
     try {
-        copyFileSync(resolve(root, own.stdout.trim()), copy);
+        // With the index's own time, to the second (as @intentic/base copyIndex, whose build the checks cannot wait for): the
+        // change is diffed through this copy (tree.mjs movedSince), and git doubts an edit made in that second by it alone.
+        const from = resolve(root, own.stdout.trim());
+        const second = Number(statSync(from, { bigint: true }).mtimeNs / 1_000_000_000n);
+        copyFileSync(from, copy);
+        utimesSync(copy, second, second);
     } catch {
         // a checkout with no index yet (nothing ever added) is read through git's own listing
         return undefined;

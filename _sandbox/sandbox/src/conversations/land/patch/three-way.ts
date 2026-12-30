@@ -1,7 +1,6 @@
-import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exitCodeOf, stdoutOf } from "@intentic/base/errors";
-import type { GitRunner } from "@intentic/base/git";
+import { copyIndex, type GitRunner, indexPathOf } from "@intentic/base/git";
 import { headSha } from "../../../git/changes/changes.js";
 import { chunkPaths } from "../../../git/changes/changes-index.js";
 import { identity } from "../../../git/git.js";
@@ -45,11 +44,11 @@ const listed = (stdout: string): string[] => stdout.split(NUL).filter((path) => 
  */
 const snapshotTree = async (dir: string, scratch: string, name: string, git: GitRunner): Promise<string> => {
     const index = join(scratch, `${name}.index`);
-    const own = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"])).stdout.trim();
+    const own = await indexPathOf(git, dir);
     const head = await headSha(dir, git);
     const env = { GIT_INDEX_FILE: index };
     // a tree with no index yet (nothing ever staged) is staged afresh from HEAD below.
-    const copied = await copyFile(own, index).then(
+    const copied = await copyIndex(own, index).then(
         () => true,
         () => false,
     );

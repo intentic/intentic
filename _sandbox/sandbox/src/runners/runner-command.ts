@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { whenAborted } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { RunnerCommand, RunnerCommandAttach, RunnerCommandFrame, RunnerCommandStart } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { readTreeOnCopy } from "../git/git.js";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
 import { measureTree, type TreeLease, type TreePool } from "./offload/offload-trees.js";
@@ -190,7 +191,7 @@ const prepareTree = async (deps: RunnerCommandDeps, tree: string, input: RunnerC
 // scratch index so the tree's own index is untouched.
 const changesOf = async (deps: RunnerCommandDeps, tree: string, scratch: string): Promise<string> => {
     const env = { GIT_INDEX_FILE: join(scratch, "index") };
-    await gitIn(deps, tree, ["read-tree", "HEAD"], env);
+    await readTreeOnCopy(async (dir, args, own) => ({ stdout: await gitIn(deps, dir, args, own), stderr: "" }), tree, "HEAD", env);
     await gitIn(deps, tree, ["add", "-A"], env);
     return await gitIn(deps, tree, ["diff", "--cached", "--binary", "HEAD"], env);
 };

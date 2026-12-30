@@ -4,7 +4,7 @@
 // measure-change.test.mjs.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -166,6 +166,24 @@ test("the files the change moved are paired with where the base had them, commit
     execFileSync("mv", [join(root, "a.txt"), join(root, "sub/a.txt")]);
     const env = { ...process.env, GIT_INDEX_FILE: indexWithNewFiles(root, mkdtempSync(join(ownTmp, "index-"))) };
     assert.deepEqual([...movedSince(root, cut, env).renames].toSorted(), [["sub/a.txt", "a.txt"], ["sub/b.txt", "b.txt"]]);
+});
+
+// What the change did not touch is read as the base had it, so a missed edit excuses the finding it adds. One second for the
+// file, the index and the edit, as a fast writer leaves them; `trustctime` is what no test can set back.
+test("an edit of the same size, made in the second the index was written, is one the change made", () => {
+    const { root, git, write, commit } = repo();
+    git("config", "core.trustctime", "false");
+    const second = 1_700_000_000;
+    write("a.txt", "one\n");
+    utimesSync(join(root, "a.txt"), second, second);
+    const cut = commit("base");
+    write("a.txt", "two\n");
+    write("new.txt", "new\n");
+    for (const path of ["a.txt", ".git/index"]) {
+        utimesSync(join(root, path), second, second);
+    }
+    const env = { ...process.env, GIT_INDEX_FILE: indexWithNewFiles(root, mkdtempSync(join(ownTmp, "index-"))) };
+    assert.deepEqual(movedSince(root, cut, env).touched, ["a.txt"]);
 });
 
 // Exit 1 says "this change added findings"; a run that fell over says nothing about the change.

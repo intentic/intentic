@@ -136,6 +136,38 @@ describe("an offloaded line", () => {
         expect([readFileSync(join(root, "a.txt"), "utf8"), readFileSync(join(root, "made.txt"), "utf8")]).toEqual(["fixed\n", "made\n"]);
     });
 
+    // The patch is read through a copy of the tree's own index, which the line is free to leave in any state: it is the patch
+    // an index read from HEAD alone gives, made here over the same tree once the run is done.
+    const edits = "echo fixed > a.txt; rm .gitignore; mkdir deep; echo new > deep/new.txt; mv new.txt moved.txt; chmod +x moved.txt";
+    test.each<[string, string]>([
+        ["staged by it in part", "git add a.txt deep; echo again > a.txt"],
+        ["left unmerged by a stash pop", "git stash -q; echo other > a.txt; git -c user.name=t -c user.email=t@t commit -qam other; ! git stash pop"],
+        ["at HEAD, told to take a file it edited as unchanged", "git update-index --assume-unchanged a.txt"],
+        ["at HEAD, told to skip a file it edited", "git update-index --skip-worktree a.txt"],
+        ["told to skip a file it staged and then edited", "git add a.txt; git update-index --skip-worktree .gitignore; git update-index --skip-worktree a.txt; echo again > a.txt"],
+        ["that is no index", "echo junk > .git/index"],
+        ["that is gone", "rm .git/index"],
+    ])("hands back the same patch from an index %s", async (_, leaves) => {
+        const { root, ref } = parent();
+        const { runner, offloadRoot } = commands(root);
+        const exit = exitOf(await all(runner.run(input(ref, `${edits}; ${leaves}`))));
+        const cwd = treeSlotPath(offloadRoot, "app", 0);
+        const env = { ...process.env, GIT_INDEX_FILE: join(mkdtempSync(join(tmpdir(), "offload-index-")), "index") };
+        const [, , patch] = [["read-tree", "HEAD"], ["add", "-A"], ["diff", "--cached", "--binary", "HEAD"]].map((args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }));
+        expect(exit).toMatchObject({ code: 0, ran: true });
+        expect(Buffer.from(exit.patchBase64 ?? "", "base64").toString()).toBe(patch!);
+        expect(patch).toContain("moved.txt");
+    });
+
+    // One second for the file, the index and the edit, as a quick line leaves them; `trustctime` is what no test can set back.
+    test("hands back an edit of the same size made in the second its index was written", async () => {
+        const { root, ref } = parent();
+        const at = "touch -d @1700000000";
+        const line = `git config core.trustctime false; ${at} a.txt; git update-index --refresh; echo 'EDITED, not committed' > a.txt; ${at} a.txt .git/index`;
+        const exit = exitOf(await all(commands(root).runner.run(input(ref, line))));
+        expect(Buffer.from(exit.patchBase64 ?? "", "base64").toString()).toContain("+EDITED, not committed");
+    });
+
     test("keeps what git ignores in its tree between runs, and cleans what a run left untracked", async () => {
         const { root, ref } = parent();
         const { runner } = commands(root);

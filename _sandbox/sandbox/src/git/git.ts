@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorMessage, stderrOf } from "@intentic/base/errors";
+import { copyIndex, type GitRunner, indexPathOf } from "@intentic/base/git";
 import type { PushRefusal } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import type { CommitSigner } from "../git-identity.js";
 
@@ -25,6 +26,31 @@ export const withPrivateIndex = async <T>(task: (env: { readonly GIT_INDEX_FILE:
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
+};
+
+// An entry of `ls-files -v` marked assume-unchanged (a lowercase tag), skip-worktree (`S`), or both (`s`).
+const MARKED = /^[a-zS] /m;
+
+/**
+ * Reads `commit` into the private index `env` names, starting from a copy of the checkout's own, so every entry that is the
+ * commit's already keeps the time and size git knows its file by. For a command that looks at the whole checkout next
+ * (`commit`, `add -A`): from nothing it reads and hashes every tracked file, 9 s for one commit of this repository
+ * whose files had left the page cache (median of a day, 2026-12-30), its lock held.
+ */
+export const readTreeOnCopy = async (git: GitRunner, dir: string, commit: string, env: { readonly GIT_INDEX_FILE: string }): Promise<void> => {
+    try {
+        await copyIndex(await indexPathOf(git, dir), env.GIT_INDEX_FILE);
+        // The copy would keep a mark too, and git looks past a marked entry's file: its edit would be left out unsaid.
+        if (!MARKED.test((await git(dir, ["ls-files", "-v"], env)).stdout)) {
+            // Not `-m`, which refuses the unmerged entries a stash pop or a pick can leave. No `-u`: no file is written.
+            await git(dir, ["read-tree", "--reset", commit], env);
+            return;
+        }
+    } catch {
+        // No index yet, or one git cannot read.
+    }
+    // From nothing, which carries no mark.
+    await git(dir, ["read-tree", commit], env);
 };
 
 // Matches git's verdict prefixes (fatal/error/ERROR/warning/remote:); advice and hint lines carry none.
