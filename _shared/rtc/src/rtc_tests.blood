@@ -10,6 +10,8 @@ priv const UNIX: u64 = 1_767_225_600_000_000_000
 struct Way {
     /// Out of 1000 datagrams.
     pub loss: u64 = 0
+    /// How many in a row one loss takes.
+    pub burst: u64 = 1
     pub doubled: u64 = 0
     pub delay: u64 = 20_000_000
     /// How much later a datagram may come than the one before it would.
@@ -22,7 +24,7 @@ struct Way {
 struct Flying { at: u64, order: u64, to_viewer: bool, source: std.sys.SocketAddr, destination: std.sys.SocketAddr, bytes: std.bytes.Bytes }
 
 @derive(Copy)
-struct Pipe { free_at: u64 = 0, sent: u64 = 0, dropped: u64 = 0, bytes: u64 = 0 }
+struct Pipe { free_at: u64 = 0, sent: u64 = 0, dropped: u64 = 0, bytes: u64 = 0, losing: u64 = 0 }
 
 /// What one side has been told.
 struct Told {
@@ -126,7 +128,14 @@ fn World.carry(mut w: World, to_viewer: bool, move datagram: rtc.ice.Outgoing) {
         at = pipe.free_at
     }
     w.pipes[k] = pipe
-    if w.random.pick(1000) < way.loss { return }
+    if w.pipes[k].losing > 0 {
+        w.pipes[k].losing -= 1
+        return
+    }
+    if w.random.pick(1000) < way.loss {
+        w.pipes[k].losing = way.burst - 1
+        return
+    }
     let copies: u64 = if w.random.pick(1000) < way.doubled { 2 } else { 1 }
     for _ in 0..copies {
         w.order += 1
@@ -448,6 +457,23 @@ test "copies of all packets make up for what is lost at once" {
             // Asking for it takes another round trip, which holds back all that follow.
             if copies { assert late < 60 } else { assert late > 200 }
         }
+    }
+}
+
+test "what is lost three in a row is not lost with its copy" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 9, true)?
+        defer World.free(move w)
+        w.down.delay = 100 * MS
+        w.up.delay = 100 * MS
+        w.run(3 * SECOND)
+        w.server.start_video(w.server.codecs(), rates(4e6, 20e6))
+        w.server.set_copies(true)
+        w.down.loss = 7
+        w.down.burst = 3
+        w.stream(20, 4e6)
+        let late = w.late(1140, 150 * MS)
+        assert late < 60
     }
 }
 

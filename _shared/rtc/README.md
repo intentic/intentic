@@ -13,7 +13,7 @@ The protocols are Blood code, and every cipher, hash and handshake is AWS-LC's t
   only a checked one counts as a sign of life.
 - A browser says for each packet when it arrived (transport-wide congestion control). [src/bwe.blood](src/bwe.blood) turns
   that into a bit rate the way libwebrtc and `str0m` do, and given `str0m`'s input it gives `str0m`'s numbers.
-- Lost packets are sent again on request. A connection can also send each one twice, for links where asking takes too long.
+- Lost packets are sent again on request. A connection can also send each one twice, for links where asking takes too long, with the copy some packets behind so that one burst does not take both.
 
 ## Key files
 

@@ -42,7 +42,7 @@ pub fn Feedback.media_kbps(f: Feedback) -> Option<f64> {
     f.estimate.map({ move kbps => if f.has_copies { kbps / 2.0 } else { kbps } })
 }
 
-/// Whether the track's packets go out twice, each again right behind itself ([[Copies]]).
+/// Whether the track's packets go out twice, each again a little behind itself ([[Copies]]).
 pub fn Feedback.copies(f: Feedback) -> bool { f.has_copies }
 
 /// The share of packets the link loses, as the copies' policy reads it. 0 until it read some.
@@ -119,11 +119,11 @@ priv const BURST_LOSS: f64 = 0.1
 priv const COPIES_WINDOW: u64 = 20
 priv const COPIES_SAMPLES_MIN: u64 = 6
 
-/// Whether a track's packets go out twice, each again right behind itself on the retransmission stream, unasked. A
+/// Whether a track's packets go out twice, each again a little behind itself on the retransmission stream, unasked. A
 /// browser hands an H.264 picture to its decoder only once every packet before it has arrived (libwebrtc's packet
 /// buffer), so a lost packet holds the picture, and every one behind it, until the resend its NACK asked for arrives, a
-/// round trip later: on a long link with steady loss the picture stalls at every loss. With a copy right behind each
-/// packet a loss holds nothing unless the copy is lost too. The copies take their part of the congestion estimate, which
+/// round trip later: on a long link with steady loss the picture stalls at every loss. With a copy just behind each
+/// packet a loss holds nothing unless the copy is lost too, so not so close behind that one burst takes both. The copies take their part of the congestion estimate, which
 /// the encoder leaves them ([[Feedback.media_kbps]]), so they go on only where the round trip is long and loss steady,
 /// and off again once either is not.
 pub struct Copies {

@@ -20,6 +20,11 @@ priv const PADDING_BLANK: u64 = 50
 priv const BLANK_MAX: u64 = 240
 /// The packets kept are looked up by their size, in steps of this.
 priv const SIZE_STEP: u64 = 25
+/// How many packets go out between one and its copy, where that many wait. Losses come several in a row, and a copy right
+/// behind its own is lost with it: with 2% lost, three in a row on average, Chrome showed 31 to 36 pictures a second and
+/// froze up to 9 times a minute, and 42 to 51 with at most 1.5 freezes with the copies this far behind (2026-12-30, a round
+/// trip of 100 ms). With losses strewn evenly the two are alike, but the peer asks for more: it sees the gap first.
+priv const COPY_BEHIND: u64 = 10
 
 /// The payload types of one codec's packets: as they first go out, and sent again.
 @derive(Copy, Eq, Show)
@@ -102,6 +107,9 @@ pub struct Outgoing {
     priv waiting_since: u64
     /// Numbers, with when they were queued and how long they are.
     priv resends: std.VecDeque<(u64, u64, u64)>
+    /// The same of the copies nobody asked for, which wait until they are [[COPY_BEHIND]] their own.
+    priv unasked: std.VecDeque<(u64, u64, u64)>
+    /// Of both.
     priv resend_bytes: u64
     priv resend_since: u64
     priv resend_next: u64
@@ -125,14 +133,14 @@ pub fn Outgoing.new(track: Track, mid: str, seed: u32) -> Outgoing {
     let start = (seed & 0x7fff).to_u64()
     Outgoing {
         track, kind: track.types.h264 ?? track.types.av1 ?? Type { pt: 0 }, mid: mid.clone(), slots: Vec.from_fn(SLOTS_FIRST, { _ => Slot {} }), first: start, next: start, end: start
-        waiting_bytes: 0, waiting_since: 0, resends: std.VecDeque.new(), resend_bytes: 0, resend_since: 0
+        waiting_bytes: 0, waiting_since: 0, resends: std.VecDeque.new(), unasked: std.VecDeque.new(), resend_bytes: 0, resend_since: 0
         resend_next: ((seed >> 16) & 0x7fff).to_u64(), padding: 0, by_size: Vec.filled(PAYLOAD_MAX / SIZE_STEP + 1, .None)
         copies: false, is_known: false, is_again_known: false, round_trip: .None, packets: 0, octets: 0, last: .None
         reported: .None
     }
 }
 
-/// Whether every packet is followed by a copy of it. Set while the link loses some and asking would take too long.
+/// Whether a copy of every packet goes out a little behind it. Set while the link loses some and asking would take too long.
 pub fn Outgoing.set_copies(mut o: Outgoing, copies: bool) { o.copies = copies }
 
 /// Queues a picture, with its time in 1/90000 s and when its content was captured. False when too much waits already, or the
@@ -167,7 +175,7 @@ priv fn Outgoing.grow(mut o: Outgoing) {
 }
 
 pub fn Outgoing.queue(o: Outgoing, is_probing: bool, now: u64) -> rtc.pacer.Queue {
-    let packets = o.end - o.next + o.resends.len()
+    let packets = o.end - o.next + o.resends.len() + o.unasked.len()
     let waited = packets * now - o.waiting_since - o.resend_since
     // Padding is not one packet yet. It counts as some of a middling size that have waited a little.
     let blanks = (o.padding + 799) / 800
@@ -182,7 +190,8 @@ pub fn Outgoing.queue(o: Outgoing, is_probing: bool, now: u64) -> rtc.pacer.Queu
 /// Since when the packet that has waited longest does.
 pub fn Outgoing.waits_since(o: Outgoing) -> Option<u64> {
     let first: Option<u64> = if o.next < o.end { .Some(o.slots[o.next % o.slots.len()].queued) } else { .None }
-    if o.resends.front() is .Some(resend) { return .Some(std.num.min(resend.1, first ?? resend.1)) }
+    if o.resends.front() is .Some(resend) { first = .Some(std.num.min(resend.1, first ?? resend.1)) }
+    if o.unasked.front() is .Some(copy) { first = .Some(std.num.min(copy.1, first ?? copy.1)) }
     first
 }
 
@@ -190,7 +199,7 @@ pub fn Outgoing.pad(mut o: Outgoing, bytes: u64) { o.padding += bytes }
 
 /// The next packet: first what is sent again, then what is new, then padding.
 pub fn Outgoing.pop(mut o: Outgoing, transport_sequence: Option<u16>, now: u64) -> Option<Packet> {
-    while o.resends.pop_front() is .Some(resend) {
+    while o.next_resend() is .Some(resend) {
         o.resend_since -= resend.1
         o.resend_bytes -= resend.2
         if resend.0 < o.first { continue }
@@ -206,6 +215,15 @@ pub fn Outgoing.pop(mut o: Outgoing, transport_sequence: Option<u16>, now: u64) 
         return .Some(o.again(sequence, transport_sequence, true))
     }
     .Some(o.blank(transport_sequence))
+}
+
+/// What was asked for, then a copy that is far enough behind its own. One that is not goes too once nothing new waits, or
+/// the end of a picture would have none until the next.
+priv fn Outgoing.next_resend(mut o: Outgoing) -> Option<(u64, u64, u64)> {
+    if o.resends.pop_front() is .Some(resend) { return .Some(resend) }
+    let .Some(copy) = o.unasked.front() else { return .None }
+    if o.next < o.end && o.next < copy.0 + COPY_BEHIND { return .None }
+    o.unasked.pop_front()
 }
 
 priv fn Outgoing.new_packet(mut o: Outgoing, transport_sequence: Option<u16>, now: u64) -> Packet {
@@ -294,7 +312,7 @@ priv fn Outgoing.send_again(mut o: Outgoing, sequence: u64, why: Again, now: u64
     let slot = sequence % o.slots.len()
     let bytes = o.slots[slot].payload.len()
     o.slots[slot].again = why
-    o.resends.push_back((sequence, now, bytes))
+    if why == .Copy { o.unasked.push_back((sequence, now, bytes)) } else { o.resends.push_back((sequence, now, bytes)) }
     o.resend_bytes += bytes
     o.resend_since += now
 }
@@ -309,7 +327,7 @@ pub fn Outgoing.missed(mut o: Outgoing, sequences: [u16], now: u64) {
         if sequence < o.first || sequence >= o.next { continue }
         let slot = sequence % o.slots.len()
         if o.slots[slot].again != .No {
-            // A copy that waits becomes the answer.
+            // A copy that waits becomes the answer: a few packets later it goes out.
             o.slots[slot].again = .Answer
             continue
         }

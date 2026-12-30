@@ -7,18 +7,19 @@
 # (WebCodecs wants a secure origin, which the bench's plain http address is declared to be).
 #
 #   run.sh --bin browser-bench --out /tmp/wan/lan-dc.json --mode dc|track [--rtt 100] [--jitter 10]
-#          [--loss 2] [--caps 0:10000,20:3000,40:10000] [--seconds 60] [--encoder openh264] [--chrome PATH]
+#          [--loss 2] [--burst 3] [--caps 0:10000,20:3000,40:10000] [--seconds 60] [--encoder openh264] [--chrome PATH]
+#          (--burst: the loss comes this many in a row on average, as a full queue or a radio loses, not strewn evenly)
 #          [--app-fps 57] [--buffer-ms 100] [--keyframes 16,31]      (WARMUP=4 in the environment: seconds before measuring)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 # The app paints at 57 Hz, off the 60 Hz of capture and display, so a run samples every phase between them instead of
 # locking to one.
-BIN= OUT= MODE=dc RTT=0 JITTER=0 LOSS=0 CAPS= KEYFRAMES= SECONDS_=60 ENCODER=openh264 BUFFER=100 SIZE=1280x720 FPS=60 APP_FPS=57
+BIN= OUT= MODE=dc RTT=0 JITTER=0 LOSS=0 BURST= CAPS= KEYFRAMES= SECONDS_=60 ENCODER=openh264 BUFFER=100 SIZE=1280x720 FPS=60 APP_FPS=57
 CHROME=${CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome 2>/dev/null | tail -1)}
 while [ $# -gt 0 ]; do
   case $1 in
-    --bin) BIN=$2;; --out) OUT=$2;; --mode) MODE=$2;; --rtt) RTT=$2;; --jitter) JITTER=$2;; --loss) LOSS=$2;;
+    --bin) BIN=$2;; --out) OUT=$2;; --mode) MODE=$2;; --rtt) RTT=$2;; --jitter) JITTER=$2;; --loss) LOSS=$2;; --burst) BURST=$2;;
     --caps) CAPS=$2;; --seconds) SECONDS_=$2;; --encoder) ENCODER=$2;; --chrome) CHROME=$2;; --buffer-ms) BUFFER=$2;;
     --size) SIZE=$2;; --fps) FPS=$2;; --app-fps) APP_FPS=$2;; --keyframes) KEYFRAMES=$2;;
     *) echo "unknown $1" >&2; exit 2;;
@@ -56,7 +57,12 @@ ip -n "$VIEW" link set "$VDEV" up
 
 # Half the round trip and half the jitter each way; the loss on each.
 half() { awk -v v="$1" 'BEGIN { printf "%.1f", v / 2 }'; }
-NETEM=(delay "$(half "$RTT")ms" "$(half "$JITTER")ms" loss "$LOSS%" rate 1000mbit limit 100000)
+LOSES=(loss "$LOSS%")
+if [ -n "$BURST" ]; then
+  # Two states, one that loses all and one that loses nothing: how likely it is to leave each, for that share and length.
+  read -ra LOSES <<<"$(awk -v loss="$LOSS" -v burst="$BURST" 'BEGIN { out = 100 / burst; printf "loss gemodel %.4f%% %.4f%%", out * loss / (100 - loss), out }')"
+fi
+NETEM=(delay "$(half "$RTT")ms" "$(half "$JITTER")ms" "${LOSES[@]}" rate 1000mbit limit 100000)
 if [ "$RTT" != 0 ] || [ "$LOSS" != 0 ] || [ -n "$CAPS" ]; then
   ip netns exec "$SRV" tc qdisc add dev "$SDEV" root handle 1: netem "${NETEM[@]}"
   ip netns exec "$VIEW" tc qdisc add dev "$VDEV" root handle 1: netem "${NETEM[@]}"
