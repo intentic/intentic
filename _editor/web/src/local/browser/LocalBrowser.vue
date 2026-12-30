@@ -55,7 +55,7 @@ import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
 import HistoryPanel from "./history/HistoryPanel.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
-import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
+import { addressShown, desktopAct, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
 import PageBusy from "./PageBusy.vue";
 import PageHiding from "./PageHiding.vue";
@@ -370,7 +370,9 @@ const commands = computed(() => {
     return browserCommands(t, state.value, {
         act,
         toPage: (told) => void done(told).then(() => host.focusPage()),
-        newTab: SHOWS.newTab,
+        // The + and Ctrl+T open the picker over the page; the menu and command list open a bare tab (the desktop on OS).
+        newTab: () => act({ do: `open` }),
+        desktop: () => act(desktopAct(state.value)),
         newWindow: (isPrivateOne) => void host.newWindow({ private: isPrivateOne }),
         history: SHOWS.history,
         passwords: (view) => void host.openPasswords(view),

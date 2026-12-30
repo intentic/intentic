@@ -7496,7 +7496,8 @@
                 "beside": "Al lado",
                 "noRoom": "No hay sitio al lado",
                 "open": "Abrir",
-                "openBeside": "Abrir {name} al lado"
+                "openBeside": "Abrir {name} al lado",
+                "emptyTab": "Pestaña vacía"
             },
             "history": {
                 "moreFrom": "Más de {site}",

@@ -11,6 +11,7 @@
      app's own (Passwords, Repair), are tabs of it as well, whose windows the app puts under it.
      (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
+import { Icon, ui } from "@intentic/ui";
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { oneLine } from "@intentic/base/one-line";
 import { passedOn } from "@intentic/base/tracking";
@@ -37,7 +38,7 @@ import type { StripTab } from "../../../features/browsers/stripTab";
 import { accountFaces, withAccount } from "../accounts/accountMark";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import type { BrowserCommand } from "../browserCommands";
-import { closedOf, isAmongPinned, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
+import { closedOf, desktopAct, isAmongPinned, isNewTab, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
 import OpenPanel from "../opener/OpenPanel.vue";
 import type { OpenThing } from "../opener/openThings";
 import { hasRoomFor, inFront } from "../split/splitLayout";
@@ -134,6 +135,11 @@ const privacy = computed(() => {
     const on = state?.private === true;
     return state?.screen === true && (on || count > 0) ? { count, on } : undefined;
 });
+const isDesktopFront = computed(() => {
+    const activeTab = tabs.value.find((tab) => tab.id === front.value);
+    return activeTab !== undefined && isNewTab(activeTab);
+});
+const toDesktop = (): void => act(desktopAct(state));
 
 // The + lists what there is to open over the page that is there. In private there is nothing to list, so it is a tab at once.
 const tabStrip = useTemplateRef<{ plus: HTMLElement | undefined }>(`tabStrip`);
@@ -300,6 +306,18 @@ const menuOf = (tab: StripTab): MenuItem[] => {
 
 <template>
     <div ref="bar" data-window-bar class="@container relative flex h-(--bar-height) shrink-0 bg-canvas">
+        <button
+            v-if="isBar && state?.private !== true"
+            type="button"
+            data-desktop
+            :class="ui.iconButton({ size: `md`, round: true, on: isDesktopFront }, `ml-1.5 shrink-0 self-center`)"
+            :aria-label="t(`shared.desktop`)"
+            :aria-pressed="isDesktopFront"
+            v-tooltip.bottom="t(`shared.desktop`)"
+            @click="toDesktop"
+        >
+            <Icon name="screen" class="text-xs" />
+        </button>
         <LiveTabStrip
             ref="tabStrip"
             class="min-w-0 flex-1"
@@ -359,6 +377,8 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             @aim="(thing) => emit(`aim`, thing)"
             @go="(path) => act({ do: `sandbox`, path })"
             @pin="(sandbox, pinned) => act({ do: `pinSandbox`, sandbox, pinned })"
+            @desktop="toDesktop"
+            @new-tab="act({ do: `open` })"
         />
         <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />
     </div>

@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import { stripItems } from "../../features/browsers/stripTab";
-import { addressShown, fileIconOf, frequentSites, placeOnStrip, pressedOf, programIconOf, sandboxPressed, stripTabOf } from "./localTabs";
+import { addressShown, desktopAct, fileIconOf, frequentSites, isNewTab, placeOnStrip, pressedOf, programIconOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -126,6 +126,15 @@ it(`draws a sandbox's files as a folder, where its other tabs wear its logo`, ()
     const files = named(FILES, SHOP);
     expect([files.icon, files.place, named({ ...FILES, loading: true }, SHOP).icon]).toEqual([`folder`, undefined, `spinner`]);
     expect(named(BLENDER, SHOP).place).toEqual({ name: `Shop`, image: null });
+});
+
+it(`recognises an empty tab and reuses it or opens one for the desktop`, () => {
+    const empty = tab(7, { url: `` });
+    const app = tab(8, { url: ``, program: `app` });
+    expect([isNewTab(empty), isNewTab(app), isNewTab(tab(1))]).toEqual([true, false, false]);
+    expect(desktopAct(undefined)).toEqual({ do: `open` });
+    expect(desktopAct(state(1, tab(1), app))).toEqual({ do: `open` });
+    expect(desktopAct(state(1, tab(1), empty))).toEqual({ do: `select`, id: 7 });
 });
 
 it(`tells a folder of this computer from a file, and either from a site`, () => {

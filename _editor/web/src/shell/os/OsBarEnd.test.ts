@@ -86,6 +86,31 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
     return { acts, place, shown };
 };
 
+it(`keeps a desktop button on Intentic OS's strip that reuses an empty tab or opens one`, async () => {
+    const { acts, place, shown } = await mount();
+    const desk = (): HTMLButtonElement | null => place.querySelector<HTMLButtonElement>(`[data-desktop]`);
+    expect([desk()?.getAttribute(`aria-label`), desk()?.getAttribute(`aria-pressed`)]).toEqual([`Desktop`, `false`]);
+    desk()?.click();
+    expect(acts).toEqual([{ do: `open` }]);
+
+    const empty = { ...news, id: 9, url: `` };
+    shown.value = { ...state, tabs: [news, empty], active: 3 };
+    await nextTick();
+    desk()?.click();
+    expect(acts).toEqual([{ do: `open` }, { do: `select`, id: 9 }]);
+
+    shown.value = { ...state, tabs: [news, empty], active: 9 };
+    await nextTick();
+    expect(desk()?.getAttribute(`aria-pressed`)).toBe(`true`);
+
+    shown.value = { ...state, screen: false };
+    await nextTick();
+    expect(desk()).toBeNull();
+    shown.value = { ...state, screen: true, private: true };
+    await nextTick();
+    expect(desk()).toBeNull();
+});
+
 it(`has the private tabs a press away while there are any, and the way back in them`, async () => {
     const { acts, place, shown } = await mount();
     const sign = (): HTMLElement | null => place.querySelector<HTMLElement>(`[data-private]`);

@@ -112,6 +112,15 @@ export const closedOf = (tab: LocalBrowserTab, account?: string): BrowserClosedT
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),
 });
 
+/** Whether `tab` is an empty new tab (the desktop on Intentic OS), not a program's window. */
+export const isNewTab = (tab: Pick<LocalBrowserTab, `url` | `program`>): boolean => tab.url === `` && tab.program === undefined;
+
+/** Shows the empty new tab (the desktop on Intentic OS): the one already on this strip, or a new one. */
+export const desktopAct = (state: LocalBrowserState | undefined): LocalBrowserAct => {
+    const empty = state?.tabs.find(isNewTab);
+    return empty === undefined ? { do: `open` } : { do: `select`, id: empty.id };
+};
+
 /** Whether there is a page or a document in `tab` to look for words in. */
 export const hasWords = (tab: LocalBrowserTab): boolean =>
     tab.url !== `` && tab.drawn === undefined && tab.program === undefined && tab.crashed !== true && tab.trouble === undefined;

@@ -38,6 +38,14 @@ it(`offers only what can be done now`, () => {
     expect(made({}, {}, { translate: open, downloads: open, accounts: open, video: open }).ids).toEqual(
         expect.arrayContaining([`translate`, `downloads`, `accounts`, `video`]),
     );
+    // On Intentic OS, Desktop is offered when not private and not already on an empty tab.
+    const onScreen = made({}, { screen: true }, { desktop: open });
+    expect(onScreen.ids).toContain(`desktop`);
+    expect(onScreen.commands.find(({ id }) => id === `desktop`)?.listed).toBe(true);
+    onScreen.run(`desktop`);
+    expect(made({ url: `` }, { screen: true }, { desktop: open }).ids).not.toContain(`desktop`);
+    expect(made({}, { screen: true, private: true }, { desktop: open }).ids).not.toContain(`desktop`);
+    expect(made({}, { screen: false }, { desktop: open }).ids).not.toContain(`desktop`);
 });
 
 it(`does the reverse of what is so already`, () => {

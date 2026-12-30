@@ -43,9 +43,9 @@ const COMMANDS: readonly BrowserCommand[] = [
     { id: `history`, name: `History`, icon: `history`, run: () => void ran.push(`history`) },
 ];
 
-const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalBrowserRoster; width?: number } = {}) => {
+const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalBrowserRoster; width?: number; screen?: boolean } = {}) => {
     const opens: [name: string, beside: LocalBrowserBeside | undefined][] = [];
-    const [went, pinned, focused]: [string[], [string, boolean][], number[]] = [[], [], []];
+    const [went, pinned, focused, main]: [string[], [string, boolean][], number[], string[]] = [[], [], [], []];
     const aimed = ref<string>();
     const bar = document.createElement(`div`);
     Object.defineProperty(bar, `clientWidth`, { value: more.width ?? 1200 });
@@ -55,7 +55,13 @@ const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalB
     bar.append(plus);
     document.body.append(bar);
     const tabs = more.tabs ?? [NEWS];
-    const state: LocalBrowserState = { tabs: [...tabs], active: tabs[0]?.id ?? null, laid: [], closed: [] };
+    const state: LocalBrowserState = {
+        tabs: [...tabs],
+        active: tabs[0]?.id ?? null,
+        laid: [],
+        closed: [],
+        screen: more.screen === true,
+    };
     const host = unstubbed<LocalBrowserHost>(`host`, { elsewhere: async () => [], focusPage: async () => void focused.push(1) });
     const panel = ref<{ toggle: () => void }>();
     mount(
@@ -74,6 +80,8 @@ const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalB
             onGo: (path: string) => void went.push(path),
             onPin: (sandbox: string, on: boolean) => void pinned.push([sandbox, on]),
             onAim: (thing: OpenThing | undefined) => (aimed.value = thing?.face.label),
+            onDesktop: () => void main.push(`desktop`),
+            onNewTab: () => void main.push(`newTab`),
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })], provides: [NOTHING_VISITED] },
     );
@@ -98,7 +106,7 @@ const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalB
         await nextTick();
     };
     const isUp = (): boolean => document.querySelector(`[data-opener]`) !== null;
-    return { opens, went, pinned, focused, aimed, row, key, type, isUp };
+    return { opens, went, pinned, focused, main, aimed, row, key, type, isUp };
 };
 const BESIDE: LocalBrowserBeside = { by: 3, side: `right` };
 
@@ -127,7 +135,7 @@ it(`does what the browser is asked for by name, and gives a sum's answer without
     ran = [];
     const { opens, key, type, row, isUp } = await opened();
     await type(`new tab`);
-    expect(row(`New tab`)).toBeUndefined();
+    expect(row(`New tab`)?.textContent).toContain(`New tab`);
     await type(`2*21`);
     expect(row(`42`)?.textContent).toContain(`42`);
     await key(`Enter`);
@@ -221,6 +229,23 @@ it(`keeps this PC's files, folders, settings and apps to get a press away once i
     const again = await opened({ roster: ON_PC });
     button(`Get apps`)?.click();
     expect([went, again.went]).toEqual([[], [`/s/own1/ext/run?get=apps`]]);
+});
+
+it(`offers the way back to the desktop on Intentic OS and an empty tab elsewhere, except on one already`, async () => {
+    const os = await opened({ screen: true });
+    button(`Desktop`)?.click();
+    await waitFor(() => expect(os.isUp()).toBe(false));
+    expect(os.main).toEqual([`desktop`]);
+    mount.unmount();
+
+    const browser = await opened();
+    button(`Empty tab`)?.click();
+    await waitFor(() => expect(browser.isUp()).toBe(false));
+    expect(browser.main).toEqual([`newTab`]);
+    mount.unmount();
+
+    await opened({ screen: true, tabs: [{ ...NEWS, url: `` }] });
+    expect(button(`Desktop`)).toBeUndefined();
 });
 
 it(`finds any folder of this PC's by name, and goes by itself only to one the person goes to`, async () => {
