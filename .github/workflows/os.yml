@@ -7,7 +7,7 @@
 # `sandbox`, which fetches a released image.
 #
 # GitHub-hosted, for /dev/kvm. Nix is Ubuntu's own package; it only fetches and builds what
-# _hosts/os/nix pins. The kernel is compiled once for each configuration and then comes from the cache.
+# _hosts/os/nix pins. The kernel is compiled anew in every run, which is about an hour of it.
 name: OS
 
 on:
@@ -19,9 +19,11 @@ on:
       - ".github/workflows/os.yml"
   workflow_dispatch:
 
+# One run at a time, and the newest push waits for it. When each push ended the run before it, seven in a row ended in the
+# kernel's hour (2026-12-30), and a new way to start the system was on main all day without one test of it.
 concurrency:
   group: os-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -29,7 +31,7 @@ permissions:
 jobs:
   system:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       OS_WORK: /mnt/os-work
     steps:
