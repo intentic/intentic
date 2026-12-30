@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
+import { LOTUS, PAGE_STYLE } from "../../panels/interstitial.js";
 import type { Landing, McpSignIns } from "./mcp-sign-ins.js";
 
 // Where an MCP server's authorization server sends the browser back after the person approves (or declines), on this
@@ -22,13 +23,12 @@ const landingPage = (landing: Landing): string => `<!doctype html>
 <meta name="referrer" content="no-referrer">
 <title>${landing.ok ? "Signed in" : "Sign-in did not finish"}</title>
 <style>
-:root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
-p { max-width: 24rem; padding: 0 1.5rem; text-align: center; line-height: 1.5; }
+${PAGE_STYLE}
+p { color: var(--ink); }
 </style>
 </head>
 <body>
-<p>${escapeHtml(landing.message)}</p>
+<main>${LOTUS}<p>${escapeHtml(landing.message)}</p></main>
 <script>
 history.replaceState(null, "", location.pathname);
 ${landing.ok ? "setTimeout(() => window.close(), 600);" : ""}

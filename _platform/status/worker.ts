@@ -365,6 +365,25 @@ const escapeHtml = (text: string): string =>
 const HEADLINE = { operational: `All systems operational`, degraded: `Partly degraded`, down: `Outage` } satisfies Record<State, string>;
 const LABEL = { operational: `Operational`, degraded: `Degraded`, down: `Down` } satisfies Record<State, string>;
 
+// The state as a shape beside its word: a tick, an exclamation mark, a cross.
+const MARK = {
+    operational: `<path d="m7.5 12.5 3 3 6-6.5"/>`,
+    degraded: `<path d="M12 7v6M12 16.5v.01"/>`,
+    down: `<path d="m8.5 8.5 7 7m0-7-7 7"/>`,
+} satisfies Record<State, string>;
+
+// The product's mark, the lotus as the editor draws it (_editor/ui AppBrand.vue).
+const LOTUS =
+    `<svg class="lotus" viewBox="0 -1.3 32 32" fill="#e07b27" aria-hidden="true">` +
+    `<path d="M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z" opacity=".42"/>` +
+    `<path d="M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z" opacity=".42"/>` +
+    `<path d="M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z" transform="rotate(-74 16 22.6)" opacity=".55"/>` +
+    `<path d="M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z" transform="rotate(74 16 22.6)" opacity=".55"/>` +
+    `<path d="M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z" transform="rotate(-39 16 21.7)" opacity=".78"/>` +
+    `<path d="M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z" transform="rotate(39 16 21.7)" opacity=".78"/>` +
+    `<path d="M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z"/>` +
+    `</svg>`;
+
 // The day as SLICE_MINUTES slices, oldest first, undefined where nothing was sampled.
 const slicesOf = (day: readonly Slice[], now: number): { readonly start: number; readonly slice: Slice | undefined }[] =>
     Array.from({ length: DAY_MS / SLICE_MS }, (_, index) => {
@@ -408,6 +427,8 @@ const componentHtml = ({ state, since, latest, day }: Kept, now: number): string
 </section>`;
 };
 
+// It wears the app's look with the tokens resolved by hand (Sunset, or Light for a reader whose system asks for it), and
+// names the app's face without fetching it: nothing on this page is loaded from anywhere.
 const pageHtml = (log: readonly Kept[], now: number): string => {
     const overall = worst(log.map((kept) => kept.state));
     const sections = log.map((kept) => componentHtml(kept, now));
@@ -420,36 +441,47 @@ const pageHtml = (log: readonly Kept[], now: number): string => {
 <meta http-equiv="refresh" content="60">
 <title>${HEADLINE[overall]} · intentic status</title>
 <style>
-  :root { color-scheme: light dark; --bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --card: #fff; --line: #e7e5e4;
-    --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --none: #e7e5e4; --on-fill: #fff; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #0c0a09; --fg: #f5f5f4; --muted: #a8a29e; --card: #1c1917;
-    --line: #292524; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --none: #292524; --on-fill: #0c0a09; } }
+  :root { color-scheme: dark; --bg: #090c15; --fg: #efe3cd; --muted: #b7a68d; --subtle: #a8977c; --link: #e5c489;
+    --card: linear-gradient(180deg, #1b2130, #171c29); --card-solid: #1b2130;
+    --lift: inset 0 1px 0 rgb(214 224 255 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+    --ok: #7fa383; --warn: #d0b380; --bad: #d3887b; --ok-tint: rgb(127 163 131 / 0.1); --warn-tint: rgb(208 179 128 / 0.1); --bad-tint: rgb(211 136 123 / 0.1);
+    --ok-bar: #597c5d; --warn-bar: var(--warn); --bad-bar: var(--bad); --none: rgb(196 208 245 / 0.08); }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f5ede7; --fg: #29201a; --muted: #62564e; --subtle: #78665c; --link: #9e4502;
+    --card: #fdf9f6; --card-solid: #fdf9f6;
+    --lift: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 0 0 1px rgb(61 40 22 / 0.07), 0 1px 2px rgb(61 40 22 / 0.06), 0 12px 28px -14px rgb(61 40 22 / 0.24);
+    --ok: #197037; --warn: #845500; --bad: #b32e2a; --ok-tint: rgb(117 215 141 / 0.26); --warn-tint: rgb(244 200 85 / 0.26); --bad-tint: rgb(255 159 147 / 0.24);
+    --ok-bar: #53a066; --warn-bar: #9a6500; --bad-bar: #b32e2a; --none: rgb(41 32 26 / 0.1); } }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 "Public Sans", ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   main { max-width: 760px; margin: 0 auto; padding: 40px 20px 56px; }
-  .brand { font-weight: 600; letter-spacing: -0.01em; color: var(--muted); margin: 0 0 20px; }
-  .overall { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-radius: 12px; color: var(--on-fill); margin-bottom: 28px; }
-  .overall h1 { font-size: 20px; margin: 0; font-weight: 600; }
-  .overall.operational { background: var(--ok); } .overall.degraded { background: var(--warn); } .overall.down { background: var(--bad); }
-  .component { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.01em; color: var(--muted); margin: 0 0 20px; }
+  .lotus { width: 24px; height: 24px; flex: none; }
+  .operational { --tone: var(--ok); --tint: var(--ok-tint); --fill: var(--ok-bar); }
+  .degraded { --tone: var(--warn); --tint: var(--warn-tint); --fill: var(--warn-bar); }
+  .down { --tone: var(--bad); --tint: var(--bad-tint); --fill: var(--bad-bar); }
+  .overall { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-radius: 14px; background: linear-gradient(var(--tint), var(--tint)), var(--card); box-shadow: var(--lift); margin-bottom: 28px; }
+  .overall h1 { font-size: 20px; line-height: 1.3; margin: 0; font-weight: 600; letter-spacing: -0.012em; }
+  .mark { width: 24px; height: 24px; flex: none; fill: none; stroke: var(--card-solid); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .mark circle { fill: var(--tone); stroke: none; }
+  .component { background: var(--card); border-radius: 14px; box-shadow: var(--lift); padding: 18px 20px; margin-bottom: 14px; }
   .component header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   h2 { font-size: 16px; margin: 0; font-weight: 600; }
   .component header p, .facts, .scale, footer { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
   .facts { margin-top: 10px; }
-  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; color: var(--on-fill); }
-  .pill.operational { background: var(--ok); } .pill.degraded { background: var(--warn); } .pill.down { background: var(--bad); }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: var(--tint); color: var(--tone); }
   .bar { display: flex; gap: 2px; height: 30px; margin-top: 12px; }
-  .bar i { flex: 1; border-radius: 2px; background: var(--none); }
-  .bar i.operational { background: var(--ok); } .bar i.degraded { background: var(--warn); } .bar i.down { background: var(--bad); }
-  .scale { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; }
+  .bar i { flex: 1; border-radius: 2px; background: var(--fill, var(--none)); }
+  .scale { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--subtle); }
   footer { margin-top: 28px; }
-  footer a { color: inherit; }
+  footer a { color: var(--link); }
+  a:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+  @media (max-width: 480px) { .bar { gap: 1px; } .bar i { border-radius: 1px; } }
 </style>
 </head>
 <body>
 <main>
-  <p class="brand">intentic status</p>
-  <div class="overall ${overall}"><h1>${HEADLINE[overall]}</h1></div>
+  <p class="brand">${LOTUS}intentic status</p>
+  <div class="overall ${overall}"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/>${MARK[overall]}</svg><h1>${HEADLINE[overall]}</h1></div>
   ${sections.join(`\n  `)}
   <footer>${log.every(hasHistory) ? `Checked every minute` : `Checked live`} from Cloudflare's network, outside the platform's own servers. Last check ${checked}.
     Refreshes by itself. As JSON: <a href="/api/status">/api/status</a>.</footer>

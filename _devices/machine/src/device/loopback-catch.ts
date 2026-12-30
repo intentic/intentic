@@ -10,12 +10,35 @@ import { LOOPBACK_CATCH_LONGEST_MS, type LoopbackCatch, type LoopbackCatchEvent 
 // nothing: the state and the PKCE verifier live in the sandbox, which alone can tell the sign-in from anything else on
 // this machine that happens to hit the port. Loopback only, so nothing off this machine can reach it.
 
+// The app's look with its tokens resolved by hand, as on every page a server of ours writes whole: Sunset, or Light for a
+// reader whose system asks for it. The face is named and never fetched.
+const STYLE =
+    `:root{color-scheme:dark;--canvas:#090c15;--ink:#efe3cd;--muted:#b7a68d}` +
+    `@media (prefers-color-scheme:light){:root{color-scheme:light;--canvas:#f5ede7;--ink:#29201a;--muted:#62564e}}` +
+    `body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--canvas);color:var(--ink);font:15px/1.55 "Public Sans",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}` +
+    `main{box-sizing:border-box;width:min(100%,28rem);padding:2rem 1.25rem;text-align:center;overflow-wrap:anywhere}` +
+    `.lotus{display:block;width:2.25rem;height:2.25rem;margin:0 auto 1rem}` +
+    `h1{margin:0 0 .5rem;font-size:1.25rem;line-height:1.3;font-weight:600;letter-spacing:-.012em;text-wrap:balance}` +
+    `p{margin:0;color:var(--muted);text-wrap:pretty}`;
+
+// The product's mark, the lotus as the editor draws it (_editor/ui AppBrand.vue).
+const LOTUS =
+    `<svg class="lotus" viewBox="0 -1.3 32 32" fill="#e07b27" aria-hidden="true">` +
+    `<path d="M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z" opacity=".42"/>` +
+    `<path d="M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z" opacity=".42"/>` +
+    `<path d="M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z" transform="rotate(-74 16 22.6)" opacity=".55"/>` +
+    `<path d="M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z" transform="rotate(74 16 22.6)" opacity=".55"/>` +
+    `<path d="M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z" transform="rotate(-39 16 21.7)" opacity=".78"/>` +
+    `<path d="M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z" transform="rotate(39 16 21.7)" opacity=".78"/>` +
+    `<path d="M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z"/>` +
+    `</svg>`;
+
 // What the tab shows once it lands: the sign-in is finishing in the sandbox, so the tab has nothing left to do.
 const landedPage = (title: string): string => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Signed in to ${escapeHtml(title)}</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e6e6e6}main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#a0a4ab}</style>
-</head><body><main><h1>Signed in to ${escapeHtml(title)}</h1><p>Intentic is finishing the connection. You can close this tab and go back to it.</p></main></body></html>`;
+<style>${STYLE}</style>
+</head><body><main>${LOTUS}<h1>Signed in to ${escapeHtml(title)}</h1><p>Intentic is finishing the connection. You can close this tab and go back to it.</p></main></body></html>`;
 
 // Binds one address; false with the reason when it cannot, never a throw, so a taken port is an answer rather than a
 // broken stream.
