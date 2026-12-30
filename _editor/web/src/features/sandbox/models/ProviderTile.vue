@@ -101,10 +101,11 @@ const LINE = { live: `text-accent`, danger: `text-danger` } as const satisfies R
         </span>
         <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. It is a glyph drawn in
              `currentColor`, so the pick inks it in the accent like any glyph (`data-select-glyph`). A tile that holds
-             nothing recedes far below `text-content` so connected providers separate at a glance; hover wakes it up. -->
+             nothing wears the kit's `--ui-off-dim` fade (`opacity-50`) on `text-content`, keeping every look above the
+             3:1 mark floor (`semantic-colors.css`); hover wakes it back to full ink. -->
         <span
-            class="flex shrink-0 items-center justify-center py-0.5 text-3xl"
-            :class="selected ? `` : count === undefined ? `text-content/30 group-hover:text-content` : `text-content`"
+            class="flex shrink-0 items-center justify-center py-0.5 text-3xl text-content"
+            :class="selected ? `` : count === undefined ? `opacity-50 group-hover:opacity-100` : ``"
             data-select-glyph
         >
             <Icon v-if="tile === LOCAL_TILE" name="cpu" />
