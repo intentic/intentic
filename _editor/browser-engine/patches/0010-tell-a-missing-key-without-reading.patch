@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Wed, 30 Dec 2026 16:00:00 +0000
+Subject: [PATCH] Tell that a stored key is not there without reading for it
+
+Ours: what extensions store, and what the extension system keeps for itself, is in LevelDB. To learn that a key is not there
+it reads and checks the whole block the key would be in, which is as large as the values in it: beside one of 40 MB such a
+look read 42 MB. LevelDB has a filter for this, once it is given one: now 82 kB are read after the store is opened and
+nothing from then on, but for about one missing key in a hundred.
+
+The filter comes with each file LevelDB writes from now on, so an older store gains as its files are written anew: the one
+above did when its large value had been saved twice. An engine without this patch passes over the filter, so one can go back.
+It takes 0.2% of what is stored, on the disk and in memory, and one or two bytes for each key. Damage is noticed as before by
+whoever reads the block it is in, which to ask for a missing key now seldom does.
+
+Nothing gains yet: without extensions these stores hold a few hundred bytes, and LevelDB makes no such file.
+
+Delete this file once LazyLevelDb sets a filter_policy by itself.
+---
+ patch/patch.cfg                               |  4 +++
+ .../patches/intentic_value_store_filter.patch | 25 +++++++++++++++++++
+ 2 files changed, 29 insertions(+)
+ create mode 100644 patch/patches/intentic_value_store_filter.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index f75d466f5..accaa024b 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -963,2 +963,6 @@ patches = [
+   },
++  {
++    # A key that is not in an extension's storage is not read for.
++    'name': 'intentic_value_store_filter',
++  },
+ ]
+diff --git a/patch/patches/intentic_value_store_filter.patch b/patch/patches/intentic_value_store_filter.patch
+new file mode 100644
+index 000000000..3dd5ff02b
+--- /dev/null
++++ b/patch/patches/intentic_value_store_filter.patch
+@@ -0,0 +1,25 @@
++diff --git components/value_store/lazy_leveldb.cc components/value_store/lazy_leveldb.cc
++index 9833ad8..9153260 100644
++--- components/value_store/lazy_leveldb.cc
+++++ components/value_store/lazy_leveldb.cc
++@@ -12,6 +12,7 @@
++ #include "base/metrics/histogram.h"
++ #include "base/strings/string_util.h"
++ #include "third_party/leveldatabase/env_chromium.h"
+++#include "third_party/leveldatabase/src/include/leveldb/filter_policy.h"
++ #include "third_party/leveldatabase/src/include/leveldb/iterator.h"
++ #include "third_party/leveldatabase/src/include/leveldb/write_batch.h"
++ 
++@@ -64,6 +65,12 @@ LazyLevelDb::LazyLevelDb(const std::string& uma_client_name,
++     : db_path_(path) {
++   open_options_.create_if_missing = true;
++   open_options_.paranoid_checks = true;
+++  // Says of nearly every key that is not there that it is not. Without it the
+++  // block such a key would be in is read, and that is as large as the values
+++  // in it. LevelDB advises 10 bits.
+++  static const leveldb::FilterPolicy* const filter =
+++      leveldb::NewBloomFilterPolicy(/*bits_per_key=*/10);
+++  open_options_.filter_policy = filter;
++ 
++   read_options_.verify_checksums = true;
++ 
+-- 
+2.47.3
+

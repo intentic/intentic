@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: intentic <agent@intentic.dev>
+Date: Wed, 30 Dec 2026 16:00:00 +0000
+Subject: [PATCH] Keep no statistic of a page's memory
+
+Ours: on Linux a page's process looks up how much memory it uses, for a statistic of Google's
+(Memory.Experimental.Renderer.HighestPrivateMemoryFootprint) which our engine sends nowhere. It does so once a second for
+16 minutes, and one that never showed a page for as long as it is there. Nothing else on Linux asks for that figure: a page
+out of memory, the memory saver and performance.memory each have their own.
+
+Little is gained. The look waits until the process is awake for something else, and takes 20 microseconds: a page that moves
+looked once a second, an idle one three times in 40 seconds. So delete this file sooner than refit it, or once
+BlinkInitializer::RegisterMemoryWatchers() starts no HighestPmfReporter.
+---
+ patch/patch.cfg                                |  4 ++++
+ .../patches/intentic_no_memory_statistic.patch | 18 ++++++++++++++++++
+ 2 files changed, 22 insertions(+)
+ create mode 100644 patch/patches/intentic_no_memory_statistic.patch
+
+diff --git a/patch/patch.cfg b/patch/patch.cfg
+index 9301d3040..f75d466f5 100644
+--- a/patch/patch.cfg
++++ b/patch/patch.cfg
+@@ -959,2 +959,6 @@ patches = [
+   },
++  {
++    # No process of a page's reads its own memory for a statistic of Google's.
++    'name': 'intentic_no_memory_statistic',
++  },
+ ]
+diff --git a/patch/patches/intentic_no_memory_statistic.patch b/patch/patches/intentic_no_memory_statistic.patch
+new file mode 100644
+index 000000000..c583e0234
+--- /dev/null
++++ b/patch/patches/intentic_no_memory_statistic.patch
+@@ -0,0 +1,18 @@
++diff --git third_party/blink/renderer/controller/blink_initializer.cc third_party/blink/renderer/controller/blink_initializer.cc
++index cfced2a..2870f38 100644
++--- third_party/blink/renderer/controller/blink_initializer.cc
+++++ third_party/blink/renderer/controller/blink_initializer.cc
++@@ -312,13 +312,6 @@ void BlinkInitializer::RegisterMemoryWatchers(Platform* platform) {
++ #endif
++   MemorySaverController::Initialize();
++ 
++-#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID) || \
++-    BUILDFLAG(IS_APPLE) || BUILDFLAG(IS_WIN)
++-  // Start reporting the highest private memory footprint after the first
++-  // navigation.
++-  HighestPmfReporter::Initialize(main_thread_task_runner);
++-#endif
++-
++ #if BUILDFLAG(IS_ANDROID)
++   // Initialize PrivateMemoryFootprintProvider to start providing the value
++   // for the browser process.
+-- 
+2.47.3
+
