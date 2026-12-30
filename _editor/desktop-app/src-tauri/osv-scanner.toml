@@ -37,13 +37,6 @@ id = "RUSTSEC-2026-0372"
 ignoreUntil = 2027-05-24
 reason = "zvariant_derive unmaintained; build-time proc macro of zbus 5 (newest), no fixed or replacement release."
 
-# The app's own D-Bus calls are on zbus 6.9.0, which has the fix; this entry is for the plugins' zbus 5 alone, which gets
-# none ("Earlier major versions have no fix", GHSA-pw6x-mf6v-82h4). It leaves when the plugins move to zbus 6.
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0724"
-ignoreUntil = 2027-05-24
-reason = "zbus 5.19.0 via tauri-plugin-opener/single-instance, no fixed 5.x release; they use the session bus only, where a sender already runs as the same user, and the effect is the app no longer answering on D-Bus."
-
 # --- chrono, through trash -------------------------------------------------------------------------------
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"

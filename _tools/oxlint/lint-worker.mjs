@@ -14,7 +14,7 @@
 // installed oxlint change (`fingerprint` mismatches the worker's own), the worker answers `{ stale: true }` and exits so
 // the client falls back and spawns a fresh worker. After idle timeout, the worker unlinks its socket and exits cleanly.
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -146,6 +146,11 @@ const serve = async (checkoutArg) => {
     const checkout = realpathSync(checkoutArg);
     const sockDir = socketDir();
     mkdirSync(sockDir, { recursive: true, mode: 0o700 });
+    // The name is guessable and tmpdir is shared: a folder or link another user put there first is not used.
+    const held = lstatSync(sockDir);
+    if (!held.isDirectory() || (process.getuid !== undefined && held.uid !== process.getuid())) {
+        process.exit(1);
+    }
     try {
         chmodSync(sockDir, 0o700);
     } catch {
@@ -369,8 +374,7 @@ const serve = async (checkoutArg) => {
             const oxlint = oxlintIn(checkout);
             if (oxlint !== undefined) {
                 const config = existsSync(join(checkout, PLUGINS_CONFIG)) ? PLUGINS_CONFIG : ROOT_CONFIG;
-                const warmDir = join(sockDir, `warm-${process.pid}`);
-                mkdirSync(warmDir, { recursive: true, mode: 0o700 });
+                const warmDir = mkdtempSync(join(sockDir, `warm-`));
                 try {
                     const warmFile = join(warmDir, `warm.ts`);
                     const { writeFileSync } = await import(`node:fs`);
