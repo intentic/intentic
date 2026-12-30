@@ -24,7 +24,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { formatClock, formatTimestamp } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { agentById } from "../../../models/fleet/useAgents-fleet";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import {
@@ -64,7 +64,6 @@ import { here, page } from "../../../lib/routes/links";
 
 const t = useT();
 const route = useRoute();
-const router = useRouter();
 
 const titleOf = (conversationId: string): string | undefined => agentById(conversationId)?.title;
 
@@ -193,7 +192,7 @@ const runTitle = computed(() => {
     const title = run.value === undefined ? undefined : titleOf(run.value.conversation);
     return title === undefined ? t(`sandbox.sandboxAudit.runUnnamed`) : t(`sandbox.sandboxAudit.runOf`, { title });
 });
-const showAll = (): void => void router.push({ query: { ...route.query, agent: undefined, from: undefined, to: undefined } });
+const allRecords = computed(() => ({ query: { ...route.query, agent: undefined, from: undefined, to: undefined } }));
 const filters = computed(() =>
     run.value === undefined
         ? { actor: actorQuery.value.trim(), action: actionFilter.value === `` ? undefined : actionFilter.value }
@@ -312,7 +311,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                 <span class="min-w-0 truncate text-content" v-tooltip.top.overflow="runTitle">{{ runTitle }}</span>
             </span>
             <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ formatTimestamp(run.from) }}</span>
-            <button type="button" :class="ui.textButton({ size: `xs` })" @click="showAll">{{ t(`sandbox.sandboxAudit.showAll`) }}</button>
+            <RouterLink :to="allRecords" :class="ui.textButton({ size: `xs` })">{{ t(`sandbox.sandboxAudit.showAll`) }}</RouterLink>
         </div>
         <FilterBar
             v-else

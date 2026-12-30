@@ -18,6 +18,7 @@ priv const LOOK_EVERY: u64 = 100_000_000
 /// How long after its first SIGKILL a session is still looked at for what was forked in between.
 priv const KILL_PATIENCE: u64 = 1_000_000_000
 
+priv const SIGHUP: i32 = 1
 priv const SIGKILL: i32 = 9
 priv const SIGTERM: i32 = 15
 priv const SIGCONT: i32 = 18
@@ -163,12 +164,14 @@ priv fn signal(pid: i32, number: i32) needs { terminals.Native } {
 }
 
 /// A closed terminal whose processes are being ended: SIGTERM to every one of its session (a stopped one continued, so
-/// it hears it), and SIGKILL to what is left after [[TERM_PATIENCE]].
+/// it hears it), and SIGKILL to what is left after [[TERM_PATIENCE]]. A shell still there at the first look is hung up once
+/// more: bash that hears the hangup just as it goes back to its prompt sleeps on it until the next signal.
 @derive(Copy)
 struct Ending {
     sid: i32
     since: u64
     next: u64
+    is_hung_up_again: bool = false
     /// How many were still running after the patience, and were killed.
     killed: u64 = 0
 }
@@ -193,7 +196,11 @@ fn Ending.turn(mut e: Ending, now: u64) -> bool needs { terminals.Native, std.sy
     let left: Vec<i32> = session_members(table(), e.sid)
     if left.is_empty() { return true }
     let passed: u64 = now.saturating_sub(e.since)
-    if passed < TERM_PATIENCE { return false }
+    if passed < TERM_PATIENCE {
+        if !e.is_hung_up_again && left.contains(e.sid) { signal(e.sid, SIGHUP) }
+        e.is_hung_up_again = true
+        return false
+    }
     for pid in left { signal(pid, SIGKILL) }
     if e.killed == 0 { e.killed = left.len() }
     // One that even this does not end waits for a device, and nothing here can help it.
