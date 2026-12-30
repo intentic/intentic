@@ -15,7 +15,7 @@ mod delivery;
 pub(super) mod frame;
 mod names;
 mod recorder;
-mod surface;
+pub(in crate::shell) mod surface;
 mod targets;
 
 use std::path::{Path, PathBuf};

@@ -33,16 +33,44 @@ test "the record lands whole where health looks" {
     }
 }
 
-test "each running sandbox is told before the machine goes down and the record is written" {
+test "each running sandbox is told in one exec before the machine goes down and the record is written" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        bounded.Script.on("docker", bounded.said(""))
-        tell([seen("work", true), seen("held", false)], OFF)
+        bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+        tell([seen("work", true), seen("lab", true), seen("held", false)], OFF)
         let lines = bounded.Script.lines()
-        assert lines.any({ line => line.contains("intentic-sandbox-work") })
+        assert !lines.any({ line => line.contains("docker inspect") })
+        let execs = [line.clone() for line in lines if line.contains("docker exec")]
+        assert execs.len() == 2
+        assert execs.any({ line =>
+            line.contains("intentic-sandbox-work") && line.contains(ic.sandbox.intent.FILE) && line.contains(ic.sandbox.resume.FILE)
+        })
+        assert execs.any({ line =>
+            line.contains("intentic-sandbox-lab") && line.contains(ic.sandbox.intent.FILE) && line.contains(ic.sandbox.resume.FILE)
+        })
         assert !lines.any({ line => line.contains("intentic-sandbox-held") })
-        assert expected_slugs(ic.os.read_json(ic.os.Paths.here().expected_running())) == ["work"]
+        assert expected_slugs(ic.os.read_json(ic.os.Paths.here().expected_running())) == ["work", "lab"]
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("asked work to pick up its agents' interrupted turns when the machine starts again.")
+        assert out.contains("asked lab to pick up its agents' interrupted turns when the machine starts again.")
         // The machine has not gone down for it yet: that is the base's to do.
         assert ic.os.base.Replies.heard().is_empty()
+    }
+}
+
+test "a declined resume still leaves the intent and withdraws the resume ask in one exec" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.sandbox.Asked.For(ic.sandbox.Manner { resume: .Decline }) } {
+            bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+            tell([seen("work", true)], REBOOT)
+            let lines = bounded.Script.lines()
+            assert !lines.any({ line => line.contains("docker inspect") })
+            let execs = [r.clone() for r in bounded.Script.ran() if r.cmd.args.contains("exec")]
+            assert execs.len() == 1
+            assert execs[0].cmd.args.contains(ic.sandbox.intent.FILE)
+            assert execs[0].cmd.args.contains(ic.sandbox.resume.FILE)
+            assert execs[0].cmd.args.contains("{}")
+            assert !std.sys.Stdio.Capture.stdout_text()?.contains("asked work to pick up")
+        }
     }
 }
 

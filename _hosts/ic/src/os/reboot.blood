@@ -97,6 +97,11 @@ pub fn shutdown() needs { ic.Device } fails { ic.Fail } {
 /// sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going down: the
 /// base has them recorded again on the way.
 priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
+    // Remember Bluetooth headphones in use here as well as in `record`, so PID 1 can skip re-running `ic os record`
+    // when this record is still fresh.
+    if (try ic.os.bluetooth.remember(ic.os.Paths.here())) is .Err(e) {
+        ic.ui.Screen.warn("the headphones in use were not noted: ${e.said}")
+    }
     match (try ic.sandbox.listing.seen()) {
         .Ok(seen) => tell(seen, down),
         .Err(e) => {
@@ -111,18 +116,43 @@ priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
     }
 }
 
-/// What the running ones of `seen` are left with before the machine goes down.
+/// What the running ones of `seen` are left with before the machine goes down: both files in one bounded `docker exec`
+/// per sandbox, all at once, so a reboot does not pay five sequential docker calls per sandbox.
 fn tell(seen: [ic.sandbox.listing.Seen], down: Down) needs { ic.Device } {
-    for sandbox in seen {
-        if !sandbox.running { continue }
-        let _ = ic.sandbox.intent.leave(sandbox.container, .Restart, down.why)
-        if ic.sandbox.resume.ask(sandbox.container) {
-            ic.ui.Screen.note("asked ${sandbox.slug} to pick up its agents' interrupted turns ${down.after}.")
+    let active = [sandbox.clone() for sandbox in seen if sandbox.running]
+    if !active.is_empty() {
+        let intent_body = ic.sandbox.intent.for_run(.Restart, down.why)
+        let asked = ic.sandbox.resume.asked()
+        let resume_body = ic.sandbox.resume.body(asked)
+        let vars = std.sys.Env.snapshot()
+        let containers = [sandbox.container.clone() for sandbox in active]
+        let told = std.tasks.par_map(containers, { container =>
+            tell_one(vars.clone(), container, intent_body.clone(), resume_body.clone())
+        })
+        for i in 0..active.len() {
+            if told[i] && asked {
+                ic.ui.Screen.note("asked ${active[i].slug} to pick up its agents' interrupted turns ${down.after}.")
+            }
         }
     }
     let slugs = running(seen)
     match (try write_expected(ic.os.Paths.here(), slugs)) {
         .Ok(_) => ic.ui.Screen.note(recorded_sentence(slugs)),
         .Err(e) => ic.ui.Screen.warn("the running sandboxes were not recorded (${e.said}); the system records them on the way down."),
+    }
+}
+
+priv fn tell_one(
+    move vars: std.sys.EnvMap,
+    container: str,
+    intent_body: std.json.Value,
+    resume_body: std.json.Value,
+) -> bool needs { ic.docker.Reach } {
+    provide { std.sys.Env.Fixed(move vars) } {
+        ic.sandbox.inside.write_running_many(
+            container,
+            [(ic.sandbox.intent.FILE, intent_body.clone()), (ic.sandbox.resume.FILE, resume_body.clone())],
+            ic.sandbox.intent.BUDGET,
+        ) is .Some(_)
     }
 }

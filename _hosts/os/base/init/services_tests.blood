@@ -53,3 +53,28 @@ test "a program is counted by its file's name, and never in a group above" {
     assert group_of("intentic-machine.desktop") == "/sys/fs/cgroup/os/programs/intentic-machine"
     for name in [".desktop", "..desktop", "...desktop", ".hidden.desktop"] { assert group_of(name) == "/sys/fs/cgroup/os/programs/keeper" }
 }
+
+test "a freshly written expected-running record skips duplicate recording on shutdown" {
+    let now: u64 = 1_798_649_442_500
+    assert is_fresh_record(r#"{"recordedAt":1798649442118,"slugs":["work"]}"#, now)
+    assert is_fresh_record(r#"{"recordedAt":1798649437501,"slugs":[]}"#, now)
+    // Stale, in the future, zero or malformed: fall back to running `ic os record`.
+    assert !is_fresh_record(r#"{"recordedAt":1798649437500,"slugs":["work"]}"#, now)
+    assert !is_fresh_record(r#"{"recordedAt":1798649442501,"slugs":["work"]}"#, now)
+    assert !is_fresh_record(r#"{"recordedAt":0,"slugs":[]}"#, now)
+    assert !is_fresh_record("", now)
+    assert !is_fresh_record("not json", now)
+}
+
+test "only services containers do not need overlap engine shutdown" {
+    for name in ["bluetooth", "boost", "updates", "rest", "input", "buttons", "programs"] { assert early_stop_service(name) }
+    for name in ["engine", "containerd", "network", "session", "seat", "telemetry", "control", "watchdog", "docker"] { assert !early_stop_service(name) }
+}
+
+test "unmounting stops retrying once done or nothing is mounted there" {
+    assert umount_settled(.Ok(()))
+    assert umount_settled(.Err(std.os.Errno { code: EINVAL }))
+    assert umount_settled(.Err(std.os.Errno { code: ENOENT }))
+    assert !umount_settled(.Err(std.os.Errno { code: EBUSY }))
+    assert !umount_settled(.Err(std.os.Errno { code: EPERM }))
+}

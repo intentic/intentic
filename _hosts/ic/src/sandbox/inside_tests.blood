@@ -32,6 +32,27 @@ test "the scripts stamp and write in a plain shell" {
         assert at > 1_700_000_000_000
         let clock = bounded.Programs.capture(bounded.cmd("sh", ["-c", CLOCK_SCRIPT]), limit)?
         assert ic.util.number(clock.stdout.trim()).get()? >= at
+        let first = ic.files.join(ic.files.join(dir.path(), "logs"), "restart-intent.json")
+        let second = ic.files.join(dir.path(), "restart-resume.json")
+        let many = bounded.Programs.capture(
+            bounded.cmd(
+                "sh",
+                [
+                    "-c",
+                    WRITE_MANY_SCRIPT,
+                    "sh",
+                    "$first",
+                    "{\"at\":\"$NOW_ISO\",\"action\":\"restart\"}",
+                    "$second",
+                    "{\"askedAt\":\"$NOW\"}",
+                ],
+            ),
+            limit,
+        )?
+        assert many.success()
+        let stamped = ic.util.number(many.stdout.trim()).get()?
+        assert std.sys.Fs.read_text(first)? == "{\"at\":\"${ic.util.iso_utc(stamped)}\",\"action\":\"restart\"}\n"
+        assert std.sys.Fs.read_text(second)? == "{\"askedAt\":$stamped}\n"
     }
 }
 

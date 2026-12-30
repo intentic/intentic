@@ -113,10 +113,12 @@ it(`restarts into a staged update only at the reader's yes, saying every sandbox
     yes = true;
     changing = () => ended({ apply: true });
     showing = () => null;
+    const statusCallsBefore = asked(`os_status`).length;
     await system.restartOs();
     expect(asked(`os_update`)).toEqual([{ command: `os_update`, args: { apply: true } }]);
     expect(system.osRunEnd.value).toEqual(ended({ apply: true }));
     expect(system.osRun.value).toBeUndefined();
+    expect(asked(`os_status`)).toHaveLength(statusCallsBefore);
 });
 
 it(`restarts into a queued rollback with a plain restart, naming the version it goes back to`, async () => {

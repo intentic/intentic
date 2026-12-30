@@ -123,6 +123,22 @@ pub fn write_stamped_within(
     if copy_in(container, path, stamp(template, at), left) { .Some(at) } else { .None }
 }
 
+/// Writes several stamped files into a container already known to be running, in one `docker exec` and from one clock
+/// reading: for a reboot that leaves both an intent and a resume ask on every running sandbox without five subprocesses each.
+pub fn write_running_many(
+    container: str,
+    files: [(str, std.json.Value)],
+    budget: std.time.Duration,
+) -> Option<u64> needs { ic.docker.Cli } {
+    if files.len() == 0 { return .None }
+    let args: Vec<str> = ["exec", "$container", "sh", "-c", WRITE_MANY_SCRIPT, "sh"]
+    for (path, body) in files {
+        args.push(path.clone())
+        args.push(jsonx.encode(body))
+    }
+    ic.util.number(ic.docker.ask(args, budget).said()?.trim())
+}
+
 /// The body with its placeholders replaced by `at`: the number where [[NOW]] stood, the date where [[NOW_ISO]] did.
 pub fn stamp(template: str, at: u64) -> str {
     template.replace("\"$NOW\"", "$at").replace(NOW_ISO, ic.util.iso_utc(at))
@@ -131,6 +147,9 @@ pub fn stamp(template: str, at: u64) -> str {
 /// Inside a running container: the clock read once, the placeholder replaced, the file made beside its final name and
 /// renamed over it, owned like /history itself so the daemon (whatever user it runs as) can read and replace it.
 const WRITE_SCRIPT: str = r#"f="$1"; d="${f%/*}"; t="$f.tmp.$$"; at=$(date +%s%3N 2>/dev/null); case "$at" in ''|*[!0-9]*) at=$(( $(date +%s) * 1000 ));; esac; iso=$(date -u -d "@$((at / 1000))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%S); iso="$iso.$(printf '%03d' $((at % 1000)))Z"; mkdir -p "$d" && printf '%s\n' "$2" | sed -e "s/\"__IC_NOW__\"/$at/g" -e "s/__IC_NOW_ISO__/$iso/g" > "$t" && { chown --reference=/history "$d" "$t" 2>/dev/null || true; } && chmod 644 "$t" && mv -f "$t" "$f" && echo "$at""#
+
+/// The same over pairs of `<path> <body>`, reading the container's clock once.
+const WRITE_MANY_SCRIPT: str = r#"at=$(date +%s%3N 2>/dev/null); case "$at" in ''|*[!0-9]*) at=$(( $(date +%s) * 1000 ));; esac; iso=$(date -u -d "@$((at / 1000))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%S); iso="$iso.$(printf '%03d' $((at % 1000)))Z"; while [ $# -ge 2 ]; do f="$1"; b="$2"; shift 2; d="${f%/*}"; t="$f.tmp.$$"; mkdir -p "$d" && printf '%s\n' "$b" | sed -e "s/\"__IC_NOW__\"/$at/g" -e "s/__IC_NOW_ISO__/$iso/g" > "$t" && { chown --reference=/history "$d" "$t" 2>/dev/null || true; } && chmod 644 "$t" && mv -f "$t" "$f" || exit 1; done; echo "$at""#
 
 /// Into a stopped container, through `docker cp`: nothing reads the file until it starts. A file directly under
 /// /history is copied onto its path; a deeper one is staged in a folder of its parent's name and copied into the

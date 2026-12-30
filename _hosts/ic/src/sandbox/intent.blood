@@ -15,7 +15,7 @@ namespace ic.sandbox.intent
 pub const FILE: str = "/history/logs/restart-intent.json"
 
 /// How long leaving the file may hold up the act it explains.
-const BUDGET: std.time.Duration = std.time.seconds(3)
+pub const BUDGET: std.time.Duration = std.time.seconds(3)
 
 /// The longest reason written: a sentence and its evidence, never a log.
 const REASON_MAX: u64 = 1000
@@ -126,17 +126,23 @@ pub fn body(action: Action, why: Why, by: str, host: str, side: str) -> std.json
     ic.json.object(fields)
 }
 
+/// The intent JSON for this run's `action` and `reason`, using any held [[Reason]].
+pub fn for_run(action: Action, reason: str) -> std.json.Value
+    needs { Because, bounded.Programs, ic.sandbox.Asked, std.sys.Env, std.sys.Fs }
+{
+    let why = Because.held() ?? Why { reason: reason.clone() }
+    let by = if ic.sandbox.Asked.manner().by_keeper { BY_KEEPER } else { BY_IC }
+    let here = ic.sandbox.side.here()
+    body(action, why, by, ic.sandbox.connect.machine_label(), side_word(here.platform, here.env))
+}
+
 /// Before ic stops, restarts or recreates `container`: says why, on its volume. `reason` is the verb's own sentence,
 /// used when no caller holds a more specific one ([[hold]]). Nothing for a container that does not exist. Answers
 /// whether the file was left.
 pub fn leave(container: str, action: Action, reason: str) -> bool
     needs { Because, ic.docker.Cli, ic.sandbox.Asked, std.sys.Clock, std.sys.Fs }
 {
-    let why = Because.held() ?? Why { reason: reason.clone() }
-    let by = if ic.sandbox.Asked.manner().by_keeper { BY_KEEPER } else { BY_IC }
-    let here = ic.sandbox.side.here()
-    let written = body(action, why, by, ic.sandbox.connect.machine_label(), side_word(here.platform, here.env))
-    ic.sandbox.inside.write_stamped_within(container, FILE, written, BUDGET) is .Some(_)
+    ic.sandbox.inside.write_stamped_within(container, FILE, for_run(action, reason), BUDGET) is .Some(_)
 }
 
 /// The last intent left on a sandbox's volume, for `ic sandbox doctor --json`; `.None` when there is none to read.

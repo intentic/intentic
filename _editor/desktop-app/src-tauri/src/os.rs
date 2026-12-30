@@ -377,6 +377,10 @@ pub async fn os_update_check() -> Result<Value, String> {
 /// whole image. `Err` only when it never started.
 fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
     let command = ic_os_command(image, &verb.args())?;
+    let covered = crate::shell::cover::should_cover_at_start(verb);
+    if covered {
+        crate::shell::cover::show(app);
+    }
     let _ = app.emit(
         EVENT,
         Said::Started {
@@ -388,6 +392,9 @@ fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
     let heard: Heard = {
         let app = app.clone();
         Arc::new(move |stream: Stream, line: &Line| {
+            if crate::shell::cover::line_starts_reboot(verb, &line.text) {
+                crate::shell::cover::show(&app);
+            }
             let _ = app.emit(
                 EVENT,
                 Said::Line {
@@ -408,6 +415,9 @@ fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
     ) {
         Ok(ended) => ended,
         Err(error) => {
+            if verb.restarts() {
+                crate::shell::cover::hide(app);
+            }
             // The windows were told it began: they are told it is over, with why.
             let _ = app.emit(
                 EVENT,
@@ -427,6 +437,13 @@ fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
         ended.log,
         ended.said.why(),
     );
+    if verb.restarts() {
+        if end.outcome == "done" {
+            crate::shell::cover::show(app);
+        } else {
+            crate::shell::cover::hide(app);
+        }
+    }
     let _ = app.emit(EVENT, Said::Exit(end.clone()));
     Ok(end)
 }

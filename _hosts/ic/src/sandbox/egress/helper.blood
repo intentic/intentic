@@ -74,10 +74,14 @@ priv fn confined() -> Vec<str> {
 }
 
 /// The `docker run` that starts the follower's kept helper: the same, asleep until it is asked, and named for its side.
+/// `sleep` as PID 1 installs no SIGTERM handler, so Linux drops SIGTERM and dockerd would otherwise wait out its 10 s
+/// stop timeout on every reboot; SIGKILL ends the stateless sleeper at once.
 pub fn kept_args(name: str, image: str, side: str) -> Vec<str> {
     let out: Vec<str> = ["run", "-d", "--name", "$name", "--restart", "no"]
     out.append_move(confined())
     out.append_move([
+        "--stop-signal",
+        "SIGKILL",
         "--label",
         LABEL,
         "--label",

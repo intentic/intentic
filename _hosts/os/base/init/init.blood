@@ -229,13 +229,37 @@ priv fn write_state(me: Init) needs { Kernel } {
 
 @derive(Copy) enum Stop { Off, Restart }
 
+/// Records written within this window (`ic os reboot` / `ic os shutdown`) already noted running sandboxes and Bluetooth
+/// headphones, so PID 1 skips forking `ic os record` a second time.
+const FRESH_RECORD_MS: u64 = 5_000
+const EXPECTED_RUNNING: str = "/var/lib/intentic-os/expected-running.json"
+
+/// Whether `text` is an `expected-running.json` written just before this stop.
+pub fn is_fresh_record(text: str, now_wall_ms: u64) -> bool {
+    let .Some(root) = strict_json(text) else { return false }
+    let .Number { text: raw } = member(root, "recordedAt") else { return false }
+    let at = std.num.parse_u64(raw) catch { std.Malformed { .. } => return false, std.Overflow { .. } => return false }
+    at > 0 && now_wall_ms >= at && now_wall_ms - at < FRESH_RECORD_MS
+}
+
+/// Services containers do not need while shutting down. Signalling them alongside `engine` overlaps their teardown
+/// (BlueZ up to 900 ms, nvidia-powerd up to 1400 ms) with container shutdown instead of adding to it.
+pub fn early_stop_service(name: str) -> bool {
+    match name {
+        "bluetooth" | "boost" | "updates" | "rest" | "input" | "buttons" | "programs" => true
+        _ => false
+    }
+}
+
 /// Ends the machine's run: containers first and in good order, then the services, then the disk.
 priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
     say("init", "stopping")
     let began = now_ms()
     note_how_it_went()
-    // The next start is held to the sandboxes that ran now.
-    if exists("/usr/bin/ic") && service_up("engine") {
+    // The next start is held to the sandboxes that ran now. Skip re-running `ic os record` when `ic os reboot` or
+    // `ic os shutdown` just wrote the record and remembered Bluetooth headphones milliseconds ago.
+    let fresh = is_fresh_record(read_text(EXPECTED_RUNNING) ?? "", clock_ns(0) / 1_000_000)
+    if !fresh && exists("/usr/bin/ic") && service_up("engine") {
         let f = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }
         if f.pid == 0 {
             as_owner() catch { std.os.Errno { .. } => exit(1) }
@@ -250,8 +274,10 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
         }
     }
     let at = took("the sandboxes noted", began)
-    // The engine stops its containers when asked to end. Everything else keeps running meanwhile, so they
-    // still have a network to say goodbye on.
+    // Overlap services containers do not need with engine shutdown. Network, containerd, seat and session stay up
+    // meanwhile so containers can say goodbye on the network and the shutdown cover stays lit on screen.
+    for r in me.running { if early_stop_service(r.service.name) && r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
+    // The engine stops its containers when asked to end.
     for name in ["engine", "containerd"] {
         for r in me.running { if r.service.name == name && r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
         let until = now_ms() + 20_000
@@ -262,21 +288,94 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
         at = took("$name stopped", at)
     }
     let _ = try_put("/sys/fs/cgroup/work/cgroup.kill", "1")
+    // Hand displays off to a KD_GRAPHICS terminal before stopping sway so seatd revokes DRM master without tearing
+    // down CRTCs or flashing the text console (Omarchy's shutdown-handoff technique).
+    let display = hold_display()
     for r in me.running { if r.pidfd >= 0 { pidfd_kill(r.pidfd, SIGTERM) } }
     let until = now_ms() + 1000
-    while any_live(me.running) && now_ms() < until {
+    while any_stopping_live(me.running) && now_ms() < until {
         while reap() is .Some((pid, _)) { forget(mut me, pid) }
         sleep_ms(5)
     }
     kill(-1, SIGKILL)
     // It holds the disk as everything mounted does.
     close(me.room)
+    reap_after_kill()
     at = took("everything ended", at)
-    close_disk()
+    close_disk(display)
     let _ = took("the disk closed", at)
     let command: u64 = match how { .Off => 0x4321fedc, .Restart => 0x01234567 }
     let _ = Kernel.w6(169, 0xfee1dead, 672274793, command, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
     while true { sleep_ms(1000) }
+}
+
+/// What PID 1 holds to keep the display lit across compositor exit until reboot, or releases if a slow disk needs tty1.
+struct DisplayHold { cards: Vec<i32>, switched: bool }
+
+priv fn hold_display() -> DisplayHold needs { Kernel } {
+    if !has_desktop() || there_is(ASIDE) { return DisplayHold { cards: [], switched: false } }
+    let cards = held_drm_cards()
+    let switched = switch_to_graphics_vt(2)
+    DisplayHold { cards, switched }
+}
+
+priv fn held_drm_cards() -> Vec<i32> needs { Kernel } {
+    let cards: Vec<i32> = []
+    if !there_is("/dev/dri") { return cards }
+    for name in list_dir("/dev/dri") {
+        if !name.starts_with("card") || name.contains("-") { continue }
+        // Skip NVIDIA cards so their own teardown runs drm_lastclose cleanly.
+        if (read_text("/sys/class/drm/$name/device/vendor") ?? "") == "0x10de" { continue }
+        let fd = open("/dev/dri/$name", O_RDWR, 0) catch { std.os.Errno { .. } => continue }
+        // Drop master if opening happened to grant it, keeping only the open fd that suppresses drm_lastclose.
+        let _ = ioctl(fd, 0x641f, 0) catch { std.os.Errno { .. } => 0i64 }
+        cards.push(fd)
+    }
+    cards
+}
+
+priv fn switch_to_graphics_vt(vt: u64) -> bool needs { Kernel } {
+    let tty = open("/dev/tty$vt", O_RDWR | O_NOCTTY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => return false }
+    defer close(tty)
+    let cur = on_screen(tty)
+    if cur == 0 || cur == vt { return false }
+    // KDSETMODE = 0x4b3a, KD_GRAPHICS = 1: keeps fbcon from painting over the shutdown frame.
+    let _ = ioctl(tty, 0x4b3a, 1) catch { std.os.Errno { .. } => return false }
+    switch_terminal(tty, vt)
+    let until = now_ms() + 300
+    while on_screen(tty) != vt && now_ms() < until { sleep_ms(2) }
+    on_screen(tty) == vt
+}
+
+priv fn release_display(hold: DisplayHold) needs { Kernel } {
+    for fd in hold.cards { close(fd) }
+    if !hold.switched { return () }
+    let tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => return () }
+    defer close(tty)
+    let _ = ioctl(tty, 0x4b3a, 0) catch { std.os.Errno { .. } => 0i64 }
+    switch_terminal(tty, 1)
+}
+
+/// Gives processes just sent SIGKILL a brief moment to finish exiting in the kernel so their open files on /var and /data
+/// are released before `close_data` unmounts them.
+priv fn reap_after_kill() needs { Kernel } {
+    let until = now_ms() + 200
+    while now_ms() < until {
+        while reap() is .Some(_) {}
+        if !any_other_user_process() { return () }
+        sleep_ms(5)
+    }
+    while reap() is .Some(_) {}
+}
+
+priv fn any_other_user_process() -> bool needs { Kernel } {
+    for n in move list_dir("/proc") {
+        let pid = std.num.parse_u64(n) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        if pid <= 1 { continue }
+        let cmd = read_file("/proc/$n/cmdline") catch { std.os.Errno { .. } => continue }
+        if cmd.len() > 0 { return true }
+    }
+    false
 }
 
 /// Says how long a part of the stop took, in the kernel's log and in no file: the disk is on its way out. One that took long
@@ -290,16 +389,27 @@ priv fn took(what: str, since: u64) -> u64 needs { Kernel } {
 
 /// Closes the data in a process of its own, while this one sees to it that a slow disk gets the time it needs, and tells
 /// whoever waits for the screen to go dark. One that writes nothing any more is left as it is.
-priv fn close_disk() needs { Kernel } {
+priv fn close_disk(display: DisplayHold) needs { Kernel } {
     let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { close_data(); return () } }
-    if f.pid == 0 { close_data(); exit(0) }
-    if !ready_within(f.pidfd, SLOW_MS) {
-        let left = 0u64
-        for l in (read_text("/proc/meminfo") ?? "").lines() { if l.starts_with("Dirty:") || l.starts_with("Writeback:") { left += std.num.parse_u64(words(l.clone())[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } }
-        warn("init", "the disk is slow: ${left / 1024} MB are still to be written")
-        say_it_is_slow()
+    if f.pid == 0 {
+        for fd in display.cards { close(fd) }
+        close_data()
+        exit(0)
     }
+    // Fast path: close_data already finished within SLOW_MS, so no slow-disk message or watchdog open retry is needed.
+    if ready_within(f.pidfd, SLOW_MS) {
+        let _ = wait_for(f.pid)
+        close(f.pidfd)
+        return ()
+    }
+    release_display(display)
+    let left = 0u64
+    for l in (read_text("/proc/meminfo") ?? "").lines() { if l.starts_with("Dirty:") || l.starts_with("Writeback:") { left += std.num.parse_u64(words(l.clone())[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } }
+    warn("init", "the disk is slow: ${left / 1024} MB are still to be written")
+    say_it_is_slow()
     if !wound_until(f.pidfd) { warn("init", "the disk writes nothing any more: stopping without it") }
+    let _ = wait_for(f.pid)
+    close(f.pidfd)
 }
 
 /// In a process of its own as well: the words are read from the very disk that is slow.
@@ -325,7 +435,9 @@ priv fn is_live(list: Vec<Running>, name: str) -> bool {
     for r in list { if r.service.name == name && r.pid != 0 { return true } }
     false
 }
-priv fn any_live(list: Vec<Running>) -> bool {
-    for r in list { if r.pid != 0 { return true } }
+/// Live services worth waiting out SIGTERM for: excludes the test harness shell (`test`), whose foreground subshell
+/// ignores SIGTERM and would otherwise burn the full grace window on every reboot of a test image.
+priv fn any_stopping_live(list: Vec<Running>) -> bool {
+    for r in list { if r.pid != 0 && r.service.name != "test" { return true } }
     false
 }

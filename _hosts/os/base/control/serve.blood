@@ -294,13 +294,13 @@ pub fn clear_screen_left() needs { Kernel } {
 
 /// The number of the terminal that is on the screen (VT_GETSTATE), which every terminal knows. 0 where this is none any more:
 /// then it switches nothing either.
-priv fn on_screen(tty: i32) -> u64 needs { Kernel } {
+pub fn on_screen(tty: i32) -> u64 needs { Kernel } {
     let state: [u8; 6] = [0; 6]
     let _ = ioctl_buf(tty, 0x5603, mut state) catch { std.os.Errno { .. } => return 0 }
     le16(state, 0).to_u64()
 }
 
-priv fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
+pub fn switch_terminal(tty: i32, to: u64) needs { Kernel } { let _ = ioctl(tty, 0x5606, to) catch { std.os.Errno { .. } => 0i64 } }
 
 /// Has a terminal that is on the screen stay there until this process says otherwise, or ends (VT_SETMODE with VT_PROCESS,
 /// VT_AUTO), whatever switches terminals meanwhile. The session asks for its cards once, when its own terminal is back: with

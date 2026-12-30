@@ -96,8 +96,8 @@ pub enum Spot {
     At(i32, i32),
 }
 
-/// A window that sway is to know nothing of, before it is first shown. On the main thread.
-pub fn raise(window: &gtk::Window) -> bool {
+/// A window that sway is to know nothing of, before it is first shown, on the overlay layer under `namespace`. On the main thread.
+pub(in crate::shell) fn raise_as(window: &gtk::Window, namespace: &CStr) -> bool {
     let Some(layers) = layers() else {
         return false;
     };
@@ -105,19 +105,28 @@ pub fn raise(window: &gtk::Window) -> bool {
     // SAFETY: a live GtkWindow of ours, on the main thread, not shown yet.
     unsafe {
         (layers.init)(window.cast());
-        (layers.name)(window.cast(), NAMESPACE.as_ptr());
+        (layers.name)(window.cast(), namespace.as_ptr());
         (layers.layer)(window.cast(), OVERLAY);
         (layers.zone)(window.cast(), WHOLE);
     }
     true
 }
 
-/// Puts it at `spot` of the monitor that is at `on` of the screen. On the main thread.
-pub fn lay(window: &gtk::Window, on: Rect, spot: Spot, keys: Keys) {
+/// A window that sway is to know nothing of, before it is first shown. On the main thread.
+pub fn raise(window: &gtk::Window) -> bool {
+    raise_as(window, NAMESPACE)
+}
+
+/// Puts `window` at `spot` of `monitor` (any monitor when `None`). On the main thread.
+pub(in crate::shell) fn lay_on(
+    window: &gtk::Window,
+    monitor: Option<&gtk::gdk::Monitor>,
+    spot: Spot,
+    keys: Keys,
+) {
     let Some(layers) = layers() else {
         return;
     };
-    let monitor = monitor_at(on);
     let raw: *mut gtk::ffi::GtkWindow = window.to_glib_none().0;
     let (edges, margins) = match spot {
         Spot::Cover => ([true; 4], [0; 4]),
@@ -126,7 +135,7 @@ pub fn lay(window: &gtk::Window, on: Rect, spot: Spot, keys: Keys) {
     };
     // SAFETY: as above; the monitor is null, which is any, or GDK's own for as long as this call.
     unsafe {
-        if let Some(monitor) = &monitor {
+        if let Some(monitor) = monitor {
             let monitor: *mut gtk::gdk::ffi::GdkMonitor = monitor.to_glib_none().0;
             (layers.monitor)(raw.cast(), monitor.cast());
         }
@@ -136,6 +145,12 @@ pub fn lay(window: &gtk::Window, on: Rect, spot: Spot, keys: Keys) {
         }
         (layers.keyboard)(raw.cast(), keys as c_int);
     }
+}
+
+/// Puts it at `spot` of the monitor that is at `on` of the screen. On the main thread.
+pub fn lay(window: &gtk::Window, on: Rect, spot: Spot, keys: Keys) {
+    let monitor = monitor_at(on);
+    lay_on(window, monitor.as_ref(), spot, keys);
 }
 
 /// Gives the keyboard back while it stays up. On the main thread.

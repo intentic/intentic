@@ -82,7 +82,10 @@ export const hearOsRun = (event: OsRunEvent): void => {
     osRun.value = foldRun(osRun.value, event);
     if (end !== undefined) {
         osRunEnd.value = end;
-        void loadOs();
+        // Skip spawning `ic os status` when the computer is already going down.
+        if (!(end.outcome === `done` && end.apply)) {
+            void loadOs();
+        }
     }
 };
 
@@ -156,7 +159,10 @@ const change = async (
     osRun.value = undefined;
     osRunEnd.value = end;
     osRunError.value = failure;
-    await loadOs();
+    // Skip spawning `ic os status` when the computer is already going down.
+    if (!(end?.outcome === `done` && end.apply)) {
+        await loadOs();
+    }
 };
 
 /** What restarting comes to, in the reader's words: into a staged update, into the version before, or as it is. */

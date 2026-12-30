@@ -22,10 +22,11 @@ pub enum Keep {
     Replace,
 }
 
-/// The decision, from the existing helper's `{{.State.Running}} {{.Image}}`, `.None` when there is none.
+/// The decision, from the existing helper's `{{.State.Running}} {{.Image}} {{.Config.StopSignal}}`, `.None` when there
+/// is none. A helper from before `--stop-signal SIGKILL` is replaced so it does not hold shutdown for 10 s.
 pub fn keep(existing: Option<str>, image: str) -> Keep {
     let .Some(said) = existing else { return .Create }
-    if said == "true $image" { .Reuse } else { .Replace }
+    if said == "true $image SIGKILL" { .Reuse } else { .Replace }
 }
 
 /// The kept helper's name on this side.
@@ -50,7 +51,7 @@ pub fn start(images: ic.sandbox.egress.helper.Images) -> Follower
 {
     let side = ic.sandbox.side.here().wire()
     let name = kept_name(side)
-    let existing = ic.docker.inspect(name, "{{.State.Running}} {{.Image}}")
+    let existing = ic.docker.inspect(name, "{{.State.Running}} {{.Image}} {{.Config.StopSignal}}")
     let last = "no image on this engine has nft: update the sandbox, or name one that does in IC_EGRESS_IMAGE"
     for image in images.all {
         if keep(existing, image) != .Reuse {

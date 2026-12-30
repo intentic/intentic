@@ -16,11 +16,14 @@ pub fn body(asked: bool) -> std.json.Value {
     if asked { ic.json.object([("askedAt", ic.json.str(ic.sandbox.inside.NOW))]) } else { ic.json.object([]) }
 }
 
+/// Whether this run asks restarted sandboxes to resume cut turns (`--no-resume` clears it).
+pub fn asked() -> bool needs { ic.sandbox.Asked } { !(ic.sandbox.Asked.manner().resume is .Decline) }
+
 /// Before ic restarts or recreates `container`: ask its next boot to resume the turns this cuts. Nothing for a
 /// container that is not running, which has no turn to cut. Best-effort: the restart is the point, and a container too
 /// wedged to take the file is about to be restarted anyway. Returns whether the ask was left.
 pub fn ask(container: str) -> bool needs { ic.docker.Cli, ic.sandbox.Asked, std.sys.Clock, std.sys.Fs } {
     if !ic.sandbox.inside.running(container) { return false }
-    let asked = !(ic.sandbox.Asked.manner().resume is .Decline)
-    ic.sandbox.inside.write_stamped(container, FILE, body(asked)) is .Some(_) && asked
+    let want = asked()
+    ic.sandbox.inside.write_stamped(container, FILE, body(want)) is .Some(_) && want
 }
