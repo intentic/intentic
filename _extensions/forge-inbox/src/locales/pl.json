@@ -45,8 +45,8 @@
         "malware": "{count} alert o malware | {count} alerty o malware | {count} alertów o malware",
         "dependabot": "{count} podatny pakiet | {count} podatne pakiety | {count} podatnych pakietów",
         "codeScanning": "{count} alert skanowania kodu | {count} alerty skanowania kodu | {count} alertów skanowania kodu",
-        "nextBatch": "następna partia {when}",
-        "nextBatchSoon": "następna partia za kilka minut",
+        "nextBatch": "gotowe dla agenta {when}",
+        "nextBatchSoon": "gotowe dla agenta za kilka minut",
         "fixedPushed": "naprawione w {sha}, wypchnięte",
         "fixedLocal": "naprawione w {sha}, jeszcze nie wypchnięte",
         "closeIt": "naprawione w {sha}: zamknij",
@@ -151,11 +151,16 @@
         "comments": "{count} komentarz | {count} komentarze | {count} komentarzy",
         "deleted": "usunięte konto"
     },
+    "severity": {
+        "critical": "Krytyczny",
+        "high": "Wysoki",
+        "medium": "Średni",
+        "low": "Niski"
+    },
     "package": {
-        "fixedIn": "naprawione w {version}",
-        "noFix": "brak naprawionej wersji",
-        "dev": "tylko deweloperskie",
-        "more": "i {count} więcej"
+        "update": "zaktualizuj do {version}",
+        "noFix": "brak poprawki",
+        "dev": "tylko deweloperskie"
     },
     "scanners": {
         "off": "Alerty Dependabota są wyłączone w {count} repozytorium. | Alerty Dependabota są wyłączone w {count} repozytoriach. | Alerty Dependabota są wyłączone w {count} repozytoriach.",

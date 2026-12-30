@@ -20,8 +20,7 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
 import { agentAsked, agentFree, loudPress, owedOf } from "./owed";
-import PackageList from "./PackageList.vue";
-import { descriptionOf, handleOf, type SectionId } from "./sections";
+import { descriptionOf, handleOf, type SectionId, titleOf } from "./sections";
 import type { Item, ItemAction } from "./wire";
 
 // One issue, pull request or batch of security alerts: its kind by glyph, its title as its author wrote it (text, never markup), the one line of
@@ -144,7 +143,7 @@ const presses = computed<ActionItem[]>(() => {
     return items;
 });
 
-const description = computed(() => descriptionOf(item, now, labels));
+const description = computed(() => descriptionOf(item, now, labels, open));
 const { mobile } = useDevice();
 </script>
 
@@ -152,7 +151,7 @@ const { mobile } = useDevice();
     <DisclosureRow
         :icon="icon"
         :tone="tone"
-        :title="item.title"
+        :title="titleOf(item)"
         :description="description"
         :toggle-label="item.kind === `issue` ? `${t(`kind.issue`)} ${handleOf(item)}` : item.kind === `pull` ? `${t(`kind.pull`)} ${handleOf(item)}` : handleOf(item)"
         :open="open"
@@ -184,14 +183,14 @@ const { mobile } = useDevice();
         </template>
         <template #below>
             <div class="flex flex-col gap-2">
+                <!-- A batch says what is wrong first; there is little else to press on one. What was written on an issue is long. -->
+                <AlertList v-if="item.alerts" :item="item" />
                 <div class="flex flex-wrap gap-2 pt-1">
                     <Button v-for="action in presses" :key="action.id" :label="action.label" size="small" tier="boring" :disabled="action.disabled" @click="action.run($event.currentTarget as HTMLElement)">
                         <template #icon><Icon :name="action.icon" /></template>
                     </Button>
                 </div>
-                <PackageList v-if="item.alerts && item.kind === `dependabot`" :alerts="item.alerts" :page="item.url" />
-                <AlertList v-else-if="item.alerts" :alerts="item.alerts" />
-                <ItemEvidence v-else :item="item" :open="open" :now="now" />
+                <ItemEvidence v-if="item.alerts === undefined" :item="item" :open="open" :now="now" />
             </div>
         </template>
     </DisclosureRow>

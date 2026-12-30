@@ -5,7 +5,7 @@ import { t } from "./i18n.js";
 import { agentAsked, atWork, breakage, loudPress, owedOf, troubling } from "./owed";
 import { post } from "./presses";
 import { unwatched } from "./scanners";
-import { factOf, handleOf } from "./sections";
+import { factOf, handleOf, titleOf } from "./sections";
 import { fixCardOf, fixRequestOf, polled, refreshPoll, snapshotQuery } from "./useInbox";
 import { type FixResponse, type Item, type RepoState, routes, type Snapshot } from "./wire";
 
@@ -44,7 +44,7 @@ export const findingOf = (item: Item): InboxFinding => {
     return {
         id: item.id,
         facet: `forge`,
-        title: item.title,
+        title: titleOf(item),
         where: item.repo,
         ref: handleOf(item),
         move: moveOf(item),

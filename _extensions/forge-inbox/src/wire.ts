@@ -89,6 +89,8 @@ export const AlertSchema = z.object({
     number: z.number().int().positive(),
     // The scanner's rule, or for a dependency the package.
     rule: z.string(),
+    // What is wrong in a few plain words, where the scanner says it; a dependency goes by its package.
+    title: z.string().optional(),
     severity: z.enum([`critical`, `high`, `medium`, `low`]),
     // Shown as text, never markup: a scanner quotes what it found.
     message: z.string(),
@@ -100,6 +102,9 @@ export const AlertSchema = z.object({
     url: z.string(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
+
+/** What an alert is called: its scanner's words for it, else its rule, which for a dependency is the package. */
+export const alertName = (alert: Pick<Alert, `rule` | `title`>): string => alert.title ?? alert.rule;
 
 export const ItemSchema = z.object({
     // `<repo>:<kind>:<number>`, stable across rounds: GitLab numbers issues and merge requests apart. A batch of alerts

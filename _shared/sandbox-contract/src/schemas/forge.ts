@@ -98,6 +98,7 @@ export const ForgeAlertSchema = z.object({
     kind: ForgeAlertKindSchema.describe("Which scanner's list it is on."),
     number: z.number().int().positive().describe("Its number on that list, which is not an issue's number."),
     rule: z.string().describe("What it is about: the scanner's rule, or for a dependency the package."),
+    title: z.string().optional().describe("What is wrong in a few plain words, for a code scanning alert whose scanner says it. A dependency's is its package."),
     severity: ForgeAlertSeveritySchema.describe("How bad the scanner says it is."),
     message: z.string().describe("The scanner's one line on this place, or the advisory's summary."),
     path: z.string().optional().describe("The file it points at: for a dependency, the manifest or lockfile that names the package."),

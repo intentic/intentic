@@ -1,4 +1,4 @@
-import type { Alert, AlertKind, Item, RepoState } from "../wire.js";
+import { type Alert, type AlertKind, alertName, type Item, type RepoState } from "../wire.js";
 import type { State } from "./state.js";
 
 /* GITHUB'S SECURITY ALERTS, A BATCH AN AGENT (2026-12-22). A malware alert is rare and urgent, so it is handed over the
@@ -72,19 +72,13 @@ export const batched = (batches: Batches, repo: string, open: readonly Alert[], 
     return next;
 };
 
-// What a batch is about, the first few named: its packages, the worst first, or its rules, the most frequent first
-// (`js/file-system-race ×3, js/bad-tag-filter +2`).
-const NAMED = 3;
+// What a batch is about, the worst first: a few packages by name (`tar, undici, zod +2`), or the first thing a code scanner
+// found, which is a sentence of its own (`Insecure temporary file +2`).
+const NAMED: Readonly<Record<AlertKind, number>> = { malware: 3, dependabot: 3, "code-scanning": 1 };
 const aboutOf = (kind: AlertKind, alerts: readonly Alert[]): string => {
-    const counts = new Map<string, number>();
-    for (const alert of alerts) {
-        counts.set(alert.rule, (counts.get(alert.rule) ?? 0) + 1);
-    }
-    const names =
-        kind === `dependabot`
-            ? [...counts.keys()]
-            : [...counts].toSorted((left, right) => right[1] - left[1]).map(([rule, count]) => (count === 1 ? rule : `${rule} ×${count}`));
-    return `${names.slice(0, NAMED).join(`, `)}${names.length > NAMED ? ` +${names.length - NAMED}` : ``}`;
+    const names = [...new Set(alerts.map(alertName))];
+    const more = names.length - NAMED[kind];
+    return `${names.slice(0, NAMED[kind]).join(`, `)}${more > 0 ? ` +${more}` : ``}`;
 };
 
 /** Each batch of `repo` with an alert still open, as an item: its open alerts, and the agent press as its only one. The

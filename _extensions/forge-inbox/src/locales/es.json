@@ -45,8 +45,8 @@
         "malware": "{count} alerta de malware | {count} alertas de malware",
         "dependabot": "{count} paquete vulnerable | {count} paquetes vulnerables",
         "codeScanning": "{count} alerta de análisis de código | {count} alertas de análisis de código",
-        "nextBatch": "próximo lote {when}",
-        "nextBatchSoon": "próximo lote en unos minutos",
+        "nextBatch": "listo para un agente {when}",
+        "nextBatchSoon": "listo para un agente en unos minutos",
         "fixedPushed": "arreglada en {sha}, subida",
         "fixedLocal": "arreglada en {sha}, aún sin subir",
         "closeIt": "arreglada en {sha}: ciérrala",
@@ -151,11 +151,16 @@
         "comments": "{count} comentario | {count} comentarios",
         "deleted": "una cuenta eliminada"
     },
+    "severity": {
+        "critical": "Crítica",
+        "high": "Alta",
+        "medium": "Media",
+        "low": "Baja"
+    },
     "package": {
-        "fixedIn": "corregido en {version}",
-        "noFix": "aún sin versión corregida",
-        "dev": "solo desarrollo",
-        "more": "y {count} más"
+        "update": "actualizar a {version}",
+        "noFix": "aún sin corrección",
+        "dev": "solo desarrollo"
     },
     "scanners": {
         "off": "Las alertas de Dependabot están desactivadas en {count} repositorio. | Las alertas de Dependabot están desactivadas en {count} repositorios.",

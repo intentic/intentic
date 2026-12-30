@@ -330,7 +330,7 @@ describe("github's security alerts", () => {
     const scanned = (number: number, rule: object = { security_severity_level: "high" }) => ({
         number,
         html_url: `https://github.com/intentic/intentic/security/code-scanning/${number}`,
-        rule: { id: "js/remote-property-injection", severity: "warning", ...rule },
+        rule: { id: "js/remote-property-injection", name: "js/remote-property-injection", description: "Remote property injection", severity: "warning", ...rule },
         most_recent_instance: { message: { text: "A property name to write to depends on a user-provided value.\nA property name to write to depends on a user-provided value." }, location: { path: "src/appsRoute.ts", start_line: 39 } },
     });
     const malware = {
@@ -380,6 +380,7 @@ describe("github's security alerts", () => {
                 kind: "code-scanning",
                 number: 1032,
                 rule: "js/remote-property-injection",
+                title: "Remote property injection",
                 severity: "high",
                 message: "A property name to write to depends on a user-provided value.",
                 path: "src/appsRoute.ts",
@@ -388,6 +389,31 @@ describe("github's security alerts", () => {
             },
             expect.objectContaining({ number: 19, severity: "medium" }),
         ]);
+    });
+
+    // Scorecard's answers on 2026-12-30: its description only repeats the rule's name, and most name no file.
+    it("names a Scorecard alert by what it found, without the score, the page pointer or the file that is none", async () => {
+        const scorecard = (number: number, name: string, text: string, path = "no file associated with this alert") => ({
+            number,
+            html_url: `https://github.com/intentic/intentic/security/code-scanning/${number}`,
+            rule: { id: `${name}ID`, name, description: name, severity: "error", security_severity_level: "high" },
+            most_recent_instance: { message: { text: `${text}\nClick Remediation section below to solve this issue` }, location: { path, start_line: 1 } },
+        });
+        const { client } = github({
+            "GET /dependabot/alerts": [],
+            "GET /code-scanning/alerts": [
+                scorecard(19, "Vulnerabilities", "score is 7: 3 existing vulnerabilities detected:\nWarn: Project is vulnerable to: https://osv.dev/RUSTSEC-2026-0740"),
+                scorecard(20, "DependencyUpdateTool", "score is 0: no update tool detected -- score normalized to 0:\nWarn: none"),
+                scorecard(21, "PinnedDependencies", "score is 7: npmCommand not pinned by hash", "Dockerfile"),
+            ],
+        });
+        const alerts = (await client.alerts?.(GITHUB))?.alerts ?? [];
+        expect(alerts.map(({ title, path, line }) => [title, path, line])).toEqual([
+            ["3 existing vulnerabilities detected", undefined, undefined],
+            ["No update tool detected", undefined, undefined],
+            ["npmCommand not pinned by hash", "Dockerfile", 1],
+        ]);
+        expect(alerts[0]?.message).toBe("score is 7: 3 existing vulnerabilities detected: Warn: Project is vulnerable to: https://osv.dev/RUSTSEC-2026-0740");
     });
 
     it("reads on past a full page, so an alert already handed out is never taken for closed", async () => {

@@ -34,7 +34,13 @@ const CodeScanningSchema = z.object({
     number: z.number(),
     html_url: z.string(),
     // `security_severity_level` is only on a security rule; `severity` is what any linter's rule carries.
-    rule: z.object({ id: z.string(), severity: z.string().nullable().optional(), security_severity_level: SeveritySchema.nullable().optional() }),
+    rule: z.object({
+        id: z.string(),
+        name: z.string().nullable().optional(),
+        description: z.string().nullable().optional(),
+        severity: z.string().nullable().optional(),
+        security_severity_level: SeveritySchema.nullable().optional(),
+    }),
     most_recent_instance: z.object({
         message: z.object({ text: z.string().optional() }).optional(),
         location: z.object({ path: z.string().optional(), start_line: z.number().optional() }).optional(),
@@ -64,17 +70,34 @@ const dependencyOf =
         };
     };
 
+// What Scorecard puts around what it found (seen 2026-12-30): its score, a pointer to a part of GitHub's own page, and in
+// place of a file, words saying there is none.
+const SCORE = /^score is -?\d+: | -- score normalized to -?\d+/gu;
+const PAGE_POINTER = /^Click Remediation section below/u;
+const NO_FILE = "no file associated with this alert";
+
+// The alert's name in plain words. CodeQL describes its rule ("Insecure temporary file"). Scorecard only repeats the
+// rule's name there ("SAST"), and says what it found on its message's first line, in lower case.
+const titleOf = ({ id, name, description }: z.infer<typeof CodeScanningSchema>["rule"], said: string): string | undefined => {
+    const described = description && description !== id && description !== name ? description : said.replaceAll(SCORE, "").replace(/:$/u, "");
+    const title = described.trim().replace(/^[a-z]+\b/u, (word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`);
+    return title === "" ? undefined : title.slice(0, MESSAGE_KEPT);
+};
+
 const codeScanningOf = (alert: z.infer<typeof CodeScanningSchema>): ForgeAlert => {
     const { message, location } = alert.most_recent_instance;
+    // CodeQL says a line once for each way the value gets there, often the same line many times over.
+    const lines = [...new Set((message?.text ?? "").split("\n"))].filter((line) => !PAGE_POINTER.test(line));
+    const placed = location?.path !== NO_FILE;
     return {
         kind: "code-scanning",
         number: alert.number,
         rule: alert.rule.id,
+        ...opt("title", titleOf(alert.rule, lines[0] ?? "")),
         severity: codeSeverity(alert.rule),
-        // CodeQL says a line once for each way the value gets there, often the same line many times over.
-        message: [...new Set((message?.text ?? "").split("\n"))].join(" ").slice(0, MESSAGE_KEPT),
-        ...opt("path", location?.path),
-        ...opt("line", location?.start_line === undefined || location.start_line < 1 ? undefined : location.start_line),
+        message: lines.join(" ").slice(0, MESSAGE_KEPT),
+        ...opt("path", placed ? location?.path : undefined),
+        ...opt("line", !placed || location?.start_line === undefined || location.start_line < 1 ? undefined : location.start_line),
         url: alert.html_url,
     };
 };

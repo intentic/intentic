@@ -10,8 +10,8 @@ import { t } from "./i18n.js";
 import { attentionOf } from "./owed";
 import { post } from "./presses";
 import { unwatched } from "./scanners";
-import { handleOf } from "./sections";
-import { type Detail, type FixRequest, type FixResponse, type Item, routes, type Snapshot } from "./wire";
+import { titleOf } from "./sections";
+import { type Detail, type FixRequest, type FixResponse, type Item, refOf, routes, type Snapshot } from "./wire";
 
 /* THE VIEW'S DATA: the backend's snapshot (src/server: the last round of reading the forges joined with the agents on
    each item), an item read whole when its row opens, and the agent press. The badge reads the same snapshot on its own
@@ -53,7 +53,7 @@ export const badge = (): ViewBadge | undefined => {
 
 // The card the agents board draws while an agent is started on `item`, from its press until the agent's own card arrives.
 export const fixCardOf = (item: Item): AgentLaunchCard => {
-    const words = { ref: handleOf(item), title: item.title };
+    const words = { ref: item.alerts === undefined ? refOf(item) : titleOf(item), title: item.title };
     return item.kind === `pull` ? { title: t(`launch.review`, words), note: t(`launch.reviewing`) } : { title: t(`launch.fix`, words), note: t(`launch.fixing`) };
 };
 

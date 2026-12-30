@@ -61,6 +61,15 @@ test(`vulnerable packages go out by package, twenty a day, each with all of its 
     expect(batchItems(batches, repo, open)[0]?.title).toBe(`tar, pkg-10, pkg-11 +17`);
 });
 
+test(`a code scanning batch is named by the worst thing found, in the scanner's words, and how many more kinds there are`, () => {
+    const open = [anAlert({ number: 1, title: `Potential file system race condition` }), anAlert({ number: 2, title: `Potential file system race condition` })];
+    const titled = (alerts: readonly Alert[]) => batchItems(batched({}, `intentic`, alerts, NOW), repo, alerts)[0]?.title;
+    expect(titled(open)).toBe(`Potential file system race condition`);
+    expect(titled([...open, anAlert({ number: 3, rule: `SASTID`, severity: `medium` }), anAlert({ number: 4, rule: `js/xss`, title: `Client-side cross-site scripting`, severity: `critical` })])).toBe(
+        `Client-side cross-site scripting +2`,
+    );
+});
+
 test(`what waits for the next batch is an item of its own, with no press, until it is cut`, () => {
     const batches = batched({}, `intentic`, many(1), NOW);
     const shown = (now: number): readonly (readonly unknown[])[] =>

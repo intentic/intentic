@@ -45,8 +45,8 @@
         "malware": "{count} malware alert | {count} malware alerts",
         "dependabot": "{count} vulnerable package | {count} vulnerable packages",
         "codeScanning": "{count} code scanning alert | {count} code scanning alerts",
-        "nextBatch": "next batch {when}",
-        "nextBatchSoon": "next batch in a few minutes",
+        "nextBatch": "ready for an agent {when}",
+        "nextBatchSoon": "ready for an agent in a few minutes",
         "fixedPushed": "fixed in {sha}, pushed",
         "fixedLocal": "fixed in {sha}, not pushed yet",
         "closeIt": "fixed in {sha}: close it",
@@ -151,11 +151,16 @@
         "comments": "{count} comment | {count} comments",
         "deleted": "a deleted account"
     },
+    "severity": {
+        "critical": "Critical",
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low"
+    },
     "package": {
-        "fixedIn": "fixed in {version}",
-        "noFix": "no fixed version yet",
-        "dev": "development only",
-        "more": "and {count} more"
+        "update": "update to {version}",
+        "noFix": "no fix yet",
+        "dev": "development only"
     },
     "scanners": {
         "off": "Dependabot alerts are off in {count} repository. | Dependabot alerts are off in {count} repositories.",

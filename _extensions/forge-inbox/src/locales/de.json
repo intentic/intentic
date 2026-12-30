@@ -45,8 +45,8 @@
         "malware": "{count} Malware-Warnung | {count} Malware-Warnungen",
         "dependabot": "{count} verwundbares Paket | {count} verwundbare Pakete",
         "codeScanning": "{count} Code-Scanning-Warnung | {count} Code-Scanning-Warnungen",
-        "nextBatch": "nächster Stapel {when}",
-        "nextBatchSoon": "nächster Stapel in wenigen Minuten",
+        "nextBatch": "bereit für einen Agenten {when}",
+        "nextBatchSoon": "bereit für einen Agenten in wenigen Minuten",
         "fixedPushed": "behoben in {sha}, gepusht",
         "fixedLocal": "behoben in {sha}, noch nicht gepusht",
         "closeIt": "behoben in {sha}: schließen",
@@ -151,11 +151,16 @@
         "comments": "{count} Kommentar | {count} Kommentare",
         "deleted": "ein gelöschtes Konto"
     },
+    "severity": {
+        "critical": "Kritisch",
+        "high": "Hoch",
+        "medium": "Mittel",
+        "low": "Niedrig"
+    },
     "package": {
-        "fixedIn": "behoben in {version}",
-        "noFix": "noch keine korrigierte Version",
-        "dev": "nur Entwicklung",
-        "more": "und {count} weitere"
+        "update": "auf {version} aktualisieren",
+        "noFix": "noch keine Korrektur",
+        "dev": "nur Entwicklung"
     },
     "scanners": {
         "off": "Dependabot-Warnungen sind in {count} Repository ausgeschaltet. | Dependabot-Warnungen sind in {count} Repositorys ausgeschaltet.",

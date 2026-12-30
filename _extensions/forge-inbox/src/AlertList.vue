@@ -1,23 +1,25 @@
 <script setup lang="ts">
-import { INK } from "./severity";
-import type { Alert } from "./wire";
+import { computed } from "vue";
+import { alertLinesOf } from "./alertLines";
+import { t } from "./i18n.js";
+import type { Item } from "./wire";
 
-// What opens under a batch of security alerts: each one still open, worst first, linked to its page on GitHub. The
-// scanner's words, drawn as text.
-defineProps<{ alerts: readonly Alert[] }>();
+// What opens under a batch of security alerts: how bad, what, and where, a line a problem (alertLines.ts). The names are a
+// scanner's, drawn as text.
+const { item } = defineProps<{ item: Item }>();
 
-const placeOf = (alert: Alert): string | undefined => (alert.line === undefined ? alert.path : `${alert.path}:${alert.line}`);
+const INK = { critical: `text-danger`, high: `text-warning`, medium: `text-muted`, low: `text-subtle` } as const;
+const lines = computed(() => alertLinesOf(item));
 </script>
 
 <template>
-    <ul class="flex flex-col gap-1.5 py-1">
-        <li v-for="alert in alerts" :key="alert.url" class="flex min-w-0 flex-col">
-            <div class="flex min-w-0 items-baseline gap-2 text-xs">
-                <span class="shrink-0" :class="INK[alert.severity]">{{ alert.severity }}</span>
-                <a :href="alert.url" target="_blank" rel="noopener" class="shrink-0 font-mono text-link underline-offset-2 hover:underline">{{ alert.rule }}</a>
-                <span class="min-w-0 truncate font-mono text-subtle">{{ placeOf(alert) }}</span>
+    <ul class="flex flex-col gap-1.5 pt-1">
+        <li v-for="line in lines" :key="line.name" class="flex min-w-0 items-baseline gap-2 text-sm">
+            <span class="w-14 shrink-0 text-xs" :class="INK[line.severity]">{{ t(`severity.${line.severity}`) }}</span>
+            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <a :href="line.url" target="_blank" rel="noopener" class="min-w-0 wrap-anywhere underline-offset-2 hover:underline">{{ line.name }}</a>
+                <span v-if="line.note" class="min-w-0 text-xs wrap-anywhere text-subtle">{{ line.note }}</span>
             </div>
-            <p class="text-sm break-words">{{ alert.message }}</p>
         </li>
     </ul>
 </template>

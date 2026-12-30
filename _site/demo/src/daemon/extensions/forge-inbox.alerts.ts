@@ -11,9 +11,10 @@ export interface DemoAlert {
     readonly kind: `code-scanning` | `dependabot`;
     readonly number: number;
     readonly rule: string;
+    readonly title?: string;
     readonly severity: string;
     readonly message: string;
-    readonly path: string;
+    readonly path?: string;
     readonly line?: number;
     readonly fixedIn?: string;
     readonly dev?: boolean;
@@ -22,14 +23,14 @@ export interface DemoAlert {
 
 type AlertRepo = Pick<DemoItem, `repo` | `host` | `project` | `url`>;
 
-const scanned = (repo: AlertRepo, number: number, severity: string, rule: string, path: string, line: number, message: string): DemoAlert => ({
+const scanned = (repo: AlertRepo, number: number, severity: string, rule: string, title: string, message: string, at: Pick<DemoAlert, `path` | `line`>): DemoAlert => ({
     kind: `code-scanning`,
     number,
     rule,
+    title,
     severity,
     message,
-    path,
-    line,
+    ...at,
     url: `${repo.url}/security/code-scanning/${number}`,
 });
 
@@ -79,13 +80,13 @@ export const alertBatches = (repo: AlertRepo, now: number): DemoItem[] => [
         `code-scanning`,
         now - 40 * MINUTE,
         [
-            scanned(repo, 39, `high`, `js/file-system-race`, `src/upload/receipts.ts`, 88, `The file may have changed since it was checked.`),
-            scanned(repo, 41, `high`, `js/file-system-race`, `scripts/seed-catalogue.ts`, 24, `The file may have changed since it was checked.`),
-            scanned(repo, 40, `medium`, `js/polynomial-redos`, `src/search/parseQuery.ts`, 17, `This regular expression that depends on library input may run slow on strings with many repetitions of ' '.`),
+            scanned(repo, 39, `high`, `js/file-system-race`, `Potential file system race condition`, `The file may have changed since it was checked.`, { path: `src/upload/receipts.ts`, line: 88 }),
+            scanned(repo, 41, `high`, `js/file-system-race`, `Potential file system race condition`, `The file may have changed since it was checked.`, { path: `scripts/seed-catalogue.ts`, line: 24 }),
+            scanned(repo, 40, `medium`, `js/polynomial-redos`, `Polynomial regular expression used on uncontrolled data`, `This regular expression that depends on library input may run slow on strings with many repetitions of ' '.`, { path: `src/search/parseQuery.ts`, line: 17 }),
         ],
         {
             id: `${repo.repo}:code-scanning:41`,
-            title: `js/file-system-race ×2, js/polynomial-redos`,
+            title: `Potential file system race condition +1`,
             lane: `fix`,
             actions: [`fix`],
             agent: { conversationId: `forge-${repo.repo}-code-scanning-41`, attempt: 1, stance: `working`, label: `Agent working`, said: `working`, hint: `An agent is working on this.` },
@@ -95,7 +96,12 @@ export const alertBatches = (repo: AlertRepo, now: number): DemoItem[] => [
         repo,
         `code-scanning`,
         now - 40 * MINUTE,
-        [scanned(repo, 43, `medium`, `js/incomplete-sanitization`, `src/search/highlight.ts`, 31, `This replaces only the first occurrence of '<'.`)],
-        { id: `${repo.repo}:code-scanning:waiting`, title: `js/incomplete-sanitization`, lane: `others`, actions: [], batchAt: now - 40 * MINUTE + DAY },
+        [
+            scanned(repo, 43, `high`, `js/insecure-temporary-file`, `Insecure temporary file`, `Insecure creation of file in the os temp dir.`, { path: `tools/export/worker.mjs`, line: 377 }),
+            // Scorecard's, about the repository as a whole: no file.
+            scanned(repo, 44, `high`, `VulnerabilitiesID`, `3 existing vulnerabilities detected`, `score is 7: 3 existing vulnerabilities detected: Warn: Project is vulnerable to: https://osv.dev/RUSTSEC-2026-0740`, {}),
+            scanned(repo, 42, `medium`, `SASTID`, `SAST tool detected but not run on all commits`, `score is 7: SAST tool detected but not run on all commits: Warn: 0 commits out of 1 are checked with a SAST tool`, {}),
+        ],
+        { id: `${repo.repo}:code-scanning:waiting`, title: `Insecure temporary file +2`, lane: `others`, actions: [], batchAt: now - 40 * MINUTE + DAY },
     ),
 ];

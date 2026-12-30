@@ -3,7 +3,9 @@ import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "./i18n.js";
 import { aBatch, anAgent, anAlert, anIssue, aPull, DAY, NOW } from "./item.testing.js";
 import { manifest } from "./manifest.js";
-import { descriptionOf, packagesOf, repoGroupsOf, sectionsOf, telling } from "./sections.js";
+import { alertLinesOf } from "./alertLines.js";
+import { descriptionOf, repoGroupsOf, sectionsOf, telling, titleOf } from "./sections.js";
+import type { Alert } from "./wire.js";
 
 /* The order a reader sees: sections by what they owe, repositories by how much; and what a batch of alerts reads as. */
 
@@ -56,21 +58,62 @@ test(`a row's line starts with the number as its forge writes it, and ends with 
     expect(descriptionOf(aPull({ host: `gitlab` }), NOW)).toMatch(/^!71 · /u);
 });
 
-test(`vulnerable packages read one line a package: its worst alert, and the version that settles all of them`, () => {
-    const advisory = (rule: string, number: number, fixedIn: string | undefined, dev?: boolean) =>
-        anAlert({ kind: `dependabot`, rule, number, fixedIn, dev, path: `pnpm-lock.yaml` });
-    const alerts = [
-        advisory(`tar`, 1, `7.5.9`, true),
-        advisory(`tar`, 2, `7.5.10`, true),
-        advisory(`zod`, 3, `3.22.3`),
-        advisory(`zod`, 4, undefined),
-    ];
-    expect(packagesOf(alerts).map((one) => [one.name, one.worst.number, one.more, one.paths, one.fixedIn, one.dev])).toEqual([
-        [`tar`, 1, 1, [`pnpm-lock.yaml`], `7.5.10`, true],
-        [`zod`, 3, 1, [`pnpm-lock.yaml`], undefined, false],
+test(`a batch goes by how much it holds, and its line says what, until it is open and lists it`, () => {
+    const batch = aBatch({ title: `Insecure temporary file +1`, alerts: [anAlert(), anAlert({ number: 2 })], author: undefined });
+    const waiting = { ...batch, lane: `others` as const, batchAt: NOW + DAY };
+    expect(titleOf(batch)).toBe(`2 code scanning alerts`);
+    expect(titleOf(anIssue({ title: `Broken` }))).toBe(`Broken`);
+    expect(descriptionOf(batch, NOW)).toBe(`Insecure temporary file +1 · 1d ago`);
+    expect(descriptionOf(waiting, NOW)).toMatch(/^Insecure temporary file \+1 · ready for an agent \w+/u);
+    expect(descriptionOf(waiting, NOW, [], true)).toMatch(/^ready for an agent \w+/u);
+    expect(descriptionOf({ ...waiting, batchAt: NOW }, NOW, [], true)).toBe(`ready for an agent in a few minutes`);
+    // An issue's number is nowhere else on its row.
+    expect(descriptionOf(anIssue(), NOW, [], true)).toMatch(/^#72 · /u);
+});
+
+test(`vulnerable packages read one line a package: its worst severity, and the update that settles all of its alerts`, () => {
+    const advisory = (rule: string, number: number, fixedIn: string | undefined, over: Partial<Alert> = {}) =>
+        anAlert({ kind: `dependabot`, rule, number, fixedIn, path: `pnpm-lock.yaml`, ...over });
+    const batch = aBatch({
+        kind: `dependabot`,
+        alerts: [
+            advisory(`tar`, 1, `7.5.9`, { dev: true }),
+            advisory(`tar`, 2, `7.5.10`, { dev: true, severity: `low` }),
+            advisory(`zod`, 3, `3.22.3`, { severity: `medium` }),
+            advisory(`zod`, 4, undefined, { severity: `medium` }),
+            advisory(`hono`, 5, `4.1.0`, { severity: `low` }),
+        ],
+    });
+    expect(titleOf(batch)).toBe(`3 vulnerable packages`);
+    expect(alertLinesOf(batch)).toEqual([
+        { name: `tar`, severity: `high`, note: `update to 7.5.10 · development only`, url: `https://github.com/intentic/intentic/security/dependabot?q=is%3Aopen+package%3Atar` },
+        { name: `zod`, severity: `medium`, note: `no fix yet`, url: `https://github.com/intentic/intentic/security/dependabot?q=is%3Aopen+package%3Azod` },
+        { name: `hono`, severity: `low`, note: `update to 4.1.0`, url: `https://github.com/intentic/intentic/security/dependabot/5` },
     ]);
-    const batch = aBatch({ kind: `dependabot`, alerts, author: undefined });
-    expect(descriptionOf(batch, NOW)).toBe(`2 vulnerable packages · 1d ago`);
-    expect(descriptionOf({ ...batch, lane: `others`, batchAt: NOW + DAY }, NOW)).toMatch(/^2 vulnerable packages · next batch \w+/u);
-    expect(descriptionOf({ ...batch, lane: `others`, batchAt: NOW }, NOW)).toBe(`2 vulnerable packages · next batch in a few minutes`);
+});
+
+test(`code scanning alerts read one line a problem, by its plain name and its files, and by its rule where it has no name`, () => {
+    const race = (number: number, path: string) => anAlert({ number, title: `Potential file system race condition`, path, line: number });
+    const lines = alertLinesOf(
+        aBatch({
+            alerts: [
+                race(1, `src/a.ts`),
+                race(2, `src/b.ts`),
+                race(2, `src/b.ts`),
+                race(3, `c.ts`),
+                anAlert({ number: 4, rule: `VulnerabilitiesID`, title: `3 existing vulnerabilities detected`, path: undefined, line: undefined }),
+                anAlert({ number: 5, rule: `js/redos`, path: `src/d.ts`, line: undefined }),
+            ],
+        }),
+    );
+    expect(lines.map(({ name, note }) => [name, note])).toEqual([
+        [`Potential file system race condition`, `a.ts:1, b.ts:2 +1`],
+        [`3 existing vulnerabilities detected`, undefined],
+        [`js/redos`, `d.ts`],
+    ]);
+    expect(lines.map(({ url }) => url)).toEqual([
+        `https://github.com/intentic/intentic/security/code-scanning?query=is%3Aopen+rule%3Ajs%2Ffile-system-race`,
+        `https://github.com/intentic/intentic/security/code-scanning/4`,
+        `https://github.com/intentic/intentic/security/code-scanning/5`,
+    ]);
 });
