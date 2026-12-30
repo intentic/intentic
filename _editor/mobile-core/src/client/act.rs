@@ -4,9 +4,7 @@
 use super::Client;
 use super::daemon::Way;
 use super::id_words::{LETTERS, WORDS};
-use crate::bridge::{
-    AgentHit, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions,
-};
+use crate::bridge::{AgentHit, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions};
 use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::Endpoint;
