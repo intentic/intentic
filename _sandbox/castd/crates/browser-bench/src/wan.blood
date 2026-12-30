@@ -53,6 +53,8 @@ struct WanConfig {
     label: str
     /// When the page asks for a keyframe, as a decoder that lost the stream would: seconds into the measurement.
     keyframes: Vec<f64>
+    /// Whether the page offers FlexFEC, as a browser that has it does by itself.
+    flexfec: bool
 }
 
 /// What the server did, every quarter second of the measurement.
@@ -75,7 +77,7 @@ struct Sample {
     /// The track's congestion estimate and its modelled queue, when the pictures ride one.
     estimate_kbps: Option<f64>
     queue_ms: Option<f64>
-    /// Whether the track's packets go out twice, and the loss its policy reads off the link.
+    /// Whether the track's packets go out twice or with parity, and the loss its policy reads off the link.
     copies: Option<bool>
     loss: Option<f64>
 }
@@ -236,6 +238,7 @@ fn wan(args: [str], cores: u64) -> u8 needs { Machine, cast.encoder.Encoders, ca
     let config: WanConfig = WanConfig {
         session: WAN, token: token(WAN), mode: option(args, "--mode") ?? "dc", seconds, warmup: number(args, "--warmup", 4.0),
         label: option(args, "--label") ?? "", keyframes,
+        flexfec: std.sys.Env.var("BENCH_FLEXFEC") != .Some("0"),
     }
     let page: Vec<u8> = read_file(args, "--page")?
     let video: cast.video.VideoConfig = cast.video.VideoConfig { max_kbps: number(args, "--max-kbps", 30_000.0).to_u32(), ..video_of(cores, fps, [encoder]) }

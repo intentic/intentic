@@ -56,10 +56,17 @@ fn pictures() -> cast.rtc.Pictures { cast.rtc.Pictures { trackable: true, profil
 /// Connects one more viewer. Answers its peer's name and castd's answer.
 fn World.connect(mut w: World, has_track: bool, pictures: cast.rtc.Pictures) -> cast.rtc.Accepted
 needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { cast.rtc.Refused, rtc.Refused, rtc.sdp.Unreadable } {
+    w.meet(has_track, false, pictures)?
+}
+
+/// `parity` says whether the viewer says it takes that. It passes over what comes of it, and reports it lost.
+fn World.meet(mut w: World, has_track: bool, parity: bool, pictures: cast.rtc.Pictures) -> cast.rtc.Accepted
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { cast.rtc.Refused, rtc.Refused, rtc.sdp.Unreadable } {
     let count = w.viewers.len()
     w.viewers.push_linear(cast.rtc.viewer.Viewer.new(addresses(count), UNIX))
     let offer = w.viewers[count].offer(has_track)
     if offer.contains("m=video") != has_track { fail rtc.Refused { why: offer } }
+    if parity { offer = "${offer.replace(" 45 46\r\n", " 45 46 49\r\n")}a=rtpmap:49 flexfec-03/90000\r\n" }
     let accepted = w.host.accept(offer, pictures, w.now)?
     w.viewers[count].answer(accepted.answer, w.now)?
     accepted
@@ -381,6 +388,26 @@ test "copies go on over a long link that loses some, and the environment's word 
         w.run(SECOND)
         assert w.host.link(peer) is .Some(link) && link.copies
         assert w.lines.any({ line => line == "rtc: the track's packets go out twice (round trip unknown, loss 0.00%)" })
+    }
+}
+
+test "a viewer that takes parity gets that in the copies' place, and the pictures are left its share" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(cast.rtc.Config { copies: .Some(true), ..lite() })
+        defer World.free(move w)
+        let peer = w.meet(true, true, pictures())?.peer
+        w.run(SECOND)
+        assert w.lines.any({ line => line.starts_with("rtc: the track's packets go out with parity (") })
+        for i in 0u64..60 {
+            let unit = idr(1)
+            unit.push_bytes(Vec.filled(8000, 7u8))
+            assert w.host.send(peer, .Frame { unit, captured: w.now, key: i == 0 }, w.now)
+            w.run(16 * MS)
+        }
+        let share: f64 = 0.0
+        if w.host.link(peer) is .Some(link) { share = (link.media_kbps ?? 0.0) / (link.estimate_kbps ?? 1.0) }
+        // Copies would leave them half. Parity leaves more where the link is short of room, and a little less where it is not.
+        assert share > 0.45 && share < 0.7 && (share - 0.5).abs() > 0.001
     }
 }
 

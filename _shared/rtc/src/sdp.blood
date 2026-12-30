@@ -73,6 +73,8 @@ pub struct Media {
     /// The streams it will send: a picture's, and the one lost packets are sent again on.
     pub ssrc: Option<u32> = .None
     pub rtx_ssrc: Option<u32> = .None
+    /// The payload type of parity it takes: FlexFEC, as its third draft has it.
+    pub fec: Option<u8> = .None
 }
 
 pub struct Extension { pub id: u8, pub uri: str }
@@ -310,11 +312,12 @@ priv fn media_attribute(mut media: Media, mut formats: Vec<Format>, name: str, r
     }
 }
 
-/// Turns the formats of the last m-line into the ones that are H.264 or AV1, in their order.
+/// Turns the formats of the last m-line into the ones that are H.264 or AV1, in their order, and finds its parity.
 priv fn finish(mut medias: Vec<Media>, mut formats: Vec<Format>) {
     if medias.is_empty() { return }
     let last = medias.len() - 1
     for format in formats {
+        if format.name == "flexfec-03/90000" && medias[last].fec is .None { medias[last].fec = .Some(format.pt) }
         let coding: Option<Coding> = match format.name {
             "h264/90000" => h264_of(format.parameters),
             "av1/90000" => av1_of(format.parameters),

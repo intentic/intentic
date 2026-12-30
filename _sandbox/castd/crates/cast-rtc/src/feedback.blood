@@ -17,7 +17,8 @@ priv const AHEAD_AT_MOST: f64 = 500.0
 /// retransmission behind it.
 pub struct Feedback {
     priv estimate: Option<f64>
-    priv has_copies: bool
+    /// The pictures' share of what goes out for them, with what makes up for losses unasked ([[Copies]]).
+    priv media: f64
     /// The share of packets the link loses as [[Copies]] reads it.
     priv lost: f64
     /// Bytes in the bucket, and as of when.
@@ -30,20 +31,20 @@ pub struct Feedback {
 }
 
 pub fn Feedback.new() -> Feedback {
-    Feedback { estimate: .None, has_copies: false, lost: 0.0, ahead: 0.0, at: .None, unsent_since: .None, base: .None }
+    Feedback { estimate: .None, media: 1.0, lost: 0.0, ahead: 0.0, at: .None, unsent_since: .None, base: .None }
 }
 
 /// None until there is one.
 pub fn Feedback.estimate_kbps(f: Feedback) -> Option<f64> { f.estimate }
 
-/// What of the estimate the pictures may take: all of it, or half while the track's packets go out twice: the copies are
+/// What of the estimate the pictures may take: all of it, or their share while copies or parity go out with them. Those are
 /// paced and counted by the estimate as the pictures are, so pictures sent at the whole estimate would leave them no room.
 pub fn Feedback.media_kbps(f: Feedback) -> Option<f64> {
-    f.estimate.map({ move kbps => if f.has_copies { kbps / 2.0 } else { kbps } })
+    f.estimate.map({ move kbps => kbps * f.media })
 }
 
-/// Whether the track's packets go out twice, each again a little behind itself ([[Copies]]).
-pub fn Feedback.copies(f: Feedback) -> bool { f.has_copies }
+/// Whether what makes up for losses goes out unasked ([[Copies]]).
+pub fn Feedback.copies(f: Feedback) -> bool { f.media < 1.0 }
 
 /// The share of packets the link loses, as the copies' policy reads it. 0 until it read some.
 pub fn Feedback.loss(f: Feedback) -> f64 { f.lost }
@@ -53,9 +54,9 @@ pub fn Feedback.set_estimate(mut f: Feedback, kbps: u64, now: u64) {
     f.estimate = .Some(std.num.max(kbps, 1).to_f64())
 }
 
-pub fn Feedback.set_copies(mut f: Feedback, on: bool, now: u64) {
+pub fn Feedback.set_media(mut f: Feedback, share: f64, now: u64) {
     f.drain(now)
-    f.has_copies = on
+    f.media = share
 }
 
 pub fn Feedback.set_loss(mut f: Feedback, share: f64) { f.lost = share }
@@ -123,9 +124,10 @@ priv const COPIES_SAMPLES_MIN: u64 = 6
 /// browser hands an H.264 picture to its decoder only once every packet before it has arrived (libwebrtc's packet
 /// buffer), so a lost packet holds the picture, and every one behind it, until the resend its NACK asked for arrives, a
 /// round trip later: on a long link with steady loss the picture stalls at every loss. With a copy just behind each
-/// packet a loss holds nothing unless the copy is lost too, so not so close behind that one burst takes both. The copies take their part of the congestion estimate, which
-/// the encoder leaves them ([[Feedback.media_kbps]]), so they go on only where the round trip is long and loss steady,
-/// and off again once either is not.
+/// packet a loss holds nothing unless the copy is lost too, so not so close behind that one burst takes both. A viewer
+/// that takes parity gets that in their place ([[rtc.fec]]): the same for fewer bytes. The copies take their part of
+/// the congestion estimate, which the encoder leaves them ([[Feedback.media_kbps]]), so they go on only where the round
+/// trip is long and loss steady, and off again once either is not.
 pub struct Copies {
     /// The last samples, oldest first: the share of packets lost in the second before each, and the round trip.
     priv samples: Vec<(Option<f64>, Option<u64>)>

@@ -15,7 +15,7 @@ priv const PADDING_RATE: f64 = 50_000.0
 priv const RATE_MAX: f64 = 10_000_000_000.0
 
 /// What waits to be sent.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Queue {
     pub packets: u64
     pub bytes: u64

@@ -83,6 +83,10 @@ priv const AV1: rtc.sdp.Codec = rtc.sdp.Codec {
 }
 
 priv fn World.new(is_lite: bool, seed: u64, with_video: bool) -> World
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { rtc.Refused, rtc.sdp.Unreadable } { World.meet(is_lite, seed, with_video, false)? }
+
+/// `parity` says whether the viewer says it takes that. It passes over what comes of it.
+priv fn World.meet(is_lite: bool, seed: u64, with_video: bool, parity: bool) -> World
 needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { rtc.Refused, rtc.sdp.Unreadable } {
     let now = 5 * SECOND
     let settings = rtc.Settings { is_lite, takes: 1_048_576, room: 4_194_304, unix: UNIX }
@@ -94,6 +98,10 @@ needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { rtc.Refused
     let _ = viewer.add_local(.Host, viewer_address(), viewer_address())
     let video: Vec<rtc.sdp.Codec> = if with_video { [H264, AV1] } else { [] }
     let offer = viewer.offer(kinds(), video)
+    if parity {
+        offer = offer.replace(" 45 46\r\n", " 45 46 49\r\n")
+        offer.push("a=rtpmap:49 flexfec-03/90000\r\n")
+    }
     let answer = server.answer(rtc.sdp.parse(offer)?, now)?
     viewer.accept(rtc.sdp.parse(answer)?, now)?
     World {
@@ -457,6 +465,36 @@ test "copies of all packets make up for what is lost at once" {
             // Asking for it takes another round trip, which holds back all that follow.
             if copies { assert late < 60 } else { assert late > 200 }
         }
+    }
+}
+
+test "a peer gets parity or copies by what it said it takes, and its pictures whole either way" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let sent: [u64; 2] = [0, 0]
+        for (k, parity) in [(0u64, false), (1, true)] {
+            let w = World.meet(true, 9, true, parity)?
+            defer World.free(move w)
+            w.keeps_units = true
+            w.run(1 * SECOND)
+            assert w.server.takes_parity() == parity
+            // The viewer would call parity lost, so it is not asked what arrives.
+            w.server.start_video([rtc.sdp.Codec { transport_cc: false, ..codec } for codec in w.server.codecs()], rates(4e6, 20e6))
+            assert w.server.share() == 1.0
+            w.server.set_copies(true)
+            w.stream(1, 4e6)
+            let before = w.pipes[1].bytes
+            w.stream(2, 4e6)
+            sent[k] = w.pipes[1].bytes - before
+            assert if parity { w.server.share() > 0.55 && w.server.share() < 0.7 } else { w.server.share() == 0.5 }
+            w.server.set_copies(false)
+            assert w.server.share() == 1.0
+            w.stream(1, 4e6)
+            w.run(1 * SECOND)
+            assert w.at_viewer.units.len() == w.count && w.at_server.keys == 0
+            for i in 0..w.count { assert w.at_viewer.units[i] == picture(i, w.at_viewer.units[i].len(), i == 0) }
+        }
+        // The pictures take a good part of what the link holds, so two packets share a parity.
+        assert sent[1] * 10 < sent[0] * 9
     }
 }
 

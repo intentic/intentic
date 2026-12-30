@@ -222,11 +222,12 @@ priv fn Peer.open_track(mut p: Peer, now: u64) {
     if p.copies.forced == .Some(true) { p.set_copies(true, now) }
 }
 
-/// Sends the track's packets twice from now on, or once, and leaves the copies their part of the estimate.
+/// Makes up for the track's losses unasked from now on, or no longer: by parity to a viewer that takes it (FlexFEC), or else by
+/// sending each packet twice. What it takes of the estimate is left to it.
 priv fn Peer.set_copies(mut p: Peer, on: bool, now: u64) {
     p.connection.set_copies(on)
-    p.feedback.set_copies(on, now)
-    let often = if on { "twice" } else { "once" }
+    p.feedback.set_media(p.connection.share(), now)
+    let often = if !on { "once" } else if p.connection.takes_parity() { "with parity" } else { "twice" }
     let round_trip = if p.copies.round_trip() is .Some(ns) { "${ns / MS} ms" } else { "unknown" }
     let share = ((p.copies.loss() ?? 0.0) * 10_000.0).round().to_u64()
     let percent = "${share / 100}.${share / 10 % 10}${share % 10}"
@@ -319,13 +320,14 @@ pub fn Peer.expire(mut p: Peer, now: u64) needs { awslc.Native, awslc.dtls.Nativ
     if p.disconnected is .Some(at) { if now >= at + DISCONNECTED_FOR { p.end("ICE disconnected") } }
 }
 
-/// Looks at the round trip and the losses, and whether the track's packets should go out twice for them.
+/// Looks at the round trip and the losses, and whether the track's are to be made up for unasked.
 priv fn Peer.sample(mut p: Peer, now: u64) {
     p.sampled = now
     let round_trip = p.connection.round_trip()
     if round_trip is .Some(ns) { p.events.push_back(PeerEvent.RoundTrip { ms: ns / MS }) }
     let changed = p.copies.update(p.connection.loss(now), round_trip, now)
     if p.copies.loss() is .Some(share) { p.feedback.set_loss(share) }
+    p.feedback.set_media(p.connection.share(), now)
     if changed is .Some(on) { p.set_copies(on, now) }
 }
 

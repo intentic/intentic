@@ -117,7 +117,10 @@ pub fn Media.expect(mut m: Media, expected: Expected) {
     m.theirs = [rtc.video.Incoming.new()]
 }
 
-priv fn Media.pace(mut m: Media) { m.pacer.set_estimate(m.estimate.estimate(), m.estimate.least(), m.estimate.is_over()) }
+priv fn Media.pace(mut m: Media) {
+    m.pacer.set_estimate(m.estimate.estimate(), m.estimate.least(), m.estimate.is_over())
+    for ours in mut m.ours { ours.set_estimate(m.estimate.estimate()) }
+}
 
 /// Queues a picture. False when there is no track, or no room on it.
 pub fn Media.write(mut m: Media, unit: [u8], timestamp: u32, captured: u64, now: u64) -> bool {
@@ -126,6 +129,9 @@ pub fn Media.write(mut m: Media, unit: [u8], timestamp: u32, captured: u64, now:
 }
 
 pub fn Media.set_copies(mut m: Media, copies: bool) { for ours in mut m.ours { ours.set_copies(copies) } }
+
+/// The pictures' share of what goes out for them: less than 1 while losses are made up for before they are asked for.
+pub fn Media.share(m: Media) -> f64 { if m.ours.is_empty() { 1.0 } else { m.ours[0].share() } }
 
 /// Since when the packet that has waited longest does.
 pub fn Media.waits_since(m: Media) -> Option<u64> { if m.ours.is_empty() { .None } else { m.ours[0].waits_since() } }

@@ -16,13 +16,13 @@ It runs on [_shared/rtc](../../../../_shared/rtc), which has the protocols.
   been disconnected for 5 s. The reason is in the event and in the log.
 - The rate controller reads `queue_ms`: how far the pictures run ahead of their share of the estimate, or how long the
   oldest packet has waited to go out, whichever is more. `TRACK_SHARE` is that share.
-- Over a link that is long and loses packets each one goes out twice. `CAST_TRACK_COPIES` set to `1` or `0` says so whatever the link.
+- Over a link that is long and loses packets each one goes out twice, or with parity to a browser that takes it. `CAST_TRACK_COPIES` set to `1` or `0` says so whatever the link.
 
 ## Key files
 
 - [src/host.blood](src/host.blood) — the port, its peers and its STUN questions.
 - [src/peer.blood](src/peer.blood) — one viewer: its channels, its track, and when it is let go.
-- [src/feedback.blood](src/feedback.blood) — the queue the rate controller reads, and when packets go out twice.
+- [src/feedback.blood](src/feedback.blood) — the queue the rate controller reads, and when packets go out twice or with parity.
 - [src/route.blood](src/route.blood) — which address a datagram to a server leaves from, through [shim/route.c](shim/route.c).
 - [src/viewer.blood](src/viewer.blood) — what the editor's `mediaRtc.ts` does, for the tests.
 - [src/host_tests.blood](src/host_tests.blood) — the port and its viewers in memory.

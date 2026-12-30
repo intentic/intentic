@@ -185,7 +185,7 @@ pub struct Link {
     pub estimate_kbps: Option<f64>
     /// What of it the pictures may take, before [[TRACK_SHARE]].
     pub media_kbps: Option<f64>
-    /// Whether the track's packets go out twice.
+    /// Whether the track's packets go out twice, or with parity.
     pub copies: bool
     /// The share of packets the link loses. 0 until it is known.
     pub loss: f64

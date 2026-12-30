@@ -1,0 +1,115 @@
+/// FlexFEC (draft-ietf-payload-flexible-fec-scheme-03, as libwebrtc reads it): packets of parity beside the video, each the
+/// sum, bit by bit, of several packets as they were sent. A peer that has all of them but one makes up that one, and need
+/// not ask for it.
+///
+/// Losses come several in a row, and a parity over packets next to each other then misses two and mends none. So those of a
+/// picture share its packets out in turn, and each takes every [[STEP]]th of the [[BEFORE]] packets before the picture too:
+/// what took a picture's parity along with it is mended by the next pictures'. That costs nothing, for the peer has nearly
+/// all of those.
+namespace rtc.fec
+
+/// Which of the packets before a picture its parity takes: every so many, of so many. Simulated with a round trip of
+/// 100 ms and 2% lost, three in a row on average, pictures of 4 Mbit/s stalled for more than 60 ms 49 times a minute
+/// without these, 7 times with them, 20 times with every third, and 15 times with copies.
+priv const STEP: u64 = 7
+priv const BEFORE: u64 = 28
+/// A longer picture has parity along the way too. With what comes before, that is as far as a mask reaches.
+priv const BLOCK: u64 = 48
+/// The part of an RTP header every packet has. A parity's own begins with the sum of theirs, and the rest follows it.
+priv const FIXED: u64 = 12
+/// What a picture's bytes count for when the next one's are added.
+priv const FADES: f64 = 0.95
+/// Where a parity's mask begins: a bit for each packet from the first it has on, in 15, 31 and 63 more, where a bit before
+/// each of the three says whether it is the last.
+priv const MASK: u64 = 18
+
+pub struct Fec {
+    /// The video's.
+    priv ssrc: u32
+    /// The last packets sent, oldest first, and the number of the one after them.
+    priv kept: Vec<Vec<u8>>
+    priv end: u64
+    /// How many of them have no parity yet.
+    priv open: u64
+    /// Which of every [[STEP]] packets the next parity takes.
+    priv turn: u64
+    /// Bytes of packets and of their parity, the last pictures' counting most.
+    priv own: f64
+    priv added: f64
+}
+
+pub fn Fec.new(ssrc: u32) -> Fec { Fec { ssrc, kept: [], end: 0, open: 0, turn: 0, own: 1.0, added: 1.0 } }
+
+/// Takes in a packet that goes out, before it is sealed. Answers the payloads of the parity that goes right behind it:
+/// none before its picture's last, and then one for `every` so many packets, or one at least. With more than one packet
+/// to each the link is short of room, and the parity of a small picture leaves out what came before that would make it
+/// more than half as long again.
+pub fn Fec.add(mut f: Fec, sequence: u64, packet: [u8], is_last: bool, every: u64) -> Vec<Vec<u8>> {
+    if sequence != f.end {
+        f.kept.clear()
+        f.open = 0
+    }
+    f.kept.push(packet.to_vec())
+    f.end = sequence + 1
+    f.open += 1
+    if !is_last && f.open < BLOCK { return [] }
+    if f.kept.len() > f.open + BEFORE { f.kept.drop_front(f.kept.len() - f.open - BEFORE) }
+    let count = std.num.max((f.open + every / 2) / every, 1)
+    let made: Vec<Vec<u8>> = []
+    f.own *= FADES
+    f.added *= FADES
+    for k in f.kept.len() - f.open..f.kept.len() { f.own += f.kept[k].len().to_f64() }
+    for i in 0..count {
+        let parity = f.parity(i, count, every)
+        f.added += parity.len().to_f64()
+        made.push(move parity)
+    }
+    f.open = 0
+    made
+}
+
+/// The packets' share of all bytes, theirs and their parity's.
+pub fn Fec.share(f: Fec) -> f64 { f.own / (f.own + f.added) }
+
+/// The `i`th parity of `count` over the packets that have none.
+priv fn Fec.parity(mut f: Fec, i: u64, count: u64, every: u64) -> Vec<u8> {
+    let start = f.end - f.kept.len()
+    let own = f.kept.len() - f.open
+    let turn = f.turn
+    f.turn = (f.turn + 1) % STEP
+    let most: u64 = 0
+    for k in own..f.kept.len() { if (k - own) % count == i { most = std.num.max(most, f.kept[k].len() * 3 / 2) } }
+    if every == 1 { most = std.u64.MAX }
+    let taken = [k for k in 0..f.kept.len() if if k < own { (start + k) % STEP == turn && f.kept[k].len() <= most } else { (k - own) % count == i }]
+    let reach = taken[taken.len() - 1] - taken[0]
+    let (head, last): (u64, u64) = if reach < 15 { (20, 0) } else if reach < 46 { (24, 16) } else { (32, 48) }
+    let longest: u64 = 0
+    for k in taken { longest = std.num.max(longest, f.kept[k].len() - FIXED) }
+    // In whole vectors, and cut to its length after.
+    let out = Vec.zeroed_u8(head + longest + 32)
+    let fixed: u64 = 0
+    for k in taken {
+        let packet = f.kept[k].view_of()
+        let rest = packet[FIXED..]
+        // Where the packets have their numbers the sum has their lengths.
+        fixed = fixed ^ (std.bytes.load_u16_be(packet, 0).to_u64() << 48) ^ (rest.len() << 32) ^ std.bytes.load_u32_be(packet, 4).to_u64()
+        let at: u64 = 0
+        while at < rest.len() {
+            std.simd.u8x32.store(std.simd.u8x32.load(out, head + at) ^ std.simd.u8x32.load_tail(rest, at, 0), mut out, head + at)
+            at += 32
+        }
+        let place = k - taken[0]
+        mark(mut out, place + (if place < 15 { 1 } else if place < 46 { 2 } else { 3 }))
+    }
+    mark(mut out, last)
+    // The two bits every RTP header begins with say here that the mask is one of these.
+    std.bytes.store_u64_be_slice(mut out, 0, fixed & 0x3fff_ffff_ffff_ffff)
+    // It is of one stream, whose number and first packet these are.
+    out[8] = 1
+    std.bytes.store_u32_be_slice(mut out, 12, f.ssrc)
+    std.bytes.store_u16_be_slice(mut out, 16, (start + taken[0]).to_u16())
+    out.truncate(head + longest)
+    out
+}
+
+priv fn mark(mut out: Vec<u8>, bit: u64) { out[MASK + bit / 8] = out[MASK + bit / 8] | (0x80 >> (bit % 8).to_u8()) }

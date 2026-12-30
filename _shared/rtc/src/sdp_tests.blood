@@ -55,7 +55,7 @@ priv fn own() -> rtc.sdp.Own {
     let print: [u8; 32] = [0xab; 32]
     rtc.sdp.Own {
         session: 42, credentials: rtc.ice.Credentials { ufrag: "ours", password: "our own password of 24 c" }, fingerprint: print, ice_lite: true
-        candidates: [rtc.ice.Candidate { kind: .Host, address: host, base: host, priority: 7 }], max_message: 16_777_216, ssrc: 11, rtx_ssrc: 12
+        candidates: [rtc.ice.Candidate { kind: .Host, address: host, base: host, priority: 7 }], max_message: 16_777_216, ssrc: 11, rtx_ssrc: 12, fec_ssrc: 13
         cname: "name"
     }
 }
@@ -99,6 +99,35 @@ test "of AV1 only the profile with full colour is taken and answered in its word
     // Without parameters it is the main profile, which has no full colour.
     let plain = rtc.sdp.parse(chromium().replace("a=rtpmap:41 H264/90000", "a=rtpmap:41 AV1/90000"))?
     assert plain.medias[0].codecs.len() == 3 && rtc.sdp.usable(plain.medias[0]).len() == 2
+}
+
+/// Chromium's offer with 49 among its video's formats, and lines that say what that is.
+priv fn with(format: str) -> str { chromium().replace("108 109 41 42", "108 109 41 42 49").replace("m=application", "${format}m=application") }
+
+test "parity is taken in FlexFEC's third draft, which is the one Chromium reads" {
+    // As Chromium 156 offers it.
+    let parity = "a=rtpmap:49 flexfec-03/90000\r\na=rtcp-fb:49 goog-remb\r\na=rtcp-fb:49 transport-cc\r\na=fmtp:49 repair-window=10000000\r\n"
+    let offer = rtc.sdp.parse(with(parity))?
+    assert offer.medias[0].fec == .Some(49) && rtc.sdp.usable(offer.medias[0]).len() == 2
+    let answer = rtc.sdp.answer(offer, own(), .Passive)
+    for line in [
+        "m=video 9 UDP/TLS/RTP/SAVPF 102 103 108 109 49", "a=rtpmap:49 flexfec-03/90000", "a=fmtp:49 repair-window=10000000"
+        "a=ssrc-group:FID 11 12", "a=ssrc-group:FEC-FR 11 13", "a=ssrc:13 cname:name"
+    ] { assert answer.contains("$line\r\n") }
+    let back = rtc.sdp.parse(answer)?
+    assert back.medias[0].ssrc == .Some(11) && back.medias[0].rtx_ssrc == .Some(12)
+    // To one that wants no picture none is sent, and so no parity.
+    let quiet = rtc.sdp.answer(rtc.sdp.parse(with(parity).replace("a=recvonly", "a=inactive"))?, own(), .Passive)
+    assert quiet.contains("a=inactive\r\n") && !quiet.contains("FEC-FR") && !quiet.contains("a=ssrc:")
+    // None of these is it: another draft, another clock, a name without its number, and a number the m-line does not have.
+    for other in [
+        "a=rtpmap:49 flexfec/90000\r\n", "a=rtpmap:49 flexfec-03/48000\r\n", "a=rtpmap:49\r\n", "a=rtpmap:x flexfec-03/90000\r\n"
+        "a=rtpmap:50 flexfec-03/90000\r\n", "a=fmtp:49 repair-window=10000000\r\n", ""
+    ] {
+        let offer = rtc.sdp.parse(with(other))?
+        let answer = rtc.sdp.answer(offer, own(), .Passive)
+        assert offer.medias[0].fec is .None && answer == rtc.sdp.answer(rtc.sdp.parse(chromium())?, own(), .Passive)
+    }
 }
 
 test "WebKit's high profile is taken, and what it says once holds for all" {

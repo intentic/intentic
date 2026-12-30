@@ -135,14 +135,15 @@ const timeout = (run: () => void, ms: number): (() => void) => {
 
 const LABELS: readonly RtcChannelLabel[] = [`media`, `audio`, `input`, `pointer`];
 
-// The codecs a track is asked for in: castd's H.264 in packetization mode 1 (the profiles this browser receives), its AV1
-// in full colour (profile 1), and the retransmission format that goes with them. castd leaves the pictures on the socket when
-// one it may send this viewer is missing (codecViewer.ts says which those are).
+// The codecs a track is asked for in: castd's H.264 in packetization mode 1 (the profiles this browser receives), its
+// AV1 in full colour (profile 1), and what repairs them: the retransmission format, and parity (FlexFEC, which only
+// Chromium has), of which castd sends some over a long link that loses packets, instead of each packet twice. castd
+// leaves the pictures on the socket when one it may send this viewer is missing (codecViewer.ts says which those are).
 const trackCodecs = (codecs: readonly RTCRtpCodec[]): RTCRtpCodec[] => {
     const named = (mimeType: string, parameters: RegExp): RTCRtpCodec[] =>
         codecs.filter((codec) => codec.mimeType.toLowerCase() === mimeType && parameters.test(codec.sdpFmtpLine ?? ``));
     const pictures = [...named(`video/h264`, /packetization-mode=1/), ...named(`video/av1`, /(^|;)\s*profile=1\b/)];
-    return pictures.length === 0 ? [] : [...pictures, ...named(`video/rtx`, /^/)];
+    return pictures.length === 0 ? [] : [...pictures, ...named(`video/rtx`, /^/), ...named(`video/flexfec-03`, /^/)];
 };
 
 const browserCodecs = (): readonly RTCRtpCodec[] | undefined =>

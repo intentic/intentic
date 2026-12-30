@@ -4,14 +4,7 @@
 // own word), each time without the picture waiting on it.
 import type { BrowserMediaClientMessage } from "@intentic/sandbox-contract/browser-wire";
 import { RTC_MESSAGE_MAX } from "@intentic/sandbox-contract/browser-wire";
-import {
-    type ChannelLike,
-    DISCONNECTED_MS,
-    GATHER_WITHIN_MS,
-    mediaRtc,
-    OPEN_WITHIN_MS,
-    type PeerLike,
-} from "./mediaRtc";
+import { type ChannelLike, DISCONNECTED_MS, GATHER_WITHIN_MS, mediaRtc, OPEN_WITHIN_MS, type PeerLike, type TransceiverLike } from "./mediaRtc";
 
 class FakeChannel implements ChannelLike {
     binaryType: BinaryType = `blob`;
@@ -76,6 +69,14 @@ class FakePeer implements PeerLike {
         }
         return found;
     }
+    /** What the video section was asked for in, once there is one. */
+    asked: readonly string[] | undefined;
+    addTransceiver = (): TransceiverLike => ({
+        setCodecPreferences: (codecs) => {
+            this.asked = codecs.map((codec) => `${codec.mimeType} ${codec.sdpFmtpLine ?? ``}`.trim());
+        },
+        receiver: { track: {} as MediaStreamTrack, jitterBufferTarget: null },
+    });
     become(state: string): void {
         this.connectionState = state;
         for (const change of this.changes) {
@@ -241,4 +242,52 @@ it("with ICE servers that never answer, offers what it has at the gathering dead
     deadlines.get(GATHER_WITHIN_MS)!();
     await settle();
     expect(signalled).toEqual([{ type: `rtcOffer`, sdp: `v=0 offer` }]);
+});
+
+it("asks for the pictures in castd's codecs and what repairs them, parity too where the browser has it", async () => {
+    const codec = (mimeType: string, sdpFmtpLine?: string): RTCRtpCodec => ({
+        mimeType,
+        clockRate: 90_000,
+        ...(sdpFmtpLine === undefined ? {} : { sdpFmtpLine }),
+    });
+    const h264 = codec(`video/H264`, `level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f`);
+    const everywhere = [
+        codec(`video/VP8`),
+        codec(`video/rtx`),
+        h264,
+        codec(`video/H264`, `packetization-mode=0`),
+        codec(`video/AV1`, `level-idx=5;profile=0;tier=0`),
+    ];
+    const chromium = [
+        ...everywhere,
+        codec(`video/AV1`, `level-idx=5;profile=1;tier=0`),
+        codec(`video/red`),
+        codec(`video/ulpfec`),
+        codec(`video/flexfec-03`, `repair-window=10000000`),
+    ];
+    const asked = async (codecs: readonly RTCRtpCodec[]): Promise<readonly string[] | undefined> => {
+        const peer = new FakePeer();
+        const rtc = mediaRtc({
+            signal: () => undefined,
+            arrived: () => undefined,
+            carrying: () => undefined,
+            wanted: () => true,
+            track: () => true,
+            codecs: () => codecs,
+            peer: () => peer,
+        });
+        rtc.hello(true);
+        await settle();
+        rtc.stop();
+        return peer.asked;
+    };
+    expect(await asked(everywhere)).toEqual([`video/H264 ${h264.sdpFmtpLine}`, `video/rtx`]);
+    expect(await asked(chromium)).toEqual([
+        `video/H264 ${h264.sdpFmtpLine}`,
+        `video/AV1 level-idx=5;profile=1;tier=0`,
+        `video/rtx`,
+        `video/flexfec-03 repair-window=10000000`,
+    ]);
+    // Nothing castd sends: no section, and no parity for nothing.
+    expect(await asked([codec(`video/VP8`), codec(`video/rtx`), codec(`video/flexfec-03`)])).toBeUndefined();
 });

@@ -5,6 +5,9 @@ pub const TRANSPORT_CC: str = "http://www.ietf.org/id/draft-holmer-rmcat-transpo
 pub const PLAYOUT_DELAY: str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
 pub const MID: str = "urn:ietf:params:rtp-hdrext:sdes:mid"
 
+/// How far apart a parity and its packets may be, in microseconds. What browsers offer, and more than there ever is.
+priv const REPAIR_WINDOW: u64 = 10_000_000
+
 /// Whether we use a header extension, and so whether our description may say so.
 priv fn is_ours(uri: str) -> bool { uri == TRANSPORT_CC || uri == PLAYOUT_DELAY || uri == MID }
 
@@ -18,9 +21,10 @@ pub struct Own {
     pub candidates: Vec<rtc.ice.Candidate>
     /// The longest message taken.
     pub max_message: u64
-    /// The track's packets, the ones sent again, and the name both go by.
+    /// The track's packets, the ones sent again, parity, and the name all go by.
     pub ssrc: u32
     pub rtx_ssrc: u32
+    pub fec_ssrc: u32
     pub cname: str
 }
 
@@ -71,7 +75,7 @@ pub fn answer(offer: Description, ours: Own, side: Setup) -> str {
         if channels == .Some(i) {
             line(mut out, "m=${media.kind} 9 ${media.protocol} ${media.formats}")
         } else if video == .Some(i) {
-            line(mut out, "m=video 9 ${media.protocol} ${payload_types(usable(media))}")
+            line(mut out, "m=video 9 ${media.protocol} ${payload_types(usable(media))}${if media.fec is .Some(fec) { " $fec" } else { "" }}")
         } else {
             // Turned down, in the words it was offered in (RFC 3264, 6).
             line(mut out, "m=${media.kind} $port ${media.protocol} ${media.formats}")
@@ -94,7 +98,11 @@ pub fn answer(offer: Description, ours: Own, side: Setup) -> str {
             line(mut out, if sends { "a=sendonly" } else { "a=inactive" })
             line(mut out, "a=rtcp-mux")
             codecs(mut out, usable(media))
-            if sends { streams(mut out, ours, usable(media).any({ codec => codec.rtx is .Some(_) })) }
+            if media.fec is .Some(fec) {
+                line(mut out, "a=rtpmap:$fec flexfec-03/90000")
+                line(mut out, "a=fmtp:$fec repair-window=$REPAIR_WINDOW")
+            }
+            if sends { streams(mut out, ours, usable(media).any({ codec => codec.rtx is .Some(_) }), media.fec is .Some(_)) }
         }
     }
     out
@@ -194,10 +202,13 @@ priv fn codecs(mut out: str, codecs: Vec<Codec>) {
     }
 }
 
-priv fn streams(mut out: str, ours: Own, resends: bool) {
+priv fn streams(mut out: str, ours: Own, resends: bool, parity: bool) {
     line(mut out, "a=msid:${ours.cname} ${ours.cname}")
     if resends { line(mut out, "a=ssrc-group:FID ${ours.ssrc} ${ours.rtx_ssrc}") }
-    let ssrcs: Vec<u32> = if resends { [ours.ssrc, ours.rtx_ssrc] } else { [ours.ssrc] }
+    if parity { line(mut out, "a=ssrc-group:FEC-FR ${ours.ssrc} ${ours.fec_ssrc}") }
+    let ssrcs: Vec<u32> = [ours.ssrc]
+    if resends { ssrcs.push(ours.rtx_ssrc) }
+    if parity { ssrcs.push(ours.fec_ssrc) }
     for ssrc in ssrcs {
         line(mut out, "a=ssrc:$ssrc cname:${ours.cname}")
         line(mut out, "a=ssrc:$ssrc msid:${ours.cname} ${ours.cname}")

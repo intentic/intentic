@@ -1,0 +1,250 @@
+/// Parity against a decoder written from the draft (4.2.2 and 6.3), a byte at a time, that shares nothing with what makes it.
+namespace rtc.fec_tests
+
+priv const MS: u64 = 1_000_000
+priv const VIDEO: u32 = 0x1122_3344
+priv const PARITY: u32 = 0x5566_7788
+priv const CODEC: rtc.video.Type = rtc.video.Type { pt: 102, again: .Some(103) }
+
+/// What a parity's header says: the numbers of its packets, and where the sum of them begins.
+struct Read { of: Vec<u16>, at: u64 }
+
+/// None for one a receiver has to pass over.
+fn read(parity: [u8]) -> Option<Read> {
+    // R and F are 0: neither a packet sent again nor a matrix of fixed shape. One stream, and it is the video.
+    if parity.len() < 20 || parity[0] & 0xc0 != 0 || parity[8] != 1 || std.bytes.load_u32_be(parity, 12) != VIDEO { return .None }
+    let base = std.bytes.load_u16_be(parity, 16)
+    let of: Vec<u16> = []
+    let at: u64 = 18
+    let number: u16 = 0
+    for bytes in [2u64, 4, 8] {
+        if at + bytes > parity.len() { return .None }
+        for bit in 1..bytes * 8 {
+            if (parity[at + bit / 8] >> (7 - bit % 8).to_u8()) & 1 == 1 { of.push(base.wrapping_add(number)) }
+            number += 1
+        }
+        let is_last = parity[at] & 0x80 != 0
+        at += bytes
+        if is_last { return if of.is_empty() { .None } else { .Some(Read { of, at }) } }
+    }
+    .None
+}
+
+/// A receiver: the packets it has, whole, and the parity it could not use yet.
+struct Decoder { has: std.Map<u16, Vec<u8>>, waiting: Vec<Vec<u8>> = [], mended: Vec<u16> = [] }
+
+fn Decoder.take(mut d: Decoder, packet: [u8]) {
+    let ssrc = std.bytes.load_u32_be(packet, 8)
+    if ssrc == VIDEO { d.has.insert(std.bytes.load_u16_be(packet, 2), packet.to_vec()) }
+    if ssrc == PARITY {
+        let .Some((_, at)) = rtc.rtp.parse_header(packet, numbers()) else { return }
+        d.waiting.push(packet[at..].to_vec())
+    }
+    let i: u64 = 0
+    while i < d.waiting.len() {
+        let is_new = d.mend(d.waiting[i])
+        // What it mended may be all another one lacks.
+        i = if is_new { 0 } else { i + 1 }
+    }
+}
+
+/// Makes up the one packet a parity misses.
+fn Decoder.mend(mut d: Decoder, parity: [u8]) -> bool {
+    let .Some(read) = read(parity) else { return false }
+    let missing = [number for number in read.of if !d.has.contains(number)]
+    if missing.len() != 1 { return false }
+    let head: Vec<u8> = parity[..8].to_vec()
+    let rest: Vec<u8> = parity[read.at..].to_vec()
+    for number in read.of {
+        let .Some(packet) = d.has.lookup(number) else { continue }
+        let len = packet.len() - 12
+        for i in [0u64, 1, 4, 5, 6, 7] { head[i] = head[i] ^ packet[i] }
+        head[2] = head[2] ^ (len >> 8).to_u8()
+        head[3] = head[3] ^ len.to_u8()
+        assert len <= rest.len()
+        for i in 0..len { rest[i] = rest[i] ^ packet[12 + i] }
+    }
+    let len = std.bytes.load_u16_be(head, 2).to_u64()
+    assert len <= rest.len()
+    let made = std.bytes.Bytes.new()
+    made.push_byte((head[0] & 0x3f) | 0x80)
+    made.push_byte(head[1])
+    made.push_u16_be(missing[0])
+    made.push_bytes(head[4..8])
+    made.push_u32_be(VIDEO)
+    made.push_bytes(rest[..len])
+    d.has.insert(missing[0], made.view_of().to_vec())
+    d.mended.push(missing[0])
+    true
+}
+
+fn numbers() -> rtc.rtp.Numbers { rtc.rtp.Numbers { transport_cc: .Some(4), playout_delay: .Some(5), mid: .Some(9) } }
+
+/// A track whose losses parity makes up for, to a link that holds so much.
+fn track(seed: u64, takes: bool, holds: f64) -> rtc.video.Outgoing {
+    let track = rtc.video.Track {
+        ssrc: VIDEO, again: .Some(7), types: rtc.video.Types { h264: .Some(CODEC) }, numbers: numbers(), fec: if takes { .Some((49, PARITY)) } else { .None }
+    }
+    let o = rtc.video.Outgoing.new(track, "a mid of sixteen", seed.to_u32() * 2_654_435)
+    o.set_estimate(holds)
+    o.set_copies(true)
+    o
+}
+
+fn unit(mut random: std.Tape, size: u64) -> Vec<u8> {
+    let out: Vec<u8> = [0, 0, 0, 1, 0x41]
+    for _ in 0..size { out.push((1 + random.pick(255)).to_u8()) }
+    out
+}
+
+/// What of it goes out by itself.
+fn drain(mut o: rtc.video.Outgoing, mut transport: u16, now: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    while o.pop(.Some(transport), now) is .Some(packet) {
+        transport = transport.wrapping_add(1)
+        // With SRTP's tag, what every path of IPv6 takes.
+        assert packet.bytes.len() + 16 <= 1232
+        out.push(packet.bytes.view_of().to_vec())
+    }
+    out
+}
+
+fn ssrc(packet: [u8]) -> u32 { std.bytes.load_u32_be(packet, 8) }
+
+test "any packet lost alone is made up by the end of its picture, as it was sent" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for holds in [1e9f64, 1e3] {
+        let o = track(seed, true, holds)
+        let transport: u16 = 65_500
+        let now = 1000 * MS
+        let d = Decoder { has: std.Map.new() }
+        // From one packet to more than one block.
+        for size in [40u64, 900, 2000, 5000, 12_000, 30_000, 90_000, 300, 1500] {
+            now += 17 * MS
+            assert o.write(unit(mut random, size), now.to_u32(), now, now)
+            let sent = drain(mut o, mut transport, now)
+            let video = [i for i in 0..sent.len() if ssrc(sent[i]) == VIDEO]
+            assert video.len() < sent.len() && ssrc(sent[sent.len() - 1]) == PARITY
+            let lost = video[random.pick(video.len())]
+            for i in 0..sent.len() { if i != lost { d.take(sent[i]) } }
+            assert d.has.lookup(std.bytes.load_u16_be(sent[lost], 2)) == .Some(sent[lost].clone())
+        }
+        assert d.mended.len() == 9
+    }
+}
+
+/// Sends pictures over a link that loses `loss` in a thousand packets, `burst` in a row on average. Answers how many of
+/// a thousand pictures were not whole two pictures later, and bytes sent for each byte of them.
+fn lossy(seed: u64, holds: f64, loss: u64, burst: u64) -> (u64, f64) {
+    let random = std.tape.fresh(seed)
+    let o = track(seed, true, holds)
+    let transport: u16 = 0
+    let d = Decoder { has: std.Map.new() }
+    let pictures: Vec<Vec<Vec<u8>>> = []
+    let is_losing = false
+    let late: u64 = 0
+    let (bytes, all): (u64, u64) = (0, 0)
+    for i in 0u64..600 {
+        let now = (1000 + i * 17) * MS
+        assert o.write(unit(mut random, 1000 + random.pick(16_000)), now.to_u32(), now, now)
+        let own: Vec<Vec<u8>> = []
+        for packet in drain(mut o, mut transport, now) {
+            all += packet.len()
+            if ssrc(packet) == VIDEO {
+                bytes += packet.len()
+                own.push(packet.clone())
+            }
+            is_losing = if is_losing { random.pick(burst) > 0 } else { random.pick(1000 * burst) < loss }
+            if !is_losing { d.take(packet) }
+        }
+        pictures.push(move own)
+        if i >= 2 && pictures[i - 2].any({ packet => d.has.lookup(std.bytes.load_u16_be(packet, 2)) != .Some(packet.clone()) }) { late += 1 }
+        if d.waiting.len() > 40 { d.waiting.drop_front(d.waiting.len() - 40) }
+    }
+    (late * 1000 / 600, all.to_f64() / bytes.to_f64())
+}
+
+test "strewn or in a row, few of the losses outlast the next two pictures" (seed: u64) {
+    for (loss, burst, most) in [(20u64, 1u64, 8u64), (20, 3, 25), (50, 3, 60)] {
+        let (late, times) = lossy(seed, 1e3, loss, burst)
+        assert late <= most && times > 1.4 && times < 1.75
+        // As much as copies would take, where there is room for it.
+        let (full, times) = lossy(seed, 1e9, loss, burst)
+        assert full <= most / 2 && times > 1.95 && times < 2.15
+    }
+}
+
+test "the pictures are told what share parity leaves them" {
+    let random = std.tape.fresh(1)
+    for (holds, low, high) in [(1e3f64, 0.6f64, 0.7f64), (1e9, 0.45, 0.51)] {
+        let o = track(3, true, holds)
+        let transport: u16 = 0
+        let (video, all): (u64, u64) = (0, 0)
+        for i in 0u64..100 {
+            assert o.write(unit(mut random, 10_000), i.to_u32(), i * 17 * MS, i * 17 * MS)
+            for packet in drain(mut o, mut transport, i * 17 * MS) {
+                if ssrc(packet) == VIDEO { video += packet.len() }
+                all += packet.len()
+            }
+        }
+        assert o.share() > low && o.share() < high
+        assert (o.share() - video.to_f64() / all.to_f64()).abs() < 0.02
+        o.set_copies(false)
+        assert o.share() == 1.0
+    }
+    assert track(3, false, 1e9).share() == 0.5
+}
+
+test "a small picture behind a large one has short parity where there is no room to spare" {
+    let random = std.tape.fresh(6)
+    for (holds, least, most) in [(1e3f64, 300u64, 600u64), (1e9, 1000, 1232)] {
+        let o = track(7, true, holds)
+        let transport: u16 = 0
+        for size in [30_000u64, 300] { assert o.write(unit(mut random, size), 0, 0, 0) }
+        let sent = drain(mut o, mut transport, 0)
+        let last = sent[sent.len() - 1].len()
+        assert ssrc(sent[sent.len() - 1]) == PARITY && last > least && last < most
+    }
+}
+
+test "parity goes on where the numbers of the packets start again" {
+    let fec = rtc.fec.Fec.new(VIDEO)
+    let d = Decoder { has: std.Map.new() }
+    for i in 65_500u64..65_600 {
+        let out = std.bytes.Bytes.with_capacity(64)
+        rtc.rtp.write_header(mut out, rtc.rtp.Header { pt: 102, marker: i % 4 == 3, sequence: i.to_u16(), timestamp: i.to_u32(), ssrc: VIDEO }, numbers())
+        out.push_u64_be(i)
+        let made = fec.add(i, out, i % 4 == 3, 2)
+        // One of each four is lost, each time another.
+        if i % 4 != i / 4 % 4 { d.take(out) }
+        for payload in made {
+            let packet = std.bytes.Bytes.with_capacity(128)
+            rtc.rtp.write_header(mut packet, rtc.rtp.Header { pt: 49, sequence: 1, timestamp: 0, ssrc: PARITY }, numbers())
+            packet.push_bytes(payload)
+            d.take(packet)
+        }
+        if i % 4 == 3 { for k in i - 3..i + 1 { assert d.has.contains(k.to_u16()) } }
+    }
+    assert d.mended.len() == 25
+}
+
+test "a peer that takes no parity gets copies" {
+    let random = std.tape.fresh(2)
+    let o = track(3, false, 1e9)
+    let transport: u16 = 0
+    assert o.write(unit(mut random, 5000), 0, 0, 0)
+    let sent = drain(mut o, mut transport, 0)
+    assert sent.len() == 10 && !sent.any({ packet => ssrc(packet) == PARITY })
+}
+
+test "what waits counts parity, and comes to nothing" {
+    let random = std.tape.fresh(4)
+    let o = track(5, true, 1e9)
+    let now = 1000 * MS
+    assert o.write(unit(mut random, 4000), 0, now, now)
+    for _ in 0..4 { let _ = o.pop(.None, now) }
+    let queue = o.queue(false, now + 5 * MS)
+    assert queue.packets == 4 && queue.bytes > 4000 && queue.waited == 20 * MS && o.waits_since() == .Some(now)
+    for _ in 0..4 { assert o.pop(.None, now) is .Some(packet) && !packet.is_padding }
+    assert o.queue(false, now) == rtc.pacer.Queue { packets: 0, bytes: 0, waited: 0, can_pad: true } && o.waits_since() is .None
+}

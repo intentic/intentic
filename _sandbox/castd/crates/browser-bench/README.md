@@ -5,7 +5,7 @@ castd's engine in front of a real Chrome, measuring what the browser shows. It a
 It never ships. It links [x264](../cast-x264), so it is GPL-2.0-or-later and Linux only.
 
 - `exact` serves screenshots as a screen and draws a letter for each key. The editor's own decode worker shows the stream, and the page compares its canvas with the screen, pixel by pixel. The link is a proxy in the program, so it needs no privileges.
-- `wan` paints motion for a page that stamps each picture it shows. [wan/run.sh](wan/run.sh) puts the server and Chrome in two network namespaces, which needs root and `tc`.
+- `wan` paints motion for a page that stamps each picture it shows. [wan/run.sh](wan/run.sh) puts the server and Chrome in two network namespaces, which needs root and `tc`. `BENCH_FLEXFEC=0` has the page take no parity, so it gets copies.
 
 ## Key files
 

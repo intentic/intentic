@@ -53,6 +53,7 @@ const browserStats = (page) => {
     nacks: delta(`nackCount`),
     plis: delta(`pliCount`),
     lost: delta(`packetsLost`),
+    parity: delta(`fecPacketsReceived`),
     freezes: delta(`freezeCount`),
     dropped: delta(`framesDropped`),
     jitterBufferMs: r((1000 * delta(`jitterBufferDelay`)) / Math.max(1, delta(`jitterBufferEmittedCount`)), 1),
@@ -80,7 +81,7 @@ const analyze = (file) => {
     frozenPct: r((100 * freezes.ms) / (seconds * 1000), 1),
     keyframes: server.length > 0 ? server.at(-1).keyframes - server[0].keyframes : null,
     sentKbps: r(mean(server.map((s) => s.sent_kbps))),
-    // How much of the run the track's packets went out twice, and the loss the policy read (the last it read).
+    // How much of the run the track's packets went out twice or with parity, and the loss the policy read (the last it read).
     copies: r(mean(server.filter((s) => s.copies != null).map((s) => Number(s.copies))), 2),
     lossPct: r(100 * (server.findLast((s) => s.loss != null)?.loss ?? Number.NaN), 2),
     steps: capSteps(report, frames, seconds),

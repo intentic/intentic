@@ -29,7 +29,7 @@ test "copies take their part of the estimate" {
     let f = Feedback.new()
     f.set_estimate(3000, SECOND)
     assert f.media_kbps() == .Some(3000.0)
-    f.set_copies(true, SECOND)
+    f.set_media(0.5, SECOND)
     assert f.copies() && f.media_kbps() == .Some(1500.0)
     // The bucket drains at the pictures' share: 85% of 1500 kbit/s is 159.375 bytes a millisecond.
     f.written(15_900, SECOND)

@@ -25,6 +25,10 @@ priv const SIZE_STEP: u64 = 25
 /// froze up to 9 times a minute, and 42 to 51 with at most 1.5 freezes with the copies this far behind (2026-12-30, a round
 /// trip of 100 ms). With losses strewn evenly the two are alike, but the peer asks for more: it sees the gap first.
 priv const COPY_BEHIND: u64 = 10
+/// While the pictures take less than this share of what the link holds each packet has a parity, and above it two share one.
+/// The first costs what copies do and the second about 60% of that, and both make up for more. It is below what an encoder is
+/// let take with the first, or one that takes all it may would never come to the second.
+priv const PARITY_FULL_BELOW: f64 = 0.25
 
 /// The payload types of one codec's packets: as they first go out, and sent again.
 @derive(Copy, Eq, Show)
@@ -65,6 +69,8 @@ pub struct Track {
     pub again: Option<u32>
     pub types: Types
     pub numbers: rtc.rtp.Numbers
+    /// The payload type and SSRC of parity ([[rtc.fec]]), for a peer that takes it.
+    pub fec: Option<(u8, u32)> = .None
 }
 
 @derive(Copy, Eq)
@@ -109,7 +115,15 @@ pub struct Outgoing {
     priv resends: std.VecDeque<(u64, u64, u64)>
     /// The same of the copies nobody asked for, which wait until they are [[COPY_BEHIND]] their own.
     priv unasked: std.VecDeque<(u64, u64, u64)>
-    /// Of both.
+    priv fec: rtc.fec.Fec
+    /// The payloads of parity that waits, and since when.
+    priv parity: std.VecDeque<(Vec<u8>, u64)>
+    priv parity_next: u64
+    /// What the link holds, and what the pictures of about the last second came to, in bits/s.
+    priv holds: f64
+    priv load: f64
+    priv wrote: u64
+    /// Of all three.
     priv resend_bytes: u64
     priv resend_since: u64
     priv resend_next: u64
@@ -133,15 +147,26 @@ pub fn Outgoing.new(track: Track, mid: str, seed: u32) -> Outgoing {
     let start = (seed & 0x7fff).to_u64()
     Outgoing {
         track, kind: track.types.h264 ?? track.types.av1 ?? Type { pt: 0 }, mid: mid.clone(), slots: Vec.from_fn(SLOTS_FIRST, { _ => Slot {} }), first: start, next: start, end: start
-        waiting_bytes: 0, waiting_since: 0, resends: std.VecDeque.new(), unasked: std.VecDeque.new(), resend_bytes: 0, resend_since: 0
+        waiting_bytes: 0, waiting_since: 0, resends: std.VecDeque.new(), unasked: std.VecDeque.new()
+        fec: rtc.fec.Fec.new(track.ssrc), parity: std.VecDeque.new(), parity_next: ((seed >> 8) & 0x7fff).to_u64(), holds: 0.0, load: 0.0, wrote: 0
+        resend_bytes: 0, resend_since: 0
         resend_next: ((seed >> 16) & 0x7fff).to_u64(), padding: 0, by_size: Vec.filled(PAYLOAD_MAX / SIZE_STEP + 1, .None)
         copies: false, is_known: false, is_again_known: false, round_trip: .None, packets: 0, octets: 0, last: .None
         reported: .None
     }
 }
 
-/// Whether a copy of every packet goes out a little behind it. Set while the link loses some and asking would take too long.
+/// Whether the peer gets what makes up for losses before it asks: parity where it takes that, or else a copy of every packet
+/// a little behind it. Set while the link loses some and asking would take too long.
 pub fn Outgoing.set_copies(mut o: Outgoing, copies: bool) { o.copies = copies }
+
+/// Tells what the link holds, in bits/s.
+pub fn Outgoing.set_estimate(mut o: Outgoing, rate: f64) { o.holds = rate }
+
+/// The pictures' share of what goes out for them, the copies or the parity included.
+pub fn Outgoing.share(o: Outgoing) -> f64 {
+    if !o.copies { 1.0 } else if o.track.fec is .Some(_) { o.fec.share() } else if o.track.again is .Some(_) { 0.5 } else { 1.0 }
+}
 
 /// Queues a picture, with its time in 1/90000 s and when its content was captured. False when too much waits already, or the
 /// peer does not take pictures coded so.
@@ -162,6 +187,8 @@ pub fn Outgoing.write(mut o: Outgoing, unit: [u8], timestamp: u32, captured: u64
         o.slots[o.end % o.slots.len()] = Slot { payload, kind, timestamp, marker: i + 1 == count, queued: now }
         o.end += 1
     }
+    o.load = o.load * (1.0 - rtc.rate.seconds(now - std.num.min(o.wrote, now))).max(0.0) + unit.len().to_f64() * 8.0
+    o.wrote = now
     o.kind = kind
     o.last = .Some((timestamp, captured))
     true
@@ -175,7 +202,7 @@ priv fn Outgoing.grow(mut o: Outgoing) {
 }
 
 pub fn Outgoing.queue(o: Outgoing, is_probing: bool, now: u64) -> rtc.pacer.Queue {
-    let packets = o.end - o.next + o.resends.len() + o.unasked.len()
+    let packets = o.end - o.next + o.resends.len() + o.unasked.len() + o.parity.len()
     let waited = packets * now - o.waiting_since - o.resend_since
     // Padding is not one packet yet. It counts as some of a middling size that have waited a little.
     let blanks = (o.padding + 799) / 800
@@ -191,13 +218,14 @@ pub fn Outgoing.queue(o: Outgoing, is_probing: bool, now: u64) -> rtc.pacer.Queu
 pub fn Outgoing.waits_since(o: Outgoing) -> Option<u64> {
     let first: Option<u64> = if o.next < o.end { .Some(o.slots[o.next % o.slots.len()].queued) } else { .None }
     if o.resends.front() is .Some(resend) { first = .Some(std.num.min(resend.1, first ?? resend.1)) }
+    if o.parity.front() is .Some(parity) { first = .Some(std.num.min(parity.1, first ?? parity.1)) }
     if o.unasked.front() is .Some(copy) { first = .Some(std.num.min(copy.1, first ?? copy.1)) }
     first
 }
 
 pub fn Outgoing.pad(mut o: Outgoing, bytes: u64) { o.padding += bytes }
 
-/// The next packet: first what is sent again, then what is new, then padding.
+/// The next packet: first what is sent again, then parity, then what is new, then padding.
 pub fn Outgoing.pop(mut o: Outgoing, transport_sequence: Option<u16>, now: u64) -> Option<Packet> {
     while o.next_resend() is .Some(resend) {
         o.resend_since -= resend.1
@@ -208,6 +236,7 @@ pub fn Outgoing.pop(mut o: Outgoing, transport_sequence: Option<u16>, now: u64) 
         o.slots[slot].again = .No
         return .Some(o.again(resend.0, transport_sequence, false))
     }
+    if o.parity.pop_front() is .Some(parity) { return .Some(o.parity_packet(parity.0, parity.1, transport_sequence)) }
     if o.next < o.end { return .Some(o.new_packet(transport_sequence, now)) }
     if o.padding == 0 { return .None }
     if o.track.again is .Some(_) && o.padding > PADDING_BLANK && o.kept_below(o.padding * 2) is .Some(sequence) {
@@ -242,10 +271,29 @@ priv fn Outgoing.new_packet(mut o: Outgoing, transport_sequence: Option<u16>, no
     o.slots[slot].sent = now
     if o.track.again is .Some(_) {
         o.by_size[std.num.min(packet.payload / SIZE_STEP, o.by_size.len() - 1)] = .Some(sequence)
-        if o.copies { o.send_again(sequence, .Copy, now) }
+        if o.copies && o.track.fec is .None { o.send_again(sequence, .Copy, now) }
+    }
+    if o.copies && o.track.fec is .Some(_) {
+        let every: u64 = if o.load < o.holds * PARITY_FULL_BELOW { 1 } else { 2 }
+        let made = o.fec.add(sequence, packet.bytes, o.slots[slot].marker, every)
+        for parity in move made {
+            o.resend_bytes += parity.len()
+            o.resend_since += now
+            o.parity.push_back((move parity, now))
+        }
     }
     o.forget(now)
     packet
+}
+
+priv fn Outgoing.parity_packet(mut o: Outgoing, payload: [u8], since: u64, transport_sequence: Option<u16>) -> Packet {
+    o.resend_bytes -= payload.len()
+    o.resend_since -= since
+    let (pt, ssrc) = o.track.fec ?? (0, 0)
+    let index = o.parity_next
+    o.parity_next += 1
+    let timestamp = if o.last is .Some(last) { last.0 } else { 0 }
+    build(rtc.rtp.Header { pt, sequence: index.to_u16(), timestamp, ssrc, transport_sequence }, o.track.numbers, [], payload, index, false)
 }
 
 /// Lets go of what is too old to be asked for.

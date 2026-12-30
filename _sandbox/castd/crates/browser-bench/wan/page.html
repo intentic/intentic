@@ -171,7 +171,7 @@ const offer = async () => {
     const transceiver = pc.addTransceiver(`video`, { direction: `recvonly` });
     const codecs = RTCRtpReceiver.getCapabilities(`video`).codecs;
     const h264 = codecs.filter((c) => c.mimeType === `video/H264` && /packetization-mode=1/.test(c.sdpFmtpLine ?? ``));
-    if (h264.length > 0) transceiver.setCodecPreferences([...h264, ...codecs.filter((c) => c.mimeType === `video/rtx`)]);
+    if (h264.length > 0) transceiver.setCodecPreferences([...h264, ...codecs.filter((c) => c.mimeType === `video/rtx` || (state.config.flexfec && c.mimeType === `video/flexfec-03`))]);
     pc.ontrack = ({ track, receiver }) => {
       receiver.playoutDelayHint = 0;
       if (`jitterBufferTarget` in receiver) receiver.jitterBufferTarget = 0;
@@ -192,7 +192,7 @@ const offer = async () => {
   pc.onconnectionstatechange = () => event(`pc-${pc.connectionState}`);
   await pc.setLocalDescription(await pc.createOffer());
   send({ type: `rtcOffer`, sdp: pc.localDescription.sdp });
-  event(`offer-extmaps`, { lines: pc.localDescription.sdp.split(`\r\n`).filter((l) => l.startsWith(`a=extmap`) || l.startsWith(`a=rtcp-fb`) || l.startsWith(`m=`)) });
+  event(`offer-extmaps`, { lines: pc.localDescription.sdp.split(`\r\n`).filter((l) => l.startsWith(`a=extmap`) || l.startsWith(`a=rtcp-fb`) || l.startsWith(`m=`) || l.includes(`flexfec`) || l.includes(`repair-window`)) });
 };
 
 const inboundStats = async () => {
@@ -209,6 +209,7 @@ const inboundStats = async () => {
         decoderImplementation: s.decoderImplementation, framesPerSecond: s.framesPerSecond, totalAssemblyTime: s.totalAssemblyTime,
         totalProcessingDelay: s.totalProcessingDelay, jitterBufferTargetDelay: s.jitterBufferTargetDelay, jitterBufferMinimumDelay: s.jitterBufferMinimumDelay,
         framesAssembledFromMultiplePackets: s.framesAssembledFromMultiplePackets, retransmittedPacketsReceived: s.retransmittedPacketsReceived,
+        fecPacketsReceived: s.fecPacketsReceived, fecPacketsDiscarded: s.fecPacketsDiscarded, fecBytesReceived: s.fecBytesReceived,
       });
     } else if (s.type === `candidate-pair` && s.nominated) {
       out.rttMs = (s.currentRoundTripTime ?? 0) * 1000;
