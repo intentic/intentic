@@ -42,8 +42,12 @@
    than its bubble says (below), so its fade reaches that much less past it. */
 .chat-panel[data-chat-line] .chat-turns {
     --chat-pin-reach: 2.5rem;
-    /* A prompt rolls up under the bar, where the turns begin: its title is what stands on the line. */
+    /* A prompt rolls up under the bar, where the turns begin, drawing in from the corner as it does. Only when it is clear of
+       that is it carried up beside it, onto the line, where it is as tall as a press. */
+    --chat-title-top: var(--line-rest);
+    --chat-title-line: var(--line-press);
     --chat-fold-top: calc(var(--bar-height) + 0.25rem);
+    --chat-dock-light: 2rem;
     padding-top: var(--chat-fold-top);
 }
 .chat-panel[data-chat-line] .chat-scroller {
@@ -58,8 +62,6 @@
 /* A TITLE STANDS LEVEL WITH THE PRESSES, as tall as one with its words centred, in the place of the head's: all but the
    glyph's, which keeps the strip the tiles may take elsewhere. */
 .chat-panel[data-chat-line] .chat-title {
-    --chat-fold-top: var(--line-rest);
-    padding-top: var(--line-rest);
     padding-bottom: calc(var(--chat-gap) + 0.75rem);
 }
 .chat-panel[data-chat-line] .chat-title:not(.chat-prompt-open) .chat-prompt-text {
@@ -77,25 +79,12 @@
     max-width: min(100% - var(--line-inset), var(--line-held));
     margin-right: var(--line-inset);
 }
-/* The rolled-up line under the bar IS the title from the moment that sets off for its place on it, and is itself again as the
-   title comes back down. Clear, not hidden: find-in-page does not look in what is hidden. */
-.chat-panel[data-chat-line] .chat-prompt :is(.chat-prompt-frame, .chat-prompt-frame ~ *, .chat-prompt-margin, .chat-prompt-edit) {
-    transition: opacity calc(var(--motion-base) * 0.6) linear calc(var(--motion-base) * 0.4);
-}
-.chat-panel[data-chat-line] .chat-prompt-pinned :is(.chat-prompt-frame, .chat-prompt-frame ~ *, .chat-prompt-margin, .chat-prompt-edit) {
-    opacity: 0;
-    transition: none;
-    pointer-events: none;
-}
-.chat-panel[data-chat-line] .chat-prompt-pinned :is(.chat-prompt-margin, .chat-prompt-edit) {
-    visibility: hidden;
-}
 /* What a prompt has beside and above its bubble passes behind the line's ground. The bubble itself never gets that far, and
    lies over the ground's edge, which would take the light off its top. */
 .chat-panel[data-chat-line] .chat-prompt {
     z-index: auto;
 }
-.chat-panel[data-chat-line] .chat-prompt-frame {
+.chat-panel[data-chat-line] .chat-prompt .chat-prompt-frame {
     z-index: 5;
 }
 
@@ -109,6 +98,11 @@
    and its title takes its very place. */
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child {
     --chat-fold-top: var(--line-rest);
+    /* Not carried anywhere, it has only the last of its rolling up to be lit in. */
+    --chat-dock-light: 0.375rem;
+}
+.chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-title-track {
+    --chat-title-from: var(--chat-prompt-tall);
 }
 .chat-panel[data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child .chat-prompt {
     position: relative;

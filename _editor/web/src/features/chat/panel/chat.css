@@ -19,12 +19,18 @@
     content-visibility: visible;
 }
 /* THE PROMPT STAYS ON SCREEN FOR AS LONG AS ITS ANSWER DOES: as the turn scrolls up, its bubble rolls up under its first line
-   at the transcript's top edge, and rolled up it stands there as the turn's title until the answer has passed. Scrolled
-   back, the same in reverse.
+   near the transcript's top edge, goes on to the edge as that one line, and stands there as the turn's title until the answer
+   has passed. Scrolled back, the same in reverse: the title comes down and grows into the bubble.
    NOTHING HERE CHANGES HEIGHT. The pinned prompt used to be the row itself, drawn as one line while it was stuck: every time
    it opened or shut, the transcript was laid out again a hundred pixels taller or shorter and scrolled to make up for it,
    which showed as a jump at each prompt the reader passed (2026-12-30, the owner). Now the row keeps its height whatever it
-   looks like, the rolling is the browser's own `position: sticky`, and the title lies over the turn. */
+   looks like, and the title lies over the turn.
+   AND NOTHING HERE IS TIMED. For a day the title flew between the two places on a clock of its own and faded on the way: it
+   crossed the bar's presses, and for some frames there were two half-clear bubbles (2026-12-30, the owner). Every place and
+   size is the scroll's: up and down by `position: sticky`, sideways by `--chat-dock` on the timeline of the scroll.
+   Only for the prompt a turn is named by (`.chat-prompt`). A message folded into the turn wears the same bubble and scrolls by
+   with the rest: a second one on `--chat-roll` leaves the turn with no timeline at all. And only while it is near the edge
+   (`.chat-prompt-near`, promptPins.ts): a long chat's every prompt on a timeline of its own doubled what a frame costs. */
 .chat-prompt {
     content-visibility: visible;
     /* Over the title of the turn above it, whose fade reaches past that turn's end: under it, the fade slid over the bubble as
@@ -35,8 +41,58 @@
     /* One line of a prompt, box and all: the bubble's own line (`text-xs leading-relaxed`) and its `py-2.5`. */
     --chat-prompt-size: var(--text-xs);
     --chat-prompt-line: calc(var(--chat-prompt-size) * 1.625 + 1.25rem);
-    /* Where a prompt's first line comes to rest, below the pane's top edge. */
-    --chat-fold-top: var(--chat-gap);
+    /* A title: how far below the pane's top edge it stands, and how tall. */
+    --chat-title-top: var(--chat-gap);
+    --chat-title-line: var(--chat-prompt-line);
+    /* Where the bubble rolls up, which is lower: rolled up, it is carried the rest of the way by its row. */
+    --chat-fold-top: calc(var(--chat-title-top) + 1.5rem);
+    /* The end of that way, in which the title is lit on top of it. By then it has the title's place and shape. */
+    --chat-dock-light: 1.25rem;
+}
+/* HOW FAR ALONG THE BUBBLE IS, 0 where it was sent and 1 with the title's sides and corners. The edge of the pane passes
+   `.chat-prompt-mark` meanwhile: its last pixel as the bubble's foot is where the title's is, `--chat-dock-light` before that
+   the bubble has the title's shape, and it sets off up to 6rem earlier, or as much as there is to scroll (`--chat-room`,
+   promptPins.ts): what the reader finds at the very top is at rest. */
+@property --chat-dock {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+.chat-pin-host {
+    timeline-scope: --chat-roll;
+}
+.chat-prompt-dock,
+.chat-title-track {
+    --chat-way: clamp(0.5rem, var(--chat-room, 100rem), var(--chat-dock-light) + 6rem);
+    --chat-lit: min(var(--chat-dock-light), var(--chat-way) - 0.25rem);
+}
+.chat-prompt-mark {
+    position: absolute;
+    bottom: calc(var(--chat-title-top) + var(--chat-title-line));
+    height: var(--chat-way);
+    pointer-events: none;
+}
+.chat-prompt-near .chat-prompt-mark {
+    view-timeline: --chat-roll block;
+    view-timeline-inset: 0px;
+}
+.chat-prompt-dock {
+    /* How much narrower the title is than the bubble, and the corner both have by then. */
+    --chat-dock-cut: calc(var(--chat-dock-left, 0px) + var(--chat-dock-right, 0px));
+    --chat-title-corner: min(1.125rem, var(--chat-title-line) / 2);
+}
+.chat-prompt-near .chat-prompt-dock {
+    animation: chat-dock ease-in-out both;
+    animation-timeline: --chat-roll;
+    animation-range: exit 0% exit calc(100% - var(--chat-lit));
+}
+@keyframes chat-dock {
+    from {
+        --chat-dock: 0;
+    }
+    to {
+        --chat-dock: 1;
+    }
 }
 /* THE ROLL. The bubble's face and its words stick at the fold and their frame goes on scrolling, so the frame's foot cuts them
    from below until one line is left. A sticky box stops at its container's end counting its margins, and the negative one
@@ -46,6 +102,7 @@
    the owner). What the lift throws outside the bubble is thrown by a box of one line at the foot, which is never taller than
    what is left, and is as much narrower as the shadow is soft, or it would start partway down the bubble's sides. */
 .chat-surface.chat-prompt-frame {
+    --chat-corner: calc(1.125rem - var(--chat-dock) * (1.125rem - var(--chat-title-corner)));
     position: relative;
     min-width: 0;
     background: none;
@@ -54,23 +111,24 @@
 .chat-prompt-frame::before {
     content: "";
     position: absolute;
-    inset: auto 2px 0;
-    height: min(100%, var(--chat-prompt-line));
-    border-radius: inherit;
+    inset: auto calc(2px + var(--chat-dock) * var(--chat-dock-right, 0px)) 0 calc(2px + var(--chat-dock) * var(--chat-dock-left, 0px));
+    height: min(100%, var(--chat-title-line));
+    border-radius: 1.125rem 0.375rem var(--chat-corner) var(--chat-corner);
     box-shadow: var(--chat-prompt-lift);
     pointer-events: none;
 }
 /* `--chat-prompt-tall` is the bubble's height as measured (ChatMessageView). Until it has been, all of this falls back to a
-   bubble that does not roll. */
+   bubble that does not roll. Its two sides go in on the way, and its words keep the width they were wrapped at. */
 .chat-prompt-fold {
-    --chat-fold: max(0px, var(--chat-prompt-tall) - var(--chat-prompt-line));
+    --chat-fold: max(0px, var(--chat-prompt-tall) - var(--chat-title-line));
+    /* A title no taller than a press has less over its words than a bubble: they go on up under the face by that much. */
+    --chat-tuck: calc((var(--chat-prompt-line) - var(--chat-title-line)) / 2);
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, auto);
-    border-radius: inherit;
+    margin-inline: calc(var(--chat-dock) * var(--chat-dock-left, 0px)) calc(var(--chat-dock) * var(--chat-dock-right, 0px));
     /* The top corners are the face's and the bottom ones the frame's: cut twice, a corner's edge is drawn twice as thin. */
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
+    border-radius: 0 0 var(--chat-corner) var(--chat-corner);
     overflow: clip;
 }
 .chat-prompt-face,
@@ -80,42 +138,60 @@
 }
 /* A pixel over, cut by the frame: the height it is told is measured, and may have been rounded down. */
 .chat-prompt-face {
-    position: sticky;
     top: var(--chat-fold-top);
     height: calc(var(--chat-prompt-tall) + 1px);
     margin-bottom: calc(-1 * var(--chat-fold) - 1px);
-    border-radius: 1.125rem 0.375rem 0 0;
+    border-radius: var(--chat-corner) 0.375rem 0 0;
 }
-/* A line going under the foot fades out over the bubble's own bottom padding, which at rest has nothing in it to fade. The
-   WORDS fade, as where the clamp cuts them (below): the face under them is more than one colour. */
+/* A line going under the foot fades out over the bubble's own bottom padding, which at rest has nothing in it to fade, and so
+   do the ends of the lines where the side comes in over them. Rolled up, one line is all there is: the fade closes on it, or
+   the tops of the next one's letters stay. The WORDS fade, as where the clamp cuts them (below): the face under them is more
+   than one colour. */
 .chat-prompt-words {
-    mask-image: linear-gradient(to top, transparent 0.125rem, #000 0.625rem);
+    --chat-cut: calc(var(--chat-dock) * clamp(0px, var(--chat-dock-cut), 1.5rem));
+    --chat-under: calc(0.625rem - var(--chat-dock) * var(--chat-tuck));
+    mask-composite: intersect;
+    mask-image:
+        linear-gradient(
+            to top,
+            transparent calc(0.125rem + var(--chat-dock) * max(0px, var(--chat-under) - 0.25rem)),
+            #000 var(--chat-under)
+        ),
+        linear-gradient(to left, transparent calc(0.25rem + var(--chat-cut) * 0.75), #000 calc(1rem + var(--chat-cut)));
 }
 .chat-prompt-words > .chat-prompt-text {
-    position: sticky;
-    top: var(--chat-fold-top);
-    margin-bottom: calc(-1 * var(--chat-fold));
+    top: calc(var(--chat-fold-top) - var(--chat-tuck));
+    margin-right: calc(-1 * var(--chat-dock) * var(--chat-dock-cut));
+    margin-bottom: calc(var(--chat-tuck) - var(--chat-fold));
 }
 .chat-prompt-words::after {
     content: "";
     display: block;
-    height: var(--chat-fold);
+    height: calc(var(--chat-fold) - var(--chat-tuck));
 }
-/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line. */
+.chat-prompt-frame > .chat-prompt-toggle {
+    right: calc(0.5rem + var(--chat-dock) * var(--chat-dock-right, 0px));
+    bottom: calc(0.5625rem + var(--chat-dock) * ((var(--chat-title-line) - 1.25rem) / 2 - 0.5625rem));
+}
+/* What stands beside the bubble (when it was sent, its pencil, its author) stays beside its first line, and is gone before a
+   side of it comes past. */
 .chat-prompt-beside {
-    position: sticky;
     top: var(--chat-fold-top);
+}
+.chat-prompt :is(.chat-prompt-face, .chat-prompt-words > .chat-prompt-text, .chat-prompt-beside) {
+    position: sticky;
 }
 .chat-prompt-aside {
     min-height: var(--chat-prompt-line);
     translate: calc(-100% - 0.5rem);
 }
-/* Where the transcript's edge meets the prompt once there is one line of it left at the fold, or once it is there at all, if
-   one line is more than it has (a picture sent alone). */
-.chat-prompt-mark {
-    position: absolute;
-    top: calc(max(0px, 100% - var(--chat-prompt-line)) - var(--chat-fold-top));
-    pointer-events: none;
+.chat-prompt-dock > :is(.chat-prompt-margin, .chat-prompt-edit),
+.chat-prompt-frame ~ * {
+    opacity: calc(1 - var(--chat-dock) * 4);
+}
+/* So are its files, at the very end of the way: a title brings them as tiles. */
+.chat-prompt-files {
+    opacity: calc((1 - var(--chat-dock)) * 8);
 }
 /* THE TITLE, in a track as long as its turn, so it is carried off with the turn's last line and takes no room in it. */
 .chat-title-track {
@@ -126,18 +202,22 @@
 }
 /* It reaches over the spine's gutter, or the figures slide up beside it instead of under. */
 .chat-title {
-    --chat-fold-top: var(--chat-gap);
     position: sticky;
     top: 0;
+    /* Where it is carried in from: over the last line of the bubble (`--chat-foot`, titleSeat.ts). */
+    margin-top: calc(var(--chat-foot, 0px) - var(--chat-title-from, var(--chat-title-line)) - var(--chat-title-top));
     margin-left: calc(-1 * var(--chat-spine-gutter));
-    padding-block: var(--chat-gap);
+    padding-block: var(--chat-title-top) var(--chat-gap);
     padding-left: var(--chat-spine-gutter);
+}
+.chat-title-held .chat-title {
     pointer-events: auto;
 }
 /* ONE LINE, not the text a second time, and the rest a click away: this is where the answer's reading room comes from. Not a
    banner either: on a wide pane, 85% of the row spent on one line reads as a bar across the top. Tiles stand in the strip a
    prompt leaves free on its left. */
 .chat-title-line {
+    --chat-title-corner: min(1.125rem, var(--chat-title-line) / 2);
     max-width: 85%;
 }
 .chat-title-line:has(.chat-prompt-tile) {
@@ -146,37 +226,38 @@
 .chat-title:not(.chat-prompt-open) .chat-surface {
     max-width: 34rem;
 }
-/* COMING AND GOING. Where the title stands on the very line it replaces, it fades in over it: both begin with the same words,
-   so only what one line adds appears. Where the two are apart it is that line, travelling: solid from the start
-   (`--glide-ink`, titleGlide.ts) and gone as it arrives back. Opacity and translate alone, so the compositor's. The first rule
-   draws nothing: it is how long Vue keeps a title that is going. */
-.chat-title-enter-active,
-.chat-title-leave-active {
-    transition: opacity var(--motion-base);
-}
-:is(.chat-title-enter-active, .chat-title-leave-active) .chat-title::before,
-:is(.chat-title-enter-active, .chat-title-leave-active) .chat-title > * {
-    transition:
-        opacity var(--motion-base) var(--ease-smooth),
-        translate var(--motion-base) var(--ease-sheet);
-}
-.chat-title-leave-active .chat-title > .chat-title-line {
-    transition:
-        opacity calc(var(--motion-base) * 0.6) linear calc(var(--motion-base) * 0.4),
-        translate var(--motion-base) var(--ease-sheet);
-}
-:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title::before,
-:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title > * {
+/* ONE STANDS IN FOR THE OTHER. The bubble has the title's place and shape by the time the title is lit, and stays solid under it
+   until it is: only what a title adds appears, the rest of its line, its tiles, the ground around it. Then the bubble goes on
+   up with its row, clear. Not hidden: find-in-page does not look in what is hidden. */
+.chat-title-track:not(.chat-title-held) > .chat-title,
+.chat-prompt-pinned .chat-prompt-frame {
     opacity: 0;
 }
-:is(.chat-title-enter-from, .chat-title-leave-to) .chat-title > .chat-title-line {
-    translate: var(--glide-x, 0) var(--glide-y, 0);
-}
-.chat-title-enter-from .chat-title > .chat-title-line {
-    opacity: var(--glide-ink, 0);
-}
-.chat-title-leave-active .chat-title {
+.chat-prompt-pinned .chat-prompt-dock {
     pointer-events: none;
+}
+.chat-title {
+    animation: chat-title-lit linear both;
+    animation-timeline: --chat-roll;
+    animation-range: exit calc(100% - var(--chat-lit)) exit calc(100% - 1px);
+}
+.chat-prompt-near .chat-prompt-frame {
+    animation: chat-title-lit linear both reverse;
+    animation-timeline: --chat-roll;
+    animation-range: exit calc(100% - 1px) exit 100%;
+}
+.chat-prompt-near .chat-prompt-frame::before {
+    animation: chat-title-lit linear both reverse;
+    animation-timeline: --chat-roll;
+    animation-range: exit calc(100% - var(--chat-lit)) exit calc(100% - 1px);
+}
+@keyframes chat-title-lit {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
 /* WHAT THE TITLE HIDES THE TRANSCRIPT WITH. Opaque to just above the bubble's last
    pixel, then gone on an eased curve across `--chat-pin-fade`, reaching `--chat-pin-reach` past the row: the answer
@@ -247,6 +328,7 @@
    haloing it. Mixed from the scale's own tint, so it follows the scheme — a shadow mixed from `--color-content` is a
    light halo in a dark one. */
 .chat-title .chat-surface {
+    border-radius: var(--chat-title-corner, 1.125rem) 0.375rem var(--chat-title-corner, 1.125rem) var(--chat-title-corner, 1.125rem);
     box-shadow:
         var(--chat-prompt-lift),
         0 1px 2px rgb(var(--ui-shadow-tint) / 0.25),
@@ -316,6 +398,16 @@
 /* The open prompt toggle stays clear of the scrollbar thumb. */
 .chat-prompt-open .chat-prompt-toggle {
     right: 0.75rem;
+}
+/* A title's stands as far from its foot open as shut, so the box shrinks to it. */
+.chat-title.chat-prompt-open .chat-prompt-toggle {
+    bottom: calc((var(--chat-title-line) - 1.25rem) / 2);
+}
+.chat-title .chat-prompt-toggle {
+    transition:
+        color var(--motion-hover),
+        background-color var(--motion-hover),
+        right var(--motion-hover);
 }
 /* The "there is more of this" fade, applied only to a prompt the clamp actually cut (ChatMessageView measures it). The
    WORDS fade, rather than a band painted over them in the fill's colour, so the fade matches any surface it is on (the

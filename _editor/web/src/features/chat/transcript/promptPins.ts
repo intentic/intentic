@@ -1,14 +1,23 @@
-// WHICH PROMPTS STAND AS THE TITLE OF THEIR TURN: the ones whose bubble has rolled up behind the transcript's top edge while
-// their answer is still on screen. The rolling is CSS alone (chat.css `.chat-prompt-fold`), and the title lies over the turn
-// (ChatPromptTitle.vue), so nothing this answers moves a row: a title that comes or goes leaves the scroll where it was.
+// WHICH PROMPTS STAND AS THE TITLE OF THEIR TURN: the ones whose bubble has rolled up to the transcript's top edge while
+// their answer is still on screen. The rolling and the way to the title's place are CSS alone, driven by the scroll itself
+// (chat.css `--chat-roll`), and the title lies over the turn (ChatPromptTitle.vue), so nothing this answers moves a pixel.
 // One IntersectionObserver, one ResizeObserver and one scroll listener per scroller; a pass does its reads before its writes.
+
+export interface PromptStand {
+    /** Its bubble is close to the edge or past it, so the title it turns into has to be there already. */
+    readonly near: boolean;
+    /** It has arrived, and its title is what stands at the edge. */
+    readonly pinned: boolean;
+    /** How far the transcript scrolls from its very top until that, in pixels, up to more than the way takes. */
+    readonly room: number;
+}
 
 export interface PinnedPrompt {
     // Where the prompt stands, as far as anything in the pane is concerned: its turn, top to bottom.
     readonly turn: HTMLElement;
-    // The line that crosses the edge as the bubble above it has rolled up (chat.css `.chat-prompt-mark`).
+    // The way it goes, as a box: the edge meets its head as the bubble sets off and its foot as it arrives (chat.css `.chat-prompt-mark`).
     readonly mark: HTMLElement;
-    readonly pinned: (value: boolean) => void;
+    readonly stands: (stand: PromptStand) => void;
 }
 
 interface Row extends PinnedPrompt {
@@ -29,9 +38,11 @@ interface Group {
     top: number;
 }
 
-// How far above the edge a turn may end and have its title: drawn before it is scrolled back to, it comes in with its turn
-// instead of fading in over it.
+// How far above the edge a turn may end and have its title: drawn before it is scrolled back to, it comes in with its turn.
+// And how far below it a prompt may still have to go: a title drawn this early is there however fast the scroll.
 const AHEAD = 160;
+// Longer than the way is anywhere, so a prompt that does not start at the top of the transcript is told one number for good.
+const ROOM = 240;
 
 const groups = new WeakMap<HTMLElement, Group>();
 
@@ -53,15 +64,26 @@ const measure = (group: Group): void => {
     const edge = group.scroller.getBoundingClientRect().top + group.scroller.clientTop;
     const readings = rows.map((row) => {
         const turn = row.turn.getBoundingClientRect();
-        // Half a pixel, so a turn lying exactly on the edge does not depend on how its place was rounded.
-        const rolled = row.mark.getBoundingClientRect().top < edge - 0.5;
-        const pinned = rolled && turn.bottom > edge - AHEAD;
-        // Rolling up but not yet a title, it is on its way to the line and does not have it.
-        const top = turn.bottom <= edge ? Number.POSITIVE_INFINITY : pinned ? 0 : Math.max(1, turn.top - edge);
-        return { row, pinned, top };
+        // Drawn nowhere (a chat stepped away from): all of it measures as at the edge, and what it was still holds.
+        if (turn.height === 0) {
+            return { row, stand: undefined, top: Number.POSITIVE_INFINITY };
+        }
+        const way = row.mark.getBoundingClientRect();
+        const here = turn.bottom > edge - AHEAD;
+        const stand: PromptStand = {
+            near: here && way.top < edge + AHEAD,
+            // Half a pixel, so a prompt lying exactly on the edge does not depend on how its place was rounded.
+            pinned: here && way.bottom < edge + 0.5,
+            room: Math.min(ROOM, Math.max(0, Math.floor(way.bottom - edge + group.scroller.scrollTop + 0.01))),
+        };
+        // The line is its own from when it sets off for it: what else stands there is gone by the time it comes.
+        const top = turn.bottom <= edge ? Number.POSITIVE_INFINITY : way.top < edge - 0.5 ? 0 : Math.max(1, turn.top - edge);
+        return { row, stand, top };
     });
-    for (const { row, pinned } of readings) {
-        row.pinned(pinned);
+    for (const { row, stand } of readings) {
+        if (stand !== undefined) {
+            row.stands(stand);
+        }
     }
     // At the very top nothing was scrolled onto the edge: a prompt there is where the transcript begins.
     tellLine(group, group.scroller.scrollTop <= 0 ? Number.POSITIVE_INFINITY : Math.min(...readings.map((reading) => reading.top)));
@@ -151,7 +173,7 @@ export const pinPrompt = (scroller: HTMLElement, prompt: PinnedPrompt): (() => v
 
 /**
  * Tells `tell` how far below the scroller's top edge its topmost prompt in view starts, in pixels: 0 for one standing there
- * as its turn's title, Infinity with none in view or nothing scrolled. Told at once, then on every pass, until the returned
+ * as its turn's title or on its way to, Infinity with none in view or nothing scrolled. Told at once, then on every pass, until the returned
  * release.
  */
 export const watchLine = (scroller: HTMLElement, tell: (top: number) => void): (() => void) => {

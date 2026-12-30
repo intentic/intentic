@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { pinPrompt, watchLine } from "../promptPins";
+import { pinPrompt, type PromptStand, watchLine } from "../promptPins";
 
 // The scroller's one watcher over its prompts: which stands as its turn's title, told to each row and measured together, so a
 // render mounting many prompts costs one layout rather than one per prompt.
@@ -45,7 +45,8 @@ const scrollerAt = (top: number): HTMLElement => {
     document.body.append(scroller);
     return scroller;
 };
-// `mark` is where the prompt has one line left, `bottom` where its answer ends.
+// `mark` is where the edge finds the prompt arrived as a title, 60px after it set off; `bottom` is where its answer ends.
+const WAY = 60;
 const promptAt = (scroller: HTMLElement, box: { top: number; mark: number; bottom: number }) => {
     const turn = document.createElement(`section`);
     const mark = document.createElement(`i`);
@@ -55,9 +56,14 @@ const promptAt = (scroller: HTMLElement, box: { top: number; mark: number; botto
         reads.turns += 1;
         return new DOMRect(0, box.top, 0, box.bottom - box.top);
     };
-    mark.getBoundingClientRect = () => new DOMRect(0, box.mark, 0, 0);
+    mark.getBoundingClientRect = () => new DOMRect(0, box.mark - WAY, 0, WAY);
     const said: boolean[] = [];
-    return { turn, mark, box, said, pinned: (value: boolean) => said.push(value) };
+    const stood: PromptStand[] = [];
+    const stands = (stand: PromptStand): void => {
+        stood.push(stand);
+        said.push(stand.pinned);
+    };
+    return { turn, mark, box, said, stood, stands };
 };
 const scrolledBy = (scroller: HTMLElement, by: number, prompts: readonly { box: { top: number; mark: number; bottom: number } }[]): void => {
     scroller.scrollTop += by;
@@ -119,7 +125,7 @@ it(`measures only the turns near the screen when the transcript scrolls`, async 
     expect(reads.turns).toBe(1);
 });
 
-// The prompt's bubble goes on rolling up until one line of it is left: titled any sooner, it would be drawn twice.
+// The bubble is on its way until then, and takes the presses meant for it.
 it(`makes a prompt the title once it has rolled up, and gives it back at the same place`, async () => {
     const scroller = scrollerAt(100);
     const prompt = promptAt(scroller, { top: 110, mark: 180, bottom: 900 });
@@ -130,7 +136,41 @@ it(`makes a prompt the title once it has rolled up, and gives it back at the sam
         scrolledBy(scroller, by, [prompt]);
         return prompt.said.at(-1);
     };
-    expect([at(60), at(20), at(1), at(-1)]).toEqual([false, false, true, false]);
+    expect([at(60), at(19), at(1), at(-1)]).toEqual([false, false, true, false]);
+});
+
+// Its title is lit by the scroll alone, which no script is quick enough for: it has to be drawn before it is due.
+it(`has a prompt's title drawn before the prompt sets off, and not while it is far down the screen`, async () => {
+    const scroller = scrollerAt(100);
+    const prompt = promptAt(scroller, { top: 600, mark: 670, bottom: 1_500 });
+    pinPrompt(scroller, prompt);
+    await settle();
+    expect(prompt.stood.at(-1)).toMatchObject({ near: false, pinned: false });
+    scrolledBy(scroller, 400, [prompt]);
+    expect(prompt.stood.at(-1)).toMatchObject({ near: true, pinned: false });
+});
+
+// Off screen every box is a nought, which is just where the edge is: a chat stepped away from drew all its titles.
+it(`says nothing of a prompt in a chat that is not drawn`, async () => {
+    const scroller = scrollerAt(0);
+    const prompt = promptAt(scroller, { top: 0, mark: 0, bottom: 0 });
+    pinPrompt(scroller, prompt);
+    await settle();
+    expect(prompt.stood).toEqual([]);
+});
+
+// A bubble that set off 6rem before the top would be found halfway there with nothing scrolled.
+it(`says how much there is to scroll before the first prompt arrives, whatever has been scrolled, and one number for the rest`, async () => {
+    const scroller = scrollerAt(100);
+    scroller.scrollTop = 0;
+    const first = promptAt(scroller, { top: 100, mark: 148, bottom: 900 });
+    const later = promptAt(scroller, { top: 920, mark: 990, bottom: 2_000 });
+    pinPrompt(scroller, first);
+    pinPrompt(scroller, later);
+    await settle();
+    scrolledBy(scroller, 30, [first, later]);
+    expect(first.stood.map(({ room }) => room)).toEqual([48, 48]);
+    expect(later.stood.map(({ room }) => room)).toEqual([240, 240]);
 });
 
 // Every turn above the view has rolled up; a chat of a hundred would draw a hundred titles.
@@ -182,9 +222,10 @@ it(`says how far below the edge the topmost prompt in view starts, until it is l
         return told.at(-1)!;
     };
     expect(by(20)).toBe(24);
-    // Rolling up at the edge, it does not have the line yet.
-    expect(by(60)).toBe(1);
-    expect(by(40)).toBe(0);
+    // Setting off for the line, it has it: what else stands there is to be gone when it comes.
+    expect(by(20)).toBe(4);
+    expect(by(20)).toBe(0);
+    expect(by(60)).toBe(0);
     // Its turn carried the first one off the top, and the next is on its way up.
     expect(by(175)).toBe(5);
 

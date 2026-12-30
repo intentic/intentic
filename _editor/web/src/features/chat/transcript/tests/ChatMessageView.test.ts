@@ -148,6 +148,7 @@ afterEach(() => {
     adoptSandboxMode(`hands-on`);
     resetSandboxScope();
     document.body.className = ``;
+    Reflect.deleteProperty(document.body, `getBoundingClientRect`);
 });
 
 describe(`a prompt`, () => {
@@ -211,17 +212,21 @@ describe(`a prompt`, () => {
     // (2026-12-23). When a prompt counts as pinned is promptPins.test's.
     it.each([`fix this`, ``])(`stands as its turn's title, attachments and all, while the row it was sent in stays as it is (%p)`, async (text) => {
         document.body.className = `chat-scroller chat-pin-host`;
+        document.body.getBoundingClientRect = () => new DOMRect(0, 0, 400, 900);
         const { element } = draw({ ...PROMPT, text, attachments: [`shots/before.png`, `notes/plan.md`] });
         await nextTick();
         const mark = element.querySelector<HTMLElement>(`.chat-prompt-mark`)!;
-        const sent = (): string => element.querySelector(`.chat-prompt`)!.innerHTML;
+        // The scroller's, before the title's own joins it: here one element is both the scroller and the turn.
+        const [edge, ...others] = watching(document.body);
+        expect(others).toEqual([]);
+        // All but where the scroll has it, which is written on the row for the browser to work the way from.
+        const sent = (): string => element.querySelector(`.chat-prompt`)!.innerHTML.replaceAll(/ style="[^"]*"/g, ``);
         const [before, whole] = [sent(), element.querySelector(`.chat-prompt`)!.textContent];
         const titled = async (top: number): Promise<{ words: string; tiles: (string | undefined)[] } | undefined> => {
             mark.getBoundingClientRect = () => new DOMRect(0, top, 0, 0);
-            expect(watching(document.body)).toHaveLength(1);
-            watching(document.body)[0]!.fire(document.body);
+            edge!.fire(document.body);
             await nextTick();
-            const title = element.querySelector(`.chat-title-track:not(.chat-title-leave-active)`);
+            const title = element.querySelector(`.chat-title-held`);
             return title === null
                 ? undefined
                 : {

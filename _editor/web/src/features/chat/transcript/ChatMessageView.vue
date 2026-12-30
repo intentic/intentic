@@ -9,7 +9,7 @@ import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
 import { errandBody, errandLine, errandOf } from "../../../models/conversations/run/errands";
 import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
-import { pinPrompt } from "./promptPins";
+import { pinPrompt, type PromptStand } from "./promptPins";
 import { pressProse } from "./prosePress";
 import { watchClamp } from "./clampWatch";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
@@ -25,7 +25,6 @@ import ChatViewingChip from "./attachments/ChatViewingChip.vue";
 import ChatPromptEdit from "./prompt/ChatPromptEdit.vue";
 import ChatPromptTitle from "./prompt/ChatPromptTitle.vue";
 import ChatSystemPrompt from "./prompt/ChatSystemPrompt.vue";
-import { glide } from "./prompt/titleGlide";
 import NeedCard from "../../needs/NeedCard.vue";
 import { CARDS } from "./cards/cardComponents";
 import ChatAskStub from "../panel/asks/ChatAskStub.vue";
@@ -226,14 +225,30 @@ const trailer = computed(() => {
     return count > 1 ? `↳ ${label} ×${count}` : `↳ ${label}`;
 });
 
-// Whether the prompt has rolled up behind the top edge and stands there as its turn's title (ChatPromptTitle), which CSS
-// can't ask. Measured by the scroller's one watcher over all its prompts (promptPins.ts), not by one per prompt.
+// Whether the prompt has rolled up to the top edge and stands there as its turn's title (ChatPromptTitle), which CSS can't
+// ask, and whether it is about to. Measured by the scroller's one watcher over all its prompts (promptPins.ts), not by one
+// per prompt.
+const near = ref(false);
 const pinned = ref(false);
+const room = ref<number>();
+const bubbleRow = useTemplateRef<HTMLElement>(`bubbleRow`);
+const bubbleFrame = useTemplateRef<HTMLElement>(`bubbleFrame`);
+const stands = (stand: PromptStand): void => {
+    near.value = stand.near;
+    pinned.value = stand.pinned;
+    room.value = stand.room;
+};
+// What the row and its title both work their way out from (chat.css `.chat-prompt-dock`).
+const wayIn = computed(() => ({
+    ...(tall.value > 0 && { "--chat-prompt-tall": `${tall.value}px` }),
+    ...(room.value !== undefined && { "--chat-room": `${room.value}px` }),
+}));
 const mark = useTemplateRef<HTMLElement>(`mark`);
 
 watch(
     mark,
     (element, _previous, onCleanup) => {
+        near.value = false;
         pinned.value = false;
         // One prompt is a turn's title: the one the others in it are folded onto.
         const scroller = element?.closest<HTMLElement>(`.chat-scroller`);
@@ -241,7 +256,7 @@ watch(
         if (!element || !scroller || !turn || defers.value) {
             return;
         }
-        onCleanup(pinPrompt(scroller, { turn, mark: element, pinned: (value) => (pinned.value = value) }));
+        onCleanup(pinPrompt(scroller, { turn, mark: element, stands }));
     },
     { immediate: true, flush: `post` },
 );
@@ -364,6 +379,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             // Everything the user's side sent — typed or on their behalf — hangs off the same edge.
             'items-end': message.role === 'user',
             'chat-prompt-open': expanded,
+            'chat-prompt-near': near,
             'chat-prompt-pinned': pinned,
             'chat-doomed': doomed,
             // A one-line row of the meta lane (a notice, a background job): a run of them closes up into one log (chat.css).
@@ -395,22 +411,22 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <Markdown :source="errandBody(message)" class="chat-inset chat-markdown chat-markdown-compact chat-sent-prose px-3 py-2" />
             </template>
         </ChatAsideLane>
-        <div v-else-if="message.role === 'user'" class="group relative flex max-w-[85%] flex-col items-end gap-1.5">
+        <div v-else-if="message.role === 'user'" ref="bubbleRow" class="chat-prompt-dock group relative flex max-w-[85%] flex-col items-end gap-1.5" :style="wayIn">
             <ChatViewingChip v-if="message.editorContext" :context="message.editorContext" />
             <!-- Attachments stack above the prompt when they cannot fit beside it. -->
             <ChatAttachmentStrip
                 v-if="attachmentThumbs.length"
                 :attachments="attachmentThumbs"
-                class="flex-wrap justify-end"
+                class="chat-prompt-files flex-wrap justify-end"
                 :class="attachmentsAside && '@lg:hidden'"
             />
             <div class="flex max-w-full items-center gap-1">
                 <!-- Beside-prompt thumbnail once the panel is wide enough (attachmentsAside gates it): costs only the taller element. -->
-                <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="mr-1 hidden shrink-0 self-start @lg:flex" />
+                <ChatAttachmentStrip v-if="attachmentsAside" :attachments="attachmentThumbs" class="chat-prompt-files mr-1 hidden shrink-0 self-start @lg:flex" />
                 <!-- The frame owns positioning for the toggle chip, which rides the bubble's bottom edge as it rolls up. -->
-                <div v-if="message.text" class="chat-surface chat-prompt-frame" :class="{ 'chat-prompt-clamped': overflowing && !expanded }">
+                <div v-if="message.text" ref="bubbleFrame" class="chat-surface chat-prompt-frame" :class="{ 'chat-prompt-clamped': overflowing && !expanded }">
                     <!-- At the top edge the bubble rolls up under its first line at the pace of the scroll, by position alone (chat.css). -->
-                    <div class="chat-prompt-fold" :style="tall > 0 && { '--chat-prompt-tall': `${tall}px` }">
+                    <div class="chat-prompt-fold">
                         <div class="chat-prompt-face" aria-hidden="true"></div>
                         <div class="chat-prompt-words">
                             <!-- `data-message-text`: the words of one message as drawn, the stretch a selection must stay inside to
@@ -469,7 +485,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 </div>
             </div>
             <ChatPromptEdit :message="message" />
-            <!-- Crosses the pane's edge as the prompt above it has rolled up (promptPins.ts). -->
+            <!-- The stretch of scroll in which the bubble becomes its turn's title (chat.css, promptPins.ts). -->
             <i ref="mark" class="chat-prompt-mark" aria-hidden="true"></i>
         </div>
         <!-- A background job: its own row, since what matters about it (running, done, failed) is still changing. What the
@@ -534,17 +550,19 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <span v-if="trailer" class="text-2xs text-subtle">{{ trailer }}</span>
     </div>
 
-    <!-- The prompt as its turn's title while it is rolled up at the top. -->
-    <Transition name="chat-title" @enter="glide($event, bubble)" @before-leave="glide($event, bubble)">
-        <ChatPromptTitle
-            v-if="pinned"
-            :message="message"
-            :text="promptText(message)"
-            :attachments="attachmentThumbs"
-            :trailer="trailer"
-            :class="{ 'chat-doomed': doomed }"
-        />
-    </Transition>
+    <!-- The prompt as its turn's title, from shortly before it is rolled up at the top. -->
+    <ChatPromptTitle
+        v-if="near"
+        :message="message"
+        :text="promptText(message)"
+        :attachments="attachmentThumbs"
+        :trailer="trailer"
+        :held="pinned"
+        :dock="bubbleRow"
+        :frame="bubbleFrame"
+        :class="{ 'chat-doomed': doomed }"
+        :style="wayIn"
+    />
 
     <!-- The notes of a message with a bubble, opened from the paperclip beside it: a row of its own, under the bubble and
          not part of what rolls up. Mounted while shut too, so find-in-page reaches a note. -->
