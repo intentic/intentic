@@ -86,7 +86,7 @@ import { sameTaskModels } from "./session/sameTask";
 import { sessionMark } from "../../../models/agent-status/ownership";
 import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
-import { barPin, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, useBoardGrid } from "./view/boardGrid";
+import { barPin, boardInset, boardSides, GRID_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, PAGE_GUTTER, useBoardGrid } from "./view/boardGrid";
 import { BOARD_COVER, useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
@@ -324,6 +324,9 @@ const launching = useBoardLaunches(computed(() => view.value.archive || filterin
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, batches, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
+// A stacked board off a phone scrolls as one page, whose scrollbar takes a gutter; lanes in columns each scroll in their own box.
+const gutter = computed(() => narrow.value && !mobile.value);
+const sides = computed(() => boardSides(fit.value, gutter.value));
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // A RAISED CARD MEANS THE READER IS ASKED FOR SOMETHING, so only Attention's are. What runs and what is done lies on one sheet a
@@ -465,8 +468,9 @@ onMounted(() => markHinted(`board`, `visited`));
             v-else
             class="view-header view-header-blend relative items-center gap-2"
             :class="[
-                HEADER_PAD[fit],
-                mobile ? 'view-header-wrap flex flex-wrap gap-y-1 py-1' : 'scrollbar-stable overflow-hidden',
+                sides,
+                mobile ? 'view-header-wrap flex flex-wrap gap-y-1 py-1' : 'overflow-hidden',
+                gutter ? PAGE_GUTTER : '',
                 !mobile && narrow ? 'flex' : '',
                 !mobile && !narrow ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6' : '',
             ]"
@@ -528,13 +532,13 @@ onMounted(() => markHinted(`board`, `visited`));
         <!-- Scrolls only while the lanes are stacked; beside each other they are its height (laneBox.ts). No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
         <!-- Three empty lanes are no answer: with every hit off the board, the list of them takes their place, right under the search. -->
         <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
-        <div ref="scrollerEl" data-board-page class="relative" :class="[LANE_HEAD[fit], beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable fade-ends min-h-0 flex-1 overflow-auto']">
+        <div ref="scrollerEl" data-board-page class="relative" :class="[LANE_HEAD[fit], beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'fade-ends min-h-0 flex-1 overflow-auto', gutter ? PAGE_GUTTER : '']">
             <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
-            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-(--lane-head)`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
-            <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="GRID_INSET[fit]"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
+            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-(--lane-head)`, boardInset(fit, gutter)]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
+            <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="boardInset(fit, gutter)"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the line over its foot (BoardAsk.vue). -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
-            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
+            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], sides, laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
                 <section
                     v-for="lane in drawnLanes"
                     :key="lane.key"
@@ -612,7 +616,7 @@ onMounted(() => markHinted(`board`, `visited`));
                     <LaneBatches v-if="lane.key === 'active'" part="running" :batches="batches" :fit="fit" @open="openBatches" />
                     <LaunchCards v-if="lane.key === 'active'" :launching="launching" :dense="narrow" :fit="fit" />
                     <!-- Runs sit above their lane's agent cards, since a run is a container of several of them and a container belongs above its contents, not among them. -->
-                    <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-4" :class="onSheet(lane.key) ? 'pb-5' : 'pb-4'">
+                    <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-4" :class="onSheet(lane.key) ? 'pb-6' : 'pb-4'">
                         <WorkflowRunCard
                             v-for="run in runsFor(lane.key)"
                             :key="run.runId"
@@ -662,7 +666,7 @@ onMounted(() => markHinted(`board`, `visited`));
                     <!-- A lane spanning the board (boardGrid's ledger) takes two columns of cards rather than one line each. -->
                     <div
                         v-else-if="!bareLane(lane.key)"
-                        class="relative flex flex-col gap-5 pb-2.5"
+                        class="relative flex flex-col gap-6 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
                             <template #beside><LaneBatches :part="lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" @open="openBatches" /></template>

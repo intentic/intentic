@@ -20,7 +20,7 @@ const { asking, running, waiting, findings, now } = batches;
     <template v-else-if="part === `asking`">
         <BacklogAskCard v-for="backlog in asking" :key="backlog.id" :backlog="backlog" :fit="fit" @open="(id) => emit(`open`, id)" />
     </template>
-    <div v-else-if="running.length > 0" class="flex flex-col gap-4 pb-5">
+    <div v-else-if="running.length > 0" class="flex flex-col gap-4 pb-6">
         <BacklogCard v-for="backlog in running" :key="backlog.id" :backlog="backlog" :fit="fit" :now="now" @open="(id) => emit(`open`, id)" />
     </div>
 </template>

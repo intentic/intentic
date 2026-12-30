@@ -521,9 +521,9 @@
     border-end-start-radius: var(--sheet-corner);
     border-end-end-radius: var(--sheet-corner);
 }
-/* Every row cut: the sheet gives back the gap under it (AgentsView's `gap-5`), so the panels stand where it did. */
+/* Every row cut: the sheet gives back the gap under it (AgentsView's `gap-6`), so the panels stand where it did. */
 .agents-board .lane-sheet:not(:has(> .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active))) {
-    margin-bottom: -1.25rem;
+    margin-bottom: -1.5rem;
 }
 .agents-board [data-lane] .lane-sheet .session-card {
     border-radius: calc(var(--sheet-corner) - 0.25rem);

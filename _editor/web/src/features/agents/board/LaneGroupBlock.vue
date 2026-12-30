@@ -42,8 +42,8 @@ const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col`
         </div>
     </div>
     <!-- With no card of its own (Attention holding only drafts, Finished only routines) it gives back the gap under it (AgentsView's
-         `gap-5`), so the panel stands level with the other lanes' first card. -->
-    <div v-else :class="[run, group.shown.length + group.beside === 0 ? `not-last:-mb-5` : ``]">
+         `gap-6`), so the panel stands level with the other lanes' first card. -->
+    <div v-else :class="[run, group.shown.length + group.beside === 0 ? `not-last:-mb-6` : ``]">
         <slot />
         <!-- Where the cards not drawn yet will stand. -->
         <div

@@ -2,7 +2,7 @@ import { NARROW_HYSTERESIS_REM, UI_BASE } from "@intentic/ui";
 import { CAPACITY_RAIL_PX, PANE_COMFORT_PX } from "../../../../chat/panel/capacity/railWidth";
 import { ICON_RAIL_SCREEN_PX } from "../../../../../workbench/window/iconRailWidth";
 import { DEFAULT_CHAT_WIDTH } from "../../../../../workbench/window/useLayout";
-import { boardLayout, LOUD, ROOMY_BOARD_REM } from "../boardGrid";
+import { boardInset, boardLayout, boardSides, type CardFit, LOUD, ROOMY_BOARD_REM } from "../boardGrid";
 
 const quiet = (...lanes: (keyof typeof LOUD)[]) => ({ ...LOUD, ...Object.fromEntries(lanes.map((lane) => [lane, true])) });
 
@@ -35,4 +35,10 @@ it.each([
     [`a 1760px screen beside the chat at its default width`, (1760 - ICON_RAIL_SCREEN_PX - 1) / UI_BASE - DEFAULT_CHAT_WIDTH],
 ])(`keeps three lanes on %s`, (_screen, board) => {
     expect(board).toBeGreaterThanOrEqual((ROOMY_BOARD_REM + NARROW_HYSTERESIS_REM) * 16);
+});
+
+it.each<CardFit>([`full`, `compact`, `mini`, `tile`])(`pins the selection's dock at the cards' own sides on a %s board`, (fit) => {
+    for (const gutter of [false, true]) {
+        expect(boardInset(fit, gutter)).toBe(boardSides(fit, gutter).replaceAll(`px-`, `mx-`));
+    }
 });

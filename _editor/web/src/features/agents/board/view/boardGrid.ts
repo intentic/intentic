@@ -63,33 +63,24 @@ export const barPin = (papered: boolean): string => `[--card-bar-pin:var(--lane-
 export const LANE_HEAD = { full: `[--lane-head:2.75rem]`, compact: `[--lane-head:2rem]`, mini: `[--lane-head:2rem]`, tile: `[--lane-head:2rem]` } satisfies Record<CardFit, string>;
 export const LANE_INSET = { full: `px-4`, compact: `px-3`, mini: `px-1`, tile: `px-1` } satisfies Record<CardFit, string>;
 
-// The lane grid's padding by fit: a mini or tile board spends its few pixels on the cards rather than on the gutter.
-export const GRID_PAD = {
-    full: `gap-3.5 p-3.5 sm:gap-4 sm:p-4`,
-    compact: `gap-3.5 p-3`,
-    mini: `gap-3 p-2`,
-    tile: `gap-2.5 px-1.5 py-2`,
-} satisfies Record<CardFit, string>;
+// The lane grid's padding above and below, by fit.
+export const GRID_PAD = { full: `py-3.5 sm:py-4`, compact: `py-3`, mini: `py-2`, tile: `py-2` } satisfies Record<CardFit, string>;
 
-// The same inset at the sides alone, for what is pinned over the stacked lanes at the cards' width (SelectionDock).
-export const GRID_INSET = {
-    full: `mx-3.5 sm:mx-4`,
-    compact: `mx-3`,
-    mini: `mx-2`,
-    tile: `mx-1.5`,
-} satisfies Record<CardFit, string>;
+// THE BOARD'S SIDES ARE EQUAL, and the header's are the lanes' own: its first control starts where the first lane's cards
+// do and its last ends where the last lane's do. A mini or tile board spends its few pixels on the cards rather than on
+// its sides. AgentsView adds the lane grid's `lg:px-6` to the header wherever the lanes stand in columns.
+// `gutter`: a stacked board off a phone scrolls as one page, so it and the header keep a scrollbar's gutter (PAGE_GUTTER) at
+// BOTH edges, and the padding is less by the bar, as in a conversation (Conversation.vue). Until 2026-12-30 the gutter was
+// on the right alone, on every board but a phone's, and the cards stood 10px further from the right edge than the left.
+export const PAGE_GUTTER = `[scrollbar-gutter:stable_both-edges]`;
+const SIDES = { full: `px-3.5 sm:px-4`, compact: `px-3`, mini: `px-2`, tile: `px-1.5` } satisfies Record<CardFit, string>;
+const GUTTER_SIDES = { full: `px-[calc(1rem-6px)]`, compact: `px-[calc(0.75rem-6px)]`, mini: `px-1`, tile: `px-0.5` } satisfies Record<CardFit, string>;
+export const boardSides = (fit: CardFit, gutter: boolean): string => (gutter ? GUTTER_SIDES : SIDES)[fit];
 
-// The header's sides by the same fit, so its first control starts where the first lane's cards do and its last ends where
-// the last lane's do. AgentsView adds the lane grid's `lg:px-6` wherever the lanes stand in columns, and keeps a scrollbar
-// gutter of its own, as the lanes' scroller does, so the right ends meet whatever the platform's scrollbar. Until 2026-11-25
-// the header kept a 12px edge of its own beside the lanes' 24px, and the search, first in its row, stood off every line
-// the board drew under it.
-export const HEADER_PAD = {
-    full: `px-3.5 sm:px-4`,
-    compact: `px-3`,
-    mini: `px-2`,
-    tile: `px-1.5`,
-} satisfies Record<CardFit, string>;
+// The same sides as margins, for what is pinned over the stacked lanes at the cards' width (SelectionDock).
+const INSET = { full: `mx-3.5 sm:mx-4`, compact: `mx-3`, mini: `mx-2`, tile: `mx-1.5` } satisfies Record<CardFit, string>;
+const GUTTER_INSET = { full: `mx-[calc(1rem-6px)]`, compact: `mx-[calc(0.75rem-6px)]`, mini: `mx-1`, tile: `mx-0.5` } satisfies Record<CardFit, string>;
+export const boardInset = (fit: CardFit, gutter: boolean): string => (gutter ? GUTTER_INSET : INSET)[fit];
 
 // AND BY WHAT THE LANE_ORDER HOLD. On a wide board an empty lane still took a third of it for one sentence, while the lane
 // with something to read cut its titles short beside it. So an empty lane gives its column away and says its sentence
@@ -139,7 +130,7 @@ export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLa
 const PLACE = {
     paired: {
         attention: `col-start-1 row-start-1`,
-        active: `col-start-1 row-start-2 -mb-4 lg:-mb-6`,
+        active: `col-start-1 row-start-2 -mb-6`,
         finished: `col-start-2 row-span-3 row-start-1`,
     },
     tucked: { attention: `col-start-1 row-span-3 row-start-1`, active: `col-start-2 row-start-1`, finished: `col-start-2 row-start-2` },
@@ -155,15 +146,17 @@ const LEDGER_PLACE = {
 const SHARED = `grid-rows-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)]`;
 // COLUMNS READ AS COLUMNS ONLY WHERE THE GAP BETWEEN THEM IS PLAINLY WIDER THAN THE GAP BETWEEN CARDS. At 24px beside cards
 // 18px apart the board read as one grid of some twenty boxes (2026-12-27); it is over twice the cards' gap now.
-const COLUMNS = `sm:gap-x-7 lg:gap-x-9 lg:px-6 lg:pt-5 lg:pb-6`;
+const COLUMNS = `gap-x-7 lg:gap-x-9 lg:px-6 lg:pt-5 lg:pb-6`;
+// DOWN A LANE THE GAPS STEP UP WITH WHAT THEY PART: cards of a group (`gap-4`), groups of a lane (`gap-6`, AgentsView), lanes:
+// these, under the lane's own foot (`pb-2.5`) and over its header. A mini or tile board has no pixels for the last two.
 // Beside each other the lanes are as tall as the board, each scrolling in its own box (laneBox.ts).
 const GRID = {
-    stacked: `content-start`,
-    three: `grid-cols-3 grid-rows-[minmax(0,1fr)] lg:gap-y-6 ${COLUMNS}`,
-    paired: `grid-cols-2 ${SHARED} lg:gap-y-6 ${COLUMNS}`,
-    tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] lg:gap-y-6 ${COLUMNS}`,
+    three: `grid-cols-3 grid-rows-[minmax(0,1fr)] ${COLUMNS}`,
+    paired: `grid-cols-2 ${SHARED} gap-y-6 ${COLUMNS}`,
+    tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] gap-y-6 ${COLUMNS}`,
     ledger: `grid-cols-2 grid-rows-[auto_minmax(0,1fr)] gap-y-2 ${COLUMNS}`,
-} satisfies Record<BoardLayout, string>;
+} satisfies Record<Exclude<BoardLayout, "stacked">, string>;
+const STACKED = { full: `content-start gap-y-6`, compact: `content-start gap-y-6`, mini: `content-start gap-y-3`, tile: `content-start gap-y-2.5` } satisfies Record<CardFit, string>;
 
 export interface BoardGridHost {
     readonly board: Ref<HTMLElement | undefined>;
@@ -218,7 +211,7 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
     const kind = computed(() => layout.value.kind);
     // The layouts that place their lanes by hand.
     const placed = computed(() => kind.value !== `stacked` && kind.value !== `three`);
-    const laneGrid = computed(() => GRID[kind.value]);
+    const laneGrid = computed(() => (kind.value === `stacked` ? STACKED[fit.value] : GRID[kind.value]));
     // A lane's cell, in the layouts that place lanes by hand.
     const placeOf = (lane: FleetLane): string => {
         const { kind: at, wide } = layout.value;

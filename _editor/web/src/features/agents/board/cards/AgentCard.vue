@@ -476,8 +476,8 @@ const bar = computed(() => {
     return { shown: true, reactions: marks ? barReactions.value : undefined, tools: toolActions.value, filing: barFiling.value };
 });
 // The root's spacing by fit; a tile is a size container, so its "when" shows only where it fits under the ring.
-// A raised card's padding is no less than its corner's curve, and what follows the title stands closer to it than one card
-// does to the next, so a card reads as one thing (2026-12-27).
+// A raised card's padding keeps its words clear of its corner's curve, and what follows the title stands closer to it than
+// one card does to the next, so a card reads as one thing (2026-12-27).
 const SLIM_PAD = { compact: `gap-2 p-3`, mini: `gap-1.5 p-2.5`, tile: `@container items-center gap-1 px-1 py-2` } as const;
 const pad = computed(() => {
     if (props.row === true) {

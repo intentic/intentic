@@ -81,7 +81,7 @@ export interface LaneRoom {
     readonly inner: BarRoom;
 }
 // How far right a box reaches past its lane, and how much of that its scrollbar leaves the cards' shadows. The bar's
-// width is read off the board's scroller, whose gutter always holds one.
+// width is read off the lanes' own boxes: one that scrolls always keeps a gutter for it (`scrollbar-hover`).
 export interface BarRoom {
     readonly reach: number;
     readonly pad: number;
@@ -98,7 +98,7 @@ export const roomIn = (port: HTMLElement, lanes: HTMLElement): LaneRoom => {
     const foot = Number.parseFloat(style.paddingBottom) || 0;
     const side = Number.parseFloat(style.paddingRight) || 0;
     const gap = Number.parseFloat(style.columnGap) || 0;
-    const bar = port.offsetWidth - port.clientWidth;
+    const bar = Math.max(0, ...[...lanes.querySelectorAll<HTMLElement>(`[data-lane-box]`)].map((box) => box.offsetWidth - box.clientWidth));
     return { top, height: Math.max(0, port.clientHeight - top - foot), foot, edge: barRoom(bar, side), inner: barRoom(bar, gap - BLEED_PX) };
 };
 
