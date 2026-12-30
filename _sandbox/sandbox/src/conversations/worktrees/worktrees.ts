@@ -12,6 +12,7 @@ import { convergeJoinedRepo } from "../../git/remote/repo-git-dirs.js";
 import { bornIfEmpty } from "../../git/remote/first-commit.js";
 import { mainLineRev } from "../../git/main-line-tip.js";
 import { reserveCompositionSpace, selectedComposition } from "./composition-space.js";
+import { readHistorySpace } from "../../system/resources/storage/checkout-admission.js";
 import type { HistorySpace } from "../../system/resources/storage/checkout-space.js";
 import type { PerfTracker } from "../../system/resources/perf.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
@@ -30,6 +31,7 @@ import { createRepoLock, type RepoLockMode } from "../../store/git/repo-lock.js"
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { isVacant, refillCheckout } from "./lifecycle/rebuilt-checkout.js";
 import { createCheckoutFills, type Fill } from "./lifecycle/checkout-fills.js";
+import { createSpareCheckouts, type SpareCheckoutsDeps } from "./lifecycle/spare-checkouts.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
 import { uncoverRepos, viewIsLive } from "./siblings/live-views.js";
@@ -144,6 +146,9 @@ export interface AgentWorktrees {
     // Undoes a shared checkout's hijack by a worktree record (workspace/layout/worktree-links.ts) in these repos, each
     // under its lock, and answers what it changed. Asked before a land waits on a shared checkout off its main line.
     readonly healShared: (repos: readonly string[]) => Promise<readonly LinkHeal[]>;
+    // Removes the spare checkouts kept for conversations to come (lifecycle/spare-checkouts.ts), for a disk that is short;
+    // answers how many there were.
+    readonly giveBackSpares: () => Promise<number>;
 }
 
 // Root first or root last, then everything else concurrently: root's checkout creates the dir nested worktrees mount
@@ -205,6 +210,9 @@ export const createAgentWorktrees = (
         // The profile's relocateGitDirs trait: a repo that joins after boot has its in-tree git dir moved off the
         // workspace root before its first checkout, as boot moves every repo's. Never in a local daemon's own folder.
         readonly relocateGitDirs?: () => boolean;
+        // Whether a spare of each repository conversations start in is kept for the next one, from the boot sweep on
+        // (lifecycle/spare-checkouts.ts). Absent means none is.
+        readonly spares?: { readonly kept: () => boolean } & Pick<SpareCheckoutsDeps, "busy" | "waits">;
     },
     git: GitRunner = defaultGit,
 ): AgentWorktrees => {
@@ -289,6 +297,23 @@ export const createAgentWorktrees = (
         }
     };
 
+    const spares = createSpareCheckouts({
+        ...options.spares,
+        historyRoot,
+        mainDir,
+        head: async (repo) => verifiedSha(mainDir(repo), await mainLineRev(mainDir(repo), git)),
+        writing: fills.writing,
+        git,
+        logger,
+        perf,
+        space: options.historySpace,
+    });
+    // The disk as a start is let onto it: a spare's room is the start's own, whether it takes it or the disk has it back.
+    const spaceForStart = async (): Promise<HistorySpace> => {
+        const space = await (options.historySpace ?? (() => readHistorySpace(historyRoot)))();
+        return { ...space, freeBytes: space.freeBytes + spares.bytes() };
+    };
+
     const branchExists = (dir: string, branch: string): Promise<boolean> => liveBranchExists(dir, branch, git);
 
     // Which of a composition's checkouts are standing off `agent/<id>`, in composition order. Two small file reads per
@@ -335,10 +360,11 @@ export const createAgentWorktrees = (
         const target = worktreeDir(id, repo);
         const cone = coneForScope(fence, scope, repo);
         const standing = await standingOne(id, repo, base);
+        const spare = cone === undefined && options.spares?.kept() === true ? (head: string): Promise<boolean> => spares.fill(repo, target, head) : undefined;
         const fill =
             standing === undefined
                 ? // A crash between branch creation and checkout leaves the branch without a dir; attach it, don't recreate.
-                  await addWorktree(main, target, branch, base, await branchExists(main, branch), { historyRoot, logger, id, repo, target }, cone, git)
+                  await addWorktree(main, target, branch, base, await branchExists(main, branch), { historyRoot, logger, id, repo, target, spare }, cone, git)
                 : undefined;
         leave(async () => {
             await fill?.();
@@ -767,7 +793,7 @@ export const createAgentWorktrees = (
             // conversation is selected.
             const available = lazy?.live ?? base ?? (await liveRepos()).map((repo) => ({ repo, base: undefined }));
             const live = selectedComposition(available, selection, fence, checkoutPaths);
-            const releaseSpace = await reserveCompositionSpace(id, recorded, live, { ...options, mainDir, worktreeDir, head: composableHead, git, buildsHere, admissionOwner }, fence, checkoutPaths);
+            const releaseSpace = await reserveCompositionSpace(id, recorded, live, { ...options, historySpace: spaceForStart, mainDir, worktreeDir, head: composableHead, git, buildsHere, admissionOwner }, fence, checkoutPaths);
             try {
                 if (recorded.length > 0) {
                     await eachRepo(recorded, "root-first", async (repo) => {
@@ -896,6 +922,7 @@ export const createAgentWorktrees = (
                     }
                 });
             }
+            await (options.spares?.kept() === true ? spares.start() : undefined);
         },
         withRepoLock,
         repoBusy: (repo) => repoLock.depth(repo) > 0,
@@ -915,5 +942,6 @@ export const createAgentWorktrees = (
             });
             return broken;
         },
+        giveBackSpares: spares.giveBack,
     };
 };

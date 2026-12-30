@@ -304,9 +304,3 @@ export const gitdClient = (): GitdClient | undefined => {
     }
     return shared;
 };
-
-/** Closes and clears the shared client (used in tests and clean shutdown). */
-export const closeGitdClient = (): void => {
-    shared?.close();
-    shared = undefined;
-};

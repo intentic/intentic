@@ -377,6 +377,8 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
         reapBelow: () => reapBelowByShare(),
         reap: buildOutputRelief(phase).free,
         reliefs: [
+            // Files nobody has yet, made again once there is room. None standing is no empty look: asking costs nothing.
+            { name: "spare checkouts", free: async () => (await services.agentWorktrees.giveBackSpares()) || undefined },
             // A settled child's checkout is safe on its branch and can be restored; return this space before deleting
             // regenerable build caches or old artifacts, starting with the child that has been idle longest.
             idleChildCheckoutsRelief(services),

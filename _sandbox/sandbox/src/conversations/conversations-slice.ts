@@ -182,6 +182,8 @@ export const createConversationsSlice = ({ historyRoot, databases, workspace, lo
             perf,
             // Read when a repo joins, long after composing: where the profile moves git dirs off /work at boot.
             relocateGitDirs: () => profileTraits(whole().config).relocateGitDirs,
+            // A runner's disk is lent, and its machine wants it back.
+            spares: { kept: () => whole().runnerParent.current === undefined },
         },
         // Demoted: a worktree ensure is bulk agent-plane IO that must lose to the daemon's own loop under contention.
         politeGit,

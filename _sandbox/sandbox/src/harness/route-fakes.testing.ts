@@ -119,6 +119,7 @@ export const realCheckout = async (
             // A real linked worktree: nothing to re-link.
             relink: async () => [],
             healShared: async () => [],
+            giveBackSpares: async () => 0,
         },
     };
 };

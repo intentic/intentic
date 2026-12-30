@@ -87,13 +87,31 @@ const cloneShared = async (main: string, target: string, git: GitRunner, sharing
     });
 };
 
-const writeShared = async (main: string, target: string, git: GitRunner, sharing: Sharing): Promise<void> => {
-    await git(target, ["read-tree", "HEAD"]);
+const writeShared = async (main: string, target: string, commit: string, git: GitRunner, sharing: Sharing): Promise<void> => {
+    await git(target, ["read-tree", commit]);
     // whatever stopped it, checkout-index below writes every file that is not there.
     await cloneShared(main, target, git, sharing).catch(() => undefined);
     // it exits 1 to say a file differs, which the next line puts right.
     await git(target, ["update-index", "-q", "--ignore-missing", "--refresh"]).catch(() => undefined);
     await git(target, [...CHECKOUT_WORKERS, "checkout-index", "-a", "-f", "-u", "-q"]);
+};
+
+/** A checkout's files and index made those of `commit`, whatever of either stands. */
+export const resetTo = async (target: string, commit: string, git: GitRunner): Promise<void> => {
+    await git(target, [...CHECKOUT_WORKERS, "reset", "--hard", "--no-recurse-submodules", "-q", commit]);
+};
+
+/**
+ * Writes the files of `commit` into `target`, an empty folder that is no checkout, and the index `git` keeps for it
+ * (spare-checkouts.ts). By one process: nobody waits for them.
+ */
+export const writeAlone = async (main: string, target: string, commit: string, git: GitRunner): Promise<void> => {
+    if (await BLOCKS.can(main, target)) {
+        await writeShared(main, target, commit, git, BLOCKS);
+        return;
+    }
+    await git(target, ["read-tree", commit]);
+    await git(target, ["-c", "checkout.workers=1", "checkout-index", "-a", "-f", "-u", "-q"]);
 };
 
 /**
@@ -128,11 +146,23 @@ const sharesWith = async (main: string, target: string, sharing: Sharing): Promi
     return sharing.can(main, parent);
 };
 
-/** placeWorktree, whose files share main's blocks where they can, else as `worktree add` itself writes them. */
-export const placeWorktreeShared = async (main: string, target: string, args: readonly string[], git: GitRunner, sharing: Sharing = BLOCKS): Promise<Fill> => {
+/**
+ * placeWorktree, whose files share main's blocks where they can, else as `worktree add` itself writes them. `spare` may
+ * fill it for the commit it is handed from files written before (spare-checkouts.ts), and answers whether it did.
+ */
+export const placeWorktreeShared = async (
+    main: string,
+    target: string,
+    args: readonly string[],
+    git: GitRunner,
+    sharing: Sharing = BLOCKS,
+    spare?: (head: string) => Promise<boolean>,
+): Promise<Fill> => {
     const shares = await sharesWith(main, target, sharing);
     return placeWorktree(main, target, args, git, async (head) => {
-        await (shares ? writeShared(main, target, git, sharing) : git(target, [...CHECKOUT_WORKERS, "reset", "--hard", "--no-recurse-submodules", "-q", head]));
+        if ((await spare?.(head)) !== true) {
+            await (shares ? writeShared(main, target, head, git, sharing) : resetTo(target, head, git));
+        }
     });
 };
 

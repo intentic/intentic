@@ -34,6 +34,8 @@ const SLOW_MS: Readonly<Record<string, number>> = {
     "git.lock.wait": 150,
     // Holding the lock; a land checks out a monorepo, so seconds are expected, only a stall is not.
     "git.lock.hold": 5_000,
+    // A spare checkout written for a conversation to come (conversations/worktrees/lifecycle/spare-checkouts.ts); nobody waits.
+    "git.checkout.spare": 15_000,
     // The repo discovery walk alone (up to MAX_DIRS readdirs).
     "git.discover": 400,
     // One HTTP request end to end, as the browser experiences it.

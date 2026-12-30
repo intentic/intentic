@@ -24,14 +24,14 @@ const asString = (value, fallback = "") => (value === undefined || value === nul
 
 const isAddrInUse = (error) => error instanceof Error && "code" in error && error.code === "EADDRINUSE";
 
-export const workerSocketPath = (env = process.env) => {
+const workerSocketPath = (env = process.env) => {
     const base = env.TMPDIR !== undefined && env.TMPDIR !== "" ? env.TMPDIR : tmpdir();
     const uid = process.getuid?.() ?? 0;
     return join(base, `intentic-filter-${String(uid)}.sock`);
 };
 
 // Evaluates one filter request using the caller's own env and cwd rather than the long-lived worker's ambient state.
-export const handleFilterRequest = (header, raw) => {
+const handleFilterRequest = (header, raw) => {
     const env = header?.env !== undefined && header?.env !== null && !Array.isArray(header.env) ? header.env : {};
     const command = asString(header?.command);
     const exitCode = asString(header?.exitCode, "0");

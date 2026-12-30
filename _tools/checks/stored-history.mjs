@@ -25,11 +25,19 @@ if (release === undefined && process.env.CI !== undefined) {
     cannotMeasure(`stored-history: ${NO_RELEASE}; set ${RELEASE_REF_ENV} or fetch the tags`);
 }
 
-// Paths `git grep` lists at `rev` (undefined: the working tree, untracked files too) for `pattern`.
+// Paths `git grep` lists at `rev` (undefined: the working tree, untracked files too) for `pattern`. In the C locale, where
+// libc matches these ASCII patterns byte by byte, and on four threads rather than one per core: the check's CPU went from
+// 4.1 s, over a quarter of a turn's end, to 1.4 s (2026-12-30). A name followed by a letter outside ASCII matches here and
+// not in the other locale, which reads one module more.
 const grepped = (rev, pattern) => {
-    const listed =
-        rev === undefined ? git("grep", "--untracked", "-l", "-E", pattern, "--", "*.ts") : git("grep", "-l", "-E", pattern, rev, "--", "*.ts");
-    return (listed ?? "")
+    const [where, commit] = rev === undefined ? [["--untracked"], []] : [[], [rev]];
+    const listed = spawnSync("git", ["-c", "grep.threads=4", "grep", ...where, "-l", "-E", pattern, ...commit, "--", "*.ts"], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C" },
+        maxBuffer: 64 * 1024 * 1024,
+    });
+    return (listed.status === 0 ? listed.stdout : "")
         .split("\n")
         .filter((line) => line !== "")
         .map((line) => (rev === undefined ? line : line.slice(rev.length + 1)))

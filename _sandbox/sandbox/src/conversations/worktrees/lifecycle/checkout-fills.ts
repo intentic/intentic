@@ -22,6 +22,8 @@ interface CheckoutFills {
     readonly start: (repo: string, target: string, fill: Fill) => Promise<void>;
     /** Resolves once this process writes no files of the checkout at `target`, however that ended. */
     readonly settled: (target: string) => Promise<void>;
+    /** Whether the files of any checkout are being written. */
+    readonly writing: () => boolean;
 }
 
 export const createCheckoutFills = (): CheckoutFills => {
@@ -42,5 +44,6 @@ export const createCheckoutFills = (): CheckoutFills => {
             return filled;
         },
         settled: async (target) => writing.get(target),
+        writing: () => writing.size > 0,
     };
 };

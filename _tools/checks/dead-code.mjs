@@ -27,16 +27,22 @@ rmSync(join(root, `node_modules/.cache/knip`), { recursive: true, force: true })
 const PRELOAD = pathToFileURL(join(import.meta.dirname, `lib/knip-preload.mjs`)).href;
 
 // knip loads prisma.config.ts, which refuses to load without a database URL; nothing connects to it.
-const ran = spawnSync(process.execPath, [`--import`, PRELOAD, KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE], {
-    cwd: root,
-    encoding: `utf8`,
-    maxBuffer: 256 * 1024 * 1024,
-    env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? `postgresql://knip@localhost/knip` },
-});
+const ran = spawnSync(
+    process.execPath,
+    [`--import`, PRELOAD, KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE],
+    {
+        cwd: root,
+        encoding: `utf8`,
+        maxBuffer: 256 * 1024 * 1024,
+        env: { ...process.env, DATABASE_URL: process.env.DATABASE_URL ?? `postgresql://knip@localhost/knip` },
+    },
+);
+// What the preload says of its own speed is no part of what knip said.
+const said = (ran.stderr ?? ``).replaceAll(/^knip-preload: .*\n/gmu, ``);
 // A config knip could not load (a plugin's `ERROR:` line) drops that workspace's entries and would read as findings.
-const failed = ran.status !== 0 || ran.error !== undefined || /^ERROR:/mu.test(ran.stderr ?? ``);
+const failed = ran.status !== 0 || ran.error !== undefined || /^ERROR:/mu.test(said);
 if (failed) {
-    cannotMeasure(`dead-code: knip did not finish cleanly, so nothing was measured:\n${(ran.stderr || ran.error?.message || `exit ${ran.status}`).trim()}`);
+    cannotMeasure(`dead-code: knip did not finish cleanly, so nothing was measured:\n${(said || ran.error?.message || `exit ${ran.status}`).trim()}`);
 }
 let report;
 try {

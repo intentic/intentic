@@ -144,6 +144,8 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "history", prefix: "scopes/", category: "restorePoints", depth: 1, protected: true },
     { root: "history", prefix: "worktrees/", category: "checkouts", depth: 1, protected: true },
     { root: "history", prefix: "overlays/", category: "checkouts", depth: 1, protected: true },
+    // Written ahead for the next conversation, an item for each repository; the daemon that made one is what removes it.
+    { root: "history", prefix: "cache/spare-checkouts/", category: "checkouts", depth: 1, protected: true },
     { root: "history", prefix: "conversations.db", category: "conversations", depth: 0, protected: true },
     { root: "history", prefix: "conversations/", category: "conversations", depth: 0, protected: true },
     { root: "history", prefix: "blobs/", category: "conversations", depth: 0, protected: true },

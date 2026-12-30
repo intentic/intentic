@@ -667,13 +667,22 @@ export const cancellableGit = (signal: AbortSignal): GitRunner =>
 export const narratedGit = (onStderr: (chunk: string) => void): GitRunner =>
     gitRunnerVia(["git"], { bulk: false, globals: GIT_GLOBAL_ARGS, gated: true, onStderr });
 
-// CPU/IO demoted (nice +10, ionice best-effort) for bulk agent work; its ENOENT fallback is bulk-classed too.
-const nicedGit: GitRunner = gitRunnerVia(["nice", "-n", "10", "ionice", "-c", "2", "-n", "7", "git"], {
-    bulk: true,
-    globals: GIT_GLOBAL_ARGS,
-    gated: true,
-});
-const plainBulkGit: GitRunner = gitRunnerVia(["git"], { bulk: true, globals: GIT_GLOBAL_ARGS, gated: true });
+// Git behind `nice`/`ionice`. Falls back to plain git of the same class if they are missing (e.g. macOS dev); failing to
+// start is worse than competing.
+const demotedGit = (priority: readonly string[], bulk: boolean): GitRunner => {
+    const demoted = gitRunnerVia([...priority, "git"], { bulk, globals: GIT_GLOBAL_ARGS, gated: true });
+    const plain = gitRunnerVia(["git"], { bulk, globals: GIT_GLOBAL_ARGS, gated: true });
+    return async (dir, args, env) => {
+        try {
+            return await demoted(dir, args, env);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return await plain(dir, args, env);
+            }
+            throw error;
+        }
+    };
+};
 
 // A status that may write back the index it refreshed, as a plain `git status` does: here only ever a copy of one.
 const settlingGit: GitRunner = gitRunnerVia(["git"], { bulk: false, globals: GIT_CONFIG_ARGS, gated: false });
@@ -703,14 +712,12 @@ export const settleIndex = async (dir: string): Promise<boolean> => {
     return run;
 };
 
-// Falls back to plain bulk git if nice/ionice are missing (e.g. macOS dev); failing to start is worse than competing.
-export const politeGit: GitRunner = async (dir, args, env) => {
-    try {
-        return await nicedGit(dir, args, env);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return await plainBulkGit(dir, args, env);
-        }
-        throw error;
-    }
-};
+// CPU/IO demoted (nice +10, ionice best-effort) for bulk agent work.
+export const politeGit: GitRunner = demotedGit(["nice", "-n", "10", "ionice", "-c", "2", "-n", "7"], true);
+
+/**
+ * For work nobody waits for: behind every other process for the CPU, and in no bulk slot, so its caller runs one at a time.
+ * Best-effort for IO, never `idle`: a write of git's holds up the filesystem's journal and everybody's fsync with it, and
+ * mq-deadline may leave an idle one waiting ten seconds.
+ */
+export const idleGit: GitRunner = demotedGit(["nice", "-n", "19", "ionice", "-c", "2", "-n", "7"], false);

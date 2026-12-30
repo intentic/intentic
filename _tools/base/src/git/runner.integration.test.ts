@@ -15,6 +15,7 @@ import {
     gitCallerWith,
     gitRunCallers,
     gitSpawnStats,
+    idleGit,
     politeGit,
     RUN_REPO_HOOKS,
     setRunnerEnv,
@@ -157,6 +158,16 @@ test("agent-side git is held to the bulk ceiling, and the reads a person is wait
     expect(gitSpawnStats()).toMatchObject({ activeBulk: bulkSlots, queuedBulk: bulkSlots * 3 });
     expect(new Set((await Promise.all([...agents, ...panel])).map(({ stdout }) => stdout))).toEqual(new Set(["true\n"]));
     expect(gitSpawnStats()).toMatchObject({ activeBulk: 0, queuedBulk: 0 });
+});
+
+test("git nobody waits for runs behind every other process, in no slot of the work somebody does", async () => {
+    const dir = await tempRepo();
+    const bulk = Array.from({ length: gitSpawnStats().bulkSlots * 2 }, () => politeGit(dir, ["rev-parse", "--is-inside-work-tree"]));
+    const queued = gitSpawnStats().queuedBulk;
+    const idle = idleGit(dir, ["-c", "alias.priority=!nice", "priority"]);
+    expect(gitSpawnStats().queuedBulk).toBe(queued);
+    expect((await idle).stdout).toBe("19\n");
+    await Promise.all(bulk);
 });
 
 // A checkout whose every entry is racily clean, the state `worktree add` leaves: its index file stamped with the second

@@ -28,6 +28,8 @@ export interface CheckoutPlace {
     readonly repo: string;
     // The checkout's directory: where the hole is, and where `worktree add` puts the checkout.
     readonly target: string;
+    // Fills a whole checkout on a new branch from the repository's spare (spare-checkouts.ts).
+    readonly spare?: ((head: string) => Promise<boolean>) | undefined;
 }
 
 // Where the hole's contents went: its files, and the git dir of a clone the conversation made there.
@@ -147,7 +149,7 @@ export const addWorktree = async (
 ): Promise<Fill> => {
     const args = existingBranch ? [target, branch] : ["-b", branch, target, base];
     if (cone === undefined) {
-        return placeOver(place, main, () => placeWorktreeShared(main, target, args, git, sharing));
+        return placeOver(place, main, () => placeWorktreeShared(main, target, args, git, sharing, existingBranch ? undefined : place.spare));
     }
     return placeOver(place, main, () =>
         placeWorktree(main, target, args, git, async () => {
