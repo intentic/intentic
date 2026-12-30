@@ -31,7 +31,7 @@ export const spanDaysOf = (rows: readonly UsageRollupRow[], window: DayWindow): 
 };
 
 // Average month, for a daily rate stated per month ("≈ $178 a month at this rate").
-const MONTH_DAYS = 30.44;
+export const MONTH_DAYS = 30.44;
 export const monthlyAt = (total: number, spanDays: number): number | undefined => (spanDays <= 0 ? undefined : (total / spanDays) * MONTH_DAYS);
 
 // the breakdown

@@ -434,9 +434,9 @@ export const formatList = (items: readonly string[], type: Intl.ListFormatType =
  * US dollars, the one currency every price here is in: always cents ("$0.12", "$1,234.50"), so a column of them lines
  * up, rounded half away from zero; an amount that is not zero but rounds to it says "<$0.01" rather than claiming
  * nothing was spent. `compact` is for a hero figure with no room for cents: whole dollars from $10,000 and a compact
- * figure from a million ("$12,345", "$1.2M").
+ * figure from a million ("$12,345", "$1.2M"). `whole` is for amounts chosen round, an axis's: no cents to say ("$2,500").
  */
-export const formatMoney = (usd: number, { compact = false }: { compact?: boolean } = {}): string => {
+export const formatMoney = (usd: number, { compact = false, whole = false }: { compact?: boolean; whole?: boolean } = {}): string => {
     const magnitude = Math.abs(usd);
     if (magnitude > 0 && magnitude < 0.005) {
         return `<${shapedFormat(`usd`, { style: `currency`, currency: `USD`, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.sign(usd) * 0.01)}`;
@@ -444,7 +444,7 @@ export const formatMoney = (usd: number, { compact = false }: { compact?: boolea
     if (compact && magnitude >= 1_000_000) {
         return shapedFormat(`usdCompact`, { style: `currency`, currency: `USD`, notation: `compact`, maximumFractionDigits: 1 }).format(usd);
     }
-    if (compact && magnitude >= 10_000) {
+    if (whole || (compact && magnitude >= 10_000)) {
         return shapedFormat(`usdWhole`, { style: `currency`, currency: `USD`, maximumFractionDigits: 0 }).format(usd);
     }
     return shapedFormat(`usd`, { style: `currency`, currency: `USD`, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usd);

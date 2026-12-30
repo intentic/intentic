@@ -6,6 +6,7 @@ import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capab
 import { LOCAL_DECISION_MODELS, LOCAL_DECISION_WINDOW } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOWS, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { deskEdition, freshEdition } from "../mode";
+import { demoState } from "../states";
 import { DESK_REPOS } from "./desk";
 import { linkCapabilities } from "./devices";
 import { ruledPhones } from "./phones/phoneRules";
@@ -550,9 +551,26 @@ const environmentContents = (): EnvironmentContents => ({
 // shared among the board's agents that run it (`agentsFor`), the first-listed taking the biggest share, so Cost by agent
 // names the work and reads differently from Cost by model beside it; a model no agent on the board runs stays unbooked.
 const DEMO_LEDGER_DAYS = 120;
+interface LedgerShape extends Pick<UsageRollupRow, "provider" | "account" | "model" | "harness" | "costKnown"> {
+    readonly turns: number;
+    readonly cost: number;
+    readonly spentOn: Pick<UsageRollupRow, "job" | "extension">;
+    /** The last days it ran on, every other one; absent for one that ran on every day the ledger holds. */
+    readonly within?: number;
+}
+// What `?ledger=heavy` adds: a claude day in the hundreds, and seven others that are slivers beside it or unpriced.
+const HEAVY_LEDGER: readonly LedgerShape[] = [
+    { provider: `claude`, account: `ada@acme.dev`, model: `claude-opus-5-6`, harness: `claude-code`, turns: 9_800, cost: 560, spentOn: {} },
+    { provider: `endpoint/qwen-3-8`, model: `qwen-3-8`, harness: `claude-code`, turns: 640, cost: 74, spentOn: {}, within: 17 },
+    { provider: `kimi`, model: `kimi-k3`, harness: `claude-code`, turns: 420, cost: 52, spentOn: {}, within: 15 },
+    { provider: `grok`, model: `grok-5`, harness: `native`, turns: 4, cost: 0.3, spentOn: {}, within: 9 },
+    ...[`gemini`, `cursor`, `devin`].map((provider) => ({ provider, harness: `native` as const, turns: 12, cost: 0, costKnown: false, spentOn: {}, within: 21 })),
+];
 export const demoUsageRollup = (now: number, agentsFor: (model: string) => readonly string[] = () => []): UsageRollupRow[] => {
     const rows: UsageRollupRow[] = [];
-    const shape = [
+    const heavy = demoState(`ledger`) === `heavy`;
+    const shape: readonly LedgerShape[] = [
+        ...(heavy ? HEAVY_LEDGER : []),
         { provider: `claude`, account: `ada@acme.dev`, model: `claude-sonnet-5`, harness: `claude-code`, turns: 14, cost: 2.9, spentOn: {} },
         { provider: `claude`, account: `ada@acme.dev`, model: `claude-opus-5`, harness: `claude-code`, turns: 4, cost: 3.4, spentOn: {} },
         // The sandbox's own helper job, and an extension's job: what Cost by job and a job's week on the Jobs page read.
@@ -573,12 +591,17 @@ export const demoUsageRollup = (now: number, agentsFor: (model: string) => reado
         const weekday = new Date(now - back * 86_400_000).getUTCDay();
         const away = (back >= 38 && back <= 41) || (weekday === 0 && back % 3 !== 0);
         const growth = 0.75 + (0.35 * (DEMO_LEDGER_DAYS - back)) / DEMO_LEDGER_DAYS;
-        const load = away ? 0 : (weekday === 6 || weekday === 0 ? 0.2 : 0.7 + ((back * 37) % 60) / 100) * growth;
+        // The heavy ledger's last ten days run at nearly three times the rest, so its columns are as uneven as real ones.
+        const surge = heavy && back < 10 ? 2.6 : 1;
+        const load = away ? 0 : (weekday === 6 || weekday === 0 ? 0.2 : 0.7 + ((back * 37) % 60) / 100) * growth * surge;
         if (load === 0) {
             continue;
         }
         for (const row of shape) {
-            const agents = agentsFor(row.model);
+            if (row.within !== undefined && (back > row.within || back % 2 === 1)) {
+                continue;
+            }
+            const agents = row.model === undefined ? [] : agentsFor(row.model);
             // Harmonic shares (1, 1/2, 1/3…), normalised: one undivided share when no agent runs the model.
             const weights = agents.length === 0 ? [1] : agents.map((_, index) => 1 / (index + 1));
             const total = weights.reduce((sum, weight) => sum + weight, 0);
@@ -600,6 +623,7 @@ export const demoUsageRollup = (now: number, agentsFor: (model: string) => reado
                     cacheReadTokens: turns * 96_000,
                     cacheCreationTokens: turns * 12_000,
                     costUsd: Math.round(row.cost * share * 100) / 100,
+                    ...(row.costKnown === undefined ? {} : { costKnown: row.costKnown }),
                     durationMs: turns * 42_000,
                 });
             });

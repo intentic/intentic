@@ -2,14 +2,14 @@
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { providerGroupLabel } from "../../../models/providers/providerCatalog";
-import { formatMeasure, niceMax, providerColor, type SpendBucket, type UsageMeasure } from "./usageChart";
+import { formatMeasure, formatTick, niceMax, providerColor, type SpendBucket, type UsageMeasure } from "./usageChart";
 
 // The measure over time as stacked columns, one per period, coloured by provider. Hand-rolled in HTML, not SVG or a
 // library: percentage heights in a flex row are already responsive, and colours are theme-aware CSS variables.
 //
-// It has no legend and no tooltip of its own. The overview it sits in names the providers beside it (each with its
-// swatch and figure), and a column pointed at, focused or pressed rewrites that overview to its own period: the
-// readout is the hover layer, big enough to read without hunting for a 2px column.
+// It has no legend and no tooltip of its own. The overview it sits in names the providers over it (each with its
+// swatch and figure) and the average its dashed line draws, and a column pointed at, focused or pressed rewrites that
+// overview to its own period: the readout is the hover layer, big enough to read without hunting for a 2px column.
 
 const t = useT();
 
@@ -17,6 +17,7 @@ const {
     series,
     providers,
     measure = `cost`,
+    average,
     active,
     pinned,
 } = defineProps<{
@@ -24,6 +25,8 @@ const {
     // Series keys, not provider ids (locals folded into one).
     providers: readonly string[];
     measure?: UsageMeasure;
+    // The level an even spread over the periods would draw, as a dashed line; undefined draws none.
+    average?: number;
     // The column the overview is reading now (pointed at, or pinned), and the one pinned, if any.
     active?: number;
     pinned?: number;
@@ -36,12 +39,13 @@ const valueOf = (bucket: SpendBucket): number => bucket.segments.reduce((sum, se
 // Axis top from the column's own total, never the stacked segments, for gridlines that read as round numbers.
 const max = computed(() => niceMax(Math.max(0, ...series.map(valueOf))));
 
-// Every period counted, idle ones too: the level an even spread over the window would draw.
-const average = computed(() => (series.length === 0 ? 0 : series.reduce((sum, bucket) => sum + valueOf(bucket), 0) / series.length));
-const showAverage = computed(() => series.length > 2 && average.value > 0);
-
-// Reversed (flex paints first child on top); zero segments dropped here so an idle provider adds no gap.
-const stackOf = (bucket: SpendBucket): { key: string; value: number }[] => bucket.segments.filter((segment) => segment.value > 0).toReversed();
+// Reversed (flex paints first child on top). A segment under a pixel or two of the plot is left to the readout: with the
+// gap around it, it would be a dash floating over its column. The column keeps its whole height, and its largest part.
+const SLIVER = 0.0075;
+const stackOf = (bucket: SpendBucket): { key: string; value: number }[] => {
+    const largest = Math.max(...bucket.segments.map((segment) => segment.value));
+    return bucket.segments.filter((segment) => segment.value > 0 && (segment.value === largest || segment.value >= max.value * SLIVER)).toReversed();
+};
 
 const nameOf = (bucket: SpendBucket): string =>
     [
@@ -79,31 +83,35 @@ const onKey = (event: KeyboardEvent): void => {
     }
 };
 
-// Only the ends and the middle are labelled; a tick per column is unreadable, and the readout names the one pointed at.
+// A week's columns are labelled each, under its own; more of them only at the ends, the middle and the quarters, the outer
+// two kept inside the plot. A tick per column is unreadable, and the readout names the one pointed at. `wide` ones wait
+// for a plot with room for them.
+const FEW = 8;
 const ticks = computed(() => {
-    if (series.length === 0) {
-        return [];
-    }
-    const middle = Math.floor((series.length - 1) / 2);
-    return [...new Set([0, middle, series.length - 1])].map((index) => ({ index, label: series[index]!.label }));
+    const last = series.length - 1;
+    const few = series.length <= FEW;
+    const at = few ? series.map((_, index) => index) : [0, 1, 2, 3, 4].map((quarter) => Math.floor((last * quarter) / 4));
+    return at.map((index, position) => ({
+        index,
+        label: series[index]!.label,
+        wide: position % 2 === 1,
+        place: few || (index > 0 && index < last) ? `-translate-x-1/2` : index === 0 ? `left-0` : `right-0`,
+        left: few || (index > 0 && index < last) ? `${((index + 0.5) / series.length) * 100}%` : undefined,
+    }));
 });
-
-const PLOT_HEIGHT = `11rem`;
 </script>
 
 <template>
-    <figure class="flex min-w-0 flex-col gap-2">
-        <div class="flex gap-2">
-            <!-- The axis carries the values no column is directly labelled with. -->
-            <div class="flex w-11 shrink-0 flex-col justify-between text-right text-2xs tabular-nums text-subtle" :style="{ height: PLOT_HEIGHT }">
-                <span class="-translate-y-1/2">{{ formatMeasure(max, measure, { compact: true }) }}</span>
-                <span class="-translate-y-1/2">{{ formatMeasure(max / 2, measure, { compact: true }) }}</span>
-                <span class="-translate-y-1/2">{{ formatMeasure(0, measure, { compact: true }) }}</span>
-            </div>
+    <figure class="flex min-w-0 gap-2.5">
+        <!-- The axis carries the values no column is directly labelled with. Rows of no height, so each figure is centred on
+             its own gridline, and the column is as wide as its widest figure. -->
+        <div class="flex h-44 shrink-0 flex-col justify-between text-2xs tabular-nums text-subtle @3xl:h-56">
+            <span v-for="tick in [max, max / 2, 0]" :key="tick" class="flex h-0 items-center justify-end">{{ formatTick(tick, max, measure) }}</span>
+        </div>
 
+        <div class="flex min-w-0 flex-1 flex-col gap-2">
             <div
-                class="relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50"
-                :style="{ height: PLOT_HEIGHT }"
+                class="relative h-44 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 @3xl:h-56"
                 tabindex="0"
                 role="group"
                 :aria-label="t(`sandbox.usageColumnChart.chartLabel`)"
@@ -142,34 +150,31 @@ const PLOT_HEIGHT = `11rem`;
                                 :key="segment.key"
                                 class="min-h-px w-full"
                                 :class="segmentIndex === 0 ? `rounded-t-xs` : ``"
-                                :style="{ height: `${(segment.value / valueOf(bucket)) * 100}%`, background: providerColor(segment.key) }"
+                                :style="{ flex: `${(100 * segment.value) / valueOf(bucket)} 1 0px`, background: providerColor(segment.key) }"
                             />
                         </div>
                     </div>
                 </div>
 
-                <!-- What an even spread over the window would draw: dashed, in the secondary ink, named at its end. -->
+                <!-- What an even spread over the window would draw: dashed, in the secondary ink. Its figure is the overview's,
+                     which wears the same dashes, so no label lies over the columns. -->
                 <div
-                    v-if="showAverage"
+                    v-if="average !== undefined"
                     class="pointer-events-none absolute inset-x-0 border-t border-dashed border-muted"
                     :style="{ bottom: `${(average / max) * 100}%` }"
-                >
-                    <span class="absolute right-0 bottom-0.5 rounded-xs bg-card/85 px-1 text-2xs leading-tight text-muted tabular-nums">
-                        {{ t(`sandbox.usageColumnChart.average`, { value: formatMeasure(average, measure, { compact: true }) }) }}
-                    </span>
-                </div>
+                />
             </div>
-        </div>
 
-        <div v-if="ticks.length > 0" class="relative ml-13 h-4 text-2xs text-subtle">
-            <span
-                v-for="(tick, position) in ticks"
-                :key="tick.index"
-                class="absolute top-0 whitespace-nowrap"
-                :class="position === 0 ? `left-0` : position === ticks.length - 1 ? `right-0` : `-translate-x-1/2`"
-                :style="position === 0 || position === ticks.length - 1 ? {} : { left: `${((tick.index + 0.5) / series.length) * 100}%` }"
-                >{{ tick.label }}</span
-            >
+            <div v-if="ticks.length > 0" class="relative h-4 text-2xs text-subtle">
+                <span
+                    v-for="tick in ticks"
+                    :key="tick.index"
+                    class="absolute top-0 whitespace-nowrap"
+                    :class="[tick.place, tick.wide ? `hidden @xl:inline` : ``]"
+                    :style="{ left: tick.left }"
+                    >{{ tick.label }}</span
+                >
+            </div>
         </div>
     </figure>
 </template>

@@ -192,6 +192,8 @@ export interface SpendBucket {
     readonly label: string;
     // Every measure for the bucket, so columns and stat-tile trends share one pass and can't disagree.
     readonly totals: UsageTotals;
+    // What was folded into it, for a figure no total holds (its sessions).
+    readonly rows: readonly UsageRollupRow[];
     // The measure by provider, slot-ordered; zero-value segments kept so the stack's colour order matches every column.
     readonly segments: readonly { readonly key: string; readonly value: number }[];
 }
@@ -264,6 +266,7 @@ export const usageSeries = (
             bucket,
             label: bucket === `month` ? monthLabel(start) : dayLabel(start),
             totals: totalsOf(bucketRows),
+            rows: bucketRows,
             segments: providers.map((key) => ({
                 key,
                 value: measureOf(totalsOf(bucketRows.filter((row) => groupOf(row.provider) === key)), measure),
@@ -315,6 +318,10 @@ export const niceMax = (max: number): number => {
     const step = NICE_STEPS.find((candidate) => normalized <= candidate + 1e-9) ?? 10;
     return Math.round(step * magnitude * 1e6) / 1e6;
 };
+
+// The axis's own figures, its top and that top's half: round by choice, so they carry cents only where the half has some.
+export const formatTick = (value: number, top: number, measure: UsageMeasure): string =>
+    measure === `cost` ? formatMoney(value, { compact: true, whole: Number.isInteger(top / 2) }) : formatCompact(value);
 
 // formatting
 

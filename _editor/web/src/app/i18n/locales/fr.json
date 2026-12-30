@@ -11812,7 +11812,7 @@
             "toolOutputAssistant": "Sortie d'outil → assistant",
             "turns": "Tours",
             "utcDays": "Jours UTC",
-            "vsPrevious": "par rapport à {range} précédent",
+            "vsPrevious": "vs {range} précédents",
             "yourZone": "Votre fuseau",
             "spendView": "Dépenses",
             "ofShellOutputRemoved": "de la sortie shell retirée"
@@ -12940,7 +12940,6 @@
             "notReachableYet": "Votre sandbox n'est pas encore joignable : terminez la configuration pour qu'il enregistre son adresse."
         },
         "usageColumnChart": {
-            "average": "moy. {value}",
             "chartLabel": "Utilisation par période. Les flèches lisent une période, Entrée l'épingle."
         },
         "usageOverview": {
@@ -12950,14 +12949,17 @@
             "wholeRange": "Période entière",
             "turnsCount": "{count} tour | {count} tours",
             "nothingBefore": "Rien sur la période précédente",
-            "notBilled": "Aux tarifs API des fournisseurs. Intentic ne le facture jamais.",
+            "ofRange": "{share} de cette période",
+            "notBilled": "Intentic ne le facture jamais.",
             "turns": "Tours",
-            "agentTime": "Temps des agents",
+            "agentTime": "Temps d'agent",
             "sessions": "Sessions",
-            "medianEach": "médiane {value} chacune",
+            "median": "médiane {value}",
             "perTurn": "Par tour",
             "perDay": "Par jour",
-            "monthlyAtThisRate": "≈ {value} par mois"
+            "perWeek": "Par semaine",
+            "perMonth": "Par mois",
+            "monthlyAtThisRate": "≈ {value}/mois"
         },
         "usageBreakdown": {
             "whereItWent": "Où c'est allé",

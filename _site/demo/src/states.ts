@@ -186,6 +186,12 @@ export const DEMO_STATES = {
         what: `the sandbox a PC with Intentic OS came with: still being made (mode first, whose account has no other), or the one on screen`,
         at: `ownSandbox.ts`,
     },
+    ledger: {
+        key: `intentic.demo.ledger`,
+        values: [`heavy`],
+        what: `five figures of spend in the usage ledger: eight providers, one taking nearly all of it, some with a few dollars and some whose turns no one priced`,
+        at: `fixture/sandbox.ts`,
+    },
     hooks: {
         key: `intentic.demo.hooks`,
         values: [`private`, `invitee`],

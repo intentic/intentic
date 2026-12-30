@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { Card, formatCompact, formatElapsed, formatPercent } from "@intentic/ui";
+import { Card, formatCompact, formatElapsed, formatMoney, formatPercent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { phoneTextScale } from "../../../app/environments/phoneTextScale";
@@ -21,13 +21,14 @@ import {
     usageSeries,
     weekdayDayLabel,
 } from "./usageChart";
-import { monthlyAt, perTurn, spanDaysOf } from "./usageInsights";
+import { MONTH_DAYS, monthlyAt, perTurn, spanDaysOf } from "./usageInsights";
 
-// The first answer on the tab: how much, against what, from whom, and when. One figure leads, the window's total in
-// the measure picked; the providers under it are the chart's legend and its split at once; the chart beside them is
-// the same total over time. A column pointed at, focused or pressed turns the whole block to that period, figure,
-// split and all, so a day is read at the size the total is, not from a tooltip. The row of figures under it stays on
-// the window: what the work came to, in turns, time and sessions.
+// The first answer on the tab: how much, against what, for how much work, from whom, and when. One figure leads, the
+// window's total in the measure picked, with what the work came to (turns, time, sessions) on the same band where there
+// is room; the chart under it, over the card's whole width, is that total over time, and the line of providers between
+// them is its legend and its split at once. A column pointed at, focused or pressed turns the band and the legend to that
+// period, so a day is read at the size the total is, not from a tooltip. Each number is said once: the average is the
+// figure that wears the chart's dashes, not a label on the line too.
 
 const t = useT();
 
@@ -67,9 +68,11 @@ const periodName = (bucket: SpendBucket): string =>
 
 // the figure
 
-const figure = computed(() => (active.value === undefined ? measureOf(totals.value, measure) : measureOf(active.value.totals, measure)));
+// What the figures are read off: the period pointed at, else the whole window.
+const scope = computed(() => active.value?.totals ?? totals.value);
+const figure = computed(() => measureOf(scope.value, measure));
 // A floor, not a total, once a runtime that reports no cost is in it.
-const floor = computed(() => measure === `cost` && !(active.value?.totals ?? totals.value).costKnown);
+const floor = computed(() => measure === `cost` && !scope.value.costKnown);
 const figureLabel = computed(() =>
     active.value !== undefined
         ? periodName(active.value)
@@ -99,6 +102,11 @@ const figureEms = computed(() =>
 // Over the phone's own font size, which is laid on top of whatever is asked for here.
 const figureSize = computed(() => `min(3.25rem, ${(100 / (figureEms.value * phoneTextScale())).toFixed(2)}cqi)`);
 
+// A period pointed at, as a part of the window: the one thing the chart's own heights do not say.
+const shareOfRange = computed(() => {
+    const whole = measureOf(totals.value, measure);
+    return whole === 0 ? 0 : (100 * figure.value) / whole;
+});
 const delta = computed(() => (previousTotals.value === undefined ? undefined : deltaPercent(figure.value, measureOf(previousTotals.value, measure))));
 // Arrowed, never colour alone; up is `warning` where it costs money, `danger` stays for real breakage.
 const deltaTone = (value: number | undefined, upIsCost: boolean): string =>
@@ -106,65 +114,102 @@ const deltaTone = (value: number | undefined, upIsCost: boolean): string =>
 
 // the split, which is the chart's legend
 
-const split = computed(() => {
-    const whole = figure.value;
-    return providers.value.map((key, index) => {
-        const value =
-            active.value === undefined
-                ? measureOf(totalsOf(current.filter((row) => providerGroup(row.provider) === key)), measure)
-                : (active.value.segments[index]?.value ?? 0);
-        return { key, label: providerGroupLabel(key), value, share: whole === 0 ? 0 : (100 * value) / whole };
-    });
-});
+// The providers with something in the chart to name, dearest first: one with nothing in the window draws no column, and
+// the filter above still lists it. Ranked by the window and never by the period pointed at, so nothing changes place
+// under the pointer; `widest` is the longest figure each will show, whose room it keeps for the same reason.
+const legend = computed(() =>
+    providers.value
+        .map((key, index) => {
+            const values = series.value.map((bucket) => bucket.segments[index]?.value ?? 0);
+            const total = values.reduce((sum, value) => sum + value, 0);
+            const widest = [total, ...values]
+                .map((value) => formatMeasure(value, measure))
+                .reduce((longest, text) => (text.length > longest.length ? text : longest));
+            return { key, index, total, label: providerGroupLabel(key), widest };
+        })
+        .filter((part) => part.total > 0)
+        .toSorted((left, right) => right.total - left.total),
+);
+const split = computed(() =>
+    legend.value.map((part) => ({ ...part, value: active.value === undefined ? part.total : (active.value.segments[part.index]?.value ?? 0) })),
+);
 
-// the figures under it
+// the average, which the chart draws as its dashed line
 
-const time = (ms: number): string => formatElapsed(ms / 1000, { largest: `hours` });
-const sessions = computed(() => sessionsOf(current, measure));
+// The level an even spread over the window would draw, idle days counted: a rate by the day, so a first week or month
+// the window only holds a part of does not pull it down.
+const BUCKET_DAYS = { day: 1, week: 7, month: MONTH_DAYS } as const;
 const spanDays = computed(() => spanDaysOf(current, window));
-const perDay = computed(() => (spanDays.value === 0 ? undefined : measureOf(totals.value, measure) / spanDays.value));
-const monthly = computed(() => monthlyAt(measureOf(totals.value, measure), spanDays.value));
-const turnCost = computed(() => perTurn(totals.value, measure));
-const previousTurnCost = computed(() => (previousTotals.value === undefined ? undefined : perTurn(previousTotals.value, measure)));
+const bucket = computed(() => series.value[0]?.bucket ?? `day`);
+const average = computed(() =>
+    spanDays.value === 0 ? undefined : (measureOf(totals.value, measure) / spanDays.value) * BUCKET_DAYS[bucket.value],
+);
+// With a column or two there is no spread for a level to sum up.
+const averageLine = computed(() => (series.value.length > 2 && average.value !== undefined && average.value > 0 ? average.value : undefined));
+const averageLabel = computed(() =>
+    bucket.value === `day`
+        ? t(`sandbox.usageOverview.perDay`)
+        : bucket.value === `week`
+          ? t(`sandbox.usageOverview.perWeek`)
+          : t(`sandbox.usageOverview.perMonth`),
+);
+// The rate stated per month, left out where the figure or the average already is about a month's.
+const monthly = computed(() =>
+    bucket.value === `month` || Math.abs(spanDays.value - MONTH_DAYS) < 3 ? undefined : monthlyAt(measureOf(totals.value, measure), spanDays.value),
+);
 
-const facts = computed(() => {
-    const before = previousTotals.value;
+// the figures beside it
+
+// An average is a level, not a bill: from a hundred dollars its cents say nothing.
+const formatLevel = (value: number): string =>
+    measure === `cost` && value >= 100 ? formatMoney(value, { compact: true, whole: true }) : formatMeasure(value, measure);
+// From a hundred hours the minutes say nothing: "1,913h".
+const HOUR_MS = 3_600_000;
+const time = (ms: number): string => formatElapsed((ms >= 100 * HOUR_MS ? ms - (ms % HOUR_MS) : ms) / 1000, { largest: `hours` });
+const sessions = computed(() => sessionsOf(active.value?.rows ?? current, measure));
+const turnCost = computed(() => perTurn(scope.value, measure));
+
+interface Fact {
+    readonly label: string;
+    readonly value: string;
+    readonly note?: string;
+    /** Against the previous window; undefined for a period pointed at, which has no such baseline. */
+    readonly delta?: number;
+    readonly upIsCost?: true;
+    /** Names the chart's dashed line, so it wears its dashes. */
+    readonly line?: boolean;
+}
+
+const facts = computed((): Fact[] => {
+    const before = active.value === undefined ? previousTotals.value : undefined;
+    const against = (now: number | undefined, then: number | undefined): number | undefined => (now === undefined ? undefined : deltaPercent(now, then));
     return [
-        {
-            label: t(`sandbox.usageOverview.turns`),
-            value: formatCompact(totals.value.turns),
-            delta: before === undefined ? undefined : deltaPercent(totals.value.turns, before.turns),
-            upIsCost: false,
-        },
-        {
-            label: t(`sandbox.usageOverview.agentTime`),
-            value: time(totals.value.durationMs),
-            delta: before === undefined ? undefined : deltaPercent(totals.value.durationMs, before.durationMs),
-            upIsCost: false,
-        },
+        { label: t(`sandbox.usageOverview.turns`), value: formatCompact(scope.value.turns), delta: against(scope.value.turns, before?.turns) },
+        { label: t(`sandbox.usageOverview.agentTime`), value: time(scope.value.durationMs), delta: against(scope.value.durationMs, before?.durationMs) },
         {
             label: t(`sandbox.usageOverview.sessions`),
             value: formatCompact(sessions.value.count),
             note:
                 sessions.value.median === undefined
                     ? undefined
-                    : t(`sandbox.usageOverview.medianEach`, {
-                          value: `${sessions.value.known ? `` : `≥ `}${formatMeasure(sessions.value.median, measure)}`,
+                    : t(`sandbox.usageOverview.median`, {
+                          value: `${sessions.value.known ? `` : `≥ `}${formatLevel(sessions.value.median)}`,
                       }),
         },
         {
             label: t(`sandbox.usageOverview.perTurn`),
             value: turnCost.value === undefined ? `—` : formatMeasure(turnCost.value, measure),
-            delta: turnCost.value === undefined ? undefined : deltaPercent(turnCost.value, previousTurnCost.value),
+            delta: against(turnCost.value, before === undefined ? undefined : perTurn(before, measure)),
             upIsCost: true,
         },
         {
-            label: t(`sandbox.usageOverview.perDay`),
-            value: perDay.value === undefined ? `—` : formatMeasure(perDay.value, measure),
+            label: averageLabel.value,
+            value: average.value === undefined ? `—` : formatLevel(average.value),
             note:
                 monthly.value === undefined
                     ? undefined
-                    : t(`sandbox.usageOverview.monthlyAtThisRate`, { value: formatMeasure(monthly.value, measure, { compact: true }) }),
+                    : t(`sandbox.usageOverview.monthlyAtThisRate`, { value: formatLevel(monthly.value) }),
+            line: averageLine.value !== undefined,
         },
     ];
 });
@@ -179,93 +224,93 @@ const pin = (index: number | undefined): void => {
 
 <template>
     <Card class="@container flex flex-col gap-6">
-        <div class="grid gap-6 @3xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] @3xl:gap-8">
-            <!-- The figure and its split: one column, read top-down, that becomes the pointed-at period's while one is. -->
-            <div class="flex min-w-0 flex-col gap-4">
-                <div class="flex min-w-0 flex-col gap-1.5">
-                    <div class="flex min-h-5 items-center gap-1.5 text-xs text-muted">
-                        <span class="truncate" :class="active !== undefined ? `font-medium text-content` : ``">{{ figureLabel }}</span>
-                        <!-- The way back from a pinned period, where the period is named. -->
-                        <button
-                            v-if="pinned !== undefined"
-                            type="button"
-                            class="grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-subtle hover:bg-content/8 hover:text-content"
-                            :aria-label="t(`sandbox.usageOverview.wholeRange`)"
-                            v-tooltip.top="t(`sandbox.usageOverview.wholeRange`)"
-                            @click="pin(undefined)"
-                        >
-                            <Icon name="times" class="text-2xs" />
-                        </button>
-                    </div>
-                    <!-- Its own container, so the size is the column's width over the figure's length, up to 3.25rem. -->
-                    <div class="@container/figure min-w-0">
-                        <div
-                            class="truncate font-semibold leading-none tracking-tight tabular-nums text-content"
-                            :style="{ fontSize: figureSize }"
-                        >
-                            <span v-if="floor" class="mr-[0.1em] align-top text-[0.5em] font-medium text-muted">≥</span>{{ figureText }}
-                        </div>
-                    </div>
-                    <!-- One line in every state (no wrap), and the note under it keeps its line while a period is read:
-                         the block holds its height, so the chart never moves under the pointer reading it. -->
-                    <div class="flex h-4 min-w-0 items-baseline gap-x-1.5 whitespace-nowrap text-2xs">
-                        <template v-if="active !== undefined">
-                            <span class="shrink-0 text-muted">{{
-                                t(`sandbox.usageOverview.turnsCount`, { count: formatCompact(active.totals.turns) }, active.totals.turns)
-                            }}</span>
-                            <span v-if="active.totals.durationMs > 0" class="truncate text-subtle">· {{ time(active.totals.durationMs) }}</span>
-                        </template>
-                        <template v-else-if="formatDelta(delta) !== undefined">
-                            <span class="shrink-0 tabular-nums" :class="deltaTone(delta, measure === `cost`)">{{ formatDelta(delta) }}</span>
-                            <span class="truncate text-subtle">{{ comparedTo }}</span>
-                        </template>
-                        <span v-else class="truncate text-subtle">{{
-                            comparedTo === undefined ? t(`sandbox.words.allTime`) : t(`sandbox.usageOverview.nothingBefore`)
-                        }}</span>
-                    </div>
-                    <p v-if="measure === `cost`" class="text-2xs text-subtle" :class="active !== undefined ? `invisible` : ``">
-                        {{ t(`sandbox.usageOverview.notBilled`) }}
-                    </p>
+        <!-- The band: the figure, and beside it, on the same foot, what the work came to. Under the chart instead on a narrow
+             card, where the chart is the next thing to read (`order-last`). -->
+        <div class="contents @min-[40rem]:grid @min-[40rem]:grid-cols-[minmax(0,2fr)_minmax(0,5fr)] @min-[40rem]:items-end @min-[40rem]:gap-x-6 @3xl:gap-x-8">
+            <div class="flex min-w-0 flex-col gap-1.5">
+                <div class="flex min-h-5 items-center gap-1.5 text-xs whitespace-nowrap text-muted">
+                    <span class="shrink-0" :class="active !== undefined ? `font-medium text-content` : ``">{{ figureLabel }}</span>
+                    <!-- The way back from a pinned period, where the period is named. -->
+                    <button
+                        v-if="pinned !== undefined"
+                        type="button"
+                        class="grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-subtle hover:bg-content/8 hover:text-content"
+                        :aria-label="t(`sandbox.usageOverview.wholeRange`)"
+                        v-tooltip.top="t(`sandbox.usageOverview.wholeRange`)"
+                        @click="pin(undefined)"
+                    >
+                        <Icon name="times" class="text-2xs" />
+                    </button>
+                    <span v-if="measure === `cost` && active === undefined" class="text-2xs text-subtle">{{ t(`sandbox.usageOverview.notBilled`) }}</span>
                 </div>
-
-                <!-- The legend is the split: swatch, name, figure and share together, nothing carried by colour alone. -->
-                <ul v-if="split.length > 1" class="flex flex-col gap-2">
-                    <li v-for="part in split" :key="part.key" class="flex min-w-0 flex-col gap-1">
-                        <div class="flex min-w-0 items-baseline gap-2 text-xs">
-                            <span class="size-2 shrink-0 self-center rounded-2xs" :style="{ background: providerColor(part.key) }" />
-                            <span class="min-w-0 flex-1 truncate text-content">{{ part.label }}</span>
-                            <span class="tabular-nums text-content">{{ formatMeasure(part.value, measure) }}</span>
-                            <span class="w-9 text-right tabular-nums text-subtle">{{ formatPercent(part.share, 0) }}</span>
-                        </div>
-                        <div class="ml-4 h-1 overflow-hidden rounded-full bg-content/6">
-                            <div
-                                class="ui-grow-x h-full rounded-full transition-[width] duration-200"
-                                :style="{ width: `${part.share}%`, background: providerColor(part.key) }"
-                            />
-                        </div>
-                    </li>
-                </ul>
+                <!-- Its own container, so the size is the column's width over the figure's length, up to 3.25rem. -->
+                <div class="@container/figure min-w-0">
+                    <div class="truncate font-semibold leading-none tracking-tight tabular-nums text-content" :style="{ fontSize: figureSize }">
+                        <span v-if="floor" class="mr-[0.1em] align-top text-[0.5em] font-medium text-muted">≥</span>{{ figureText }}
+                    </div>
+                </div>
+                <!-- One line in every state (no wrap): the band holds its height, so the chart never moves under the pointer
+                     reading it. -->
+                <div class="flex h-4 min-w-0 items-baseline gap-x-1.5 whitespace-nowrap text-2xs">
+                    <span v-if="active !== undefined" class="truncate tabular-nums text-subtle">{{
+                        t(`sandbox.usageOverview.ofRange`, { share: formatPercent(shareOfRange, shareOfRange === 0 ? 0 : undefined) })
+                    }}</span>
+                    <template v-else-if="formatDelta(delta) !== undefined">
+                        <span class="shrink-0 tabular-nums" :class="deltaTone(delta, measure === `cost`)">{{ formatDelta(delta) }}</span>
+                        <span class="truncate text-subtle">{{ comparedTo }}</span>
+                    </template>
+                    <span v-else class="truncate text-subtle">{{
+                        comparedTo === undefined ? t(`sandbox.words.allTime`) : t(`sandbox.usageOverview.nothingBefore`)
+                    }}</span>
+                </div>
             </div>
 
-            <UsageColumnChart :series :providers :measure :active="activeIndex" :pinned class="self-end" @point="pointAt" @pin="pin" />
+            <!-- Plain figures, no tiles: unrelated measures share no axis, and a box each would be five more frames on a card.
+                 Columns by what each has to hold, the median and the monthly rate the most, and never less than its own words:
+                 "780 USD" is half as wide again as "$780". -->
+            <dl
+                class="order-last grid grid-cols-[minmax(max-content,8fr)_minmax(max-content,9fr)_minmax(max-content,10fr)] gap-x-3 gap-y-4 border-t border-line-subtle pt-5 @lg:grid-cols-[minmax(max-content,9fr)_minmax(max-content,9fr)_minmax(max-content,11fr)_minmax(max-content,8fr)_minmax(max-content,12fr)] @min-[40rem]:order-none @min-[40rem]:border-0 @min-[40rem]:pt-0"
+            >
+                <div v-for="fact in facts" :key="fact.label" class="flex min-w-0 flex-col gap-1 last:col-span-2 @lg:last:col-span-1">
+                    <dt class="flex min-w-0 items-center gap-1.5 text-2xs text-muted">
+                        <span v-if="fact.line === true" class="w-3.5 shrink-0 border-t border-dashed border-muted" aria-hidden="true" />
+                        <span class="truncate">{{ fact.label }}</span>
+                    </dt>
+                    <dd class="truncate text-lg font-medium leading-none text-content @3xl:text-xl">{{ fact.value }}</dd>
+                    <dd v-if="fact.note !== undefined" class="h-4 truncate text-2xs text-subtle">{{ fact.note }}</dd>
+                    <dd
+                        v-else-if="formatDelta(fact.delta) !== undefined"
+                        class="h-4 text-2xs tabular-nums"
+                        :class="deltaTone(fact.delta, fact.upIsCost === true)"
+                    >
+                        {{ formatDelta(fact.delta) }}
+                    </dd>
+                    <dd v-else class="h-4" aria-hidden="true" />
+                </div>
+            </dl>
         </div>
 
-        <!-- What the window's work came to, in the units a reader plans in. Plain figures, no tiles: unrelated measures
-             share no axis, and a box each would be five more frames on a card. -->
-        <dl class="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line-subtle pt-5 @md:grid-cols-3 @3xl:grid-cols-5">
-            <div v-for="fact in facts" :key="fact.label" class="flex min-w-0 flex-col gap-1">
-                <dt class="truncate text-2xs text-muted">{{ fact.label }}</dt>
-                <dd class="truncate text-lg font-medium leading-none text-content">{{ fact.value }}</dd>
-                <dd v-if="fact.note !== undefined" class="truncate text-2xs text-subtle">{{ fact.note }}</dd>
-                <dd
-                    v-else-if="formatDelta(fact.delta) !== undefined"
-                    class="text-2xs tabular-nums"
-                    :class="deltaTone(fact.delta, fact.upIsCost === true)"
+        <div class="flex min-w-0 flex-col gap-5">
+            <!-- The legend is the split: swatch, name and figure together, nothing carried by colour alone. One line where it
+                 fits, each figure in the room its widest needs, so reading a day moves none of them; columns on a narrow card,
+                 where a wrapped line would leave the figures ragged. -->
+            <ul v-if="split.length > 1" class="grid gap-x-6 gap-y-1.5 text-xs @sm:grid-cols-2 @lg:flex @lg:flex-wrap">
+                <li
+                    v-for="part in split"
+                    :key="part.key"
+                    class="flex min-w-0 items-center gap-2 transition-opacity"
+                    :class="part.value === 0 ? `opacity-45` : ``"
                 >
-                    {{ formatDelta(fact.delta) }}
-                </dd>
-                <dd v-else class="h-4" aria-hidden="true" />
-            </div>
-        </dl>
+                    <span class="size-2 shrink-0 rounded-2xs" :style="{ background: providerColor(part.key) }" />
+                    <span class="min-w-0 flex-1 truncate text-muted">{{ part.label }}</span>
+                    <span class="grid text-right tabular-nums text-content @lg:text-left">
+                        <span class="invisible col-start-1 row-start-1" aria-hidden="true">{{ part.widest }}</span>
+                        <span class="col-start-1 row-start-1">{{ formatMeasure(part.value, measure) }}</span>
+                    </span>
+                </li>
+            </ul>
+
+            <UsageColumnChart :series :providers :measure :average="averageLine" :active="activeIndex" :pinned @point="pointAt" @pin="pin" />
+        </div>
     </Card>
 </template>

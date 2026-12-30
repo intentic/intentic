@@ -12940,7 +12940,6 @@
             "notReachableYet": "Your sandbox isn't reachable yet: finish setup so it registers its address."
         },
         "usageColumnChart": {
-            "average": "avg {value}",
             "chartLabel": "Usage per period. Arrow keys read one period, Enter pins it."
         },
         "usageOverview": {
@@ -12950,14 +12949,17 @@
             "wholeRange": "Whole range",
             "turnsCount": "{count} turn | {count} turns",
             "nothingBefore": "Nothing in the previous period",
-            "notBilled": "At providers' API rates. Intentic never bills it.",
+            "ofRange": "{share} of this range",
+            "notBilled": "Intentic never bills it.",
             "turns": "Turns",
             "agentTime": "Agent time",
             "sessions": "Sessions",
-            "medianEach": "median {value} each",
+            "median": "median {value}",
             "perTurn": "Per turn",
             "perDay": "Per day",
-            "monthlyAtThisRate": "≈ {value} a month"
+            "perWeek": "Per week",
+            "perMonth": "Per month",
+            "monthlyAtThisRate": "≈ {value}/month"
         },
         "usageBreakdown": {
             "whereItWent": "Where it went",
