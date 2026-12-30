@@ -76,7 +76,8 @@ it(`says where a held command runs before it is opened, and shows it whole with 
     expect(element.textContent).toContain(`Shortened for this block`);
 });
 
-// An agent on this computer itself asks about every call it makes, and nobody judged the command first.
+// An agent on this computer itself, once its reader turned asking on, asks about every call it makes, and nobody judged the
+// command first.
 it(`offers an agent on this computer a yes to everything beside an open command, but never to a site in the reader's browser`, async () => {
     setDaemonRoutes([`agent.run`], undefined, `folder`);
     const program = { text: `docker ps\ndocker logs web`, language: `bash` as const, truncated: false, spans: [] };

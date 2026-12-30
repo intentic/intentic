@@ -217,11 +217,11 @@ export class HostState {
         return next;
     }
 
-    // The reader's yes to everything in a conversation, put on or taken back. A turn running now follows at once: what it
-    // was waiting to be allowed goes ahead, and its agent is put in the mode that asks as much as the reader now wants.
+    // The reader's yes to everything in a conversation, taken back or given again. A turn running now follows at once: what
+    // it was waiting to be allowed goes ahead, and its agent is put in the mode that asks as much as the reader now wants.
     allowAll(record: StoredConversation, on: boolean): StoredConversation {
-        const { autoApprove: _mark, ...rest } = record;
-        const next: StoredConversation = on ? { ...rest, autoApprove: true } : rest;
+        const { asks: _asks, ...rest } = record;
+        const next: StoredConversation = on ? rest : { ...rest, asks: true };
         this.keep(next);
         const turn = this.live.get(record.id);
         turn?.reach?.repose();

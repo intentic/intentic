@@ -1296,7 +1296,6 @@
             "markHintComputer": "Ejecuta comandos y edita archivos sin preguntarte",
             "inheritedHint": "Ya se aprueba automáticamente por la conversación que la inició",
             "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo en los ajustes de esta conversación.",
-            "ownTipComputer": "Funciona sin preguntarte. Desactívalo en los ajustes de esta conversación.",
             "inheritedTip": "Aprueba automáticamente cada permiso, porque la conversación que la inició lo hace.",
             "label": "Aprobación automática",
             "failed": "No se pudo cambiar la aprobación automática"

@@ -6,7 +6,6 @@ import { timeAgo, toneInk } from "@intentic/ui";
 import type { IconName, Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
 import type { FamilyChip } from "../../../../models/agent-status/agentStatus-chips";
 import { SELF_START_GLYPHS } from "../../../../models/agent-status/agentStatus-clock";
 import { activityIcon } from "../../../../models/agent-status/agentStatus-meta";
@@ -14,6 +13,7 @@ import { parkVerb, verbNamesReason } from "../../../../models/agent-status/agent
 import { isSealed } from "../../../../models/agent-status/sealView";
 import { stampName, stampState, stampTone, stampUnviewed, stampWhere } from "../../../../models/fleet/board/stamps";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
+import { autoApproveWorn } from "../../../../parts/fleet/autoApproveWorn";
 import StampBadge from "../../../../parts/fleet/StampBadge.vue";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { landedDelivery } from "../../fleet/agentStatus-land";
@@ -118,13 +118,8 @@ const notes = computed((): readonly Line[] => {
 
 // Whether everything it asks is approved unseen, and where that comes off.
 const autoApprove = computed(() => {
-    if (!props.agent.autoApprove) {
-        return undefined;
-    }
-    if (props.agent.autoApprove === `inherited`) {
-        return t(`agents.autoApprove.inheritedTip`);
-    }
-    return computerAgents.value ? t(`agents.autoApprove.ownTipComputer`) : t(`agents.autoApprove.ownTip`);
+    const mark = autoApproveWorn(props.agent.autoApprove);
+    return mark === undefined ? undefined : mark === `inherited` ? t(`agents.autoApprove.inheritedTip`) : t(`agents.autoApprove.ownTip`);
 });
 const draftAge = computed(() => (props.agent.draftAt === undefined ? undefined : timeAgo(props.agent.draftAt, { days: true })));
 

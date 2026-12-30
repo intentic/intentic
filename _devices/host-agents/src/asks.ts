@@ -17,8 +17,8 @@ import { asksItself } from "./browser/tools.js";
 import type { Run } from "./run.js";
 
 // WHAT A TURN ASKS THE READER, each on the card a sandbox's turn would raise for it: whether a call may run, whether a
-// plan is the right one, and the agent's own questions. Nothing on this computer contains the agent, so a call it asks
-// about goes to the reader, unless they said yes to everything in the conversation; a plan and a question always do.
+// plan is the right one, and the agent's own questions. A call it asks about is allowed for the reader, unless they want
+// this conversation to ask them; a plan and a question always go to them.
 
 /** What the asks of one turn need of the turn itself. */
 export interface AskScope {
@@ -120,8 +120,8 @@ const permissionFrame = (asked: RequestPermissionRequest, call: Call, requestId:
 type PermissionReply = Extract<AgentReply, { kind: `permission` }>;
 const decisionOf = (reply: PermissionReply): PersonDecision => (reply.decision === `deny` ? `deny` : reply.decision === `always` ? `always` : `once`);
 
-// A plan for the reader's yes, on the plan card. A yes goes on in the mode that asks about each step, since the mode
-// the agent's wider yeses switch to is the pill's to choose, not a plan's; what they wrote with it is said into the turn.
+// A plan for the reader's yes, on the plan card. A yes answers with the agent's narrowest one, since how much is asked
+// from there on is the conversation's to say, not a plan's; what they wrote with it is said into the turn.
 // A no keeps the agent planning, and what they wrote is what it plans from next.
 const askPlan = async (scope: AskScope, request: RequestPermissionRequest, text: string): Promise<RequestPermissionResponse> => {
     const { publish, park } = scope;

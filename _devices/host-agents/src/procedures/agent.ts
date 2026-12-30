@@ -36,10 +36,10 @@ const opened = (state: HostState, folder: HostFolder, id: string, ask: RunAsk, p
         toolUses: 0,
         rows: [],
     };
-    // Opened to run without asking. From here on the conversation's own mark says it (`agents.autoApprove`), not each
-    // message: one sent from a window that has not heard the mark was taken off would put it back.
-    if (ask.permissionMode === `bypassPermissions`) {
-        record.autoApprove = true;
+    // Opened to ask first: only an older window's composer still says so. From here on the conversation's own answer holds
+    // (`agents.autoApprove`), not each message's.
+    if (ask.permissionMode === `default`) {
+        record.asks = true;
     }
     const title = ask.title ?? (prompt.trim() === `` ? undefined : clipTitle(oneLine(prompt)));
     if (title !== undefined) {

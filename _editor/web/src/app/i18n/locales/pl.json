@@ -1296,7 +1296,6 @@
             "markHintComputer": "Uruchamia polecenia i zmienia pliki bez pytania cię",
             "inheritedHint": "Już zatwierdzana automatycznie przez rozmowę, która ją uruchomiła",
             "ownTip": "Automatycznie zatwierdza każdą zgodę, także twoje twarde reguły. Wyłącz to w ustawieniach tej rozmowy.",
-            "ownTipComputer": "Działa bez pytania. Wyłączysz to w ustawieniach tej rozmowy.",
             "inheritedTip": "Automatycznie zatwierdza każdą zgodę, bo robi to rozmowa, która ją uruchomiła.",
             "label": "Automatyczne zatwierdzanie",
             "failed": "Nie udało się zmienić automatycznego zatwierdzania"

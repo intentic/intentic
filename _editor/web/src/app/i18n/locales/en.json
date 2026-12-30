@@ -1296,7 +1296,6 @@
             "markHintComputer": "It runs commands and edits files without asking you",
             "inheritedHint": "Already auto-approved through the conversation that started it",
             "ownTip": "Auto-approves every permission, your hard rules included. Take it off in this conversation's settings.",
-            "ownTipComputer": "Runs without asking you. Turn it off in this conversation's settings.",
             "inheritedTip": "Auto-approves every permission, because the conversation that started it does.",
             "label": "Auto-approve",
             "failed": "Couldn't change auto-approve"

@@ -1296,7 +1296,6 @@
             "markHintComputer": "Er führt Befehle aus und ändert Dateien, ohne dich zu fragen",
             "inheritedHint": "Bereits automatisch erlaubt durch die Unterhaltung, die sie gestartet hat",
             "ownTip": "Erlaubt jede Berechtigung automatisch, auch Ihre harten Regeln. In den Einstellungen dieser Unterhaltung wieder abschalten.",
-            "ownTipComputer": "Läuft, ohne dich zu fragen. Abschalten in den Einstellungen dieser Unterhaltung.",
             "inheritedTip": "Erlaubt jede Berechtigung automatisch, weil die Unterhaltung, die sie gestartet hat, das tut.",
             "label": "Automatisch erlauben",
             "failed": "Automatisches Erlauben konnte nicht geändert werden"

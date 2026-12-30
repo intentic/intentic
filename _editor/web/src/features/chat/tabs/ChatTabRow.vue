@@ -2,6 +2,7 @@
 import { useT } from "@intentic/ui/i18n";
 import CardStamps from "../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../parts/fleet/AutoApproveMark.vue";
+import { autoApproveWorn } from "../../../parts/fleet/autoApproveWorn";
 import ChildCount from "../../../parts/fleet/ChildCount.vue";
 import { boxNameOf } from "../../../models/fleet/fleetScope";
 import { editsRefusal } from "../../../models/agent-status/agentStatus-attention";
@@ -36,6 +37,7 @@ const t = useT();
 const { isGuest, canShip } = useTier();
 const words = useVocabulary();
 const modelShown = computed(() => !isGuest.value);
+const autoApprove = computed(() => autoApproveWorn(props.agent?.autoApprove));
 
 const props = defineProps<{
     conversation: Conversation;
@@ -163,10 +165,10 @@ const closeRow = (event: Event): void => {
         </template>
         <!-- The board card's corner (AgentCard), in its order: words waiting in the composer as a pencil, then the stamps (three
              fit before the rest fold). -->
-        <template v-if="props.conversation.unsent.value || props.view.stamps.length > 0 || props.agent?.autoApprove" #corner>
+        <template v-if="props.conversation.unsent.value || props.view.stamps.length > 0 || autoApprove" #corner>
             <span class="flex h-4 shrink-0 items-center gap-2 text-sm" data-corner>
                 <UnsentMark v-if="props.conversation.unsent.value" :preview="unsentWords" :at="props.conversation.draftAt.value" />
-                <AutoApproveMark v-if="props.agent?.autoApprove" :mark="props.agent.autoApprove" />
+                <AutoApproveMark v-if="autoApprove" :mark="autoApprove" />
                 <CardStamps v-if="props.view.stamps.length > 0" :stamps="props.view.stamps" :agent="props.agent" :max="3" />
             </span>
         </template>

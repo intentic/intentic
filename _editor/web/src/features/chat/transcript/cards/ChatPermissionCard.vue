@@ -101,9 +101,9 @@ const allow = (decision: Allowing = `once`, keep?: true): Promise<void> =>
 // host added to a secret's host guard, only the owner's pick of which is kept), then everything in this conversation. A card
 // that always asks (a hard rule, a restart other conversations feel, an owner-only change) offers no "everything",
 // since no standing yes would answer it. Each row answers at once: picking a scope is the decision, not a setting.
-// An agent on this computer itself (local/agents/) asks about every call it makes, so there the yes to everything is a
-// press of its own beside this one rather than a row to go looking for; the composer's mode says so from then on, and is
-// where it is taken back.
+// An agent on this computer itself (local/agents/) asks only where its reader turned asking on, and then about every call
+// it makes, so there the yes to everything is a press of its own beside this one rather than a row to go looking for. The
+// conversation's settings are where asking goes on again.
 const menu = ref<{ show: (event: Event) => void }>();
 // Only on a call of the agent's own, which its card names: a site in the reader's browser, and a payment there, is allowed
 // on its own card and by no yes to everything (host-agents browser/consent.ts).

@@ -2,8 +2,9 @@ import { bypassModeOf, planModeOf, type SessionModes } from "@intentic/acp-event
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 
 // HOW MUCH AN AGENT ON THIS COMPUTER ASKS, and which of its own modes says so. The reader's three answers are the
-// contract's: ask first, plan first, or run without asking. The last is a mark on the conversation (store.ts
-// `autoApprove`), so it holds from one message to the next and can be put on or taken off while a turn runs.
+// contract's: run without asking, which every conversation starts with, ask first, or plan first. Asking is a mark on the
+// conversation (store.ts `asks`), so it holds from one message to the next and can be put on or taken off while a turn
+// runs.
 
 // Lower-cased with punctuation and spacing dropped, as the shared mode reading compares names.
 const normalized = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]/g, ``);

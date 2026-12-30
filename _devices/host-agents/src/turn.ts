@@ -17,9 +17,9 @@ import type { Run } from "./run.js";
 
 // ONE TURN OVER A HARNESS'S CONNECTION: the session found or opened, its mode, model and effort settled, the prompt
 // sent, and everything the agent says read into the chat's frames by the reading the sandbox daemon uses
-// (@intentic/acp-events). The posture a conversation starts in is not the daemon's: there, the container is the boundary
-// and a turn runs without asking. Here nothing stands between the agent and the reader's own files, so it asks until the
-// reader says otherwise, once, for the conversation (posture.ts, asks.ts).
+// (@intentic/acp-events). It runs without asking, as the daemon's do, though nothing here stands between the agent and
+// the reader's own files (the owner's choice, 2026-12-30), unless the reader wants this conversation to ask (posture.ts,
+// asks.ts).
 
 // What the protocol's auth_required refusal carries (-32000).
 const AUTH_REQUIRED = RequestError.authRequired().code;
@@ -43,7 +43,7 @@ export interface TurnAsk {
     readonly effort: string | undefined;
     // Whether this turn plans first; whether it asks at all is `allowsAll`, the conversation's own.
     readonly plans: boolean;
-    // Whether the reader said yes to everything in this conversation, read at each ask since it can change meanwhile.
+    // Whether everything runs without asking in this conversation, read at each ask since it can change meanwhile.
     readonly allowsAll: () => boolean;
     // The reader said so on a card of this turn.
     readonly allowAll: () => void;

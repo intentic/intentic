@@ -166,7 +166,10 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
             model: queued.ask.model,
             effort: queued.ask.effort,
             plans: queued.ask.permissionMode === `plan`,
-            allowsAll: () => state.records.get(id)?.autoApprove === true,
+            allowsAll: () => {
+                const held = state.records.get(id);
+                return held !== undefined && held.asks !== true;
+            },
             allowAll: () => {
                 const held = state.records.get(id);
                 if (held !== undefined) {

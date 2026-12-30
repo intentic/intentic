@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
-import { CALL, watch, world, type World } from "./world.js";
+import { CALL, said, watch, world, type World } from "./world.js";
 
 // Putting a conversation away, as a sandbox's board files its cards: the archive, back out of it, and emptied for good.
 
@@ -33,8 +33,8 @@ describe(`a conversation put away on this computer`, () => {
     });
 
     it(`keeps a conversation running a turn on the board, and refuses one of another folder`, async () => {
-        await say(`otter-k7mq`, `ask`);
-        await watch(at.agents, at.folder, `otter-k7mq`, (watched) => watched.rows.some((row) => row.permission !== undefined));
+        await say(`otter-k7mq`, `wait`);
+        await watch(at.agents, at.folder, `otter-k7mq`, (watched) => said(watched.rows) === `waiting`);
         const elsewhere = { root: `${at.folder.root}-other`, place: { kind: `native` as const } };
 
         const filed = await agents().archive?.({ ids: [`otter-k7mq`] }, CALL);

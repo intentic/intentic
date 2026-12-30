@@ -128,7 +128,7 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
     if (record.effort !== undefined) {
         card.effort = record.effort;
     }
-    if (record.autoApprove === true) {
+    if (record.asks !== true) {
         card.autoApprove = `own`;
     }
     if (record.failure !== undefined && live === undefined) {

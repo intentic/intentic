@@ -1,8 +1,9 @@
 import { waitFor } from "@intentic/testing/bun";
 import { CALL, fakeHarness, said, type Watched, watch, type World, world } from "./world.js";
 
-// What a turn asks the reader and what each answer does, over a real harness process: a call, everything from now on, a
-// plan, and words said while it works.
+// What a turn asks the reader and what each answer does, over a real harness process: nothing about its calls unless the
+// reader wants it to, then a call, everything from now on, a plan, and words said while it works. A conversation opened
+// with `default` asks from its first call, as one whose reader turned asking on does.
 
 const ID = `otter-k7mq`;
 let at: World;
@@ -20,7 +21,7 @@ const modesOf = (watched: Watched) => watched.facts.flatMap((fact) => (fact.kind
 describe(`the board's card of a running turn`, () => {
     it(`names the step it is on, and carries what it asks so the board can answer it there`, async () => {
         at = await world();
-        await say(`steps`);
+        await say(`steps`, `default`);
         const parked = await follow((now) => pendingIn(now).length > 0);
         const waiting = await card();
         expect(waiting).toMatchObject({
@@ -43,10 +44,23 @@ describe(`the board's card of a running turn`, () => {
     });
 });
 
-describe(`yes to everything`, () => {
-    it(`said on a card, lets the rest of the turn and the next one run without asking, until it is taken back`, async () => {
+describe(`how much a conversation asks`, () => {
+    it(`is nothing, until its reader turns asking on`, async () => {
         at = await world();
-        await say(`steps`);
+        await say(`steps which`);
+        const watched = await follow();
+        expect(asksOf(watched)).toEqual([]);
+        expect(modesOf(watched)).toEqual([`bypassPermissions`]);
+        expect((await card())?.autoApprove).toBe(`own`);
+
+        expect((await procedures().agents.autoApprove?.({ ids: [ID], on: false }, CALL))?.agents[0]?.autoApprove).toBeUndefined();
+        await say(`which`);
+        expect(said((await follow()).rows)).toContain(`mode:default`);
+    });
+
+    it(`is nothing more once the reader says yes to everything on a card, in this turn or the next`, async () => {
+        at = await world();
+        await say(`steps`, `default`);
         const parked = await follow((now) => pendingIn(now).length > 0);
         expect(modesOf(parked)).toEqual([`default`]);
         const ended = follow();
@@ -63,23 +77,19 @@ describe(`yes to everything`, () => {
         const next = await follow();
         expect(asksOf(next)).toEqual([]);
         expect(modesOf(next)).toEqual([`bypassPermissions`]);
-
-        expect((await procedures().agents.autoApprove?.({ ids: [ID], on: false }, CALL))?.agents[0]?.autoApprove).toBeUndefined();
-        await say(`which`);
-        expect(said((await follow()).rows)).toContain(`mode:default`);
     });
 
     it(`is kept across the app quitting`, async () => {
         at = await world();
-        await say(`which`, `bypassPermissions`);
-        expect(said((await follow()).rows)).toContain(`mode:bypassPermissions`);
+        await say(`which`, `default`);
+        expect(said((await follow()).rows)).toContain(`mode:default`);
         at.restarted();
-        expect((await card())?.autoApprove).toBe(`own`);
+        expect((await card())?.autoApprove).toBeUndefined();
     });
 
-    it(`put on from the board, answers every card already waiting and moves the running agent's own mode`, async () => {
+    it(`goes to nothing from the board too, which answers every card already waiting and moves the running agent's own mode`, async () => {
         at = await world();
-        await say(`together`);
+        await say(`together`, `default`);
         await follow((now) => pendingIn(now).length === 2);
         const ended = follow();
         expect((await procedures().agents.autoApprove?.({ ids: [ID, `nobody-here`], on: true }, CALL))?.agents).toHaveLength(1);
@@ -89,9 +99,9 @@ describe(`yes to everything`, () => {
         expect(await card()).toMatchObject({ status: `idle`, attention: { permission: false } });
     });
 
-    it(`holds for an agent that refuses its own mode for it`, async () => {
+    it(`is nothing for an agent that refuses its own mode for it too`, async () => {
         at = await world(fakeHarness(`--no-bypass`));
-        await say(`which`, `bypassPermissions`);
+        await say(`which`);
         expect(said((await follow()).rows)).toContain(`mode:acceptEdits`);
         await say(`steps`);
         const watched = await follow();
@@ -103,7 +113,7 @@ describe(`yes to everything`, () => {
 describe(`a plan`, () => {
     const planIn = (watched: Watched) => watched.rows.find((row) => row.plan !== undefined)?.plan;
 
-    it(`is shown on the plan card, and a yes goes on asking about each step`, async () => {
+    it(`is shown on the plan card, and a yes goes on without asking about each step`, async () => {
         at = await world();
         await say(`propose`, `plan`);
         const parked = await follow((now) => planIn(now) !== undefined);
@@ -114,7 +124,7 @@ describe(`a plan`, () => {
         const watched = await ended;
         expect(said(watched.rows)).toBe(`plan:exit-plan-default`);
         expect(planIn(watched)?.status).toBe(`approved`);
-        expect(modesOf(watched)).toEqual([`plan`, `default`]);
+        expect(modesOf(watched)).toEqual([`plan`, `bypassPermissions`]);
     });
 
     it(`sent back with words is planned again from them, and is not a stopped turn`, async () => {

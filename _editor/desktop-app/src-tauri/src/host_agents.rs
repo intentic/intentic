@@ -13,8 +13,8 @@
 //! screen of their own, kept in `host-agents.json` in the app's config folder and told to the file server
 //! (`--agents-accepted`, then an `agents` line on its control channel). The owner judged that manual step a place a new
 //! reader turned back, so agents here are simply on, and a `host-agents.json` left on disk is no longer read. The chat's
-//! own "This computer · no sandbox" badge still says, every time, that nothing contains the agent, and every call the
-//! agent asks about still goes to the reader on a card._
+//! own "This computer · not sandboxed" badge still says, every time, that nothing contains the agent. (2026-12-30) Nor
+//! does it ask before each call any more, unless the reader turns that on for a conversation._
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

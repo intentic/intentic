@@ -51,6 +51,7 @@ import { cornerInk, keptSeparate, loopMeta } from "../../../../models/agent-stat
 import { goesBySelf, limited, unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import CardStamps from "../../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../../parts/fleet/AutoApproveMark.vue";
+import { autoApproveWorn } from "../../../../parts/fleet/autoApproveWorn";
 import { type PeekSubject, vPeek } from "../../../../models/fleet/board/peek";
 import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
@@ -161,6 +162,7 @@ const lane = computed(() => props.placed ?? laneOf(props.agent));
 // Land, discard, and stop differ: those address the agent by id through the daemon directly, so they cross sandboxes
 // intact.
 const localOnly = computed(() => props.agent.sandboxId === undefined);
+const autoApprove = computed(() => autoApproveWorn(props.agent.autoApprove));
 // On a phone the header's presses fold behind one ⋯ (CardTouchPresses), so Archive is a deliberate second step there: its
 // icon's 44px target once reached into the card body, and one tap filed away an agent and its seven children.
 const archivable = computed(() => localOnly.value && canArchive(props.agent));
@@ -637,7 +639,7 @@ const grab = (event: PointerEvent): void => {
                         <AgentCardClock row led :clock="clock" :busy="busy" @warm="openWarm" />
                     </span>
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
-                    <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                    <AutoApproveMark v-if="autoApprove" :mark="autoApprove" class="text-sm" />
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                     <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
@@ -827,7 +829,7 @@ const grab = (event: PointerEvent): void => {
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                 <span v-if="model !== undefined" class="max-w-40 truncate text-2xs text-subtle" data-card-model>{{ shortModelLabel(model) }}</span>
                 <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
-                <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                <AutoApproveMark v-if="autoApprove" :mark="autoApprove" class="text-sm" />
                 <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                 <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">

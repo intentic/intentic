@@ -39,8 +39,9 @@ export const StoredConversationSchema = z.object({
     effort: z.string().optional(),
     // The harness's own session behind the last turn.
     sessionId: z.string().optional(),
-    // The reader said yes to everything it asks to do: its calls run without a card until they take that back.
-    autoApprove: z.literal(true).optional(),
+    // The reader wants to be asked before each of its calls. Absent, they run without a card (2026-12-30; until then a
+    // conversation asked unless its record said `autoApprove`, which is no longer read).
+    asks: z.literal(true).optional(),
     status: StoredStatusSchema,
     failure: z.string().optional(),
     // Its kind (the contract's failure codes), where the turn's last frame named one.

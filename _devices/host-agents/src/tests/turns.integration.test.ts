@@ -41,17 +41,16 @@ describe(`a turn on this computer`, () => {
         await waitFor(async () => expect(await readdir(join(at.home, `conversations`))).toContain(`otter-k7mq.json`));
     });
 
-    it(`runs the harness in the folder, in its asking mode, on the model picked`, async () => {
+    it(`runs the harness in the folder, in its mode that runs without asking, on the model picked`, async () => {
         await say(`otter-k7mq`, `which`, { model: `large` });
         const asked = await watch(at.agents, at.folder, `otter-k7mq`);
-        // The fake starts every session in its bypass mode: a turn here is taken off it before anything is prompted.
-        expect(said(asked.rows)).toBe(`mode:default model:large cwd:${at.folder.root}`);
+        expect(said(asked.rows)).toBe(`mode:bypassPermissions model:large cwd:${at.folder.root}`);
 
         await say(`otter-k7mq`, `which`, { permissionMode: `plan` });
         expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:plan`);
-        // The turn after a planning one asks again, whatever mode the session was left in.
+        // The turn after a planning one runs without asking again, whatever mode the session was left in.
         await say(`otter-k7mq`, `which`);
-        expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:default`);
+        expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:bypassPermissions`);
     });
 
     it(`keeps a conversation across the app quitting, and picks its session up again`, async () => {
@@ -145,7 +144,7 @@ describe(`a turn on this computer`, () => {
     });
 
     it(`shows a window only its own folder's conversations`, async () => {
-        await say(`otter-k7mq`, `Hello`);
+        await say(`otter-k7mq`, `Hello`, { permissionMode: `default` });
         await watch(at.agents, at.folder, `otter-k7mq`);
         const elsewhere = { root: `${at.folder.root}-other`, place: { kind: `native` as const } };
         expect(await at.agents.proceduresFor(elsewhere).agents.list?.(undefined, CALL)).toMatchObject({ agents: [] });
@@ -157,6 +156,7 @@ describe(`a turn on this computer`, () => {
         await at.agents.proceduresFor(at.folder).agent.run?.({ conversationId: `otter-k7mq`, prompt: `ask` }, CALL);
         const parked = await watch(at.agents, at.folder, `otter-k7mq`, (watched) => watched.rows.some((row) => row.permission !== undefined));
         const requestId = parked.rows.find((row) => row.permission !== undefined)?.permission?.requestId ?? ``;
+        expect(requestId).not.toBe(``);
         expect((await watch(at.agents, elsewhere, `otter-k7mq`)).rows).toEqual([]);
         expect(await at.agents.proceduresFor(elsewhere).agent.stop?.({ conversationId: `otter-k7mq`, live: true }, CALL)).toEqual({ stopped: false });
         // The handler refuses in the same breath it is called, so the call itself is what is caught.
