@@ -25,7 +25,7 @@ type Op = { readonly kind: `begin` | `audio` | `end`; readonly id: number; reado
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const harness = (options: { readonly running?: boolean; readonly granted?: boolean; readonly lockHeld?: boolean } = {}) => {
+const harness = (options: { readonly running?: boolean; readonly granted?: boolean; readonly lockHeld?: boolean; readonly names?: readonly string[] } = {}) => {
     let frame: ((samples: Float32Array) => void) | undefined;
     let running = options.running ?? true;
     const ops: Op[] = [];
@@ -36,7 +36,7 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
     const store = new Map<string, string>();
     let opened = 0;
     const sounds: WakeSound[] = [];
-    const words: string[] = [];
+    const words: (readonly string[])[] = [];
     let dialled = 0;
     let clock = 1_000_000;
     let watching = false;
@@ -61,9 +61,9 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
             opened += 1;
             return mic;
         },
-        openLink: (_lang, word, said) => {
+        openLink: (_lang, names, said) => {
             events = said;
-            words.push(word);
+            words.push(names);
             dialled += 1;
             return link;
         },
@@ -93,6 +93,7 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
         },
     };
     const listener = createWakeListener(deps);
+    listener.listenFor(options.names ?? [`Leon`]);
     listener.start();
     const requests: WakeRequest[] = [];
     listener.onRequest((request) => requests.push(request));
@@ -161,7 +162,7 @@ test(`a short phrase that opens with the name is the request, claimed for this d
     wake.final(0, `Leon, napraw build.`);
     await settle();
     expect(wake.claims).toHaveLength(1);
-    expect(wake.requests).toEqual([{ text: `napraw build.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `napraw build.`, via: `wake`, name: `Leon` }]);
 });
 
 test(`talk that does not open with the name goes nowhere and claims nothing`, async () => {
@@ -187,13 +188,13 @@ test(`a long phrase sends only its opening, and is heard whole once that opening
     wake.final(0, `Leon, sprawdź czemu testy`);
     await settle();
     // Its words so far are on screen while the rest is heard.
-    expect(wake.listener.addressed.value).toEqual({ words: `sprawdź czemu testy`, settled: true });
+    expect(wake.listener.addressed.value).toEqual({ words: `sprawdź czemu testy`, settled: true, name: `Leon` });
     // The whole phrase, as a phrase of its own.
     expect(begun(wake.ops)).toEqual([0, 1]);
     expect(ended(wake.ops, 1)).toBeGreaterThan(PROBE);
     wake.final(1, `Leon, sprawdź czemu testy padają na mainie.`);
     await settle();
-    expect(wake.requests).toEqual([{ text: `sprawdź czemu testy padają na mainie.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `sprawdź czemu testy padają na mainie.`, via: `wake`, name: `Leon` }]);
 });
 
 test(`a long phrase whose opening was talk is never sent past it`, async () => {
@@ -232,7 +233,7 @@ test(`the name alone makes the next phrase the request, streamed whole without a
     wake.say(5000);
     expect(ended(wake.ops, 1)).toBeGreaterThan(PROBE);
     wake.final(1, `dodaj testy do parsera`);
-    expect(wake.requests).toEqual([{ text: `dodaj testy do parsera`, via: `called` }]);
+    expect(wake.requests).toEqual([{ text: `dodaj testy do parsera`, via: `called`, name: `Leon` }]);
     // It has its request: the room's next words need the name again, and no window runs out on it later.
     expect(wake.listener.mode.value).toBe(`wake`);
     wake.quiet(9000);
@@ -247,7 +248,7 @@ test(`a request begun before the name alone was heard back is kept, and heard wh
     // The next phrase is already under way when "Leon" comes back.
     wake.speak(1000);
     wake.final(0, `Leon.`);
-    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false, name: `Leon` });
     await settle();
     expect(wake.listener.mode.value).toBe(`called`);
     wake.speak(4000);
@@ -256,7 +257,7 @@ test(`a request begun before the name alone was heard back is kept, and heard wh
     expect(ended(wake.ops, 1)).toBeGreaterThan(PROBE);
     wake.final(1, `napraw build i odpal testy`);
     await settle();
-    expect(wake.requests).toEqual([{ text: `napraw build i odpal testy`, via: `called` }]);
+    expect(wake.requests).toEqual([{ text: `napraw build i odpal testy`, via: `called`, name: `Leon` }]);
 });
 
 test(`after an answer the next phrase goes on without the name`, async () => {
@@ -266,7 +267,7 @@ test(`after an answer the next phrase goes on without the name`, async () => {
     wake.listener.follow(8000);
     wake.say(900);
     wake.final(0, `and the tests too`);
-    expect(wake.requests).toEqual([{ text: `and the tests too`, via: `following` }]);
+    expect(wake.requests).toEqual([{ text: `and the tests too`, via: `following`, name: undefined }]);
 });
 
 test(`a deaf listener hears nothing at all`, async () => {
@@ -395,22 +396,22 @@ test(`a running guess that names the agent catches the phrase while it is spoken
     wake.partial(0, `Leon, napraw`);
     expect(wake.claims).toHaveLength(1);
     expect(wake.sounds).toEqual([`heard`]);
-    expect(wake.listener.addressed.value).toEqual({ words: `napraw`, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: `napraw`, settled: false, name: `Leon` });
     // No longer a probe: it goes on streaming past where the probe would have ended.
     wake.speak(4000);
     expect(ended(wake.ops, 0)).toBeUndefined();
     expect(streamedOf(wake.ops, 0)).toBeGreaterThan(PROBE);
     wake.partial(0, `Leon, napraw build na mainie`);
-    expect(wake.listener.addressed.value).toEqual({ words: `napraw build na mainie`, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: `napraw build na mainie`, settled: false, name: `Leon` });
     wake.quiet();
     // The words stay up while the last of them are written down.
-    expect(wake.listener.addressed.value).toEqual({ words: `napraw build na mainie`, settled: true });
+    expect(wake.listener.addressed.value).toEqual({ words: `napraw build na mainie`, settled: true, name: `Leon` });
     expect(ended(wake.ops, 0)).toBeGreaterThan(PROBE);
     wake.final(0, `Leon, napraw build na mainie.`);
     await settle();
     // Heard in one piece: no second copy of it on the wire.
     expect(begun(wake.ops)).toEqual([0]);
-    expect(wake.requests).toEqual([{ text: `napraw build na mainie.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `napraw build na mainie.`, via: `wake`, name: `Leon` }]);
     expect(wake.listener.addressed.value).toBeUndefined();
 });
 
@@ -420,7 +421,7 @@ test(`a guess that named the agent, and a final that does not, lets go with the 
     await settle();
     wake.speak(1500);
     wake.partial(0, `Leon`);
-    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false, name: `Leon` });
     wake.quiet();
     wake.final(0, `Lyon is lovely in spring`);
     await settle();
@@ -438,11 +439,11 @@ test(`a request on the screen is not taken back because the last hearing lost it
     wake.speak(1500);
     wake.partial(0, `Leon, co słychać?`);
     wake.partial(0, `No, co słychać.`);
-    expect(wake.listener.addressed.value).toEqual({ words: `co słychać?`, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: `co słychać?`, settled: false, name: `Leon` });
     wake.quiet();
     wake.final(0, `No, co słychać.`);
     await settle();
-    expect(wake.requests).toEqual([{ text: `co słychać.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `co słychać.`, via: `wake`, name: `Leon` }]);
     expect(wake.listener.missed.value).toBeUndefined();
 });
 
@@ -493,12 +494,12 @@ test(`a phrase begun while a request is expected is spoken to the agent from its
     await settle();
     wake.listener.follow(8000);
     wake.speak(600);
-    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: ``, settled: false, name: undefined });
     wake.partial(0, `i testy też`);
-    expect(wake.listener.addressed.value).toEqual({ words: `i testy też`, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: `i testy też`, settled: false, name: undefined });
     wake.quiet();
     wake.final(0, `i testy też`);
-    expect(wake.requests).toEqual([{ text: `i testy też`, via: `following` }]);
+    expect(wake.requests).toEqual([{ text: `i testy też`, via: `following`, name: undefined }]);
     expect(wake.listener.addressed.value).toBeUndefined();
 });
 
@@ -506,7 +507,7 @@ test(`the sandbox is dialled with the name as listening starts, and says where i
     const wake = harness();
     wake.listener.setEnabled(true);
     await settle();
-    expect([wake.dialled(), wake.words]).toEqual([1, [`Leon`]]);
+    expect([wake.dialled(), wake.words]).toEqual([1, [[`Leon`]]]);
     expect(wake.listener.readiness.value).toEqual({ state: `connecting` });
     wake.status({ provisioned: true, model: `downloading`, received: 25, total: 100 });
     expect(wake.listener.readiness.value).toEqual({ state: `downloading`, share: 0.25 });
@@ -542,8 +543,8 @@ test(`on a slow sandbox, what was said after the name and after a pause is kept,
     wake.final(2, `I odpal testy.`);
     await settle();
     expect(wake.requests).toEqual([
-        { text: `Napraw build.`, via: `called` },
-        { text: `I odpal testy.`, via: `adding` },
+        { text: `Napraw build.`, via: `called`, name: `Leon` },
+        { text: `I odpal testy.`, via: `adding`, name: `Leon` },
     ]);
 });
 
@@ -557,7 +558,7 @@ test(`talk a while after the name's phrase is not taken for more of it`, async (
     wake.final(0, `Leon, napraw build.`);
     wake.final(1, `Co na obiad?`);
     await settle();
-    expect(wake.requests).toEqual([{ text: `napraw build.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `napraw build.`, via: `wake`, name: `Leon` }]);
 });
 
 test(`a long request named only by the end of its opening goes on appearing as it is said`, async () => {
@@ -570,11 +571,11 @@ test(`a long request named only by the end of its opening goes on appearing as i
     expect(begun(wake.ops)).toEqual([0, 1]);
     wake.speak(1000);
     wake.partial(1, `Leon, sprawdź czemu testy padają`);
-    expect(wake.listener.addressed.value).toEqual({ words: `sprawdź czemu testy padają`, settled: false });
+    expect(wake.listener.addressed.value).toEqual({ words: `sprawdź czemu testy padają`, settled: false, name: `Leon` });
     wake.quiet();
     wake.final(1, `Leon, sprawdź czemu testy padają.`);
     await settle();
-    expect(wake.requests).toEqual([{ text: `sprawdź czemu testy padają.`, via: `wake` }]);
+    expect(wake.requests).toEqual([{ text: `sprawdź czemu testy padają.`, via: `wake`, name: `Leon` }]);
 });
 
 test(`the name with nothing after it runs out, says so once, and a cough inside the window does not use it up`, async () => {
@@ -606,6 +607,6 @@ test(`someone still speaking as the window for a request closes is heard out`, a
     expect(wake.listener.mode.value).toBe(`called`);
     wake.quiet();
     wake.final(1, `napraw build`);
-    expect(wake.requests).toEqual([{ text: `napraw build`, via: `called` }]);
+    expect(wake.requests).toEqual([{ text: `napraw build`, via: `called`, name: `Leon` }]);
     expect(wake.sounds).toEqual([`heard`]);
 });

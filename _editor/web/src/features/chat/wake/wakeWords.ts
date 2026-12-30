@@ -77,6 +77,9 @@ const sentLine = (to: Destination | undefined): string => {
 /** The quiet line over the words: what is happening, or what may be said now. */
 export const wakeLine = (moment: WakeMoment, says: WakeSays): string => {
     const { word, readiness, seconds } = says;
+    if (moment.next !== undefined && says.missed === undefined) {
+        return t(`chat.wake.line.next`, { word: moment.next });
+    }
     switch (moment.kind) {
         case `blocked`:
             return t(`chat.wake.line.blocked`);

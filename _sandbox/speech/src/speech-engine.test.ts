@@ -73,11 +73,11 @@ test("each phrase's text comes back to the one who asked, from one process, and 
     expect([children.length, speech.loaded("parakeet"), changes]).toEqual([1, true, 1]);
 });
 
-test("a word to listen for goes with the phrase it is listened for in, and no other", async () => {
+test("words to listen for go with the phrase they are listened for in, and no other", async () => {
     const { speech, children } = speechOver(words);
-    await speech.decode(SPEC, phrase(3), "person", "Leon");
+    await speech.decode(SPEC, phrase(3), "person", ["Teni", "Max"]);
     await speech.decode(SPEC, phrase(3));
-    expect(children[0]?.asks.map((ask) => ("name" in ask ? ask.name : undefined))).toEqual(["Leon", undefined]);
+    expect(children[0]?.asks.map((ask) => ("names" in ask ? ask.names : undefined))).toEqual([["Teni", "Max"], undefined]);
 });
 
 test("a crash fails what was in flight, says why, and the next phrase starts a fresh process", async () => {

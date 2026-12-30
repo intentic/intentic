@@ -1,5 +1,5 @@
 import type { IconName } from "@intentic/ui";
-import { formatClock } from "@intentic/ui/format";
+import { formatClock, formatList } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import type { WakeListener } from "./useWakeListener";
 
@@ -24,11 +24,21 @@ export interface WakeStatus {
 
 type Reading = Pick<
     WakeListener,
-    `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `word` | `speaking` | `hearing` | `addressed` | `readiness` | `deafTo` | `micLabel`
+    `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `names` | `word` | `speaking` | `hearing` | `addressed` | `readiness` | `deafTo` | `micLabel`
 >;
 
+/** The names listened for, any of which calls, as a sentence says them: “Teni” or “Max”. */
+export const quotedNames = (names: readonly string[]): string =>
+    formatList(
+        names.map((name) => t(`chat.wake.status.quoted`, { name })),
+        `disjunction`,
+    );
+const anyName = ({ names }: Pick<Reading, `names`>): string => quotedNames(names.value ?? []);
+// On the chip, bare.
+const nameLabel = ({ names }: Pick<Reading, `names`>): string => formatList(names.value ?? [], `disjunction`);
+
 const failure = (listener: Reading): WakeStatus => {
-    const word = listener.word.value;
+    const word = anyName(listener);
     switch (listener.error.value) {
         case `mic-blocked`:
             return { icon: `microphone`, label: t(`chat.wake.status.micBlocked`), detail: t(`chat.wake.status.micBlockedDetail`), tone: `warning`, press: `settings` };
@@ -43,7 +53,7 @@ const failure = (listener: Reading): WakeStatus => {
 
 // Listening with a sandbox that cannot hear yet: undefined once it can.
 const readying = (listener: Reading): WakeStatus | undefined => {
-    const word = listener.word.value;
+    const word = anyName(listener);
     const readiness = listener.readiness.value;
     const getting = { icon: `microphone`, tone: `readying`, press: `pause` } as const;
     switch (readiness.state) {
@@ -69,7 +79,10 @@ export const wakeStatus = (listener: Reading, now: number): WakeStatus | undefin
     if (!listener.enabled.value) {
         return undefined;
     }
-    const word = listener.word.value;
+    if (listener.names.value?.length === 0) {
+        return { icon: `microphone`, label: t(`chat.wake.status.nobody`), detail: t(`chat.wake.status.nobodyDetail`), tone: `warning`, press: `settings` };
+    }
+    const word = anyName(listener);
     const paused = listener.pausedUntil.value;
     if (paused !== undefined && paused > now) {
         const until = formatClock(paused);
@@ -94,11 +107,11 @@ export const wakeStatus = (listener: Reading, now: number): WakeStatus | undefin
             const deafTo = listener.deafTo.value;
             if (deafTo !== undefined) {
                 const why = deafTo === `voice` ? t(`chat.wake.status.speakingDetail`, { word }) : t(`chat.wake.status.dictatingDetail`, { word });
-                return { icon: `microphone`, label: word, detail: why, tone: `quiet`, press: `pause` };
+                return { icon: `microphone`, label: nameLabel(listener), detail: why, tone: `quiet`, press: `pause` };
             }
             const addressed = listener.addressed.value !== undefined || listener.mode.value === `called`;
             const busy = listener.speaking.value || listener.hearing.value > 0 || listener.mode.value !== `wake`;
-            const label = listener.mode.value === `wake` ? word : t(`chat.wake.status.goOn`);
+            const label = listener.mode.value === `wake` ? nameLabel(listener) : t(`chat.wake.status.goOn`);
             const mic = listener.micLabel.value;
             const detail = mic === undefined ? t(`chat.wake.status.listeningDetail`, { word }) : t(`chat.wake.status.listeningWithDetail`, { word, mic });
             return { icon: `microphone`, label, detail, tone: addressed ? `addressed` : busy ? `active` : `quiet`, press: `pause` };

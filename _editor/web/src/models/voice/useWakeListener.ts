@@ -1,5 +1,5 @@
 import { sleep } from "@intentic/base/async";
-import { type SpeechStatus, WAKE_WORD_DEFAULT } from "@intentic/sandbox-contract/schemas/speech";
+import type { SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
 import { type Poll, usePoll } from "@intentic/ui/async";
 import { computed, type ComputedRef, effectScope, ref, shallowRef } from "vue";
 import { track } from "../../app/analytics";
@@ -17,8 +17,8 @@ import { playWakeSound, type WakeSound, wakeSoundMs } from "./wakeSounds";
 
 export type { Addressed, HeardVerdict, WakeMode, WakeRequest } from "./phraseGate";
 
-// LISTENING FOR THE AGENT'S NAME, on a device whose reader switched it on: the microphone stays open, the silence
-// segmenter (voiceAudio.ts) cuts what it hears into phrases, and only a phrase that calls the agent becomes a request
+// LISTENING FOR THE ROLES' NAMES (wakeNames.ts), on a device whose reader switched it on: the microphone stays open, the silence
+// segmenter (voiceAudio.ts) cuts what it hears into phrases, and only a phrase that calls one of them becomes a request
 // (phraseGate.ts). Hearing is this sandbox's own model, the one dictation uses, over the same live wire (speechLink.ts),
 // with its running guesses, which name the agent while the person is still speaking (`addressed`). Nothing heard is kept.
 //
@@ -28,13 +28,13 @@ export type { Addressed, HeardVerdict, WakeMode, WakeRequest } from "./phraseGat
 // speech.routes.ts), and `readiness` says where that stands whenever it is not `ready`.
 //
 // What a phrase means is decided when it opens, by the listener's mode:
-// - `wake`: listening for the name. "Leon, fix the build" is a request; "Leon" alone moves to `called`.
-// - `called`: the name was said on its own, so the next phrase (within CALLED_MS) is the request, name or not.
+// - `wake`: listening for the names. "Teni, fix the build" is a request; "Teni" alone moves to `called`.
+// - `called`: a name was said on its own, so the next phrase (within CALLED_MS) is its request, name or not.
 // - `adding`: a request is on the card (wakeDelivery.ts), so the next phrase is more of it, or a word to the card.
 // - `following`: an answer was just given (the delivery says so: wakeDelivery.ts), so the next phrase within the window
 //   goes on without the name, as a person answers back.
 // One window per browser listens (a Web Lock), and one device per person acts on a wake (POST /speech/wake): every
-// device in earshot hears the same "Leon".
+// device in earshot hears the same "Teni".
 
 /** How long after the name alone the next phrase is taken as the request. */
 export const CALLED_MS = 8000;
@@ -62,7 +62,7 @@ const LOCK_NAME = `intentic.wake`;
 
 /**
  * Where listening stands:
- * - `off`: not switched on here, or paused.
+ * - `off`: not switched on here, or paused, or no role has a name to listen for.
  * - `unsupported`: this page can never capture (insecure, a policy withholding the microphone, an old browser).
  * - `elsewhere`: another window of this browser is the one listening.
  * - `starting`: the microphone is opening (its permission prompt included).
@@ -118,13 +118,15 @@ const SEGMENTER = { adaptive: true, minSpeechMs: 160, prerollMs: 450 } as const;
 export interface LastHeard {
     readonly text: string;
     readonly verdict: HeardVerdict;
+    /** The name it was taken for, where it was one. */
+    readonly name: string | undefined;
     readonly at: number;
 }
 
 /** The seams a test replaces. */
 export interface WakeDeps {
     readonly openMic: OpenWakeMic;
-    readonly openLink: (lang: string, word: string, events: SpeechLinkEvents) => SpeechLink;
+    readonly openLink: (lang: string, names: readonly string[], events: SpeechLinkEvents) => SpeechLink;
     /** Claims a wake for this device, keeping its other devices off for `holdMs`; false when another device holds it. */
     readonly claim: (device: string, holdMs: number) => Promise<boolean>;
     /** Calls `held` once this window is the one that listens, and lets go when `signal` aborts. */
@@ -146,7 +148,8 @@ const mintDevice = (): string => Array.from(crypto.getRandomValues(new Uint8Arra
 
 class Listener {
     readonly enabled = ref(false);
-    readonly word = ref(WAKE_WORD_DEFAULT);
+    /** The names listened for, the one that answers for everything unnamed first; undefined until they are read. */
+    readonly names = shallowRef<readonly string[]>();
     readonly phase = ref<WakePhase>(`off`);
     readonly mode = ref<WakeMode>(`wake`);
     /** Until when the mode holds (epoch ms), for a `called` or `following` window. */
@@ -166,6 +169,13 @@ class Listener {
     readonly held: ComputedRef<boolean> = computed(() => this.readiness.value.state !== `ready` && (this.speaking.value || this.hearing.value > 0));
     /** The last words said to the agent that went nowhere, for a moment. */
     readonly missed = shallowRef<MissedWake>();
+    // The name last called.
+    private readonly lastCalled = ref<string>();
+    /** Whose name the exchange under way is with; between exchanges, the first of them, and "" where nobody has a name. */
+    readonly word: ComputedRef<string> = computed(() => {
+        const engaged = this.mode.value !== `wake` || this.addressed.value !== undefined || this.missed.value !== undefined;
+        return this.addressed.value?.name ?? (engaged ? this.lastCalled.value : undefined) ?? this.names.value?.[0] ?? ``;
+    });
     /** How loud (RMS, 0…1) a sound has to be right now to be heard as speech. */
     readonly opensAt = ref(SPEECH_START_LEVEL);
     /** The open microphone's name, as the browser gives it; undefined while none is open or it gives none. */
@@ -214,23 +224,26 @@ class Listener {
         deps.storage?.setItem(DEVICE_KEY, this.device);
         this.gate = new PhraseGate({
             mode: () => this.mode.value,
-            word: () => this.word.value,
+            names: () => this.names.value ?? [],
+            name: () => this.lastCalled.value,
             now: deps.now,
             wire: this.wire,
             claim: () => deps.claim(this.device, WAKE_HOLD_MS),
             request: (request) => {
                 // What was expected has come: the next phrase needs the name again, unless whoever takes this says otherwise.
                 this.setMode(`wake`);
+                this.lastCalled.value = request.name ?? this.lastCalled.value;
                 this.handler?.(request);
             },
             called: this.called,
-            caught: () => {
+            caught: (name) => {
+                this.lastCalled.value = name;
                 this.missed.value = undefined;
                 this.sound(`heard`);
             },
             missed: (why, words) => this.miss(why, words),
-            heard: (text, verdict) => {
-                this.lastHeard.value = { text: text.trim(), verdict, at: deps.now() };
+            heard: (text, verdict, name) => {
+                this.lastHeard.value = { text: text.trim(), verdict, name, at: deps.now() };
             },
             speaking: this.speaking,
             hearing: this.hearing,
@@ -250,6 +263,17 @@ class Listener {
     readonly leave = (): void => {
         this.started = false;
         this.stop(`off`);
+    };
+
+    /** Listens for these names from now on, the first of them the one that answers for everything unnamed. */
+    readonly listenFor = (names: readonly string[]): void => {
+        if (this.names.value?.length === names.length && names.every((name, at) => name === this.names.value?.[at])) {
+            return;
+        }
+        this.names.value = names;
+        // The sandbox listens for them by ear, so it is told the new ones.
+        this.reset();
+        this.sync();
     };
 
     /** Takes up what another window of this browser switched (its storage changed under this one). */
@@ -313,7 +337,7 @@ class Listener {
     /** Calls `run` in `ms`, on time however far in the background this page is (frameTimers.ts); returns the way to call it off. */
     readonly after = (ms: number, run: () => void): (() => void) => this.timers.after(ms, run);
     /** The next phrase is a request, as after the name alone ("Leon, new session" and nothing yet to put in it). */
-    readonly expectRequest = (): void => this.called();
+    readonly expectRequest = (): void => this.called(false, this.lastCalled.value);
     /** Back to listening for the name alone. */
     readonly listenForName = (): void => this.setMode(`wake`);
     /** Holds the person's other devices off this exchange for `ms`. */
@@ -328,7 +352,7 @@ class Listener {
         this.sync();
     };
 
-    /** Drops what is in flight and the wire: the sandbox changed under it, or the name did. */
+    /** Drops what is in flight and the wire: the sandbox changed under it, or the names did. */
     readonly reset = (): void => {
         this.segmenter?.discard();
         this.closeLink();
@@ -356,7 +380,7 @@ class Listener {
     /* ---- the wire ---- */
 
     private readonly wire = (): SpeechLink => {
-        this.link ??= this.deps.openLink(this.deps.lang(), this.word.value, {
+        this.link ??= this.deps.openLink(this.deps.lang(), this.names.value ?? [], {
             status: (status) => {
                 this.readiness.value = readinessOf(status);
             },
@@ -435,7 +459,8 @@ class Listener {
     }
 
     // `announced`: a running guess already caught the name and said so (phraseGate.ts), so the sound is not played twice.
-    private readonly called = (announced = false): void => {
+    private readonly called = (announced: boolean, name: string | undefined): void => {
+        this.lastCalled.value = name ?? this.lastCalled.value;
         this.missed.value = undefined;
         if (!announced) {
             this.sound(`heard`);
@@ -601,13 +626,13 @@ class Listener {
         this.deps.storage?.removeItem(PAUSED_KEY);
     }
 
-    // Brings the microphone in line with what is wanted: on, not paused, and this page able to hear.
+    // Brings the microphone in line with what is wanted: on, not paused, a name to listen for, and this page able to hear.
     private sync(): void {
         if (!this.started) {
             return;
         }
         const paused = this.pausedUntil.value !== undefined && this.pausedUntil.value > this.deps.now();
-        if (!this.enabled.value || paused) {
+        if (!this.enabled.value || paused || (this.names.value ?? []).length === 0) {
             if (this.phase.value !== `off`) {
                 this.stop(`off`);
             }
@@ -640,6 +665,8 @@ export type WakeListener = Pick<
     | `start`
     | `leave`
     | `reload`
+    | `listenFor`
+    | `names`
     | `word`
     | `phase`
     | `mode`
@@ -724,9 +751,9 @@ const pageStorage = (): WakeDeps[`storage`] => {
 
 const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
-    openLink: (lang, wakeWord, events) => openSpeechLink(lang, events, { wakeWord, timing: WAKE_TIMING }),
+    openLink: (lang, wakeWords, events) => openSpeechLink(lang, events, { wakeWords, timing: WAKE_TIMING }),
     claim: async (device, holdMs) => {
-        // Of two windows hearing one "Leon", the one being looked at claims it first.
+        // Of two windows hearing one "Teni", the one being looked at claims it first.
         if (!onScreen.value) {
             await sleep(HIDDEN_CLAIM_MS);
         }

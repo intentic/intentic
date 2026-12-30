@@ -1,11 +1,8 @@
 import { dirname, join } from "node:path";
-import { parseJsonWith } from "@intentic/base/json";
-import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import type { PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { z } from "zod";
 import { privacyShieldDocument } from "../privacy/privacy-policy.js";
-import { newestRunDocument } from "../store/newest-run.js";
+import { lastRanUpTo, newestRunDocument } from "../store/newest-run.js";
 import { defineStep } from "../store/evolution/state-steps.js";
 import { settingsDocument } from "./settings-store.js";
 
@@ -22,19 +19,13 @@ import { settingsDocument } from "./settings-store.js";
 // release moves it; it is written down on that boot instead, after which the file exists and the step settles.
 const EARLIER_DEFAULTS_BEFORE = "1.394.0";
 
-const StampSchema = z.object({ version: z.string().optional().catch(undefined) });
-
-const stampVersion = (text: string | undefined): string | undefined => (text === undefined ? undefined : parseJsonWith(text, StampSchema)?.version);
-
-const ranBefore = (version: string | undefined): boolean => version !== undefined && version !== "0.0.0" && !isNewer(version, EARLIER_DEFAULTS_BEFORE);
-
 const spelled = (value: Partial<SandboxSettings> | Partial<PrivacyShieldPolicy>): string => `${JSON.stringify(value, undefined, 2)}\n`;
 
 export const earlierDefaultsStep = defineStep({
     id: "earlier-defaults-2026-11",
     describe: "writes down the privacy shield and project map defaults a sandbox from before 2026-11 ran on, where it never saved them",
     plan: async ({ roots, read, kind }) => {
-        if (!ranBefore(stampVersion(await read(join(roots.workspace, newestRunDocument.path))))) {
+        if (!lastRanUpTo(await read(join(roots.workspace, newestRunDocument.path)), EARLIER_DEFAULTS_BEFORE)) {
             return undefined;
         }
         const owed = [

@@ -179,13 +179,15 @@ export const openIdList = <D extends AnyDocument<"entries", false>>(
     spec: D,
     path: string,
     onInvalid?: (id: string, reason: string) => void,
+    // What a file never written holds.
+    starting?: readonly (DocumentUnit<D> & { readonly id: string })[],
 ): EditableIdListStore<DocumentUnit<D> & { readonly id: string }> => {
     if (spec.directory || spec.granularity !== "entries") {
         throw layoutError(spec, "a list of entries");
     }
     // SAFETY: an id list's schema reads entries that carry an id, which its store keys by.
     const schema = spec.schema as z.ZodType<DocumentUnit<D> & { readonly id: string }>;
-    return idListFile(path, schema, onInvalid, spec);
+    return idListFile(path, schema, onInvalid, spec, starting);
 };
 
 // A document stored as a directory of one file per entry.

@@ -1,3 +1,4 @@
+import { namedRoles } from "@intentic/sandbox-contract/schemas/roles";
 import type { GettingStarted } from "@intentic/sandbox-contract/schemas/settings";
 import { freshEdition } from "../../mode";
 import {
@@ -19,6 +20,7 @@ import { DEMO_SAVINGS } from "./settings";
 import { type Doors, okAfter } from "../doors";
 import { pushDomains } from "../machine/machineKit";
 import { demoModelRoles, demoOutwardActions, demoWornRoles } from "../extensions/declared";
+import { demoRoles } from "../extensions/roles";
 
 // What the visitor said about the getting-started checklist, for this page load: put away, steps passed over. Every
 // recording but the fresh one is an established sandbox whose owner put the list away long ago, so screenshots of it
@@ -34,9 +36,16 @@ const write = (settings: ReturnType<typeof currentSettings>): void => {
     }
 };
 
+// With the first name a role answers to, which the daemon serves beside the voice settings (settings.routes.ts).
+const served = (): ReturnType<typeof currentSettings> => {
+    const settings = currentSettings();
+    const called = namedRoles(demoRoles)[0]?.wakeWord;
+    return { ...settings, voice: { ...settings.voice, wake: called === undefined ? undefined : { word: called } } };
+};
+
 export const settingsDoors = {
     // The sandbox's settings as this page load has written them (preferences.ts): a press sticks until a reload.
-    get: currentSettings,
+    get: served,
     set: (settings) => okAfter(() => write(settings)),
     patch: (fields) => okAfter(() => write({ ...currentSettings(), ...fields })),
     adoptTimezone,

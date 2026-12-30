@@ -5,17 +5,17 @@ import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 import { chooseMic, chosenMic, listMics, type MicList, onMicsChanged } from "../../models/voice/micChoice";
 import { type LastHeard, useWakeListener } from "../../models/voice/useWakeListener";
 import { meterShare } from "../../models/voice/voiceAudio";
+import { quotedNames } from "../../models/voice/wakeStatus";
 import LevelHint from "./hints/LevelHint.vue";
 import MicNamesHint from "./hints/MicNamesHint.vue";
 
-// Rows of Voice's list (SettingsVoice.vue): the microphone this device hears with, for the wake word and dictation alike (micChoice.ts), and, while it listens
-// for the wake word, proof that it hears: the device it opened, a live level against the mark a phrase has to pass, and
+// Rows of Voice's list (SettingsVoice.vue): the microphone this device hears with, for the roles' names and dictation alike (micChoice.ts), and, while it listens
+// for them, proof that it hears: the device it opened, a live level against the mark a phrase has to pass, and
 // what the model last wrote down with what that came to. Without these a wrong microphone, a muted one and a name the
 // model spells differently all looked the same: nothing happened.
 
 const t = useT();
 const listener = useWakeListener();
-const word = computed(() => listener.word.value);
 
 // The browser's own choice. Chromium's own alias for it carries the same id, and listMics leaves that one out.
 const BROWSER = `default`;
@@ -75,16 +75,16 @@ const lineFor = (heard: LastHeard): string => {
     }
     switch (heard.verdict) {
         case `name`:
-            return t(`settings.settingsVoice.heardName`, { text: heard.text, word: word.value });
+            return t(`settings.settingsVoice.heardName`, { text: heard.text, word: heard.name ?? listener.word.value });
         case `request`:
             return t(`settings.settingsVoice.heardRequest`, { text: heard.text });
         case `talk`:
-            return t(`settings.settingsVoice.heardTalk`, { text: heard.text, word: word.value });
+            return t(`settings.settingsVoice.heardTalk`, { text: heard.text, word: quotedNames(listener.names.value ?? []) });
     }
 };
 const heardLine = computed(() => {
     const heard = listener.lastHeard.value;
-    return heard === undefined ? t(`settings.settingsVoice.heardNone`, { word: word.value }) : lineFor(heard);
+    return heard === undefined ? t(`settings.settingsVoice.heardNone`, { word: listener.word.value }) : lineFor(heard);
 });
 </script>
 

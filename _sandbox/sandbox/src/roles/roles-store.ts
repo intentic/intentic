@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { type Role, RoleSchema } from "@intentic/sandbox-contract/schemas/roles";
+import { type Role, RoleSchema, STARTING_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { drop, nested, rename, retype } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import type { RevisedIdListStore } from "../store/plain-files/id-list-file.js";
@@ -48,6 +48,7 @@ export const rolesDocument = defineDocument({
 });
 
 // An unreadable card is reported to both `onInvalid` (daemon log) and the manifest-problem registry (the screen it
-// vanished from).
+// vanished from). A sandbox nobody made a role in has the one it starts with (2026-12-30), so there is a name to call; a
+// sandbox that ran before that is given it by first-role-step.ts.
 export const fileRolesStore = (path: string, onInvalid?: (id: string, reason: string) => void): RolesStore =>
-    openIdList(rolesDocument, path, onInvalid);
+    openIdList(rolesDocument, path, onInvalid, [STARTING_ROLE]);

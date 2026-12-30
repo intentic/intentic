@@ -1,14 +1,20 @@
-// Whether a heard phrase was said to the agent by name, and what was asked of it: "Leon, fix the build" is the wake word
-// and the request "fix the build". Read off the sandbox model's own transcript of the phrase, so the word has to stand
+// Whether a heard phrase was said to an agent by name, which one, and what was asked of it: "Leon, fix the build" is the
+// name "Leon" and the request "fix the build". A name is a role's (schemas/roles.ts `wakeWord`), and several are listened
+// for at once. Read off the sandbox model's own transcript of the phrase, so the name has to stand
 // where a call puts it: first in the phrase or in a sentence of it (after a "hey" or an "um, okay" at most), or set off by
 // commas. A name said in passing ("I told Leon yesterday") is talk, not a call. The model writes a name the way it heard it
-// ("Léon", "Leone", "Le on"), so accents, inflections and a split are forgiven, and a longer word is matched within a letter
-// or two.
+// ("Léon", "Leone", "Le on", "Tenny" for Teni), so accents, inflections, another spelling of the same sound and a split are
+// forgiven, and a longer word is matched within a letter or two.
 // Pure: the listener (useWakeListener.ts) and the router (wakeRoute.ts) are the ones that act on it.
 
-/** What follows the wake word: the request, as the transcript wrote it, or "" for the name said on its own. */
-export interface WakeHeard {
+/** What was asked: the request, as the transcript wrote it, or "" for a name said on its own. */
+export interface WakeAsked {
     readonly request: string;
+}
+
+/** A call: the name, as its role spells it, and what follows it. */
+export interface WakeHeard extends WakeAsked {
+    readonly name: string;
 }
 
 // The openers a person puts before a name ("Hey Leon", "Hej Leon", "OK Leon"), in the languages the model hears best, as
@@ -32,6 +38,8 @@ const OPENERS: ReadonlySet<string> = new Set([
     `yo`,
     `ey`,
     `eh`,
+    // "Hej Teni" as the model writes it: the greeting takes the name's first letter.
+    `tej`,
 ]);
 
 // Cyrillic as Latin letters, so a name the model wrote in the wrong script is still the name. Parakeet guesses the
@@ -154,46 +162,113 @@ const distance = (a: string, b: string): number => {
 // is one letter from lean, lion, neon and lemon), one letter up to seven, two beyond.
 const slack = (word: string): number => (word.length <= 4 ? 0 : word.length <= 7 ? 1 : 2);
 
-// A name called is often inflected: Polish calls Leon "Leonie", and a model hears "Leona". Up to two letters after the
-// whole word still call it; "Leonard" is someone else.
-const INFLECTION = 2;
+// A name called is often inflected: Polish calls Leon "Leonie" and Kira "Kiro", and a model hears "Leona". An ending of a
+// vowel or two, or one a case ends in, still calls it; "Leonard" is someone else, and "tenis" is not Teni.
+const ENDING = /^(?:[aeiouy]{1,2}|[aeo]m|ow)$/u;
+const inflected = (heard: string, target: string): boolean =>
+    target.length >= 4 && ((heard.startsWith(target) && ENDING.test(heard.slice(target.length))) || (target.endsWith(`a`) && [`o`, `u`].some((ending) => heard === target.slice(0, -1) + ending)));
+
+// One sound has several spellings, and the model picks one by the language it thinks it hears: Teni came back as "Tenny",
+// "Teny" and "Tenni" from 17 of 108 English clips (2026-12-30), Max is "Maks" to a Polish ear.
+const spoken = (word: string): string =>
+    word
+        .replaceAll(`x`, `ks`)
+        .replaceAll(`ph`, `f`)
+        .replaceAll(`th`, `t`)
+        .replaceAll(`y`, `i`)
+        .replaceAll(`v`, `w`)
+        .replaceAll(/c(?![hiez])/gu, `k`)
+        .replaceAll(/(.)\1+/gu, `$1`);
 
 const sounds = (heard: string, target: string): boolean =>
-    distance(heard, target) <= slack(target) || (target.length >= 4 && heard.startsWith(target) && heard.length - target.length <= INFLECTION);
+    distance(heard, target) <= slack(target) || inflected(heard, target) || spoken(heard) === spoken(target);
 
-/** The wake word as compared: its words run together ("Hey Leon" is "heyleon"), so a model that splits or joins them still matches. */
-const joinedWord = (wake: string): string => wordsOf(wake).map((word) => word.folded).join(``);
+// A name's first vowel where it is one said at the front of the mouth, which is which being the first thing lost across a
+// room: "Tani" and "Tinny". Words of their own often enough that one is taken for the name only where a call would stand
+// (`targetAt`), and "Tina" is someone else.
+const blurred = (word: string): string => spoken(word).replace(/[aei]/u, `e`);
+
+/** A name as compared: its words run together ("Hey Leon" is "heyleon"), so a model that splits or joins them still matches. */
+interface Target {
+    readonly name: string;
+    readonly joined: string;
+    readonly words: number;
+}
+
+const targetsOf = (names: readonly string[]): readonly Target[] =>
+    names.flatMap((name) => {
+        const words = wordsOf(name);
+        const joined = words.map((word) => word.folded).join(``);
+        return joined === `` ? [] : [{ name, joined, words: words.length }];
+    });
 
 const requestAfter = (text: string, end: number): string => text.slice(end).replace(/^[\s\p{P}]+/u, ``).trim();
 
-// The wake word at the transcript's word `start`, joined or split however the model wrote it: where it ends, or undefined.
-const wordAt = (words: readonly Word[], start: number, target: string, wakeWords: number): number | undefined => {
+// A name found in the transcript: where it ends, and how many letters its spelling there is off.
+interface Found {
+    readonly name: string;
+    readonly end: number;
+    readonly off: number;
+}
+
+/** A phrase as it is read for names: its words, and whether it is over, so that its last word is where it ends. */
+interface Said {
+    readonly text: string;
+    readonly words: readonly Word[];
+    readonly whole: boolean;
+}
+
+// A word with a pause behind it, as a name called has and the first words of a sentence have not.
+const setOff = ({ text, words, whole }: Said, last: Word): boolean =>
+    /^\s*\p{P}/u.test(text.slice(last.end)) || (whole && last === words.at(-1));
+
+// One name at the transcript's word `start`, joined or split however the model wrote it, or undefined.
+const targetAt = (said: Said, start: number, { name, joined, words: own }: Target): Found | undefined => {
+    const { words } = said;
     // It may come out as one word more or one fewer than it has ("Le on", "Hey Leon" as "heyleon").
-    for (let count = Math.max(1, wakeWords - 1); count <= wakeWords + 1 && start + count <= words.length; count += 1) {
-        const said = words.slice(start, start + count);
-        if (sounds(said.map((word) => word.folded).join(``), target)) {
-            return said.at(-1)?.end;
+    for (let count = Math.max(1, own - 1); count <= own + 1 && start + count <= words.length; count += 1) {
+        const heard = words
+            .slice(start, start + count)
+            .map((word) => word.folded)
+            .join(``);
+        const last = words[start + count - 1];
+        if (last === undefined) {
+            return undefined;
+        }
+        const before = words[start - 1];
+        const called = setOff(said, last) || (before !== undefined && OPENERS.has(before.folded));
+        // A name in pieces is made of words, and a sentence that opens on them is no call: "Ten i tamten" is not Teni.
+        const found = count > own ? !inflected(heard, joined) && sounds(heard, joined) && setOff(said, last) : sounds(heard, joined) || (called && blurred(heard) === blurred(joined));
+        if (found) {
+            return { name, end: last.end, off: distance(heard, joined) };
         }
     }
     return undefined;
 };
 
+// The name at `start`: of several it may be, the one its spelling is nearest to.
+const nameAt = (said: Said, start: number, targets: readonly Target[]): Found | undefined =>
+    targets.flatMap((target) => targetAt(said, start, target) ?? []).toSorted((a, b) => a.off - b.off)[0];
+
+/** Whether two names are too near for the ear: one spelled as the other would be taken for it, or a letter away from it. */
+export const soundAlike = (one: string, other: string): boolean => {
+    const [a, b] = [targetsOf([one])[0]?.joined, targetsOf([other])[0]?.joined];
+    return a !== undefined && b !== undefined && (sounds(a, b) || sounds(b, a) || blurred(a) === blurred(b) || distance(spoken(a), spoken(b)) <= 1);
+};
+
 /**
- * The request in a phrase that opens with the wake word, or undefined for a phrase that does not: the wake word's own
+ * The call in a phrase that opens with one of the names, or undefined for a phrase that does not: the name's own
  * words (joined or split however the model wrote them) are its first, after one opener at most.
  */
-export const wakeHeard = (text: string, wake: string): WakeHeard | undefined => {
-    const target = joinedWord(wake);
-    if (target === ``) {
-        return undefined;
-    }
+export const wakeHeard = (text: string, names: readonly string[]): WakeHeard | undefined => {
+    const targets = targetsOf(names);
     const words = wordsOf(text);
-    const wakeWords = wordsOf(wake).length;
-    const starts = words[0] !== undefined && OPENERS.has(words[0].folded) && !OPENERS.has(target) ? [0, 1] : [0];
+    const said = { text, words, whole: true };
+    const starts = words[0] !== undefined && OPENERS.has(words[0].folded) ? [0, 1] : [0];
     for (const start of starts) {
-        const end = wordAt(words, start, target, wakeWords);
-        if (end !== undefined) {
-            return { request: requestAfter(text, end) };
+        const found = nameAt(said, start, targets);
+        if (found !== undefined) {
+            return { name: found.name, request: requestAfter(text, found.end) };
         }
     }
     return undefined;
@@ -214,25 +289,27 @@ const ABOUT = listed(
 // A greeting run into the name is written down as some other short word: "Hej Leon" came back as "Tay Leon." and "Is Leon.".
 const GREETING_MAX = 4;
 
-// The whole of a phrase is the name behind one short word that is none of a name's own company: a "hey" misheard.
-const greeted = (words: readonly Word[], target: string, wakeWords: number): boolean => {
+// The name a whole phrase is behind one short word that is none of a name's own company: a "hey" misheard.
+const greeted = (said: Said, targets: readonly Target[]): string | undefined => {
+    const { words } = said;
     const first = words[0]?.folded ?? ``;
-    return first !== `` && first.length <= GREETING_MAX && !ABOUT.has(first) && wordAt(words, 1, target, wakeWords) === words.at(-1)?.end;
+    if (first === `` || first.length > GREETING_MAX || ABOUT.has(first)) {
+        return undefined;
+    }
+    const found = nameAt(said, 1, targets);
+    return found !== undefined && found.end === words.at(-1)?.end ? found.name : undefined;
 };
 
 /**
- * The request in a phrase nobody was expected to say to the agent, where the wake word is called anywhere in it: at its
+ * The call in a phrase nobody was expected to say to the agent, where one of the names is called anywhere in it: at its
  * start or a sentence's, after a filler or three, or set off by commas with a request behind it ("so maybe, Leon, what is
- * the weather"). Everything before the word was not said to the agent. `whole` is a phrase that is over: only then does the
+ * the weather"). Everything before the name was not said to the agent. `whole` is a phrase that is over: only then does the
  * name behind a word nobody could make out call the agent, since "is Leon" may go on to be "is Leon coming".
  */
-export const wakeCalled = (text: string, wake: string, whole = false): WakeHeard | undefined => {
-    const target = joinedWord(wake);
-    if (target === ``) {
-        return undefined;
-    }
+export const wakeCalled = (text: string, names: readonly string[], whole = false): WakeHeard | undefined => {
+    const targets = targetsOf(names);
     const words = wordsOf(text);
-    const wakeWords = wordsOf(wake).length;
+    const said = { text, words, whole };
     // How many fillers in a row led here from a sentence's start; undefined once a word that is none was said.
     let fillers: number | undefined = 0;
     for (const [start, word] of words.entries()) {
@@ -240,17 +317,18 @@ export const wakeCalled = (text: string, wake: string, whole = false): WakeHeard
         if (SENTENCE_END.test(gap)) {
             fillers = 0;
         }
-        const end = wordAt(words, start, target, wakeWords);
-        if (end !== undefined) {
-            const request = requestAfter(text, end);
-            const aside = SET_OFF.test(gap) && /^\s*\p{P}/u.test(text.slice(end)) && wordsOf(request).length > 1;
+        const found = nameAt(said, start, targets);
+        if (found !== undefined) {
+            const request = requestAfter(text, found.end);
+            const aside = SET_OFF.test(gap) && /^\s*\p{P}/u.test(text.slice(found.end)) && wordsOf(request).length > 1;
             if (fillers !== undefined || aside) {
-                return { request };
+                return { name: found.name, request };
             }
         }
         fillers = fillers !== undefined && fillers < FILLERS_MAX && FILLERS.has(word.folded) ? fillers + 1 : undefined;
     }
-    return whole && greeted(words, target, wakeWords) ? { request: `` } : undefined;
+    const name = whole ? greeted(said, targets) : undefined;
+    return name === undefined ? undefined : { name, request: `` };
 };
 
 // The most words a misheard name takes up in front of the request ("Hej Le on, …"), and the least a request can be told by.
@@ -262,7 +340,7 @@ const TELLING_LETTERS = 4;
  * słychać."), where all else is what was guessed: `guessed` is the request the person has been reading on their screen, ""
  * for the name alone so far. Undefined where the phrase turned out to say something else.
  */
-export const wakeKept = (text: string, guessed: string): WakeHeard | undefined => {
+export const wakeKept = (text: string, guessed: string): WakeAsked | undefined => {
     const words = wordsOf(text);
     const asked = wordsOf(guessed);
     if (asked.length === 0) {
@@ -343,7 +421,7 @@ const SESSION = new Set([
 ]);
 
 /** A request that opens by asking for a new session, with those words taken off; undefined for any other. */
-export const askedForNew = (request: string): WakeHeard | undefined => {
+export const askedForNew = (request: string): WakeAsked | undefined => {
     const words = wordsOf(request);
     const first = words[0];
     if (first === undefined || !NEW.has(first.folded)) {

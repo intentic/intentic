@@ -19,13 +19,15 @@ It lives in two places, tracked under `.intentic/config/` (its rung is neither: 
   - `briefing.omit`: notes sent with each message that it goes without.
   - `systemPromptMode`: `intentic`, `claude` or `custom`. Absent follows the sandbox.
   - `harnessProfile`: `strong`, `standard` or `lean` (below). Absent follows the model.
+  - `wakeWord`: the name it is called by out loud (below). `voices`: the voice it answers in, by language
+    (`{"en": "kokoro/am_michael"}`). A language left out is spoken as Agent ▸ Tools ▸ **Voice** says.
 - **The kit** is the folder `roles/<id>/`: `PROMPT.md` is its own system prompt when `systemPromptMode` is `custom`
   (missing or empty falls back to the sandbox's), `skills/<name>/SKILL.md` holds skills only its turns reach, and the
   daemon writes `.claude-plugin/plugin.json` so the kit loads as a Claude Code plugin.
 
 The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**), in four tabs:
 
-- **Speaks as**: name, **What it's for**, **Speaks through**.
+- **Speaks as**: name, **What it's for**, **Speaks through**, and **By voice**: **Answers to** and its voice.
 - **Access**: **Starts in**, and **What it may reach**, the access that holds it with its folders, connections and
   secrets, AI accounts and tools edited in place. Whoever else holds that access is named first, since the change
   reaches them too.
@@ -33,8 +35,27 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
 - **What it is told**: the system prompt (**Sandbox**, **Intentic**, **Claude** or **Own**), its own skills and
   the notes it may drop.
 
+A sandbox with no `roles.json` has one role, `teni` (**Teni**, called by that name). It is a card like any other: edited
+or removed for good. A sandbox from before roles had names was given it too, under the name its owner had chosen to call
+the sandbox by, if any.
+
 A new role holds no access of its own and reaches what the people it works for may. **Limit it** gives it one, named
 after it.
+
+### Called by name
+
+A device listens once its reader turns on **Settings ▸ Notifications & voice ▸ Listen for names on this device** (or
+Home's **Listen for …**). It waits for the first four named roles of `roles.json`, and only for those its reader may act
+through. The name said decides where the words go:
+
+- A name starts a conversation on that role, on its rung's model, unless one that answers to that name is under way.
+- A conversation answers to the name of the role it wears, else to the first named role in the list. Home's assistant
+  answers like that too. Calling another role there starts a conversation on it.
+- Replies said back need no name, and go on in the same conversation.
+- What it says back is in the role's voice, else in that of the role that answers for it.
+
+A name that sounds like another role's is refused on Roles. Written into `roles.json` by hand, the first one answers.
+A role with a name and nothing else (no `brief`, folder or repositories) is never matched to a new chat by its words.
 
 ## What a role may reach
 
@@ -158,7 +179,7 @@ is a default, though, and a model chosen for the turn wins.
 - **Speech** is no job. Dictation and spoken replies run on models of this sandbox, downloaded on first use and listed
   (and deleted) under Sandbox ▸ Models ▸ **Local models** ▸ **Memory and downloads** (Advanced). A connection's speech or transcription model, or
   ElevenLabs, Cartesia or Deepgram with a stored key, is chosen in Agent ▸ Tools ▸ **Speech providers**. This sandbox
-  does it instead when that fails, or when the privacy shield would mask what is sent. The wake word never leaves it.
+  does it instead when that fails, or when the privacy shield would mask what is sent. Listening for names never leaves it.
   **Spoken replies** is the job that writes the short text to be spoken.
 - A **decision model** answers a question by picking one of the answers it is given, with how sure it is, and writes
   nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** offers one model for **Chats and

@@ -60,6 +60,8 @@ export interface WakeMoment {
     readonly guess: string;
     /** What is being said is a word to the card ("send it"), so it presses that button rather than joining the words. */
     readonly presses: CardWord | undefined;
+    /** Another role was called over the card, and its request comes after these words. */
+    readonly next: string | undefined;
     /** What is said next is taken without the name. */
     readonly open: boolean;
     /** The agent hears the reader now: the surface wears the accent and the window's edge lights. */
@@ -77,18 +79,21 @@ export const saidToCard = ({ to, instead }: Pick<PendingWake, `to` | `instead`>,
     return word === `instead` && instead === undefined && to.route.kind !== `new` ? undefined : word;
 };
 
-const QUIET = { written: ``, guess: ``, presses: undefined, open: false, lit: false, until: undefined } as const;
+const QUIET = { written: ``, guess: ``, presses: undefined, next: undefined, open: false, lit: false, until: undefined } as const;
 
-// Words on the card: what is said over them joins them, or presses one of its buttons.
+// Words on the card: what is said over them joins them, presses one of its buttons, or calls somebody else, whose words are
+// not this card's to show.
 const overCard = (pending: PendingWake, { addressed, mode, waitsForSend }: WakeSnapshot): WakeMoment => {
-    const card = { ...QUIET, written: pending.text, open: mode === `adding` };
+    const card = { ...QUIET, written: pending.text, next: pending.next, open: mode === `adding` };
     if (addressed !== undefined) {
-        const presses = saidToCard(pending, addressed.words);
+        const other = addressed.name !== undefined && pending.name !== undefined && addressed.name !== pending.name ? addressed.name : undefined;
+        const presses = other === undefined ? saidToCard(pending, addressed.words) : undefined;
         return {
             ...card,
             kind: addressed.settled ? `writing` : `hearing`,
-            guess: presses === undefined ? addressed.words : ``,
+            guess: presses === undefined && other === undefined && pending.next === undefined ? addressed.words : ``,
             presses,
+            next: other ?? pending.next,
             open: true,
             lit: true,
         };

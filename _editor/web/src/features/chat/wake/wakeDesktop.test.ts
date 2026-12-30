@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import * as desktopOriginal from "../../../app/environments/desktop";
 import type { WakePhase } from "../../../models/voice/useWakeListener";
 import type { DesktopWakeListener } from "./wakeDesktop";
@@ -18,7 +18,7 @@ const listener = (phase: WakePhase = `listening`, enabled = true, pausedUntil?: 
         enabled: ref(enabled),
         phase: ref(phase),
         pausedUntil: ref(pausedUntil),
-        word: ref(`Leon`),
+        word: computed(() => `Teni`),
         setEnabled: jest.fn((on: boolean) => {
             held.enabled.value = on;
             held.pausedUntil.value = undefined;
@@ -48,8 +48,8 @@ test.each([
 
 test(`the link names the state and the word, bounded, and the end of a pause only with a pause`, () => {
     const read = (link: string) => Object.fromEntries(new URL(link).searchParams);
-    expect(read(desktopWakeLink(`paused`, `Leon`, 1_800_000_000_000.4))).toEqual({ state: `paused`, word: `Leon`, until: `1800000000000` });
-    expect(read(desktopWakeLink(`listening`, `Leon`, 1_800_000_000_000))).toEqual({ state: `listening`, word: `Leon` });
+    expect(read(desktopWakeLink(`paused`, `Teni`, 1_800_000_000_000.4))).toEqual({ state: `paused`, word: `Teni`, until: `1800000000000` });
+    expect(read(desktopWakeLink(`listening`, `Teni`, 1_800_000_000_000))).toEqual({ state: `listening`, word: `Teni` });
     expect(read(desktopWakeLink(`off`, `a\nb${`c`.repeat(60)}`, undefined))[`word`]).toMatch(/^.{40}$/u);
 });
 

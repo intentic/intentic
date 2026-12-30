@@ -1,4 +1,5 @@
 import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
+import { sameJson } from "@intentic/sandbox-contract/documents/choices";
 import type { ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
@@ -39,7 +40,7 @@ const fieldsOf = (fields: SettingsFields): (keyof ServedSettings)[] => Object.ke
 // Names a field the daemon's POST accepted but didn't keep (an older schema predates it): compares what was sent
 // against what a successful write actually stored.
 const droppedFieldsReason = (sent: SettingsFields, stored: ServedSettings): string | undefined => {
-    const droppedKeys = fieldsOf(sent).filter((field) => JSON.stringify(stored[field]) !== JSON.stringify(sent[field]));
+    const droppedKeys = fieldsOf(sent).filter((field) => !sameJson(stored[field], sent[field]));
     if (droppedKeys.length === 0) {
         return undefined;
     }

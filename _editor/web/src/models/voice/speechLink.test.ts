@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { realYield, waitFor } from "@intentic/testing/bun";
 import type { SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
+import type { SocketQuery } from "../../client/sandbox/streams/wsTicket";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 
 // Pins the composer's wire to the speech engine: whatever is said before a transport answers is kept and replayed, the
@@ -324,15 +325,15 @@ describe(`as a live socket`, () => {
         link.close();
     });
 
-    it(`says what the microphone is for: a message, or the name it waits for`, async () => {
-        const asked: Record<string, string>[] = [];
+    it(`says what the microphone is for: a message, or the names it waits for`, async () => {
+        const asked: SocketQuery[] = [];
         const { events } = recorder();
-        const deps = { timing: FAST, openSocket: () => asSocket(new FakeSocket()), socketUrl: async (_path: string, extra: Record<string, string>) => void asked.push(extra) };
-        const links = [openSpeechLink(`en`, events, { ...deps, dictates: true }), openSpeechLink(`pl`, events, { ...deps, wakeWord: `Leon` })];
+        const deps = { timing: FAST, openSocket: () => asSocket(new FakeSocket()), socketUrl: async (_path: string, extra: SocketQuery) => void asked.push(extra) };
+        const links = [openSpeechLink(`en`, events, { ...deps, dictates: true }), openSpeechLink(`pl`, events, { ...deps, wakeWords: [`Teni`, `Max`] })];
         await waitFor(() => expect(asked).toHaveLength(2));
         expect(asked).toEqual([
             { lang: `en`, for: `message` },
-            { lang: `pl`, for: `wake`, word: `Leon` },
+            { lang: `pl`, for: `wake`, word: [`Teni`, `Max`] },
         ]);
         for (const link of links) {
             link.close();

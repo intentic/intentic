@@ -3,7 +3,7 @@ import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { binaryFrame } from "@intentic/base/ws-tcp-pump";
 import { speechContract } from "@intentic/sandbox-contract/contracts/speech.contract";
-import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
+import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage, WAKE_WORDS_MAX, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
@@ -157,7 +157,7 @@ interface GuessPace {
 // On half a second Parakeet cannot yet tell which language it is hearing, and a Polish phrase flashes up as English words
 // before it settles.
 const DICTATION_PACE: GuessPace = { everyMs: 400, from: 19_200 };
-// A microphone waiting for its name shows no guess that does not call it, so an early wrong one costs nothing on screen,
+// A microphone waiting for a name shows no guess that does not call it, so an early wrong one costs nothing on screen,
 // and what the person said is up as they say it.
 const WAKE_PACE: GuessPace = { everyMs: 250, from: 14_400 };
 
@@ -177,7 +177,8 @@ interface Phrase {
 }
 
 // What a stream's address asks: its language; `guesses=0`, finals alone, so no decode is spent on a running guess nobody
-// reads; `for=message`, dictation into a message; `for=wake&word=`, a microphone waiting for that name; and `codec=opus`,
+// reads; `for=message`, dictation into a message; `for=wake&word=`, a microphone waiting for that name, or for each of
+// several; and `codec=opus`,
 // asked only where the hello named it (voiceCodecs), under which each binary frame is one 20 ms Opus packet for its
 // phrase's own decoder rather than 16 kHz s16le.
 const streamAsks = (url: string) => {
@@ -190,7 +191,7 @@ const streamAsks = (url: string) => {
         dictates: asked.get("for") === "message",
         wakes,
         // A name no reader could have set is waited for as any other word is: unaided.
-        name: wakes ? WakeWordSchema.safeParse(asked.get("word") ?? "").data : undefined,
+        names: wakes ? asked.getAll("word").flatMap((word) => WakeWordSchema.safeParse(word).data ?? []).slice(0, WAKE_WORDS_MAX) : [],
         samplesOf: (): Phrase["samplesOf"] => (opus ? opusDecoder(SPEECH_SAMPLE_RATE) : pcm16Samples),
     };
 };
@@ -234,7 +235,7 @@ interface PhraseGuesser {
 // what could make one due, never on a clock: one too soon after the last waits out the gap on a single timer.
 const phraseGuesser = (
     speech: Speech,
-    { locale, name, wakes }: StreamAsks,
+    { locale, names, wakes }: StreamAsks,
     spoken: () => Phrase | undefined,
     tell: (message: SpeechServerMessage) => void,
 ): PhraseGuesser => {
@@ -250,7 +251,7 @@ const phraseGuesser = (
         current.guessedAt = Date.now();
         current.guessedLength = current.length;
         try {
-            const text = await speech.hear(joined(current), locale, name);
+            const text = await speech.hear(joined(current), locale, names);
             lastGuessMs = Date.now() - current.guessedAt;
             if (!stopped && spoken() === current && text !== "" && text !== current.guessed) {
                 current.guessed = text;
@@ -295,9 +296,9 @@ interface Socket {
 export type SpeechStreamDeps = Pick<Services, "speech" | "dictation" | "auth" | "wsTickets" | "logger" | "perf">;
 
 // A finished phrase's words: a connection's where it goes into a message and the owner chose one, else this machine's.
-const wordsOf = async ({ speech, dictation, perf }: SpeechStreamDeps, samples: Float32Array, { locale, dictates, name }: StreamAsks): Promise<string> =>
+const wordsOf = async ({ speech, dictation, perf }: SpeechStreamDeps, samples: Float32Array, { locale, dictates, names }: StreamAsks): Promise<string> =>
     (dictates ? await dictation.hear(samples, locale) : undefined) ??
-    (await perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale, name)));
+    (await perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale, names)));
 
 export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
     upgradeWebSocket((c) => {

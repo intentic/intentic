@@ -9,6 +9,7 @@ const target = (id: string, minutesAgo?: number, facts: Partial<WakeTarget> = {}
     asking: false,
     running: false,
     lastSaidAt: minutesAgo === undefined ? undefined : NOW - minutesAgo * 6e4,
+    answers: true,
     ...facts,
 });
 const NEW = { kind: `new`, why: `nothing-recent` };
@@ -40,6 +41,13 @@ test.each<[string, Partial<WakeSituation>, object]>([
         { kind: `continue`, id: `home`, why: `home` },
     ],
     [`the card the assistant waits on, however long`, { assistant: target(`home`, 400, { asking: true }) }, { kind: `answer`, id: `home`, why: `home` }],
+    [
+        `a new session for another role's name, whatever is under way with this one`,
+        { thread: target(`a`, 1, { answers: false }), onScreen: target(`b`, 1, { asking: true, answers: false }) },
+        NEW,
+    ],
+    [`the chat on screen when it is the one called, past the last wake's`, { thread: target(`a`, 1, { answers: false }), onScreen: target(`b`, 4) }, onScreen(`continue`)],
+    [`a new session on Home, when it is not the assistant who was called`, { assistant: target(`home`, 1, { answers: false }) }, NEW],
 ])(`goes to %s`, (_name, facts, route) => {
     expect(routeWake({ now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, assistant: undefined, ...facts })).toEqual(route as never);
 });
@@ -48,6 +56,11 @@ test.each<[string, Partial<WakeSituation>, object | undefined]>([
     [`a new session for words bound for a conversation`, { onScreen: target(`b`, 1) }, { kind: `new`, why: `asked` }],
     [`the last wake's conversation for words bound for a new one`, { thread: target(`a`, 50), onScreen: target(`b`, 40) }, inThread(`continue`)],
     [`else the chat on screen`, { onScreen: target(`b`, 40) }, onScreen(`continue`)],
+    [
+        `the assistant on Home, for words bound for another role`,
+        { assistant: target(`home`, 1, { answers: false }), thread: target(`a`, 1, { answers: false }) },
+        { kind: `continue`, id: `home`, why: `home` },
+    ],
     [`nothing where there is no chat`, {}, undefined],
 ])(`offers %s`, (_name, facts, route) => {
     const situation: WakeSituation = { now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, assistant: undefined, ...facts };

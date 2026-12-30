@@ -47,10 +47,10 @@ export interface Speech {
     /** One WAV utterance to its text; empty when it held no words. Refuses while the model is not on disk yet. */
     readonly transcribe: (wav: Buffer, locale: string | undefined) => Promise<string>;
     /**
-     * One phrase of 16 kHz mono samples to its text, waiting for the model however long it takes to arrive. `name` is a word
-     * the person may be calling, which is listened for by ear rather than left to a model that knows no names.
+     * One phrase of 16 kHz mono samples to its text, waiting for the model however long it takes to arrive. `names` are
+     * words the person may be calling, which are listened for by ear rather than left to a model that knows no names.
      */
-    readonly hear: (samples: Float32Array, locale: string | undefined, name?: string) => Promise<string>;
+    readonly hear: (samples: Float32Array, locale: string | undefined, names?: readonly string[]) => Promise<string>;
     /**
      * Fetches the locale's model, loads it and keeps it in memory until the answer is called, however quiet it is and
      * however short memory gets: a microphone somebody left open for a name cannot say when it will be called.
@@ -283,12 +283,12 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
         // the model store logs a failed fetch and keeps its error for the status to report
         store.ensure(SPEECH_MODELS[engine]).catch(() => undefined);
 
-    const hear = async (samples: Float32Array, locale: string | undefined, name?: string): Promise<string> => {
+    const hear = async (samples: Float32Array, locale: string | undefined, names?: readonly string[]): Promise<string> => {
         if (!isProvisioned()) {
             throw new SpeechUnprovisionedError();
         }
         const engine = speechEngineFor(locale);
-        return spokenText(engine, await speechProcess.decode(await specFor(store, engine, locale), samples, "person", name));
+        return spokenText(engine, await speechProcess.decode(await specFor(store, engine, locale), samples, "person", names));
     };
 
     // The model on disk, then in memory; a refusal is logged, or is the status's to tell, before it is thrown on.

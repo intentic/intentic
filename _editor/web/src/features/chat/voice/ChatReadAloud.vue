@@ -14,6 +14,8 @@ const props = defineProps<{
     text: string;
     /** Which reply: what the page's one player holds while it reads this one. */
     readKey: string | number;
+    /** The conversation it is in, whose role's voice reads it. */
+    conversationId?: string;
 }>();
 
 const t = useT();
@@ -37,7 +39,7 @@ const toggle = (): void => {
         player.stop();
         return;
     }
-    void readAloud(props.text, key.value, player);
+    void readAloud(props.text, { key: key.value, conversationId: props.conversationId }, player);
 };
 </script>
 

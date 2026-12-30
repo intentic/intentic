@@ -68,7 +68,8 @@ const openingBooking = (conversation: Conversation): TurnBooking | undefined => 
 // sandboxes instead (a redirect card sending a message where it was meant to go), where this one's open project means nothing.
 // `id` is the conversation it opens, for a session whose id says what it is about (startFix). `caret: false` leaves the
 // caret where the reader has it, for a prompt that was spoken rather than typed. `inPlace`: the surface that pressed draws
-// the composer itself (the phone board's line, BoardAsk.vue), so a phone stays where it is.
+// the composer itself (the phone board's line, BoardAsk.vue), or says what became of the words (a role called on Home,
+// WakeListener.vue), so a phone stays where it is.
 export const startAgent = (
     prompt?: string,
     actsAs?: string,
@@ -104,7 +105,9 @@ export const startAgent = (
     // clicked (summonTurn).
     if (fitted === undefined && prompt !== undefined) {
         summonTurn(conversation, prompt, opening?.files, openingBooking(conversation), opening?.caret);
-        revealConversation(conversation);
+        if (opening?.inPlace !== true) {
+            revealConversation(conversation);
+        }
         return conversation.conversationId;
     }
     if (opening?.inPlace === true) {

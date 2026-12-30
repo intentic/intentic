@@ -50,6 +50,8 @@ export type WakeMode = `wake` | `called` | `adding` | `following`;
 export interface WakeRequest {
     readonly text: string;
     readonly via: WakeMode;
+    /** The name it was said to; undefined for words said back or added without one. */
+    readonly name: string | undefined;
 }
 
 /**
@@ -68,31 +70,35 @@ export type WakeMiss = `elsewhere` | `misheard` | `lost`;
  * The person speaking to the agent now: a phrase that called it by name, or one begun while it expects a request, from the
  * moment that is known until its words are handed on or turn out not to be for it. `words` are the request so far, as the
  * running guess has them ("" before the first). `settled`: they have stopped speaking, and its last words are being
- * written down.
+ * written down. `name`: the name they called, once they called one.
  */
 export interface Addressed {
     readonly words: string;
     readonly settled: boolean;
+    readonly name: string | undefined;
 }
 
 /** What the gate needs of the listener around it. */
 export interface GateHost {
     readonly mode: () => WakeMode;
-    readonly word: () => string;
+    /** Every name that is listened for. */
+    readonly names: () => readonly string[];
+    /** The name said on its own that a phrase opened in `called` mode is the request of. */
+    readonly name: () => string | undefined;
     readonly now: () => number;
     /** The live wire, dialled if it is not up. */
     readonly wire: () => SpeechLink;
     /** Claims the wake for this device; false when another device of the same person holds it. */
     readonly claim: () => Promise<boolean>;
     readonly request: (request: WakeRequest) => void;
-    /** The name was said on its own: the next phrase is the request. `announced`: the person was already told it was heard. */
-    readonly called: (announced: boolean) => void;
+    /** A name was said on its own: the next phrase is the request. `announced`: the person was already told it was heard. */
+    readonly called: (announced: boolean, name: string | undefined) => void;
     /** A running guess named the agent while the phrase is still being spoken: tell the person they are heard. */
-    readonly caught: () => void;
+    readonly caught: (name: string) => void;
     /** Words the person was told are heard went nowhere, and why. */
     readonly missed: (why: WakeMiss, words: string) => void;
     /** Every phrase's words as the model wrote them and what they came to, so the person can see what was heard. */
-    readonly heard: (text: string, verdict: HeardVerdict) => void;
+    readonly heard: (text: string, verdict: HeardVerdict, name?: string) => void;
     readonly speaking: Ref<boolean>;
     readonly hearing: Ref<number>;
     readonly addressed: Ref<Addressed | undefined>;
@@ -116,6 +122,8 @@ interface Phrase {
     caught: boolean;
     // Its probe's own final called the agent, which a second hearing of the whole cannot take back.
     named: boolean;
+    // The name it called, or the one called just before it, whose request it is.
+    name: string | undefined;
     // The request in the last guess that named the agent: what the person has been shown they said.
     shown: string;
     verdict: `pending` | `wake` | `talk`;
@@ -171,6 +179,7 @@ export class PhraseGate {
     readonly begin = (opening: Float32Array): void => {
         this.host.speaking.value = true;
         const phrase = this.fresh(this.host.mode(), this.host.now());
+        phrase.name = phrase.mode === `called` ? this.host.name() : undefined;
         this.open = phrase;
         // Begun while a request is expected: it is one from its first sound.
         if (phrase.mode !== `wake`) {
@@ -251,7 +260,8 @@ export class PhraseGate {
         }
         this.claimNamed(phrase, text);
         if (this.attending === phrase.id) {
-            this.host.addressed.value = { words: this.wordsOf(phrase, text), settled: phrase !== this.open };
+            const { request, name } = this.guessed(phrase, text);
+            this.attend(phrase, request, name);
         }
     };
 
@@ -318,6 +328,7 @@ export class PhraseGate {
             whole: false,
             caught: false,
             named: false,
+            name: undefined,
             shown: ``,
             verdict: `pending`,
         };
@@ -343,33 +354,37 @@ export class PhraseGate {
         if (phrase !== this.open || phrase.sent === undefined) {
             return;
         }
-        const called = wakeCalled(text, this.host.word());
+        const called = wakeCalled(text, this.host.names());
         if (called === undefined) {
             return;
         }
         track(`voice_wake_heard`, { whole: false, request: called.request !== ``, early: true });
         phrase.caught = true;
+        phrase.name = called.name;
         phrase.shown = called.request;
         phrase.verdict = `wake`;
         phrase.claimed = this.host.claim();
         this.attend(phrase, called.request);
-        this.host.caught();
+        this.host.caught(called.name);
     }
 
-    // The request in a running guess: less the name, where it was called; the guess before, where the name is all there is
-    // of it so far in a caught phrase.
-    private wordsOf(phrase: Phrase, text: string): string {
-        const called = phrase.caught ? wakeCalled(text, this.host.word()) : wakeHeard(text, this.host.word());
-        if (called === undefined) {
-            return phrase.caught ? phrase.shown : text.trim();
+    // The request in a running guess and whom it is said to: less the name, where one was called; the guess before, where the
+    // name is all there is of it so far in a caught phrase.
+    private guessed(phrase: Phrase, text: string): { readonly request: string; readonly name: string | undefined } {
+        if (!phrase.caught) {
+            return wakeHeard(text, this.host.names()) ?? { request: text.trim(), name: phrase.name };
         }
-        phrase.shown = called.request;
-        return called.request;
+        const called = wakeCalled(text, this.host.names());
+        if (called !== undefined) {
+            phrase.name = called.name;
+            phrase.shown = called.request;
+        }
+        return { request: phrase.shown, name: phrase.name };
     }
 
-    private attend(phrase: Phrase, words: string): void {
+    private attend(phrase: Phrase, words: string, name = phrase.name): void {
         this.attending = phrase.id;
-        this.host.addressed.value = { words, settled: phrase !== this.open };
+        this.host.addressed.value = { words, settled: phrase !== this.open, name };
     }
 
     private settleWords(phrase: Phrase): void {
@@ -397,6 +412,7 @@ export class PhraseGate {
                 return;
             }
             after.mode = mode;
+            after.name = phrase.name;
             after.claimed = phrase.claimed;
             this.attend(after, ``);
             if (after.sent === undefined && !after.whole) {
@@ -409,7 +425,8 @@ export class PhraseGate {
 
     // A caught phrase's final: the name and the request, once this device holds the wake, or talk after all.
     private caughtWhole(phrase: Phrase, text: string): void {
-        const called = wakeCalled(text, this.host.word(), true) ?? wakeKept(text, phrase.shown) ?? (phrase.named ? { request: text.trim() } : undefined);
+        const heard = wakeCalled(text, this.host.names(), true);
+        const called = heard ?? wakeKept(text, phrase.shown) ?? (phrase.named ? { request: text.trim() } : undefined);
         if (called === undefined) {
             this.host.heard(text, `talk`);
             this.letGo(phrase);
@@ -417,11 +434,12 @@ export class PhraseGate {
             this.host.missed(`misheard`, text.trim());
             return;
         }
-        this.host.heard(text, called.request === `` ? `name` : `request`);
+        phrase.name = heard?.name ?? phrase.name;
+        this.host.heard(text, called.request === `` ? `name` : `request`, phrase.name);
         this.carryOn(phrase, called.request === `` ? `called` : `adding`);
         void (phrase.claimed ?? Promise.resolve(true)).then((granted) => {
             this.letGo(phrase);
-            this.granted(granted, called.request, true);
+            this.granted(granted, phrase, called.request, true);
         });
     }
 
@@ -445,33 +463,33 @@ export class PhraseGate {
     // The name said again in the middle of an exchange is claimed like any other: another device of the person's hears a wake
     // there, and takes one this device does not claim to have heard (the sandbox's `createWakeClaims`).
     private claimNamed(phrase: Phrase, text: string): void {
-        if (phrase.claimed === undefined && wakeHeard(text, this.host.word()) !== undefined) {
+        if (phrase.claimed === undefined && wakeHeard(text, this.host.names()) !== undefined) {
             phrase.claimed = this.host.claim();
         }
     }
 
     // A phrase opened while a request was expected: all of it is the request, less the name if it was said again.
-    private expected({ mode }: Phrase, text: string): void {
+    private expected({ mode, name }: Phrase, text: string): void {
         if (text.trim() === ``) {
             // A cough or a door: nobody asked for anything, so what was expected still is.
             this.host.heard(``, `talk`);
             return;
         }
-        const called = wakeHeard(text, this.host.word());
+        const called = wakeHeard(text, this.host.names());
         const request = called === undefined ? text.trim() : called.request;
         if (request === ``) {
-            this.host.heard(text, `name`);
-            this.host.called(false);
+            this.host.heard(text, `name`, called?.name);
+            this.host.called(false, called?.name);
             return;
         }
         this.host.heard(text, `request`);
-        this.host.request({ text: request, via: called === undefined ? mode : `wake` });
+        this.host.request({ text: request, via: called === undefined ? mode : `wake`, name: called?.name ?? name });
     }
 
     // A probe's words: talk to let go, or the name, which is claimed and then heard whole.
     private probed(phrase: Phrase, text: string): void {
-        const called = wakeCalled(text, this.host.word(), phrase.whole);
-        this.host.heard(text, called === undefined ? `talk` : called.request === `` ? `name` : `request`);
+        const called = wakeCalled(text, this.host.names(), phrase.whole);
+        this.host.heard(text, called === undefined ? `talk` : called.request === `` ? `name` : `request`, called?.name);
         if (called === undefined) {
             phrase.verdict = `talk`;
             phrase.full = undefined;
@@ -483,10 +501,11 @@ export class PhraseGate {
         }
         track(`voice_wake_heard`, { whole: phrase.whole, request: called.request !== `` });
         phrase.verdict = `wake`;
+        phrase.name = called.name;
         phrase.claimed = this.host.claim();
         this.attend(phrase, called.request);
         if (!phrase.whole) {
-            this.host.caught();
+            this.host.caught(called.name);
             this.hearWhole(phrase);
             return;
         }
@@ -494,27 +513,28 @@ export class PhraseGate {
         this.carryOn(phrase, called.request === `` ? `called` : `adding`);
         void phrase.claimed.then((granted) => {
             this.letGo(phrase);
-            this.granted(granted, called.request, false);
+            this.granted(granted, phrase, called.request, false);
         });
     }
 
-    private granted(granted: boolean, request: string, announced: boolean): void {
+    private granted(granted: boolean, { name }: Phrase, request: string, announced: boolean): void {
         if (!granted) {
             track(`voice_wake_yielded`, {});
             this.host.missed(`elsewhere`, request);
             return;
         }
         if (request === ``) {
-            this.host.called(announced);
+            this.host.called(announced, name);
             return;
         }
-        this.host.request({ text: request, via: `wake` });
+        this.host.request({ text: request, via: `wake`, name });
     }
 
     // A phrase whose probe was cut before anyone knew it was said to the agent, heard again from its start as a phrase of
     // its own on the wire: streaming on from here while it is still being spoken, so its words go on appearing.
     private hearWhole(phrase: Phrase): void {
         const whole = this.fresh(phrase.mode, phrase.openedAt);
+        whole.name = phrase.name;
         whole.endedAt = phrase.endedAt;
         whole.claimed = phrase.claimed;
         whole.caught = phrase.mode === `wake`;

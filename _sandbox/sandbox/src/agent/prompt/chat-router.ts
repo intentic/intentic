@@ -4,7 +4,7 @@ import type { ChatRoute, ChatRouteAsk, ModelPick } from "@intentic/sandbox-contr
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { type ModelOffer, offerLines, parseModelPick, replyFields } from "@intentic/sandbox-contract/models/model-offer";
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { matchableRoles, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
 import { reachableRoles } from "../../roles/role-reach.js";
 import { autoOffer } from "../models/auto-offer.js";
@@ -258,8 +258,9 @@ const modelHalf = (offer: ModelOffer | undefined): Half<ModelOffer, ModelVerdict
 };
 
 // The one deterministic shortcut, taken before any model is asked: a chat opened in a folder exactly one role works
-// in is that role's chat.
-const roleHalf = (roles: readonly Role[], folder: string | undefined): Half<readonly Role[], RoleVerdict> => {
+// in is that role's chat. A role that only answers to its name is never one of the question's answers.
+const roleHalf = (all: readonly Role[], folder: string | undefined): Half<readonly Role[], RoleVerdict> => {
+    const roles = matchableRoles(all);
     if (roles.length === 0) {
         return { settled: { reason: `No roles to route onto.` } };
     }

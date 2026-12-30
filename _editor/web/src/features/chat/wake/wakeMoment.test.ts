@@ -18,7 +18,7 @@ const REST: WakeSnapshot = {
 };
 const at = (differs: Partial<WakeSnapshot>): WakeMoment | undefined => wakeMoment({ ...REST, ...differs });
 const NEW = { route: { kind: `new`, why: `asked` }, title: undefined } as const;
-const card = (until?: number): PendingWake => ({ text: `Fix the build.`, to: NEW, instead: undefined, until, switched: false, unsure: false });
+const card = (until?: number): PendingWake => ({ text: `Fix the build.`, name: `Teni`, next: undefined, to: NEW, instead: undefined, until, switched: false, unsure: false });
 
 test(`listening with nothing said draws nothing, whoever else is talking`, () => {
     expect(at({})).toBeUndefined();
@@ -29,8 +29,8 @@ test(`listening with nothing said draws nothing, whoever else is talking`, () =>
 test(`a request goes from heard to written down to gone with its words on screen throughout`, () => {
     const said = `fix the build`;
     expect(at({ mode: `called`, modeUntil: 9 })).toMatchObject({ kind: `called`, lit: true, open: true, until: 9 });
-    expect(at({ mode: `called`, modeUntil: 9, addressed: { words: said, settled: false } })).toMatchObject({ kind: `hearing`, guess: said, lit: true, until: undefined });
-    expect(at({ addressed: { words: said, settled: true } })).toMatchObject({ kind: `writing`, guess: said, lit: true });
+    expect(at({ mode: `called`, modeUntil: 9, addressed: { words: said, settled: false, name: `Teni` } })).toMatchObject({ kind: `hearing`, guess: said, lit: true, until: undefined });
+    expect(at({ addressed: { words: said, settled: true, name: `Teni` } })).toMatchObject({ kind: `writing`, guess: said, lit: true });
     expect(at({ pending: card(9) })).toMatchObject({ kind: `going`, written: `Fix the build.`, lit: false, until: 9 });
     expect(at({ sent: { text: `Fix the build.`, to: NEW, id: `a`, at: 0 } })).toMatchObject({ kind: `sent`, written: `Fix the build.` });
 });
@@ -42,7 +42,7 @@ test(`a card that waits for the reader and one the reader holds are told apart, 
 });
 
 test(`said over the card, words join it as they come and a word to the card presses its button instead`, () => {
-    const over = (words: string): WakeMoment | undefined => at({ pending: card(), waitsForSend: true, mode: `adding`, addressed: { words, settled: false } });
+    const over = (words: string): WakeMoment | undefined => at({ pending: card(), waitsForSend: true, mode: `adding`, addressed: { words, settled: false, name: `Teni` } });
     expect(over(`and run the tests`)).toMatchObject({ kind: `hearing`, written: `Fix the build.`, guess: `and run the tests`, presses: undefined });
     expect(over(`send it`)).toMatchObject({ written: `Fix the build.`, guess: ``, presses: `send` });
     expect(over(`never mind`)).toMatchObject({ guess: ``, presses: `cancel` });
@@ -69,7 +69,7 @@ test(`words that went nowhere, a reply that needs no name, and a microphone that
 
 test(`words a spoken "cancel" dropped are shown until something else is said`, () => {
     expect(at({ cancelled: card() })).toMatchObject({ kind: `cancelled`, written: `Fix the build.` });
-    expect(at({ cancelled: card(), addressed: { words: `run`, settled: false } })).toMatchObject({ kind: `hearing` });
+    expect(at({ cancelled: card(), addressed: { words: `run`, settled: false, name: undefined } })).toMatchObject({ kind: `hearing` });
 });
 
 test(`a guess is sure of the words the guess before it had, up to the first that changed`, () => {
@@ -87,7 +87,7 @@ test(`words are cut without losing a character of the text`, () => {
 
 test(`"new session" over a card with one place to go is more of the request, and with another it is a word to the card`, () => {
     const home = { route: { kind: `continue`, id: `home`, why: `home` }, title: `Home` } as const;
-    const over = (pending: PendingWake): WakeMoment | undefined => at({ pending, mode: `adding`, addressed: { words: `new session`, settled: false } });
+    const over = (pending: PendingWake): WakeMoment | undefined => at({ pending, mode: `adding`, addressed: { words: `new session`, settled: false, name: undefined } });
     expect(over({ ...card(), to: home })).toMatchObject({ guess: `new session`, presses: undefined });
     expect(over({ ...card(), to: home, instead: NEW })).toMatchObject({ guess: ``, presses: `instead` });
 });

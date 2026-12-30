@@ -1,41 +1,27 @@
 <script setup lang="ts">
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
-import {
-    CloudVoiceProviderSchema,
-    isCloudVoiceEngine,
-    type VoiceSettings,
-    VoiceSettingsSchema,
-    voiceEngineOf,
-} from "@intentic/sandbox-contract/schemas/voice";
-import { WAKE_WORD_DEFAULT, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
-import { Icon, Notice, type NoticeModel, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
-import { activeLocale, useT } from "@intentic/ui/i18n";
-import { computed, ref, useId, watchEffect } from "vue";
+import { CloudVoiceProviderSchema, type VoiceSettings, VoiceSettingsSchema } from "@intentic/sandbox-contract/schemas/voice";
+import { Notice, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed, useId, watchEffect } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { SPEECH_VOICES } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
-import { useSpeechPlayer } from "../../../../models/voice/speechPlayer";
 import { demandCatalog, endpointProviders, otherModels, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import {
     connectionsMaking,
-    defaultVoiceFor,
-    initialLanguage,
-    languageChoices,
-    pickedVoices,
     PROVIDER_NAMES,
-    sampleSentence,
     speakerValue,
     speedChoices,
-    voiceChoices,
     withCloudField,
     withConnectedVoice,
     withDictation,
     withSpeaker,
-    withVoiceFor,
 } from "./agentVoice";
+import VoiceRow from "./VoiceRow.vue";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
 import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import HintLanes from "../../../../components/hint/HintLanes.vue";
@@ -43,10 +29,11 @@ import HintLanes from "../../../../components/hint/HintLanes.vue";
 // How the agent's replies are spoken (SandboxSettings.voice, schemas/voice.ts): whether a hands-free turn is answered
 // out loud, which voice speaks each language, and a speech provider of the owner's own. The daemon reads these on every
 // utterance (speech/voice/voice.ts), so a change is heard on the next sentence; the choices themselves come from
-// GET /speech/voices, which says what this sandbox can speak with and whether the provider's key resolves.
+// GET /speech/voices, which says what this sandbox can speak with and whether the provider's key resolves. A role may have
+// voices of its own over these, beside the name it answers to (roles/speaks/RoleByVoice.vue).
 
 const t = useT();
-// Simple is what hands-free needs: whether it answers out loud, how fast, the name it answers to and in which voice.
+// Simple is what hands-free needs: whether it answers out loud, how fast and in which voice.
 // Advanced adds talking over it and speech away from this sandbox, which Simple still shows once any is set, so a
 // provider speaking for every language, or hearing what is dictated, is never hidden by the simpler view.
 const level = useDetailLevel(`voice`, [`agent-speech-provider`]);
@@ -56,7 +43,7 @@ const { settings, save, refusal } = useSandboxSettings();
 const voice = computed((): VoiceSettings => settings.value?.voice ?? VoiceSettingsSchema.parse({}));
 const ready = computed(() => settings.value !== undefined);
 
-const { query: voicesRead, error: voicesError } = useSandboxQuery({
+const { query: voicesRead } = useSandboxQuery({
     queryKey: SPEECH_VOICES.of(),
     queryFn: () => sandboxRpc.speech.voices(),
 });
@@ -82,107 +69,6 @@ const setSpeed = (event: Event): void => {
     }
 };
 const speeds = computed(() => speedChoices(voice.value.speed));
-
-// ---- the name it is called by ----
-
-// The wake word every device of this sandbox listens for (chat/wake), written when the field is left. A word the model
-// cannot write down is refused here, with why, rather than saved and never heard; a short one is saved, with the warning
-// that it wakes by mistake.
-const wakeDraft = ref<string>();
-const wakeShown = computed(() => wakeDraft.value ?? voice.value.wake.word);
-const wakeInvalid = computed(
-    () => wakeDraft.value !== undefined && wakeDraft.value.trim() !== `` && !WakeWordSchema.safeParse(wakeDraft.value).success,
-);
-const wakeShort = computed(() => [...wakeShown.value.replaceAll(/\s/gu, ``)].length <= 3);
-const onWakeInput = (event: Event): void => {
-    if (event.target instanceof HTMLInputElement) {
-        wakeDraft.value = event.target.value;
-    }
-};
-const commitWake = (): void => {
-    const next = wakeDraft.value?.trim();
-    if (next === undefined || wakeInvalid.value) {
-        return;
-    }
-    wakeDraft.value = undefined;
-    const parsed = WakeWordSchema.safeParse(next === `` ? WAKE_WORD_DEFAULT : next);
-    if (parsed.success && parsed.data !== voice.value.wake.word) {
-        saveVoice({ ...voice.value, wake: { word: parsed.data } });
-    }
-};
-
-// ---- which voice speaks a language ----
-
-const languages = computed(() => (view.value === undefined ? [] : languageChoices(view.value, voice.value, activeLocale.value)));
-// The language being looked at is the card's own state, not a setting: it opens on the reader's language and stays
-// where it was put, unless what it was put on stops being spoken (its provider went).
-const chosenLanguage = ref<string>();
-const language = computed(() => {
-    const chosen = chosenLanguage.value;
-    return chosen !== undefined && languages.value.some((choice) => choice.value === chosen)
-        ? chosen
-        : initialLanguage(languages.value, activeLocale.value);
-});
-const setLanguage = (event: Event): void => {
-    chosenLanguage.value = selectValue(event);
-};
-
-const voices = computed(() => (view.value === undefined ? [] : voiceChoices(view.value, voice.value, language.value)));
-const picked = computed(() => voice.value.voices[language.value] ?? ``);
-const setVoice = (event: Event): void => {
-    const chosen = selectValue(event);
-    if (chosen !== undefined) {
-        saveVoice({ ...voice.value, voices: withVoiceFor(voice.value.voices, language.value, chosen) });
-    }
-};
-
-const picks = computed(() => pickedVoices(voice.value, view.value, activeLocale.value));
-const removePick = (pickedLanguage: string): void => saveVoice({ ...voice.value, voices: withVoiceFor(voice.value.voices, pickedLanguage, ``) });
-
-// ---- hearing it ----
-
-// The page's one player, so a preview stops a reply being read and the other way round. Plays what the select shows:
-// the pick, or what speaks the language without one.
-const player = useSpeechPlayer();
-const previewVoice = computed(() =>
-    picked.value !== `` ? picked.value : view.value === undefined ? undefined : defaultVoiceFor(view.value, voice.value, language.value),
-);
-const previewKey = computed(() => (previewVoice.value === undefined ? undefined : `preview:${previewVoice.value}`));
-const previewing = computed(() => previewKey.value !== undefined && player.speaking.value === previewKey.value);
-const previewWaiting = computed(() => previewing.value && player.state.value !== `speaking`);
-// A local voice on a machine that cannot run one would only fail; a provider's voice still speaks there.
-const canPreview = computed(() => {
-    const id = previewVoice.value;
-    const engine = id === undefined ? undefined : voiceEngineOf(id);
-    return engine !== undefined && (view.value?.provisioned !== false || engine === `connected` || isCloudVoiceEngine(engine));
-});
-const previewLabel = computed(() => {
-    if (!previewing.value) {
-        return t(`sandbox.agentVoice.play`);
-    }
-    if (player.state.value === `downloading`) {
-        return t(`sandbox.agentVoice.downloading`, { percent: Math.round((player.progress.value ?? 0) * 100) });
-    }
-    return previewWaiting.value ? t(`sandbox.agentVoice.preparing`) : t(`sandbox.agentVoice.stop`);
-});
-// The player's last word stays on screen only once this card has asked it for something.
-const previewed = ref(false);
-const previewNotice = computed(() => (previewed.value ? player.notice.value : undefined));
-
-const togglePreview = (): void => {
-    if (previewing.value) {
-        player.stop();
-        return;
-    }
-    const id = previewVoice.value;
-    const key = previewKey.value;
-    if (id === undefined || key === undefined) {
-        return;
-    }
-    previewed.value = true;
-    // A first preview of a voice may have downloaded its model, which the list then stops offering as a download.
-    void player.say(sampleSentence(language.value), { key, voice: id, as: `plain`, lang: language.value }).then(refreshVoices);
-};
 
 // ---- speech away from this sandbox ----
 
@@ -273,10 +159,6 @@ const keyFound = computed(() => {
     const read = view.value?.cloud;
     return read === undefined || read.provider !== cloud.value?.provider ? undefined : read.ready;
 });
-
-const voicesFailure = computed<NoticeModel | undefined>(() =>
-    voicesError.value === undefined ? undefined : { tone: `warning`, title: t(`sandbox.agentVoice.unavailable`), detail: voicesError.value },
-);
 </script>
 
 <template>
@@ -342,97 +224,10 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                 </template>
             </Row>
 
-            <!-- The name every device of this sandbox listens for, where a reader switched listening on (Settings ▸ Voice). -->
-            <Row icon="microphone" :title="t(`sandbox.agentVoice.wakeWord`)">
-                <template #hint>
-                    <HintLanes
-                        :title="t(`sandbox.agentVoice.wakeHint.title`)"
-                        :lanes="[
-                            {
-                                steps: [
-                                    { icon: `microphone`, text: wakeShown },
-                                    { icon: `desktop`, text: t(`sandbox.agentVoice.wakeHint.where`) },
-                                ],
-                            },
-                        ]"
-                    />
-                </template>
-                <template #control>
-                    <input
-                        type="text"
-                        autocomplete="off"
-                        spellcheck="false"
-                        maxlength="40"
-                        :aria-label="t(`sandbox.agentVoice.wakeWord`)"
-                        :aria-invalid="wakeInvalid"
-                        :class="ui.input({ size: `sm` }, `w-40`)"
-                        :value="wakeShown"
-                        :disabled="!ready"
-                        @input="onWakeInput"
-                        @change="commitWake"
-                    />
-                </template>
-            </Row>
-            <RowNote v-if="wakeInvalid" icon="exclamation-triangle" tone="warning">{{ t(`sandbox.agentVoice.wakeWordInvalid`) }}</RowNote>
-            <RowNote v-else-if="wakeShort" icon="exclamation-triangle" tone="warning">{{ t(`sandbox.agentVoice.wakeWordShort`) }}</RowNote>
-
-            <!-- One language at a time: the picker shows what speaks it now, and the list under it every language given a voice of its own. -->
-            <Row v-if="view !== undefined" icon="globe" :title="t(`sandbox.agentVoice.voiceFor`)" wide-control indent>
-                <template #control>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <select
-                            class="ui-field-box ui-field-sm w-36"
-                            :aria-label="t(`sandbox.agentVoice.language`)"
-                            :value="language"
-                            @change="setLanguage"
-                        >
-                            <option v-for="choice in languages" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
-                        </select>
-                        <select
-                            class="ui-field-box ui-field-sm w-60"
-                            :aria-label="t(`sandbox.agentVoice.voice`)"
-                            :value="picked"
-                            :disabled="!ready"
-                            @change="setVoice"
-                        >
-                            <option v-for="choice in voices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
-                        </select>
-                        <button
-                            type="button"
-                            :class="ui.textButton({ tone: `quiet` }, `font-medium tabular-nums`)"
-                            :disabled="!canPreview"
-                            :aria-pressed="previewing"
-                            @click="togglePreview"
-                        >
-                            <Icon :name="previewWaiting ? `spinner` : previewing ? `stop` : `play`" :spin="previewWaiting" />{{ previewLabel }}
-                        </button>
-                    </div>
-                </template>
-                <template v-if="picks.length > 0" #below>
-                    <ul class="flex flex-col gap-0.5" :aria-label="t(`sandbox.agentVoice.picked`)">
-                        <li v-for="pick in picks" :key="pick.language" class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                            <span class="min-w-0 truncate">{{
-                                t(`sandbox.agentVoice.override`, { language: pick.languageLabel, voice: pick.voiceLabel })
-                            }}</span>
-                            <button
-                                type="button"
-                                :class="ui.iconButton({ size: `xs`, tone: `danger` })"
-                                :aria-label="t(`sandbox.agentVoice.removeOverride`, { language: pick.languageLabel })"
-                                v-tooltip.top="t(`ui.action.remove`)"
-                                :disabled="!ready"
-                                @click="removePick(pick.language)"
-                            >
-                                <Icon name="times" class="text-2xs" />
-                            </button>
-                        </li>
-                    </ul>
-                </template>
-            </Row>
-            <RowNote v-if="previewNotice !== undefined" icon="exclamation-triangle" tone="warning">{{ previewNotice }}</RowNote>
+            <VoiceRow :speaking="voice" :disabled="!ready" @pick="(voices) => saveVoice({ ...voice, voices })" />
             <RowNote v-if="view?.provisioned === false" icon="exclamation-triangle" tone="warning">{{
                 t(`sandbox.agentVoice.unprovisioned`)
             }}</RowNote>
-            <RowNote v-if="voicesFailure !== undefined" variant="block"><Notice :of="voicesFailure" /></RowNote>
             <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
         </RowGroup>
 
@@ -543,7 +338,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                         :lanes="[
                             {
                                 steps: [
-                                    { icon: `microphone`, text: t(`sandbox.agentVoice.wakeWord`) },
+                                    { icon: `microphone`, text: t(`sandbox.agentVoice.dictationHint.names`) },
                                     { icon: `box`, text: t(`sandbox.agentVoice.thisSandbox`) },
                                 ],
                             },

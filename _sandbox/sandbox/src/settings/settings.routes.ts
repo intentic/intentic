@@ -11,6 +11,7 @@ import { presetSystemPrompt } from "../agent/prompt/preset-prompt.js";
 import { nightHoursOf, whenAwayAsked } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { ServedWhenAway, WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
 import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
+import { namedRoles } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { withAwayQuestions } from "../agent/away/away.js";
 import type { Services } from "../composition.js";
@@ -34,28 +35,39 @@ import { assistantsOf, reachableRoles } from "../roles/role-reach.js";
 const withPause = (settings: SandboxSettings, pausedFor: string | undefined) => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
 
 // The settings as they are served: with that, what a question asked while the owner is away gets (the guardrails' answer),
-// and `whenAway` told a second time the way a phone or a tab from before it reads it.
-const served = (settings: SandboxSettings, pausedFor: string | undefined, awayRule: GuardrailRule): ServedSettings => {
+// `whenAway` told a second time the way a phone or a tab from before it reads it, and the first name a role answers to
+// where the one name of the whole sandbox stood (schemas/voice.ts `servedVoiceSetting`).
+const served = (settings: SandboxSettings, pausedFor: string | undefined, awayRule: GuardrailRule, called: string | undefined): ServedSettings => {
     const shown = withAwayQuestions(withPause(settings, pausedFor), awayRule);
-    return { ...shown, nightHours: nightHoursOf(shown.whenAway) };
+    return {
+        ...shown,
+        nightHours: nightHoursOf(shown.whenAway),
+        voice: { ...shown.voice, ...(called === undefined ? {} : { wake: { word: called } }) },
+    };
 };
 
 const servedNow = async (services: Services): Promise<ServedSettings> => {
-    const [settings, pausedFor, away] = await Promise.all([
+    const [settings, pausedFor, away, roles] = await Promise.all([
         services.sandboxSettings.get(),
         services.gpuPause.reason(),
         services.guardrails.resolve("agents.nightQuestions"),
+        services.roles.list(),
     ]);
-    return served(settings, pausedFor, away.rule);
+    return served(settings, pausedFor, away.rule, namedRoles(roles)[0]?.wakeWord);
 };
 
 const storedAway = ({ questions: _served, ...away }: ServedWhenAway): WhenAway => away;
+const storedVoice = ({ wake: _served, ...voice }: ServedSettings["voice"]): SandboxSettings["voice"] => voice;
 
-// What a save asks to keep: `whenAway` without the answer only served in it, and what a copy that knows `nightHours` moved
-// there ("I'm leaving", the switch), as `whenAway`.
-const askedOf = (settings: SandboxSettings, { nightHours, whenAway, ...sent }: Omit<Partial<ServedSettings>, "gpu">): Partial<SandboxSettings> => {
+// What a save asks to keep: `whenAway` and `voice` without what is only served in them, and what a copy that knows
+// `nightHours` moved there ("I'm leaving", the switch), as `whenAway`.
+const askedOf = (settings: SandboxSettings, { nightHours, whenAway, voice, ...sent }: Omit<Partial<ServedSettings>, "gpu">): Partial<SandboxSettings> => {
     const moved = nightHours === undefined ? undefined : whenAwayAsked(settings.whenAway, nightHours);
-    return { ...sent, ...opt("whenAway", moved ?? (whenAway === undefined ? undefined : storedAway(whenAway))) };
+    return {
+        ...sent,
+        ...opt("whenAway", moved ?? (whenAway === undefined ? undefined : storedAway(whenAway))),
+        ...opt("voice", voice === undefined ? undefined : storedVoice(voice)),
+    };
 };
 
 // One save, of every setting or of some, answered the same: refused, recorded and acted on by what it changed.

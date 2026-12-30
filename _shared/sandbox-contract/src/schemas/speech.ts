@@ -101,10 +101,10 @@ export type SpeechTranscript = z.infer<typeof SpeechTranscriptSchema>;
 // gone is found out while nobody speaks. The language is the socket's `lang` query; `guesses=0` asks for finals alone,
 // for a listener that reads no running guess (each one is a decode).
 //
-// `for=wake&word=<name>` is a microphone waiting for its name (THE WAKE WORD below). The model stays loaded for as long
-// as that socket is open, so the name is never what waits for it; it listens for the name by ear, since a name said alone
-// is a second of sound a model writes down as whatever word it resembles; and its first guess comes sooner than a
-// dictated phrase's, since a guess is what answers the person while they are still speaking.
+// `for=wake&word=<name>` is a microphone waiting for a name (WAKE WORDS below), one `word` for each it waits for. The model
+// stays loaded for as long as that socket is open, so a name is never what waits for it; it listens for the names by ear,
+// since a name said alone is a second of sound a model writes down as whatever word it resembles; and its first guess comes
+// sooner than a dictated phrase's, since a guess is what answers the person while they are still speaking.
 export const SpeechClientMessageSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("begin"), id: z.number() }),
     z.object({ type: z.literal("end"), id: z.number(), keep: z.number() }),
@@ -131,18 +131,21 @@ export type SpeechServerMessage = z.infer<typeof SpeechServerMessageSchema>;
 // length, so nothing it sends is ever refused.
 export const MAX_SPEECH_SAMPLES = 60 * 16_000;
 
-// THE WAKE WORD: what a person says to the editor across the room to be heard without touching it ("Leon, fix the
-// build"). The editor listens for it on a device the person switched it on for, and hears it with this sandbox's own
-// model, so it is a word the model writes down: letters (any script), with a space, hyphen or apostrophe between them.
-export const WAKE_WORD_DEFAULT = "Leon";
+// WAKE WORDS: the names a person calls the sandbox's roles by from across the room ("Teni, fix the build"), each kept on
+// its role (schemas/roles.ts `wakeWord`; one for the whole sandbox until 2026-12-30). The editor listens for them on a device
+// the person switched it on for, and hears them with this sandbox's own model, so each is a word the model writes down:
+// letters (any script), with a space, hyphen or apostrophe between them.
 export const WakeWordSchema = z
     .string()
     .trim()
     .regex(/^[\p{L}\p{M}](?:[\p{L}\p{M}' -]{0,38}[\p{L}\p{M}])?$/u)
     .refine((word) => [...word].length >= 2, { message: "a wake word has at least two letters" });
 
+/** How many names a microphone waits for at once: each one more is one more word the room's talk can be taken for. */
+export const WAKE_WORDS_MAX = 4;
+
 // POST /speech/wake: one device's claim on a wake it just heard. Every device listening for the same person hears the
-// same "Leon", and each would open its own session; the first to claim within a few seconds is granted it and the rest
+// same name, and each would open its own session; the first to claim within a few seconds is granted it and the rest
 // stand down. A device keeps its own claims, so its next wake a moment later is never refused by its last one, and a
 // device in the middle of an exchange holds it longer, so a follow-up the other devices also hear stays with it. A hold
 // that long is not a deaf room elsewhere: a wake the holder does not claim within a moment is one it did not hear, and

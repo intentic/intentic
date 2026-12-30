@@ -30,8 +30,8 @@ export interface VadStream {
 
 export interface SpeechProcess {
     readonly load: (spec: RecognizerSpec) => Promise<void>;
-    // `name` is a word to listen for (speech-recognizers.ts).
-    readonly decode: (spec: RecognizerSpec, samples: Float32Array, priority?: SpeechPriority, name?: string) => Promise<string>;
+    // `names` are words to listen for (speech-recognizers.ts).
+    readonly decode: (spec: RecognizerSpec, samples: Float32Array, priority?: SpeechPriority, names?: readonly string[]) => Promise<string>;
     // A voice to its embedding (speaker-embedding.ts), behind every phrase: only a listener asks.
     readonly embed: (spec: EmbedderSpec, samples: Float32Array) => Promise<Float32Array>;
     // Opens a stream through the detector; it holds the process up until it is closed.
@@ -150,8 +150,8 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
                 models.holds(spec.engine);
             }
         },
-        decode: async (spec, samples, priority = "person", name) => {
-            const text = said(await order.ask(priority, { kind: "decode", spec, samples, ...(name === undefined ? {} : { name }) }), "text");
+        decode: async (spec, samples, priority = "person", names) => {
+            const text = said(await order.ask(priority, { kind: "decode", spec, samples, ...(names === undefined ? {} : { names }) }), "text");
             models.holds(spec.engine);
             return text;
         },

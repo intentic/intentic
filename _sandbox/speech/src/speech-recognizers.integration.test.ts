@@ -38,7 +38,7 @@ describe.skipIf(!present.runs)(present.title("Parakeet in the speech process"), 
             expect(speech.loaded("parakeet")).toBe(true);
             expect(await speech.decode(spec, new Float32Array(16_000 * 2))).toBe("");
             expect(await speech.decode(spec, fan())).toBe("");
-            expect(await speech.decode(spec, fan(), "person", "Leon")).toBe("");
+            expect(await speech.decode(spec, fan(), "person", ["Teni", "Max"])).toBe("");
         } finally {
             speech.close();
         }

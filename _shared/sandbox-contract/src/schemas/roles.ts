@@ -10,6 +10,8 @@ import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeS
 import { ceilingWords, ExtensionIdSchema, intersectCeilings, type ToolCeiling } from "./tool-ceiling.js";
 import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
 import { RevisionSchema, STALE_WRITE } from "./revisions.js";
+import { WAKE_WORDS_MAX, WakeWordSchema } from "./speech.js";
+import { VoicePicksSchema } from "./voice.js";
 // THE SHELVES A TURN HOLDS, fully resolved: no card carries them any more. A card's limits are an access profile that
 // lists it (schemas/access-profiles.ts `roles`), held like every other limit in the principal chain, so a turn's shelves
 // are the full toolbox under the ceiling of everything it acts for, its role's profile included (roles.ts
@@ -200,6 +202,13 @@ export const RoleSchema = z.object({
     harnessProfile: HarnessProfileSchema.optional().describe(
         "The harness profile a conversation wearing it runs on, whatever model serves it. Absent leaves it to the model's endpoint card and the sandbox.",
     ),
+    wakeWord: WakeWordSchema.optional().describe(
+        `The name you call it by aloud ("Teni, fix the build"), on a device where listening is switched on. It starts a conversation on this role, or goes on with one that answers to the name already. Two or three syllables wake it reliably; a short or everyday word wakes it by mistake. The first ${WAKE_WORDS_MAX} named roles are listened for. Absent, it cannot be called.`,
+    ),
+    // Never `voice`: a card kept that key until v1.200.0, and the daemon's store drops it from one written then.
+    voices: VoicePicksSchema.optional().describe(
+        "Which voice speaks its replies, by language. A language left out is spoken as the sandbox's own Voice settings say.",
+    ),
 });
 export type Role = z.infer<typeof RoleSchema>;
 // (2026-12-23) THE JOB A ROLE'S CONVERSATIONS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its setup is stored under
@@ -213,6 +222,48 @@ export const roleCardLadder = (card: Pick<Role, "id" | "models">, settings: Setu
 // role has no opinion: the caller decides, not "run nothing".
 export const roleModels = (card: Pick<Role, "id" | "models">, settings: SetupSettings, sources: readonly ModelSource[]): readonly ModelPin[] =>
     readyChain(sources, turnPins(ladderPins(roleCardLadder(card, settings), sources), sources));
+/* CALLED BY NAME (2026-12-30). A role a person gave a name is called by it from across the room; until then the sandbox had
+   one name of its own, for nobody in particular. */
+
+/** The roles a microphone waits for, by the order of the file: the first that have a name, one role to a name. */
+export const namedRoles = <Named extends Pick<Role, "wakeWord">>(roles: readonly Named[]): readonly (Named & { readonly wakeWord: string })[] => {
+    const taken = new Set<string>();
+    return roles
+        .filter((role): role is Named & { readonly wakeWord: string } => {
+            const name = role.wakeWord?.toLowerCase();
+            if (name === undefined || taken.has(name)) {
+                return false;
+            }
+            taken.add(name);
+            return true;
+        })
+        .slice(0, WAKE_WORDS_MAX);
+};
+
+/**
+ * Whose name a conversation answers to: the role it wears, where that has a name, else the first role that does, which so
+ * answers for the chats nobody named, a person's assistant on Home among them. Undefined where no role has a name.
+ */
+export const answeringRole = <Named extends Pick<Role, "id" | "wakeWord">>(
+    roles: readonly Named[],
+    actsAs: string | undefined,
+): (Named & { readonly wakeWord: string }) | undefined => {
+    const named = namedRoles(roles);
+    return named.find((role) => role.id === actsAs) ?? named[0];
+};
+
+/**
+ * The role a sandbox starts with, so there is a name to call the first time listening is switched on. A card like any
+ * other from there: renamed, given a model, a voice or accounts, or removed for good.
+ */
+export const STARTING_ROLE = { id: "teni", label: "Teni", capabilities: [], wakeWord: "Teni" } satisfies Role;
+
+/**
+ * The roles a chat nobody picked one for may be matched to by what it says (chat-route.ts). One that has a name and says
+ * nothing of what it is for waits to be called.
+ */
+export const matchableRoles = <Card extends Pick<Role, "wakeWord" | "brief" | "context" | "workspace">>(roles: readonly Card[]): readonly Card[] =>
+    roles.filter(({ wakeWord, brief, context, workspace }) => wakeWord === undefined || (brief ?? context ?? workspace?.startIn) !== undefined);
 // Which role a new chat belongs to is asked with what it runs on, in one reading: chat-route.ts.
 // The one stock role id; lives here because the daemon and the automations form are separate packages that must
 // agree on it exactly, or a Visitor chat pins to a card nobody creates.

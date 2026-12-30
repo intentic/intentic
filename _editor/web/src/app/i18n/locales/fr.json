@@ -5948,7 +5948,8 @@
                 "misheard": "Non envoyé, « {word} » n'a pas été entendu",
                 "notAdded": "Non ajouté, « {word} » n'a pas été entendu",
                 "lost": "Impossible de noter, répétez",
-                "timeout": "Dites « {word} » à nouveau"
+                "timeout": "Dites « {word} » à nouveau",
+                "next": "{word} vient ensuite"
             },
             "prompt": {
                 "blocked": "Cliquez n'importe où pour commencer",
@@ -5967,30 +5968,33 @@
                 "noMic": "Aucun micro",
                 "noMicDetail": "Aucun micro n'a répondu sur cet appareil. Branchez-en un, puis réactivez l'écoute.",
                 "cannotHear": "La sandbox n'entend pas",
-                "cannotHearDetail": "Cette sandbox ne reconnaît pas encore la parole, elle ne peut donc pas entendre « {word} ». Une mise à jour de la sandbox l'apporte.",
+                "cannotHearDetail": "Cette sandbox ne reconnaît pas encore la parole, elle ne peut donc pas entendre {word}. Une mise à jour de la sandbox l'apporte.",
                 "unsupported": "Écoute impossible ici",
                 "unsupportedDetail": "Cette page ne peut pas utiliser le micro : il lui faut une adresse sécurisée et un navigateur récent.",
                 "paused": "En pause jusqu'à {until}",
-                "pausedDetail": "N'écoute pas « {word} » jusqu'à {until}. Cliquez pour écouter de nouveau.",
+                "pausedDetail": "N'écoute pas {word} jusqu'à {until}. Cliquez pour écouter de nouveau.",
                 "starting": "Ouverture du micro…",
                 "startingDetail": "Demande du micro au navigateur.",
                 "elsewhere": "Un autre onglet écoute",
-                "elsewhereDetail": "Un autre onglet de ce navigateur écoute « {word} ».",
+                "elsewhereDetail": "Un autre onglet de ce navigateur écoute {word}.",
                 "blocked": "Cliquez pour écouter",
-                "blockedDetail": "Un navigateur ne laisse une page entendre qu'après un clic depuis son chargement. Cliquez n'importe où ici et elle écoute de nouveau « {word} ».",
+                "blockedDetail": "Un navigateur ne laisse une page entendre qu'après un clic depuis son chargement. Cliquez n'importe où ici et elle écoute de nouveau {word}.",
                 "goOn": "Continuez…",
-                "listeningDetail": "Écoute « {word} » sur cet appareil. Cliquez pour mettre en pause une heure.",
-                "listeningWithDetail": "Écoute « {word} » avec {mic}. Cliquez pour mettre en pause une heure.",
-                "speakingDetail": "N'écoute pas « {word} » pendant que l'agent parle. L'écoute reprend juste après.",
-                "dictatingDetail": "Le micro prend un message en dictée. Il écoute de nouveau « {word} » juste après.",
+                "listeningDetail": "Écoute {word} sur cet appareil. Cliquez pour mettre en pause une heure.",
+                "listeningWithDetail": "Écoute {word} avec {mic}. Cliquez pour mettre en pause une heure.",
+                "speakingDetail": "N'écoute pas {word} pendant que l'agent parle. L'écoute reprend juste après.",
+                "dictatingDetail": "Le micro prend un message en dictée. Il écoute de nouveau {word} juste après.",
                 "connecting": "Connexion…",
-                "connectingDetail": "Connexion à la sandbox qui écoute « {word} ».",
+                "connectingDetail": "Connexion à la sandbox qui écoute {word}.",
                 "loading": "Préparation…",
-                "loadingDetail": "La sandbox charge son modèle vocal. Ce que vous dites à « {word} » entre-temps est gardé.",
+                "loadingDetail": "La sandbox charge son modèle vocal. Ce que vous dites à {word} entre-temps est gardé.",
                 "downloading": "Préparation, {percent} %",
-                "downloadingDetail": "La sandbox télécharge son modèle vocal. Ce que vous dites à « {word} » entre-temps est gardé.",
-                "modelFailed": "N'entend pas « {word} »",
-                "modelFailedDetail": "La sandbox n'a pas pu télécharger son modèle vocal."
+                "downloadingDetail": "La sandbox télécharge son modèle vocal. Ce que vous dites à {word} entre-temps est gardé.",
+                "modelFailed": "N'entend pas {word}",
+                "modelFailedDetail": "La sandbox n'a pas pu télécharger son modèle vocal.",
+                "quoted": "« {name} »",
+                "nobody": "Aucun nom à écouter",
+                "nobodyDetail": "Aucun rôle n'a de nom pour l'appeler. Donnez-en un dans Sandbox ▸ Rôles."
             }
         },
         "effortScale": {
@@ -10500,6 +10504,20 @@
                 "otherLine": "« Corrige les bugs de la boutique en ligne. »"
             }
         },
+        "roleByVoice": {
+            "group": "À la voix",
+            "answersTo": "Répond à",
+            "noName": "Aucun nom",
+            "invalid": "Uniquement des lettres, avec une espace, un trait d'union ou une apostrophe entre elles.",
+            "short": "Un nom aussi court le réveille par erreur. Deux ou trois syllabes fonctionnent le mieux.",
+            "alike": "Trop proche de « {name} » pour les distinguer.",
+            "full": "{count} rôles ont déjà un nom, le maximum que l'on peut distinguer.",
+            "hint": {
+                "title": "Appelé par son nom, il ouvre un chat",
+                "says": "« {name}, regarde pourquoi les tests échouent. »",
+                "starts": "Nouveau chat en tant que {role}"
+            }
+        },
         "roleRunsOn": {
             "chats": "Ses chats",
             "ownModels": "Ses propres modèles",
@@ -13193,9 +13211,6 @@
             "keyFound": "Clé trouvée",
             "keyMissing": "Aucun secret enregistré sous ce nom",
             "sentTo": "Ce qu'il prononce est envoyé à {provider}.",
-            "wakeWord": "Mot d'éveil",
-            "wakeWordInvalid": "Uniquement des lettres, avec une espace, un trait d'union ou une apostrophe entre elles.",
-            "wakeWordShort": "Un mot aussi court le réveille par erreur. Deux ou trois syllabes fonctionnent le mieux.",
             "thisSandbox": "Ce sandbox",
             "services": "Avec leur propre clé",
             "connection": "Connexion",
@@ -13212,12 +13227,9 @@
                 "hearsItself": "Peut s'entendre",
                 "cutsOut": "Peut se couper tout seul"
             },
-            "wakeHint": {
-                "title": "Chacun active l'écoute sur son appareil",
-                "where": "Réglages ▸ Voix, sur chaque appareil"
-            },
             "dictationHint": {
-                "title": "Le mot d'éveil est toujours entendu par ce sandbox",
+                "title": "Les noms sont toujours entendus par cette sandbox",
+                "names": "Le nom d'un rôle",
                 "youSay": "Ce que vous dictez",
                 "picked": "Le modèle choisi ici"
             }
@@ -14245,6 +14257,7 @@
             "environmentHardware": "configuration requise, carte graphique, RAM, CPU, architecture, quel ordinateur peut le faire tourner",
             "environmentStateCopy": "copier les conversations, transcriptions, copie locale, dossier .intentic, sur mon ordinateur",
             "rolesNewChats": "routage, attribution automatique, rôle par défaut, identité",
+            "roleByVoice": "mot d'éveil, nom, voix, écouter, appeler",
             "messagesCard": "profil, avatar, visage, adresse, à propos de moi",
             "messagesDirectory": "me trouver, être trouvé, découvrir, public, visibilité, inconnus, inscription",
             "messagesVouches": "confiance, attestation, réputation, recommandation, identité vérifiée",
@@ -16325,12 +16338,12 @@
             "description": "Événements d’utilisation et enregistrements de cette interface, liés à votre compte. Le contenu de votre espace de travail est masqué."
         },
         "settingsVoice": {
-            "listen": "Écouter « {word} » sur cet appareil",
+            "listen": "Écouter les noms sur cet appareil",
             "pause": "Pause d'une heure",
             "resume": "Écouter de nouveau",
-            "word": "Mot d'éveil",
-            "wordMaintainer": "Le mot est choisi par une personne qui maintient cette sandbox.",
-            "wordChange": "Changer le mot dans Sandbox ▸ Agent ▸ Outils",
+            "names": "Noms",
+            "noNames": "Aucun pour l'instant",
+            "namesChange": "Changer les noms dans Sandbox ▸ Rôles",
             "mic": "Micro",
             "micDefault": "Celui du navigateur",
             "micUnnamed": "Micro {n}",
@@ -16340,7 +16353,7 @@
             "lastHeard": "Dernière phrase entendue",
             "heardName": "« {text} » : reconnu comme « {word} ».",
             "heardRequest": "« {text} » : transmis à l'agent.",
-            "heardTalk": "« {text} » : pas « {word} », donc ignoré.",
+            "heardTalk": "« {text} » : pas {word}, donc ignoré.",
             "heardNothing": "Un son sans paroles.",
             "heardNone": "Rien pour l'instant. Dites « {word}, … » et ce que le modèle a noté s'affiche ici.",
             "heardPrivacy": "Affiché sur cet écran uniquement, et oublié quand l'écoute s'arrête."
@@ -16375,7 +16388,7 @@
             "pushReach": "silencieux, résumé, regrouper, trop de notifications, sonne",
             "statusBadge": "badge, zone de notification, barre des tâches, favicon, titre de l'onglet, icône",
             "sounds": "signal sonore, audio, son, bip",
-            "wakeWord": "voix, microphone, micro, mains libres, écouter, parole",
+            "wakeWord": "voix, microphone, micro, mains libres, écouter, parole, mot d'éveil, nom",
             "voiceSend": "voix, parler, mains libres, envoi automatique, confirmer avant d'envoyer, relire, micro",
             "productAnalytics": "télémétrie, suivi, données d'utilisation, désactiver",
             "exportData": "télécharger, sauvegarde, RGPD, export",
@@ -16739,7 +16752,7 @@
             },
             "micNames": {
                 "title": "Les noms apparaissent dès qu'un micro est autorisé",
-                "listen": "Écouter le mot",
+                "listen": "Écoutez les noms",
                 "dictate": "Ou dicter une fois",
                 "names": "Chacun par son nom"
             }

@@ -6,7 +6,7 @@ import { createApp } from "../app.js";
 import { guardrailsFake } from "../guardrails/guardrails.testing.js";
 import { clientFor } from "../harness/route-client.testing.js";
 import { inertAudit, services } from "../harness/route-services.testing.js";
-import { memorySettingsStore } from "../harness/route-stores.testing.js";
+import { memoryRolesStore, memorySettingsStore } from "../harness/route-stores.testing.js";
 import { fileGpuPause } from "../hosts/gpu/gpu-pause.js";
 
 const REASON = "rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141).";
@@ -87,4 +87,22 @@ test("what a question gets while the owner is away is read off the guardrails, a
     await client.settings.patch({ whenAway: { ...read.whenAway, questions: "decide", afterMinutes: 45 } });
     expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 45 });
     expect((await client.settings.get()).whenAway.questions).toBe("defer");
+});
+
+// (2026-12-30) One name for the whole sandbox until then: a phone's app and a tab already open still listen for it.
+test("the name to call is the first a role has, served with the voice settings and never stored in them", async () => {
+    const sandboxSettings = memorySettingsStore();
+    const roles = memoryRolesStore([
+        { id: "quiet", capabilities: [] },
+        { id: "max", capabilities: [], wakeWord: "Max" },
+        { id: "teni", capabilities: [], wakeWord: "Teni" },
+    ]);
+    const client = clientFor(createApp(services({ sandboxSettings, roles, audit: inertAudit(), guardrails: await guardrailsFake() })));
+    const { voice } = await client.settings.get();
+    expect(voice.wake).toEqual({ word: "Max" });
+
+    await client.settings.patch({ voice: { ...voice, wake: { word: "Leon" }, voices: { en: "kokoro/am_michael" } } });
+    expect((await sandboxSettings.get()).voice).toMatchObject({ voices: { en: "kokoro/am_michael" } });
+    expect((await sandboxSettings.get()).voice).not.toHaveProperty("wake");
+    expect((await client.settings.get()).voice.wake).toEqual({ word: "Max" });
 });

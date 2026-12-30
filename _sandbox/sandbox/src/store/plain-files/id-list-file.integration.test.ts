@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { rename } from "../evolution/conversions.js";
 import { defineDocument } from "../evolution/documents.js";
@@ -16,7 +16,7 @@ const listAt = async (content: unknown): Promise<string> => {
 
 const Card = z.object({ id: z.string(), name: z.string() });
 
-test("an upsert keeps the replaced entry's keys this build does not know, and leaves unreadable entries alone", async () => {
+test("an upsert keeps the replaced entry's place and its keys this build does not know, and leaves unreadable entries alone", async () => {
     const path = await listAt([
         { id: "a", name: "Ada", accounts: ["gh"] },
         { id: "b", name: 7 },
@@ -25,9 +25,22 @@ test("an upsert keeps the replaced entry's keys this build does not know, and le
     expect(await store.list()).toEqual([{ id: "a", name: "Ada" }]);
     await store.upsert({ id: "a", name: "Ada L." });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
-        { id: "b", name: 7 },
         { id: "a", name: "Ada L.", accounts: ["gh"] },
+        { id: "b", name: 7 },
     ]);
+});
+
+test("a file never written holds what it starts with, which its first write keeps and a removal ends", async () => {
+    const starts = [{ id: "a", name: "Ada" }];
+    const at = async () => join(dirname(await listAt([])), "never-written.json");
+    const added = idListFile(await at(), Card, undefined, undefined, starts);
+    expect(await added.list()).toEqual(starts);
+    await added.upsert({ id: "b", name: "Bo" });
+    expect(await added.list()).toEqual([...starts, { id: "b", name: "Bo" }]);
+
+    const removed = idListFile(await at(), Card, undefined, undefined, starts);
+    expect(await removed.remove("a")).toBe(true);
+    expect(await removed.list()).toEqual([]);
 });
 
 test("the document's conversions run per entry before validation", async () => {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { writeFileAtomic } from "@intentic/base/fs";
+import { parseJsonWith } from "@intentic/base/json";
 import { DEV_VERSION, isNewer } from "@intentic/sandbox-contract/state/versions";
 import { z } from "zod";
 import { version } from "../version.js";
@@ -33,6 +34,16 @@ const NewestRunOnDisk = z.object({
     engine: z.number().optional().catch(undefined),
     digest: z.string().optional().catch(undefined),
 });
+
+/**
+ * Whether the newest release a stamp names is `release` or one before it, for a step that keeps what an older sandbox
+ * had: a sandbox stamped with no release (a first boot, or only ever run by a dev build) is a new one. Read as text,
+ * since a step runs before the stamp moves.
+ */
+export const lastRanUpTo = (stamp: string | undefined, release: string): boolean => {
+    const ran = stamp === undefined ? undefined : parseJsonWith(stamp, NewestRunOnDisk)?.version;
+    return ran !== undefined && ran !== DEV_VERSION && !isNewer(ran, release);
+};
 
 // Undefined until recordNewestRun runs; after that, the newest version seen.
 let newest: string | undefined;

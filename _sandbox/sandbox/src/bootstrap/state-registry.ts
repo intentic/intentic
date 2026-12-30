@@ -115,6 +115,7 @@ import { panelRecordsDocument } from "../processes/panel-records.js";
 import { productUsageDocument } from "../product-usage/usage-tally.js";
 import { pushDocument } from "../push/push-store.js";
 import { resultLedgerDocument } from "../results/result-ledger.js";
+import { firstRoleStep } from "../roles/first-role-step.js";
 import { roleAccessStep } from "../roles/role-access-step.js";
 import { roleKitsFolderStep } from "../roles/roles-folder-step.js";
 import { rolesDocument } from "../roles/roles-store.js";
@@ -435,6 +436,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         foldSyncEnrollmentsStep,
         gpuPauseStep,
         contactTasksStep,
+        firstRoleStep,
         roleAccessStep,
         roleKitsFolderStep,
         safetyCardLinesStep,

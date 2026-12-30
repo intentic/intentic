@@ -191,8 +191,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         id: `wake-word`,
         slug: `notifications`,
         partLabel: () => t(`settings.section.voice`),
-        title: () => t(`settings.settingsVoice.word`),
-        terms: () => [t(`settings.search.wakeWord`)],
+        title: () => t(`settings.settingsVoice.listen`),
+        terms: () => [t(`settings.settingsVoice.names`), t(`settings.search.wakeWord`)],
         shown: (reader) => !reader.phone,
     },
     {

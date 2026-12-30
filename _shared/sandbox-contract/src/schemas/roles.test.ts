@@ -3,7 +3,7 @@ import type { ModelSource } from "../models/model-pins.js";
 import { ModelRoleSchema } from "../models/model-roles.js";
 import type { ModelPin } from "./agent.js";
 import { automationJob } from "./automations.js";
-import { roleJob, roleModels } from "./roles.js";
+import { answeringRole, matchableRoles, namedRoles, type Role, roleJob, roleModels, STARTING_ROLE } from "./roles.js";
 
 // What a role runs on is where its job stands on the model ladder. The job's id is stored in settings, so how it is made is
 // pinned here, and a role on no rung has to answer "nothing", never "no models".
@@ -45,5 +45,30 @@ describe(`what a role runs on`, () => {
 
     test(`is the list its card still holds, where one could not be moved`, () => {
         expect(roleModels({ id: `x-grow`, models: [opus] }, settings, [CLAUDE, DEVIN])).toEqual([opus]);
+    });
+});
+
+describe(`the names there are to call`, () => {
+    const card = (id: string, wakeWord?: string) => ({ id, ...(wakeWord === undefined ? {} : { wakeWord }) });
+    const ids = (roles: readonly { readonly id: string }[]) => roles.map(({ id }) => id);
+
+    test(`are the first four, in the order of the file, and one role's each`, () => {
+        const roles = [card(`quiet`), card(`max`, `Max`), card(`other-max`, `max`), card(`teni`, `Teni`), card(`kira`, `Kira`), card(`oskar`, `Oskar`), card(`late`, `Bruno`)];
+        expect(ids(namedRoles(roles))).toEqual([`max`, `teni`, `kira`, `oskar`]);
+    });
+
+    test(`a conversation answers to its own role's, else to the first`, () => {
+        const roles = [card(`quiet`), card(`teni`, `Teni`), card(`max`, `Max`)];
+        expect(answeringRole(roles, `max`)?.wakeWord).toBe(`Max`);
+        expect(answeringRole(roles, `quiet`)?.wakeWord).toBe(`Teni`);
+        expect(answeringRole(roles, undefined)?.wakeWord).toBe(`Teni`);
+        expect(answeringRole([card(`quiet`)], `quiet`)).toBeUndefined();
+    });
+
+    test(`a role with nothing but a name is matched to no chat; one that says what it is for still is`, () => {
+        const briefed = { ...STARTING_ROLE, id: `max`, brief: `Reviews pull requests.` };
+        const homed = { ...STARTING_ROLE, id: `docs`, workspace: { startIn: `docs` } };
+        const roles: readonly Role[] = [STARTING_ROLE, briefed, homed, { id: `quiet`, capabilities: [] }];
+        expect(ids(matchableRoles(roles))).toEqual([`max`, `docs`, `quiet`]);
     });
 });

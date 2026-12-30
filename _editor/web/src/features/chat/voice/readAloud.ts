@@ -70,10 +70,14 @@ export const readAloudNotice = (view: ReadAloudView, read: Reading | undefined, 
     return { kind: `condition`, tone: `info`, icon: `spinner`, spin: true, title: t(`chat.readAloud.preparing`), detail: which, actions };
 };
 
-/** Reads `text` aloud as the reply `key`; a failure is reported in the lane with the player's reason. */
-export const readAloud = async (text: string, key: string, player: SpeechPlayer = useSpeechPlayer()): Promise<void> => {
+/** Reads `text` aloud as the reply `key`, in the voice of the conversation it is in; a failure is reported in the lane with the player's reason. */
+export const readAloud = async (
+    text: string,
+    { key, conversationId }: { readonly key: string; readonly conversationId: string | undefined },
+    player: SpeechPlayer = useSpeechPlayer(),
+): Promise<void> => {
     reading.value = { key, excerpt: excerptOf(text) };
-    const end = await player.say(text, { key, as: `read`, lang: navigator.language });
+    const end = await player.say(text, { key, as: `read`, lang: navigator.language, conversationId });
     if (reading.value?.key === key) {
         reading.value = undefined;
     }

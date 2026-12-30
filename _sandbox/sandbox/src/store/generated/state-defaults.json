@@ -988,6 +988,15 @@
           }
         },
         "since": "2026-12-03"
+      },
+      {
+        "value": {
+          "interrupt": false,
+          "replies": true,
+          "speed": 1,
+          "voices": {}
+        },
+        "since": "unreleased"
       }
     ],
     "whenAway": [

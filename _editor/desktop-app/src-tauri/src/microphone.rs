@@ -1,8 +1,9 @@
 /* THE MICROPHONE, THE CAMERA AND THE SCREEN, FOR THE WORKSPACE'S OWN PAGE AND NOTHING ELSE (2026-10-13; the camera and the
  * screen 2026-12-27, for calls between sandboxes).
  *
- * The workspace's page can listen for its wake word ("Leon") and do everything about it itself: the microphone through
- * getUserMedia, the transcription in an AudioWorklet (wake.rs has the rest). It holds a call the same way, over WebRTC.
+ * The workspace's page can listen for the names its roles are called by and do everything about it itself: the microphone
+ * through getUserMedia, the transcription in an AudioWorklet (wake.rs has the rest). It holds a call the same way, over
+ * WebRTC.
  * What the page cannot do is answer the webview's question about either. WebView2 asks the reader in a prompt of its own,
  * once per origin, over a window that is often hidden in the tray, where nobody answers it; WebKitGTK refuses every such
  * request outright unless the app answers it. So the app answers, for the workspace face alone (windows.rs

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type BuiltInRoleId, isBuiltInRole, type Role, RoleConflictSchema, type RolesList } from "@intentic/sandbox-contract/schemas/roles";
+import { type BuiltInRoleId, isBuiltInRole, matchableRoles, type Role, RoleConflictSchema, type RolesList } from "@intentic/sandbox-contract/schemas/roles";
 import {
     Await,
     Button,
@@ -23,6 +23,7 @@ import RoleSelector from "./RoleSelector.vue";
 import RoleForm, { type RoleDraft } from "./RoleForm.vue";
 import RolesExplainer from "./RolesExplainer.vue";
 import RolesOutline from "./RolesOutline.vue";
+import { keepsName } from "./speaks/roleName";
 import BuiltInRolePanel from "./BuiltInRolePanel.vue";
 import { bringPanelUp } from "../../../lib/geometry/panelUp";
 import { builtInRoleView, builtInRoleViews } from "../../../models/sandbox/roles/builtInRoles";
@@ -92,6 +93,8 @@ const draftOf = (role: Role): RoleDraft => ({
     models: [...(role.models ?? [])],
     omitNotes: omittedNotesOf(role),
     harnessProfile: role.harnessProfile,
+    wakeWord: role.wakeWord ?? ``,
+    voices: { ...role.voices },
 });
 
 // Marks a draft change as not-an-edit (opening a role, following the stored role, or writing back a committed rename),
@@ -272,6 +275,8 @@ const cardFrom = (state: RoleDraft): Role => {
         // Same rule: a role following the sandbox stores nothing, not a restated default.
         ...(state.systemPromptMode !== undefined ? { systemPromptMode: state.systemPromptMode } : {}),
         ...runsOn(state),
+        ...(state.wakeWord === `` ? {} : { wakeWord: state.wakeWord }),
+        ...(Object.keys(state.voices).length > 0 ? { voices: { ...state.voices } } : {}),
     };
 };
 
@@ -377,6 +382,8 @@ const ROLE_FIELDS = new Map([
     [`harnessProfile`, () => t(`sandbox.harnessProfile.runsAs`)],
     [`systemPromptMode`, () => t(`sandbox.roleKitFields.rolesSystemPrompt`)],
     [`omitNotes`, () => t(`sandbox.roleBriefingFields.sentEveryMessage`)],
+    [`wakeWord`, () => t(`sandbox.roleByVoice.answersTo`)],
+    [`voices`, () => t(`sandbox.agentVoice.voice`)],
 ]);
 const roleField = (field: string): string => ROLE_FIELDS.get(field)?.() ?? field;
 
@@ -386,7 +393,8 @@ const autosaveError = computed((): NoticeModel | undefined =>
     draft.value === undefined ? undefined : autosaveNotice(autosaveOf(roleKey(draft.value.original)), t(`sandbox.sandboxRoles.couldntSaveRole`), roleField),
 );
 
-// Renaming includes the open draft so it keeps a switch flipped a moment ago, and goes the way its changes do.
+// Renaming includes the open draft so it keeps a switch flipped a moment ago, and goes the way its changes do. A role
+// called by its own name is called by the new one, where that can be listened for.
 const renameOf =
     (role: ListedRole) =>
     async (name: string): Promise<void> => {
@@ -396,9 +404,10 @@ const renameOf =
             await save.mutateAsync({ ...role, label: name });
             return;
         }
-        await writeRole(on, { ...open, label: name }, () => undefined);
+        const renamed = { label: name, wakeWord: open.wakeWord === open.label && keepsName(name, role.id, roles.value) ? name : open.wakeWord };
+        await writeRole(on, { ...open, ...renamed }, () => undefined);
         quietly(() => {
-            open.label = name;
+            Object.assign(open, renamed);
         });
     };
 
@@ -408,6 +417,8 @@ const renameOf =
 // choose between.
 const { settings, patch } = useSandboxSettings();
 const roleRouting = computed(() => settings.value?.roleRouting ?? true);
+// A role that is only called by name is none a chat could be matched to.
+const matchable = computed(() => matchableRoles(roles.value).length > 0);
 const setRoleRouting = (on: boolean): void => {
     patch({ roleRouting: on });
 };
@@ -438,7 +449,7 @@ const confirmRemove = async (): Promise<void> => {
 <template>
     <div class="flex flex-col gap-6">
         <DetailSwitch v-if="!detail.hosted && detail.offered.value" v-model="level" page class="self-end" :label="t(`shared.roles`)" />
-        <RowGroup v-if="settings !== undefined && roles.length > 0" data-setting="roles-new-chats" :label="t(`sandbox.sandboxRoles.newChats`)">
+        <RowGroup v-if="settings !== undefined && matchable" data-setting="roles-new-chats" :label="t(`sandbox.sandboxRoles.newChats`)">
             <Row icon="users" :title="t(`sandbox.sandboxRoles.matchNewChatsTo`)">
                 <template #hint>
                     <HintLanes

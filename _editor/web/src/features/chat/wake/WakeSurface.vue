@@ -6,14 +6,16 @@
      - where the words are bound and what sends them, once they are written down. The buttons are named with the words that
        press them by voice, and light while one is said.
      It draws the moment it is handed (wakeMoment.ts) and holds none of its own; WakeCard.vue places it.
-     Seated in Home's text area (wakeSeat.ts) it is that box's first lines: no card of its own, no place to pick, since all
-     that is said there is the assistant's, and no voice on the string, which runs along the head of the box (HomeEar.vue). -->
+     Seated in Home's text area (wakeSeat.ts) it is that box's first lines: no card of its own, no place to pick, since what
+     is said there is the assistant's unless another role was called, and no voice on the string, which runs along the head of
+     the box (HomeEar.vue). -->
 <script setup lang="ts">
 import { Button, Icon, SegmentedControl } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { CALLED_MS, FOLLOWING_MS, type MissedWake, type WakeReadiness } from "../../../models/voice/useWakeListener";
+import ModelRun from "../../../parts/providers/ModelRun.vue";
 import { useVoiceFrames } from "./useVoiceFrames";
 import { GLANCE_MS, type PendingWake, type SentWake } from "./wakeDelivery";
 import type { WakeMoment } from "./wakeMoment";
@@ -23,7 +25,7 @@ import { placeLabel, wakeLine, wakePrompt } from "./wakeWords";
 
 const { moment, word, voice, readiness, pending, sent, missed, trouble, enterSends = false, seated = false } = defineProps<{
     moment: WakeMoment;
-    /** The name it answers to. */
+    /** The name it was said to. */
     word: string;
     voice: () => number;
     readiness: WakeReadiness;
@@ -164,7 +166,8 @@ useVoiceFrames(
                 />
                 <div v-else :class="seated ? `h-2` : `h-4`"></div>
                 <div v-if="pending !== undefined" class="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3.5">
-                    <SegmentedControl v-if="!seated" v-model="place" wrap :options="places" :aria-label="t(`chat.wake.toLabel`)" class="-ml-2.5 [&>button]:py-1 [&>button]:text-xs" />
+                    <SegmentedControl v-if="!seated || pending.instead !== undefined" v-model="place" wrap :options="places" :aria-label="t(`chat.wake.toLabel`)" class="-ml-2.5 [&>button]:py-1 [&>button]:text-xs" />
+                    <ModelRun v-if="pending.to.runs !== undefined" :pin="pending.to.runs" mark class="text-xs text-muted" />
                     <div class="ml-auto flex items-center gap-2">
                         <Button size="small" thumb tier="quiet" :class="moment.presses === `cancel` && SAID" @click="emit(`cancel`)"
                             >{{ t(`chat.wake.cancel`) }}<kbd class="ui-keycap pointer-coarse:hidden">Esc</kbd></Button

@@ -5,6 +5,7 @@ import type { CompositionCore } from "../../composition.js";
 import { voiceSeams } from "../../endpoints/connected/connected-speech.js";
 import { createDictation, type Dictation } from "../../endpoints/connected/dictation.js";
 import { shortOfMemory } from "../../runners/fleet-advice.js";
+import { voicesFor } from "./conversation-voice.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { defineSlice } from "../../seams/slice.js";
 import { statePath } from "../../state-paths.js";
@@ -40,6 +41,7 @@ export const speechSlice = defineSlice<SpeechSlice>({
                 log: (message) => logger.info(`voice: ${message}`),
                 modelsMoved,
                 settings: async () => (await whole().sandboxSettings.get()).voice,
+                roleVoices: (conversationId) => voicesFor(whole(), conversationId),
                 secret: async (name) => (await whole().secretRegistry()).find((secret) => secret.name === name)?.value,
                 spokenReply: (ask) => composeSpokenReply(whole(), ask),
                 ...voiceSeams(whole),

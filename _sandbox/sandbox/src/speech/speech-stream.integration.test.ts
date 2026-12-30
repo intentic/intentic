@@ -24,8 +24,8 @@ const READY: SpeechStatus = { provisioned: true, model: "ready", engine: "parake
 interface Heard {
     readonly samples: number;
     readonly locale: string | undefined;
-    // The name it was listening for, on a wake listener's stream.
-    readonly name?: string;
+    // The names it was listening for, on a wake listener's stream.
+    readonly names?: readonly string[];
 }
 
 // A model that hears a phrase as how many samples it had, so a test can read what reached it off the text.
@@ -43,8 +43,8 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
             return status;
         },
         transcribe: async () => "",
-        hear: async (samples, locale, name) => {
-            heard.push({ samples: samples.length, locale, ...(name === undefined ? {} : { name }) });
+        hear: async (samples, locale, names = []) => {
+            heard.push({ samples: samples.length, locale, ...(names.length === 0 ? {} : { names }) });
             await new Promise((resolve) => setTimeout(resolve, options.delayMs?.(samples.length) ?? 0));
             return `heard ${samples.length}`;
         },
@@ -195,10 +195,10 @@ test("a phrase still being spoken is guessed at whole, again with each new stret
 });
 
 // Its model is held for as long as it listens, which no press or idle spell does; its first guess comes before a dictated
-// phrase's would; and every phrase is heard with the name in mind.
-test("a microphone waiting for its name keeps the model loaded while its socket is open, and is guessed at sooner, name in mind", async () => {
+// phrase's would; and every phrase is heard with the names in mind.
+test("a microphone waiting for names keeps the model loaded while its socket is open, and is guessed at sooner, every name in mind", async () => {
     const fake = fakeSpeech({ guessable: true });
-    const wire = await stand(fake.speech, "lang=pl-PL&for=wake&word=Leon");
+    const wire = await stand(fake.speech, "lang=pl-PL&for=wake&word=Teni&word=Max");
     await waitFor(() => expect(wire.said).toEqual([{ type: "status", status: READY }]));
     expect([fake.prepared, [...fake.kept]]).toEqual([[], ["pl-PL"]]);
     wire.send({ type: "begin", id: 1 });
@@ -207,19 +207,20 @@ test("a microphone waiting for its name keeps the model loaded while its socket 
     wire.send({ type: "end", id: 1, keep: 14_000 });
     await waitFor(() => expect(finals(wire.said)).toEqual([{ id: 1, text: "heard 14000" }]));
     expect(fake.heard).toEqual([
-        { samples: 15_000, locale: "pl-PL", name: "Leon" },
-        { samples: 14_000, locale: "pl-PL", name: "Leon" },
+        { samples: 15_000, locale: "pl-PL", names: ["Teni", "Max"] },
+        { samples: 14_000, locale: "pl-PL", names: ["Teni", "Max"] },
     ]);
     wire.socket.close();
     await waitFor(() => expect([...fake.kept]).toEqual([]));
 });
 
-test("a name no reader could have set is listened for as any other word is", async () => {
+test("a name no reader could have set is listened for as any other word is, and so is one past the most there are", async () => {
     const fake = fakeSpeech();
-    const wire = await stand(fake.speech, `lang=pl-PL&for=wake&word=${encodeURIComponent("Leon :9/x")}`);
+    const words = ["Teni :9/x", "Max", "Kira", "Ola", "Jarvis", "Leon"].map((word) => `word=${encodeURIComponent(word)}`).join("&");
+    const wire = await stand(fake.speech, `lang=pl-PL&for=wake&${words}`);
     wire.phrase(1, [frame(8_000)], 8_000);
     await waitFor(() => expect(finals(wire.said)).toHaveLength(1));
-    expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL" }]);
+    expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL", names: ["Max", "Kira", "Ola", "Jarvis"] }]);
 });
 
 test("a ping is answered, so a socket whose other end is gone is found out while nobody speaks", async () => {

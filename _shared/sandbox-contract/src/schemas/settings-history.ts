@@ -434,4 +434,7 @@ export const SETTINGS_HISTORY = [
     // carried into the guardrails by the daemon's boot step (guardrails/guardrails-from-settings-step.ts).
     ...dropAll(["actionRules", "admission", "contacts"]),
     at("whenAway", drop("questions")),
+    // The name the sandbox was called by (2026-12-30): each role has its own now, and the daemon's boot step
+    // (roles/first-role-step.ts) gives the one set here to the role that answers for it.
+    at("voice", drop("wake")),
 ] as const;

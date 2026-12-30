@@ -1,4 +1,4 @@
-import { isBuiltInRole, type Role, type RoleKit } from "@intentic/sandbox-contract/schemas/roles";
+import { isBuiltInRole, type Role, type RoleKit, STARTING_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
 import { automationsList } from "../../fixture/automations";
@@ -9,8 +9,10 @@ import { deskEdition, freshEdition } from "../../mode";
 // Where each starts is what decides who may talk to it (policy/role-home.ts), so the three cards cover the three
 // answers: one homed in each of two folders, and one at the root that only an unfenced person reaches. Between them they
 // show the lines a card says in the lengths people write: a short one, one that fills the field and carries no
-// repository, and none.
+// repository, and none. The role every sandbox starts with stands ahead of them; two of the three can be called by name,
+// one of them in a voice of its own.
 const codeRoles: Role[] = [
+    STARTING_ROLE,
     {
         id: `maya-support`,
         label: `Maya · Customer Care`,
@@ -18,6 +20,7 @@ const codeRoles: Role[] = [
         brief: `Answers customers: refunds, lost parcels, order questions.`,
         workspace: { startIn: `web/support` },
         systemPromptMode: `custom`,
+        wakeWord: `Maya`,
     },
     {
         id: `owen-growth`,
@@ -27,13 +30,15 @@ const codeRoles: Role[] = [
         workspace: { startIn: `web/site` },
         context: { repos: [] },
         briefing: { omit: [`map`, `delegation`] },
+        wakeWord: `Owen`,
+        voices: { en: `kokoro/am_michael` },
     },
     { id: `priya-ops`, label: `Priya · Operations`, capabilities: [`github-ops`, `stripe-ops`] },
 ];
 // The desk is one person with one assistant, so it has no team cards to pick between (fixture/openChats.ts says the
 // same of its tabs): the chat's rail would otherwise open on the code workspace's support, growth and ops leads.
-// A fresh sandbox has set up no team yet.
-export const demoRoles: Role[] = deskEdition || freshEdition ? [] : codeRoles;
+// A fresh sandbox has set up no team yet. Both have the role a sandbox starts with.
+export const demoRoles: Role[] = deskEdition || freshEdition ? [STARTING_ROLE] : codeRoles;
 
 // Upsert by id, as the daemon's role routes do; the list is the store, so a saved card is in the next read.
 export const saveRole = (card: Role): void => {

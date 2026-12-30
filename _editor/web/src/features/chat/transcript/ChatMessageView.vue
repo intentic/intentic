@@ -524,6 +524,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                     v-if="!live"
                     :text="message.text"
                     :read-key="message.id"
+                    :conversation-id="conversation.conversationId"
                     class="absolute right-1 bottom-0 focus-visible:opacity-100 aria-pressed:opacity-100 group-hover/reply:opacity-100"
                     :class="mobile ? `opacity-40` : `opacity-0`"
                 />

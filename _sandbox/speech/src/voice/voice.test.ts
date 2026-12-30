@@ -1,4 +1,4 @@
-import { type VoiceSettings, VoiceSettingsSchema, type VoiceStatus } from "@intentic/sandbox-contract/schemas/voice";
+import { type VoicePicks, type VoiceSettings, VoiceSettingsSchema, type VoiceStatus } from "@intentic/sandbox-contract/schemas/voice";
 import type { HttpFetch, VoiceChunk } from "./cloud-voices.js";
 import type { ModelState } from "../model-store.js";
 import type { VoiceModelStore } from "./voice-model-store.js";
@@ -40,6 +40,19 @@ test.each([
 ] satisfies [string, Partial<VoiceSettings>, string, string][])("%s", (_name, settings, language, expected) => {
     const speaker = speakerFor(settingsOf(settings), language);
     expect(speaker.kind === "local" ? speaker.voice.id : speaker.kind === "cloud" ? speaker.provider : speaker.kind).toBe(expected);
+});
+
+test("a role speaks a language in its own voice before the owner's pick for it, where that voice can still speak", () => {
+    const settings = settingsOf({ voices: { pl: "piper/pl_PL-gosia-medium" }, connection });
+    const idOf = (language: string, role: VoicePicks): string => {
+        const speaker = speakerFor(settings, language, { role });
+        return speaker.kind === "local" ? speaker.voice.id : speaker.kind;
+    };
+    expect(idOf("pl", { pl: "piper/pl_PL-darkman-medium" })).toBe("piper/pl_PL-darkman-medium");
+    expect(idOf("pl", { en: "kokoro/am_adam" })).toBe("piper/pl_PL-gosia-medium");
+    expect(idOf("pl", { pl: "elevenlabs/abc" })).toBe("piper/pl_PL-gosia-medium");
+    // Over a connection that would speak it, as a pick of the owner's is.
+    expect(idOf("en", { en: "kokoro/am_adam" })).toBe("kokoro/am_adam");
 });
 
 test("`<provider>/default` is the provider's own voice, whatever voice its settings name", () => {

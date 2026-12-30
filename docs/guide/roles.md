@@ -7,7 +7,7 @@ A role says which accounts an agent speaks through, where it starts and what it 
 
    | Tab | What you set |
    | --- | --- |
-   | Speaks as | Name, what it is for, and the accounts it signs in as |
+   | Speaks as | Name, what it is for, the accounts it signs in as, and the name and voice it answers with |
    | Access | The folder it starts in, and what it may reach |
    | Runs on | Which list on the model ladder its conversations use, and its repositories |
    | What it is told | System prompt and skills |
@@ -16,6 +16,17 @@ A role says which accounts an agent speaks through, where it starts and what it 
 4. In a conversation, pick the role with **Acts as**, or type `@role:`.
 
 Turn on **Match new chats to a role** to match a new conversation by its first message.
+
+## Call a role by name
+
+A new sandbox starts with one role, **Teni**, yours to rename or remove.
+
+1. On the role's **Speaks as** tab, type a name under **Answers to** and pick a voice.
+2. In **Settings ▸ Notifications & voice**, turn on **Listen for names on this device**.
+3. Say the name, then what you need.
+
+A name you call starts a conversation on that role, with its models. Said while that role's conversation is open, it
+goes on there. Up to four roles can have a name, and two names that sound alike are refused.
 
 ## Built-in roles
 
@@ -30,6 +41,7 @@ Turn on **Match new chats to a role** to match a new conversation by its first m
 - A tool the role may not use is not there at all.
 - A subagent, an agent that another agent starts, always takes that agent's role.
 - A role with no list on the model ladder leaves the model to the conversation. An automation uses its own list, whatever its role says.
+- A language you picked no voice for uses the sandbox's.
 - A folder limit prevents mistakes, not a shell. Turn **Commands** off if the agent must stay inside.
 - An agent that needs more can ask you. A shelf is a group of tools:
 

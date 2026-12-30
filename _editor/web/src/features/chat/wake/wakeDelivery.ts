@@ -1,3 +1,4 @@
+import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type Ref, ref, shallowRef } from "vue";
 import { track } from "../../../app/analytics";
 import type { WakeRequest } from "../../../models/voice/phraseGate";
@@ -5,7 +6,7 @@ import { alternativeOf, routeWake, type WakeRoute, type WakeSituation, type Wake
 import { askedForNew } from "../../../models/voice/wakeWord";
 import { saidToCard } from "./wakeMoment";
 
-// Where a request said to the agent by name goes, and the moment before it goes. The rule is wakeRoute.ts's; this is the
+// Where a request said to a role by name goes, and the moment before it goes. The rule is wakeRoute.ts's; this is the
 // doing: the words wait GLANCE_MS on a card that says where they are bound, which the reader may send at once, send to
 // the other place instead, or drop, and then they go; for a reader who sends spoken words themselves
 // (models/voice/voiceSend.ts), they wait on the card until sent or dropped. What it went to becomes the exchange under way (the thread),
@@ -19,6 +20,10 @@ import { saidToCard } from "./wakeMoment";
 // seconds from being sent as one. Words that pick one of the card's own choices, and words said back to the agent without
 // its name, answer it as before; any others wait for the reader's Send, whatever they set (`unsure`), and words the card
 // could not read at all go on to where they would without it.
+//
+// SOMEONE ELSE CALLED (2026-12-30). "Teni, fix the build … Max, review it" is two requests to two roles. A card about to go
+// by itself goes then; one that waits for the reader's Send stays, and the other request stands behind it (`nextUp`) until
+// it has gone or been dropped.
 // Free of the chat's own modules, which the shell wires in (WakeListener.vue), so
 // the doing can be pinned without a chat.
 
@@ -32,9 +37,11 @@ const SENT_SHOWN_MS = 4000;
 const CANCELLED_SHOWN_MS = 6000;
 
 /** One conversation open in this window, as the delivery reads it. */
-export interface WakeConversation extends WakeTarget {
+export interface WakeConversation extends Omit<WakeTarget, `answers`> {
     /** Its title, or undefined for a chat with none yet. */
     readonly title: string | undefined;
+    /** The name it answers to; undefined where any name reaches it. */
+    readonly name: string | undefined;
 }
 
 /** What the delivery needs of the chat around it. */
@@ -48,16 +55,18 @@ export interface DeliveryHost {
     readonly focused: () => WakeConversation | undefined;
     /** The person's assistant, while Home is on screen: there everything said is said to it. */
     readonly assistant: () => WakeConversation | undefined;
-    /** Starts a new session with these words, or empty; answers its id. */
-    readonly startNew: (text: string) => string;
+    /** Starts a new session with these words, or empty, on the role that answers to `name`; answers its id. */
+    readonly startNew: (text: string, name: string | undefined) => string;
+    /** The model a new session on the role that answers to `name` opens on, where it names one. */
+    readonly runsOn: (name: string | undefined) => ModelPin | undefined;
     /** Sends the words on in a conversation (shown, its turn started or the words queued). */
     readonly continueIn: (id: string, text: string) => void;
     /** Answers the card waiting in a conversation with the words; false when they cannot be read as an answer. */
     readonly answer: (id: string, text: string) => boolean;
     /** How the card waiting in a conversation reads the words: a choice of its own, the person's own answer, or none at all. */
     readonly reads: (id: string, text: string) => `choice` | `own` | undefined;
-    /** Says that the words were no answer to the card. */
-    readonly unclear: () => void;
+    /** Says that the words were no answer to the card of that conversation. */
+    readonly unclear: (id: string) => void;
     /** The next phrase is the request (for a new session opened with nothing in it yet). */
     readonly expectRequest: () => void;
     /** What is said next is more of the words on the card: for `ms`, until told otherwise (`true`), or no longer (`false`). */
@@ -77,11 +86,17 @@ export interface Destination {
     readonly route: WakeRoute;
     /** The conversation's title; undefined for a new session, or a chat with no title yet. */
     readonly title: string | undefined;
+    /** For a new session: the model its role names. */
+    readonly runs?: ModelPin | undefined;
 }
 
 /** Words waiting on the card. */
 export interface PendingWake {
     readonly text: string;
+    /** Whom they were said to: the name called, else the one the conversation they are bound for answers to. */
+    readonly name: string | undefined;
+    /** Whose request stands behind these, waiting for them to go. */
+    readonly next: string | undefined;
     readonly to: Destination;
     /** The other place they could go, offered as the switch. */
     readonly instead: Destination | undefined;
@@ -105,6 +120,12 @@ export interface SentWake {
     readonly at: number;
 }
 
+// What a card just put up has not had done to it yet.
+const FRESH = { next: undefined, until: undefined, switched: false, unsure: false } as const;
+
+const answersTo = (conversation: Pick<WakeConversation, `name`>, name: string | undefined): boolean =>
+    name === undefined || conversation.name === undefined || conversation.name === name;
+
 export class WakeDelivery {
     readonly pending: Ref<PendingWake | undefined> = shallowRef();
     readonly sent: Ref<SentWake | undefined> = shallowRef();
@@ -116,6 +137,8 @@ export class WakeDelivery {
     // The words on the card were said to the agent by name, rather than back to it.
     private byName = false;
     private readonly keeping = new Set<KeepReason>();
+    // Requests to somebody else, said while words waited on the card, in the order they were said.
+    private readonly nextUp: WakeRequest[] = [];
     private stopClock: () => void = () => {};
     private stopSent: () => void = () => {};
     private stopCancelled: () => void = () => {};
@@ -124,8 +147,11 @@ export class WakeDelivery {
 
     /** Words said to the agent: routed, put on the card, and sent once its moment passes. */
     readonly heard = (request: WakeRequest): void => {
-        if (this.pending.value !== undefined) {
-            this.more(this.pending.value, request.text);
+        const waiting = this.pending.value;
+        if (waiting !== undefined) {
+            if (!this.toSomeoneElse(waiting, request)) {
+                this.more(waiting, request.text);
+            }
             return;
         }
         this.sent.value = undefined;
@@ -136,37 +162,39 @@ export class WakeDelivery {
         if (request.via === `called` && opened !== undefined) {
             // The request a new session was opened to wait for: it goes there, no question, and at once unless the
             // reader sends spoken words themselves.
-            const to = this.destination({ kind: `continue`, id: opened.id, why: `thread` });
+            const to = this.destination({ kind: `continue`, id: opened.id, why: `thread` }, opened.name);
             if (!this.host.waitsForSend()) {
-                this.go(request.text, to, false);
+                this.go({ text: request.text, name: opened.name, to, switched: false });
                 return;
             }
-            this.pending.value = { text: request.text, to, instead: undefined, until: undefined, switched: false, unsure: false };
+            this.pending.value = { ...FRESH, text: request.text, name: opened.name ?? request.name, to, instead: undefined };
             this.takeMore();
             this.host.notify(`waiting`, to, request.text);
             return;
         }
-        // On Home there is no session to ask for: "new session" is one more thing the assistant sorts out.
-        const asked = this.host.assistant() === undefined ? askedForNew(request.text) : undefined;
+        // Said back without a name, it is still the exchange under way they are speaking to.
+        const name = request.name ?? (this.thread.value === undefined ? undefined : this.host.lookup(this.thread.value.id)?.name);
+        // Home's assistant is asked for no session: "new session" is one more thing it sorts out.
+        const assistant = this.host.assistant();
+        const asked = assistant !== undefined && answersTo(assistant, request.name) ? undefined : askedForNew(request.text);
         const text = asked?.request ?? request.text;
         if (asked !== undefined && text === ``) {
-            // "Leon, new session" with nothing yet to put in it: open it, and take the next phrase as its request.
-            this.calledFor = this.host.startNew(``);
+            // "Teni, new session" with nothing yet to put in it: open it, and take the next phrase as its request.
+            this.calledFor = this.host.startNew(``, name);
             this.thread.value = { id: this.calledFor, at: this.host.now() };
             this.host.expectRequest();
             track(`voice_wake_routed`, { kind: `new`, why: `asked`, empty: true });
             return;
         }
-        const situation = this.situation(asked !== undefined, text);
+        const situation = this.situation(asked !== undefined, text, request.name);
         const route = routeWake(situation);
         const instead = alternativeOf(route, situation);
         this.pending.value = {
+            ...FRESH,
             text,
-            to: this.destination(route),
-            instead: instead === undefined ? undefined : this.destination(instead),
-            until: undefined,
-            switched: false,
-            unsure: false,
+            name: request.name ?? (route.kind === `new` ? name : this.host.lookup(route.id)?.name),
+            to: this.destination(route, name),
+            instead: instead === undefined ? undefined : this.destination(instead, name),
         };
         this.takeMore();
         if (this.waits()) {
@@ -204,9 +232,10 @@ export class WakeDelivery {
         if (waiting.text.trim() === ``) {
             // Edited down to nothing: the reader took it back.
             this.host.dropped();
-            return;
+        } else {
+            this.go(waiting);
         }
-        this.go(waiting.text, waiting.to, waiting.switched);
+        this.takeNext();
     };
 
     /** Sends the waiting words to the other place instead, after a fresh moment to read it. */
@@ -227,6 +256,14 @@ export class WakeDelivery {
         track(`voice_wake_cancelled`, {});
         this.clearPending();
         this.host.dropped();
+        this.takeNext();
+    };
+
+    /** Drops everything in flight and forgets the exchange under way: the conversations it speaks of are gone. */
+    readonly forget = (): void => {
+        this.nextUp.length = 0;
+        this.cancel();
+        this.thread.value = undefined;
     };
 
     /** Puts words a spoken "cancel" took off the card back on it. */
@@ -240,6 +277,7 @@ export class WakeDelivery {
     };
 
     readonly dispose = (): void => {
+        this.nextUp.length = 0;
         this.clearPending();
         this.forgetCancelled();
         this.stopSent();
@@ -253,8 +291,10 @@ export class WakeDelivery {
                 return;
             case `cancel`:
                 this.cancel();
-                this.cancelled.value = waiting;
-                this.stopCancelled = this.host.after(CANCELLED_SHOWN_MS, this.forgetCancelled);
+                if (this.pending.value === undefined) {
+                    this.cancelled.value = { ...waiting, next: undefined };
+                    this.stopCancelled = this.host.after(CANCELLED_SHOWN_MS, this.forgetCancelled);
+                }
                 return;
             case `instead`:
                 if (waiting.to.route.kind !== `new`) {
@@ -264,6 +304,39 @@ export class WakeDelivery {
             case undefined:
                 this.pending.value = { ...waiting, text: `${waiting.text.trimEnd()} ${text}`.trim() };
                 this.takeMore();
+        }
+    }
+
+    // Said while words wait on the card, to another role than theirs, or on top of what was; false for the card's own.
+    private toSomeoneElse(waiting: PendingWake, request: WakeRequest): boolean {
+        const last = this.nextUp.at(-1);
+        if (last !== undefined && request.via !== `wake` && (request.name ?? last.name) === last.name && saidToCard(waiting, request.text) === undefined) {
+            this.nextUp.splice(-1, 1, { ...last, text: `${last.text.trimEnd()} ${request.text}` });
+            return true;
+        }
+        if (request.name === undefined || waiting.name === undefined || request.name === waiting.name) {
+            return false;
+        }
+        this.nextUp.push(request);
+        if (this.waits()) {
+            this.pending.value = { ...waiting, next: this.nextUp[0]?.name };
+        } else {
+            this.sendNow();
+        }
+        return true;
+    }
+
+    // The card is free: whoever was called meanwhile has it now.
+    private takeNext(): void {
+        const next = this.nextUp.shift();
+        if (next === undefined) {
+            return;
+        }
+        this.heard(next);
+        if (this.pending.value === undefined) {
+            this.takeNext();
+        } else {
+            this.pending.value = { ...this.pending.value, next: this.nextUp[0]?.name };
         }
     }
 
@@ -314,10 +387,14 @@ export class WakeDelivery {
         this.keeping.delete(`reader`);
     }
 
-    private situation(askedForNewSession: boolean, text: string): WakeSituation {
+    private situation(askedForNewSession: boolean, text: string, name: string | undefined): WakeSituation {
         // A card that could not read words called out by name is not what they were said to.
-        const asked = <Target extends WakeTarget>(target: Target | undefined): Target | undefined =>
-            target?.asking === true && this.byName && this.host.reads(target.id, text) === undefined ? { ...target, asking: false } : target;
+        const asked = (conversation: WakeConversation | undefined): WakeTarget | undefined =>
+            conversation && {
+                ...conversation,
+                answers: answersTo(conversation, name),
+                asking: conversation.asking && !(this.byName && this.host.reads(conversation.id, text) === undefined),
+            };
         const thread = this.thread.value;
         const open = thread === undefined ? undefined : asked(this.host.lookup(thread.id));
         return {
@@ -330,17 +407,17 @@ export class WakeDelivery {
         };
     }
 
-    private destination(route: WakeRoute): Destination {
-        return { route, title: route.kind === `new` ? undefined : this.host.lookup(route.id)?.title };
+    private destination(route: WakeRoute, name: string | undefined): Destination {
+        return route.kind === `new` ? { route, title: undefined, runs: this.host.runsOn(name) } : { route, title: this.host.lookup(route.id)?.title };
     }
 
-    private go(text: string, to: Destination, switched: boolean): void {
+    private go({ text, name, to, switched }: Pick<PendingWake, `text` | `name` | `to` | `switched`>): void {
         const { route } = to;
         let id: string;
         if (route.kind === `answer`) {
             id = route.id;
             if (!this.host.answer(id, text)) {
-                this.host.unclear();
+                this.host.unclear(id);
                 this.thread.value = { id, at: this.host.now() };
                 return;
             }
@@ -348,7 +425,7 @@ export class WakeDelivery {
             id = route.id;
             this.host.continueIn(id, text);
         } else {
-            id = this.host.startNew(text);
+            id = this.host.startNew(text, name);
         }
         this.thread.value = { id, at: this.host.now() };
         this.host.hold();

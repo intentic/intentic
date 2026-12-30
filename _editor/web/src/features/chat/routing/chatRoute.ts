@@ -1,5 +1,5 @@
 import type { ChatRoute } from "@intentic/sandbox-contract/schemas/chat-route";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { matchableRoles, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { mentionPaths } from "@intentic/sandbox-contract/text/mentions";
 import { parsePinned } from "@intentic/sandbox-contract/models/model-pins";
 import { t } from "@intentic/ui/i18n";
@@ -193,10 +193,10 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
     const { roles } = useRoles();
     const { wearModelOf } = useWornModel();
     const { isGuest } = useTier();
-    // Off until settings load, so no call fires on a guess about a setting the owner may have turned off. With no
-    // roles there is nothing to route onto, and the question is skipped rather than answered `none`. A guest is never
-    // routed: its chat wears one of its own roles from the start, and the daemon refuses it the reading anyway.
-    const roleOn = computed(() => settings.value?.roleRouting === true && roles.value.length > 0 && !isGuest.value);
+    // Off until settings load, so no call fires on a guess about a setting the owner may have turned off. With no role a
+    // chat could be matched to there is nothing to route onto, and the question is skipped rather than answered `none`. A
+    // guest is never routed: its chat wears one of its own roles from the start, and the daemon refuses it the reading anyway.
+    const roleOn = computed(() => settings.value?.roleRouting === true && matchableRoles(roles.value).length > 0 && !isGuest.value);
 
     const cardOf = (id: string | undefined): Role | undefined => (id === undefined ? undefined : roles.value.find((role) => role.id === id));
 

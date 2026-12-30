@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type Role, STARTING_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { fileRolesStore, type RolesStore } from "./roles-store.js";
 
 // A store over a fresh temp path (the .intentic dir doesn't exist yet: the store must create it on write).
@@ -32,8 +32,17 @@ test("a written card holds only the owner's own words", async () => {
     const { store, path } = tempStore();
     await store.upsert({ id: "work", capabilities: ["reddit-work"], label: "Work Reddit", workspace: { startIn: "docs" } });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
+        { id: "teni", label: "Teni", capabilities: [], wakeWord: "Teni" },
         { id: "work", capabilities: ["reddit-work"], label: "Work Reddit", workspace: { startIn: "docs" } },
     ]);
+});
+
+test("a sandbox nobody has written a role in starts with one that has a name, and removing it is for good", async () => {
+    const { store, path } = tempStore();
+    expect(await store.list()).toEqual([STARTING_ROLE]);
+    await store.remove(STARTING_ROLE.id);
+    expect(await store.list()).toEqual([]);
+    expect(await fileRolesStore(path).list()).toEqual([]);
 });
 
 // A card from before 2026-09-05 names the devices it may use as `computers`: a restriction enforced by absence, so

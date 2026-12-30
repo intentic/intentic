@@ -29,9 +29,12 @@ const params = async (target: SandboxTarget): Promise<URLSearchParams | undefine
     return new URLSearchParams({ token: bearer.token, ...(connect === undefined ? {} : { connect }) });
 };
 
+/** What an address asks beside its auth: a list is the same key once for each. */
+export type SocketQuery = Readonly<Record<string, string | readonly string[]>>;
+
 // The daemon's base and the query an upgrade presents there, auth params and `extra` merged in; undefined when the
 // sandbox isn't reachable or the sign-in gate was dismissed.
-export const socketAddress = async (extra: Record<string, string> = {}): Promise<{ base: string; query: string } | undefined> => {
+export const socketAddress = async (extra: SocketQuery = {}): Promise<{ base: string; query: string } | undefined> => {
     // Captured here and carried down so the address is the same sandbox's the ticket was minted against.
     const target = currentSandboxTarget();
     if (target === undefined) {
@@ -42,13 +45,16 @@ export const socketAddress = async (extra: Record<string, string> = {}): Promise
         return undefined;
     }
     for (const [key, value] of Object.entries(extra)) {
-        auth.set(key, value);
+        auth.delete(key);
+        for (const each of typeof value === `string` ? [value] : value) {
+            auth.append(key, each);
+        }
     }
     return { base: target.base, query: auth.toString() };
 };
 
 // Full ws(s):// URL for `path` at `socketAddress`.
-export const socketUrl = async (path: string, extra: Record<string, string> = {}): Promise<string | undefined> => {
+export const socketUrl = async (path: string, extra: SocketQuery = {}): Promise<string | undefined> => {
     const address = await socketAddress(extra);
     return address === undefined ? undefined : `${address.base.replace(/^http/, `ws`)}${path}?${address.query}`;
 };

@@ -49,7 +49,6 @@ const talking = (settings: Partial<VoiceSettings> = {}) => {
                 interrupt: false,
                 speed: 1,
                 voices: {},
-                wake: { word: `Leon` },
                 ...settings,
             }),
             player: {

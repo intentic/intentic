@@ -5,7 +5,7 @@ import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { liveSocket, type LiveTiming, webSocketChannel } from "../../client/session/liveSocket";
-import { socketUrl } from "../../client/sandbox/streams/wsTicket";
+import { type SocketQuery, socketUrl } from "../../client/sandbox/streams/wsTicket";
 import { type PhraseEncoder, phraseEncoder, voiceOpus } from "./opusVoice";
 import { pcm16Of, wavOf16k } from "./voiceAudio";
 
@@ -69,9 +69,9 @@ export interface SpeechLinkDeps {
     // Whether what is said goes into a message, whose phrases the owner may have set a connection to write down. Off
     // unless a caller says so: a microphone waiting for its name keeps its sound on the sandbox.
     readonly dictates: boolean;
-    // The name this microphone waits for, for a sandbox to listen for it by ear and keep its model loaded meanwhile.
-    readonly wakeWord: string | undefined;
-    readonly socketUrl: (path: string, extra: Record<string, string>) => Promise<string | undefined>;
+    // The names this microphone waits for, for a sandbox to listen for them by ear and keep its model loaded meanwhile.
+    readonly wakeWords: readonly string[] | undefined;
+    readonly socketUrl: (path: string, extra: SocketQuery) => Promise<string | undefined>;
     readonly openSocket: (url: string) => WebSocket;
     readonly status: typeof sandboxRpc.speech.status;
     readonly raw: typeof sandboxRaw;
@@ -85,7 +85,7 @@ export interface SpeechLinkDeps {
 
 const DEFAULT_DEPS: SpeechLinkDeps = {
     dictates: false,
-    wakeWord: undefined,
+    wakeWords: undefined,
     socketUrl,
     openSocket: (url) => new WebSocket(url),
     status: (...call) => sandboxRpc.speech.status(...call),
@@ -99,8 +99,9 @@ const DEFAULT_DEPS: SpeechLinkDeps = {
 // What goes out on the stream: the protocol's messages as JSON, and a phrase's audio as the bytes themselves.
 type StreamOut = SpeechClientMessage | ArrayBuffer;
 
-// What a stream's address asks: its language, that it is dictation or waits for a name, and Opus where both ends speak it.
-type StreamAsk = { lang: string; for?: `message` | `wake`; word?: string; codec?: `opus` };
+// What a stream's address asks: its language, that it is dictation or waits for names, and Opus where both ends speak it.
+// compat(daemon<1.497.0): hears by ear for the first `word` alone; the others are still read off what it writes down.
+type StreamAsk = { lang: string; for?: `message` | `wake`; word?: readonly string[]; codec?: `opus` };
 
 // How a stream socket's ops become its frames.
 interface Framer {
@@ -136,9 +137,9 @@ const streamAddress = async (deps: SpeechLinkDeps, lang: string): Promise<{ read
     const asked: StreamAsk = { lang };
     if (deps.dictates) {
         asked.for = `message`;
-    } else if (deps.wakeWord !== undefined) {
+    } else if (deps.wakeWords !== undefined) {
         asked.for = `wake`;
-        asked.word = deps.wakeWord;
+        asked.word = deps.wakeWords;
     }
     if (opus) {
         asked.codec = `opus`;

@@ -10,7 +10,8 @@ import { type WakeMoment, wakeMoment, type WakeSnapshot } from "./wakeMoment";
 import WakeSurface from "./WakeSurface.vue";
 
 const HEADING = `Talking to the agent`;
-const NAME = `Leon`;
+const NAME = `Teni`;
+const OTHER = `Max`;
 
 // Two syllables a second, louder and quieter, and a breath every few.
 const voice = (): number => {
@@ -20,7 +21,19 @@ const voice = (): number => {
 
 const chat: Destination = { route: { kind: `continue`, id: `a`, why: `screen` }, title: `Suggest cleaner view detail alternatives for the settings page` };
 const fresh: Destination = { route: { kind: `new`, why: `asked` }, title: undefined };
-const card = (text: string, more: Partial<PendingWake> = {}): PendingWake => ({ text, to: chat, instead: fresh, until: undefined, switched: false, unsure: false, ...more });
+const onModel: Destination = { ...fresh, runs: { provider: `claude`, model: `claude-opus-5-6`, effort: `high` } };
+const card = (text: string, more: Partial<PendingWake> = {}): PendingWake => ({
+    text,
+    name: NAME,
+    next: undefined,
+    to: chat,
+    instead: fresh,
+    until: undefined,
+    switched: false,
+    unsure: false,
+    ...more,
+});
+const saying = (words: string, settled = false, name: string | undefined = undefined): Partial<WakeSnapshot> => ({ addressed: { words, settled, name } });
 const LONG = `Go through the checkout tests one by one and write down which of them fail on a slow machine. For each one say whether it waits on a timer or on the network, then fix the ones that wait on a timer and leave the rest alone. When that is done, run the whole suite three times in a row and tell me what is still not steady.`;
 const missed = (why: NonNullable<WakeSnapshot[`missed`]>[`why`], words = ``): Partial<WakeSnapshot> => ({ missed: { why, words } });
 const readying = (readiness: WakeReadiness): Partial<WakeSnapshot> => ({ readiness, held: true });
@@ -46,12 +59,14 @@ const runsOut = (span: number): number => (Math.floor(now.value / span) + 1) * s
 
 const shown = computed((): { readonly name: string; readonly now: Partial<WakeSnapshot> }[] => [
     { name: `called`, now: { mode: `called`, modeUntil: runsOut(CALLED_MS) } },
-    { name: `hearing`, now: { addressed: { words: `fix the build and run the tests`, settled: false } } },
-    { name: `writing`, now: { addressed: { words: `fix the build and run the tests again`, settled: true } } },
+    { name: `hearing`, now: saying(`fix the build and run the tests`) },
+    { name: `writing`, now: saying(`fix the build and run the tests again`, true) },
     { name: `waiting`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`) } },
     { name: `waiting-later`, now: { waitsForSend: true, pending: card(`How are you?`, { to: fresh, instead: chat }) } },
-    { name: `adding`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`), addressed: { words: `then open a pull`, settled: false } } },
-    { name: `said-send`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`), addressed: { words: `send it`, settled: false } } },
+    { name: `on-its-model`, now: { waitsForSend: true, mode: `adding`, pending: card(`Review what changed in the checkout.`, { to: onModel, instead: chat }) } },
+    { name: `adding`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`), ...saying(`then open a pull`) } },
+    { name: `said-send`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`), ...saying(`send it`) } },
+    { name: `someone-else`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`), ...saying(`review it`, false, OTHER) } },
     { name: `going`, now: { mode: `adding`, pending: card(`Fix the build and run the tests again.`, { until: runsOut(GLANCE_MS) }) } },
     { name: `held`, now: { mode: `adding`, pending: card(`Fix the build and run the tests again.`) } },
     { name: `not-added`, now: { waitsForSend: true, pending: card(`Fix the build and run the tests again.`), ...missed(`misheard`, `the onions are in the fridge`) } },

@@ -5948,7 +5948,8 @@
                 "misheard": "Not sent, didn't hear “{word}”",
                 "notAdded": "Not added, didn't hear “{word}”",
                 "lost": "Couldn't write that down, say it again",
-                "timeout": "Say “{word}” again"
+                "timeout": "Say “{word}” again",
+                "next": "{word} is next"
             },
             "prompt": {
                 "blocked": "Click anywhere to start",
@@ -5967,30 +5968,33 @@
                 "noMic": "No microphone",
                 "noMicDetail": "No microphone answered on this device. Plug one in, then switch listening on again.",
                 "cannotHear": "Sandbox can't hear",
-                "cannotHearDetail": "This sandbox cannot hear speech yet, so it cannot hear “{word}”. Updating the sandbox brings it.",
+                "cannotHearDetail": "This sandbox cannot hear speech yet, so it cannot hear {word}. Updating the sandbox brings it.",
                 "unsupported": "Can't listen here",
                 "unsupportedDetail": "This page cannot use the microphone: it needs a secure address and a current browser.",
                 "paused": "Paused until {until}",
-                "pausedDetail": "Not listening for “{word}” until {until}. Click to listen again now.",
+                "pausedDetail": "Not listening for {word} until {until}. Click to listen again now.",
                 "starting": "Opening the microphone…",
                 "startingDetail": "Asking this browser for the microphone.",
                 "elsewhere": "Listening in another tab",
-                "elsewhereDetail": "Another tab of this browser is the one listening for “{word}”.",
+                "elsewhereDetail": "Another tab of this browser is the one listening for {word}.",
                 "blocked": "Click to start listening",
-                "blockedDetail": "A browser lets a page hear only once it has been clicked since it loaded. Click anywhere here and it listens for “{word}” again.",
+                "blockedDetail": "A browser lets a page hear only once it has been clicked since it loaded. Click anywhere here and it listens for {word} again.",
                 "goOn": "Go on…",
-                "listeningDetail": "Listening for “{word}” on this device. Click to pause for an hour.",
-                "listeningWithDetail": "Listening for “{word}” with {mic}. Click to pause for an hour.",
-                "speakingDetail": "Not listening for “{word}” while the agent speaks. It listens again right after.",
-                "dictatingDetail": "The microphone is writing down a message. It listens for “{word}” again right after.",
+                "listeningDetail": "Listening for {word} on this device. Click to pause for an hour.",
+                "listeningWithDetail": "Listening for {word} with {mic}. Click to pause for an hour.",
+                "speakingDetail": "Not listening for {word} while the agent speaks. It listens again right after.",
+                "dictatingDetail": "The microphone is writing down a message. It listens for {word} again right after.",
                 "connecting": "Connecting…",
-                "connectingDetail": "Reaching the sandbox that listens for “{word}”.",
+                "connectingDetail": "Reaching the sandbox that listens for {word}.",
                 "loading": "Getting ready…",
-                "loadingDetail": "The sandbox is loading its speech model. What you say to “{word}” meanwhile is kept.",
+                "loadingDetail": "The sandbox is loading its speech model. What you say to {word} meanwhile is kept.",
                 "downloading": "Getting ready, {percent}%",
-                "downloadingDetail": "The sandbox is downloading its speech model. What you say to “{word}” meanwhile is kept.",
-                "modelFailed": "Can't hear “{word}”",
-                "modelFailedDetail": "The sandbox could not download its speech model."
+                "downloadingDetail": "The sandbox is downloading its speech model. What you say to {word} meanwhile is kept.",
+                "modelFailed": "Can't hear {word}",
+                "modelFailedDetail": "The sandbox could not download its speech model.",
+                "quoted": "“{name}”",
+                "nobody": "No name to listen for",
+                "nobodyDetail": "No role has a name to call it by. Give one a name in Sandbox ▸ Roles."
             }
         },
         "effortScale": {
@@ -10500,6 +10504,20 @@
                 "otherLine": "“Fixes bugs in the web shop.”"
             }
         },
+        "roleByVoice": {
+            "group": "By voice",
+            "answersTo": "Answers to",
+            "noName": "No name",
+            "invalid": "Use letters only, with a space, hyphen or apostrophe between them.",
+            "short": "A name this short wakes it by mistake. Two or three syllables work best.",
+            "alike": "Sounds too much like “{name}” to tell them apart.",
+            "full": "{count} roles have a name already, as many as can be told apart.",
+            "hint": {
+                "title": "Call it by name and it starts a chat",
+                "says": "“{name}, check why the tests fail.”",
+                "starts": "New chat as {role}"
+            }
+        },
         "roleRunsOn": {
             "chats": "Its chats",
             "ownModels": "Its own models",
@@ -13193,9 +13211,6 @@
             "keyFound": "Key found",
             "keyMissing": "No stored secret by that name",
             "sentTo": "What it speaks is sent to {provider}.",
-            "wakeWord": "Wake word",
-            "wakeWordInvalid": "Use letters only, with a space, hyphen or apostrophe between them.",
-            "wakeWordShort": "A word this short wakes it by mistake. Two or three syllables work best.",
             "thisSandbox": "This sandbox",
             "services": "With a key of their own",
             "connection": "Connection",
@@ -13212,12 +13227,9 @@
                 "hearsItself": "Can hear itself",
                 "cutsOut": "May cut itself off"
             },
-            "wakeHint": {
-                "title": "Each person switches listening on for their own device",
-                "where": "Settings ▸ Voice, on each device"
-            },
             "dictationHint": {
-                "title": "The wake word is heard on this sandbox either way",
+                "title": "Names are heard on this sandbox either way",
+                "names": "A role's name",
                 "youSay": "What you dictate",
                 "picked": "The model picked here"
             }
@@ -14245,6 +14257,7 @@
             "environmentHardware": "hardware requirements, graphics card, RAM, CPU, architecture, which computer can run it",
             "environmentStateCopy": "copy conversations, transcripts, local copy, .intentic folder, keep on my computer",
             "rolesNewChats": "routing, auto assign, default role, identity",
+            "roleByVoice": "wake word, name, voice, listen, call",
             "messagesCard": "profile, avatar, face, address, about me",
             "messagesDirectory": "find me, be found, discover, public, visibility, strangers, listing",
             "messagesVouches": "trust, attestation, reputation, endorsement, verified identity",
@@ -16325,12 +16338,12 @@
             "description": "Usage events and recordings of this interface, tied to your account. What's in your workspace is masked."
         },
         "settingsVoice": {
-            "listen": "Listen for “{word}” on this device",
+            "listen": "Listen for names on this device",
             "pause": "Pause for an hour",
             "resume": "Listen again",
-            "word": "Wake word",
-            "wordMaintainer": "A maintainer of this sandbox chooses the word.",
-            "wordChange": "Change the word in Sandbox ▸ Agent ▸ Tools",
+            "names": "Names",
+            "noNames": "None yet",
+            "namesChange": "Change names in Sandbox ▸ Roles",
             "mic": "Microphone",
             "micDefault": "Browser default",
             "micUnnamed": "Microphone {n}",
@@ -16340,7 +16353,7 @@
             "lastHeard": "Last heard",
             "heardName": "“{text}”: taken as “{word}”.",
             "heardRequest": "“{text}”: passed to the agent.",
-            "heardTalk": "“{text}”: not “{word}”, so ignored.",
+            "heardTalk": "“{text}”: not {word}, so ignored.",
             "heardNothing": "A sound with no words in it.",
             "heardNone": "Nothing yet. Say “{word}, …” and what the model wrote down shows here.",
             "heardPrivacy": "Shown on this screen only, and forgotten when listening stops."
@@ -16375,7 +16388,7 @@
             "pushReach": "quiet, silent, summary, batch, too many notifications, rings",
             "statusBadge": "badge, tray, taskbar, favicon, tab title, icon",
             "sounds": "chime, audio, sound, beep, ding",
-            "wakeWord": "voice, microphone, mic, hands-free, listen, speech",
+            "wakeWord": "voice, microphone, mic, hands-free, listen, speech, wake word, name",
             "voiceSend": "voice, speak, hands-free, auto send, send automatically, confirm before sending, review, microphone",
             "productAnalytics": "telemetry, tracking, usage data, opt out",
             "exportData": "download, backup, gdpr, takeout",
@@ -16739,7 +16752,7 @@
             },
             "micNames": {
                 "title": "Names show once a microphone is allowed",
-                "listen": "Listen for the word",
+                "listen": "Listen for names",
                 "dictate": "Or dictate once",
                 "names": "Each by its name"
             }

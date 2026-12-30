@@ -29,7 +29,7 @@ On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor,
 
 ## Speech and pictures
 
-Dictation and spoken replies run on the sandbox. **Local models ▸ Memory and downloads** (**Advanced**) lists those models and deletes their downloads. For a provider's model, connect OpenRouter or another OpenAI-compatible model server and pick it under **Sandbox ▸ Agent ▸ Tools ▸ Speech providers** (**Advanced**). The wake word is always heard on the sandbox.
+Dictation and spoken replies run on the sandbox. **Local models ▸ Memory and downloads** (**Advanced**) lists those models and deletes their downloads. For a provider's model, connect OpenRouter or another OpenAI-compatible model server and pick it under **Sandbox ▸ Agent ▸ Tools ▸ Speech providers** (**Advanced**). Names of [roles](roles.md) are always heard on the sandbox.
 
 An image model on such a connection draws for your agents once it is on the **Images** job's rung.
 

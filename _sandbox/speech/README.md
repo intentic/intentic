@@ -8,7 +8,7 @@ The routes stay in the daemon (`@intentic/sandbox`), which hands this package th
 
 - Each local engine runs in its own child process. Idle memory is freed, a native crash stays contained, and sherpa-onnx's ONNX Runtime never meets the one OCR loads.
 - One speech process serves everyone and does one thing at a time. A person's phrase goes before a listener's.
-- A microphone waiting for its name keeps the model loaded for as long as it listens, and its phrases are heard with a bias towards that name.
+- A microphone waiting for a role's name keeps the model loaded for as long as it listens, and its phrases are heard with a bias towards every name it waits for.
 - A phrase nobody speaks in is answered with no words before a model sees it.
 - Every model is pinned by size and sha256 and is never given its final name until the digest matches.
 - A provider that fails, or text the daemon says may not leave, falls back to this machine.

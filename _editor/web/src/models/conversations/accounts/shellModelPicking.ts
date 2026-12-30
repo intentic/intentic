@@ -16,7 +16,7 @@ import { runSpentUntil } from "./runServing";
 // must answer identically about which model a click spends.
 
 /* A (provider, model) pair, named the way the app names it — the ONE naming rule (providerCatalog.modelLabelFor). */
-const namedChoice = (selection: {
+export const namedChoice = (selection: {
     readonly provider: AgentProvider;
     readonly model: string;
     readonly account?: string | undefined;

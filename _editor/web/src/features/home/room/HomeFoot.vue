@@ -11,6 +11,7 @@ import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { homeTalkQuery } from "../../../lib/routes/homeTalk";
 import { useWakeListener } from "../../../models/voice/useWakeListener";
 import { voiceUnsupported } from "../../../models/voice/useVoiceInput";
+import { useWakeNames } from "../../../models/voice/wakeNames";
 import { wakeStatus } from "../../../models/voice/wakeStatus";
 import HomeDoor from "../../chat/panel/pane/HomeDoor.vue";
 import CarriedPhoneDoor from "../../phones/CarriedPhoneDoor.vue";
@@ -28,13 +29,13 @@ const { messages } = usePaneView();
 const listener = useWakeListener();
 const now = useNow(() => listener.pausedUntil.value !== undefined, 30_000);
 const status = computed(() => wakeStatus(listener, now.value));
-const word = computed(() => listener.word.value);
+const { assistant: word } = useWakeNames();
 const hears = computed(() => listener.phase.value === `listening` && listener.readiness.value.state === `ready`);
 const says = computed(() => {
     if (status.value === undefined) {
-        return t(`home.room.listen`, { word: word.value });
+        return t(`home.room.listen`, { word: word.value ?? `` });
     }
-    return hears.value && listener.mode.value === `wake` ? t(`home.room.sayName`, { word: word.value }) : status.value.label;
+    return hears.value && word.value !== undefined && listener.mode.value === `wake` ? t(`home.room.sayName`, { word: word.value }) : status.value.label;
 });
 const press = (): void => {
     if (status.value?.press === `settings`) {
@@ -53,7 +54,7 @@ const press = (): void => {
     <div class="home-tray flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 self-stretch rounded-full px-3.5 text-2xs text-subtle max-md:min-h-11" data-home-foot>
         <p v-if="block !== undefined" class="min-w-0 truncate text-warning" role="status">{{ block }}</p>
         <button
-            v-else-if="voiceUnsupported() === undefined"
+            v-else-if="voiceUnsupported() === undefined && (word !== undefined || listener.enabled.value)"
             type="button"
             role="switch"
             :aria-checked="listener.enabled.value"

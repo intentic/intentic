@@ -43,6 +43,6 @@ it.each<[SpeechEnd, string | undefined]>([
     };
     const { dismissReceipt, receipt } = useNotifications();
     dismissReceipt();
-    await readAloud(`The whole reply.`, `read:m1`, player);
+    await readAloud(`The whole reply.`, { key: `read:m1`, conversationId: `c1` }, player);
     expect([said, receipt.value?.detail]).toEqual([[`The whole reply.`], reported]);
 });

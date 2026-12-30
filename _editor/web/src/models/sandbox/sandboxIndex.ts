@@ -162,7 +162,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         title: () => t(`sandbox.agentChatPages.group`),
         terms: () => [t(`sandbox.agentChatPages.title`), t(`sandbox.search.agentChatPages`)],
     },
-    // The spoken half of hands-free; the listening half, this device's own wake word, is Settings ▸ Voice.
+    // The spoken half of hands-free; the listening half, this device's own switch, is Settings ▸ Voice.
     {
         id: `agent-voice`,
         ...TOOLS,
@@ -171,7 +171,6 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.agentVoice.replies`),
             t(`sandbox.agentVoice.interrupt`),
             t(`sandbox.agentVoice.speed`),
-            t(`sandbox.agentVoice.wakeWord`),
             t(`sandbox.agentVoice.voiceFor`),
             t(`sandbox.search.agentVoice`),
         ],
@@ -407,7 +406,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         shown: (reader) => reader.canShip,
     },
 
-    // Roles: whether a new chat is matched to one. The roles themselves are the page's list.
+    // Roles: the name and voice of the one the page opens on, and whether a new chat is matched to one. The roles
+    // themselves are the page's list.
+    {
+        id: `role-by-voice`,
+        slug: `roles`,
+        title: () => t(`sandbox.roleByVoice.group`),
+        terms: () => [t(`sandbox.roleByVoice.answersTo`), t(`sandbox.search.roleByVoice`)],
+    },
     {
         id: `roles-new-chats`,
         slug: `roles`,

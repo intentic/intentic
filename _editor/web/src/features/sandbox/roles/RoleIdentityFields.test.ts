@@ -17,6 +17,9 @@ jest.doMock(`../../extensions/useBrowserAccounts`, () => ({
     useBrowserAccounts: () => ({ accounts, loaded: computed(() => loaded.value), iconsWhile: () => computed(() => new Map()), refresh: async () => undefined }),
 }));
 
+// The name and the voice have a suite of their own (speaks/RoleByVoice.test.ts).
+jest.doMock(`./speaks/RoleByVoice.vue`, () => ({ default: { render: () => null } }));
+
 const { default: RoleIdentityFields } = await import("./RoleIdentityFields.vue");
 
 const account = (id: string, more: Partial<BrowserAccount> = {}): BrowserAccount => ({

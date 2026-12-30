@@ -9,11 +9,12 @@ import { type BrowserAccount, useBrowserAccounts } from "../../extensions/useBro
 import type { RoleDraft } from "./RoleForm.vue";
 import RoleAccountPicker from "./speaks/RoleAccountPicker.vue";
 import RoleAccountRow from "./speaks/RoleAccountRow.vue";
+import RoleByVoice from "./speaks/RoleByVoice.vue";
 import RoleSentence from "./speaks/RoleSentence.vue";
 import { type AccountLine, choiceLines, spokenLines } from "./speaks/roleAccounts";
 
-// A role's Speaks as tab: the one line a new chat is matched on, and the accounts it acts through. The draft is the
-// parent's, mutated in place (RoleForm.vue).
+// A role's Speaks as tab: the one line a new chat is matched on, the name it is called by and the voice it answers in, and
+// the accounts it acts through. The draft is the parent's, mutated in place (RoleForm.vue).
 
 const t = useT();
 
@@ -94,6 +95,7 @@ const signInMark = computed(() => ({
 <template>
     <div class="flex flex-col gap-6">
         <RoleSentence v-model="draft.brief" />
+        <RoleByVoice v-model:name="draft.wakeWord" v-model:voices="draft.voices" :role-id="draft.original" :label="draft.label" />
 
         <RowGroup :label="t(`sandbox.roleForm.speaksThrough`)">
             <template v-if="unread === undefined" #actions>

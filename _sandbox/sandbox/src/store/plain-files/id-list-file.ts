@@ -10,7 +10,7 @@ export interface IdListStore<T> {
     // All entries that validated, in file order.
     readonly list: () => Promise<T[]>;
     readonly get: (id: string) => Promise<T | undefined>;
-    // Matches by id; upserting an existing id replaces its entry.
+    // Matches by id; upserting an existing id replaces its entry where it stands.
     readonly upsert: (value: T) => Promise<void>;
     // True if an entry with that id existed and was removed.
     readonly remove: (id: string) => Promise<boolean>;
@@ -43,6 +43,8 @@ export const idListFile = <T extends { readonly id: string }>(
     schema: z.ZodType<T>,
     onInvalid?: (id: string, reason: string) => void,
     document?: DocumentSpec,
+    // What a file never written holds; its first write writes them too, so one removed from it stays removed.
+    starting: readonly T[] = [],
 ): EditableIdListStore<T> => {
     // `${id}\0${reason}` of every entry the previous read could not parse.
     let reported = new Set<string>();
@@ -70,7 +72,7 @@ export const idListFile = <T extends { readonly id: string }>(
             reported = unreadable;
             return raw;
         },
-        fallback: () => [],
+        fallback: () => [...starting],
         ...(document === undefined ? {} : { document }),
     });
     const read = async (): Promise<T[]> =>
@@ -88,7 +90,9 @@ export const idListFile = <T extends { readonly id: string }>(
             holdsAt(parsed, base);
             const written = before === undefined || parsed === undefined ? value : carryUnknown(before, parsed, value);
             revision = revisionOf(schema.safeParse(written).data ?? value);
-            return [...entries.filter((entry) => rawId(entry) !== value.id), written];
+            return before === undefined
+                ? [...entries, written]
+                : entries.flatMap((entry) => (entry === before ? [written] : rawId(entry) === value.id ? [] : [entry]));
         });
         return revision;
     };

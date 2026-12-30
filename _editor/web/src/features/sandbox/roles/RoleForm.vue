@@ -3,6 +3,7 @@ import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/h
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
+import type { VoicePicks } from "@intentic/sandbox-contract/schemas/voice";
 import { Notice, type NoticeModel, useRemembered } from "@intentic/ui";
 import { ref } from "vue";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
@@ -41,6 +42,10 @@ export interface RoleDraft {
     // Which harness profile its conversations run on whatever model serves them (Role.harnessProfile); undefined (Auto)
     // leaves it to the model's own card and the sandbox, and is stored as absent.
     harnessProfile: HarnessProfile | undefined;
+    // What it is called by aloud (Role.wakeWord), as it was typed; "" is a role with no name to call, stored as absent.
+    wakeWord: string;
+    // Which voice speaks its replies in a language (Role.voices); empty, stored as absent, is the sandbox's own.
+    voices: VoicePicks;
 }
 
 const { draft, accounts, connected, error, showRepositories } = defineProps<{

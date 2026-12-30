@@ -16,7 +16,7 @@ import { destinationLabel, wakeLine, wakePrompt } from "./wakeWords";
 // having the card in hand, and what a screen reader is told.
 //
 // Seated in a text area of its own (wakeSeat.ts: Home's), it is the box's own first lines, and leaves out what Home says
-// beside it: whether it listens (home/room/HomeFoot.vue), and where the words went, which is its list of requests.
+// beside it: whether it listens (home/room/HomeFoot.vue), and where words to the assistant went, which is its list of requests.
 
 const t = useT();
 
@@ -29,6 +29,7 @@ const { listener, delivery, seated = false } = defineProps<{
         | `modeUntil`
         | `pausedUntil`
         | `error`
+        | `names`
         | `word`
         | `level`
         | `opensAt`
@@ -46,8 +47,9 @@ const { listener, delivery, seated = false } = defineProps<{
 }>();
 const emit = defineEmits<{ open: [id: string] }>();
 
-const word = computed(() => listener.word.value);
 const pending = computed(() => delivery.pending.value);
+// Whom the words on the card were said to; without any, whom the reader is speaking to.
+const word = computed(() => pending.value?.name ?? listener.word.value);
 const voice = voiceOf(listener);
 
 /* ---- news of listening itself: switched on here, or the microphone gone from under it ---- */
@@ -109,7 +111,11 @@ const moment = computed(() =>
         news: seated ? undefined : news.value,
     }),
 );
-const drawn = computed(() => (seated && (moment.value?.kind === `sent` || moment.value?.kind === `blocked`) ? undefined : moment.value));
+const saidBeside = computed(() => {
+    const route = delivery.sent.value?.to.route;
+    return moment.value?.kind === `blocked` || (moment.value?.kind === `sent` && route?.kind !== `new` && route?.why === `home`);
+});
+const drawn = computed(() => (seated && saidBeside.value ? undefined : moment.value));
 // Why the last words went nowhere. Over a card it is told only of words said to that card, not of ones lost before it came up.
 const missedOver = ref(false);
 watch(listener.missed, (missed) => {

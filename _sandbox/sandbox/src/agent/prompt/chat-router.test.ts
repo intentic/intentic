@@ -264,6 +264,17 @@ test("a chat opened in a folder exactly one role works in is that role's, and on
 
 // Routing a fenced asker onto a role they cannot wear would open the chat on one that refuses every message, so the
 // candidates are cut to their own folders first — and a fence holding none ends the role half before any model is asked.
+test("a role that only has a name waits to be called: no chat is matched to it", async () => {
+    const teni: Role = { id: "teni", label: "Teni", capabilities: [], wakeWord: "Teni" };
+    await routeChat(services({ cards: [teni] }), ROLE_ONLY, undefined);
+    expect(ask).not.toHaveBeenCalled();
+
+    ask.mockResolvedValue("role: backend");
+    await routeChat(services({ cards: [teni, ...CARDS] }), ROLE_ONLY, undefined);
+    expect(ask.mock.calls[0]?.[0]).toContain("backend");
+    expect(ask.mock.calls[0]?.[0]).not.toContain("teni");
+});
+
 test("a fenced asker is routed only within their own folders, and none there means no call", async () => {
     expect(await routeChat(services(), { ...ROLE_ONLY, folder: "docs" }, ["docs/"])).toEqual({
         role: { id: "docs", reason: "Opened in docs, which docs works in." },

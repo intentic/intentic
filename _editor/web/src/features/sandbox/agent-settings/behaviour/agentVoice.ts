@@ -10,6 +10,7 @@ import {
     VOICE_ID,
     type VoiceId,
     type VoiceInfo,
+    type VoicePicks,
     type VoiceSettings,
     type VoicesView,
     voiceEngineOf,
@@ -18,16 +19,20 @@ import {
 import { formatCount, formatFixed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 
-// The Voice card's choices, worked out from the sandbox's answer to GET /speech/voices and the voice settings
+// The choices of the Voice card and of a role's own voice (roles/speaks/RoleByVoice.vue), worked out from the sandbox's answer to GET /speech/voices and the voice settings
 // (schemas/voice.ts). What speaks a language follows the daemon's own rule (speech/voice/voice.ts `speakerFor`): the
 // owner's pick for it, else a model on one of their connections, else their speech service where it speaks the language,
 // else this sandbox's default for it.
 
-/** Which voice the owner picked for each language, as the settings hold it. */
-type Picks = VoiceSettings[`voices`];
-
 /** What of the settings speaks beside this sandbox's own voices. */
 type Away = Pick<VoiceSettings, `cloud` | `connection`>;
+
+/** The picks being made, and what speaks a language without one. The voice settings are such; so is a role over them. */
+export interface Speaking extends Away {
+    readonly voices: VoicePicks;
+    /** For a role's picks, the sandbox's own: they speak every language the role says nothing about. */
+    readonly under?: VoicePicks;
+}
 
 /** One option of a select: the value written, and the words shown. */
 export interface Choice {
@@ -138,8 +143,12 @@ const voiceLabel = (id: VoiceId, view: VoicesView | undefined, connected = ``): 
 };
 
 /** What speaks a language nobody picked a voice for. */
-export const defaultVoiceFor = (view: VoicesView, away: Away, language: string): VoiceId | undefined => {
-    const speaker = awaySpeaker(view, away, language);
+export const defaultVoiceFor = (view: VoicesView, speaking: Omit<Speaking, `voices`>, language: string): VoiceId | undefined => {
+    const under = speaking.under?.[language];
+    if (under !== undefined) {
+        return under;
+    }
+    const speaker = awaySpeaker(view, speaking, language);
     if (speaker === `connection`) {
         return CONNECTED_VOICE;
     }
@@ -147,13 +156,13 @@ export const defaultVoiceFor = (view: VoicesView, away: Away, language: string):
 };
 
 // The default's own name inside "Default (…)": the provider by name alone, so the option does not nest brackets.
-const defaultLabel = (view: VoicesView, away: Away, language: string): string => {
-    const fallback = defaultVoiceFor(view, away, language);
+const defaultLabel = (view: VoicesView, speaking: Speaking, language: string): string => {
+    const fallback = defaultVoiceFor(view, speaking, language);
     if (fallback === undefined) {
         return ``;
     }
     const engine = voiceEngineOf(fallback);
-    const named = away.connection?.voice ?? ``;
+    const named = speaking.connection?.voice ?? ``;
     if (engine === `connected` && named === ``) {
         return connectionLabel(view);
     }
@@ -182,15 +191,15 @@ const serviceChoices = (view: VoicesView, away: Away, language: string): Choice[
  * service's default and the voice the settings name, where the service speaks the language, then this sandbox's own. A
  * pick none of those covers (a voice since dropped) is kept as an option, so the select still says it.
  */
-export const voiceChoices = (view: VoicesView, settings: VoiceSettings, language: string): Choice[] => {
+export const voiceChoices = (view: VoicesView, speaking: Speaking, language: string): Choice[] => {
     const choices: Choice[] = [
-        { value: ``, label: t(`sandbox.agentVoice.defaultVoice`, { voice: defaultLabel(view, settings, language) }) },
-        ...serviceChoices(view, settings, language),
+        { value: ``, label: t(`sandbox.agentVoice.defaultVoice`, { voice: defaultLabel(view, speaking, language) }) },
+        ...serviceChoices(view, speaking, language),
         ...view.voices.filter((info) => info.languages.includes(language)).map((info) => ({ value: info.id, label: localChoiceLabel(info) })),
     ];
-    const picked = settings.voices[language];
+    const picked = speaking.voices[language];
     if (picked !== undefined && !choices.some((choice) => choice.value === picked)) {
-        choices.push({ value: picked, label: voiceLabel(picked, view, settings.connection?.voice) });
+        choices.push({ value: picked, label: voiceLabel(picked, view, speaking.connection?.voice) });
     }
     return choices;
 };
@@ -203,18 +212,18 @@ export interface PickedVoice {
     readonly voiceLabel: string;
 }
 
-export const pickedVoices = (settings: Pick<VoiceSettings, `voices` | `connection`>, view: VoicesView | undefined, locale: string): PickedVoice[] =>
-    Object.entries(settings.voices)
+export const pickedVoices = (speaking: Pick<Speaking, `voices` | `connection`>, view: VoicesView | undefined, locale: string): PickedVoice[] =>
+    Object.entries(speaking.voices)
         .map(([language, voice]) => ({
             language,
             languageLabel: languageName(language, locale),
             voice,
-            voiceLabel: voiceLabel(voice, view, settings.connection?.voice),
+            voiceLabel: voiceLabel(voice, view, speaking.connection?.voice),
         }))
         .toSorted((a, b) => a.languageLabel.localeCompare(b.languageLabel, locale));
 
 /** The picks with this language's set to `voice`, or removed when `voice` is empty (the default). */
-export const withVoiceFor = (voices: Picks, language: string, voice: string): Picks => {
+export const withVoiceFor = (voices: VoicePicks, language: string, voice: string): VoicePicks => {
     const kept = Object.fromEntries(Object.entries(voices).filter(([held]) => held !== language));
     if (voice === ``) {
         return kept;
@@ -229,7 +238,7 @@ export const withVoiceFor = (voices: Picks, language: string, voice: string): Pi
 
 // A pick naming a provider that no longer speaks would be passed over by the daemon in silence, and go on being listed
 // here as if it spoke; dropped with the provider instead.
-const keptFor = (voices: Picks, speaker: CloudVoiceProvider | `connected` | undefined): Picks =>
+const keptFor = (voices: VoicePicks, speaker: CloudVoiceProvider | `connected` | undefined): VoicePicks =>
     Object.fromEntries(
         Object.entries(voices).filter(([, voice]) => {
             const engine = voiceEngineOf(voice);

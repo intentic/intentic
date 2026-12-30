@@ -118,6 +118,9 @@ jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
     useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }),
 }));
 
+// The voices a language can be given are the sandbox's to list, and have a suite of their own (speaks/RoleByVoice.test.ts).
+jest.doMock(`../agent-settings/behaviour/VoiceRow.vue`, () => ({ default: { render: () => null } }));
+
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
 const { flushAutosave, forgetAutosaves } = await import("../../../workbench/autosave/autosave");
 
@@ -311,6 +314,28 @@ it(`saves one role holding accounts on two different sites`, async () => {
 
     await waitFor(() => expect(save.mock.calls.length).toBeGreaterThan(1), { timeout: 2000 });
     expect(save.mock.calls.at(-1)![0]).toMatchObject({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] });
+});
+
+// A role called by its own name is called by the new one, unless the reader gave it a name of its own or the new one cannot
+// be told from another role's.
+it.each([
+    [`moves with it`, `Teni`, `Oskar`, `Oskar`],
+    [`stays, where the two were not one`, `Jarvis`, `Oskar`, `Jarvis`],
+    [`stays, where another role is called that`, `Teni`, `Maks`, `Teni`],
+])(`renaming a role: the name it answers to %s`, async (_name, wakeWord, renamed, answersTo) => {
+    roles.value = [
+        { id: `teni`, label: `Teni`, capabilities: [], wakeWord },
+        { id: `max`, label: `Max`, capabilities: [], wakeWord: `Max` },
+    ];
+    const el = mount({ open: `teni` });
+    await openRole(el, `teni`);
+    nameControl(el, `Teni`)!.click();
+    await nextTick();
+    const field = el.querySelector<HTMLInputElement>(`h3 input`)!;
+    await type(field, renamed);
+    field.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Enter`, bubbles: true }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ id: `teni`, label: renamed, wakeWord: answersTo });
 });
 
 // Picking limits of its own for a role no access holds makes it one, named after it and holding it alone.

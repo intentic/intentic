@@ -6,6 +6,7 @@ import {
     isCloudVoiceEngine,
     type SpeakAs,
     type VoiceId,
+    type VoicePicks,
     voiceEngineOf,
     voiceNameOf,
     type VoiceSettings,
@@ -24,9 +25,10 @@ import { createVoiceProcess, type VoiceProcess } from "./voice-process.js";
 import { sentencesOf, speakableMarkdown, spokenFallback } from "./voice-text.js";
 
 // The sandbox's voice: text in, audio out, a sentence at a time. Which voice speaks is decided per utterance from the
-// text's own language and the owner's settings (schemas/voice.ts): a voice they picked for that language, else a model on
-// one of their connections or their speech service where it speaks the language, else this sandbox's default for it
-// (Kokoro for the eight languages it speaks, Piper for the rest). A provider that fails mid-reply hands the rest of it to
+// text's own language, the role of the conversation it is said for and the owner's settings (schemas/voice.ts): the voice
+// that role was given for the language, else one they picked for it, else a model on one of their connections or their
+// speech service where it speaks the language, else this sandbox's default for it (Kokoro for the eight languages it
+// speaks, Piper for the rest). A provider that fails mid-reply hands the rest of it to
 // the local voice and says so, rather than leaving the listener in silence; so does a text the privacy shield keeps here.
 // Serves the editor's player (voice.routes.ts) and Discord's calls.
 
@@ -40,8 +42,9 @@ export interface SpeakRequest {
     readonly lang?: string | undefined;
     // A voice to speak with whatever the settings say: a preview.
     readonly voice?: VoiceId | undefined;
-    // For `reply`: what the person asked, and the conversation it is in.
+    // For `reply`: what the person asked.
     readonly asked?: string | undefined;
+    // The conversation it is said for.
     readonly conversationId?: string | undefined;
 }
 
@@ -85,6 +88,8 @@ export interface VoiceDeps extends AwayVoiceDeps {
     readonly cacheDir: string;
     // Read on every utterance, so a change in the settings is heard on the next one.
     readonly settings: () => Promise<VoiceSettings>;
+    // The voices of the role a conversation answers as, over the settings'; undefined where that role has none.
+    readonly roleVoices?: (conversationId: string) => Promise<VoicePicks | undefined>;
     // The `spoken-reply` job; undefined (or answering undefined) when no model is set for it.
     readonly spokenReply?: (ask: SpokenReplyAsk) => Promise<string | undefined>;
     // Told as a voice's download moves, ends or is removed, for whoever lists them.
@@ -139,15 +144,16 @@ const pickedSpeaker = ({ cloud, connection }: VoiceSettings, chosen: VoiceId): S
     return { kind: "cloud", provider: engine, adapter: CLOUD_VOICES[engine], voice: name === "default" ? "" : name, model: cloud.model, secret: cloud.secret };
 };
 
-// The settings' answer for one language: the owner's pick for it, a model on their connection, their speech service where
-// it speaks the language, this sandbox's default otherwise. A connection is taken to speak every language: few of its
+// Who speaks one language: the role's own voice for it, the owner's pick, a model on their connection, their speech service
+// where it speaks the language, this sandbox's default otherwise. A connection is taken to speak every language: few of its
 // models say which they do, and one that can't is replaced for a language by picking a voice for it.
-export const speakerFor = (settings: VoiceSettings, language: string, explicit?: VoiceId): Speaker => {
+export const speakerFor = (settings: VoiceSettings, language: string, { explicit, role }: { readonly explicit?: VoiceId | undefined; readonly role?: VoicePicks | undefined } = {}): Speaker => {
     const { cloud, connection } = settings;
-    const chosen = explicit ?? settings.voices[language];
-    const picked = chosen === undefined ? undefined : pickedSpeaker(settings, chosen);
-    if (picked !== undefined) {
-        return picked;
+    for (const chosen of explicit === undefined ? [role?.[language], settings.voices[language]] : [explicit]) {
+        const picked = chosen === undefined ? undefined : pickedSpeaker(settings, chosen);
+        if (picked !== undefined) {
+            return picked;
+        }
     }
     if (connection !== undefined) {
         return { kind: "connected", connection };
@@ -296,7 +302,8 @@ export const createVoice = (deps: VoiceDeps): Voice => {
             if (words.text === "" || signal.aborted) {
                 return;
             }
-            let speaker = speakerFor(settings, words.language, request.voice);
+            const role = request.conversationId === undefined ? undefined : await deps.roleVoices?.(request.conversationId);
+            let speaker = speakerFor(settings, words.language, { explicit: request.voice, role });
             events.spoken?.({ text: words.text, lang: words.language, voice: speakerId(speaker) });
             let sentences = sentencesOf(words.text);
             if (speaker.kind !== "local") {

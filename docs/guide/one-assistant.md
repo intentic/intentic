@@ -4,7 +4,7 @@ Say or type what you need in one place, and your assistant finds the sandbox it 
 
 1. Open **Home** and pick the sandbox your assistant lives in. A sandbox of its own, with no project in it, works best.
 2. Under the text area press **Connect sandboxes**, and turn on each one it may direct.
-3. Write what you need, or press **Listen for "Leon"** and say it after the name.
+3. Write what you need, or press **Listen for "Teni"** and say it after the name. [Change the name](roles.md#call-a-role-by-name) on its role.
 
 > Add French to the shop and to the help centre.
 

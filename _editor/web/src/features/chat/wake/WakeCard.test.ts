@@ -18,7 +18,8 @@ const listener = {
     modeUntil: ref<number>(),
     pausedUntil: ref<number>(),
     error: ref<undefined>(),
-    word: ref(`Leon`),
+    names: ref([`Teni`]),
+    word: ref(`Teni`),
     level: ref(0),
     opensAt: ref(0.02),
     speaking: ref(false),
@@ -50,7 +51,7 @@ const delivery = {
         inHand = on;
     },
 };
-const card = (text: string): PendingWake => ({ text, to: { route: { kind: `new`, why: `asked` }, title: undefined }, instead: undefined, until: undefined, switched: false, unsure: false });
+const card = (text: string): PendingWake => ({ text, name: `Teni`, next: undefined, to: { route: { kind: `new`, why: `asked` }, title: undefined }, instead: undefined, until: undefined, switched: false, unsure: false });
 
 const mount = mounting();
 const cardUp = async (): Promise<void> => {
@@ -135,7 +136,7 @@ test(`a screen reader hears a request once and whole, then only what was added, 
     const first = told();
     expect(first).toContain(`Fix the build.`);
 
-    listener.addressed.value = { words: `and run the`, settled: false };
+    listener.addressed.value = { words: `and run the`, settled: false, name: `Teni` };
     await nextTick();
     expect(told()).toBe(first);
 
@@ -166,8 +167,8 @@ test(`words said over the card that went nowhere hold it and say why, and ones l
     listener.missed.value = { why: `misheard`, words: `the onions` };
     await nextTick();
     expect(inHand).toBe(true);
-    expect(line()).toContain(t(`chat.wake.line.notAdded`, { word: `Leon` }));
-    expect(told()).toContain(t(`chat.wake.line.notAdded`, { word: `Leon` }));
+    expect(line()).toContain(t(`chat.wake.line.notAdded`, { word: `Teni` }));
+    expect(told()).toContain(t(`chat.wake.line.notAdded`, { word: `Teni` }));
 
     listener.missed.value = undefined;
     await nextTick();
@@ -192,9 +193,14 @@ test(`seated in Home's text area, Enter there sends the waiting words until some
     expect(did).toEqual([`send`]);
 
     pending.value = undefined;
-    delivery.sent.value = { text: `Fix the build.`, to: card(``).to, id: `a`, at: 0 };
+    const went = card(``).to;
+    delivery.sent.value = { text: `Fix the build.`, to: { ...went, route: { kind: `continue`, id: `home`, why: `home` } }, id: `home`, at: 0 };
     await nextTick();
     expect(form.querySelector(`section[data-wake="sent"]`)).toBeNull();
+    // Another role called there works in a chat of its own, which Home's list of requests does not say.
+    delivery.sent.value = { text: `Fix the build.`, to: went, id: `a`, at: 0 };
+    await nextTick();
+    expect(form.querySelector(`section[data-wake="sent"]`)).not.toBeNull();
     delivery.sent.value = undefined;
     form.remove();
 });

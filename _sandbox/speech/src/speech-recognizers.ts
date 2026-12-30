@@ -11,7 +11,7 @@ import { createSpeechPresence } from "./speech-vad.js";
 //
 // HEARING A NAME (2026-12-26). A name said on its own is half a second of sound with nothing around it, and Parakeet writes
 // it down as whatever word it resembles: "Leon" came back as "No.", "Long." or "Play on." in 13 of 44 synthetic voices, so
-// a person called and nothing happened. A decode may therefore name a word to listen for, whose tokens are scored a little
+// a person called and nothing happened. A decode may therefore name words to listen for, whose tokens are scored a little
 // higher (`NAME_SCORE`): 42 of 44, at the price of a "Lemon, please" or "Legion" heard as the name now and then (5 of 208
 // clips of talk full of such words). Scoring needs beam search, and a loaded model has one decoding method, so Parakeet
 // beam-searches everything. Over 475 clips of whole sentences dictation is no worse for it: the same time, 2.2% of
@@ -53,11 +53,15 @@ const NAME_SCORE = 2;
 // quiet, in samples, where the detector heard somebody speak.
 const PAUSES: readonly number[] = [1600, 3200];
 
-// The words a stream listens for, as sherpa-onnx takes them: the name capitalised, as a model writes one down, and as it was
-// set; and with the greeting it is called with, which run together came back as "Taylor." or "Is Leon.".
-const hotwords = (name: string): string => {
-    const capitalised = name.replaceAll(/(?<=^|[ '-])\p{L}/gu, (letter) => letter.toUpperCase());
-    const forms = new Set([capitalised, name, `Hey ${capitalised}`, `Hej ${capitalised}`]);
+// The words a stream listens for, as sherpa-onnx takes them: each name capitalised, as a model writes one down, and as it
+// was set; and with the greeting it is called with, which run together came back as "Taylor." or "Is Leon.".
+const hotwords = (names: readonly string[]): string => {
+    const forms = new Set(
+        names.flatMap((name) => {
+            const capitalised = name.replaceAll(/(?<=^|[ '-])\p{L}/gu, (letter) => letter.toUpperCase());
+            return [capitalised, name, `Hey ${capitalised}`, `Hej ${capitalised}`];
+        }),
+    );
     return [...forms].map((form) => `${form} :${NAME_SCORE.toFixed(1)}`).join("/");
 };
 
@@ -101,9 +105,9 @@ const recognizerConfig = ({ engine, dir, threads, language }: RecognizerSpec, bp
 export interface Recognizers {
     // Loads the spec's model now, so the first phrase is not the one that waits for it.
     readonly load: (spec: RecognizerSpec) => void;
-    // One phrase of 16 kHz mono samples to its text, as the model wrote it. `name` is a word to listen for, where the model
-    // can: it is favoured, never put into a phrase that does not sound like it.
-    readonly decode: (spec: RecognizerSpec, samples: Float32Array, name?: string) => string;
+    // One phrase of 16 kHz mono samples to its text, as the model wrote it. `names` are words to listen for, where the model
+    // can: they are favoured, never put into a phrase that does not sound like one.
+    readonly decode: (spec: RecognizerSpec, samples: Float32Array, names?: readonly string[]) => string;
 }
 
 // The vocabulary a listened-for word is split into tokens by, written from the model's own token list: sherpa-onnx wants
@@ -155,13 +159,13 @@ export const createRecognizers = (): Recognizers => {
 
     return {
         load: (spec) => void recognizerFor(spec),
-        decode: (spec, samples, name) => {
+        decode: (spec, samples, names = []) => {
             const recognizer = recognizerFor(spec);
             if (spec.vad !== undefined && !present({ dir: spec.vad }, samples)) {
                 return "";
             }
             const parakeet = spec.engine === "parakeet";
-            const listenFor = parakeet && name !== undefined ? hotwords(name) : undefined;
+            const listenFor = parakeet && names.length > 0 ? hotwords(names) : undefined;
             const text = hear(recognizer, samples, listenFor);
             if (text.trim() !== "" || !parakeet || spec.vad === undefined) {
                 return text;

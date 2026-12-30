@@ -16,7 +16,7 @@ import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } 
 import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
 import { BackupDestinationSchema } from "./git/backup.js";
 import { givenFields } from "./given-fields.js";
-import { voiceSetting } from "./voice.js";
+import { servedVoiceSetting, voiceSetting } from "./voice.js";
 import { ResultsBesideSchema, SKILL_TRIALS_MAX, SkillTrialReadingSchema, SkillTrialSchema } from "./results.js";
 import {
     AiNoticeSchema,
@@ -576,6 +576,7 @@ export const ServedSettingsSchema = SandboxSettingsSchema.extend({
     gpu: servedGpuSetting,
     whenAway: servedWhenAwaySetting,
     nightHours: servedNightHoursSetting,
+    voice: servedVoiceSetting,
 });
 export type ServedSettings = z.infer<typeof ServedSettingsSchema>;
 // What a save takes: the settings as read, less what is only read. `turn.ending` holds only the checks a repository

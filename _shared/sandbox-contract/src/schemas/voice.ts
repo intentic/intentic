@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { endpointIdOf } from "../models/agent-catalog.js";
-import { WAKE_WORD_DEFAULT, WakeWordSchema } from "./speech.js";
+import { WakeWordSchema } from "./speech.js";
 
 // Speaking a reply aloud: which voices a sandbox can speak with, which one speaks a language, and the live wire the
 // editor plays speech over. The daemon's engine is src/speech/voice; the editor's half is
@@ -59,7 +59,11 @@ export const ConnectedVoiceSchema = ConnectedModelSchema.extend({
 });
 export type ConnectedVoice = z.infer<typeof ConnectedVoiceSchema>;
 
-// The sandbox's speaking choices (SandboxSettings.voice).
+// A voice picked for each language; one left out is somebody else's to choose.
+export const VoicePicksSchema = z.record(VoiceLanguageSchema, VoiceIdSchema);
+export type VoicePicks = z.infer<typeof VoicePicksSchema>;
+
+// The sandbox's speaking choices (SandboxSettings.voice). A role may pick voices of its own over these (roles.ts `voices`).
 export const VoiceSettingsSchema = z.object({
     replies: z
         .boolean()
@@ -74,9 +78,7 @@ export const VoiceSettingsSchema = z.object({
             "Stop speaking the moment you start talking over it. Off, the microphone rests while a reply is spoken, which is the safe choice on speakers: a voice the browser fails to cancel would otherwise be heard as yours.",
         ),
     speed: z.number().min(0.5).max(2).default(1).describe("How fast it speaks, 1 being the voice's own pace."),
-    voices: z
-        .record(VoiceLanguageSchema, VoiceIdSchema)
-        .default({})
+    voices: VoicePicksSchema.default({})
         .describe(
             "Which voice speaks each language, where you picked one. A language left out is spoken by the connected provider when there is one, and otherwise by its default on this sandbox: Kokoro for the eight languages it speaks, Piper for the rest.",
         ),
@@ -87,18 +89,8 @@ export const VoiceSettingsSchema = z.object({
         "A speech model on one of this sandbox's connections (OpenRouter, OpenAI, a server of your own), used for every language unless you picked a voice on this sandbox for it. Text it speaks leaves the sandbox for that connection. Set instead of `cloud`; with both, this one speaks.",
     ),
     dictation: ConnectedModelSchema.optional().describe(
-        "A model on one of this sandbox's connections that writes down what you dictate into a message. Without one, and always for the wake word, a model on this sandbox does, and the sound stays here.",
+        "A model on one of this sandbox's connections that writes down what you dictate into a message. Without one, and always for the name you call a role by, a model on this sandbox does, and the sound stays here.",
     ),
-    wake: z
-        .object({
-            word: WakeWordSchema.default(WAKE_WORD_DEFAULT).describe(
-                "The name you call the agent by. Two or three syllables wake it reliably; a short or everyday word wakes it by mistake.",
-            ),
-        })
-        .prefault({})
-        .describe(
-            "Talking to the agent from across the room: say this word and what you want, on a device where listening for it is switched on. Each device is switched on by its own reader, since it is that device's microphone.",
-        ),
 });
 
 // The settings' `voice` field, described here so settings.ts holds one line for it, as it does `audio` and `camera`.
@@ -107,6 +99,17 @@ export const voiceSetting = VoiceSettingsSchema.prefault({}).describe(
     "How the agent's replies are spoken aloud: whether a hands-free conversation is answered out loud, which voice speaks each language, and a speech provider of your own if you connected one.",
 );
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
+// As the routes serve it: `wake`, the one name the whole sandbox answered to before roles had names of their own
+// (2026-12-30), for an editor tab already open, which reads it as it listens and stops on a settings object without it.
+// Read only: a save naming it changes nothing.
+export const servedVoiceSetting = VoiceSettingsSchema.extend({
+    wake: z
+        .object({ word: WakeWordSchema })
+        .optional()
+        .describe("The first name a role answers to, as clients from before 2026-12-30 read it. Set `wakeWord` on the role instead."),
+})
+    .prefault({})
+    .describe("How the agent's replies are spoken aloud, as `voice` keeps it.");
 
 // One voice the sandbox can speak with, as the settings page lists it.
 export const VoiceInfoSchema = z.object({
@@ -188,7 +191,10 @@ export const VoiceClientMessageSchema = z.discriminatedUnion("type", [
         lang: z.string().optional().describe("The reader's language, a hint: the text's own language decides when it can be told."),
         voice: VoiceIdSchema.optional().describe("Speak with this voice whatever the settings say: a preview."),
         asked: z.string().max(4000).optional().describe("For `reply`: what the person asked, so the spoken answer can be in their language."),
-        conversationId: z.string().optional().describe("For `reply`: the conversation it answers, for the providers allowed to read it."),
+        conversationId: z
+            .string()
+            .optional()
+            .describe("The conversation it speaks for: its role's voice says it, and only the providers allowed to read that conversation."),
     }),
     z.object({ type: z.literal("stop"), id: z.number() }),
 ]);
