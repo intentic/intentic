@@ -1,7 +1,8 @@
 /// The desktop edition's screen: who sits at it and what runs there.
 ///
 /// The compositor and the app run as the owner on the first terminal. `seatd` holds the screen and the keyboards and
-/// lends them to the compositor, so nothing the owner runs opens those devices by itself.
+/// lends them to the compositor, so nothing the owner runs opens those devices by itself. A graphics card can be opened, to
+/// draw with it, and the kernel gives its screen to root's programs alone (../kernel/patches/03-give-a-card-to-root-alone.patch).
 namespace base
 
 /// What the desktop edition carries beyond the server's.
@@ -22,8 +23,13 @@ pub fn session_service() needs { Kernel } {
             mkdir(d, 0o700)?
             chown(d, OWNER, OWNER)?
         }
+        // The key may be on the screen in the first terminal's place, and does not get there again before this session has it
+        // (control/serve.blood).
+        let alone = open_lock("screen", true)?
+        unlink("$runtime/sway.sock") catch { std.os.Errno { code } => { if code != ENOENT { fail std.os.Errno { code } } } }
         // What an earlier session left would be taken for this one's.
         for name in list_dir(runtime) { if name.starts_with("wayland-") || name.starts_with("sway") || name == "bus" { unlink("$runtime/$name")? } }
+        close(alone)
         let tty = open("/dev/tty1", O_RDWR, 0)?
         chown("/dev/tty1", OWNER, 5)?
         dup_to(tty, 0)?

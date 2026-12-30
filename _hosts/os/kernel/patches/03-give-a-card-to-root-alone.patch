@@ -1,0 +1,39 @@
+Give a graphics card to root's programs alone.
+
+Whoever opens a card that nobody has just then becomes its master: all that the screen shows can be read from there on, and
+nobody else gets to show anything. For a moment nobody has it each time the terminals switch, as when the system shows the
+disk's recovery key beside the session. A program that was quick got the card then, and the session's screen stayed dark.
+
+Now that takes CAP_SYS_ADMIN, as asking for the card later (DRM_IOCTL_SET_MASTER) does of whoever never had it. `seatd` has
+that right, and hands the session a card that is open already. Everybody else gets at such a moment what opening a card gives
+them at any other: a file that draws, and has nothing of the screen.
+
+--- a/drivers/gpu/drm/drm_auth.c
++++ b/drivers/gpu/drm/drm_auth.c
+@@ -317,13 +317,25 @@
+ int drm_master_open(struct drm_file *file_priv)
+ {
+ 	struct drm_device *dev = file_priv->minor->dev;
++	struct drm_master *own;
+ 	int ret = 0;
+ 
+ 	/* if there is no current master make this fd it, but do not create
+ 	 * any master object for render clients
+ 	 */
+ 	guard(mutex)(&dev->master_mutex);
+-	if (!dev->master) {
++	if (!dev->master && !capable(CAP_SYS_ADMIN)) {
++		/*
++		 * Nobody has the card, and this one may not have it either:
++		 * its master object is not the device's.
++		 */
++		own = drm_master_create(dev);
++		if (!own)
++			return -ENOMEM;
++		spin_lock(&file_priv->master_lookup_lock);
++		file_priv->master = own;
++		spin_unlock(&file_priv->master_lookup_lock);
++	} else if (!dev->master) {
+ 		ret = drm_new_set_master(dev, file_priv);
+ 	} else {
+ 		spin_lock(&file_priv->master_lookup_lock);

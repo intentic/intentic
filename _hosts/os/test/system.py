@@ -685,6 +685,17 @@ def shows(vm, pattern, timeout=30, terminal=1):
         if time.time() > until:
             raise TimeoutError(f"no {pattern!r} on the screen:\n{screen(vm, terminal)}")
         time.sleep(0.1)
+    # A terminal can have its text while the screen still has the session's last picture, or nothing. So each of its lines has to
+    # be there, in its place, and no other one but the cursor's.
+    while terminal != 1:
+        there = {n for n, line in enumerate(written_out(vm, terminal).split("\n")) if line[:20].strip()}
+        seen = lit(vm)
+        if there and there <= seen and len(seen - there) <= 1:
+            return
+        if time.time() > until:
+            picture(vm, "unseen")
+            raise TimeoutError(f"{pattern!r} is in the terminal, and not on the screen")
+        time.sleep(0.2)
 
 
 def english(vm):
@@ -1402,12 +1413,17 @@ def colours(vm):
     return len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)})
 
 
-def written(vm):
-    """How many lines of text there are at the screen's left edge. What QEMU and the firmware show before that is in its middle."""
+def lit(vm):
+    """The lines of text there are at the screen's left edge. What QEMU and the firmware show before that is in its middle."""
     vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
     size, _, dots = (vm.folder / "drawn.ppm").read_bytes().removeprefix(b"P6\n").partition(b"\n255\n")
     across = int(size.split()[0]) * 3
-    return sum(any(any(dots[at : at + 480]) for at in range(line, line + 16 * across, across)) for line in range(0, len(dots), 16 * across))
+    tops = range(0, len(dots), 16 * across)
+    return {n for n, line in enumerate(tops) if any(any(dots[at : at + 480]) for at in range(line, line + 16 * across, across))}
+
+
+def written(vm):
+    return len(lit(vm))
 
 
 def drawn(vm, timeout=90):
@@ -1547,8 +1563,8 @@ def test_desktop():
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
             assert key not in screen(vm, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
             drawn(vm)
-            # Whoever has the graphics card can read what is on the screen, and nobody has it as the terminals switch. A program
-            # that is after it gets nothing to read, and the session gets it back.
+            # Whoever has the graphics card can read what is on the screen and keep the session's dark, and nobody has it as the
+            # terminals switch. A program that is after it does not get it, and the session does.
             vm.run(f"cd /var/tmp && wget -q {served()}/tools/card && chmod 755 card && " + owner("(setsid /var/tmp/card > /var/tmp/card.said 2>&1 &)"))
             vm.until("grep -q wants /var/tmp/card.said", 10)
             # Nor do the keys keep it there that switch terminals or hold what one shows.
@@ -1563,6 +1579,15 @@ def test_desktop():
                 vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
                 vm.until(f"""{SWAY} -t get_outputs -r | grep -q '"active": true'""", 10)
             assert vm.run("pkill -x /var/tmp/card && cat /var/tmp/card.said && rm /var/tmp/card*") == "wants it"
+            drawn(vm)
+            # With a key on its screen the machine stays awake, and with what nobody put away as long as it takes to clear that.
+            assert "on this machine's own screen" in asked("recovery show --json")
+            assert "a key is on its screen" in vm.run("os sleep 60 2>&1", check=False)
+            vm.type("\n")
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active && ! test -e /run/os/screen-aside", 10)
+            vm.run("echo > /run/os/screen-aside")
+            assert "a key is on its screen" in vm.run("os sleep 60 2>&1", check=False)
+            vm.until("grep -qx tty1 /sys/class/tty/tty0/active && ! test -e /run/os/screen-aside", 20)
             drawn(vm)
             # A session that lets go of the screen only long after nobody waits for the key any more has it back all the same.
             vm.run("pkill -STOP /seatd")

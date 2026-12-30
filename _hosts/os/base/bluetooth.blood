@@ -177,7 +177,7 @@ priv fn start_bus(ep: i32, mut k: Kept) needs { Kernel } {
 }
 
 /// A user's running programs of one name.
-pub fn processes_of(user: u64, name: str) -> Vec<i32> needs { Kernel } {
+priv fn processes_of(user: u64, name: str) -> Vec<i32> needs { Kernel } {
     let out: Vec<i32> = []
     for n in move list_dir("/proc") {
         let pid = std.num.parse_u64(n) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }

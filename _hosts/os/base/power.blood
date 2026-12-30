@@ -23,6 +23,11 @@ pub fn suspend(until: u64) -> Reply needs { Kernel } {
     let writing = being_written(false) catch { std.os.Errno { .. } => return Reply.Refused { why: "an update is being written" } }
     // Until it is awake again: whoever asks to write a system meanwhile waits for that.
     defer close(writing)
+    // With some drivers the kernel first switches to a terminal of its own, and that one is not left before it says so.
+    let aside = open_lock("screen", false) catch { std.os.Errno { .. } => return Reply.Refused { why: "a key is on its screen" } }
+    defer close(aside)
+    // All of its processes may have ended at once, and nobody have cleared it yet.
+    if there_is(ASIDE) { clear_screen_left(); return Reply.Refused { why: "a key is on its screen" } }
     let seconds = alarm_seconds(until, clock_ns(0) / 1_000_000) catch { No { why } => return Reply.Refused { why } }
     try {
         put_text(ALARM, "0")?

@@ -158,10 +158,11 @@ pub fn in_columns(list: Vec<str>) -> str {
 // ---- letters
 
 /// Gives a terminal the font with every letter. Its screen comes up with the first thing written there, a moment later, and has
-/// no font before. Whatever stands on it is to be put there again.
-pub fn dress(tty: i32) needs { Kernel } {
+/// no font before. Whatever stands on it is to be put there again. Whether it has a screen by then.
+pub fn dress(tty: i32) -> bool needs { Kernel } {
     let until = now_ms() + 1000
     while !give_letters(tty) && now_ms() < until { show(tty, "."); sleep_ms(10) }
+    font_of(tty).is_some()
 }
 
 /// The height of a terminal's font and how many signs it has (KDFONTOP, KD_FONT_OP_GET).
