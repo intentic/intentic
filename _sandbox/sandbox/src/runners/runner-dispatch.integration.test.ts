@@ -221,7 +221,7 @@ const parent = (at: { readonly root?: string; readonly history?: string; readonl
         runnerHub: hub,
         logger: pino({ level: "silent" }),
         // Git on a path that is not a repository fails, which the dispatch reads as nothing to move.
-        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => at.checkout ?? "/nowhere" },
+        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => at.checkout ?? "/nowhere", settleSubmodules: async () => undefined },
         workspace: { root: at.root ?? "/nowhere" },
         config: { historyRoot: at.history ?? "/nowhere" },
         sandboxSettings: memorySettingsStore(),
@@ -1107,7 +1107,7 @@ describe("the branch a runner delivers", () => {
         };
         const { services, through } = parent();
         return {
-            services: { ...services, agentWorktrees: { mainDir: () => main, worktreeDir: () => checkout } },
+            services: { ...services, agentWorktrees: { mainDir: () => main, worktreeDir: () => checkout, settleSubmodules: async () => undefined } },
             through,
             main,
             checkout,

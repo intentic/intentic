@@ -216,6 +216,8 @@ const replayed = async (
         const ok = await move();
         if (ok) {
             await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
+            // The branch may now record its submodules elsewhere; left behind, a hand-made commit would take that back.
+            await worktrees.settleSubmodules(id, repo);
         }
         return { ok, beforeTip };
     };

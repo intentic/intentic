@@ -4978,10 +4978,22 @@
             "lockedAria": "{model}, niepodłączony",
             "notSharedAria": "{model}, nieudostępniony Tobie"
         },
+        "several": {
+            "starts": "Rozpocznie {count} czaty",
+            "start": "Rozpocznij {count}",
+            "atMost": "najwyżej {max}",
+            "also": "Rozpocznij też na {model}",
+            "drop": "Nie rozpoczynaj na {model}",
+            "picked": "też wybrany",
+            "settings": "Ustawienia: {model}",
+            "now": "teraz",
+            "notStarted": "{model} nie wystartował:"
+        },
         "composerStrips": {
             "name": {
                 "edit": "Edytowana wiadomość",
                 "unsent": "Wiadomość wróciła",
+                "starts": "Czaty, które nie wystartowały",
                 "command": "Wynik polecenia",
                 "gate": "Czy ten czat może wysyłać",
                 "fresh": "Nowy czat",

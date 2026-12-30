@@ -23,9 +23,10 @@ test("a git dir is readied, then its control files and other checkouts sealed, t
     expect(await readFile(join(admin, "config.worktree"), "utf8")).toBe("");
     await expect(stat(join(repo, "worktrees", "conv-2", "config.worktree"))).rejects.toThrow();
     await expect(stat(join(gits, "not-a-repo", "commondir"))).rejects.toThrow();
+    await expect(stat(join(gits, "not-a-repo", "modules"))).rejects.toThrow();
     expect(guard.gits.map(({ kind, target }) => [kind, target])).toEqual([
         ["pin", repo],
-        ...["config", "config.worktree", "commondir", "hooks", "worktrees"].map((name) => ["seal", join(repo, name)]),
+        ...["config", "config.worktree", "commondir", "hooks", "worktrees", "modules"].map((name) => ["seal", join(repo, name)]),
         ["pin", admin],
         ...["commondir", "gitdir", "config.worktree"].map((name) => ["seal", join(admin, name)]),
     ]);

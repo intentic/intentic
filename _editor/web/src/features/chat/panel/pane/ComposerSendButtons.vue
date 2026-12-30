@@ -29,6 +29,8 @@ const props = defineProps<{
     replies: boolean;
     /** There is something in the box to send. */
     staged: boolean;
+    /** How many conversations the press starts: one, but for a new chat on several models (severalStarts.ts). */
+    starts: number;
     /** The press's name where it continues a stopped turn at the reopen, rather than sending words. */
     continueName?: string;
 }>();
@@ -36,7 +38,30 @@ const emit = defineEmits<{ stop: [] }>();
 const laterOpen = defineModel<boolean>("laterOpen", { required: true });
 const t = useT();
 // In words once there is something to send: the glyph alone was taken for Send's.
-const said = computed(() => props.replies && props.staged && !props.held && !props.scheduledLabel);
+const said = computed(() => {
+    if (props.held || props.scheduledLabel) {
+        return undefined;
+    }
+    if (props.starts > 1) {
+        return t(`chat.several.start`, { count: props.starts });
+    }
+    return props.replies && props.staged ? t(`chat.dock.reply`) : undefined;
+});
+// The press as a screen reader is told it: what it does, and when or how many times.
+const name = computed(() => {
+    if (props.continueName !== undefined) {
+        return props.continueName;
+    }
+    if (!props.scheduledLabel) {
+        if (props.starts > 1) {
+            return t(`chat.several.starts`, { count: props.starts });
+        }
+        return props.replies ? t(`chat.dock.reply`) : t(`ui.action.send`);
+    }
+    return props.scheduledKind === `picked`
+        ? t(`chat.sendLater.scheduleAria`, { when: props.scheduledWhen ?? props.scheduledLabel })
+        : t(`chat.composerIntent.scheduleAria`, { when: props.scheduledLabel });
+});
 const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title`), note: t(`chat.sendLater.caretNote`) }));
 </script>
 
@@ -85,16 +110,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
             }"
             :disabled="sendDisabled || held"
             v-tooltip.top="sendHint"
-            :aria-label="
-                continueName ??
-                (!scheduledLabel
-                    ? replies
-                        ? t(`chat.dock.reply`)
-                        : t(`ui.action.send`)
-                    : scheduledKind === `picked`
-                      ? t(`chat.sendLater.scheduleAria`, { when: scheduledWhen ?? scheduledLabel })
-                      : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel }))
-            "
+            :aria-label="name"
         >
             <template v-if="scheduledLabel">
                 <Icon :name="scheduledIcon" class="text-xs" />
@@ -102,7 +118,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
             </template>
             <template v-else>
                 <Icon :name="held ? `clock` : replies ? `reply` : `send`" class="text-sm" />
-                <span v-if="said" class="text-xs">{{ t(`chat.dock.reply`) }}</span>
+                <span v-if="said" class="whitespace-nowrap text-xs">{{ said }}</span>
             </template>
         </Button>
         <!-- allow(buttons): the caret is the send's own other half, one split press rather than a second step. -->

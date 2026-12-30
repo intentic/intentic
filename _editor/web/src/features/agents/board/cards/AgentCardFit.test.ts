@@ -42,6 +42,11 @@ it(`keeps the title and what it asks at every fit, and the press it asks for whe
     ]);
 });
 
+it(`names the model on a compact card only where the board says another card has its title`, () => {
+    const told = [undefined, `GPT-5.2`].map((model) => mount(ready({ model: `gpt-5.2` }), `compact`, { model }).querySelector(`[data-card-model]`)?.textContent);
+    expect(told).toEqual([undefined, `GPT-5.2`]);
+});
+
 it(`draws a card a query found as its title, its standing and why it matched, and nothing it is run by`, () => {
     const match = { text: `the payment form is flaky`, speaker: `user`, messages: 4 };
     for (const fit of [`full`, `compact`] as const) {

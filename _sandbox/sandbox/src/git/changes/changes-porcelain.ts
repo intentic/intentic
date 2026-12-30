@@ -50,6 +50,7 @@ export interface RawRow {
     readonly srcMode: string;
     readonly dstMode: string;
     readonly srcSha: string;
+    readonly dstSha: string;
     readonly path: string;
 }
 
@@ -61,8 +62,8 @@ export const parseRawRows = (stdout: string): RawRow[] => {
         if (index % 2 !== 0 || path === undefined) {
             return [];
         }
-        const [srcMode = "", dstMode = "", srcSha = ""] = row.slice(1).split(" ");
-        return [{ srcMode, dstMode, srcSha, path }];
+        const [srcMode = "", dstMode = "", srcSha = "", dstSha = ""] = row.slice(1).split(" ");
+        return [{ srcMode, dstMode, srcSha, dstSha, path }];
     });
 };
 

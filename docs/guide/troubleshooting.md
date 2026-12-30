@@ -49,7 +49,7 @@ ic docker prepare --dry-run
 | Message | Do this |
 | --- | --- |
 | Virtualization is switched off | Turn it on in the firmware (BIOS) settings. |
-| Running inside a virtual machine | Turn on nested virtualization on the computer that contains it. |
+| Running inside a virtual machine | Turn on nested virtualization on the computer containing it. Intentic OS has none. |
 | Needs at least 7 GiB of memory | Use another PC or a sandbox we run. |
 | Too little free disk | Free at least 5 GB. |
 | Antivirus is blocking `intentic-machine.exe` | Ask whoever manages it to allow the file, then press **Try again**. |

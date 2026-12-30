@@ -59,8 +59,8 @@ test("a runner is told where every repository's main line is, and nothing twice 
     expect(told).toEqual([
         {
             repos: [
-                { repo: "root", dir: "", mainBranch: branch, mainTip: await tipOf(root) },
-                { repo: "engine", dir: "engine", mainBranch: branch, mainTip: await tipOf(engine) },
+                { repo: "root", dir: "", mainBranch: branch, mainTip: await tipOf(root), submodules: [] },
+                { repo: "engine", dir: "engine", mainBranch: branch, mainTip: await tipOf(engine), submodules: [] },
             ],
         },
     ]);

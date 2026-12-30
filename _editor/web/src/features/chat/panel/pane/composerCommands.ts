@@ -13,6 +13,7 @@ import {
     slashRows,
 } from "../../../../models/conversations/commands/slashCommands";
 import type { PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
+import { startOnly } from "../../../../models/conversations/session/picks/severalStarts";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -95,7 +96,7 @@ const answersOf = (
                 host.modelOpen.value = true;
                 return args === `` ? undefined : note(typed, t(`chat.slashCommands.noModelMatch`, { query: args }), `warning`);
             }
-            selection().apply({ kind: `selectModel`, pick: entry });
+            startOnly(view.conversation.value, entry);
             return note(typed, t(`chat.slashCommands.modelSet`, { model: entry.label }));
         },
         effort: (args: string, typed: string): CommandResult | undefined => {

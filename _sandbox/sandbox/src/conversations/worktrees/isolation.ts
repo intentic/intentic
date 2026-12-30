@@ -8,6 +8,7 @@ import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { type Fence, fenceAllows, fenceReaches, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
+import { placedCommit } from "../../git/gitlinks/placed-submodule.js";
 import { repositoryOf } from "../../store/git/git-dir.js";
 import type { Logger } from "pino";
 import type { JailAccess } from "../../agent/tools/jobs/jailed/jail-access.js";
@@ -199,7 +200,8 @@ const mirrorable = async (path: string): Promise<boolean> => {
 // neither remove nor clone over, holding installs for source that is not there.
 const carriesNested = async (main: string, worktree: string, rel: string): Promise<boolean> => {
     const own = await repositoryOf(join(worktree, rel));
-    return own !== undefined && own === (await repositoryOf(join(main, rel)));
+    // A submodule put there from main's at the same path is a repository of its own (lifecycle/submodules.ts).
+    return own !== undefined && (own === (await repositoryOf(join(main, rel))) || (await placedCommit(join(worktree, rel))) !== undefined);
 };
 
 // Whether the checkout carries the folder at `rel` as its own: it is there and holds something besides mirror points. A

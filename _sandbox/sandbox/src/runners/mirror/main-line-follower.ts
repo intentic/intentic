@@ -9,6 +9,7 @@ import { gitsRoot } from "../../workspace/layout/git-dir-owners.js";
 import type { RunnerIdentity } from "../runner-identity.js";
 import { bringTheRest, lacksBigFiles } from "./first-download.js";
 import { fetchRepo } from "./mirror-fetch.js";
+import { bringSubmodules } from "./mirror-submodules.js";
 import type { RunnerSyncDeps } from "./mirror-git.js";
 
 /* THE PARENT'S MAIN LINES, FETCHED BEFORE A TURN WAITS FOR THEM (2026-12-28). A runner heard where they were only as a turn
@@ -70,7 +71,10 @@ export const createMainLineFollower = (
             let fetched = 0;
             await mapPool(repos, FETCHED_AT_ONCE, async (repo) => {
                 try {
-                    fetched += (await fetchRepo(deps, identity, repo, undefined, (line) => logger.info({ line }, "runner sync, ahead of a turn"))).asked ? 1 : 0;
+                    const say = (line: string): void => logger.info({ line }, "runner sync, ahead of a turn");
+                    const brought = await fetchRepo(deps, identity, repo, undefined, say);
+                    fetched += brought.asked ? 1 : 0;
+                    await bringSubmodules({ identity, repo, mirror: brought.mirror, say }, [brought.standing.parentMain]);
                 } catch (error) {
                     // The next turn's own pull fetches it, and says so if it cannot.
                     logger.warn({ err: error, repo: repo.repo }, "runner sync: a main line could not be fetched ahead of a turn");

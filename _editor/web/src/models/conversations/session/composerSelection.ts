@@ -148,6 +148,9 @@ export class ComposerSelection {
     // The picks as the last one made in this window left them, for the other windows holding this chat (pickEcho.ts);
     // a new object per pick, undefined until one is made here.
     readonly echoed = shallowRef<SharedPicks | undefined>();
+    // Whether a pick here is what the next new chat starts on. Not while the chat is only one more model another chat's first
+    // message will start on (severalStarts.ts): a model picked to compare is no choice of the one to go on with.
+    remembers = true;
 
     // One read per pick, so a surface drawing one of them redraws only when that one moves.
     readonly provider = computed(() => this.state.value.provider);
@@ -297,7 +300,9 @@ export class ComposerSelection {
         if (action.kind === `set` && (`provider` in action.picks || `model` in action.picks || `harness` in action.picks)) {
             this.routingPicked.value = true;
         }
-        this.remember(effects);
+        if (this.remembers) {
+            this.remember(effects);
+        }
         this.settleHost(effects);
         this.carryOut(action, effects, selection);
         this.divide(effects.divider, sending);

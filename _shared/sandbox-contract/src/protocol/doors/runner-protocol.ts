@@ -162,6 +162,16 @@ export const runnerEnrollUrl = (parentUrl: string): string => `${parentUrl.repla
 export const runnerGitUrl = (parentUrl: string, repo: string): string =>
     `${parentUrl.replace(/\/$/, "")}/system/runners/git/${encodeURIComponent(repo)}`;
 
+// A submodule of one of the parent's repositories, as the git door is asked for it: the names it goes under in each
+// `.gitmodules` on the way, after its repository. No repository and no submodule has "//" in its own name.
+const WITHIN = "//";
+export const runnerSubmodule = (repo: string, name: string): string => `${repo}${WITHIN}${name}`;
+export const submoduleWithin = (outer: string, name: string): string => (outer === "" ? name : `${outer}${WITHIN}${name}`);
+export const repoAndSubmodule = (asked: string): { readonly repo: string; readonly names: readonly string[] } => {
+    const [repo = "", ...names] = asked.split(WITHIN);
+    return { repo, names };
+};
+
 // Where a runner's push lands; never refs/heads/agent/<id> directly since git refuses updating a checked-out ref. The
 // parent advances that branch by hard-resetting its mirror worktree to this ref.
 export const runnerIncomingRef = (conversationId: string): string => `refs/runner-incoming/${conversationId}`;
@@ -478,6 +488,11 @@ const MainLineSchema = z.object({
     // "" for the workspace root itself; every other repo sits at its root-relative dir.
     dir: z.string(),
     mainBranch: z.string().min(1),
+    // The submodules the parent keeps of it, each by its name (submoduleWithin for one inside another), which its git door
+    // serves and takes commits for. Absent from an older parent, whose door knows of none.
+    // `left`, on a conversation's pull: what its checkout on the parent holds of it, open edits included, as one commit
+    // (sandbox git/gitlinks/submodule-state.ts); absent where nothing is open and nothing was before.
+    submodules: z.array(z.object({ name: z.string().min(1), left: CommitSchema.optional() })).optional(),
 });
 
 // Where the parent's main lines are (runnerContract.followMainLines): every repository it has, so the runner fetches them

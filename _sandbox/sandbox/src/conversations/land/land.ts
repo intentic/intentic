@@ -11,6 +11,7 @@ import { agentRepoChanges, agentRepoModules, agentRepoWholeAnchor, anchorOf } fr
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
 import { mainBranchOf } from "../../git/agent-refs.js";
 import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
+import { landSubmodules } from "./patch/land-submodules.js";
 import { type LandRun, landTimings, overRepos, writtenInto } from "./run/land-run.js";
 import { type FoundTip, type LockfileFailure, prepareRepos } from "./run/prepare-repos.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
@@ -406,15 +407,18 @@ const wholeBranchPlan = async (
 // write the tree refused, or took and does not hold, is that repo's conflict instead, its tip unmoved.
 const landWrite = async (
     write: RepoLandWrite,
-    { patchDir, git, time }: LandRun,
+    { patchDir, git, time, worktrees, into }: LandRun,
 ): Promise<{ readonly landed: RepoRecord; readonly resolving?: string[] } | { readonly conflict: LandConflict }> => {
     let applied: string | undefined;
+    // Root's submodules are repositories of the composition, each landed as itself.
+    let unmoved: readonly string[] = [];
     try {
         applied = await time("write", "apply", () => applyRepoWrite(write, patchDir, git), write.repo);
+        unmoved = write.repo === "root" ? [] : await landSubmodules(worktrees.submodulesAt(write.main, write.repo, into), write.from, write.tip, git);
     } catch (error) {
         return { conflict: await refusedWrite(write, error, git) };
     }
-    const unwritten = await time("write", "proof", () => unwrittenPaths(write, applied, patchDir, git), write.repo);
+    const unwritten = [...new Set([...unmoved, ...(await time("write", "proof", () => unwrittenPaths(write, applied, patchDir, git), write.repo))])];
     if (unwritten.length > 0) {
         const blocked = await unwrittenReasons(write.main, unwritten.map((path) => ({ path })), git);
         return { conflict: await conflictOf(write.main, write.repo, { blocked, clean: [] }, git) };

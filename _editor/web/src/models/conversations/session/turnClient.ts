@@ -85,6 +85,9 @@ export class TurnClient {
     readonly liveMode = ref<PermissionMode | undefined>();
     // Harness retrying inside the live turn; nothing has failed. Cleared once the turn produces anything or settles.
     readonly providerRetry = ref<Extract<TurnFact, { kind: `provider_retry` }> | undefined>();
+    // Why the last words sent here were turned away unsent, until this conversation sends again: said by the chat they were
+    // written in too, where one press sent them to several (severalStarts.ts).
+    readonly refused = ref<string | undefined>();
     // What the runtime's own extensions show while this turn runs (agent_status facts), by key, in the order first set.
     // Live state, not transcript: gone once the turn settles, whatever the last frame said.
     readonly agentStatus = shallowRef<ReadonlyMap<string, AgentStatusEntry>>(new Map());
@@ -454,7 +457,9 @@ export class TurnClient {
         }
         this.words.giveBack(sent, messageId);
         // In the reader's language where the refusal is one this build knows (a turn already running), else as said.
-        this.host.error.value = t(`chat.sandboxNotice.refusedBack`, { reason: refusalWords(refusal.message) });
+        const reason = refusalWords(refusal.message);
+        this.refused.value = reason;
+        this.host.error.value = t(`chat.sandboxNotice.refusedBack`, { reason });
         // Once per refused turn, so a repeating door refusal is visible in analytics. `via` tells it from a refusal that
         // held the queue (ChatHeldMessages), which shares the event name.
         track(`turn_refused`, { via: `door`, status: refusal.status, agent: this.host.selection.provider.value });
@@ -608,6 +613,7 @@ export class TurnClient {
         ),
     ): Promise<void> {
         const { host } = this;
+        this.refused.value = undefined;
         const settings = host.selection.turnSettings();
         const messageId = this.words.idFor(text);
         this.inFlight.named(sending.key, messageId);
@@ -717,6 +723,7 @@ export class TurnClient {
         this.moves.begin(undefined);
         this.inFlight.opened();
         this.host.error.value = null;
+        this.refused.value = undefined;
         // How the last turn ended is over, whoever started this one.
         this.host.recordedEnding.value = undefined;
         this.host.failures.clear();

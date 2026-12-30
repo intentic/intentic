@@ -80,6 +80,7 @@ import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { LANE_ORDER, type LaneGroup } from "./view/laneGroups";
 import { type CardSetup, cardSetup, repeatedSetups } from "./session/repeatedSetup";
+import { sameTaskModels } from "./session/sameTask";
 import { sessionMark } from "../../../models/agent-status/ownership";
 import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
@@ -319,6 +320,9 @@ const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // lane, a row each: as panes of their own they were some twenty equal boxes, and none of them led (2026-12-27, the owner). Not
 // where a lane spans the board, whose cards stand two abreast, nor on a mini or tile board, whose cards are slimmer than rows.
 const onSheet = (lane: FleetLane): boolean => lane !== `attention` && rowFit.value && !spans(lane);
+// What a card says it runs on: nothing for a private one, nor for an automation's.
+const setupOf = (agent: FleetAgent): CardSetup | undefined =>
+    isSealed(agent) || stackTitleOf(agent, jobLabel) !== undefined ? undefined : cardSetup(agent, sessionMark(agent, user.value?.email, presenceOthers.value));
 // The cards that leave out their model and login for the card right above (repeatedSetup.ts). Not where a lane stands two
 // abreast, with no one card above another.
 const repeated = computed((): ReadonlySet<string> => {
@@ -326,8 +330,6 @@ const repeated = computed((): ReadonlySet<string> => {
     if (fit.value !== `full` || filtering.value) {
         return new Set();
     }
-    const setupOf = (agent: FleetAgent): CardSetup | undefined =>
-        isSealed(agent) || stackTitleOf(agent, jobLabel) !== undefined ? undefined : cardSetup(agent, sessionMark(agent, user.value?.email, presenceOthers.value));
     const hasTray = (agent: FleetAgent): boolean => childrenOf(agent).length > 0 || subagentsOf(agent).length > 0;
     return new Set(
         LANE_ORDER.filter((lane) => !spans(lane)).flatMap((lane) =>
@@ -335,6 +337,8 @@ const repeated = computed((): ReadonlySet<string> => {
         ),
     );
 });
+// The compact cards that name their model after all (sameTask.ts): the same task's, on several.
+const modelTold = computed(() => (fit.value === `compact` ? sameTaskModels(LANE_ORDER.flatMap((lane) => cardsFor(lane)), (agent) => setupOf(agent)?.model) : undefined));
 // What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
 // drawn again (LaneCards), and the roster ticks about once a second per running turn.
 const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
@@ -346,6 +350,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     row: group.headed && rowFit.value,
     sheet: !group.headed && onSheet(lane),
     repeats: repeated.value.has(cardKey(agent)),
+    model: modelTold.value?.get(cardKey(agent)),
     dragging: draggedId.value === agent.id && dragging.value,
     pending: pendingFor(agent),
     ringed: ringed(agent.id),
@@ -672,6 +677,7 @@ onMounted(() => markHinted(`board`, `visited`));
                                             :row="card.row"
                                             :sheet="card.sheet"
                                             :repeats="card.repeats"
+                                            :model="card.model"
                                             :dragging="card.dragging"
                                             :pending="card.pending"
                                             :selected="card.ringed"

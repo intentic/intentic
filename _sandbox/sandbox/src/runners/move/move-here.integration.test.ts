@@ -109,7 +109,7 @@ const fakeServices = (options: { online?: boolean; held?: RunnerHeldTurn; push?:
         },
         logger: pino({ level: "silent" }),
         // Git on a path that is not a repository fails, which the mirror's advance reads as nothing to move.
-        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => "/nowhere" },
+        agentWorktrees: { mainDir: () => "/nowhere", worktreeDir: () => "/nowhere", settleSubmodules: async () => undefined },
         withRewindLease: async (_id, work) => await work(),
         clearSession: async () => void sent.push({ kind: "session-cleared" }),
         note: async (_id, appended) => void rows.push(...appended),
@@ -127,7 +127,7 @@ test("a runner conversation comes here with its work: pushed, taken off the runn
 
     await expect(moveConversationHere(services, "c1", BY)).resolves.toEqual({ from: "omen" });
 
-    expect(pushes).toEqual([{ op: "push", conversationId: "c1", branch: "agent/c1", repos: [{ repo: "intentic", dir: "intentic", mainBranch: "main" }] }]);
+    expect(pushes).toEqual([{ op: "push", conversationId: "c1", branch: "agent/c1", repos: [{ repo: "intentic", dir: "intentic", mainBranch: "main", submodules: [] }] }]);
     expect(placed).toEqual(["c1"]);
     expect(sent).toEqual([{ kind: "session-cleared" }]);
     expect(rows.map((row) => row.text)).toEqual([expect.stringContaining('Moved here from the runner "omen"'), expect.stringContaining(`commit ${"b".repeat(12)}`)]);

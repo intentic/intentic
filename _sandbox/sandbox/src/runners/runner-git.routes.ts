@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { access } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { promisify } from "node:util";
 import { createGunzip } from "node:zlib";
@@ -9,7 +9,9 @@ import type { Services } from "../composition.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { bearerPeer } from "../peers/peer-store.js";
 import { nodeStream, webStream } from "@intentic/base/web-stream";
-import { GIT_SAFETY_ARGS } from "@intentic/base/git";
+import { defaultGit, GIT_SAFETY_ARGS } from "@intentic/base/git";
+import { repoAndSubmodule } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { childOf, isStore, type MainSide, makeStore } from "../git/gitlinks/submodule-place.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // Smart-HTTP git door: one repo's real git dir served for a runner's stock git fetch/push. No protocol lives here, each
@@ -60,11 +62,40 @@ const answerOf = (child: ChildProcess & { readonly stdout: Readable }, service: 
 
 // Two parent shapes: a container parent keeps every repo's git dir on /history; a local parent never reshapes the
 // user's repos, so git itself is asked where the dir is. Traversal is closed in both arms.
-const repoDirOf = async (services: Services, c: Context): Promise<string | undefined> => {
-    const repo = decodeURIComponent(c.req.param("repo") ?? "");
+const repoDirOf = async (services: Services, c: Context, service: string): Promise<string | undefined> => {
+    const { repo, names } = repoAndSubmodule(decodeURIComponent(c.req.param("repo") ?? ""));
     if (repo === "") {
         return undefined;
     }
+    const gitDir = await gitDirOfRepo(services, repo);
+    if (gitDir === undefined || names.length === 0) {
+        return gitDir;
+    }
+    return submoduleDirOf({ dir: join(services.workspace.root, repo), store: gitDir }, names, service === "git-receive-pack");
+};
+
+// The repository a submodule is kept in (git/gitlinks/submodule-place.ts), one level a name. A push may be the first this
+// sandbox hears of one, which an agent added on the runner.
+const submoduleDirOf = async (repo: MainSide, names: readonly string[], make: boolean): Promise<string | undefined> => {
+    let main = repo;
+    for (const name of names) {
+        const side = await childOf(main, undefined, name, defaultGit);
+        if (side === undefined) {
+            return undefined;
+        }
+        if (make) {
+            // one that can have no place here is answered as one that is not here.
+            await makeStore(main, side, { like: main.store }, defaultGit).catch(() => undefined);
+        }
+        if (!(await isStore(side.store))) {
+            return undefined;
+        }
+        main = side;
+    }
+    return main.store;
+};
+
+const gitDirOfRepo = async (services: Services, repo: string): Promise<string | undefined> => {
     const relocated = repoGitDir(services.config.historyRoot, repo);
     try {
         await access(relocated);
@@ -120,7 +151,7 @@ export const createRunnerGitRefsRoute =
         if (!SERVICES.has(service)) {
             return c.json({ error: "unknown service, this door speaks git smart HTTP" }, 400);
         }
-        const gitDir = await repoDirOf(services, c);
+        const gitDir = await repoDirOf(services, c, service);
         if (gitDir === undefined) {
             return c.json({ error: "no such repository" }, 404);
         }
@@ -140,7 +171,7 @@ export const createRunnerGitRpcRoute =
         if (typeof runner !== "string") {
             return runner;
         }
-        const gitDir = await repoDirOf(services, c);
+        const gitDir = await repoDirOf(services, c, service);
         if (gitDir === undefined) {
             return c.json({ error: "no such repository" }, 404);
         }

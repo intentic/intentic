@@ -18,6 +18,7 @@ import { warmCheckout, type WarmRequest } from "../build-outputs/warm-checkout.j
 import type { SeedOutcome } from "../build-outputs/warm-seed.js";
 import { finishCheckout, releaseGoneCheckouts } from "../../../workspace/layout/unfinished-checkout.js";
 import { addWorktreeShared } from "../lifecycle/shared-checkout.js";
+import { settleSubmodules } from "../lifecycle/submodules.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 
 // "BEFORE" IS ONE COMMAND (2026-11-19). To compare their change with what it changed, agents built the old version by
@@ -221,6 +222,10 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
         await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
         await addWorktreeShared(ctx.deps.mainDir(base.repo), base.dir, ["--detach", "-q", base.dir, base.commit], ctx.git);
     });
+    if (base.repo !== "root") {
+        const { mainDir, historyRoot, logger } = ctx.deps;
+        await settleSubmodules({ checkout: base.dir, main: mainDir(base.repo), repo: base.repo, workspaceRoot: mainDir("root"), historyRoot, logger }, ctx.git);
+    }
     return true;
 };
 

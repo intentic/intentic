@@ -5,6 +5,7 @@ import { commitLeftovers, sendRescuesHome, settleLine } from "./mirror/conversat
 import { type Fetched, fetchRepo } from "./mirror/mirror-fetch.js";
 import { deliveredRef, git, isAncestor, PARENT_MAIN_REF, revParse, type RunnerSyncDeps, type SyncRepo, type SyncSay } from "./mirror/mirror-git.js";
 import { standingIn } from "./mirror/mirror-standing.js";
+import { bringOpenEdits, bringSubmodules, sendOpenEdits, sendSubmodules } from "./mirror/mirror-submodules.js";
 import { foreignRepos, type Mirror, mirrorOf, moveMirror, retireRepo, standsOnParentMain } from "./mirror/mirror-tree.js";
 import { paced, spanLabel, type SyncNow, watchDownloads } from "./mirror/sync-progress.js";
 import type { RunnerIdentity } from "./runner-identity.js";
@@ -67,7 +68,7 @@ const rootFirst = async <Repo extends { readonly mirror: Mirror }>(repos: readon
 };
 
 // Whether a conversation's checkout holds nothing its parent lacks: no change git would carry (untracked files included,
-// which a push commits as leftovers), and its tip inside what the parent last had of the branch, or inside the parent's
+// which a push commits as leftovers, and whatever status.showUntrackedFiles says of them), and its tip inside what the parent last had of the branch, or inside the parent's
 // main line. Asked of this runner's own git alone, before its idle reclaim retires the checkout (reclaim/runner-reclaim.ts);
 // anything it cannot answer reads as not yet handed back.
 export const workHandedBack = async (checkout: string, conversationId: string): Promise<boolean> => {
@@ -75,7 +76,7 @@ export const workHandedBack = async (checkout: string, conversationId: string): 
         isAncestor(undefined, checkout, await revParse(undefined, checkout, "HEAD"), await revParse(undefined, checkout, ref));
     try {
         return (
-            (await git(undefined, checkout, ["status", "--porcelain"])) === "" &&
+            (await git(undefined, checkout, ["status", "--porcelain", "--untracked-files=normal"])) === "" &&
             ((await reaches(deliveredRef(conversationId))) || (await reaches(PARENT_MAIN_REF)))
         );
     } catch {
@@ -155,7 +156,13 @@ const bringOver = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: 
     try {
         const [foreign] = await Promise.all([
             foreignRepos(deps, wholeList(input)),
-            eachRepo(input.repos, async (repo) => void fetched.push(await fetchRepo(deps, identity, repo, input, say))),
+            eachRepo(input.repos, async (repo) => {
+                const brought = await fetchRepo(deps, identity, repo, input, say);
+                fetched.push(brought);
+                const of = { identity, repo, mirror: brought.mirror, say };
+                await bringSubmodules(of, [brought.standing.parentMain, brought.turn]);
+                await bringOpenEdits(of, input.conversationId);
+            }),
         ]);
         return { fetched, foreign };
     } finally {
@@ -231,14 +238,22 @@ const deliverRepo = async (
     leftovers: boolean,
 ): Promise<void> => {
     const { repo } = of;
-    const { gitDir } = mirrorOf(deps, of);
+    const mirror = mirrorOf(deps, of);
+    const { gitDir } = mirror;
     const url = runnerGitUrl(identity.parentUrl, repo);
-    // Leftovers that cannot be committed fail the delivery, but only once the commits beside them have gone.
+    // Leftovers that cannot be committed fail the delivery, but only once the commits beside them have gone. So do a
+    // submodule's commits that cannot be sent.
     let stranded: { readonly error: unknown } | undefined;
+    const strands = (error: unknown): void => {
+        stranded ??= { error };
+    };
     if (leftovers) {
-        await commitLeftovers(deps, repo, input.conversationId, say).catch((error: unknown) => {
-            stranded = { error };
-        });
+        await commitLeftovers(deps, repo, input.conversationId, say).catch(strands);
+    }
+    const from = { identity, repo: of, mirror, say };
+    await sendSubmodules(from, input.conversationId).catch(strands);
+    if (leftovers) {
+        await sendOpenEdits(from, input.conversationId, deps.worktrees.worktreeDir(input.conversationId, repo)).catch(strands);
     }
     await deliverBranchOf(identity, input, of, gitDir, url, say);
     if (stranded !== undefined) {

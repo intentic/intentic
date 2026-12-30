@@ -46,6 +46,8 @@ import { useT } from "@intentic/ui/i18n";
 import { browsingCatalog } from "../../../models/providers/loadBrowsingCatalog";
 import PickerCatalogStatus from "./PickerCatalogStatus.vue";
 import { useOutsidePick } from "./useOutsidePick";
+import RowStartMark from "./several/RowStartMark.vue";
+import type { RowStart } from "../../../models/conversations/session/picks/severalStarts";
 
 const t = useT();
 
@@ -56,7 +58,7 @@ const t = useT();
    computer's. */
 
 /* `submit` is the keyboard's way to the `commit` slot, and it is deliberately NOT plain Enter. */
-const emit = defineEmits<{ pick: [PickerEntry]; submit: []; close: [] }>();
+const emit = defineEmits<{ pick: [PickerEntry]; also: [PickerEntry]; submit: []; close: [] }>();
 const {
     provider,
     model,
@@ -67,6 +69,7 @@ const {
     kinds = [],
     lines = false,
     latest = false,
+    startOf,
 } = defineProps<{
     // The pair the list checkmarks; both, since a model id is only meaningful under the provider that vends it.
     provider: AgentProvider;
@@ -88,6 +91,9 @@ const {
     lines?: boolean;
     // Whether the selected pair is such an entry, so its line's row is ticked and not the release it is at.
     latest?: boolean;
+    // Given where the pick may be several models at once (a new chat's, severalStarts.ts): what each row can do for the
+    // set, beside its own press, which picks that model alone here as everywhere.
+    startOf?: (entry: PickerEntry) => RowStart;
 }>();
 
 const { mobile } = useDevice();
@@ -286,6 +292,17 @@ const home = (rows: readonly PickerEntry[]): number => {
     const next = rows.findIndex((entry) => !isLead(entry) && runs(entry));
     return next < 0 ? picked : next;
 };
+// What a row's own mark offers the set (RowStartMark): nothing where the caller takes one model, on a mode, and on a row
+// the chat could not start on as it stands.
+const startMark = (entry: PickerEntry): RowStart | undefined => {
+    if (startOf === undefined || isLead(entry)) {
+        return undefined;
+    }
+    const start = startOf(entry);
+    return start !== `on` && start !== `sole` && (isDisabled(entry) || isLocked(entry)) ? undefined : start;
+};
+// Every model of the set is a picked one, so its row wears what the pick's does.
+const isPicked = (entry: PickerEntry): boolean => isSelected(entry) || startMark(entry) === `on`;
 const { activeIndex, activeRow, move, setRowEl } = useListNavigation(flat, (entry) => entry.key, home);
 const refusedWhy = (entry: PickerEntry): string | undefined => {
     const refused = unpickable?.(entry) ?? false;
@@ -355,6 +372,28 @@ const pick = (entry: PickerEntry): void => {
     emit(`pick`, entry);
 };
 
+// Adds the row's model to the set or takes it out: its mark, a click held with a modifier, or Shift+Enter.
+const also = (entry: PickerEntry): void => {
+    const start = startMark(entry);
+    if (start !== `add` && start !== `on`) {
+        return;
+    }
+    emit(`also`, entry);
+    // The next one is typed or arrowed to, wherever this one was pressed.
+    if (!mobile.value) {
+        searchInput.value?.focus();
+    }
+};
+const alsoActive = (): void => {
+    if (activeRow.value !== undefined) {
+        also(activeRow.value);
+    }
+};
+const press = (entry: PickerEntry, event: MouseEvent): void => {
+    const held = event.shiftKey || event.metaKey || event.ctrlKey;
+    (held && startOf !== undefined ? also : pick)(entry);
+};
+
 const pickActive = (): void => {
     if (activeRow.value !== undefined) {
         pick(activeRow.value);
@@ -406,7 +445,7 @@ const rowAriaLabel = (entry: PickerEntry): string => {
     return [
         entry.label,
         ...(entry.latest === undefined ? [] : [latestWords(entry.latest)]),
-        ...(isSelected(entry) ? [t(`chat.modelPicker.currentModel`)] : []),
+        ...(isSelected(entry) ? [t(`chat.modelPicker.currentModel`)] : isPicked(entry) ? [t(`chat.several.picked`)] : []),
         ...(isLocked(entry) ? [source.value.chip(entry.provider) ?? t(`chat.modelPicker.notConnected`)] : []),
         ...(isWithheld(entry) && !searching.value ? [t(`common.access.short.notShared`)] : []),
         ...olderWords(entry),
@@ -466,6 +505,7 @@ onMounted(() => {
             @keydown.down.prevent="move(1)"
             @keydown.up.prevent="move(-1)"
             @keydown.enter.exact.prevent="pickActive"
+            @keydown.enter.shift.exact.prevent="alsoActive"
             @keydown.enter.meta.prevent="emit(`submit`)"
             @keydown.enter.ctrl.prevent="emit(`submit`)"
             @keydown.esc="onEsc"
@@ -502,65 +542,72 @@ onMounted(() => {
                         <p v-if="block.label !== undefined" class="px-3 pb-0.5 pt-1.5 pl-8 text-2xs text-subtle" role="presentation">
                             {{ shortModelLabel(block.label) }}
                         </p>
-                        <button
-                            v-for="row in block.rows"
-                            :id="`model-picker-opt-${row.index}`"
-                            :key="row.entry.key"
-                            :ref="(el) => setRowEl(row.entry.key, el)"
-                            type="button"
-                            role="option"
-                            :aria-selected="row.index === activeIndex"
-                            :aria-label="rowAriaLabel(row.entry)"
-                            class="ui-row-select ui-off flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
-                            :class="{
-                                'ui-row-cursor': row.index === activeIndex,
-                                'ui-row-select-on': isSelected(row.entry),
-                                'opacity-60': isLocked(row.entry) || isCooling(row.entry) || isHelperOnly(row.entry) || isWithheld(row.entry),
-                            }"
-                            :disabled="isDisabled(row.entry)"
-                            @click="pick(row.entry)"
-                            @mouseenter="activeIndex = row.index"
-                        >
-                            <!-- A brand mark is a plain svg the kit's pick ink does not reach, so it takes the accent here. -->
-                            <ProviderLogo
-                                :provider="row.entry.provider"
-                                data-select-glyph
-                                class="shrink-0 text-xs"
-                                :class="isSelected(row.entry) ? 'text-accent' : 'text-muted'"
-                            />
-                            <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
-                                {{ row.entry.latest === undefined ? shortModelLabel(row.entry.label) : shortLineLabel(row.entry.latest) }}
-                            </span>
-                            <span
-                                v-if="source.older(row.entry)"
-                                class="shrink-0 rounded-sm border border-line px-1 text-2xs leading-4 text-subtle"
-                                aria-hidden="true"
-                                v-tooltip.top="olderWords(row.entry)[0]"
-                                >{{ t(`chat.modelPicker.older`) }}</span
+                        <div v-for="row in block.rows" :key="row.entry.key" role="presentation" class="relative" @mouseenter="activeIndex = row.index">
+                            <button
+                                :id="`model-picker-opt-${row.index}`"
+                                :ref="(el) => setRowEl(row.entry.key, el)"
+                                type="button"
+                                role="option"
+                                :aria-selected="row.index === activeIndex"
+                                :aria-label="rowAriaLabel(row.entry)"
+                                class="ui-row-select ui-off flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
+                                :class="{
+                                    'ui-row-cursor': row.index === activeIndex,
+                                    'ui-row-select-on': isPicked(row.entry),
+                                    'pr-8': startOf !== undefined && !isLead(row.entry),
+                                    'opacity-60': isLocked(row.entry) || isCooling(row.entry) || isHelperOnly(row.entry) || isWithheld(row.entry),
+                                }"
+                                :disabled="isDisabled(row.entry)"
+                                @click="press(row.entry, $event)"
                             >
-                            <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{
-                                refusedWhy(row.entry) ?? (row.entry.latest === undefined ? row.entry.description : latestWords(row.entry.latest))
-                            }}</span>
-                            <!-- No account can serve this model until then; the instant, not a dot, since the wait is the decision. -->
-                            <span v-if="isCooling(row.entry)" class="shrink-0 whitespace-nowrap text-2xs text-warning">
-                                {{ coolingBadge(row.entry) }}
-                            </span>
-                            <Icon
-                                v-for="badge in (row.entry.badges ?? []).slice(0, 3)"
-                                :key="badge"
-                                :name="badgeMeta()[badge].icon"
-                                class="shrink-0 text-2xs text-subtle"
-                                :aria-label="badgeMeta()[badge].label"
+                                <!-- A brand mark is a plain svg the kit's pick ink does not reach, so it takes the accent here. -->
+                                <ProviderLogo
+                                    :provider="row.entry.provider"
+                                    data-select-glyph
+                                    class="shrink-0 text-xs"
+                                    :class="isPicked(row.entry) ? 'text-accent' : 'text-muted'"
+                                />
+                                <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
+                                    {{ row.entry.latest === undefined ? shortModelLabel(row.entry.label) : shortLineLabel(row.entry.latest) }}
+                                </span>
+                                <span
+                                    v-if="source.older(row.entry)"
+                                    class="shrink-0 rounded-sm border border-line px-1 text-2xs leading-4 text-subtle"
+                                    aria-hidden="true"
+                                    v-tooltip.top="olderWords(row.entry)[0]"
+                                    >{{ t(`chat.modelPicker.older`) }}</span
+                                >
+                                <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{
+                                    refusedWhy(row.entry) ?? (row.entry.latest === undefined ? row.entry.description : latestWords(row.entry.latest))
+                                }}</span>
+                                <!-- No account can serve this model until then; the instant, not a dot, since the wait is the decision. -->
+                                <span v-if="isCooling(row.entry)" class="shrink-0 whitespace-nowrap text-2xs text-warning">
+                                    {{ coolingBadge(row.entry) }}
+                                </span>
+                                <Icon
+                                    v-for="badge in (row.entry.badges ?? []).slice(0, 3)"
+                                    :key="badge"
+                                    :name="badgeMeta()[badge].icon"
+                                    class="shrink-0 text-2xs text-subtle"
+                                    :aria-label="badgeMeta()[badge].label"
+                                />
+                                <!-- The per-row lock, redundant with the section chip while browsing; in search the row is all there is to go on. -->
+                                <Icon
+                                    v-if="isLocked(row.entry)"
+                                    name="lock"
+                                    class="shrink-0 text-2xs text-subtle"
+                                    v-tooltip.top="source.chip(row.entry.provider)"
+                                />
+                                <Icon v-if="isSelected(row.entry) && startMark(row.entry) === undefined" name="check" class="shrink-0 text-2xs text-accent" aria-hidden="true" />
+                            </button>
+                            <RowStartMark
+                                v-if="startMark(row.entry) !== undefined"
+                                :start="startMark(row.entry)!"
+                                :model="row.entry.label"
+                                :active="row.index === activeIndex"
+                                @also="also(row.entry)"
                             />
-                            <!-- The per-row lock, redundant with the section chip while browsing; in search the row is all there is to go on. -->
-                            <Icon
-                                v-if="isLocked(row.entry)"
-                                name="lock"
-                                class="shrink-0 text-2xs text-subtle"
-                                v-tooltip.top="source.chip(row.entry.provider)"
-                            />
-                            <Icon v-if="isSelected(row.entry)" name="check" class="shrink-0 text-2xs text-accent" aria-hidden="true" />
-                        </button>
+                        </div>
                     </template>
                     <!-- Group disclosure: a group opens at one row per family so Claude's catalog doesn't bury others. -->
                     <button

@@ -190,6 +190,20 @@ priv fn load_for(mut m: Modules, alias: str) needs { Kernel } {
     for w in one_driver(wanted) { load(mut m, w) }
 }
 
+/// What a module is told as it is loaded.
+priv fn module_options(module: str) -> str needs { Kernel } { virtualization_options(module) ?? graphics_options(module) }
+
+/// What the processor's virtualization is told as it is loaded, None for any other module. Linux lets a virtual machine
+/// start its own unless told otherwise. A sandbox lent /dev/kvm (engine/asks.blood) starts virtual machines, and what
+/// plays the virtualization for a machine inside one of them had several ways out to the kernel in 2026. Virtual machines
+/// work as before; one inside another does not, such as WSL in a Windows one.
+pub fn virtualization_options(module: str) -> Option<str> {
+    match module {
+        "kvm_intel" | "kvm_amd" => .Some("nested=0")
+        _ => .None
+    }
+}
+
 /// Loads a module after everything it needs. One that is there already, or whose hardware is not, is fine.
 priv fn load(mut m: Modules, name: str) needs { Kernel } {
     let key = name.replace("-", "_")

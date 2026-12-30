@@ -16,7 +16,7 @@ import FirstTasks from "../first/FirstTasks.vue";
 const t = useT();
 
 defineProps<{
-    // Nothing is picked that could answer this chat.
+    // Nobody to name as the one who answers: nothing is picked that could, or several models are.
     unset: boolean;
     providerName: string;
     // Plain words (a non-coder, a guest): the assistant, never the coding tool behind it.

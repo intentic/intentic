@@ -66,6 +66,8 @@ const absentWorktrees = () =>
         relink: async () => [],
         healShared: async () => [],
         giveBackSpares: async () => 0,
+        settleSubmodules: async () => undefined,
+        submodulesAt: (checkout, repo, id) => ({ checkout, main: checkout, id, repo, workspaceRoot: checkout, historyRoot: checkout, logger: { info: () => undefined, warn: () => undefined } }),
     }) satisfies ConversationsSlice["agentWorktrees"];
 
 export const conversationsSliceFake = (context: SliceFakeContext) => {

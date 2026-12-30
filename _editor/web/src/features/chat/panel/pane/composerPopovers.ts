@@ -14,6 +14,7 @@ import { providerWithheld } from "../../../../models/providers/aiReach";
 import { isReviewCommand } from "../../../../models/providers/reviewCommands";
 import { type SlashRow, slashMatches, slashRunOf } from "../../../../models/conversations/commands/slashCommands";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
+import { startOnly } from "../../../../models/conversations/session/picks/severalStarts";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { placeByHand } from "./composerControls";
 
@@ -127,7 +128,7 @@ const applyQuickPick = (chat: Conversation, pick: QuickPick, host: Pick<Popovers
             placeByHand(chat, { box: pick.box, runner: pick.runner });
             return `placement`;
         case `model`:
-            chat.selection.apply({ kind: `selectModel`, pick: pick.entry });
+            startOnly(chat, pick.entry);
             return `model`;
         case `effort`:
             chat.selection.apply({ kind: `setEffort`, effort: pick.value });

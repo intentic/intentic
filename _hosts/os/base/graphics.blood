@@ -34,8 +34,8 @@ pub fn one_driver(wanted: Vec<str>) -> Vec<str> {
     [w.clone() for w in wanted if w != "nouveau" && w != "nova_core"]
 }
 
-/// What a module is told as it is loaded.
-pub fn module_options(module: str) -> str needs { Kernel } {
+/// What a graphics driver is told as it is loaded.
+pub fn graphics_options(module: str) -> str needs { Kernel } {
     match module {
         // It keeps what is in the card's memory through a sleep of the machine by itself.
         "nvidia" => if second_card_of_a_laptop(graphics_cards(), chassis()) { "NVreg_EnableS0ixPowerManagement=1 NVreg_DynamicPowerManagement=0x02" } else { "NVreg_EnableS0ixPowerManagement=1" }

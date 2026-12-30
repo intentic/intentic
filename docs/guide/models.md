@@ -3,7 +3,7 @@
 Connect the AI plans you already pay for, or a model you run yourself, and pick which one does each job.
 
 1. Open **Sandbox ▸ Models**, pick a provider and sign in (or paste its key).
-2. In the conversation, press the model button in the message box. Pick the account, the engine and the model.
+2. Press the model button in the message box and pick account, engine and model. A new chat [takes several](parallel-agents.md).
 3. For work you do not start yourself, open **Sandbox ▸ Agent ▸ Jobs** (switch the page to **Advanced**). Each rung of the **Model ladder** is a list of models, tried top to bottom. Drag a job or a role onto a rung.
 
 | Provider | Engines, default first |

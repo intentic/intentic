@@ -178,6 +178,9 @@ export const gitGuardOf = async (input: GitGuardInput): Promise<GitGuard> => {
     }
     const gits: GuardMount[] = [];
     for (const name of gitDirs) {
+        // Made where there is none yet, since what is not there cannot be sealed: a submodule's git dir comes to it while a turn
+        // runs (gitlinks/submodule-place.ts), and its config is as much one git reads.
+        await mkdir(join(input.gits, name, "modules"), { recursive: true });
         gits.push(...(await guardGitDir(join(input.gits, name), join(input.gits, name))));
     }
     for (const admin of [...admins].toSorted()) {

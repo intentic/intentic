@@ -120,6 +120,8 @@ export const realCheckout = async (
             relink: async () => [],
             healShared: async () => [],
             giveBackSpares: async () => 0,
+            settleSubmodules: async () => undefined,
+            submodulesAt: (checkout, repo, held) => ({ checkout, main: checkout, id: held, repo, workspaceRoot: checkout, historyRoot: checkout, logger: { info: () => undefined, warn: () => undefined } }),
         },
     };
 };

@@ -4978,10 +4978,22 @@
             "lockedAria": "{model}, nicht verbunden",
             "notSharedAria": "{model}, nicht mit dir geteilt"
         },
+        "several": {
+            "starts": "Startet {count} Chats",
+            "start": "{count} starten",
+            "atMost": "höchstens {max}",
+            "also": "Auch mit {model} starten",
+            "drop": "Nicht mit {model} starten",
+            "picked": "ebenfalls gewählt",
+            "settings": "Einstellungen für {model}",
+            "now": "jetzt",
+            "notStarted": "{model} ist nicht gestartet:"
+        },
         "composerStrips": {
             "name": {
                 "edit": "Nachricht in Bearbeitung",
                 "unsent": "Nachricht kam zurück",
+                "starts": "Nicht gestartete Chats",
                 "command": "Ergebnis des Befehls",
                 "gate": "Kann dieser Chat senden",
                 "fresh": "Neuer Chat",

@@ -20,7 +20,7 @@ import type { Services } from "../composition.js";
 import type { RoutedTurn } from "../seams/turn-starter.js";
 import type { PrincipalChain, PrincipalChainOf } from "../access/principal-chain.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
-import { branchTipIn, mainBranchIn } from "./main-lines.js";
+import { branchTipIn, mainBranchIn, submodulesKept, submodulesLeft } from "./main-lines.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { followsRules, type RunnerRulesSource, sendRunnerRules } from "./runner-rules.js";
 import { unreachedOn } from "./sign-ins/reach.js";
@@ -68,7 +68,7 @@ export interface DispatchServices extends RunnerRulesSource {
     // which its parent's wait reads (agent/run/settle/runner-settlement.ts fills it).
     readonly runnerLink?: (conversationId: string, link: RunnerLinkLost | undefined) => void;
     readonly logger: Services["logger"];
-    readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir">;
+    readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir" | "settleSubmodules">;
     readonly workspace: Pick<Services["workspace"], "root">;
     // Where this sandbox keeps the key it re-signs a runner's page media with (runner-pages.ts).
     readonly config: Pick<Services["config"], "historyRoot">;
@@ -342,21 +342,29 @@ export const syncRepos = (services: Pick<DispatchServices, "agentWorktrees">, wo
             repo,
             dir: repo === ROOT_REPO ? "" : repo,
             mainBranch: await mainBranchIn(services.agentWorktrees.mainDir(repo)),
+            submodules: await submodulesKept(repo, services.agentWorktrees.mainDir(repo)),
         })),
     );
 
 // A pull with what the parent has as it asks: every repository (RunnerSync `workspaceRepos`), and the commits its main
 // lines and the turn's branch are at (`mainTip`, `branchTip`), so a runner whose copy reads them already skips those
-// fetches, two per repo on every turn otherwise. Read as each pull goes, never kept: a carried turn's second pull finds
+// fetches, two per repo on every turn otherwise. With what is open in the submodules here, which no branch has. Read as each pull goes, never kept: a carried turn's second pull finds
 // the branch its first push moved.
-const pullOf = async (services: Pick<DispatchServices, "agentWorktrees" | "workspace">, sync: RunnerSync): Promise<RunnerSync> => ({
+export const pullOf = async (services: Pick<DispatchServices, "agentWorktrees" | "workspace" | "logger">, sync: RunnerSync): Promise<RunnerSync> => ({
     ...sync,
     workspaceRepos: [ROOT_REPO, ...(await discoverRepos(services.workspace.root))],
     repos: await Promise.all(
         sync.repos.map(async (entry) => {
             const dir = services.agentWorktrees.mainDir(entry.repo);
-            const [mainTip, branchTip] = await Promise.all([branchTipIn(dir, entry.mainBranch), branchTipIn(dir, sync.branch)]);
-            return { ...entry, ...opt("mainTip", mainTip), ...opt("branchTip", branchTip) };
+            const [mainTip, branchTip, submodules] = await Promise.all([
+                branchTipIn(dir, entry.mainBranch),
+                branchTipIn(dir, sync.branch),
+                submodulesLeft(entry.submodules ?? [], dir, services.agentWorktrees.worktreeDir(sync.conversationId, entry.repo), sync.conversationId).catch((error: unknown) => {
+                    services.logger.warn({ err: error, id: sync.conversationId, repo: entry.repo }, "runner dispatch: what is open in the submodules here could not be read, so the turn goes on without it");
+                    return entry.submodules;
+                }),
+            ]);
+            return { ...entry, ...opt("submodules", submodules), ...opt("mainTip", mainTip), ...opt("branchTip", branchTip) };
         }),
     ),
 });
@@ -381,6 +389,8 @@ const advanceMirror = async (services: Pick<DispatchServices, "logger" | "agentW
             () => "",
         );
         if (delivered === "") {
+            // Its submodules may have open edits to take all the same, which move no branch.
+            await services.agentWorktrees.settleSubmodules(conversationId, repo);
             continue;
         }
         const checkout = services.agentWorktrees.worktreeDir(conversationId, repo);
@@ -391,6 +401,8 @@ const advanceMirror = async (services: Pick<DispatchServices, "logger" | "agentW
             if (applied.get(repo) !== delivered) {
                 await defaultGit(checkout, ["reset", "--hard", delivered]);
                 applied.set(repo, delivered);
+                // Their commits came ahead of the branch (mirror/mirror-submodules.ts); a reset moves none of them.
+                await services.agentWorktrees.settleSubmodules(conversationId, repo);
             }
             // Spent: a stale incoming ref must not re-apply on a later turn that pushed nothing for this repo.
             await defaultGit(main, ["update-ref", "-d", incoming]);

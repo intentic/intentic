@@ -7,6 +7,7 @@ import { builtInOf, roleLabel } from "../../../../models/sandbox/roles/builtInRo
 import { useWornModel } from "../../../../models/providers/useWornModel";
 import type { ChatRouting } from "../../routing/chatRoute";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
+import { startsOf } from "../../../../models/conversations/session/picks/severalStarts";
 
 // Who one pane's chat is to the outside world: the pick lives on the conversation (ComposerSelection.actsAs); this adds
 // the card behind the id, the one state worth interrupting the composer for, and the pick itself.
@@ -30,13 +31,14 @@ export const usePaneRole = (host: PaneRoleHost) => {
     const roleFace = computed(() => pickedRole.value ?? { id: conversation().selection.actsAs.value ?? FULL_ACCESS_ROLE, label: roleName.value });
 
     // Picking no longer moves the chat between trees: a card says where it starts and what it may touch, and the model
-    // the role's setup opens on goes on with it, when it is on one (useWornModel).
+    // the role's setup opens on goes on with it, when it is on one (useWornModel). Not over several models picked by hand,
+    // which the role then goes on with as they are.
     const pickRole = (id: string | undefined): void => {
         host.picked();
         conversation().selection.apply({ kind: `set`, picks: { actsAs: id } });
         host.route.byHand();
         const picked = roles.value.find((role) => role.id === id);
-        if (picked !== undefined) {
+        if (picked !== undefined && startsOf(conversation()).length === 1) {
             wearModelOf(conversation().selection, picked);
         }
     };

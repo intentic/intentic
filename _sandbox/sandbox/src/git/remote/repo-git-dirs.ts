@@ -6,6 +6,7 @@ import { mapPool } from "@intentic/base/async";
 import { defaultGit, GIT_DURABILITY_CONFIG, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { gitDirOf } from "../../store/git/git-dir.js";
+import { repointSubmodules } from "../gitlinks/repoint-submodules.js";
 import { freeGitDirFor } from "../../workspace/layout/git-dir-owners.js";
 import { repoGitDir } from "../../workspace/layout/git-layout.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
@@ -275,6 +276,7 @@ export const convergeJoinedRepo = async (
         return;
     }
     await relocate(repo, await discoverRepos(workspace.root), workspace, historyRoot, logger);
+    await repointSubmodules(repoDir, logger, repo, git);
     await convergeConfig(repo, workspace, logger, git);
 };
 
@@ -294,5 +296,9 @@ export const ensureRepoGitDirs = async (
     for (const repo of repos) {
         await relocate(repo, repos, workspace, historyRoot, logger);
     }
-    await mapPool(repos, CONFIGS_AT_ONCE, (repo) => convergeConfig(repo, workspace, logger, git));
+    await mapPool(repos, CONFIGS_AT_ONCE, async (repo) => {
+        // Every repo, moved now or on an earlier boot: until 2026-12-30 a move left them pointing nowhere.
+        await repointSubmodules(join(workspace.root, repo), logger, repo, git);
+        await convergeConfig(repo, workspace, logger, git);
+    });
 };

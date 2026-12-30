@@ -16,6 +16,7 @@ import { identity } from "../git.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
 import { checkoutPointers, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
+import { carrySubmoduleCommits } from "../gitlinks/submodule-store.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { convergeSharedConfig } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
@@ -235,6 +236,8 @@ export type RemainderCapture = "clean" | "committed" | "kept";
 // branch carried that commit past its landed tip. Its card read ready again, and the land pressed on it refused on
 // `integra`, a repository the child never changed. On 2026-12-27 two children that had changed it asked for the same press:
 // theirs had committed the pointer moved. In the main tree both are the owner's, so its capture records them.
+// Any other repo's submodules are filled from main's (conversations/worktrees/lifecycle/submodules.ts): a pointer the
+// conversation moved or added is recorded, the commit it names copied to where main keeps that submodule first (submodule-store.ts).
 export const captureWorktreeRemainder = async (
     repo: string,
     dir: string,
@@ -252,13 +255,18 @@ export const captureWorktreeRemainder = async (
     const main = repo === "root" ? workspaceRoot : join(workspaceRoot, repo);
     // a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
     await detachFromSharedLine(dir, await latchedMainBranch(main, git).catch(() => undefined), git);
+    const own = resolve(dir) !== resolve(main);
+    if (own && repo !== "root") {
+        // Before the first status: git cannot read a checkout holding a submodule its turn has just added.
+        await carrySubmoduleCommits({ checkout: dir, main }, git);
+    }
     if (await nothingToCapture(dir, git)) {
         return "clean";
     }
     const said = typeof message === "string" ? message : await message();
     const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir), git);
     await stageAll(dir, scratch, git).catch(skippedPaths);
-    const kept = resolve(dir) === resolve(main) ? [] : await checkoutPointers(dir, repo === "root", git);
+    const kept = own ? await checkoutPointers(dir, repo === "root", git) : [];
     // Back to HEAD in the index only: the tree keeps them, uncommitted, for the commit that owes them.
     await unstagePaths(dir, [...leave, ...kept, ...(repo === "root" ? await stagedGeneratedSkills(dir, git) : [])], git);
     if (repo === "root") {

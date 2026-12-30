@@ -1,6 +1,8 @@
 import "@intentic/testing/dom";
+import type { Mock } from "bun:test";
 import { computed, h, nextTick, reactive, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
+import type { RowStart } from "../../../models/conversations/session/picks/severalStarts";
 import { mounting } from "../../../testing/mounting";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 
@@ -325,5 +327,69 @@ describe(`a pick made beside the open list`, () => {
         row(element, `GPT 5 6`).click();
         await toCodex();
         expect(scrolled).toBe(0);
+    });
+});
+
+// A new chat's list (ChatModelPicker), where a row's own mark adds its model to the ones the first message starts on.
+describe(`a list that takes several`, () => {
+    type Row = Readonly<Record<`provider` | `value`, string>>;
+    const openSeveral = async (gpt: `add` | `full` = `add`) => {
+        const starts = new Map<string, RowStart>([[`claude-opus-4-6`, `on`], [`gpt-5-6`, gpt], [`grok-4`, `on`]]);
+        connectClaude();
+        connectCodex();
+        translatorAccounts.value = { ...translatorAccounts.value, grok: [{ name: `grok`, label: `grok` }] };
+        const onAlso = jest.fn<(entry: Row) => void>();
+        const onPick = jest.fn<(entry: Row) => void>();
+        const element = mount(() =>
+            h(ModelPicker, { provider: `claude`, model: `claude-opus-4-6`, startOf: ({ value }: Row) => starts.get(value) ?? `add`, onAlso, onPick }),
+        );
+        await nextTick();
+        const mark = (label: string): HTMLButtonElement | null => row(element, label).parentElement!.querySelector<HTMLButtonElement>(`button[aria-pressed]`);
+        const over = async (label: string): Promise<void> => {
+            row(element, label).parentElement!.dispatchEvent(new MouseEvent(`mouseenter`));
+            await nextTick();
+        };
+        return { element, onAlso, onPick, mark, over };
+    };
+    const asked = (called: Mock<(entry: Row) => void>): readonly string[] => called.mock.calls.map(([entry]) => entry.value);
+
+    it(`adds from the row's own mark, a held click or Shift+Enter, while its plain press picks it alone`, async () => {
+        const { element, onAlso, onPick, mark, over } = await openSeveral();
+        // Shown on the row under the pointer alone; what is picked shows wherever the pointer is.
+        expect([mark(`GPT`), mark(`Grok`)?.getAttribute(`aria-pressed`)]).toEqual([null, `true`]);
+        await over(`GPT`);
+        expect(mark(`GPT`)?.getAttribute(`aria-label`)).toBe(`Also start on GPT 5 6`);
+        mark(`GPT`)!.click();
+        row(element, `GPT`).dispatchEvent(new MouseEvent(`click`, { shiftKey: true, bubbles: true }));
+        element.querySelector(`input`)!.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Enter`, shiftKey: true, bubbles: true }));
+        expect([asked(onAlso), asked(onPick)]).toEqual([[`gpt-5-6`, `gpt-5-6`, `gpt-5-6`], []]);
+
+        row(element, `GPT`).click();
+        element.querySelector(`input`)!.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Enter`, bubbles: true }));
+        expect([asked(onAlso).length, asked(onPick)]).toEqual([3, [`gpt-5-6`, `gpt-5-6`]]);
+    });
+
+    it(`marks every model of the set, takes one out by its mark, and adds none past the most`, async () => {
+        const { element, onAlso, mark, over } = await openSeveral(`full`);
+        expect(names(element).filter((name) => name?.includes(`picked`))).toEqual([expect.stringContaining(`Grok 4, also picked`)]);
+        expect(row(element, `Grok`).className).toContain(`ui-row-select-on`);
+        mark(`Grok`)!.click();
+        await over(`GPT`);
+        expect(mark(`GPT`)?.getAttribute(`aria-disabled`)).toBe(`true`);
+        mark(`GPT`)!.click();
+        expect(asked(onAlso)).toEqual([`grok-4`]);
+    });
+
+    it(`offers nothing on a model nobody signed in to, and no marks at all in a list that takes one`, async () => {
+        const { element, mark, over } = await openSeveral();
+        await search(element, `gemini`);
+        await over(`Gemini`);
+        expect(mark(`Gemini`)).toBeNull();
+
+        const single = await open();
+        expect(single.querySelectorAll(`button[aria-pressed]`)).toHaveLength(0);
+        row(single, `GPT`).parentElement!.dispatchEvent(new MouseEvent(`mouseenter`));
+        await nextTick();
+        expect(single.querySelectorAll(`button[aria-pressed]`)).toHaveLength(0);
     });
 });

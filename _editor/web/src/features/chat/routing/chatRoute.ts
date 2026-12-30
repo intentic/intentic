@@ -11,6 +11,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useTier } from "../../../client/sandbox/useTier";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
 import type { Conversation } from "../../../models/conversations/session/conversation";
+import { startsOf } from "../../../models/conversations/session/picks/severalStarts";
 import type { OpeningRead } from "../../../models/conversations/session/unsent/takeBack";
 
 // What a new chat opens on — which role it belongs to, and which model it runs on — asked of the daemon once, on the
@@ -220,17 +221,17 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
             .catch((): ChatRoute | undefined => undefined);
 
     // Puts the role on and its model with it, through the same `actsAs` ref the pill writes, so a routed role and
-    // a picked one look identical everywhere that reads it.
-    const wearRole = (chat: Conversation, role: Role): boolean => {
+    // a picked one look identical everywhere that reads it. Alone where the message starts several models picked by hand.
+    const wearRole = (chat: Conversation, role: Role, several: boolean): boolean => {
         chat.selection.apply({ kind: `set`, picks: { actsAs: role.id } });
-        return wearModelOf(chat.selection, role);
+        return !several && wearModelOf(chat.selection, role);
     };
 
     // Applies what came back, re-checking each half against the chat as it is NOW: the pill and the picker may have
     // been used by hand while the reading ran, and a hand is the last word.
-    const apply = (chat: Conversation, route: ChatRoute | undefined, matched: Role | undefined): Worn => {
+    const apply = (chat: Conversation, route: ChatRoute | undefined, matched: Role | undefined, several: boolean): Worn => {
         const role = takeable(chat, matched);
-        const carried = role !== undefined && wearRole(chat, role);
+        const carried = role !== undefined && wearRole(chat, role, several);
         const pick = route?.model?.pick;
         // `carried` first: a role's setup outranks a model chosen for a chat that had no role yet.
         const model = pick !== undefined && !carried && chat.selection.auto.value;
@@ -258,6 +259,8 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
             }
             return undefined;
         }
+        // Read before the notice below, which is this chat's first row.
+        const several = startsOf(chat).length > 1;
         state.asked = true;
         state.since.value = Date.now();
         const dropping = new AbortController();
@@ -271,7 +274,7 @@ export const useChatRoute = (conversation: () => Conversation): ChatRouting => {
             state.since.value = undefined;
             state.read.value = route === undefined || route.judge !== undefined;
             const matched = cardOf(route?.role?.id);
-            const worn = apply(chat, route, matched);
+            const worn = apply(chat, route, matched, several);
             // Auto is spent either way, but only where it was armed: it asked its one question, and what runs now is a
             // pick like any other.
             if (want.model) {

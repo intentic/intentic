@@ -98,6 +98,14 @@ export class Conversation {
     // this one with nothing cleared (composer/next/composerNext.ts). Not sticky: the message that carries it spends it.
     readonly nextWay = ref<NextWay>();
 
+    // The other models its first message also starts on, each as the conversation it becomes once that message goes
+    // (picks/severalStarts.ts). In memory alone, and spent by the send like a booking: stored anywhere, it would multiply
+    // somebody's spending in a later chat or another window without their asking.
+    readonly alsoOn = shallowRef<readonly Conversation[]>([]);
+
+    // The conversations that message opened beside this one, so this chat can say which of them did not start.
+    readonly startedBeside = shallowRef<readonly Conversation[]>([]);
+
     // This conversation's own answer to whether its finished work lands by itself, while the daemon has no record of it
     // to hold one: the message that opens it carries it (`conversationAutoLand`). Once registered, the card's is the answer.
     readonly autoLandDraft = ref<boolean | undefined>();

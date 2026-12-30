@@ -3,6 +3,7 @@ import type { GitlinkKind } from "@intentic/sandbox-contract/schemas/git/git";
 import { pathExists } from "@intentic/base/fs";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { parseRawRows } from "../changes/changes-porcelain.js";
+import { placedCommit } from "./placed-submodule.js";
 
 // A repository recording another one: a gitlink (mode 160000), a pointer to one of the inner repository's commits and
 // none of its files. Only a submodule its `.gitmodules` declares is meant to be one; `git add -A` makes one of any
@@ -10,31 +11,42 @@ import { parseRawRows } from "../changes/changes-porcelain.js";
 
 export const GITLINK_MODE = "160000";
 
-// The submodules a repository declares in its `.gitmodules`, by path: the one way a repository says a checkout inside it
-// is meant to be recorded as a gitlink. Read with `git config -f` (git's own parser, spaces survive); exit 1 is no
-// .gitmodules or no path in it, an empty set. Any other failure (a .gitmodules git cannot parse) throws: read as empty,
-// every submodule it declares would be taken for a stray checkout. `blob` reads the one a commit holds
-// (`<commit>:.gitmodules`) instead of the one on disk; a commit without the file throws.
-export const submodulePaths = async (dir: string, git: GitRunner, blob?: string): Promise<Set<string>> => {
-    const source = blob === undefined ? ["-f", ".gitmodules"] : ["--blob", blob];
+// The submodules a repository declares in its `.gitmodules`, by path, with the name each goes under: the one way a
+// repository says a checkout inside it is meant to be recorded as a gitlink. Read with `git config -f` (git's own parser,
+// spaces survive); exit 1 is no .gitmodules or no path in it, an empty map. Any other failure (a .gitmodules git cannot
+// parse) throws: read as empty, every submodule it declares would be taken for a stray checkout. `source` is the
+// .gitmodules to read where it is not the one in `dir`: a file, or the one a commit holds (`{ blob: "<commit>:.gitmodules" }`);
+// a commit without the file throws.
+export const submoduleNames = async (
+    dir: string,
+    git: GitRunner,
+    source: { readonly blob: string } | { readonly file: string } = { file: ".gitmodules" },
+): Promise<ReadonlyMap<string, string>> => {
+    const from = "blob" in source ? ["--blob", source.blob] : ["-f", source.file];
     let listing: string;
     try {
-        listing = (await git(dir, ["config", ...source, "-z", "--get-regexp", "^submodule\\..*\\.path$"])).stdout;
+        listing = (await git(dir, ["config", ...from, "-z", "--get-regexp", "^submodule\\..*\\.path$"])).stdout;
     } catch (error) {
         // SAFETY: the git runner rejects with the child's exit status as a numeric `code`; any other shape reads undefined.
         if ((error as { code?: unknown }).code === 1) {
-            return new Set();
+            return new Map();
         }
         throw error;
     }
-    // -z entries are "<key>\n<value>", NUL-terminated.
-    return new Set(
+    // -z entries are "submodule.<name>.path\n<value>", NUL-terminated.
+    return new Map(
         listing
             .split("\0")
             .filter((entry) => entry.includes("\n"))
-            .map((entry) => entry.slice(entry.indexOf("\n") + 1)),
+            .map((entry): [string, string] => {
+                const key = entry.slice(0, entry.indexOf("\n"));
+                return [entry.slice(key.length + 1), key.slice("submodule.".length, -".path".length)];
+            }),
     );
 };
+
+export const submodulePaths = async (dir: string, git: GitRunner, blob?: string): Promise<Set<string>> =>
+    new Set((await submoduleNames(dir, git, blob === undefined ? undefined : { blob })).keys());
 
 // Whether the repository at `dir` declares a gitlink's path as a submodule. A .gitmodules git cannot parse reads every one
 // as declared, so nothing takes a declared one out of the index.
@@ -59,10 +71,11 @@ export const gitlinkKinds = async (dir: string, gitlinks: ReadonlySet<string>, g
 // `.gitmodules` entry too and is not listed.
 // `moved` adds each pointer that followed the checkout to the commit it stands on: in the workspace root's copy, whose
 // submodules are repositories the composition carries, that commit is on the conversation's own branch there, lands
-// through it, and is one the main line never holds. Elsewhere a moved pointer is the conversation's edit.
+// through it, and is one the main line never holds. Elsewhere a moved pointer is the conversation's edit, unless the
+// submodule still stands where it was put (placed-submodule.ts).
 // With neither staged, nothing else is read.
 export const checkoutPointers = async (dir: string, moved: boolean, git: GitRunner = defaultGit): Promise<string[]> => {
-    const { stdout } = await git(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", `--diff-filter=${moved ? "DM" : "D"}`]);
+    const { stdout } = await git(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=DM"]);
     const changed = parseRawRows(stdout).filter(({ srcMode }) => srcMode === GITLINK_MODE);
     if (changed.length === 0) {
         return [];
@@ -70,11 +83,32 @@ export const checkoutPointers = async (dir: string, moved: boolean, git: GitRunn
     const declared = await declaredBy(dir, git);
     const pointers: string[] = [];
     for (const { path, dstMode } of changed) {
-        if (declared(path) && (dstMode === GITLINK_MODE || !(await pathExists(join(dir, path))))) {
+        const checkoutsOwn = dstMode === GITLINK_MODE ? moved || (await standsWherePut(join(dir, path), git)) : !(await pathExists(join(dir, path)));
+        if (declared(path) && checkoutsOwn) {
             pointers.push(path);
         }
     }
     return pointers;
+};
+
+const standsWherePut = async (submodule: string, git: GitRunner): Promise<boolean> => {
+    const placed = await placedCommit(submodule);
+    return placed !== undefined && placed === (await git(submodule, ["rev-parse", "HEAD"])).stdout.trim();
+};
+
+// The declared submodules HEAD records at `dir`, by path, with the commit each is recorded at.
+export const committedPointers = async (dir: string, git: GitRunner = defaultGit): Promise<ReadonlyMap<string, string>> => {
+    const declared = [...(await submodulePaths(dir, git))];
+    if (declared.length === 0) {
+        return new Map();
+    }
+    const { stdout } = await git(dir, ["ls-tree", "-z", "HEAD", "--", ...declared]);
+    return new Map(
+        stdout.split("\0").flatMap((entry): [string, string][] => {
+            const [, sha, path] = /^160000 commit ([0-9a-f]+)\t(.+)$/su.exec(entry) ?? [];
+            return sha === undefined || path === undefined ? [] : [[path, sha]];
+        }),
+    );
 };
 
 // A path Stop tracking will not take: not a gitlink in the index, or one .gitmodules declares.

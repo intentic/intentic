@@ -13,6 +13,7 @@ import type { IconName } from "@intentic/ui";
 // | --------- | ------------------------------------------------------- | ---------------------------------------------------------- |
 // | `edit`    | An armed edit of a sent message, and its way out        | The reader's own press: the box now means something else    |
 // | `unsent`  | Nothing went out before a stop took the turn back       | The answer to the press that put these words back           |
+// | `starts`  | Conversations one press was to start that did not       | The answer to the press that sent the words                 |
 // | `command` | What a `/` command the composer answered says back      | The answer to what the reader just typed                    |
 // | `dock`    | The asks, the stopped turn's way on, its land (ChatDock) | What the agent waits on the reader for                      |
 // | `gate`    | Whether this chat can send: account, shield, hours        | A send would be refused                                    |
@@ -24,7 +25,7 @@ import type { IconName } from "@intentic/ui";
 // What stands in the BOX's place is not a strip and never gives way: the subagent bar, a reader's read-only line, and the
 // account refusal or wait that replaces the whole footer (ChatPane).
 
-const STRIP_PRIORITY = [`edit`, `unsent`, `command`, `dock`, `gate`, `fresh`, `queue`, `fleet`, `status`] as const;
+const STRIP_PRIORITY = [`edit`, `unsent`, `starts`, `command`, `dock`, `gate`, `fresh`, `queue`, `fleet`, `status`] as const;
 export type ComposerStrip = (typeof STRIP_PRIORITY)[number];
 
 /** Top to bottom on the page: the least pressing furthest from the box, so the one standing alone is always against it. */
@@ -57,6 +58,7 @@ export const stripDrawn = (present: Iterable<ComposerStrip>, picked?: StripPick,
 export const STRIP_ICONS = {
     edit: `pencil`,
     unsent: `undo`,
+    starts: `th-large`,
     command: `terminal`,
     gate: `exclamation-triangle`,
     fresh: `user`,

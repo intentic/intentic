@@ -4978,10 +4978,22 @@
             "lockedAria": "{model}, non connecté",
             "notSharedAria": "{model}, non partagé avec vous"
         },
+        "several": {
+            "starts": "Lance {count} chats",
+            "start": "Lancer {count}",
+            "atMost": "{max} au maximum",
+            "also": "Lancer aussi avec {model}",
+            "drop": "Ne pas lancer avec {model}",
+            "picked": "aussi choisi",
+            "settings": "Réglages de {model}",
+            "now": "maintenant",
+            "notStarted": "{model} n’a pas démarré :"
+        },
         "composerStrips": {
             "name": {
                 "edit": "Le message en cours de modification",
                 "unsent": "Votre message est revenu",
+                "starts": "Chats non démarrés",
                 "command": "Résultat de la commande",
                 "gate": "Si ce chat peut envoyer",
                 "fresh": "Nouveau chat",

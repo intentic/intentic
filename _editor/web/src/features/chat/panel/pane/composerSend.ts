@@ -33,6 +33,7 @@ import { continueKeyHintOf, continueNameOf } from "./continueKeyHint";
 import { appointmentOf } from "../../../../models/conversations/drafts/bookings";
 import { bookedClock, laterLabel, reopenBooking, type SendLater } from "../../../../models/conversations/drafts/sendLater";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
+import { startFaces } from "../../models/several/startFaces";
 import type { ChatRouting } from "../../routing/chatRoute";
 import { type ContinueOptions, type PickUp, pickUpReady, pickUpShort, wakesHeldUntil } from "../../../../models/conversations/endings/pickUp";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
@@ -139,6 +140,28 @@ const laterPick = (host: Pick<SendHost, "view" | "laterOffered">) =>
     computed(() => (host.laterOffered.value ? host.view.conversation.value.sendLater.value : undefined));
 
 type Spending = ReturnType<typeof useComposerSpend>;
+
+// The press on a new chat of several models (severalStarts.ts): how many conversations it starts, and for the hover when
+// each goes, where that is not at the press: at the time the reader picked, else when its own account has room. The chips
+// over the words name them. A chat on one model starts one.
+const severalPress = (view: ConversationView, picked: Readonly<Ref<string | undefined>>, now: Readonly<Ref<number>>) => {
+    const t = useT();
+    const faces = computed(() => startFaces(view.conversation.value, now.value));
+    const starts = computed(() => faces.value.length);
+    return {
+        starts,
+        several: computed(() => starts.value > 1),
+        hint: computed((): TooltipValue => {
+            const goes = faces.value.map((face) => ({ label: face.model, value: picked.value ?? face.waits ?? face.blocked }));
+            if (goes.every(({ value }) => value === undefined)) {
+                return undefined;
+            }
+            const title = t(`chat.several.starts`, { count: starts.value });
+            const rows = goes.map(({ label, value }) => ({ label, value: value ?? t(`chat.several.now`) }));
+            return faces.value.some((face) => face.blocked !== undefined) ? { title, rows, tone: `warning` } : { title, rows };
+        }),
+    };
+};
 
 // The scheduled press as the row draws it: a time-labelled button for a spent account's reopen or a booked message.
 const scheduledPress = (press: {
@@ -413,6 +436,10 @@ export const useComposerSend = (host: SendHost) => {
     const appointed = computed(() => (continueVisible(situation.value) ? appointment.value?.booking : undefined));
     const retimes = computed(() => continueLaterOffered.value && (appointed.value !== undefined || reopenShown.value === `armed`));
     const scheduled = scheduledPress({ booked: computed(() => booked.value ?? appointed.value), waits, spentUntil, now: paneNow, words, titleOf: host.titleOf });
+    const severalStarts = severalPress(view, computed(() => (scheduled.scheduledKind.value === `picked` ? scheduled.scheduledWhen.value : undefined)), paneNow);
+    // Each start of several goes when its own account has room, so no one of them's reopen speaks for the press.
+    const ownReopen = <T>(shown: Readonly<Ref<T | undefined>>) =>
+        computed(() => (severalStarts.several.value && scheduled.scheduledKind.value === `reopen` ? undefined : shown.value));
     // The two things a bare press over a stopped turn does (barePressOf).
     const bareWays = { now: continueTurn, reopen: continueAtReopen };
 
@@ -510,6 +537,9 @@ export const useComposerSend = (host: SendHost) => {
         // Whether a time the reader picks may book this press (the send's caret): any press that starts or joins a turn.
         bookable: computed(() => bookable(intent.value)),
         ...scheduled,
+        scheduledLabel: ownReopen(scheduled.scheduledLabel),
+        scheduledKind: ownReopen(scheduled.scheduledKind),
+        starts: severalStarts.starts,
         retimes,
         // Whether the strip over the box says the held turn's own time, so the transcript's foot does not say it again.
         appointed: computed(() => appointed.value !== undefined),
@@ -539,7 +569,7 @@ export const useComposerSend = (host: SendHost) => {
                 const invite = host.dockAnswer?.invite.value;
                 return invite !== undefined && !staged.value && (intent.value === `idle` || intent.value === `scheduled` || intent.value === `parked`)
                     ? invite
-                    : placeholderFor(intent.value, words.value);
+                    : placeholderFor(severalStarts.several.value && intent.value === `scheduled` ? `idle` : intent.value, words.value);
             }
             return words.value.invite ?? (plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder());
         }),
@@ -561,7 +591,7 @@ export const useComposerSend = (host: SendHost) => {
             }
             // An empty box over a stopped turn: the time-labelled press continues it then.
             const shown = reopenShown.value;
-            const hint = anyway.hint.value ?? (shown === undefined ? sendHintFor(intent.value, words.value) : reopenHintFor(shown, words.value));
+            const hint = severalStarts.several.value ? severalStarts.hint.value : anyway.hint.value ?? (shown === undefined ? sendHintFor(intent.value, words.value) : reopenHintFor(shown, words.value));
             return host.away.value && canSend.value ? whenAnswers(hint, t(`chat.chatPane.goesWhenAnswers`)) : hint;
         }),
         ...stopPress(host, words, awaitingDecision),

@@ -8,7 +8,9 @@ import { headSha } from "../../git/changes/changes.js";
 import { checkoutStatus, isClean } from "../../git/changes/checkout-status.js";
 import { opt } from "../../opt.js";
 import { latchedMainBranch } from "../../git/main-line-lock.js";
+import { ROOT_REPO } from "../../workspace/layout/repo-discovery.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
+import { adoptSubmodules } from "../../git/gitlinks/adopt-submodule.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import type { AgentWorktrees } from "../../conversations/worktrees/worktrees.js";
 import type { Departure } from "../../conversations/departure/departure.js";
@@ -167,6 +169,8 @@ export const checkpointWorktree = async (
         const dir = services.agentWorktrees.worktreeDir(conversationId, repo);
         try {
             await offTheMainLine(services, conversationId, repo, dir, git);
+            // One the last turn added is not readable to the status below until then (git/gitlinks/adopt-submodule.ts).
+            await (repo === ROOT_REPO ? undefined : adoptSubmodules(dir, git));
             // The status flags staged, unstaged and untracked changes but over-reports; the index decides what actually
             // goes in. A kept reading will do (git/feed): what one missed stays in the tree for the next capture.
             const clean = isClean(await checkoutStatus(dir, git));

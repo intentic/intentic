@@ -48,6 +48,15 @@ test("a commit the parent never received, or an edit not yet committed, keeps th
     expect(await workHandedBack(checkout, ID)).toBe(false);
 });
 
+// A repository may keep untracked files out of its own status, which used to hide the only copy of one (2026-12-30).
+test("a file only this checkout has keeps it, whatever the repository's status is set to leave out", async () => {
+    const { checkout } = await mirror();
+    await git(checkout, ["config", "status.showUntrackedFiles", "no"]);
+    expect(await workHandedBack(checkout, ID)).toBe(true);
+    await writeFile(join(checkout, "new.md"), "untracked\n");
+    expect(await workHandedBack(checkout, ID)).toBe(false);
+});
+
 test("a checkout git cannot read is kept", async () => {
     expect(await workHandedBack(mkdtempSync(join(tmpdir(), "handed-back-none-")), ID)).toBe(false);
 });

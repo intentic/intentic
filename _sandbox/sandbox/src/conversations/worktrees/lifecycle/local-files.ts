@@ -134,11 +134,13 @@ const isComposed = async (path: string, mainPath: string): Promise<boolean> => {
 };
 
 // Whether a clone holds work that goes with it: a commit no remote-tracking branch has (its tags aside, since they came
-// from the remote as often as not), or a change it never committed. One git cannot read is taken to.
-const holdsOwnWork = async (clone: string, git: GitRunner): Promise<boolean> => {
+// from the remote as often as not), or a change it never committed. One git cannot read is taken to. The two flags are
+// asked for by name: a clone set to leave untracked files or a submodule's edits out of its status (status.showUntrackedFiles,
+// submodule.<name>.ignore) said it held nothing, and was deleted with them (2026-12-30).
+export const holdsOwnWork = async (clone: string, git: GitRunner): Promise<boolean> => {
     try {
         const unpushed = await git(clone, ["rev-list", "-n", "1", "--exclude=refs/tags/*", "--all", "--not", "--remotes"]);
-        return unpushed.stdout !== "" || (await git(clone, ["--no-optional-locks", "status", "--porcelain", "-z"])).stdout !== "";
+        return unpushed.stdout !== "" || (await git(clone, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none"])).stdout !== "";
     } catch {
         // kept whole rather than lost, as an unreadable file is.
         return true;

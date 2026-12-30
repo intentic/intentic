@@ -162,6 +162,36 @@ test("the runner is given an edit of the same size made in the second the index 
     expect(await offloadRun(root, port, ["--to", "r1", "--", "cat", "a.txt"])).toMatchObject({ code: 0, stdout: "EDITED here, not committed\n" });
 });
 
+// 2026-12-30: the runner got an empty folder where a submodule is, so a build that needs one failed there and nowhere said why.
+test("has a submodule's files there as they are here, edits included, and brings back what it changed in one", async () => {
+    const [root, lib, deep] = [repo(), repo(), repo()];
+    const add = (into: string, from: string, path: string): void => {
+        git(into, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", from, path);
+        git(into, "commit", "--quiet", "-am", path);
+    };
+    add(lib, deep, "deep");
+    add(root, lib, "libs/lib");
+    git(root, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init", "--recursive");
+    const [inLib, inDeep] = [join(root, "libs/lib"), join(root, "libs/lib/deep")];
+    git(inDeep, "config", "user.email", "t@example.com");
+    git(inDeep, "config", "user.name", "t");
+    writeFileSync(join(inDeep, "own.txt"), "a commit no server has\n");
+    git(inDeep, "add", "-A");
+    git(inDeep, "commit", "--quiet", "-m", "own");
+    writeFileSync(join(inLib, "a.txt"), "edited in the submodule\n");
+    const before = [git(root, "status", "--porcelain"), git(inLib, "status", "--porcelain")];
+
+    const { port } = await runnerDaemon(root);
+    const ran = await offloadRun(root, port, ["--to", "r1", "--", "bash", "-c", "cat libs/lib/a.txt libs/lib/deep/own.txt; echo built > libs/lib/deep/a.txt; echo new > libs/lib/new.txt"]);
+    expect(ran).toMatchObject({ code: 0, stdout: "edited in the submodule\na commit no server has\n", stderr: expect.stringContaining("are changed here too") });
+    expect(readFileSync(join(inDeep, "a.txt"), "utf8")).toBe("built\n");
+    expect(readFileSync(join(inLib, "new.txt"), "utf8")).toBe("new\n");
+    // The submodule is as much one as it was: the snapshot was of a copy of the index.
+    expect(git(root, "status", "--porcelain")).toBe(before[0] ?? "");
+    expect(git(inLib, "status", "--porcelain").split("\n")).toEqual([...(before[1] ?? "").split("\n"), "?? new.txt"]);
+    expect(git(root, "ls-files", "-s", "libs/lib")).toStartWith("160000 ");
+});
+
 test.each<[string, string | undefined, readonly string[], string]>([
     ["the runner cannot take it", "omen is offline", [], "omen is offline; running it here"],
     ["an --out could never come back", undefined, ["--out", "/etc/elsewhere"], "neither inside this repository nor under /tmp"],

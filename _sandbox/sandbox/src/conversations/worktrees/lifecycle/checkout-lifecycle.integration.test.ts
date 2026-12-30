@@ -282,6 +282,26 @@ test("a retire keeps what the capture left out: scratch files, a new hidden fold
     warned.mockRestore();
 });
 
+// 2026-12-30: such a clone said it held nothing, and its untracked files were deleted with it.
+test("a clone set to leave untracked files out of its status is kept for the ones it holds", async () => {
+    const { app, historyRoot, worktrees } = await setup({ "index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    const checkout = join(conversation.cwd, "app");
+    const remote = join(historyRoot, "..", "remote.git");
+    await sh(app, "clone", "-q", "--bare", repoGitDir(historyRoot, "app"), remote);
+    for (const clone of ["holding", "empty"]) {
+        await sh(checkout, "clone", "-q", remote, clone);
+        await sh(join(checkout, clone), "config", "status.showUntrackedFiles", "no");
+    }
+    await writeFile(join(checkout, "holding", "work.md"), "only here\n");
+
+    await worktrees.retire("c1", conversation.repos, "t");
+
+    const [kept = ""] = await trashEntries(historyRoot);
+    expect(await readFile(join(historyRoot, "trash", kept, "files", "holding", "work.md"), "utf8")).toBe("only here\n");
+    expect(existsSync(join(historyRoot, "trash", kept, "files", "empty"))).toBe(false);
+});
+
 test("a checkout whose scratch cannot be moved stays, with everything in it", async () => {
     const { historyRoot, worktrees } = await setup({ "index.ts": "v1\n" });
     const conversation = await worktrees.ensure("c1", []);

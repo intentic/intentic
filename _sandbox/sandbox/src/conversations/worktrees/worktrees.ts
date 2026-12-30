@@ -10,6 +10,8 @@ import { checkoutStatus, isClean } from "../../git/changes/checkout-status.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { convergeJoinedRepo } from "../../git/remote/repo-git-dirs.js";
 import { bornIfEmpty } from "../../git/remote/first-commit.js";
+import { adoptSubmodules } from "../../git/gitlinks/adopt-submodule.js";
+import { dropSubmoduleRefs } from "../../git/gitlinks/submodule-store.js";
 import { mainLineRev } from "../../git/main-line-tip.js";
 import { reserveCompositionSpace, selectedComposition } from "./composition-space.js";
 import { readHistorySpace } from "../../system/resources/storage/checkout-admission.js";
@@ -32,6 +34,7 @@ import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { isVacant, refillCheckout } from "./lifecycle/rebuilt-checkout.js";
 import { createCheckoutFills, type Fill } from "./lifecycle/checkout-fills.js";
 import { createSpareCheckouts, type SpareCheckoutsDeps } from "./lifecycle/spare-checkouts.js";
+import { keepSubmodules, settleSubmodules, type SubmodulePlace } from "./lifecycle/submodules.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
 import { uncoverRepos, viewIsLive } from "./siblings/live-views.js";
@@ -146,6 +149,11 @@ export interface AgentWorktrees {
     // Undoes a shared checkout's hijack by a worktree record (workspace/layout/worktree-links.ts) in these repos, each
     // under its lock, and answers what it changed. Asked before a land waits on a shared checkout off its main line.
     readonly healShared: (repos: readonly string[]) => Promise<readonly LinkHeal[]>;
+    // A checkout's submodules filled and brought to the commits its branch records (lifecycle/submodules.ts), as every ensure
+    // does; asked again once a sync has moved the branch. Never throws.
+    readonly settleSubmodules: (id: string, repo: string) => Promise<void>;
+    // What it takes to put a submodule into a checkout of the repo or take one out: the main one, or a conversation's.
+    readonly submodulesAt: (checkout: string, repo: string, id: string | undefined) => SubmodulePlace;
     // Removes the spare checkouts kept for conversations to come (lifecycle/spare-checkouts.ts), for a disk that is short;
     // answers how many there were.
     readonly giveBackSpares: () => Promise<number>;
@@ -632,6 +640,13 @@ export const createAgentWorktrees = (
         await Promise.all(repos.map(({ repo }) => sparsen(id, repo, fence, scope)));
     };
 
+    // Root's submodules are repositories of the composition, checked out beside it; every other repo's are its own.
+    const submodulesAt = (checkout: string, repo: string, id: string | undefined): SubmodulePlace => ({ checkout, main: mainDir(repo), id, repo, workspaceRoot: workspace.root, historyRoot, logger });
+    const submodulesOf = (id: string, repo: string): SubmodulePlace => submodulesAt(worktreeDir(id, repo), repo, id);
+    const settleSubmodulesOf = async (id: string, repos: readonly { readonly repo: string }[]): Promise<void> => {
+        await Promise.all(repos.filter(({ repo }) => repo !== "root").map(({ repo }) => settleSubmodules(submodulesOf(id, repo), git)));
+    };
+
     // Commits what one checkout still holds onto its branch before the checkout goes (retire pass 1 / a leaving repo's
     // first half, and again under the lock in releaseOne); no repo lock needed since this only touches the agent's own
     // worktree.
@@ -649,6 +664,8 @@ export const createAgentWorktrees = (
             logger.warn({ id, repo }, "agents: retiring a checkout whose repository is gone, nothing to preserve");
             return;
         }
+        // Before the first status, which one a turn just added would fail (git/gitlinks/adopt-submodule.ts).
+        await (repo === "root" ? undefined : adoptSubmodules(worktree, git));
         const clean = last
             ? (await git(worktree, ["status", "--porcelain", "-z", "--untracked-files=normal"])).stdout === ""
             : isClean(await checkoutStatus(worktree, git));
@@ -663,12 +680,14 @@ export const createAgentWorktrees = (
     // Preserves again first, under the lock: pass 1 ran without it, and the wait for it can sit behind a land while a
     // kept job or background process is still writing. Without this, `worktree remove --force` takes what landed in
     // that window while the branch claims the work was kept. A failing preserve throws, so nothing is removed. What the
-    // branch does not carry, ignored or left out by the capture, is set aside into the trash first (keepLocalFiles).
+    // branch does not carry, ignored or left out by the capture, is set aside into the trash first (keepLocalFiles), and
+    // what was done inside its submodules into main's (keepSubmodules).
     // Best-effort: a ref that fails to park just leaves a branch behind for the next boot sweep to pick up.
     const releaseOne = (id: string, repo: string, title: string | undefined): Promise<void> =>
         takingAway(id, repo, async () => {
             const main = mainDir(repo);
             await preserveOne(id, repo, title, true);
+            await (repo === "root" ? undefined : keepSubmodules(submodulesOf(id, repo), git));
             await keepLocalFiles({ worktree: worktreeDir(id, repo), main, historyRoot, id, repo, logger }, git);
             await removeCheckout(main, worktreeDir(id, repo));
             await parkAgentRefs(main, new Set([id]), git).catch((error: unknown) =>
@@ -809,7 +828,9 @@ export const createAgentWorktrees = (
                     await sparsenComposition(id, repos, fence, checkoutPaths);
                     const joined = repos.filter(({ repo }) => !recorded.some((had) => had.repo === repo));
                     // Mid-turn only what joined: the rest is the running turn's own to arrange.
-                    await linkComposition(id, viewIsLive(conversationDir(id)) ? joined : repos, namespaced);
+                    const arranged = viewIsLive(conversationDir(id)) ? joined : repos;
+                    await settleSubmodulesOf(id, arranged);
+                    await linkComposition(id, arranged, namespaced);
                     await settleSiblings(id, joined, lazy?.siblings ?? [], buildsHere);
                     // Asked only on the repair path: a checkout this call just created stands on `branch` by construction.
                     return { cwd: conversationDir(id), branch, repos, fence, elsewhere: await elsewhereIn(id, repos) };
@@ -828,6 +849,7 @@ export const createAgentWorktrees = (
                 // Narrowed before the mirrors go in: `worktree add` checks the repository out whole, so the window where
                 // a fenced conversation's folders exist on disk closes before its first turn can run.
                 await sparsenComposition(id, repos, fence, checkoutPaths);
+                await settleSubmodulesOf(id, repos);
                 await linkComposition(id, repos, namespaced);
                 // Once, on the new checkout, before its first turn: the repositories' approved setup hooks (checkout-hooks.ts).
                 // Not for a runner's mirror, whose turn and builds run on the runner.
@@ -851,6 +873,8 @@ export const createAgentWorktrees = (
                     // Both spellings: archived commits sit on the parked shelf; `branch -D` alone leaves them
                     // unreachable.
                     await dropAgentRef(main, `agent/${id}`, git);
+                    // refs it leaves behind cost nothing, and a submodule git cannot read must not keep the conversation.
+                    await (repo === "root" ? undefined : dropSubmoduleRefs(main, id, git).catch((error: unknown) => logger.warn({ err: error, id, repo }, "agents: a deleted conversation's refs in a submodule stay")));
                 }),
             );
             await rm(conversationDir(id), { recursive: true, force: true });
@@ -942,6 +966,8 @@ export const createAgentWorktrees = (
             });
             return broken;
         },
+        settleSubmodules: (id, repo) => settleSubmodulesOf(id, [{ repo }]),
+        submodulesAt,
         giveBackSpares: spares.giveBack,
     };
 };

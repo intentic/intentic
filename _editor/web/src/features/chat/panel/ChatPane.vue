@@ -2,7 +2,7 @@
 import TourMark from "../../tour/TourMark.vue";
 import { Button, Icon, Meter, Notice, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { type ComponentPublicInstance, computed, nextTick, provide, ref, watch } from "vue";
+import { type ComponentPublicInstance, computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -63,6 +63,8 @@ import ChatFoot from "../transcript/held/ChatFoot.vue";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
 import ChatModelPicker from "../models/ChatModelPicker.vue";
+import StartChips from "../models/several/StartChips.vue";
+import ChatStartsNote from "./several/ChatStartsNote.vue";
 import ChatModeMenu from "../models/run-settings/ChatModeMenu.vue";
 import { moveHereKey } from "../session/chatPresses";
 import { operationAt } from "../../../workbench/operations/operations";
@@ -288,6 +290,17 @@ const titleOf = (conversationId: string): string | undefined => {
     const agent = agentById(conversationId);
     return agent === undefined ? undefined : agentDisplayTitle(agent);
 };
+// The start of several whose settings a press on its chip opens the model picker at.
+const modelAt = shallowRef<Conversation>();
+const openModelAt = (start: Conversation): void => {
+    modelAt.value = start;
+    modelOpen.value = true;
+};
+watch(modelOpen, (open) => {
+    if (!open) {
+        modelAt.value = undefined;
+    }
+});
 // The send's caret menu opened for a time of the reader's own ("Another day or time" in the quick pick) opens on its picker.
 const laterCustom = ref(false);
 watch(laterOpen, (open) => {
@@ -408,6 +421,7 @@ const {
     sendShown,
     composerPlaceholder,
     sendHint,
+    starts,
     stopLabel,
     stopHint,
     submit,
@@ -432,7 +446,7 @@ const scheduledWays = useScheduledWays({
 // The row's density cutoffs assume the round send press. A labelled schedule press, a Reply, what the message starts from or a home's landing adds width
 // to the right group, so the model's name drops at a wider container before the row breaks in two.
 const wideActions = computed(
-    () => landing.home.value !== undefined || nextStart.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || (replies.value && staged.value))),
+    () => landing.home.value !== undefined || nextStart.shown.value || (sendShown.value && ((scheduledLabel.value ?? ``) !== `` || starts.value > 1 || (replies.value && staged.value))),
 );
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
@@ -610,7 +624,7 @@ defineExpose({ listen: toggleVoice });
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
                 <ChatPaneTurns v-if="!withheldTurns" :appointed="appointed && stripShown">
                     <template #empty>
-                        <ChatPaneEmpty :unset="modelReading.unset" :provider-name="providerName" :plain="plainWords" @compose="composeStarter" />
+                        <ChatPaneEmpty :unset="modelReading.unset || starts > 1" :provider-name="providerName" :plain="plainWords" @compose="composeStarter" />
                     </template>
                 </ChatPaneTurns>
                 <slot name="room" :first="{ unset: modelReading.unset, providerName, plain: plainWords, onCompose: composeStarter }" />
@@ -633,6 +647,8 @@ defineExpose({ listen: toggleVoice });
                             <!-- An armed edit, and the two ways out of it. -->
                             <template #edit><ChatEditNotice v-if="composing" /></template>
                             <template #unsent><ChatUnsentNote v-if="composing" /></template>
+                            <!-- The conversations this chat's message was to start beside it and that did not. -->
+                            <template #starts><ChatStartsNote v-if="composing" /></template>
                             <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
                             <template #command><ChatCommandResult v-if="composing" /></template>
                             <!-- THE DOCK: everything the chat offers to press, one line of it at a time, joined to the box under it (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
@@ -726,6 +742,8 @@ defineExpose({ listen: toggleVoice });
                                         >
                                     </button>
                                 </ChatAttachmentStrip>
+                                <!-- A new chat on several models: each start by its model, over the words they all get. A press opens its settings. -->
+                                <StartChips v-if="starts > 1" :conversation="conversation" class="px-3" :class="chipRow ? `pb-2` : `pt-3 pb-2`" @open="openModelAt" />
                                 <!-- The composer uses transcript body sizing on desktop; sent @-mentions are marked behind its words. -->
                                 <div class="relative">
                                     <ComposerMentionMarks v-if="draft.includes('@')" :text="draft" :input="input" />
@@ -736,7 +754,7 @@ defineExpose({ listen: toggleVoice });
                                         name="draft"
                                         :placeholder="composerPlaceholder"
                                         class="peer field-bare field-sizing-content relative block w-full resize-none overflow-y-auto px-4 pb-3 placeholder-shown:pr-11 leading-relaxed md:text-xs"
-                                        :class="chipRow ? `pt-1` : `pt-3`"
+                                        :class="chipRow || starts > 1 ? `pt-1` : `pt-3`"
                                         :style="{ maxHeight: `${composerCap}px` }"
                                         @input="onInput"
                                         @keydown="onKeydown"
@@ -744,7 +762,7 @@ defineExpose({ listen: toggleVoice });
                                         @click="syncCaret"
                                         @paste="staging.onPaste"
                                     ></textarea>
-                                    <ComposerSandboxMark :box="conversation.box.value" :class="chipRow ? `top-1` : `top-3`" />
+                                    <ComposerSandboxMark :box="conversation.box.value" :class="chipRow || starts > 1 ? `top-1` : `top-3`" />
                                 </div>
 
                                 <!-- The control row keeps model controls and actions in separate groups. -->
@@ -783,7 +801,7 @@ defineExpose({ listen: toggleVoice });
                                         />
 
                                         <ComposerEffort
-                                            v-if="!isGuest && !modelReading.unset"
+                                            v-if="!isGuest && !modelReading.unset && starts === 1"
                                             :conversation="conversation"
                                             :class="{ 'composer-steered': pickedWorkflow !== undefined, 'composer-flash': flashed === 'effort' }"
                                             :disabled="pickedWorkflow !== undefined"
@@ -899,6 +917,7 @@ defineExpose({ listen: toggleVoice });
                                             :continue-name="continueName"
                                             :replies="replies"
                                             :staged="staged"
+                                            :starts="starts"
                                             @stop="paneView.stop()"
                                         />
                                     </div>
@@ -978,7 +997,7 @@ defineExpose({ listen: toggleVoice });
         <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height.
              A called-back note grows the footer; it does not move the model picker's anchor away from the pill that opened it. -->
         <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="modelPill?.el ?? settingsAnchor" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
-            <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
+            <ChatModelPicker :conversation="conversation" :opens-at="modelAt" @selected="modelOpen = false" />
         </ResponsiveOverlay>
         <ResponsiveOverlay v-model="modeOpen" :anchor="modePill ?? settingsAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
             <ChatModeMenu @selected="modeOpen = false" />

@@ -3,6 +3,7 @@
 import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { Conversation } from "../../../models/conversations/session/conversation";
+import { startsOf } from "../../../models/conversations/session/picks/severalStarts";
 import { newerVersionOf } from "../../../models/providers/providerCatalog";
 import { composerModelReading, stillRunningOn } from "./composerModelLabel";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
@@ -33,6 +34,8 @@ const { provider, harness, model, auto } = conversation.selection;
 const choice = computed(() => ({ provider: provider.value, harness: harness.value, model: model.value, auto: auto.value }));
 const reading = computed(() => composerModelReading(choice.value));
 const modelLabelText = computed(() => reading.value.label);
+// A new chat starting on several models names none of them here: each is a chip over the words (StartChips).
+const several = computed(() => startsOf(conversation).length > 1);
 // A pick made while a reply runs is for the next message; the reply keeps the model it was sent under, so the pill says
 // so rather than read as though the switch had reached it (a person asked the agent which model it was, twice).
 const { streaming, unspent } = conversation.turn;
@@ -43,7 +46,7 @@ const nextHint = computed(() =>
 // An older version of its family, said on the pill: "Opus 5" and "Opus 5.5" differ by two characters, and four chats in
 // a row ran on the older one before anyone saw it. Silent on Auto (the model underneath is only its fallback) and on
 // the press to choose one.
-const newer = computed(() => (reading.value.unset || auto.value ? undefined : newerVersionOf(provider.value, model.value)));
+const newer = computed(() => (reading.value.unset || auto.value || several.value ? undefined : newerVersionOf(provider.value, model.value)));
 const olderHint = computed(() =>
     newer.value === undefined
         ? undefined
@@ -62,7 +65,7 @@ const REVEAL_MS = 3_000;
 const revealed = ref(false);
 let hiding: ReturnType<typeof setTimeout> | undefined;
 watch([provider, model], () => {
-    if (reading.value.unset || auto.value) {
+    if (reading.value.unset || auto.value || several.value) {
         return;
     }
     revealed.value = true;
@@ -81,7 +84,7 @@ const measureName = (): void => {
     const name = nameEl.value;
     nameCut.value = name !== undefined && (name.getClientRects().length === 0 || name.scrollWidth > name.clientWidth);
 };
-const nameHint = computed(() => (!reading.value.unset && nameCut.value ? { title: modelLabelText.value } : undefined));
+const nameHint = computed(() => (!reading.value.unset && nameCut.value ? { title: several.value ? t(`shared.models`) : modelLabelText.value } : undefined));
 
 // The button itself: see the note above on why the anchor has to be this element and not a stand-in.
 const el = ref<HTMLButtonElement>();
@@ -96,20 +99,21 @@ defineExpose({ el, label: modelLabelText });
         :class="{ 'composer-revealed composer-flash': revealed }"
         :disabled="disabled"
         :aria-expanded="expanded"
-        :aria-label="ariaLabel ?? t(`chat.composerModelPill.model`, { modelLabelText })"
+        :aria-label="several ? t(`shared.models`) : ariaLabel ?? t(`chat.composerModelPill.model`, { modelLabelText })"
         :aria-description="nextHint ?? olderHint?.note"
         v-tooltip.top="nextHint ?? olderHint ?? nameHint"
         @pointerenter="measureName"
     >
         <!-- Nothing here could answer, said quietly: the way on is the notice's press, not this one. A vendor's mark over a chat
              that vendor cannot answer is the same lie as its name, unless somebody picked it, and then it wears the lock. -->
-        <ProviderLogo v-if="reading.locked" :provider="provider" class="shrink-0 text-2xs text-subtle" />
+        <Icon v-if="several" name="th-large" class="shrink-0 text-2xs text-link" aria-hidden="true" />
+        <ProviderLogo v-else-if="reading.locked" :provider="provider" class="shrink-0 text-2xs text-subtle" />
         <Icon v-else-if="reading.unset" name="th-large" class="shrink-0 text-2xs text-subtle" aria-hidden="true" />
         <!-- Auto's own mark, so the armed state is legible with the label hidden on a narrow composer. -->
         <Icon v-else-if="auto" name="sparkles" class="shrink-0 text-2xs text-link" aria-hidden="true" />
         <ProviderLogo v-else :provider="provider" class="shrink-0 text-2xs text-link" />
-        <span ref="nameEl" class="max-w-64 truncate" :class="[revealed ? `` : labelClass, { 'text-muted': reading.unset }]">{{ shortModelLabel(modelLabelText) }}</span>
-        <Icon v-if="reading.locked" name="lock" class="shrink-0 text-[0.6rem] text-subtle" aria-hidden="true" />
+        <span ref="nameEl" class="max-w-64 truncate" :class="[revealed ? `` : labelClass, { 'text-muted': reading.unset }]">{{ several ? t(`shared.models`) : shortModelLabel(modelLabelText) }}</span>
+        <Icon v-if="reading.locked && !several" name="lock" class="shrink-0 text-[0.6rem] text-subtle" aria-hidden="true" />
         <!-- Hides with the name: on a pill down to its logo it would be the one word left. -->
         <span v-if="runningOn !== undefined" class="shrink-0 font-normal text-subtle" :class="labelClass">{{ t(`chat.composerModelPill.nextMessage`) }}</span>
         <span v-else-if="newer !== undefined" class="shrink-0 font-normal text-warning" :class="labelClass">{{ t(`chat.composerModelPill.older`) }}</span>

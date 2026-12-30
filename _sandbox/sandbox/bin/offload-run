@@ -14,7 +14,7 @@
 //    heavy queue it was handed (--here), after one line saying why (none for "auto" while this sandbox has room).
 // 2. Snapshots this repository's working tree as one commit, uncommitted and untracked work included, ignored files not,
 //    under refs/intentic-offload/<run>, which the runner fetches through the daemon's git door. The ref goes once the
-//    run ends.
+//    run ends. A submodule is in it as the files it holds here, since the runner has nothing to fill one from.
 // 3. Streams the run through the daemon (src/offload/offload.routes.ts), then applies the patch of what the command
 //    changed, writes back the files it wrote to each --export variable (at the path that variable names here), and
 //    exits with the command's code.
@@ -265,18 +265,38 @@ const git = (args, cwd, env) => execFileSync("git", args, { cwd, encoding: "utf8
 
 // Which repository this is to the daemon's git door: its entry under /history/gits (a worktree's common dir is there
 // too), else the workspace root itself.
+const GITS = "/history/gits/";
 const repoIdOf = (toplevel) => {
     const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], toplevel);
-    const gits = "/history/gits/";
-    if (common.startsWith(gits)) {
-        return decodeURIComponent(basename(common));
+    if (common.startsWith(GITS)) {
+        const entry = common.slice(GITS.length);
+        // Deeper is a submodule's, kept inside its repository's: none of the workspace's own.
+        return entry.includes("/") ? undefined : decodeURIComponent(entry);
     }
     return relative(process.env.WORKSPACE_ROOT ?? "/work", toplevel) === "" ? "root" : undefined;
 };
 
-// The working tree as it stands, as one commit parked under the run's ref: a copy of the real index, so only what changed
-// is hashed again, then everything git does not ignore added to it.
-const snapshot = (toplevel, runId) => {
+// So few objects are written one by one; more of them as one pack.
+const LOOSE_OBJECTS = 100;
+
+// The objects of `tree` that `to` lacks, copied from the repository at `from`.
+const bringObjects = (from, to, tree, scratch) => {
+    const objects = git(["rev-list", "--objects", tree], from).split("\n").map((line) => line.split(" ")[0]);
+    const answers = execFileSync("git", ["cat-file", "--batch-check=%(objectname)"], { cwd: to, encoding: "utf8", input: `${objects.join("\n")}\n`, maxBuffer: 256 * 1024 * 1024 });
+    const missing = answers.split("\n").filter((line) => line.endsWith(" missing")).map((line) => line.split(" ")[0]);
+    if (missing.length === 0) {
+        return;
+    }
+    const list = join(scratch, "objects");
+    writeFileSync(list, `${missing.join("\n")}\n`);
+    const take = missing.length < LOOSE_OBJECTS ? "unpack-objects -q" : "index-pack --stdin";
+    execFileSync("bash", ["-c", `set -o pipefail; git -C "$1" pack-objects -q --stdout < "$3" | git -C "$2" ${take} > /dev/null`, "bash", from, to, list], { stdio: ["ignore", "ignore", "pipe"] });
+};
+
+// The working tree at `toplevel` as a tree object: a copy of the real index, so only what changed is hashed again, then
+// everything git does not ignore added to it. A tree names a commit where a submodule is, which the runner cannot check
+// out, so the submodule's own files take that place. Not a repository of the workspace, which is fetched as itself.
+const treeOf = (toplevel) => {
     const scratch = mkdtempSync(join(tmpdir(), "offload-snapshot-"));
     try {
         const index = join(scratch, "index");
@@ -290,19 +310,35 @@ const snapshot = (toplevel, runId) => {
         }
         const env = { GIT_INDEX_FILE: index };
         git(["add", "-A"], toplevel, env);
-        const tree = git(["write-tree"], toplevel, env);
-        const commit = git(["commit-tree", tree, "-p", "HEAD", "-m", `offload ${runId}`], toplevel, {
-            GIT_AUTHOR_NAME: "offload",
-            GIT_AUTHOR_EMAIL: "offload@intentic.local",
-            GIT_COMMITTER_NAME: "offload",
-            GIT_COMMITTER_EMAIL: "offload@intentic.local",
-        });
-        const ref = `${OFFLOAD_REF_PREFIX}${runId}`;
-        git(["update-ref", ref, commit], toplevel);
-        return ref;
+        const entries = existsSync(join(toplevel, ".gitmodules")) ? git(["ls-files", "-s", "-z"], toplevel, env).split("\0") : [];
+        for (const path of entries.filter((entry) => entry.startsWith("160000 ")).map((entry) => entry.slice(entry.indexOf("\t") + 1))) {
+            const submodule = join(toplevel, path);
+            if (!existsSync(join(submodule, ".git")) || repoIdOf(submodule) !== undefined) {
+                continue;
+            }
+            const tree = treeOf(submodule);
+            bringObjects(submodule, toplevel, tree, scratch);
+            git(["update-index", "--force-remove", "--", path], toplevel, env);
+            git(["read-tree", `--prefix=${path}/`, tree], toplevel, env);
+        }
+        return git(["write-tree"], toplevel, env);
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
+};
+
+// The working tree as it stands, as one commit parked under the run's ref.
+const snapshot = (toplevel, runId) => {
+    const tree = treeOf(toplevel);
+    const commit = git(["commit-tree", tree, "-p", "HEAD", "-m", `offload ${runId}`], toplevel, {
+        GIT_AUTHOR_NAME: "offload",
+        GIT_AUTHOR_EMAIL: "offload@intentic.local",
+        GIT_COMMITTER_NAME: "offload",
+        GIT_COMMITTER_EMAIL: "offload@intentic.local",
+    });
+    const ref = `${OFFLOAD_REF_PREFIX}${runId}`;
+    git(["update-ref", ref, commit], toplevel);
+    return ref;
 };
 
 // Brings back what the command changed there: the patch applied here (three-way when this tree moved meanwhile), and each

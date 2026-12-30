@@ -57,6 +57,7 @@ import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
 import type { BoardSnippet } from "../useAgentFilter";
 import { leadingPark } from "@intentic/sandbox-contract/models/board/why";
+import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
 import { blockersOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import type { OwnerHold } from "../../../../models/conversations/review/ownerHold";
@@ -112,6 +113,8 @@ const props = defineProps<{
     row?: boolean;
     // The card right above shows the same model and login, so this one leaves both out (repeatedSetup.ts).
     repeats?: boolean;
+    // What a compact card runs on, where another card has its title (sameTask.ts); it draws no facts line to say it.
+    model?: string;
     // One of the rows of its lane's sheet (LaneGroupBlock `sheet`): the full card, facts and presses and all, on the ground
     // the sheet lays under it rather than a pane of its own, so its padding is a row's.
     sheet?: boolean;
@@ -822,6 +825,7 @@ const grab = (event: PointerEvent): void => {
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 empty:hidden">
                 <ChildCount v-if="stack === undefined" brief :agent="agent" class="text-2xs font-medium" />
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
+                <span v-if="model !== undefined" class="max-w-40 truncate text-2xs text-subtle" data-card-model>{{ shortModelLabel(model) }}</span>
                 <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
                 <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                 <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />

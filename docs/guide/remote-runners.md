@@ -16,7 +16,7 @@ agents spawn --provider <id> --model <id> --on <runner> '<task>'
 remote-run -- pnpm test
 ```
 
-A runner has only what git carries. An agent there copies any other file from your sandbox:
+A runner has only what git carries, fetched submodules too. An agent copies other files from your sandbox:
 
 ```bash
 bring refs/niri

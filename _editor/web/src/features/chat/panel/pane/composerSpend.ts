@@ -1,13 +1,18 @@
 import { nextTick, type Ref } from "vue";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import { track } from "../../../../app/analytics";
+import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
 import { bookingOf, picksReopen, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
 import { planFeedback } from "../../../../models/conversations/session/cardReplies";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
+import { onlyStart, startsOf } from "../../../../models/conversations/session/picks/severalStarts";
+import type { OpeningRead } from "../../../../models/conversations/session/unsent/takeBack";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
+import { sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendIn } from "../../../../models/conversations/panel/useChat-view";
 import { stagedFiles, uploading } from "../../drafts/useChatAttachments";
 import type { DockAlong } from "../dock/dockSeats";
+import { startBeside } from "../several/startBeside";
 import { replyWithWords } from "./cardAnswers";
 import type { SendHost } from "./composerSend";
 
@@ -47,9 +52,31 @@ interface PressMade {
     readonly picked: SendLater | undefined;
     readonly until: number | undefined;
     readonly past: boolean;
+    // Made by a caller that just made room on the chat's own account, so nothing waits for that account's reopen.
+    readonly now: boolean;
     readonly context: EditorContext | undefined;
     readonly inView: boolean;
 }
+
+// The same press on a further start of the same message (severalStarts.ts): the time the reader picked is every start's,
+// while the reopen a press waits for, or the reading it goes past, is that of the account the start itself runs on.
+const pressOn = (start: Conversation, chat: Conversation, made: PressMade): PressMade => {
+    const { payer, provider, servingState } = start.selection;
+    const now = made.now && provider.value === chat.selection.provider.value && payer.value === chat.selection.payer.value;
+    const spent = spentUntilOf(servingState.value, Date.now());
+    const until = made.picked === undefined && !now ? spent : undefined;
+    const past = made.picked === undefined && until === undefined && (spent !== undefined || sendBlockOf(servingState.value) !== undefined);
+    return { ...made, now, until, past };
+};
+
+// A reading of the opening words that, dropped, also puts the further starts back on the chat with its words.
+const givingBack = ({ done, drop }: OpeningRead, chat: Conversation, beside: readonly Conversation[]): OpeningRead => ({
+    done,
+    drop: () => {
+        drop();
+        chat.alsoOn.value = beside;
+    },
+});
 
 export const useComposerSpend = (
     host: Pick<SendHost, "view" | "away" | "editorContext" | "route" | "history" | "pin" | "refocus" | "armLimitResend" | "dockAnswer">,
@@ -145,25 +172,41 @@ export const useComposerSpend = (
         history.value?.record(replacement);
     };
 
-    // One path whether or not a turn runs (TurnClient.say). A `booking` books the words for later instead (a scheduled
-    // send): they wait in the queue, and no turn opens.
+    // One path whether or not a turn runs (TurnClient.say), and for each conversation the message starts. A `booking` books
+    // the words for later instead (a scheduled send): they wait in the queue, and no turn opens.
     const sendWords = (chat: Conversation, made: PressMade, booking: TurnBooking | undefined): void => {
         const text = chat.draft.value.trim();
         const along = alongWith(chat)?.carry(text);
         const said = along?.text ?? text;
         const files = stagedFiles([...(along?.files ?? []), ...chat.attachments.value]);
-        const say = (): void => void sendIn(chat, said, files, made.context);
+        const deliver = (to: Conversation, at: TurnBooking | undefined): Promise<void> => {
+            if (at === undefined) {
+                return sendIn(to, said, files, made.context);
+            }
+            // The funnel's milestone all the same: a booked message is a sent one, as the reader meant it.
+            track(`message_sent`, { agent: to.selection.provider.value, scheduled: true });
+            return to.turn.schedule(said, at, files, made.context);
+        };
+        const deliverBeside = (start: Conversation): Promise<void> => {
+            const own = pressOn(start, chat, made);
+            const at = bookingFor(start, own);
+            if (own.past) {
+                nameServingAccount(start);
+            }
+            return deliver(start, at);
+        };
+        const [, ...beside] = startsOf(chat);
+        const say = (): void =>
+            beside.length === 0 ? void deliver(chat, booking) : startBeside(chat, beside, said, (to) => (to === chat ? deliver(chat, booking) : deliverBeside(to)));
         // A routed chat's opening message waits for its one reading, so the card and model are on for the turn that
         // decides the tree; every other send goes now.
         const readings = booking === undefined ? host.route.beforeSend(chat, text, made.inView) : undefined;
-        if (booking !== undefined) {
-            // The funnel's milestone all the same: a booked message is a sent one, as the reader meant it.
-            track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
-            void chat.turn.schedule(said, booking, files, made.context);
-        } else if (readings === undefined) {
+        // Off the chat from the press: a second one starts none of them again.
+        onlyStart(chat);
+        if (readings === undefined) {
             say();
         } else {
-            chat.turn.back.readFirst(readings, { text: said, attachments: files }, say);
+            chat.turn.back.readFirst(givingBack(readings, chat, beside), { text: said, attachments: files }, say);
         }
         spendFiles(chat);
         // A bare queue-flush press sent no words of its own, so it earns no recall slot.
@@ -202,6 +245,7 @@ export const useComposerSpend = (
         const made: PressMade = {
             picked,
             until,
+            now,
             past: picked === undefined && until === undefined && (on.anyway.value || on.spentUntil.value !== undefined),
             context: editorContext.forSend(),
             inView: editorContext.include.value,

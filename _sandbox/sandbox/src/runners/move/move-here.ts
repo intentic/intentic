@@ -76,7 +76,7 @@ export interface MoveHereDeps {
     readonly placeHere: (id: string) => Promise<void>;
     readonly runnerHub: { readonly client: (id: string) => MoveDoor | undefined; readonly offline: RunnerHub["offline"]; readonly state: RunnerHub["state"] };
     readonly logger: Services["logger"];
-    readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir">;
+    readonly agentWorktrees: Pick<AgentWorktrees, "mainDir" | "worktreeDir" | "settleSubmodules">;
     // Runs `work` while no turn or rewind holds the conversation; undefined when one does.
     readonly withRewindLease: <T>(id: string, work: () => Promise<T>) => Promise<T | undefined>;
     // Lets go of the conversation's runtime session, so its next turn opens one seeded from its record.
