@@ -2,6 +2,7 @@ import { oneLine } from "@intentic/base/one-line";
 import { type AgentSetAsideLeftOpen, type LeftOpen, type LeftOpenCard, leftOpenAnswerIsErrand, leftOpenAsks, leftOpenAsksChoice, leftOpenForYou, type LeftOpenItem, type LeftOpenPick, leftOpenSettles } from "@intentic/sandbox-contract/schemas/agents";
 import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
+import { supervisorOf } from "../../auth/principal.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { opt } from "../../opt.js";
@@ -439,7 +440,10 @@ const closed = (answers: readonly LeftOpenAnswered[], closing: string, part: str
 
 // A turn whose closing is its own account: ended by itself, on a conversation a person reads. A spawned child reports to
 // its parent, which carries what it left in its own closing; an extension's job answers to the extension; a loop's
-// round is judged by the loop.
+// round is judged by the loop. Who a child reports to is who started it (supervisorOf), not whose checkout it was cut from:
+// a parent on a runner lends no checkout, so its children name none. On 2026-12-30 such a parent (pen-4uny) had workers
+// sort old replies, the questions they listed were read as asked by them, and 43 of 62 put its finished card in Attention.
+// The checkout still tells a session a person opened on another conversation's work, which nobody supervises.
 const eligible = (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): PersistedAgent | undefined => {
     const entry = deps.entryOf(settled.conversationId);
     if (
@@ -447,8 +451,8 @@ const eligible = (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): P
         settled.failure !== undefined ||
         settled.stopped === true ||
         entry.archivedAt !== undefined ||
+        supervisorOf(entry.identity) !== undefined ||
         worktreeOf(entry)?.parent !== undefined ||
-        entry.identity.fresh?.by !== undefined ||
         entry.identity.extension !== undefined ||
         deps.looped(settled.conversationId)
     ) {

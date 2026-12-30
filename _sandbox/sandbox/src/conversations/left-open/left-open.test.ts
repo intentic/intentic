@@ -280,11 +280,14 @@ describe("as a turn settles", () => {
     });
 
     test("a spawned child's closing is its parent's to carry, and an archived card's is not read", async () => {
-        const child = isolatedAgent([], { placement: { kind: "worktree", branch: "agent/c1", repos: [], parent: "p1" } });
-        for (const entry of [child, conversationEntry({ archivedAt: 5 })]) {
-            const { deps, recorded } = harness(entry, "none");
+        const cutFromParent = isolatedAgent([], { placement: { kind: "worktree", branch: "agent/c1", repos: [], parent: "p1" } });
+        // Its parent's turns run on a runner, so it was cut from the main line (pen-4uny's workers, 2026-12-30).
+        const ofRunnerParent = isolatedAgent([], { identity: { startedBy: "agent:p1" } });
+        const reviewByAgent = isolatedAgent([], { identity: { fresh: { of: "c0", kind: "review", at: 1, by: "p1" } } });
+        for (const entry of [cutFromParent, ofRunnerParent, reviewByAgent, conversationEntry({ archivedAt: 5 })]) {
+            const { deps, asked, recorded } = harness(entry, [{ kind: "yesno", text: "Should the old column be dropped?" }]);
             await onRunSettled(deps, settledOf());
-            expect(recorded).toEqual([]);
+            expect([asked, recorded]).toEqual([[], []]);
         }
     });
 });

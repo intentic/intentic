@@ -94,3 +94,16 @@ test("shows nothing of a list its reader has written since, until the closing af
     };
     expect([drawn(true), drawn(false)]).toEqual([[undefined, {}], [entry.leftOpen, { leftOpen: true }]]);
 });
+
+// 2026-12-30, pen-4uny: 43 workers of a parent on a runner stood in Attention over questions their parent had asked them to list.
+test("a supervised child's record of what it left open calls nobody, and a person's own session's does", () => {
+    const leftOpen = { at: 1, run: "r", items: [{ id: "q", kind: "owner", asks: "yes-no", text: "Retire the unused exports?" }] } satisfies PersistedAgent["leftOpen"];
+    const now = { status: "idle", atWork: {}, stale: false } as const;
+    const drawn = (identity: PersistedAgent["identity"]) => {
+        const entry = conversationEntry({ identity, leftOpen });
+        return [reportedOpenWork(entry, idle, now).leftOpen, leftOpenFlag(entry, idle, now)];
+    };
+    expect(drawn({ startedBy: "agent:p1" })).toEqual([undefined, {}]);
+    expect(drawn({ startedBy: "ann@example.test" })).toEqual([leftOpen, { leftOpen: true }]);
+    expect(drawn({ fresh: { of: "p1", kind: "ask", at: 1 } })).toEqual([leftOpen, { leftOpen: true }]);
+});

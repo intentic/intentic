@@ -12,6 +12,7 @@ import {
 import { keepWarmHorizon } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { freshPaysAt } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { opt } from "../../../opt.js";
+import { supervisorOf } from "../../../auth/principal.js";
 import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
 import { awaitingWake, type ConversationState, type TurnUsage } from "../../actor/conversation-state.js";
@@ -147,6 +148,11 @@ export interface AtRest {
 // a workflow run) and its report brings one, whose own closing says what is left (left-open.ts).
 const goesOn = ({ status, atWork }: AtRest): boolean => status === "resuming" || supervising(atWork);
 
+// What its closing left open, where the closing was for the card's reader. A supervised child's is its parent's to carry and
+// is not read any more (left-open.ts eligible), but until 2026-12-30 the children of a parent on a runner had theirs read:
+// what those records still hold would keep each in Attention, and on the board after its parent is archived (archive.ts goesWithParent).
+const leftForReader = ({ identity, leftOpen }: PersistedAgent): PersistedAgent["leftOpen"] => (supervisorOf(identity) === undefined ? leftOpen : undefined);
+
 // What the entry says the last turn left open, its checklist and what its closing named (conversations/left-open/),
 // except while a turn is running, where it would be noise on a card already working through that very list. While it goes
 // on, what its closing offers stays on the record and only what it asks is shown: a press on an offer would send an
@@ -156,14 +162,14 @@ const goesOn = ({ status, atWork }: AtRest): boolean => status === "resuming" ||
 export const reportedOpenWork = (entry: PersistedAgent, state: ConversationState | undefined, now: AtRest): Partial<Pick<AgentSummary, "unfinished" | "leftOpen">> =>
     state?.phase.kind === "running"
         ? {}
-        : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", now.stale ? undefined : goesOn(now) ? leftOpenMeanwhile(entry.leftOpen) : leftOpenAsks(entry.leftOpen)) };
+        : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", now.stale ? undefined : goesOn(now) ? leftOpenMeanwhile(leftForReader(entry)) : leftOpenAsks(leftForReader(entry))) };
 
 // The Attention flag for what the closing asked of a person, a question or something only they can do; work it left or
 // offered raises nothing. Not while a turn runs, for the same reason, nor while it goes on. The question itself stays on
 // the card. Raised for the wait, it flew a parent into Attention as its turn ended and back to Active as its subagent did
 // (2026-12-23).
 export const leftOpenFlag = (entry: PersistedAgent, state: ConversationState | undefined, now: AtRest): Pick<AgentAttention, "leftOpen"> =>
-    state?.phase.kind !== "running" && !now.stale && !goesOn(now) && leftOpenForYou(entry.leftOpen).length > 0 ? { leftOpen: true } : {};
+    state?.phase.kind !== "running" && !now.stale && !goesOn(now) && leftOpenForYou(leftForReader(entry)).length > 0 ? { leftOpen: true } : {};
 
 // Written onto the entry at every change, so a conversation no actor has heard of since a restart shows it too.
 // Less what the entry keeps in it that is on its way out already (actor/decide/outgoing-decide.ts), which waits for nobody.
