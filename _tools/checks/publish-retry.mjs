@@ -108,6 +108,10 @@ run timed-out buildkit_retry timed_out
                 "74d97c428c51: Layer already exists\n54e759f01c6b: Pushed\nunknown blob",
             ],
             [
+                "layers it had under two other tags seconds before, denied at the third tag's manifest (killed images-platform on 26a38b9)",
+                "82a359227d2e: Layer already exists\nerror from registry: blob unknown to registry - sha256:cdd43f6a68f62b052f5cfe50b4036121a321f4bbb80de7b0b244e8b69f2e9532\nblob unknown to registry - sha256:82a359227d2e19f6c87898768dcb0d06c080174403ee2f69c93c11baf301ca90",
+            ],
+            [
                 "an upload session GHCR lost at its closing PUT, the HTML page following on its own line (killed 1.463.0)",
                 "[core] #96 ERROR: failed to push ghcr.io/intentic/sandbox:core-1.463.0-amd64: unexpected status from PUT request to https://ghcr.io/v2/intentic/sandbox/blobs/upload/16.65b74476-8ea0-4f87-bcd0-8b117f76e0c5?digest=sha256%3A31091514903e014b2a595d52448cf10532b96c904184584a90601aa6e33e4bf3: 400 Bad Request: ",
             ],

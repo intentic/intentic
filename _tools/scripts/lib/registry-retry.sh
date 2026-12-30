@@ -22,6 +22,8 @@ REGISTRY_RETRY_DELAY="${REGISTRY_RETRY_DELAY:-60}"
 # registry error (a digest of ours that did not match answers DIGEST_INVALID in JSON on the same line), so that 400 is
 # matched only on the blob-upload URL with nothing after the status on its line (killed 1.463.0's core image).
 # `docker push` without BuildKit says the same loss as a line of two words, `unknown blob` (killed 1.488.0's web image).
+# `blob unknown to registry` is the same registry refusing a manifest for layers it had just said it holds: a push sends
+# every layer before its manifest, so one missing by then was lost there (killed images-platform on 26a38b9).
 registry_retry_transient() {
     grep -Eqi \
         -e 'exceeded a secondary rate limit' \
@@ -31,6 +33,7 @@ registry_retry_transient() {
         -e 'blob upload (unknown|invalid)' \
         -e 'blob_upload_(unknown|invalid)' \
         -e '^unknown blob *$' \
+        -e 'blob unknown to registry' \
         -e 'unexpected status from PUT request to https://ghcr\.io/v2/[^ ]+/blobs/upload/[^ ]+: 400 Bad Request: *$' \
         -e 'unexpected status: 50[0-9]' \
         -e '(502 bad gateway|503 service unavailable|504 gateway time)' \

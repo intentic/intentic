@@ -25,6 +25,7 @@
 @source inline("leading-{none,tight,snug,normal,relaxed,loose,3,4,5,6,7,8,9,10}");
 @source inline("tracking-{tighter,tight,normal,wide,wider,widest}");
 @source inline("text-{left,center,right,justify,start,end}");
+@source inline("text-{balance,pretty}");
 @source inline("{uppercase,lowercase,capitalize,normal-case,first-letter:uppercase}");
 @source inline("{truncate,text-ellipsis,text-clip,tabular-nums,ordinal,proportional-nums,slashed-zero}");
 @source inline("line-clamp-{1,2,3,4,5,6,none}");
