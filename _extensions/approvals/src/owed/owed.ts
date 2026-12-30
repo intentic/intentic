@@ -1,9 +1,9 @@
 import type { ViewBadge } from "@intentic/extension-api";
-import { type ApprovalsList, blockedGroups, type HookRequests } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalsList, beingFixed, blockedGroups, type HookRequests } from "@intentic/sandbox-contract/schemas/approvals";
 import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
-// What this queue owes a person, as the tile's badge: a proposal owing a yes, a failure owing a retry, a run stopped on
+// What this queue owes a person, as the tile's badge: a proposal owing a yes, a failure nobody is on the cause of, a run stopped on
 // something only they can clear (once for all it stopped), a hook set owing a yes or a no, and a record that could not be
 // read. Held wakes are not counted: the board draws each as a card and the Agents tile counts it, so a second number here
 // would be the same wait twice. Pure, so the rule is tested without a host.
@@ -26,7 +26,7 @@ const owedOf = ({ list, hooks }: QueueSnapshot): readonly Owed[] => {
     const approvals = list?.approvals ?? [];
     return [
         { count: blockedGroups(approvals).length, words: (count) => t(`owed.blocked`, { count }, count) },
-        { count: approvals.filter((item) => item.status === `failed`).length, words: (count) => t(`owed.failed`, { count }, count), broke: true },
+        { count: approvals.filter((item) => item.status === `failed` && !beingFixed(item, list?.fixes)).length, words: (count) => t(`owed.failed`, { count }, count), broke: true },
         { count: list?.invalid.length ?? 0, words: (count) => t(`owed.unreadable`, { count }, count), broke: true },
         // An unreadable hook record is one thing owed, whatever it held: with it unread, no workspace hook runs at all.
         { count: hooks?.ledgerUnreadable === true ? 1 : 0, words: () => t(`owed.ledger`), broke: true },

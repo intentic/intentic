@@ -137,7 +137,6 @@
         "action": "Action",
         "files": "Fichiers",
         "holdNote": "Approuver lance une attente de 10 secondes que vous pouvez annuler depuis Publications et actions.",
-        "failedNoReason": "L'exécution n'a pas dit pourquoi.",
         "hooksTitle": "Laisser {count} hook Claude Code s'exécuter | Laisser {count} hooks Claude Code s'exécuter",
         "hooksNote": "Tant que vous n'avez pas dit oui, les tours s'exécutent avec tous les hooks désactivés.",
         "serversTitle": "Laisser {count} serveur MCP du projet démarrer | Laisser {count} serveurs MCP du projet démarrer",
@@ -157,6 +156,17 @@
     },
     "extension": {
         "approvals": "Publications et actions"
+    },
+    "failure": {
+        "inReport": "Arrêtée avant la fin. Son rapport dit où.",
+        "report": "Rapport technique",
+        "earlier": "{count} essai précédent | {count} essais précédents",
+        "plan": "Ce qui était à faire",
+        "tried": "{count} essai | {count} essais",
+        "fix": "Corriger avec un agent",
+        "mended": "La correction d'un agent est en place. Réessayez quand vous voulez.",
+        "seeFix": "Voir la correction",
+        "couldntFix": "Impossible d'y mettre un agent."
     },
     "hookSetBody": {
         "actsOn": "Agit sur",

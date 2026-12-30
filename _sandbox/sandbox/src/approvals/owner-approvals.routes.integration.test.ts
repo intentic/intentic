@@ -197,6 +197,67 @@ test("an item whose run goes on is neither discarded nor started again, and its 
     expect(await onFile()).toEqual([]);
 });
 
+// 2026-12-30: Retry was the one way on from a failure, so a release failed three times over with nobody put on why.
+test("an agent put on a failure is told what stopped it, and the list says it is on it until its run ends", async () => {
+    const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "owner-approvals-fix-")));
+    const historyRoot = mkdtempSync(join(tmpdir(), "owner-approvals-fix-history-"));
+    const approvals = fileApprovalsStore(join(workspace.root, approvalsDocument.path));
+    const prompts: string[] = [];
+    let end = (): void => undefined;
+    const over = new Promise<void>((resolve) => (end = resolve));
+    const daemon = services({
+        workspace,
+        approvals,
+        config: { ...testConfig, historyRoot },
+        auth,
+        async *agent(request) {
+            prompts.push(request.spec.prompt);
+            await over;
+            yield { kind: "done" };
+        },
+    });
+    const app = createApp(daemon);
+    const owner = clientFor(app, { bearer: OWNER });
+    const release: ActionApprovalSummary = {
+        id: "release",
+        kind: "action",
+        summary: "Publish the release",
+        instructions: "Publish it.",
+        status: "failed",
+        startedAt: 1000,
+        finishedAt: 2000,
+        conversationId: "approvals-action-x-1",
+        error: "Nothing was published: one check failed.",
+        report: "limits: 348 MB, may be 238",
+    };
+    await approvals.upsert(release);
+    await approvals.upsert({ ...release, id: "waiting", status: "proposed" });
+    expect((await owner.approvals.list()).fixes).toEqual({});
+
+    for (const [headers, refused] of MACHINES.slice(1)) {
+        expect([headers, (await post(app, "/approvals/release/fix", headers)).status]).toEqual([headers, refused]);
+    }
+    await expect(owner.approvals.fix({ id: "waiting" })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(owner.approvals.fix({ id: "nothing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const { conversationId } = await owner.approvals.fix({ id: "release" });
+    await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
+    for (const said of ["Publish the release", "Nothing was published: one check failed.", "limits: 348 MB, may be 238", "release.json", "approvals-action-x-1"]) {
+        expect(prompts[0]).toContain(said);
+    }
+    // Pressed again while it works, the same agent answers; the item is as it was.
+    expect(await owner.approvals.fix({ id: "release" })).toEqual({ conversationId });
+    await waitFor(async () => expect((await owner.approvals.list()).fixes).toMatchObject({ release: { conversationId, ongoing: true, stance: "working" } }), SETTLES);
+    expect((await approvals.list()).approvals.find(({ id }) => id === "release")).toEqual(release);
+
+    end();
+    await waitFor(async () => expect((await owner.approvals.list()).fixes?.["release"]).toMatchObject({ conversationId, ongoing: false }), SETTLES);
+    // The same item failing another time is another failure, which nobody has been on.
+    await approvals.upsert({ ...release, startedAt: 3000, finishedAt: 4000 });
+    expect((await owner.approvals.list()).fixes).toEqual({});
+    approvalsExecutorFor(daemon).stop();
+});
+
 test("a held wake is let out by the owner's session alone, on a yes recorded against it and spent with it", async () => {
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "owner-approvals-wake-")));
     const historyRoot = mkdtempSync(join(tmpdir(), "owner-approvals-wake-history-"));

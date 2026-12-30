@@ -1,6 +1,7 @@
 import type { Ask, ViewAskAction } from "@intentic/extension-api";
-import { type ApprovalSummary, type ApprovalUpsert, blockedGroups, type HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalFix, type ApprovalSummary, type ApprovalUpsert, beingFixed, blockedGroups, fixable, type HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
 import type { QueueSnapshot } from "./owed";
+import { nextStepOf, toldOf } from "../failure/failure";
 import { hookLine, hookSetAsk, hookSetKind, hookSetNote, moduleSentence } from "../hookSet.js";
 import { passkeyCosignOf } from "../passkeyApprove";
 import { destinationOf, postOpening, refusedLength } from "../postText";
@@ -8,7 +9,7 @@ import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
 // What this queue asks of a person, item by item, for the host's Asks page (api.asks, 2.82.0): a proposal owing a yes, a
-// failure owing a retry, a run stopped on something only they can clear, a hook set owing a yes or a no, and a record that could not be read. Exactly what the tile's
+// failure nobody is on the cause of, a run stopped on something only they can clear, a hook set owing a yes or a no, and a record that could not be read. Exactly what the tile's
 // badge counted (owed.ts), so the Asks tile's number and its list agree. Only the decision travels there; editing,
 // scheduling, rejecting and the history stay on this extension's board, which each ask opens. Held wakes are not here:
 // the host lists those itself, as it does every automation waiting on a person.
@@ -21,6 +22,8 @@ export interface AskPresses {
     readonly save: (item: ApprovalUpsert) => Promise<void>;
     // The passkey's yes (passkeyApprove.ts), for an action whose filer asked for one.
     readonly saveWithPasskey: (item: ApprovalSummary) => Promise<void>;
+    // An agent on what stopped a failed one, on the model a fix runs on by default.
+    readonly fix: (id: string) => Promise<void>;
     // The page the sandbox's signed-in browsers are driven on by hand, where a login or a passcode is cleared.
     readonly openBrowsers: () => void;
     readonly letHooksRun: (digest: string) => Promise<void>;
@@ -90,13 +93,27 @@ const proposalAsk = (item: ApprovalSummary, presses: AskPresses, tooLong: string
     actions: tooLong === undefined ? yesOf(item, presses, t(`approvalsView.approve`)) : undefined,
 });
 
-// Tried and stopped: its reason leads, and a retry is the same yes again.
-const failedAsk = (item: ApprovalSummary, presses: AskPresses, tooLong: string | undefined): Ask => ({
-    ...proposalAsk(item, presses, tooLong),
-    broken: true,
-    note: tooLong ?? item.error ?? t(`asks.failedNoReason`),
-    actions: tooLong === undefined ? yesOf(item, presses, t(`approvalsView.retry`)) : undefined,
-});
+// Tried and stopped: why, in the sentence its card says it in, then the step that card lights. `fixes` is what the daemon says
+// of the agents on failures, absent from one that can put none on them. The whole report is on the board the ask opens, and
+// so is what an action was to do, which the reader has said yes to once.
+const failedAsk = (item: ApprovalSummary, presses: AskPresses, tooLong: string | undefined, fixes: Readonly<Record<string, ApprovalFix>> | undefined): Ask => {
+    const mended = fixes?.[item.id]?.stance === `landed`;
+    const offered = fixes !== undefined && fixable(item) && !mended;
+    const retry = yesOf(item, presses, t(`approvalsView.retry`));
+    const fix: ViewAskAction = { label: t(`failure.fix`), icon: `sparkles`, tone: `primary`, run: () => presses.fix(item.id) };
+    const lit = nextStepOf(fixes?.[item.id], offered);
+    const quiet = (action: ViewAskAction): ViewAskAction => ({ ...action, tone: `secondary` });
+    const steps = lit === `fix` ? [fix, ...retry.map(quiet)] : [...retry, ...(offered ? [quiet(fix)] : [])];
+    const proposal = proposalAsk(item, presses, tooLong);
+    return {
+        ...proposal,
+        body: item.kind === `action` ? undefined : proposal.body,
+        broken: !mended,
+        note: tooLong ?? (mended ? t(`failure.mended`) : toldOf(item).words),
+        since: item.finishedAt ?? item.startedAt ?? item.createdAt,
+        actions: tooLong === undefined ? steps : undefined,
+    };
+};
 
 // Stopped on something only a person can clear, said first. One ask for everything it stopped, since clearing it once
 // frees all of them, and going on is a yes to each again.
@@ -167,9 +184,10 @@ export const asksOf = (snapshot: QueueSnapshot | undefined, presses: AskPresses)
     const approvals = snapshot?.list?.approvals ?? [];
     const invalid = snapshot?.list?.invalid ?? [];
     const limits = snapshot?.list?.postLimits;
+    const fixes = snapshot?.list?.fixes;
     return [
         ...blockedGroups(approvals).map((group) => blockedAsk(group, presses)),
-        ...approvals.filter((item) => item.status === `failed`).map((item) => failedAsk(item, presses, refusedLength(item, limits))),
+        ...approvals.filter((item) => item.status === `failed` && !beingFixed(item, fixes)).map((item) => failedAsk(item, presses, refusedLength(item, limits), fixes)),
         ...approvals.filter((item) => item.status === `proposed`).map((item) => proposalAsk(item, presses, refusedLength(item, limits))),
         // Unparsed files have no row of their own on the board either; one ask names them all.
         ...(invalid.length === 0

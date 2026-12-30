@@ -12,6 +12,9 @@ export const APPROVAL_RUN_PREFIX = "approvals-";
  */
 export const isApprovalRun = (conversationId: string): boolean => conversationId.startsWith(APPROVAL_RUN_PREFIX);
 
+/** What the conversation of an agent put on a failed item's cause is named with, before the failure's own digest. */
+export const APPROVAL_FIX_PREFIX = "approval-fix-";
+
 // The workspace-relative directory both prompts below name, spelled once.
 const APPROVALS_DIR = ".intentic/config/approvals";
 
@@ -26,8 +29,11 @@ const WRITE_BACK = [
     `set "status":"blocked" plus an "error" saying what they have to clear and where, on it and on every other`,
     `one listed that meets the same thing. The queue asks them once, holds what waits behind it, and starts a`,
     `new turn when they say it is cleared.`,
-    `If it failed any other way, set "status":"failed" plus an "error" saying what went wrong in plain words`,
-    `the owner can act on, then move to the next one instead of retrying in a loop.`,
+    `If it failed any other way, set "status":"failed" plus "finishedAt" and two fields read by two readers.`,
+    `"error" is the owner's, shown on the card: one or two plain sentences on what did not happen and why, with`,
+    `no address, id, path or measurement in them. "report" is Markdown for whoever puts it right, kept folded:`,
+    `the run's address, the failing step, logs, numbers, what was ruled out. Then move to the next one instead of`,
+    `retrying in a loop.`,
 ];
 // The last numbered step of each brief, its later lines indented under the number.
 const writeBackStep = (number: number): readonly string[] => WRITE_BACK.map((line, at) => (at === 0 ? `${number}. ${line}` : `   ${line}`));

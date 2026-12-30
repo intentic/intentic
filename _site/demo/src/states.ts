@@ -57,8 +57,8 @@ export const DEMO_STATES = {
     },
     approvals: {
         key: `intentic.demo.approvals`,
-        values: [`every`, `history`, `empty`],
-        what: `the Posts & actions board holding an item in every state it draws, only what was done, or nothing at all (mode full, which has the board on)`,
+        values: [`every`, `failures`, `history`, `empty`],
+        what: `the Posts & actions board holding an item in every state it draws, only failures at each step of being put right, only what was done, or nothing at all (mode full, which has the board on)`,
         at: `fixture/approvals.ts`,
     },
     verify: {

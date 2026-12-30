@@ -1,5 +1,6 @@
 import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { followApprovalFixes } from "../approvals/approval-fixes.js";
 import { approvalsExecutorFor } from "../approvals/approvals-executor.js";
 import { createAutomationsScheduler } from "../automations/scheduler.js";
 import { startAccountOutbox } from "../account-routing/account-outbox.js";
@@ -64,6 +65,7 @@ const startApprovals = ({ services, logger, shutdown }: Resident): void => {
     inBackground("approvals", arm);
     // What waits behind the items a turn was carrying out goes once that turn ends.
     shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalRun(conversationId) ? arm() : undefined)));
+    shutdown.push(followApprovalFixes(services));
     // Its deadline is a timer, which a machine that slept rings late: armed again from the wall clock as it wakes.
     shutdown.push(onMachineWoke(arm));
 };

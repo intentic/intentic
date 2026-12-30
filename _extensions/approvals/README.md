@@ -14,6 +14,8 @@ Three sections answer a reader's three questions. **Waiting on you** is a card p
 - Blocked means only a person can clear it (login, passcode, captcha). Nothing went out. Items sharing that login wait behind it, so one wall is one ask.
 - A yes covers the item as shown. The daemon refuses one that changed afterwards, since agents can write the queue.
 - A post past its platform's limit cannot be approved where the card says how the platform counts (X). The daemon refuses it, by the account it goes out as; elsewhere the count only warns.
+- A failure is one or two sentences (`error`). What an agent needs to put it right is `report`, folded on the card with the earlier tries and the plan. An `error` as long as a report is folded too.
+- A failed action lights **Fix with agent**, not Retry: carried out again unchanged, it stops at the same cause. While that agent works, the item is under On its way and asks nothing. Once its fix is in, Retry is lit.
 - Below the maintainer role the queue is read-only and asks nothing of the reader.
 - Held wakes are listed here but not sent as asks, because the editor already lists them.
 - Hook sets live outside `/work`, so a background poll keeps asks current while the view is closed.
@@ -25,6 +27,7 @@ Three sections answer a reader's three questions. **Waiting on you** is a card p
 - [src/owed/asks.ts](src/owed/asks.ts): one ask per owed decision.
 - [src/ApprovalsView.vue](src/ApprovalsView.vue): the board.
 - [src/board/queue.ts](src/board/queue.ts): which section an item is in, and its order there.
+- [src/failure/failure.ts](src/failure/failure.ts): what a failure says at a glance, and which step it lights.
 - [src/cards/AskCard.vue](src/cards/AskCard.vue): the card every decision is drawn on.
 - [src/useApprovals.ts](src/useApprovals.ts): the queue query and reject.
 - [src/passkeyApprove.ts](src/passkeyApprove.ts): Approve with passkey.

@@ -1,7 +1,7 @@
 import { timerDelay } from "@intentic/base/timer";
 import { errorMessage } from "@intentic/base/errors";
 import type { ApprovedActionOutcome } from "@intentic/extension-api/runtime";
-import { type ActionApprovalSummary, type ApprovalSummary, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ActionApprovalSummary, type ApprovalSummary, type FailedTry, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { actionTurnPrompt, APPROVAL_RUN_PREFIX, publishTurnPrompt } from "@intentic/sandbox-contract/policy/approvals-execution";
 import type { Services } from "../composition.js";
@@ -11,6 +11,7 @@ import { givenUp, RUN_LOST, runsGoingOn } from "./approval-runs.js";
 import { type PerformedAction, performApprovedAction, publishApprovedPost, type PublishedPost } from "./approval-performers.js";
 import { type PostChannel, postChannels, postingNotes, publisherOf } from "./post-channels.js";
 import { BUILT_IN_ROLES, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
+import { opt } from "../opt.js";
 
 // Sleeps until the exact due moment, one timer at a time, armed from disk (never memory) since both this daemon and the
 // agent write the queue.
@@ -98,6 +99,32 @@ const performedError = (outcome: { readonly outcome: `refused` | `uncertain`; re
         ? `Nothing was done: ${outcome.error}`
         : `This may already have happened: ${outcome.error}. Check the system it was sent to before approving it again; it is never retried by itself.`;
 
+// How many past tries an item keeps, the newest: each may carry a whole report, and the file is read on every pass.
+const TRIES_KEPT = 10;
+
+// What the last run left on an item about to be carried out again, filed as an earlier try (2026-12-30): written over in
+// place, the new run's outcome stood beside the old one's report, and the card never said it had been tried before. Only
+// what ran is a try; an item failed without its yes was never started.
+const triesOf = ({ earlier = [], startedAt, finishedAt, error, report, conversationId }: ApprovalSummary): FailedTry[] =>
+    startedAt === undefined || error === undefined
+        ? earlier
+        : [...earlier, { startedAt, error, ...opt("finishedAt", finishedAt), ...opt("report", report), ...opt("conversationId", conversationId) }].slice(-TRIES_KEPT);
+
+// An item with nothing of its last run's outcome left on it but the try that run was.
+const cleared = <T extends ApprovalSummary>(item: T): T => {
+    const earlier = triesOf(item);
+    return {
+        ...item,
+        startedAt: undefined,
+        finishedAt: undefined,
+        conversationId: undefined,
+        result: undefined,
+        error: undefined,
+        report: undefined,
+        earlier: earlier.length === 0 ? undefined : earlier,
+    };
+};
+
 // Every role an approved item may name: the cards, and the built-ins, which are always there, so naming one is never
 // a ghost.
 const wearable = async (services: Services): Promise<ReadonlySet<string>> =>
@@ -151,7 +178,9 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     const mark = async <T extends ApprovalSummary>(item: T, changes: Partial<T>): Promise<void> => {
         await services.approvals.upsert({ ...item, ...changes });
     };
+    // One whose run came to nothing, and one no run was started for: nothing on that one's card may read as if it ran.
     const fail = (item: ApprovalSummary, error: string): Promise<void> => mark(item, { status: `failed`, error });
+    const turnAway = (item: ApprovalSummary, error: string): Promise<void> => mark(cleared(item), { status: `failed`, error, finishedAt: Date.now() });
 
     // Fails unsent every due item without a yes matching it, then spends the yes of the rest before anything acts on
     // them, so the file being put back to approved later runs nothing a second time. Returns the items this pass spent a
@@ -159,30 +188,31 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     const settleUnapproved = async <T extends ApprovalSummary>(items: readonly T[]): Promise<{ due: T[]; yeses: ReadonlyMap<string, SpentApproval> }> => {
         const roots = { historyRoot: services.config.historyRoot, workspaceRoot: services.workspace.root };
         const standingOf = await approvalStandings(roots);
-        const cleared: T[] = [];
+        const allowed: T[] = [];
         for (const item of items) {
             const standing = await standingOf(item);
             if (standing === `approved`) {
-                cleared.push(item);
+                allowed.push(item);
                 continue;
             }
             services.logger.warn(
                 { approval: item.id, standing },
                 `approvals: an item marked approved has no yes matching it, so it was not carried out`,
             );
-            await fail(item, NOT_APPROVED[standing]);
+            await turnAway(item, NOT_APPROVED[standing]);
         }
-        const yeses = await spendApprovals(roots, cleared);
-        for (const item of cleared.filter((entry) => !yeses.has(entry.id))) {
+        const yeses = await spendApprovals(roots, allowed);
+        for (const item of allowed.filter((entry) => !yeses.has(entry.id))) {
             services.logger.warn({ approval: item.id }, `approvals: another pass spent this item's yes first, so this one leaves it alone`);
         }
-        return { due: cleared.filter((item) => yeses.has(item.id)), yeses };
+        return { due: allowed.filter((item) => yeses.has(item.id)), yeses };
     };
 
     // An item its extension carries out itself: `running` first, as for every door, then the backend's own outcome.
     // Its yes is already spent, so nothing here can carry it out twice; an uncertain outcome is failed, never redone.
-    const handOver = async ({ item, yes, audited, hand }: HandedOver): Promise<void> => {
-        await mark(item, { status: `running`, startedAt: Date.now() });
+    const handOver = async ({ item: due, yes, audited, hand }: HandedOver): Promise<void> => {
+        const item: ApprovalSummary = { ...cleared(due), status: `running`, startedAt: Date.now() };
+        await services.approvals.upsert(item);
         let outcome: ApprovedActionOutcome;
         try {
             outcome = await hand();
@@ -210,7 +240,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     // `running` goes on before the turn starts for the same reason the direct path does: a detached turn can die, and
     // `approved` would be redone by the next pass.
     const startTurn = async (items: readonly ApprovalSummary[], turn: AgentTurn & { conversationId: string }): Promise<void> => {
-        await Promise.all(items.map((item) => mark(item, { status: `running`, startedAt: Date.now(), conversationId: turn.conversationId })));
+        await Promise.all(items.map((item) => mark(cleared(item), { status: `running`, startedAt: Date.now(), conversationId: turn.conversationId })));
         void services.turns.start(turn).catch((error: unknown) => services.logger.error({ err: error }, `approval turn failed to start`));
     };
 
@@ -220,7 +250,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     const settleGhosts = async <T extends ApprovalSummary>(items: readonly T[], cast: ReadonlySet<string>): Promise<T[]> => {
         const ghosts = items.filter((item) => item.actsAs !== undefined && !cast.has(item.actsAs));
         for (const item of ghosts) {
-            await fail(
+            await turnAway(
                 item,
                 `No role called "${item.actsAs}" exists, so nothing was done. A turn wearing a card nobody carries reaches no account at all. Point "actsAs" at a role that holds the right account, then approve it again.`,
             );
@@ -234,7 +264,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     // none.
     const settleUnnamed = async (posts: readonly PostApprovalSummary[]): Promise<PostApprovalSummary[]> => {
         for (const post of posts.filter((entry) => entry.actsAs === undefined || entry.actsAs === NO_ACCOUNTS_ROLE)) {
-            await fail(
+            await turnAway(
                 post,
                 `Nobody is named to post this. ${post.platform} publishes through a logged-in browser, and this post does not say which role's account to use, so nothing was sent. Set "actsAs" to a role that holds the right ${post.platform} account, then approve it again.`,
             );

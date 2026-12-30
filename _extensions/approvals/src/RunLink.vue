@@ -1,12 +1,12 @@
-<!-- The way to the conversation that carried an item out: what a person reads when the report is not enough. -->
+<!-- The way to the conversation that carried an item out, or to the one the slot names: what a person reads when the card is not
+enough. -->
 <script setup lang="ts">
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { appLink, ui } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 
-const { item } = defineProps<{ item: ApprovalSummary }>();
+const { item } = defineProps<{ /** An item, one of its earlier tries, or the agent that was on it. */ item: { readonly conversationId?: string | undefined } }>();
 
 const link = computed(() => {
     const id = item.conversationId;
@@ -16,5 +16,5 @@ const link = computed(() => {
 </script>
 
 <template>
-    <a v-if="link" v-bind="link" :class="ui.textButton()">{{ t(`approvalsView.seeRun`) }}</a>
+    <a v-if="link" v-bind="link" :class="ui.textButton()"><slot>{{ t(`approvalsView.seeRun`) }}</slot></a>
 </template>

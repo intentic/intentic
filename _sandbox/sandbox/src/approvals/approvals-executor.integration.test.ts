@@ -507,6 +507,24 @@ test("a failure its run reported stands, whatever that conversation still waits 
     expect(services.rows.get("act")).toMatchObject({ status: "failed", error: "The build failed at step 3." });
 });
 
+test("carrying a failed item out again files the try that failed, and starts with nothing of its outcome on it", async () => {
+    const tried = { startedAt: NOW - 9000, finishedAt: NOW - 8000, error: "Nothing was booked.", report: "POST /book answered 503", conversationId: "approvals-action-one-1" };
+    const services = await servicesWith(action({ id: "act", actsAs: "travel", ...tried, earlier: [{ startedAt: NOW - 20_000, error: "Nothing was booked: no rooms." }] }));
+    await createApprovalsExecutor(services).runDue(NOW);
+    const row = services.rows.get("act");
+    expect(row).toMatchObject({ status: "running", conversationId: turnOf(0).conversationId, earlier: [{ error: "Nothing was booked: no rooms." }, tried] });
+    expect([row?.error, row?.report, row?.finishedAt]).toEqual([undefined, undefined, undefined]);
+});
+
+test("an item turned away before any run keeps no run's account of itself", async () => {
+    const tried = { startedAt: NOW - 9000, error: "Nothing was booked.", report: "POST /book answered 503", conversationId: "approvals-action-one-1" };
+    const services = await servicesWith(action({ id: "act", actsAs: "nobody", ...tried }));
+    await createApprovalsExecutor(services).runDue(NOW);
+    const row = services.rows.get("act");
+    expect(row).toMatchObject({ status: "failed", error: expect.stringContaining(`No role called "nobody"`), earlier: [tried] });
+    expect([row?.report, row?.startedAt, row?.conversationId]).toEqual([undefined, undefined, undefined]);
+});
+
 test("an item names the conversation carrying it out, one whose end re-reads the queue", async () => {
     const services = await servicesWith(action({ id: "act", actsAs: "travel" }));
     await createApprovalsExecutor(services).runDue(NOW);

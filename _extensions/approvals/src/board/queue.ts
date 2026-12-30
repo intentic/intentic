@@ -1,4 +1,4 @@
-import { type ApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalFix, type ApprovalSummary, beingFixed, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { formatClock, formatDate, formatDayMonth, formatWeekdayTime } from "@intentic/extension-ui/format";
 
@@ -19,9 +19,11 @@ const bySoonest = (left: ApprovalSummary, right: ApprovalSummary): number => due
 
 /** What waits on the reader and what they said yes to, each in the order it is drawn. */
 export interface Board {
-    /** Tried and stopped. A blocked item is drawn from `blockedGroups`, one card for all that one thing stopped. */
+    /** Tried and stopped, with nobody on why. A blocked item is drawn from `blockedGroups`, one card for all that one thing stopped. */
     readonly failed: readonly ApprovalSummary[];
     readonly proposed: readonly ApprovalSummary[];
+    /** Tried and stopped, with an agent on the cause: it waits on that agent, and on the reader again once it is through. */
+    readonly mending: readonly ApprovalSummary[];
     /** Running, then counting down, then waiting its turn, then by date. */
     readonly moving: readonly ApprovalSummary[];
     /** Newest first. */
@@ -44,10 +46,11 @@ export const movementOf = (item: ApprovalSummary, items: readonly ApprovalSummar
 };
 
 /** `items` is the slice on show; `all` the whole queue, since what an item waits behind may be in another slice. */
-export const boardOf = (items: readonly ApprovalSummary[], all: readonly ApprovalSummary[], at: number): Board => {
+export const boardOf = (items: readonly ApprovalSummary[], all: readonly ApprovalSummary[], at: number, fixes?: Readonly<Record<string, ApprovalFix>>): Board => {
     const rank = (item: ApprovalSummary): number => MOVING_RANK[movementOf(item, all, at)];
     return {
-        failed: items.filter((item) => item.status === `failed`).toSorted(bySoonest),
+        failed: items.filter((item) => item.status === `failed` && !beingFixed(item, fixes)).toSorted(bySoonest),
+        mending: items.filter((item) => beingFixed(item, fixes)).toSorted(bySoonest),
         proposed: items.filter((item) => item.status === `proposed`).toSorted(bySoonest),
         moving: items
             .filter((item) => item.status === `approved` || item.status === `running`)

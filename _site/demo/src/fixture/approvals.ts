@@ -1,4 +1,4 @@
-import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalFix, ApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { freshEdition } from "../mode";
 import { demoState } from "../states";
 import { FEATURED_AGENT_ID } from "./fleet";
@@ -171,9 +171,53 @@ const EVERY = (now: number): ApprovalSummary[] => [
     },
 ];
 
+// Failures, each as far along as one gets: told in a sentence after two earlier tries, told in a wall by a run from before a
+// failure had a report of its own, with an agent on the cause, with its fix in, and looked into with nothing to change.
+const release = (id: string, over: Partial<Extract<ApprovalSummary, { kind: "action" }>>): ApprovalSummary => ({
+    id,
+    kind: `action`,
+    summary: `Publish the first beta of the Acme desktop app for anyone to download`,
+    details: `Publishes the first download of the desktop app on the **beta** channel. Anybody can then download it from acme.dev/desktop.\n\n- GitHub builds it from main, tests it, signs it and publishes it. This takes 2 to 4 hours.\n- Computers it is installed on fetch later betas by themselves.\n\n**Undoing it:** the download can be deleted again. A copy somebody has already downloaded stays with them.`,
+    instructions: `Start the workflow desktop-release.yml on main with channel=beta, watch the run, and check that https://acme.dev/desktop/beta.json names the new version.`,
+    status: `failed`,
+    ...run,
+    ...over,
+});
+const WALL = `Desktop release workflow run https://github.com/acme/desktop/actions/runs/52747334564 (main @ c6a0e89919deab34a78afe064def339103655a8c, channel=beta, app v1.49.0 built into the image, engine browser-engine-156.0.8078.159-bf5dbc1e-linux64) failed in 'The desktop, in virtual machines', so publish was skipped and nothing was published (desktop-beta on GitHub and https://acme.dev/desktop/beta.json both return 404). Earlier steps passed, including 'The published image, by its keyboard and screen' (release), and 34 of the 35 VM tests, including backup (which failed in run 52643863920), vault, apart, fetched, dead, and language. Only one test failed: limits (test/system.py lines 1025/3225): 'desktop, session/app: memory 348.3, was 190.3 and may be 238'. In the two prior release runs, session/app at rest used 205.6 MB (run 52593528339, v1.46.0) and 214.7 MB (run 52643863920, v1.48.0), while every other part's memory stayed near prior levels (engine 19.4 MB, browser 312.8 MB, sound 16.2 MB, helpers 11.4 MB). Investigate why session/app used 348.3 MB at rest with v1.49.0 or whether it was transient memory pressure before retrying.`;
+const FAILURES = (now: number): ApprovalSummary[] => [
+    release(`appr-release-told`, {
+        startedAt: now - hours(3),
+        finishedAt: now - minutes(46),
+        error: `Nothing was published. One of the 35 checks failed: the app used more memory than it is allowed.`,
+        report: `Run: https://github.com/acme/desktop/actions/runs/52747334564\n\n- **Failed:** \`limits\` (\`test/system.py\` line 1025): session/app at rest 348.3 MB, may be 238\n- **Passed:** the other 34, among them \`backup\`, which failed last time\n- **Earlier runs:** 205.6 MB on v1.46.0, 214.7 MB on v1.48.0\n- CPU at rest was 2.5 to 3 times higher across all parts, so the machine may have been overloaded`,
+        earlier: [
+            { startedAt: now - hours(23), finishedAt: now - hours(20), error: `Nothing was published. Three of the 34 checks failed: processes kept apart, fetching an update, and starting after a broken one.`, report: `apart, fetched, dead`, ...run },
+            { startedAt: now - hours(17), finishedAt: now - hours(13), error: `Nothing was published. The backup check failed: the screen stayed black after the recovery key was typed.`, report: `backup`, ...run },
+        ],
+    }),
+    release(`appr-release-wall`, { summary: `Publish the stable release of the Acme desktop app`, startedAt: now - hours(6), finishedAt: now - hours(4), error: WALL }),
+    release(`appr-release-ended`, { summary: `Move billing.acme.dev to the new certificate`, details: `Swaps the certificate on billing.acme.dev for the one that runs to March 2028.`, startedAt: now - hours(8), finishedAt: now - hours(8), error: `The certificate was not swapped: the server refused the connection three times.` }),
+    release(`appr-release-mended`, { summary: `Send the December newsletter to 2,140 subscribers`, details: `One mail each, from hello@acme.dev.`, startedAt: now - hours(9), finishedAt: now - hours(9), error: `Nothing was sent. The mailing list could not be read, since its address changed.` }),
+    release(`appr-release-mending`, { summary: `Delete the 14 unused staging databases`, details: `The list is from the audit on 12 December.`, startedAt: now - hours(1), finishedAt: now - minutes(50), error: `Nothing was deleted. The staging account may no longer delete databases.` }),
+];
+
+// The agents on them, as the daemon reads them off its roster (approvals/approval-fixes.ts).
+const MENDING = { conversationId: FEATURED_AGENT_ID, ongoing: true, stance: `working`, said: `working`, label: `Agent working`, hint: `An agent is already working on this failure. Open the conversation to watch it.` } as const satisfies ApprovalFix;
+const fixes = new Map<string, ApprovalFix>([
+    [`appr-release-ended`, { conversationId: FEATURED_AGENT_ID, ongoing: false, stance: `ended`, said: `unchanged`, label: `Nothing changed`, hint: `The fix agent finished without changing any files.` }],
+    [`appr-release-mended`, { conversationId: FEATURED_AGENT_ID, ongoing: false, stance: `landed`, said: `landed`, label: `Fix landed`, hint: `The fix is in your workspace.` }],
+    [`appr-release-mending`, MENDING],
+]);
+export const demoApprovalFixes = () => Object.fromEntries(fixes);
+/** An agent put on a failure, at work from the press. */
+export const fixDemoApproval = (id: string) => {
+    fixes.set(id, MENDING);
+    return { conversationId: MENDING.conversationId };
+};
+
 // states.ts `approvals`.
 const asked = demoState(`approvals`);
-const queueOf = (now: number): ApprovalSummary[] => (asked === `history` ? HISTORY(now) : asked === `every` ? [...EVERY(now), ...HISTORY(now)] : seed(now));
+const queueOf = (now: number): ApprovalSummary[] => (asked === `history` ? HISTORY(now) : asked === `every` ? [...EVERY(now), ...HISTORY(now)] : asked === `failures` ? FAILURES(now) : seed(now));
 
 let approvals: ApprovalSummary[] | undefined;
 

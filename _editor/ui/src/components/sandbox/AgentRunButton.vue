@@ -30,6 +30,7 @@ const {
     disabled = false,
     hint = undefined,
     compact = undefined,
+    thumb = false,
 } = defineProps<{
     // The primary half's words, and the verb the picker's own commit bar wears: the panel a caret opens is
     // closed by a button saying the same thing the button beside it says.
@@ -52,6 +53,8 @@ const {
     hint?: TooltipValue;
     /** The model by its mark alone. Left out: so on a <Row> and on a phone, by name anywhere else. */
     compact?: boolean | undefined;
+    /** Button's own `thumb`, on both halves: finger-high on a phone. Stretched by its row, the press takes the width. */
+    thumb?: boolean;
 }>();
 // The press. A caller whose picker reads `spent` sends `picker.booking` with it, so the run waits for the time drawn here.
 const emit = defineEmits<{ run: [] }>();
@@ -130,13 +133,15 @@ const openPicker = (): void => {
     <span class="inline-flex items-stretch gap-px">
         <!-- Only borderless text buttons trim their inner edges. -->
         <!-- A booked press trades the caller's glyph for the clock: the time beside the verb is the press's whole meaning then. -->
+        <!-- allow(buttons): THE SEAM'S OTHER SIDE: this half loses the corners it shares with the caret below. -->
         <Button
             :label="pressLabel"
             :size="size"
             v-bind="look"
             :loading="loading"
             :disabled="disabled"
-            :class="['rounded-r-none', quiet ? 'pr-1' : '']"
+            :thumb="thumb"
+            :class="['grow rounded-r-none', quiet ? 'pr-1' : '']"
             v-tooltip.top="pressHint"
             @click="emit(`run`)"
         >
@@ -153,6 +158,7 @@ const openPicker = (): void => {
             :size="size"
             v-bind="look"
             :disabled="disabled || loading"
+            :thumb="thumb"
             :class="['rounded-l-none gap-1', quiet ? 'pl-1 pr-1.5' : 'px-1.5']"
             :aria-label="t(`ui.agentRunButton.configureStartRun`, { spend })"
             v-tooltip.top="caretHint"

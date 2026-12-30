@@ -1,17 +1,21 @@
 import { noteAudit } from "../audit/audit-http.js";
-import type { ApprovalSummary, ApprovalUpsert } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalSummary, type ApprovalUpsert, fixable } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AuthenticationResponse } from "@intentic/sandbox-contract/schemas/system";
 import { APPROVAL_HOLD_MS } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { approvalsContract } from "@intentic/sandbox-contract/contracts/approvals.contract";
 import { implement, ORPCError } from "@orpc/server";
 import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { pressedFix } from "../extensions/problems/problems.routes.js";
 import { approveHookSet, dismissHookSet, hookRequests } from "../guard/hooks/hook-approvals.js";
 import { opt } from "../opt.js";
 import { noteUsage } from "../product-usage/usage-tally.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";
+import { approvalFailure, approvalFixes } from "./approval-fixes.js";
 import { beingCarriedOut } from "./approval-runs.js";
 import { approvalsExecutorFor } from "./approvals-executor.js";
 import { postLimitsOf, tooLongToPost } from "./post-limits.js";
@@ -54,6 +58,7 @@ const noteRemoved = (services: Services, item: ApprovalSummary): void => {
 export const createApprovalsRoutes = (services: Services) => {
     const i = implement(approvalsContract).$context<OrpcContext>();
     const roots = { historyRoot: services.config.historyRoot, workspaceRoot: services.workspace.root };
+    const putAgentOn = pressedFix(services);
     const rearm = (): void => {
         void approvalsExecutorFor(services)
             .arm()
@@ -72,7 +77,12 @@ export const createApprovalsRoutes = (services: Services) => {
     return {
         list: i.list.handler(async () => {
             const queue = await services.approvals.list();
-            return { ...queue, ...opt("postLimits", await postLimitsOf(services, queue.approvals)) };
+            return {
+                ...queue,
+                ...opt("postLimits", await postLimitsOf(services, queue.approvals)),
+                // Said even when empty: its being there is how a board knows this daemon has the `fix` press.
+                fixes: approvalFixes(services, queue.approvals),
+            };
         }),
         upsert: i.upsert.handler(async ({ input, context }) => {
             const { item: asked, passkey } = splitUpsert(input);
@@ -109,6 +119,23 @@ export const createApprovalsRoutes = (services: Services) => {
                 throw new ORPCError("NOT_FOUND", { message: "no approval with that id" });
             }
             return approvalPasskeyOptions(services, item, { email: context.identity?.email, origin: context.headers.get("origin") ?? undefined });
+        }),
+        // An agent on the cause, as whoever pressed; the item keeps its state, and what is on it is read off the roster.
+        fix: i.fix.handler(async ({ input: { id, mode, ...press }, context }) => {
+            const item = await onFile(id);
+            if (item === undefined) {
+                throw new ORPCError("NOT_FOUND", { message: "no approval with that id" });
+            }
+            await refuseWhileRunning(item);
+            if (item.kind !== "action" || !fixable(item)) {
+                throw new ORPCError("PRECONDITION_FAILED", { message: "an agent is put on an action that failed after one carried it out; this is not one" });
+            }
+            const attempt = await putAgentOn(context, approvalFailure(item), FIX_JOB, press, mode);
+            if (attempt.kind === "refused") {
+                throw new ORPCError("BAD_GATEWAY", { message: attempt.reason });
+            }
+            publishRuntimeChange("approvals");
+            return { conversationId: attempt.conversationId };
         }),
         remove: i.remove.handler(async ({ input }) => {
             // Read before it goes, for the daily usage counts (product-usage/): what kind it was, whether it was still

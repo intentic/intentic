@@ -5,7 +5,11 @@ import { computed, ref } from "vue";
 import { LONG_POST } from "./postText";
 import { t } from "./i18n.js";
 
-const { source } = defineProps<{ source: string }>();
+const { source, fine = false } = defineProps<{
+    source: string;
+    /** A size down, for what is read past rather than decided on. */
+    fine?: boolean;
+}>();
 
 const foldable = computed(() => source.length > LONG_POST);
 const expanded = ref(false);
@@ -14,7 +18,7 @@ const expanded = ref(false);
 <template>
     <div>
         <div class="relative" :class="foldable && !expanded ? `max-h-80 overflow-hidden` : ``">
-            <Markdown :source="source" style="--prose-measure: 72ch" />
+            <Markdown :source="source" :style="fine ? `--prose-measure: 72ch; --prose-size: 0.8125rem; --prose-code: 0.75rem` : `--prose-measure: 72ch`" />
             <!-- The fade is what says "there is more": a hard cut mid-sentence reads as a rendering bug. -->
             <div v-if="foldable && !expanded" class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-card to-transparent"></div>
         </div>

@@ -137,7 +137,6 @@
         "action": "Aktion",
         "files": "Dateien",
         "holdNote": "Genehmigen startet eine Pause von 10 Sekunden, die Sie unter Beiträge & Aktionen zurückrufen können.",
-        "failedNoReason": "Der Lauf hat keinen Grund genannt.",
         "hooksTitle": "{count} Claude-Code-Hook ausführen lassen | {count} Claude-Code-Hooks ausführen lassen",
         "hooksNote": "Bis Sie zustimmen, laufen Turns mit allen Hooks aus.",
         "serversTitle": "{count} MCP-Server des Projekts starten lassen | {count} MCP-Server des Projekts starten lassen",
@@ -157,6 +156,17 @@
     },
     "extension": {
         "approvals": "Beiträge & Aktionen"
+    },
+    "failure": {
+        "inReport": "Es brach ab, bevor es fertig war. Wo, steht im Bericht.",
+        "report": "Technischer Bericht",
+        "earlier": "{count} früherer Versuch | {count} frühere Versuche",
+        "plan": "Was zu tun war",
+        "tried": "{count} Mal versucht | {count} Mal versucht",
+        "fix": "Mit Agent beheben",
+        "mended": "Die Korrektur eines Agenten ist drin. Wiederholen Sie es, wenn Sie so weit sind.",
+        "seeFix": "Korrektur ansehen",
+        "couldntFix": "Es ließ sich kein Agent darauf ansetzen."
     },
     "hookSetBody": {
         "actsOn": "Greift ein bei",

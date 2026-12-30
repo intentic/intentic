@@ -1,4 +1,4 @@
-import type { ActionApprovalSummary, ApprovalUpsert, HookRequest, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ActionApprovalSummary, ApprovalFix, ApprovalUpsert, HookRequest, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { asksOf, type AskPresses } from "./asks";
@@ -43,12 +43,53 @@ const recording = () => {
     const presses: AskPresses = {
         save: async (item: ApprovalUpsert) => void sent.push(`save ${item.id} ${item.status}`),
         saveWithPasskey: async (item) => void sent.push(`passkey ${item.id}`),
+        fix: async (id) => void sent.push(`fix ${id}`),
         openBrowsers: () => void sent.push(`browsers`),
         letHooksRun: async (digest) => void sent.push(`run ${digest}`),
         keepHooksOff: async (digest) => void sent.push(`off ${digest}`),
     };
     return { sent, presses };
 };
+
+// The agent on a failure, as the daemon's list says it.
+const agentOn = (over: Partial<ApprovalFix>): ApprovalFix => ({ conversationId: `approval-fix-1`, ongoing: false, stance: `ended`, label: ``, hint: ``, ...over });
+type ApprovalsListOf = NonNullable<NonNullable<Parameters<typeof asksOf>[0]>["list"]>;
+const labels = (list: ApprovalsListOf): (string | undefined)[][] =>
+    asksOf({ list }, recording().presses).map((ask) => [ask.id, ...(ask.actions ?? []).map(({ label, tone }) => `${tone}: ${label}`)]);
+
+describe(`a failure's ask`, () => {
+    const failed = action(`rel`, { status: `failed`, error: `Nothing was published.`, details: `Publishes it.`, conversationId: `approvals-action-1` });
+
+    it(`offers an agent on the cause before trying the same thing again`, async () => {
+        const { sent, presses } = recording();
+        const [ask] = asksOf({ list: { approvals: [failed], invalid: [], fixes: {} } }, presses);
+        expect([ask?.note, ask?.body]).toEqual([`Nothing was published.`, undefined]);
+        for (const press of ask?.actions ?? []) {
+            await press.run();
+        }
+        expect(sent).toEqual([`fix rel`, `save rel approved`]);
+    });
+
+    it(`is not asked while an agent is on it, and lights the retry once that agent is through`, () => {
+        const at = (fix: ApprovalFix) => ({ approvals: [failed], invalid: [], fixes: { rel: fix } });
+        const working = at(agentOn({ ongoing: true, stance: `working` }));
+        expect(asksOf({ list: working }, recording().presses)).toEqual([]);
+        expect(owedBadge({ list: working })).toBeUndefined();
+        expect(labels(at(agentOn({ stance: `landed`, said: `landed` })))).toEqual([[`rel`, `primary: Retry`]]);
+        expect(labels(at(agentOn({ said: `unchanged` })))).toEqual([[`rel`, `primary: Retry`, `secondary: Fix with agent`]]);
+        // Cut off before it had looked: the cause is still nobody's.
+        expect(labels(at(agentOn({ said: `interrupted` })))).toEqual([[`rel`, `primary: Fix with agent`, `secondary: Retry`]]);
+    });
+
+    it(`offers only the retry where no agent can be put on it`, () => {
+        // A daemon that says nothing of agents, an item no agent ran, one an extension carries out, and a post.
+        expect(labels({ approvals: [failed], invalid: [] })).toEqual([[`rel`, `primary: Retry`]]);
+        const performer = { extension: `intentic.e-urzad`, digest: `0`.repeat(64) };
+        for (const item of [{ ...failed, conversationId: undefined }, { ...failed, performer }, post(`rel`, { status: `failed`, conversationId: `approvals-post-1` })]) {
+            expect(labels({ approvals: [item], invalid: [], fixes: {} })).toEqual([[`rel`, `primary: Retry`]]);
+        }
+    });
+});
 
 describe(`the queue's asks`, () => {
     it(`asks once for every decision the badge counts, broken ones first`, () => {

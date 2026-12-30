@@ -1,5 +1,7 @@
 import { procedure } from "../protocol/route-meta.js";
 import {
+    ApprovalFixPressSchema,
+    ApprovalFixStartedSchema,
     ApprovalIdParamSchema,
     ApprovalPasskeyOptionsSchema,
     ApprovalsListSchema,
@@ -46,6 +48,17 @@ export const approvalsContract = {
         .meta({ panel: false, control: "never" })
         .input(ApprovalIdParamSchema)
         .output(ApprovalPasskeyOptionsSchema),
+    // (2026-12-30) The other way on from a failure than trying it again as it stands.
+    fix: procedure
+        .route({
+            method: "POST",
+            path: "/approvals/{id}/fix",
+            summary: "Put an agent on what stopped one",
+            description:
+                "For an action that failed: starts an agent on the cause, or carries on with the one already on it. It does not carry the action out; once the cause is gone, approving the item again does. While the agent is on it the item asks nothing of you.",
+        })
+        .input(ApprovalFixPressSchema)
+        .output(ApprovalFixStartedSchema),
     remove: procedure
         .route({
             method: "DELETE",

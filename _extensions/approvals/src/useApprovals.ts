@@ -1,4 +1,4 @@
-import type { ApprovalsList, ApprovalSummary, ApprovalUpsert, PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
+import type { ApprovalFix, ApprovalFixPress, ApprovalsList, ApprovalSummary, ApprovalUpsert, PostLimit } from "@intentic/sandbox-contract/schemas/approvals";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host";
@@ -29,20 +29,29 @@ export function useApprovals() {
         mutationFn: (id: string) => api.sandbox.rpc.approvals.remove({ id }),
         onSuccess: invalidate,
     });
+    // An agent on what stopped a failed one; the item itself stays as it is.
+    const fix = useMutation({
+        mutationFn: (press: ApprovalFixPress) => api.sandbox.rpc.approvals.fix(press),
+        onSuccess: invalidate,
+    });
 
     const approvals = computed<ApprovalSummary[]>(() => query.data.value?.approvals ?? []);
     const invalid = computed<string[]>(() => query.data.value?.invalid ?? []);
     // What the daemon holds each post to; none from one before 2026-12-28, which refused no post for its length.
     const limits = computed<Readonly<Record<string, PostLimit>>>(() => query.data.value?.postLimits ?? {});
+    // The agents on what failed; none at all from a daemon before 2026-12-30, which has no way to put one on it.
+    const fixes = computed<Readonly<Record<string, ApprovalFix>> | undefined>(() => query.data.value?.fixes);
 
     return {
         approvals,
         invalid,
         limits,
+        fixes,
         error,
         loaded,
         save,
         remove,
+        fix,
         // The queue's re-read, for work that outlives the page: the cache it refreshes does too.
         reread: invalidate,
     };

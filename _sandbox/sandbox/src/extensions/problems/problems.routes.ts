@@ -14,6 +14,7 @@ import {
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
 import { AgentRunSchema } from "@intentic/sandbox-contract/schemas/agent";
+import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import type { Context } from "hono";
 import type { z } from "zod";
 import { STOP_WAIT_MS } from "../../agent/run/frames/stop-grace.js";
@@ -107,10 +108,10 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
  *  press arrives at a route of its own, so the floor POST /agent is held to is asked for here. */
 export const pressedFix = (services: Services) => {
     const problems = createProblems(problemsDeps(services));
-    return async (context: OrpcContext, problem: ExtensionProblem, job: string, press: AttemptPress = {}): Promise<ExtensionAttempt> => {
+    return async (context: OrpcContext, problem: ExtensionProblem, job: string, press: AttemptPress = {}, mode?: FixResume): Promise<ExtensionAttempt> => {
         const refused = memberRefusal(context.actor.reach, "POST", "/agent");
         return refused === undefined
-            ? problems.start(problem, job, undefined, (turn) => sayAs(services, context, pressOf(press), turn))
+            ? problems.start(problem, job, mode, (turn) => sayAs(services, context, pressOf(press), turn))
             : { kind: "refused", reason: refused.error };
     };
 };

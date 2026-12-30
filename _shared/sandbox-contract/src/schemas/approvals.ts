@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { type MessageCount, postLength } from "../policy/post-length.js";
 import { PasskeyCosignSchema } from "../protocol/s2s/passkey-cosign.js";
+import { AgentRunPickSchema } from "./agent-run-pick.js";
 import { entryId } from "./internal.js";
 import { AuthenticationResponseSchema } from "./system.js";
 
@@ -17,6 +18,17 @@ export type ApprovalKind = z.infer<typeof ApprovalKindSchema>;
 // for (a login page, a passcode): nothing went out, and going on is the same re-approval once they have.
 export const ApprovalStatusSchema = z.enum(["proposed", "approved", "running", "done", "failed", "blocked"]);
 export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
+
+// A try that came to nothing, filed when the item is carried out again. Until 2026-12-30 the next run wrote over it, so a
+// release that failed on a different test three times running read each time as one failure nobody had seen before.
+export const FailedTrySchema = z.object({
+    startedAt: z.number().optional().describe("When it started, in milliseconds."),
+    finishedAt: z.number().optional().describe("When it stopped, in milliseconds."),
+    error: z.string().optional().describe("Why it stopped, as it was told then."),
+    report: z.string().optional().describe("What that run left for whoever puts it right."),
+    conversationId: z.string().optional().describe("The conversation that carried it out."),
+});
+export type FailedTry = z.infer<typeof FailedTrySchema>;
 
 // The envelope, spread into every variant (zod's discriminated union wants flat objects): a variant's own fields sit
 // beside these, not under a `payload` key, so the file an agent writes stays one level deep.
@@ -62,6 +74,17 @@ const envelope = {
         .string()
         .optional()
         .describe("Why it failed, or what you have to clear before it can go on, written as a sentence for a person to read rather than as a code."),
+    // (2026-12-30) Apart from `error`, which held both: the run's findings for the next agent were the card's whole face.
+    report: z
+        .string()
+        .optional()
+        .describe(
+            "What whoever puts a failure right needs, as Markdown: addresses, logs, measurements. Kept folded on the card, and handed to the agent put on it.",
+        ),
+    earlier: z
+        .array(FailedTrySchema)
+        .optional()
+        .describe("The tries before the last one, oldest first. The queue files each as the item is carried out again; an agent never writes it."),
 };
 
 /* A POST, the first kind: words that go out in public under the owner's name and cannot be recalled. */
@@ -236,6 +259,40 @@ export { type MessageCount, postLength };
 /** Whether these words are past the limit, which is a yes the daemon refuses. */
 export const pastLimit = (content: string, held: PostLimit): boolean => postLength(content, held.count) > held.limit;
 
+/* A FAILURE IS PUT RIGHT, NOT ONLY TRIED AGAIN (2026-12-30). Retry was the one way on from a failure, and it carries the same
+ * instructions out with nothing changed. An agent can be put on the cause instead, and while one is on it the item waits on
+ * nobody: it leaves what the reader is asked, and comes back once that agent is through. */
+export const ApprovalFixSchema = z.object({
+    conversationId: z.string().describe("The conversation the agent works in."),
+    ongoing: z.boolean().describe("Whether it is still on it: working, waiting, or holding a fix to review. The item asks nothing of anyone meanwhile."),
+    stance: z.enum(["working", "needs-you", "ready", "landed", "waiting", "ended"]).describe("How it stands."),
+    label: z.string().describe("The same in a word or two, in English."),
+    hint: z.string().describe("Why it stands so, in English."),
+    said: z.string().optional().describe("The code those words go by, for a view that says them in another language."),
+    failure: z.string().optional().describe("Why the agent itself failed, in its provider's words."),
+    files: z.number().optional().describe("How many changed files it left on its branch, where it ended without a fix."),
+});
+export type ApprovalFix = z.infer<typeof ApprovalFixSchema>;
+
+/** Whether somebody is on what stopped it, so it waits on no one until they are through. */
+export const beingFixed = (item: Pick<ApprovalSummary, "id" | "status">, fixes: Readonly<Record<string, ApprovalFix>> | undefined): boolean =>
+    item.status === "failed" && fixes?.[item.id]?.ongoing === true;
+
+/** Whether an agent can be put on it: an action an agent carried out. A post is put right by its words, on its card. */
+export const fixable = (item: ApprovalSummary): boolean =>
+    item.status === "failed" && item.kind === "action" && item.performer === undefined && item.conversationId !== undefined;
+
+// What the button was pressed with, as every press on a problem says it (protocol/raw/extension-problems.ts).
+export const ApprovalFixPressSchema = z.object({
+    id: entryId.describe("Which approval."),
+    mode: z.enum(["continue", "start-over"]).optional().describe("What to do with an agent that was on it before. Absent carries on with it."),
+    pick: AgentRunPickSchema,
+    sendAt: z.number().int().positive().optional(),
+    sendAtReopen: z.boolean().optional(),
+});
+export type ApprovalFixPress = z.input<typeof ApprovalFixPressSchema>;
+export const ApprovalFixStartedSchema = z.object({ conversationId: z.string().describe("The conversation of the agent now on it, or already on it.") });
+
 // Filenames that failed to parse; agent-written files are a trust boundary, so these are surfaced, not silently
 // dropped.
 export const ApprovalsListSchema = z.object({
@@ -251,6 +308,10 @@ export const ApprovalsListSchema = z.object({
         .describe(
             "What each post still to go out is held to, by its id, where the platform's own count is known: approving one past it is refused. A post not named here has no limit that refuses it.",
         ),
+    fixes: z
+        .record(z.string(), ApprovalFixSchema)
+        .optional()
+        .describe("The agent put on what stopped a failed item, by the item's id. An item not named here has had none since it last failed. Absent from a sandbox that cannot put one on it."),
 });
 export type ApprovalsList = z.infer<typeof ApprovalsListSchema>;
 // entryId, not a bare string: the id becomes a filename under .intentic/config/approvals/.

@@ -45,6 +45,15 @@ it(`lists history newest first, a record with no date last, and nothing twice`, 
     expect([ids(board.failed), ids(board.proposed), ids(board.moving)]).toEqual([[`broke`], [`asks`], []]);
 });
 
+it(`takes a failure off what waits on the reader while an agent is on its cause, and puts it back after`, () => {
+    const queue = [action(`broke`, { status: `failed` }), action(`other`, { status: `failed` })];
+    const on = (ongoing: boolean) => ({ broke: { conversationId: `approval-fix-1`, ongoing, stance: `working` as const, label: ``, hint: `` } });
+    const during = boardOf(queue, queue, NOW, on(true));
+    expect([ids(during.failed), ids(during.mending)]).toEqual([[`other`], [`broke`]]);
+    const after = boardOf(queue, queue, NOW, on(false));
+    expect([ids(after.failed), ids(after.mending)]).toEqual([[`broke`, `other`], []]);
+});
+
 it.each([
     [`today`, new Date(2026, 11, 28, 9, 5), /^09:05$/],
     [`this week`, new Date(2026, 11, 26, 15, 25), /^Sat,? 15:25$/],

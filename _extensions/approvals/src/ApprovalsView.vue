@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { type ActionApprovalSummary, type ApprovalSummary, blockedGroups, type HookRequest, type PostApprovalSummary, postLength, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ActionApprovalSummary, type ApprovalSummary, beingFixed, blockedGroups, type HookRequest, type PostApprovalSummary, postLength, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
+import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import {
+    type AgentRunBooking,
+    type AgentRunChoice,
     appLink,
     Await,
     Button,
@@ -32,6 +37,7 @@ import WakeCard from "./cards/WakeCard.vue";
 import ApprovalMark from "./rows/ApprovalMark.vue";
 import DoneRow from "./rows/DoneRow.vue";
 import KindMark from "./rows/KindMark.vue";
+import MendingRow from "./rows/MendingRow.vue";
 import { markBox } from "./rows/markBox";
 import MovingRow from "./rows/MovingRow.vue";
 import WakeRow from "./rows/WakeRow.vue";
@@ -61,7 +67,7 @@ const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(else
 // things a reader comes to ask (board/queue.ts): what waits on them, a card each with its answer at the foot; what is on its
 // way, and what was done, a line each that opens to the whole of it.
 
-const { approvals, invalid, limits, loaded, save, remove, reread } = useApprovals();
+const { approvals, invalid, limits, fixes, loaded, save, remove, fix, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
 const { hookSets, ledgerUnreadable, error: hooksError, approve: approveHooks, dismiss: dismissHooks } = useHookRequests();
 // The list queries know they failed and nothing else; this page knows what the user came for. A queue that never
@@ -117,7 +123,7 @@ const scopeOf = (key: string, label: string, subset: readonly ApprovalSummary[],
     total: subset.length,
     // What one thing stopped is one thing to clear, counted as the one card it is drawn as.
     waiting: subset.filter((item) => item.status === `proposed`).length + blockedGroups(subset).length,
-    failed: subset.filter((item) => item.status === `failed`).length,
+    failed: subset.filter((item) => item.status === `failed` && !beingFixed(item, fixes.value)).length,
 });
 // The held wakes counted into the same shape: every one is a row, and the ones with no deadline are waiting.
 const wakesScope = computed<ApprovalScope>(() => ({
@@ -198,8 +204,15 @@ const now = useNow(
     () => approvals.value.some((item) => item.status === `approved` || item.status === `running`) || held.value.some(startsItself),
 );
 
-const board = computed(() => boardOf(visible.value, approvals.value, now.value));
+const board = computed(() => boardOf(visible.value, approvals.value, now.value, fixes.value));
 const blocked = computed(() => blockedGroups(visible.value));
+// What failed and is being put right, each with the agent on it.
+const mending = computed(() =>
+    board.value.mending.flatMap((item) => {
+        const on = fixes.value?.[item.id];
+        return on === undefined ? [] : [{ item, on }];
+    }),
+);
 const wakesAsking = computed(() => heldVisible.value.filter((wake) => !startsItself(wake)));
 const wakesStarting = computed(() => heldVisible.value.filter(startsItself));
 const hooksAsking = computed(() => hooksVisible.value.filter((request) => request.dismissed !== true));
@@ -304,6 +317,16 @@ const bulkNotice = computed<NoticeModel | undefined>(() => {
 const approveAll = (): void => {
     approvingAll.value = false;
     void startBulk(`approve`, approvableAll.value, reread);
+};
+
+// An agent on what stopped a failed one: its card then goes from what waits on the reader to what is on its way, here, so the
+// press needs no other page to answer it. A booked run carries the model it is booked on.
+const startFix = (item: ApprovalSummary, pick: AgentRunChoice | undefined, mode: FixResume | undefined, booking: AgentRunBooking | undefined): Promise<void> => {
+    const standing = host().models.agentRun(FIX_JOB);
+    const named = pick ?? (booking !== undefined && standing.model !== `` ? standing : undefined);
+    return run(async () => {
+        await fix.mutateAsync({ id: item.id, mode, pick: named === undefined ? undefined : runPickOf(named), ...booking });
+    }, t(`failure.couldntFix`));
 };
 
 const reject = (item: ApprovalSummary): Promise<void> => {
@@ -479,10 +502,14 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                                 :disabled="save.isPending.value"
                                 :length="lengthOf(item)"
                                 :note="noteOf(item)"
+                                :fix="fixes?.[item.id]"
+                                :mendable="fixes !== undefined"
+                                :mending="fix.isPending.value && fix.variables.value?.id === item.id"
                                 @approve="approve(item)"
                                 @passkey="approveByPasskey(item)"
                                 @reject="rejecting = item"
                                 @reschedule="(at) => patch(item, { scheduledAt: at })"
+                                @fix="(pick, mode, booking) => startFix(item, pick, mode, booking)"
                             >
                                 <!-- Read and written in the same column and measure (PostText.vue). -->
                                 <template v-if="isPost(item)" #words>
@@ -524,7 +551,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                     </Section>
 
                     <!-- Decided, and still to happen: when, and the way to stop it. -->
-                    <RowGroup v-if="board.moving.length + wakesStarting.length > 0" :label="t(`approvalsView.onItsWay`)">
+                    <RowGroup v-if="board.moving.length + mending.length + wakesStarting.length > 0" :label="t(`approvalsView.onItsWay`)">
                         <WakeRow
                             v-for="wake in wakesStarting"
                             :key="wake.id"
@@ -555,6 +582,18 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                             @hold="holdBack(item)"
                             @now="goNow(item)"
                             @reschedule="(at) => patch(item, { scheduledAt: at })"
+                            @reject="rejecting = item"
+                        />
+                        <MendingRow
+                            v-for="{ item, on } in mending"
+                            :key="item.id"
+                            :item="item"
+                            :fix="on"
+                            :platform="platformOf(item)"
+                            :logo="logoOf(item)"
+                            :can-ship="canShip"
+                            :open="opened === item.id"
+                            @update:open="(open) => setOpened(item.id, open)"
                             @reject="rejecting = item"
                         />
                     </RowGroup>
