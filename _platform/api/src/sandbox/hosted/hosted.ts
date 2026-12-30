@@ -190,7 +190,7 @@ export const hostedMachineConfig = (
                 // Re-applied on every claim, overlay and restart, like the rest of this config; the daemon applies it
                 // only to a workspace that arrived empty, so re-applying it cannot run over work.
                 ...(seed === undefined ? [] : [[ENV_DEFINITION_SEED, seed] as const]),
-                // The folder a project sandbox is made for, exactly as `ic` names it to a project container (connect.rs).
+                // The folder a project sandbox is made for, exactly as `ic` names it to a project container (connect.blood).
                 ...(args.project === undefined ? [] : [[ENV_PROJECT_DIR, projectRemoteDir(args.project)] as const]),
             ],
         }),

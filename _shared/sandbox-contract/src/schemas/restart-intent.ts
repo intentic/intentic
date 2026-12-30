@@ -7,7 +7,7 @@ import { z } from "zod";
 // desktop app. The daemon reads it at its next boot and files the previous run's end against it (boot/restarts/restart-record.ts).
 // One schema, so a writer cannot name an initiator, an action or a side the reader's words do not have: `ic`'s Rust and the
 // keeper's TypeScript are held to it by the daemon's golden/host-files.json (host-files.test.ts writes the enumerations and an
-// example from here; ic's host_files.rs and the keeper's test read them back).
+// example from here; ic's host_files_tests.blood and the keeper's test read them back).
 
 // Who acted. `owner` is a person at the editor, `daemon` the sandbox itself, `ic` a person running ic or the desktop app's ic,
 // `keeper` the machine agent's unattended round, `desktop` the desktop app's own restart.

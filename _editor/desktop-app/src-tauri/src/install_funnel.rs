@@ -36,7 +36,7 @@ pub fn as_sent(mut told: Facts) -> Facts {
     told
 }
 
-/// ic's two designed stops (its prepare/mod.rs): it needs the person's consent, or Windows to end the session.
+/// ic's two designed stops (its prepare.blood): it needs the person's consent, or Windows to end the session.
 pub const NEEDS_CONSENT: i32 = 3;
 pub const NEEDS_RESTART: i32 = 4;
 

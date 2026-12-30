@@ -7,7 +7,7 @@ import type { DomainEvents } from "../seams/domain-events.js";
 import type { QuietReading } from "../system/quiet-watch.js";
 
 // HOW MUCH WORK IS IN FLIGHT, FOR THE HOST. The machine agent's keeper restarts a sandbox unasked when its tunnel or its
-// registration is broken (ic: sandbox/fix/chain.rs), and a restart cuts every turn in flight. ic reads this file
+// registration is broken (ic: sandbox/fix/chain.blood), and a restart cuts every turn in flight. ic reads this file
 // through `docker exec` first, and while work runs it asks for a yes instead of restarting by itself. The count keeps
 // the name ic reads, `liveTurns`, and since 2026-10-05 counts everything a restart would cut (bootstrap/working-now.ts,
 // purpose "restart": turns, background commands an agent waits on, lands, running subagents, workflows' steps), as an
@@ -18,7 +18,7 @@ export const WORK_SIGNAL_PATH = "/run/intentic/work.json";
 
 // Events say at once that the count may have moved: a turn began or ended, any conversation's actor took an event (a
 // spawned child's turns, a land's lease), an extension took or let go a hold (`changes`, wired by main.ts). The beat
-// only keeps `at` fresh, so ic can tell a live count from one a hung daemon left behind (ic chain.rs believes a signal
+// only keeps `at` fresh, so ic can tell a live count from one a hung daemon left behind (ic chain.blood believes a signal
 // for 3 minutes); it used to be a 10 s poll as well, for the child turns no event announced (2026-12-07).
 const REFRESH_MS = 60_000;
 

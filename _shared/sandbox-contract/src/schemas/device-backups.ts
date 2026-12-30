@@ -36,8 +36,8 @@ export const DeviceLastBackupSchema = z.object({ at: z.number(), repo: z.string(
 export const BackupDeletedSchema = z.object({ slug: z.string(), result: z.enum(["deleted", "none"]), bytes: z.number() });
 export type BackupDeleted = z.infer<typeof BackupDeletedSchema>;
 
-/* BACKUPS ONTO A DRIVE, AS ic SAYS THEM (2026-12-15; ic's sandbox/backup_drive.rs, backup_kit.rs,
-device_move/from_backup.rs). The machine agent passes ic's `--json` lines on as flow lines (devices.ts, the backup ops),
+/* BACKUPS ONTO A DRIVE, AS ic SAYS THEM (2026-12-15; ic's sandbox/backup_drive.blood, backup_kit.blood,
+device_move/from_backup.blood). The machine agent passes ic's `--json` lines on as flow lines (devices.ts, the backup ops),
 and the daemon reads them with these: the progress and outcome of a backup onto a drive, what a drive holds, the sealed
 recovery kit, what opening one wrote, and the steps of a restore that makes the sandbox. Read leniently (`z.object`): a
 newer ic's extra field must not fail an older reader. */

@@ -75,11 +75,11 @@ pub struct EngineRecord {
     /// The WSL distro the engine runs in. Missing on records from before the name could be chosen: the default one.
     #[serde(default = "default_distro")]
     pub distro: String,
-    /// The named pipe `ic engine relay` serves the engine on (`npipe:////./pipe/<distro>.<user>`, ic's engine/relay.rs),
+    /// The named pipe `ic engine relay` serves the engine on (`npipe:////./pipe/<distro>.<user>`, ic's engine/relay.blood),
     /// which every client uses while it is there and the TLS `host` otherwise. Missing until a start has run the relay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipe: Option<String>,
-    /// The WSL distros this engine serves as their Docker (`ic engine wsl enable`, ic's engine/wsl_integration.rs).
+    /// The WSL distros this engine serves as their Docker (`ic engine wsl enable`, ic's engine/wsl_integration.blood).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wsl: Vec<String>,
     /// The build of engined the engine runs, when it is one that follows ic's (`ic engine daemon engined`, ic's
@@ -121,7 +121,7 @@ impl EngineRecord {
     }
 }
 
-/// When the engine runs (ic's engine/background.rs says what each means).
+/// When the engine runs (ic's engine/background.blood says what each means).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
@@ -244,7 +244,7 @@ pub fn release() {
 const WEDGED: &str = "wedged";
 
 /// `wedged`: the last start found the distro's keeper already running and its engine never answered, and when
-/// (ic's engine/background.rs `start_over`, which decides what the next start does about it).
+/// (ic's engine/background.blood `start_over`, which decides what the next start does about it).
 pub fn wedged_at() -> Option<u64> {
     read(WEDGED)?.trim().parse().ok()
 }
@@ -257,7 +257,7 @@ pub fn forget_wedged() {
     let _ = remove(WEDGED);
 }
 
-/// The sandboxes moved between engines, and a move in progress (ic's engine/moves.rs keeps it).
+/// The sandboxes moved between engines, and a move in progress (ic's engine/moves.blood keeps it).
 pub const MOVES: &str = "moves.json";
 
 /// A move between engines is running: every container is in somebody's hands, and nothing here starts or restarts one.

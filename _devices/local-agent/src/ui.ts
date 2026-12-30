@@ -1,7 +1,7 @@
 // Wire contract for what a local agent shows: `plain` emits only the marker stream a pipe/CI parses, `rich` redraws for
 // a terminal, `nested` folds into a parent's own checklist. The live line never wraps (width is unknown under curl|sh);
 // anything else writing to stdout must be bracketed by suspend()/resume(). The shapes themselves are layout.ts, shared
-// with ic's ui.rs; which shape a command draws is docs/ops/cli-output-protocol.md.
+// with ic's ui.blood; which shape a command draws is docs/ops/cli-output-protocol.md.
 
 import {
     ASCII,

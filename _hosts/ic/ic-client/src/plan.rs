@@ -93,7 +93,7 @@ pub fn setup_plan(input: SetupInput) -> Vec<SetupStep> {
         step(WaitingHealth, 40),
     ]);
     // The folder's sync starts as soon as the daemon answers, ahead of the public address's checks, so its first copy
-    // runs while they wait on the edge (ic's connect.rs, 2026-10-21). Weights from the step timings the funnel heard
+    // runs while they wait on the edge (ic's connect.blood, 2026-10-21). Weights from the step timings the funnel heard
     // (`desktop_install_step`, 10-09 to 10-21): folder sync 46 s, verifying 8 s, connecting the device 13 s at the median.
     if input.syncing {
         steps.push(step(DesktopSync, 46));

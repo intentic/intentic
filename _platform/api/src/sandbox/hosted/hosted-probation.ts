@@ -102,7 +102,7 @@ const lookAt = async (config: Config, machine: ProbationCandidate, now: number):
             answered: answer !== undefined,
             ready: answer?.ready ?? null,
             journal: answer === undefined ? null : answer.journal === `closed` ? `none` : answer.journal,
-            // The words ic's own health.rs `crash_loop` says, so one reason reads the same on either substrate.
+            // The words ic's own health.blood `crash_loop` says, so one reason reads the same on either substrate.
             crashLoop: looping === undefined ? null : `netd restarted it ${looping} times in the last ten minutes, and it is down again`,
         },
     };

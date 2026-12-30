@@ -148,9 +148,9 @@
             "entry": [
                 "src/main.ts",
                 "src/state-plan.ts",
-                // Run by path in a target image by `ic` before a swap onto it (_hosts/ic composition.rs).
+                // Run by path in a target image by `ic` before a swap onto it (_hosts/ic composition.blood).
                 "src/environment/compose-overlay.ts",
-                // Run by path inside the container, through `docker exec`, by `ic sandbox session` (_hosts/ic session.rs).
+                // Run by path inside the container, through `docker exec`, by `ic sandbox session` (_hosts/ic session.blood).
                 "src/auth/host/host-session-cli.ts",
                 "src/**/*-worker.ts",
                 "src/extensions/backend/backend-host-main.ts",

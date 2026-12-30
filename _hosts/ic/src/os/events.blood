@@ -12,8 +12,7 @@
 /// - what a person clicks ([[Events.input]]), sway's events ([[Events.readable]]), a command's end ([[Events.run]]), and
 ///   another task with something to say ([[Bell]]).
 ///
-/// An idle machine then starts nothing and wakes nothing here; `tests/idle/idle-spawn.sh` holds `ic os watch` to that with every
-/// exec logged.
+/// An idle machine then starts nothing and wakes nothing here. No test holds `ic os watch` to that.
 ///
 /// A program reads its hub in one loop: [[next]] is one thing that happened, and names which source it came from
 /// by the tag the program gave it.

@@ -88,7 +88,7 @@ export interface SandboxVolume {
 }
 
 // Every named volume a sandbox runs on, in the order `docker run` mounts them: the one list of what a sandbox's
-// storage is. A swap must carry each over unchanged (ic's storage.rs holds its copy to golden/volumes.json), the run
+// storage is. A swap must carry each over unchanged (ic's storage.blood holds its copy to golden/volumes.json), the run
 // line mounts each, and an environment bundle either walks one or says why it does not.
 export const SANDBOX_VOLUMES: readonly SandboxVolume[] = [
     // Never optional: the owner's files and every repo's working tree.
@@ -105,7 +105,7 @@ export const SANDBOX_VOLUMES: readonly SandboxVolume[] = [
 ];
 
 // Where a sandbox's stored data lives inside its container, and the state planner's flag for each (the daemon's
-// state-plan.ts): every file the daemon converts is on one of these. The update pre-flight (ic, preflight.rs) mounts
+// state-plan.ts): every file the daemon converts is on one of these. The update pre-flight (ic, preflight.blood) mounts
 // exactly these from the running container, read-only, and plans against them; its copy is held to this list by
 // golden/data-mounts.json. `required: false` rides only where the container has it.
 export const DATA_MOUNTS: readonly { readonly destination: string; readonly planner: string; readonly required: boolean }[] = [
@@ -265,7 +265,7 @@ export const gpuProbeArgv = (image: string): string[] => [
     image,
     "-L",
 ];
-// A device line of `nvidia-smi -L` (`GPU 0: … (UUID: GPU-…)`), the same test ic's contract.rs applies at launch, so a
+// A device line of `nvidia-smi -L` (`GPU 0: … (UUID: GPU-…)`), the same test ic's contract.blood applies at launch, so a
 // save this accepts is not dropped by the start that follows; any other mention of "GPU-" proves nothing.
 export const gpuProbePassed = (code: number, stdout: string): boolean => code === 0 && /\(UUID: GPU-[0-9a-f-]+\)/iu.test(stdout);
 

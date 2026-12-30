@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Cross-build explicitly requested ic targets into _hosts/ic/dist-bin/ic-<os>-<arch>[.exe]; --version stamps release builds.
-# Linux is static musl and Windows carries its C runtime. All of them are Blood (_tools/blood/build.sh) but darwin-x64:
-# Blood cannot build for Intel Macs yet (https://github.com/anomalyco/blood/issues/179), so that one is the Rust ic of
-# _hosts/ic/Cargo.toml, through cargo-zigbuild.
+# Linux is static musl and Windows carries its C runtime. All of them are Blood (_tools/blood/build.sh). The
+# darwin ones have not been tried on a Mac (_hosts/ic/README.md).
 # Unstamped builds report the source sentinel 0.0.0. Do not publish targets the setup cards cannot support.
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
@@ -22,21 +21,6 @@ stamp_version _hosts/ic/src/version.blood "$VERSION"
 OUT="_hosts/ic/dist-bin"
 mkdir -p "$OUT"
 
-# The Rust ic for Intel Macs. main.rs reads its version from IC_VERSION with `option_env!`.
-rust_ic() {
-  local triple="$1" out="$2" manifest="_hosts/ic/Cargo.toml"
-  command -v cargo >/dev/null 2>&1 || { echo "error: cargo (rustup) is required — https://rustup.rs" >&2; return 1; }
-  command -v cargo-zigbuild >/dev/null 2>&1 || cargo install --locked cargo-zigbuild
-  rustup target add "$triple" >/dev/null
-  # Drop this crate's cached units first: Cargo's mtime freshness can reuse another checkout's binary from a
-  # CARGO_TARGET_DIR they share, and ship stale ic commands. Dependency units stay cached.
-  cargo clean --manifest-path "$manifest" --release --target "$triple" -p ic
-  # zig as setup.sh found or installed it: the xcrun SDK warning is expected, since zig brings its own libSystem stub.
-  PATH="$(dirname "$BLOOD_CC_ZIG"):$PATH" IC_VERSION="$VERSION" \
-    cargo zigbuild --manifest-path "$manifest" --release --target "$triple"
-  cp "${CARGO_TARGET_DIR:-_hosts/ic/target}/$triple/release/ic" "$out"
-}
-
 built=" "
 for target in "$@"; do
   case "$target" in
@@ -49,10 +33,6 @@ for target in "$@"; do
   esac
   echo "==> ic for $target"
   case "$target" in
-    darwin-x64)
-      eval "$(_tools/blood/setup.sh)"
-      rust_ic x86_64-apple-darwin "$OUT/$name"
-      ;;
     linux-*) _tools/blood/build.sh "$target-musl" ic.main "$OUT/$name" ;;
     *) _tools/blood/build.sh "$target" ic.main "$OUT/$name" ;;
   esac

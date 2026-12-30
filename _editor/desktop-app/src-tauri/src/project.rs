@@ -111,7 +111,7 @@ fn matches_name(pattern: &str, name: &str) -> bool {
 }
 
 /// Top-level names the sandbox keeps for itself: `RESERVED_PROJECT_DIR_NAMES` in
-/// `_shared/sandbox-contract/src/ids/project-dir.ts`, as `_hosts/ic/src/sandbox/project_dir.rs` holds them too.
+/// `_shared/sandbox-contract/src/ids/project-dir.ts`, as `_hosts/ic/src/sandbox/project_dir.blood` holds them too.
 const RESERVED: [&str; 12] = [
     "public",
     "refs",

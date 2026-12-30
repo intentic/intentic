@@ -193,7 +193,7 @@ export const declareOwnerPauses = async (keys: ReadonlySet<string>, now: number)
 // EVENTS, NOT A CLOCK (2026-10-26). Until today the hold lasted a quarter hour from the cutover whatever happened, so a
 // dev-loop rebuild that was serving again in a minute kept the owner's folder fourteen minutes behind (brave-thistle: a
 // landed change "missing" on the owner's machine was sitting behind it). The clock guarded against a rollback, but the
-// old and new containers share one volume (ic recreate.rs keeps /work, /history), so going back changes no file sync
+// old and new containers share one volume (ic recreate.blood keeps /work, /history), so going back changes no file sync
 // could read. What does matter is the cutover itself and a sandbox that is not there yet, and both are events: ic's
 // record says a cutover is in flight, and the watcher's own poll says the sandbox answered. So the hold lasts while ic
 // cuts over, and after that until the first answer from a poll that began once the cutover was seen done. A version on

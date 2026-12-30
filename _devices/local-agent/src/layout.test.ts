@@ -33,7 +33,7 @@ import {
     type Tone,
 } from "./layout.js";
 
-// ic's ui.rs is tested against the same file, so a person sees one layout whichever binary is talking.
+// ic's ui.blood is tested against the same file, so a person sees one layout whichever binary is talking.
 interface Case {
     readonly shape: string;
     readonly args: Record<string, unknown>;

@@ -43,7 +43,7 @@ const PREFETCH_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 /* THE DOWNLOAD STEPS ASIDE FOR A REAL INSTALL (2026-10-12). On a Windows PC set up by hand (Docker Desktop installed by
  * the reader), the download started at first launch was still running when the sandbox's own setup reached its pull:
- * it held the image cache's lock (`ic` image_cache.rs `try_lock`), and the setup's connect sat watching it instead of
+ * it held the image cache's lock (`ic` image_cache.blood `try_lock`), and the setup's connect sat watching it instead of
  * pulling, behind a bar that said nothing. A setup that pulls the image does the same work itself, and its progress is
  * the one the reader is watching, so while one runs the download is stopped (which releases the lock: it is an OS lock
  * on a file, held by the `ic` process) and comes back after it only if there is still something to fetch. */
@@ -64,9 +64,9 @@ const INSTALL_ANNOUNCE_GRACE: Duration = Duration::from_secs(30);
  * and offers a way on. */
 const SETUP_STALL_AFTER: Duration = Duration::from_secs(20 * 60);
 
-/// `ic docker prepare` stopped after the reader closed or ignored Windows' permission prompt (`prepare/mod.rs` → `Fail` → exit 1).
+/// `ic docker prepare` stopped after the reader closed or ignored Windows' permission prompt (`prepare.blood` → `Fail` → exit 1).
 const EXIT_PREPARE_FAILED: i32 = 1;
-/// ic's exit when a move between engines is running on this PC (its main.rs guard): nothing was changed. The same number
+/// ic's exit when a move between engines is running on this PC (its main.blood guard): nothing was changed. The same number
 /// is `ic docker prepare`'s "needs consent", which this app never meets: its setup always passes `--yes`. _(2026-11-20) Read
 /// as Windows' permission refused, it answered eleven presses in a row with "choose Yes when Windows asks" while the
 /// installer's own move was still copying, and no prompt was ever shown._
@@ -548,7 +548,7 @@ fn add_running_row(setup: &mut Value, store: &Store) {
     }
 }
 
-/// The requirement whose fix moves this PC's sandboxes to Intentic's engine (ic's prepare/plan.rs).
+/// The requirement whose fix moves this PC's sandboxes to Intentic's engine (ic's prepare/plan.blood).
 const MOVE_ROW: &str = "engine-move";
 
 /// What a run of the setup said, gone with it.
@@ -943,7 +943,7 @@ fn parse_prepare_output(text: &str) -> Result<Check, String> {
     })
 }
 
-/// Whose a requirement `ic` reported is, by its `action` (prepare/plan.rs `Action::id`): ours to do with the reader's
+/// Whose a requirement `ic` reported is, by its `action` (prepare/plan.blood `Action::id`): ours to do with the reader's
 /// consent (`fix`, and `fixElevated` behind Windows' permission prompt, which is still Intentic's own fix), the reader's
 /// (a restart, a sign-out, something only a person can do), or nothing anybody can do on this PC (firmware, a guest
 /// VM's host, an unsupported build). Before 2026-10-12 this read an action called `blocked`, which `ic` never sends, and
@@ -2483,7 +2483,7 @@ intentic-prepare-summary: {\"state\":\"needsSetup\",\"met\":[{\"id\":\"disk-spac
 
     #[test]
     fn setup_outcome_on_exit_three_is_a_move_running_not_windows_permission() {
-        // `ic docker prepare --yes` never stops for consent: its 3 is main.rs's guard while sandboxes are being moved.
+        // `ic docker prepare --yes` never stops for consent: its 3 is main.blood's guard while sandboxes are being moved.
         let summary: Value = serde_json::from_str(r#"{"state":"needsSetup"}"#).unwrap();
         for summary in [None, Some(&summary)] {
             let apply = setup_outcome(

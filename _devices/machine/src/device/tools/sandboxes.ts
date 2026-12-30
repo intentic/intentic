@@ -354,7 +354,7 @@ export const shapeSandbox = async (
     const slug = box.slug;
     const failed = `That shape was not ${when === "now" ? "applied" : "saved"} on this device.`;
     const output = await icDone(failed, slug, icShapeArgs(slug, fields, when), onLine, { moves: when === "now" });
-    // The memory, the CPUs and the swap changed now are applied without a restart (ic's sandbox/desired.rs): said in ic's
+    // The memory, the CPUs and the swap changed now are applied without a restart (ic's sandbox/desired.blood): said in ic's
     // own words, which name what is in force, rather than claiming a restart that did not happen. Unless ic says it
     // restarted instead (a memory cap below what the sandbox uses, docker refusing), which is then the answer below.
     if (when === "now" && liveNow(box, fields) && !restartedInstead(output)) {

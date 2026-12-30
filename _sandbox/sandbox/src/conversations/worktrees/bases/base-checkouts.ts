@@ -214,7 +214,7 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
     }
     await mkdir(dirname(base.dir), { recursive: true });
     await ctx.deps.withRepoLock(base.repo, async () => {
-        // A base's folder can be gone with git still naming it: backups leave the bases out (ic sandbox/backup.rs, they
+        // A base's folder can be gone with git still naming it: backups leave the bases out (ic sandbox/backup.blood, they
         // are made again from their commit), so a restored sandbox has the links and none of the folders, and git
         // refuses to add a worktree where a missing one is registered.
         await releaseGoneCheckouts(ctx.deps.mainDir(base.repo));

@@ -1,7 +1,7 @@
 import type { EngineMoveEvent, EngineStatus } from "../../desktopEngine";
 import { barOf, endOf, foldMove, keptCopiesOf, moveTargetOf, offerOf, startMove, type MoveProgress } from "./engineMove";
 
-// A move between engines as the card reads it, from the lines ic prints (its engine/moves.rs `say`).
+// A move between engines as the card reads it, from the lines ic prints (its engine/moves.blood `say`).
 
 const ON_DOCKER_DESKTOP: EngineStatus = {
     engine: `dockerDesktop`,

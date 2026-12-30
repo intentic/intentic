@@ -126,7 +126,7 @@ export interface RunnerRow {
     readonly container: string;
 }
 
-// A runner's slug (ic: runner.rs SLUG_PREFIX).
+// A runner's slug (ic: runner.blood SLUG_PREFIX).
 export const isRunner = (slug: string): boolean => slug.startsWith("runner-");
 
 // The runners this side of the computer keeps, from the keeper's last listing that answered. Pure.

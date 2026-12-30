@@ -29,7 +29,7 @@ repo="${tag%:*}"
 tools_building="$repo:tools-building"
 # zstd level 1 for the new layers where the build compresses them before it unpacks them (the containerd image store,
 # which docker info names by its snapshotter): measured on rog, 2.2 GB of new layers exported in 49-62 s as gzip and
-# 8-27 s as zstd, the same size on disk. ic exports overlays the same way (docker.rs local_image_output).
+# 8-27 s as zstd, the same size on disk. ic exports overlays the same way (docker.blood local_image_output).
 tools_out=(-t "$tools_building") image_out=(-t "$tag")
 if docker info --format '{{json .DriverStatus}}' 2>/dev/null | grep -q 'io.containerd.snapshotter'; then
     tools_out=(--output "type=image,name=$tools_building,oci-mediatypes=true,compression=zstd,compression-level=1")

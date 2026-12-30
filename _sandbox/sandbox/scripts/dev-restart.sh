@@ -81,7 +81,7 @@ docker exec -u 0 "$CONTAINER" node /opt/sandbox/dev-checkout/_sandbox/sandbox/sc
 # Will the compiled daemon load in this container? Only compiled output is mounted, never node_modules, so code that
 # imports a package the image never installed compiles here and then crashes on every start, in the one container there
 # is (2026-10-06: a devDependency imported at runtime took the sandbox down until an image rebuild). The state planner
-# runs the daemon's own modules without starting it and writes nothing (it is `ic`'s update pre-flight, preflight.rs),
+# runs the daemon's own modules without starting it and writes nothing (it is `ic`'s update pre-flight, preflight.blood),
 # so run in the running container it reads exactly what the restart would, while the daemon it would replace still
 # serves.
 echo "intentic: checking that the compiled daemon loads in ${CONTAINER}…"

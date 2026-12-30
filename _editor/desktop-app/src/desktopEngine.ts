@@ -16,7 +16,7 @@ export interface EngineLeftBehind {
     readonly removeAfter: number;
 }
 
-/** What ic's move journal says (its engine/moves.rs `summary`); null on a PC where nothing ever moved. */
+/** What ic's move journal says (its engine/moves.blood `summary`); null on a PC where nothing ever moved. */
 export interface EngineMoves {
     /** A move is running now, from anywhere on this PC (this app, Repair, a terminal). */
     readonly moving: boolean;
@@ -25,7 +25,7 @@ export interface EngineMoves {
     readonly leftBehind: readonly EngineLeftBehind[];
 }
 
-/** When Intentic's engine runs (ic's engine/background.rs `Mode`): from sign-in on, while the app is open, or not at all. */
+/** When Intentic's engine runs (ic's engine/background.blood `Mode`): from sign-in on, while the app is open, or not at all. */
 export type EngineMode = `always` | `whenOpen` | `off`;
 /** Why Intentic's engine is held down (background.rs `HoldKind`): a person's Stop, the Off setting, or the app closed. */
 export type EngineHold = `stopped` | `off` | `closed`;
@@ -36,7 +36,7 @@ export interface EngineSignIn {
     readonly disabledInWindows: boolean;
 }
 
-/** `ic engine status --json` (its engine/commands.rs `status_json`), as ic printed it. */
+/** `ic engine status --json` (its engine/commands.blood `status_json`), as ic printed it. */
 export interface EngineStatus {
     /** What the sandboxes run on now. */
     readonly engine: EngineId;

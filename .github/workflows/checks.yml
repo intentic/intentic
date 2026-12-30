@@ -852,9 +852,8 @@ jobs:
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _editor/browser-engine/Cargo.toml -p intentic-browser-wire
 
-  # The Rust that stays beside the desktop app: ic for Intel Macs, which Blood cannot build for yet
-  # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the other one the app builds
-  # by path (pq-suite). Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
+  # The Rust that stays beside the desktop app: the crates it builds by path, which ic (_hosts/ic) and the crypto suites
+  # (pq-suite) also have in Blood. Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
   # comment says, tests — in the same image; no webkit/tauri in any, so all are seconds off a warm registry.
   ic-check:
     needs: [changes, ci-base, ci-desktop]
@@ -886,20 +885,11 @@ jobs:
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (ic)" -- cargo fmt --manifest-path _hosts/ic/Cargo.toml --all --check
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (ic)" --keep-status -- cargo clippy --manifest-path _hosts/ic/Cargo.toml --all-targets
-      # THE WINDOWS TARGET, because half of what this crate does for Windows is not compiled on Linux at all.
-      # `prepare/` — the WSL2 + Docker Desktop setup, the largest single thing ic does on the platform it does
-      # the most for — is one `#[cfg(windows)]` block, so the three steps above type-check straight past it. On
-      # 2026-08-19 a `String` passed where a `&str` was wanted sat inside that block: fmt, clippy and the tests
-      # all passed, the commit landed on main, and the FIRST thing that ever compiled the line was the
-      # release's own cross-build — which failed, so the release did not happen. A gate that cannot see the code
-      # is a gate the release is standing in for, and the release is the worst possible place to find out.
-      #
-      # `check`, not `clippy`: this target carries warnings the Linux one does not (code that is
-      # dead on Windows and live on unix, and vice versa), and silencing each with a cfg attribute would be a
-      # steady tax for no defect caught. The compile error is what this is here for, and check catches it in
-      # about the time clippy took.
+      # For Windows too, which is what much of them is about and what no step above compiles: found by the release's own
+      # cross-build, a mistake there stops the release (2026-08-19). `check`, not `clippy`, because code dead on one of the
+      # two would warn there. sway-ipc is Linux only.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --target x86_64-pc-windows-msvc
+        run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --workspace --exclude intentic-sway-ipc --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _hosts/ic/Cargo.toml
       # The crypto suites' Rust port; its golden test reads the contract's golden/crypto-suites.json, the bytes the TypeScript
@@ -915,7 +905,7 @@ jobs:
   # Everything written in Blood (workspace.blood): netd, the edge, castd, intentic-remoted, ic, the Windows launcher, the
   # Explorer menu entry, the desktop app's terminals, the phone's core and what they share. The compiler has no type check for another platform, so
   # what is only compiled for Windows is built for it here: found by the release's own cross-build, a mistake there stops
-  # the release (2026-08-19, in the Rust ic). images-platform waits on this job, since the edge it rolls is only tested here.
+  # the release (2026-08-19, in ic). images-platform waits on this job, since the edge it rolls is only tested here.
   # It ends by running the daemon's suites against the netd and intentic-remoted it built (the `netd` lane), which is why
   # the sandbox image and the release wait on it too, and why `blood` also fires on the daemon's end of netd's socket
   # (affected.mjs).

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Foreground keeper: dockerd, or engined in its place, for the intentic-engine WSL distro. Started by `ic engine start` on Windows, which writes
-# this file into the distro before every start (engine/windows.rs `KEEPER`), so a change here ships with ic.
+# this file into the distro before every start (engine/keeper.blood `KEEPER`), so a change here ships with ic.
 set -eu
 
 PORT="${1:-${INTENTIC_ENGINE_PORT:-2378}}"
@@ -44,7 +44,7 @@ if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') intentic-engine: a keeper is already running; this one ends" >>"$LOG"
   exit 4
 fi
-# Who ic signals: TERM ends the engine in order, USR1 hands it over to the keeper ic has just written (engine/windows.rs).
+# Who ic signals: TERM ends the engine in order, USR1 hands it over to the keeper ic has just written (engine/keeper.blood).
 echo "$$" >"$STATE/keeper.pid"
 rm -f "$STATE/read-only"
 

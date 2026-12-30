@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Builds one Blood entry point for one release target, with the C library, CPU level and AWS-LC that target ships with.
 #   _tools/blood/build.sh <target> <entry> <output> [blood build's own flags...]
-#   targets: linux-x64 linux-arm64 (glibc 2.28), linux-x64-musl linux-arm64-musl, darwin-arm64, windows-x64, android-arm64
-# Run from the workspace root. darwin-x64 and android-x64 are not here, and ship from Rust
-# (README.md, "What still exists in Rust too").
+#   targets: linux-x64 linux-arm64 (glibc 2.28), linux-x64-musl linux-arm64-musl, darwin-x64 darwin-arm64, windows-x64, android-arm64
+# Run from the workspace root. android-x64 is not here, and ships from Rust (README.md, "What still exists in Rust too").
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 [ $# -ge 3 ] || { sed -n '3,4p' "$0" >&2; exit 2; }
@@ -14,6 +13,7 @@ case "$target" in
   linux-arm64) triple=aarch64-unknown-linux-gnu ;;
   linux-x64-musl) triple=x86_64-unknown-linux-musl ;;
   linux-arm64-musl) triple=aarch64-unknown-linux-musl ;;
+  darwin-x64) triple=x86_64-apple-darwin ;;
   darwin-arm64) triple=aarch64-apple-darwin ;;
   windows-x64) triple=x86_64-pc-windows-msvc; export INTENTIC_CRT="${INTENTIC_CRT:-static}" ;;
   android-arm64) triple=aarch64-linux-android ;;

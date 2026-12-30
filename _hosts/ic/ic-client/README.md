@@ -14,7 +14,7 @@ line. The kinds are listed in [cli-output-protocol.md](../../../docs/ops/cli-out
 
 ## Key files
 
-Each has a `.rs` beside it, for the desktop app and the ic of Intel Macs.
+Each has a `.rs` beside it, for the desktop app.
 
 - [src/event.blood](src/event.blood): every event, its plain line, and the reader of both.
 - [src/stop.blood](src/stop.blood): why a run stopped, and the fix.

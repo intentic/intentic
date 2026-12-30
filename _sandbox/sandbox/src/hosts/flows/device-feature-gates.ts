@@ -62,7 +62,7 @@ const FEATURE_GATES: readonly {
             `The agent on "${id}", or the ic it drives, is too old to move a sandbox over the post-quantum channel, the only one a current ic speaks. Nothing was changed. Update that device's agent, then try again.`,
     },
     {
-        // (2026-12-15) Backups onto a drive, the recovery kit and the daily round's switch (ic's backup_drive.rs).
+        // (2026-12-15) Backups onto a drive, the recovery kit and the daily round's switch (ic's backup_drive.blood).
         asks: (input) => DEVICE_BACKUP_OPS.has(input.op),
         feature: "backup-drive",
         refusal: (id) =>

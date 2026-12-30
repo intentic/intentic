@@ -32,7 +32,7 @@ const sessionOf = (state: LocalRepairSession[`state`], messages: LocalRepairMess
     messages,
 });
 
-// Sample output in the shapes `ic` prints them (ic: sandbox/fix/report.rs `result_line`, engine/commands.rs
+// Sample output in the shapes `ic` prints them (ic: sandbox/fix/report.blood `result_line`, engine/commands.blood
 // `status_json`), so the kit draws what the page reads rather than what it was written against.
 const doctorLine = (slug: string, outcome: string, checks: readonly Record<string, string>[]): string =>
     JSON.stringify({ slug, report: { source: `app`, machine: `ada-pc`, os: `windows`, stage: `done`, outcome, checks } });

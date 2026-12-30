@@ -8,12 +8,11 @@ import { REPLAY_ENV } from "./index.js";
 const source = (path: string): string => readFileSync(join(repoRoot(import.meta.url), path), "utf8");
 
 // The env pairs `ic` frames for `sandbox run-command`: the ("KEY", value) tuples of the first list each source makes of
-// them, including the ones broken over several lines. The Rust `ic` is the one Intel Macs still get.
+// them, including the ones broken over several lines.
 const keysOf = (text: string, list: RegExp): string[] => [...(list.exec(text)?.[1] ?? "").matchAll(/\(\s*"([A-Z_]+)"/g)].map((match) => match[1] ?? "");
 
 const SOURCES: readonly (readonly [string, readonly string[]])[] = [
     ["ic", keysOf(source("_hosts/ic/src/sandbox/connect/launch.blood"), /fn fresh_env\([\s\S]*?\{\n([\s\S]*?)\n\}/)],
-    ["ic for Intel Macs", keysOf(source("_hosts/ic/src/sandbox/connect.rs"), /let fresh: &\[\(&str, &str\)\] = &\[([\s\S]*?)\];/)],
 ];
 
 // Capabilities that fail silently when missing; nothing here makes the sandbox refuse to start.

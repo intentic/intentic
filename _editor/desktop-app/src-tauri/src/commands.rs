@@ -547,7 +547,7 @@ pub async fn sandbox_list(app: AppHandle) -> CommandResult<Vec<serde_json::Value
 }
 
 /// Whether `ic`'s trash holds nothing a `restore` could bring back: a removed sandbox is a marker volume
-/// (`intentic-trashed-<when>-<slug>`, ic's trash.rs) for its whole recovery window. `None` when Docker would not say,
+/// (`intentic-trashed-<when>-<slug>`, ic's trash.blood) for its whole recovery window. `None` when Docker would not say,
 /// which is a doubt and never a "nothing there". `ic` has no listing of its trash to ask instead.
 fn ic_trash_empty() -> Option<bool> {
     scripts::docker_output(
@@ -564,7 +564,7 @@ fn ic_trash_empty() -> Option<bool> {
     .map(|listing| listing.trim().is_empty())
 }
 
-/// ic's exit when sandboxes are being moved between engines on this PC (its main.rs guard), which recreate.ps1/.sh pass
+/// ic's exit when sandboxes are being moved between engines on this PC (its main.blood guard), which recreate.ps1/.sh pass
 /// through from every `ic sandbox` verb they run: nothing was changed. Usually a move whose process is still alive, and
 /// the same press works once it is over; a move a quit or a crash cut short is put back by the verb itself first (issue
 /// #48, 2026-11-20), and only when that cannot be done yet does ic answer 3 with its own words for it.

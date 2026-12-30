@@ -73,7 +73,7 @@ test("every /history path the daemon builds outside a document is declared in HI
 // Entries on /history something other than the daemon writes, each with what writes it: the source scan cannot see them.
 const WRITTEN_BESIDE_THE_DAEMON = new Map([
     ["shell/", "docker-entrypoint.sh and the image's HISTFILE"],
-    [".ic/", "ic's sandbox/mirror.rs"],
+    [".ic/", "ic's sandbox/mirror.blood"],
     [".pnpm-store/", "pnpm, at the top of the mount an install runs on"],
 ]);
 

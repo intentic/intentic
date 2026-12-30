@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Asked by `ic sandbox sleep --idle` (sleep.rs) about a dev sandbox it is about to put to sleep, run where its checkout
+// Asked by `ic sandbox sleep --idle` (sleep.blood) about a dev sandbox it is about to put to sleep, run where its checkout
 // is: does the image still install every package the checkout's daemon needs? dev-heal-manifests.mjs fixes a stale
 // manifest at start, but a dependency the image never installed (2026-10-18: `mediaplex`) needs an image build, and a
 // sandbox nobody is using is the one moment that costs nobody a wait. So this starts `pnpm rebuild:sandbox` detached,

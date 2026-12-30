@@ -102,7 +102,7 @@ export interface ComposedOverlay {
     readonly hash: string;
 }
 
-// Writes the composed overlay where `ic` copies it from (recreate.rs APPROVED_FILE) and keeps its composition record.
+// Writes the composed overlay where `ic` copies it from (recreate.blood APPROVED_FILE) and keeps its composition record.
 const materialize = async (services: Services, content: string, fragments: readonly string[]): Promise<ComposedOverlay> => {
     await writeComposed(services, approvedPath(services), content);
     const hash = sha256Hex(content);
@@ -161,7 +161,7 @@ export const composeEnvironment = async (services: Services): Promise<ComposedOv
 
 // The overlay a new runner is built from: this sandbox's, extending the published image where this one was built from a
 // checkout. That image is a local tag of the computer that built it, so on any other the runner failed before it started
-// (2026-12-28, radarsu-worker), and a runner follows the published release anyway (ic recreate.rs update_leaves_checkout).
+// (2026-12-28, radarsu-worker), and a runner follows the published release anyway (ic recreate.blood update_leaves_checkout).
 export const runnerOverlay = async (services: Services): Promise<ComposedOverlay | undefined> => {
     const own = await composeEnvironment(services);
     const { base } = runningBuild(services.config.sandbox);

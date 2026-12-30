@@ -1,4 +1,4 @@
-// What a runner op's stream says about where it is. The lines are `ic runner up`'s own (runner.rs, with the setup's
+// What a runner op's stream says about where it is. The lines are `ic runner up`'s own (runner.blood, with the setup's
 // phase markers it shares with `ic sandbox connect`), docker's pull and BuildKit's build, as a machine streams them to
 // the Devices page. The English catalog is loaded for tests, so the words are asserted as a reader sees them.
 import { stepFill } from "../../../../components/progress/stagedSteps";

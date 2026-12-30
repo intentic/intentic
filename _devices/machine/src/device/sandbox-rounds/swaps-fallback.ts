@@ -8,7 +8,7 @@ import { icHome, slugOfRecord } from "./swap-records.js";
  * with that command in every ic). Delete it, `readSwaps`'s `files` seam (ic-swaps.ts) and swaps-fallback.integration.test.ts.
  *
  * `ic` owns the question "is a cutover in progress": `ic sandbox swaps --json` answers it from ic's own rule
- * (probation.rs cutover_in_progress). This file is for the one release in which a new agent can meet an ic that does not
+ * (probation.blood cutover_in_progress). This file is for the one release in which a new agent can meet an ic that does not
  * have the command yet (the agent and ic ship separately): it reads the channel records itself and applies THE SAME rule.
  * It does not decide anything of its own: golden/swap-verdicts.json holds each record and the row ic gives for it, and
  * swaps-fallback.integration.test.ts holds this reader to every one, boundary by boundary, as ic's Rust test does.
@@ -18,7 +18,7 @@ import { icHome, slugOfRecord } from "./swap-records.js";
  * seconds; believing it for 30 minutes held the agent's restarts and upgrades for that long on a swap nobody was doing. */
 
 // A cutover's heartbeat is a beat of a live ic run every 15 s; one older than this has no run behind it.
-// Held to ic's constant (probation.rs STALE_MS) by golden/swap-verdicts.json.
+// Held to ic's constant (probation.blood STALE_MS) by golden/swap-verdicts.json.
 const CUTOVER_STALE_MS = 90_000;
 
 // ic parses these with `u64::from_str`: digits, an optional leading `+`, no spaces, and a value that does not parse is a
@@ -37,7 +37,7 @@ const unsigned = (value: string | undefined): number | undefined => {
 const cutoverInProgress = (phase: string, at: number, alive: number | undefined, now: number): boolean =>
     phase === "cutover" && Math.max(0, now - (alive ?? at)) < CUTOVER_STALE_MS;
 
-// `key=value` lines under ic's own rules (record.rs `parse`): the last occurrence wins, an unknown key is ignored, a line
+// `key=value` lines under ic's own rules (record.blood `parse`): the last occurrence wins, an unknown key is ignored, a line
 // without `=` is not a line, a value is taken as written. Pure, so the format is asserted without a file.
 const valuesOf = (text: string): Map<string, string> => {
     const values = new Map<string, string>();

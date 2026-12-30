@@ -87,7 +87,7 @@ const SANDBOX_DONE: Record<string, string> = {
     remove: `Removed`,
     reshape: `Reshaped`,
 };
-// What `ic sandbox update` and `rollback` stream, in the order recreate.rs prints it, so the Devices page draws its
+// What `ic sandbox update` and `rollback` stream, in the order recreate.blood prints it, so the Devices page draws its
 // steps from the same words a real machine sends: docker's pull, the read-only pre-flight, the backup, the swap.
 const RECREATE_LINES = (slug: string): string[] => [
     `intentic: pre-flighting the state conversions of ghcr.io/intentic/sandbox:stable on this sandbox's data (read-only)…`,
@@ -116,7 +116,7 @@ const BUILD_LINES: readonly string[] = [
     `#8 exporting to image`,
     `#8 DONE 2.3s`,
 ];
-// What `ic runner up` streams (runner.rs): the setup's own phase markers, docker's pull, and the parent's approved overlay
+// What `ic runner up` streams (runner.blood): the setup's own phase markers, docker's pull, and the parent's approved overlay
 // built by BuildKit, so the runners list draws a runner being added from the words a real machine sends.
 const RUNNER_UP_LINES = (name: string): string[] => [
     `intentic: starting runner ${name}…`,

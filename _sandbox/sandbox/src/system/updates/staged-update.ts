@@ -64,7 +64,7 @@ export const stagedUpdate = (historyRoot: string): Promise<StagedUpdate | undefi
 // The host's last word on this sandbox's version, or undefined when it has said nothing this build can read.
 export const updateOutcome = (historyRoot: string): Promise<UpdateOutcome | undefined> => hostMarker(historyRoot, updateOutcomeDocument.path, UpdateOutcomeSchema);
 
-// How long the host's last word on a running download stands. ic rewrites the marker every 4 s (preparing.rs
+// How long the host's last word on a running download stands. ic rewrites the marker every 4 s (preparing.blood
 // HEARTBEAT); one that is killed cannot take it down, and a bar frozen at 40% forever is worse than no bar. Well past
 // a missed beat or two on a busy machine, well short of the minutes a stuck bar would sit on a card.
 export const PREPARING_FRESH_MS = 60_000;

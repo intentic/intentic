@@ -4,13 +4,13 @@ import { basename, dirname } from "node:path";
 import type { Logger } from "pino";
 
 /* THE SCREEN SINK (2026-12-07), audio-pulse.ts's server writing the sound of apps on the owner's screen into the FIFO the
-   host reads: Intentic OS's screen service (ic's os/screen/sound.rs), or on a Windows PC the engine's keeper
+   host reads: Intentic OS's screen service (ic's os/screen/sound.blood), or on a Windows PC the engine's keeper
    (engine/rootfs/intentic-engine, 2026-12-22), which plays it through WSLg. Here: where that FIFO is, how it is told from one made in its
    place, the sink loaded on it and unloaded, and the watch on its folder. When the server loads it, and why the default
    sink stays the discarding one, is audio-pulse.ts's. */
 
 // The FIFO the host reads this sandbox's screen sound from, in a folder it mounts read-only, and the sink that writes into
-// it. Intentic OS makes it in the screen folder, which is this sandbox's own there (ic's os/screen/sound.rs `PIPE`); on
+// it. Intentic OS makes it in the screen folder, which is this sandbox's own there (ic's os/screen/sound.blood `PIPE`); on
 // Windows that folder is WSLg's, shared by every sandbox, so the FIFO has one of its own (ic's engine/screen.blood).
 export const SCREEN_PIPE = "/run/intentic/screen/sound";
 export const WINDOWS_SCREEN_PIPE = "/run/intentic/screen-sound/sound";

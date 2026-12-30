@@ -350,7 +350,7 @@ export const IntenticOsSandboxSlugSchema = z
     .refine((slug) => !slug.includes(".."), "a sandbox's slug");
 export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 
-// THE SANDBOXES THAT MAY DRAW ON THIS SCREEN (desktop edition, ic's os/screen.rs). `ic os screen status --json`: whether
+// THE SANDBOXES THAT MAY DRAW ON THIS SCREEN (desktop edition, ic's os/screen.blood). `ic os screen status --json`: whether
 // the screen service runs (`available`, and in words why not), and every sandbox on the machine: whether its owner lets
 // it draw (`allowed`), whether they trust it with their own apps (`trusted`, 2026-12-07: its windows open with the
 // keyboard, may go fullscreen and have no amber frame; never true without `allowed`; absent from an ic before the tier,
@@ -360,7 +360,7 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the section's one
 // read shows its switches too; absent from an ic before them, which grants neither.
 //
-// THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.rs). `gpuMemory` beside `sandboxes`:
+// THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.blood). `gpuMemory` beside `sandboxes`:
 // whether the machine keeps graphics memory for the screen through the kernel's device memory controller (`available`,
 // and in words why not: no controller, no graphics card that reports its memory, the service not running), and for each
 // region of a card's memory (`drm/0000:03:00.0/vram`) its size, what the screen keeps of it (`reserve`) and what the
@@ -391,7 +391,7 @@ export const IntenticOsScreenSandboxSchema = z.object({
     controllers: z.boolean().optional(),
     kvm: z.boolean().optional(),
     socket: z.boolean(),
-    /** The one this computer came with (ic's os/own_sandbox.rs); an ic from before 2026-12-27 says it of none. */
+    /** The one this computer came with (ic's os/own_sandbox.blood); an ic from before 2026-12-27 says it of none. */
     own: z.boolean().optional(),
     gpuMemory: z.array(IntenticOsSandboxGpuMemorySchema).nullable().optional(),
 });
@@ -404,7 +404,7 @@ export const IntenticOsScreenStatusSchema = z.object({
 });
 export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema>;
 
-// THE DEVICES THE OWNER HANDS A SANDBOX (2026-12-07, ic's os/devices.rs; either edition). `ic os devices status --json`:
+// THE DEVICES THE OWNER HANDS A SANDBOX (2026-12-07, ic's os/devices.blood; either edition). `ic os devices status --json`:
 // for each power, whether this machine can give it now (`available`, and in words why not), and every sandbox on the
 // machine with whether its owner grants it game controllers (`controllers`: the gamepads and joysticks plugged in, never
 // a keyboard or mouse) and hardware virtualization (`kvm`: /dev/kvm, whole virtual machines at full speed). Either

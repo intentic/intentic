@@ -7,7 +7,7 @@ import { type NixStoreVolume, readNixStoreVolume } from "../../environment/nix/n
 
 /* NEVER HAND A RECREATE TO AN IC THAT DROPS THE NIX VOLUME (2026-12-09). The sandbox's Nix store lives on a volume of
    its own (intentic-nix-<slug>), which ic mounts at /nix on every container it makes, but only from the release after
-   LAST_IC_WITHOUT_NIX_VOLUME (_hosts/ic nix_store.rs). On rog that day a sandbox built from main asked the device for a
+   LAST_IC_WITHOUT_NIX_VOLUME (_hosts/ic nix_store.blood). On rog that day a sandbox built from main asked the device for a
    rebuild, the device ran its released ic 1.444.0, and the container came back without /nix: a 23 GB store sat intact
    but detached in its volume and every Nix tool was gone, with nothing said. So a relay that ends with the device's ic
    making THIS sandbox's container again is refused here, before anything reaches the machine, while the store lives on
@@ -25,7 +25,7 @@ export const LAST_IC_WITHOUT_NIX_VOLUME = "1.444.0";
 const icMountsNixVolume = (version: string): boolean => version === DEV_VERSION || isNewer(version, LAST_IC_WITHOUT_NIX_VOLUME);
 
 /**
- * Whether `flow` ends with the device's ic making the sandbox's container anew (_hosts/ic sandbox/recreate.rs and its
+ * Whether `flow` ends with the device's ic making the sandbox's container anew (_hosts/ic sandbox/recreate.blood and its
  * callers): an update, a rebuild and a rollback swap it; a shape applied now may (a swap- or cap-only change goes live,
  * anything else recreates), as does a start or restart while a shape is saved for it (power.rs), `savedForRestart` being
  * what the device last reported; a reconnect makes it again (connect.rs), and a move makes it on the computer it goes

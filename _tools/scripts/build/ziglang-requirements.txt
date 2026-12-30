@@ -1,4 +1,4 @@
-# zig for cargo-zigbuild, the fallback build-ic.sh and build-remoted.sh install when zig is missing (CI bakes zig
+# zig, the linker _tools/blood/setup.sh installs when it is missing (CI bakes zig
 # 0.16.0 into _tools/ci-desktop). Installed with --require-hashes; hashes are every wheel PyPI serves for this version.
 ziglang==0.16.0 \
     --hash=sha256:b61e5413c49508d9d62e5dcea543e3af491594154d74a00ff52f84ed508260cc \

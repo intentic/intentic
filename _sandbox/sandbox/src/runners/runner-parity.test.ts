@@ -8,7 +8,7 @@ import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { NIX_DRIFT_SUBJECT, parentNixForTest } from "../environment/nix/nix-runner-gap.js";
 import { runnerSummaries } from "./runner-peer.js";
 
-// Must match ic's own spelling (runner.rs SLUG_PREFIX), or the update/rebuild flow addresses a container that doesn't
+// Must match ic's own spelling (runner.blood SLUG_PREFIX), or the update/rebuild flow addresses a container that doesn't
 // exist.
 test("a runner's container is its name under ic's prefix", () => {
     expect(runnerSlug("rig")).toBe("runner-rig");

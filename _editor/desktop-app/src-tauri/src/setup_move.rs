@@ -1,6 +1,6 @@
 //! THE MOVE A PC'S SETUP CARRIES, READ (2026-10-26). `ic docker prepare` moves this PC's sandboxes off Docker Desktop as
 //! its `engine-move` row, in its own process, and says the same steps a move from the engine card does
-//! (ic's engine/moves.rs `say`). The setup used to drop them. Its bar sat where the row began for the whole move (50% on a
+//! (ic's engine/moves.blood `say`). The setup used to drop them. Its bar sat where the row began for the whole move (50% on a
 //! PC with two rows to do, "8 min left" beside it, for minutes), the line above it was ic's English sentence, and only a
 //! reload showed the engine card, which knew no more than that a move ran. Folded here into the sandbox in hand, of how
 //! many, its step and its bytes, and how far through the row that is (onboarding.rs draws the row with it). Pure.

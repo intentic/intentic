@@ -44,7 +44,7 @@ export { rebuildRunning };
 // the gate already give a restart this browser asked for (sandboxRestart.ts), so the card does not keep saying
 // "reconnects on its own" after every other surface has stopped saying it. A healthy swap is back in about half a
 // minute — the confirmation promises ~30s, and a poll every four seconds hears it at once — so two minutes of nothing
-// is well past one. It is not a verdict: `ic` itself gives a slow first boot up to eight minutes (health.rs,
+// is well past one. It is not a verdict: `ic` itself gives a slow first boot up to eight minutes (health.blood,
 // ANSWER_BUDGET), so what ends here is the promise and not the follow. The polls go on, and the first read that lands
 // puts the card straight back; only the patience (PATIENCE) stops them.
 export const OUT_OF_CONTACT_MS = RESTART_PATIENCE_MS;

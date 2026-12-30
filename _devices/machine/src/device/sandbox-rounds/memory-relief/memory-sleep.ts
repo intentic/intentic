@@ -52,7 +52,7 @@ const QUIET_MS = QUIET_MINUTES * 60_000;
 export const SETTLE_MS = 10 * 60_000;
 // After a look that put nothing to sleep: each look reads every candidate's signal through docker and may run ic.
 export const LOOK_AGAIN_MS = 5 * 60_000;
-// ic's WORK_SIGNAL_STALE_MS (fix/chain.rs): an older signal is what a hung daemon left behind.
+// ic's WORK_SIGNAL_STALE_MS (fix/chain.blood): an older signal is what a hung daemon left behind.
 export const SIGNAL_STALE_MS = 3 * 60_000;
 // A promise due within this keeps a sandbox up: ic's longest alarm lead (LEAD_CEILING_MS, ten minutes) and the shortest
 // sleep worth taking (MIN_ASLEEP_MS, five). ic decides it on the sandbox's own lead; this only spares asking.
@@ -89,7 +89,7 @@ const quietOf = (signal: WorkSignal): number | undefined => signal.unattendedSin
 // Whether that quiet stands only because an editor left open counts as nobody: still connected, so no strict streak. Pure.
 const leftOpen = (signal: WorkSignal): boolean => signal.quietSince === undefined && signal.unattendedSince !== undefined;
 
-// Why a sandbox stays up whatever memory is left, or undefined when it may sleep: ic's own verdict (sleep.rs
+// Why a sandbox stays up whatever memory is left, or undefined when it may sleep: ic's own verdict (sleep.blood
 // sleep_verdict), read off the same signal, so a sandbox ic would refuse is not asked. Pure.
 export const stayUp = (signal: WorkSignal | undefined, now: number): string | undefined => {
     if (signal === undefined) {

@@ -74,7 +74,7 @@ export const hostedSlugs = async (listing: () => Promise<readonly ListedSandbox[
 };
 
 // ic's trash on this engine, read off the marker volume each removal leaves (`intentic-trashed-<unix seconds>-<slug>`,
-// ic: sandbox/trash.rs), which is the one place ic writes it down. Pure.
+// ic: sandbox/trash.blood), which is the one place ic writes it down. Pure.
 export const trashedFrom = (volumes: string): string[] =>
     volumes
         .split(/\r?\n/)

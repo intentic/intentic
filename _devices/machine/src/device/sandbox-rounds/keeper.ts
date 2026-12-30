@@ -48,7 +48,7 @@ const SWEEP_EVERY_MS = 5 * 60_000;
 // (2026-11-24) A sweep whose look finds nothing wrong (every sandbox this side keeps listed running or asleep, Docker
 // answering, the last sweep clean) is skipped, up to this long since the last one ran. Not longer: each sweep is also the
 // keeper's lease on its sandboxes (ic's /history/.ic/keeper.json, written by `fix --auto`), and the other side of the PC
-// adopts a sandbox whose keeper has been silent for 30 minutes (ic: sandbox/side.rs, SILENT_AFTER_MS).
+// adopts a sandbox whose keeper has been silent for 30 minutes (ic: sandbox/side.blood, SILENT_AFTER_MS).
 export const SWEEP_BACKSTOP_MS = 15 * 60_000;
 // How often the keeper looks at its links: reading them costs nothing, and a minute of silence is the trigger.
 const LOOK_EVERY_MS = 10_000;
@@ -162,7 +162,7 @@ export const readFixRun = (run: IcRun): FixRunReading => {
 };
 
 // ic left the sandbox to the other side of this computer: on Windows, ic on Windows and ic in WSL drive one Docker
-// engine, and only the side that created a sandbox keeps it (ic: sandbox/fix/mod.rs, side_of). This agent's run has
+// engine, and only the side that created a sandbox keeps it (ic: sandbox/fix.blood, side_of). This agent's run has
 // nothing to do about it, ever.
 const ELSEWHERE = "elsewhere";
 
@@ -434,7 +434,7 @@ const noteRun = (state: KeeperState, run: IcRun, asked: string | undefined, log:
 /* WHO RESTARTED THE SANDBOX, AND WHY (2026-10-11). A daemon that came back up could not tell a keeper's restart from a
    crash, and the keeper's own line ("keeper work: Restarting the sandbox") named neither the check that failed nor which
    side of the computer acted. ic says the finding in its progress line ("Restarting the sandbox, because Daemon health:
-   …", ic: sandbox/fix/mod.rs, doing_because); this adds what only the keeper knows (why it ran ic at all) and its side,
+   …", ic: sandbox/fix.blood, doing_because); this adds what only the keeper knows (why it ran ic at all) and its side,
    logs the line whole, and writes the same as a restart intent INTO the container before the restart lands, at
    /history/logs/restart-intent.json, which the daemon reads at boot (schema shared with it: at, by, host, side, action,
    reason, checks). Best-effort and bounded: the restart never waits on it, and ic, which writes one too, may overwrite
@@ -442,7 +442,7 @@ const noteRun = (state: KeeperState, run: IcRun, asked: string | undefined, log:
 
 // The file's shape is the contract's RestartIntentSchema, which the daemon reads it with and ic's Rust writes it by; this
 // writer is `by: "keeper"`, `action: "restart"`, and always names its host, side and checks. keeper.test.ts holds what it
-// writes to the schema and to the example in the daemon's golden/host-files.json, which ic's host_files.rs is held to too.
+// writes to the schema and to the example in the daemon's golden/host-files.json, which ic's host_files_tests.blood is held to too.
 export interface KeeperRestartIntent extends RestartIntent {
     readonly by: "keeper";
     readonly host: string;

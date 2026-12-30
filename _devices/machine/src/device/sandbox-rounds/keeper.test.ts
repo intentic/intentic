@@ -50,7 +50,7 @@ const setup = (state: KeeperState = newKeeperState(NOW)) => {
     return { fake, lines, state, round };
 };
 
-// Past half an hour of silence ic lets the other side of the computer adopt a sandbox (ic: sandbox/side.rs, SILENT_AFTER_MS).
+// Past half an hour of silence ic lets the other side of the computer adopt a sandbox (ic: sandbox/side.blood, SILENT_AFTER_MS).
 test("no wait between two looks at a sandbox reaches the half hour after which the other side adopts it", () => {
     expect([1, 2, 3, 4, 9].map(backoffMs)).toEqual([3, 6, 12, 20, 20].map((minutes) => minutes * MIN));
     expect(SWEEP_BACKSTOP_MS).toBeLessThan(30 * MIN);
@@ -110,7 +110,7 @@ test("a run that exited non-zero having said nothing in JSON is an ic that canno
 });
 
 // What ic prints when it found no sandbox to look at: the machine's own report, under `"slug": null`, and exit 1
-// (ic: sandbox/fix/mod.rs). Read off omen's log, where it was taken for an ic that cannot fix (2026-10-06).
+// (ic: sandbox/fix.blood). Read off omen's log, where it was taken for an ic that cannot fix (2026-10-06).
 const NO_SANDBOX: IcRun = {
     code: 1,
     output: [

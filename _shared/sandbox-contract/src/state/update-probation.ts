@@ -13,7 +13,7 @@
 
 // Restarts that make a crash loop, whoever counts them: netd restarting a crashed daemon inside a container that stays up,
 // Docker restarting the container, Fly restarting the machine, or the editor reading a sandbox's vitals (diagnose.ts).
-// ic's health.rs CRASH_LOOP_RESTARTS and the platform's gate (daemon-health.ts) are this number too.
+// ic's health.blood CRASH_LOOP_RESTARTS and the platform's gate (daemon-health.ts) are this number too.
 export const CRASH_LOOP_RESTARTS = 3;
 
 export const UPDATE_PROBATION = {
@@ -117,7 +117,7 @@ const tunnel = (look: ProbationLook, swap: ProbationSwap, since: number, graceMs
     return look.reach === "unreachable" || look.reach === "checking" ? PENDING : undefined;
 };
 
-// The judgement, pure over one look, the swap and the clock: ic's `judge` (probation.rs), reason for reason.
+// The judgement, pure over one look, the swap and the clock: ic's `judge` (probation.blood), reason for reason.
 export const judgeProbation = (look: ProbationLook, swap: ProbationSwap, now: number, graceMs: number = UPDATE_PROBATION.graceMs): ProbationVerdict => {
     const since = Math.max(0, now - swap.at);
     const late = since >= graceMs;

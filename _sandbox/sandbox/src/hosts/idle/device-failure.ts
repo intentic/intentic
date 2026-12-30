@@ -5,7 +5,7 @@
 // block (its `error:` line with the `problem:` and `fix:` lines under it); without one, the last lines ic printed. A
 // failure of one paragraph (a refusal, a lost device) is kept whole. The daemon's log keeps the failure as it came.
 
-// ic's stop block in plain mode (ui.rs `error`), and as older binaries and the runner flow print it.
+// ic's stop block in plain mode (ui.blood `error`), and as older binaries and the runner flow print it.
 const STOP = /^(?:intentic: )?error: /u;
 // What stands in for a stop block when ic printed none (a crash, a killed run): its last lines.
 const TAIL_LINES = 6;

@@ -134,7 +134,7 @@ export const HOSTED_COLD_PATIENCE_MS = 5 * 60_000;
 // longer a slept computer being let go.
 export const SILENT_PATIENCE_MS = 60_000;
 // A daemon netd restarted this many times in its ten-minute window is not coming back by restarting: the contract's
-// CRASH_LOOP_RESTARTS, which ic's health.rs and the platform's hosted gate hold to the same number.
+// CRASH_LOOP_RESTARTS, which ic's health.blood and the platform's hosted gate hold to the same number.
 // A restart that has not come back in this long is not a restart any more.
 export const RESTARTING_PATIENCE_MS = 2 * 60_000;
 // A report older than the outage by more than this describes another one; the agent may write a moment before this

@@ -4794,7 +4794,7 @@
         },
         {
           "path": "_hosts/ic/bounded/src/lib.rs",
-          "what": ": the same in Rust, for the desktop app and the ic of Intel Macs."
+          "what": ": the same in Rust, for the desktop app."
         }
       ],
       "behind": 5,

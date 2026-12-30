@@ -66,7 +66,7 @@ fn under(line: &str) -> Under<'_> {
 
 impl Stop {
     /// The stop a message says: its first line, then the indented `problem:` and `fix:` lines under it or under each
-    /// numbered item (ic's ui.rs `explain`, checks.rs `failure_summary`). Any other line is prose for the terminal.
+    /// numbered item (ic's ui.blood `explain`, checks.blood `failure_summary`). Any other line is prose for the terminal.
     pub fn of(message: &str) -> Stop {
         let mut lines = message.lines();
         let mut stop = Stop {

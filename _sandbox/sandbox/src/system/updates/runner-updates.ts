@@ -27,7 +27,7 @@ import type { Chore } from "../chore-clock.js";
    sandbox needs (RUNNER_CAPABILITIES) gets no turn at all, and nothing else moves it: omen's runner, built from a
    checkout on 11-21 under this dev parent, refused every turn from 11-24 on, each one telling the owner to press an
    Update button its machine refused too. Such a runner is updated under the same idle, online and back-off guards; its
-   machine moves a runner built from a checkout onto the published release (ic recreate.rs update_leaves_checkout).
+   machine moves a runner built from a checkout onto the published release (ic recreate.blood update_leaves_checkout).
 
    A CHECKOUT-BUILT SANDBOX KEEPS ITS PUBLISHED RUNNERS CURRENT (2026-12-02). Its own version names no release, so the
    first rule above would leave a stable runner under it on the release it was set up with for good. The owner runs

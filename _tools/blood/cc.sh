@@ -1,6 +1,7 @@
 #!/bin/sh
 # The C driver Blood runs (BLOOD_CC): the machine's clang compiles for every target, and each target is linked by
-# whatever has its C library: zig for the Linux ones and macOS, the Windows SDK cargo-xwin keeps, the Android NDK.
+# whatever has its C library: zig for the Linux ones and macOS (LLVM's linker for Intel Macs), the Windows SDK cargo-xwin
+# keeps, the Android NDK.
 #   INTENTIC_GLIBC=2.28   link a glibc build against that version, as build-remoted.sh does
 #   INTENTIC_CRT=static   link Windows' C runtime in, as build-ic.sh does
 set -u
@@ -78,6 +79,13 @@ esac
 [ "$link" = 0 ] || [ ! -d "$libs" ] || set -- "-L$libs" "$@"
 [ "$link" = 0 ] || [ ! -d "$quic" ] || set -- "-L$quic" "$@"
 
+case "$link$target" in
+  1x86_64*apple* | 1x86_64*macos*)
+    # zig leaves no room for a signature in an Intel Mac's program, and Blood then asks for Apple's codesign. LLVM's own
+    # linker does, with zig's list of what the system's library has.
+    exec "$clang" "$@" -fuse-ld=lld "-L$("$BLOOD_CC_ZIG" env | sed -n 's/^ *\.lib_dir = "\(.*\)",$/\1/p')/libc/darwin" -Wl,-adhoc_codesign
+    ;;
+esac
 case "$target" in
   *android*) exec "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" "$@" ;;
   x86_64*musl*) zig=x86_64-linux-musl ;;

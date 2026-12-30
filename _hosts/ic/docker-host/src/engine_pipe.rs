@@ -4,7 +4,7 @@
 //! slowly whatever is behind it: measured on omen, `docker cp` out of a container came at 36–40 MB/s from our engine
 //! and from Docker Desktop alike once Docker Desktop was put behind a loopback TCP proxy, while curl and .NET pulled the
 //! same archive at 290–313 MB/s, and the same docker.exe over a named pipe at 284–286 MB/s. Docker Desktop is fast
-//! because its CLI talks to a named pipe. So `ic` runs a relay (`ic engine relay`, its engine/relay.rs) that serves the
+//! because its CLI talks to a named pipe. So `ic` runs a relay (`ic engine relay`, its engine/relay.blood) that serves the
 //! engine on a pipe of its own and carries each connection to the TLS endpoint, and `engine.json` names it (`pipe`).
 //!
 //! The pipe is the fast way, never the only one: every client uses it only while a relay listens on it, and the TCP

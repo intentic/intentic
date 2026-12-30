@@ -15,7 +15,7 @@
         "syncSsh": { "base": 24000, "span": 4000 }
     },
     "sandboxIds": {
-        "about": "sha256 of the connect token as UTF-8, as hex, first 12 characters: the id every public hostname embeds, and the slug ic names a sandbox's container by when it has no public name. The contract's sandboxIdFromToken, sandbox-run's sandboxIdOfToken (Web Crypto) and ic's slug_from_token (util.rs) are each held to these. An empty token has no id in TS (undefined); ic refuses an empty CONNECT_TOKEN.",
+        "about": "sha256 of the connect token as UTF-8, as hex, first 12 characters: the id every public hostname embeds, and the slug ic names a sandbox's container by when it has no public name. The contract's sandboxIdFromToken, sandbox-run's sandboxIdOfToken (Web Crypto) and ic's slug_from_token (util.blood) are each held to these. An empty token has no id in TS (undefined); ic refuses an empty CONNECT_TOKEN.",
         "vectors": [
             { "token": "token", "id": "3c469e9d6c58" },
             { "token": "connect-token-one", "id": "ceec11462653" },

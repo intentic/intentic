@@ -1,5 +1,5 @@
 // The terminal design system's shapes as pure functions: text in, lines out, no clock and no stream. ui.ts draws
-// through these, and so does ic's ui.rs through its twin; both are held to _shared/sandbox-run/src/terminal-layout.fixture.json,
+// through these, and so does ic's ui.blood through its twin; both are held to _shared/sandbox-run/src/terminal-layout.fixture.json,
 // so a person sees the same layout whichever binary is talking. The rules are docs/ops/cli-output-protocol.md.
 
 export interface Glyphs {

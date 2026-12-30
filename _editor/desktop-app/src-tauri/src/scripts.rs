@@ -778,7 +778,7 @@ impl EngineStartFailure {
 }
 
 /// The distro's keeper is wedged: the keeper a start ran found one already running (its lock held), and the engine never
-/// answered (ic's engine/windows.rs `not_answering`). ic's next start ends the distro first (its engine/background.rs
+/// answered (ic's engine/keeper.blood `not_answering`). ic's next start ends the distro first (its engine/background.blood
 /// `start_over`).
 pub(crate) const KEEPER_WEDGED: &str = "keeper-wedged";
 
@@ -819,7 +819,7 @@ pub(crate) fn start_our_engine(quiet: bool, limit: Duration) -> Result<(), Engin
 }
 
 /// The app's own background start (`ic engine start --quiet --app`): open on this PC, which is what the `whenOpen`
-/// setting waits for and what lifts the hold this app's last quit left (ic's engine/background.rs). Through the ic
+/// setting waits for and what lifts the hold this app's last quit left (ic's engine/background.blood). Through the ic
 /// beside this app first, since an installed one older than the setting does not know `--app`.
 pub(crate) fn start_our_engine_for_app(limit: Duration) -> Result<(), EngineStartFailure> {
     let ic = crate::engine::ic_program().ok_or_else(|| {
@@ -937,7 +937,7 @@ pub(crate) struct EngineEnv {
     pub docker_host: String,
     pub cert_path: String,
     pub bin_dir: PathBuf,
-    /// The engine's named pipe, served by `ic engine relay` (ic's engine/relay.rs): what `docker` uses while it is
+    /// The engine's named pipe, served by `ic engine relay` (ic's engine/relay.blood): what `docker` uses while it is
     /// there, at several times the speed of the TLS endpoint (intentic_docker_host::engine_pipe has the measurements).
     pub pipe: Option<String>,
 }

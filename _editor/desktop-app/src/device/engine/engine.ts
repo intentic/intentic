@@ -208,7 +208,7 @@ export const moveEngine = async (to: MoveTarget, offered: boolean): Promise<void
 };
 
 /** "Not now": the reader's word, which ic keeps, so the offer stands down. Moves nothing, and keeps no setup of this PC on
- * Docker Desktop: since 2026-10-13 a setup always chooses our engine and carries sandboxes across (ic's engine/choice.rs). */
+ * Docker Desktop: since 2026-10-13 a setup always chooses our engine and carries sandboxes across (ic's engine/choice.blood). */
 export const declineEngineMove = async (): Promise<void> => {
     engineOfferError.value = undefined;
     track(`desktop_engine_offer`, { action: `declined` });
@@ -255,7 +255,7 @@ export const dismissEngineMove = (): void => {
     engineMoveError.value = undefined;
 };
 
-/* WHEN THE ENGINE RUNS (ic's engine/background.rs): from sign-in on, while the app is open, or not at all; set here or in
+/* WHEN THE ENGINE RUNS (ic's engine/background.blood): from sign-in on, while the app is open, or not at all; set here or in
    the tray, and the engine stopped or started now. This computer's "Runs in the background" draws it (BackgroundRows.vue). */
 
 /** This PC runs on Intentic's engine and its ic says when the engine runs: the page's "Runs in the background" is up. */

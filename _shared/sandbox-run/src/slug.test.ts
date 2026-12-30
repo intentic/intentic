@@ -31,7 +31,7 @@ const SHARED = JSON.parse(readFileSync(new URL("./names.fixture.json", import.me
     readonly hostnameSlugs: { readonly vectors: { readonly hostname: string; readonly slug: string | null }[] };
 };
 
-// The same vectors ic's util.rs and the contract's sandboxIdFromToken are held to: three implementations, one digest.
+// The same vectors ic's util.blood and the contract's sandboxIdFromToken are held to: three implementations, one digest.
 test.each(SHARED.sandboxIds.vectors)("sandboxIdOfToken of $token is $id", async ({ token, id }) => {
     expect(await sandboxIdOfToken(token)).toBe(id);
     expect(await sandboxIdOfToken("")).toBeUndefined();

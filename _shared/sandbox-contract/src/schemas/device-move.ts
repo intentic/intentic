@@ -193,7 +193,7 @@ export const DeviceSandboxUsageSchema = z.object({
 export type DeviceSandboxUsage = z.infer<typeof DeviceSandboxUsageSchema>;
 
 // (2026-12-09) `Device.movedAway`: A sandbox that moved away from this computer and whose stopped copy (`<container>.moved`) it still keeps,
-// for KEEP_DAYS (ic's engine/moves.rs): what "Move back" offers, and what makes moving back fast, since the copy kept here
+// for KEEP_DAYS (ic's engine/moves.blood): what "Move back" offers, and what makes moving back fast, since the copy kept here
 // is the base only the changes since are sent onto. `to` is the computer it went to as ic recorded it, when it did.
 export const MovedAwaySchema = z.object({
     slug: z.string(),

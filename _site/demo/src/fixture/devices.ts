@@ -112,7 +112,7 @@ export const removeDemoSandbox = (slug: string): void => void demoState.removed.
 export const forgetDemoLinks = (): void => void (demoState.linksForgotten = true);
 
 // Where the page has carried sandboxes (daemon/moves/sandboxMoves.handler.ts): each to the computer it went to, from
-// the one it left, which keeps a stopped copy for a week, as ic's engine/moves.rs does.
+// the one it left, which keeps a stopped copy for a week, as ic's engine/moves.blood does.
 interface DemoMove {
     readonly from: string;
     readonly to: string;

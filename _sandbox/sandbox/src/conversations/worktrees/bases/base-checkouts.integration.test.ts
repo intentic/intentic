@@ -116,7 +116,7 @@ test("one base per commit, shared: a second conversation is handed the same chec
     expect((await bases.list()).map((base) => base.path)).toEqual([first.path]);
 });
 
-// Backups leave the bases out (ic sandbox/backup.rs): a restored sandbox has git's links to them and none of the folders.
+// Backups leave the bases out (ic sandbox/backup.blood): a restored sandbox has git's links to them and none of the folders.
 test("a base whose folder did not come back from a backup is made again", async () => {
     const f = await fixture();
     const bases = createBaseCheckouts(f.deps);

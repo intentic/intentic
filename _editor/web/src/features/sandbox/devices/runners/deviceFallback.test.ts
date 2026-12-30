@@ -1,7 +1,7 @@
 import { agentFallback, runnerFallback, sandboxFallback, syncFallback } from "./deviceFallback";
 
 // These lines are typed by a person into their own terminal when the app can't reach the machine, so each is asserted
-// whole against the CLI surface it has to match (ic's main.rs, the machine agent's AGENT_VERB).
+// whole against the CLI surface it has to match (ic's main.blood, the machine agent's AGENT_VERB).
 
 const shape = { memoryGib: 12, cpus: null, privileged: true, gpu: false };
 // The machine a line is printed for is often one whose agent (and so its ic) is behind: an ic older than `--set` refuses

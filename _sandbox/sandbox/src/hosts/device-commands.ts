@@ -338,7 +338,7 @@ export const DEVICE_COMMANDS: Readonly<Record<DeviceCommand, DeviceCommandSpec>>
         // pnpm/node tree, which was killed as the build phase ended — 77 KB of build output and no exit mark, so the
         // card span for as long as anyone watched it. A session of its own is what survives.
         // THE TWO FILES BESIDE THE LOG, handed to the build as variables rather than spelled inside its single quotes. The
-        // hold file is the swap gate ic waits at (INTENTIC_SWAP_GATE, recreate.rs): one a previous run left behind is
+        // hold file is the swap gate ic waits at (INTENTIC_SWAP_GATE, recreate.blood): one a previous run left behind is
         // cleared first, so a rebuild holds only when it is asked to now. The pid file is the build's session, written
         // by its own shell as it starts, which is what `dev-rebuild-cancel` stops.
         line: (facts) =>

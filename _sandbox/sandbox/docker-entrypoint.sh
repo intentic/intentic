@@ -125,7 +125,7 @@ mkdir -p "$HISTORY_ROOT/shell"
 node_compile_cache="$HISTORY_ROOT/cache/node-compile"
 if mkdir -p "$node_compile_cache" 2>/dev/null; then
     find "$node_compile_cache" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null || true
-    # The standard cache tag, so a backup (restic's --exclude-caches, ic's backup.rs) leaves out what rebuilds itself.
+    # The standard cache tag, so a backup (restic's --exclude-caches, ic's backup.blood) leaves out what rebuilds itself.
     [ -f "$node_compile_cache/CACHEDIR.TAG" ] ||
         printf 'Signature: 8a477f597d28d172789f06886806bc55\n# The daemon'"'"'s compiled code (docker-entrypoint.sh); it rebuilds itself.\n' \
             > "$node_compile_cache/CACHEDIR.TAG" 2>/dev/null || true
@@ -294,7 +294,7 @@ elif has_word "$cgroup_controllers" memory; then
     #
     # The formulas are TypeScript's, written again here in shell because nothing of the daemon is running yet: the wall
     # is memory-records.ts's workloadMemoryMax (src/system/resources), the default swap @intentic/sandbox-run's
-    # defaultSandboxSwapGib (_shared/sandbox-run/src/index.ts), the one source ic's shape.rs copies too; change the
+    # defaultSandboxSwapGib (_shared/sandbox-run/src/index.ts), the one source ic's shape.blood copies too; change the
     # source, change the copies (docker-entrypoint.integration.test.ts holds this one to it). The daemon keeps the same
     # bounds every minute after (daemon-cgroup.ts), which is also how a live reshape by ic reaches the leaf.
     cgroup_get "$cgroup_root/memory.max" max

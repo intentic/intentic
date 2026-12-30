@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { PORT_SLOT_COUNT, portSlotsFromToken, sandboxIdFromToken } from "./tunnel-ids.js";
 
-// The digests every language spells again (ic's util.rs, sandbox-run's Web Crypto twin) are held to the
+// The digests every language spells again (ic's util.blood, sandbox-run's Web Crypto twin) are held to the
 // run contract's names.fixture.json, which each of them is tested against. SAFETY: the fixture is this repository's own
 // file; the assertions below fail on any field it lacks.
 const SHARED = JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_shared/sandbox-run/src/names.fixture.json"), "utf8")) as {

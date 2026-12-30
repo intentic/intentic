@@ -9,7 +9,7 @@ export const ENGINE_DISTRO = `intentic-engine-ci`;
 export const ENGINE_SANDBOX_HOSTNAME = `winengine.e2e.test`;
 export const ENGINE_CONNECT_TOKEN = `windows-engine-smoke-token`;
 
-/** The Run key value a non-default distro's engine would register (ic's engine/windows.rs `autostart_value`). */
+/** The Run key value a non-default distro's engine would register (ic's engine/sign_in.blood). */
 export const ENGINE_RUN_VALUE = `IntenticEngine-${ENGINE_DISTRO}`;
 
 interface EngineStatus {

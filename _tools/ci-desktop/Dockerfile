@@ -65,7 +65,6 @@ RUN apt-get update \
 #   --profile minimal + rustfmt/clippy = exactly what desktop-check invokes, nothing else.
 #   the msvc target + cargo-xwin = the Windows cross-build the release job runs; cargo-xwin from source is a
 #   ~200-crate compile, which belongs in a rebuilt-on-change image and not in a release.
-#   the apple target + cargo-zigbuild = the same trade for the one `ic` that is still Rust, for Intel Macs (build-ic.sh).
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH
@@ -83,14 +82,15 @@ RUN case "$(dpkg --print-architecture)" in \
     && chmod +x /tmp/rustup-init \
     && /tmp/rustup-init -y --no-modify-path --default-toolchain stable --profile minimal --component rustfmt,clippy \
     && rm /tmp/rustup-init \
-    && rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin \
-    && cargo install --locked cargo-xwin cargo-zigbuild \
+    && rustup target add x86_64-pc-windows-msvc \
+    && cargo install --locked cargo-xwin \
     && rm -rf "$CARGO_HOME/registry" "$CARGO_HOME/git"
 
-# zig — the linker of every Blood program for Linux and macOS (_tools/blood/cc.sh), and what cargo-zigbuild drives for the
-# Intel ic: static musl or an old glibc for Linux, because the programs run on whatever distro the user has, and Mach-O
-# for macOS. No Apple SDK is involved and none is needed — zig links against its own libSystem stub, and the Mach-O comes
-# out with the macOS platform load command and the ad-hoc signature that dyld is the thing actually checking for.
+# zig — the linker of every Blood program for Linux and for Macs with Apple's chips (_tools/blood/cc.sh): static musl or an
+# old glibc for Linux, because the programs run on whatever distro the user has, and Mach-O for macOS. No Apple SDK is
+# involved and none is needed — zig links against its own libSystem stub, and the Mach-O comes out with the macOS platform
+# load command and the ad-hoc signature that dyld is the thing actually checking for. An Intel Mac's program is linked by
+# lld above, against the same stub.
 #
 # Baked, because the fallback (setup.sh installs the pinned wheel) needs a pip this image does not carry.
 # Version and checksum pinned, like every other tool in these two images.
@@ -109,10 +109,8 @@ RUN case "$(dpkg --print-architecture)" in \
 
 # Fail the image build, not some pipeline three days later, if any of the baked tooling is missing.
 RUN cargo --version && rustc --version && cargo fmt --version && cargo clippy --version \
-    && cargo xwin --version && cargo-zigbuild --version && zig version \
-    && for t in x86_64-pc-windows-msvc x86_64-apple-darwin; do \
-        rustup target list --installed | grep -qx "$t" || { echo "missing rust target $t" >&2; exit 1; }; \
-    done \
+    && cargo xwin --version && zig version \
+    && { rustup target list --installed | grep -qx x86_64-pc-windows-msvc || { echo "missing rust target x86_64-pc-windows-msvc" >&2; exit 1; }; } \
     && pkg-config --exists webkit2gtk-4.1 && command -v makensis && command -v xdg-mime \
     && command -v file && command -v 7z && command -v rpm2archive && command -v osslsigncode && command -v jq \
     && jsign --version \

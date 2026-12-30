@@ -79,7 +79,7 @@ const TidyAnswerSchema = z.object({
     trashedVolumeSets: z.array(z.string()).default([]),
     danglingBuilds: z.number().default(0),
     backups: z.array(z.object({ slug: z.string(), reason: z.string().optional() })).default([]),
-    // (2026-12-15) Repositories from when several backups were kept, trimmed to their newest (ic's backup.rs `trim_to_one`).
+    // (2026-12-15) Repositories from when several backups were kept, trimmed to their newest (ic's backup.blood `trim_to_one`).
     trimmedBackups: z.array(z.object({ slug: z.string(), bytes: z.number().optional() })).default([]),
 });
 

@@ -34,7 +34,7 @@ export interface DoctorReport {
     readonly checks: readonly DoctorCheck[];
 }
 
-/** `ic engine status --json`: the engine sandboxes run on, and Intentic's own engine's state (ic: engine/commands.rs). */
+/** `ic engine status --json`: the engine sandboxes run on, and Intentic's own engine's state (ic: engine/commands.blood). */
 export interface EngineReport {
     /** `intentic`, `dockerDesktop`, `native`. */
     readonly engine: string;
@@ -66,7 +66,7 @@ const ReportSchema = z.object({
 });
 type RawReport = z.infer<typeof ReportSchema>;
 
-// A sandbox's report as `ic` prints it (`{ slug, report }`, report.rs `result_line`), or a report on its own.
+// A sandbox's report as `ic` prints it (`{ slug, report }`, report.blood `result_line`), or a report on its own.
 const EntrySchema = z.union([z.object({ slug: z.string().optional(), report: ReportSchema }), ReportSchema]);
 const DoctorDocumentSchema = z.union([z.array(EntrySchema.optional().catch(undefined)), EntrySchema]);
 type DoctorEntry = z.infer<typeof EntrySchema>;

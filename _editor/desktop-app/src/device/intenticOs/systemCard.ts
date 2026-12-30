@@ -14,7 +14,7 @@ export const CHANNELS: readonly IntenticOsChannel[] = [`stable`, `beta`];
 export type OsWaiting = `update` | `rollback`;
 
 /** The version that failed its checks on this computer, after which it went back to the one before (ic's
- * update_trial.rs): ic never installs it again, and says so until a newer version has started well. */
+ * update_trial.blood): ic never installs it again, and says so until a newer version has started well. */
 export const failedUpdateOf = (status: IntenticOsStatus): { readonly version: string | undefined } | undefined =>
     status.failedUpdate === undefined || status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
 

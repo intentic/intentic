@@ -25,7 +25,7 @@ pub const RUN: &str = "engine-move";
 /// then how the run ended (`step: "exit"`, a [`MoveEnd`]).
 pub const EVENT: &str = "desktop://engine-move";
 
-/// ic's exit when another move is running on this PC (its main.rs guard): this one never started.
+/// ic's exit when another move is running on this PC (its main.blood guard): this one never started.
 const EXIT_BUSY: i32 = 3;
 
 /// `ic engine status --json` reads the engine's record, WSL's list of distros and docker: seconds, bounded well past.
@@ -400,7 +400,7 @@ pub(crate) fn stop_now_blocking() -> Result<(), String> {
     }
 }
 
-/// `ic engine stop --until-app-opens`: down until this app's next start (ic's background.rs `HoldKind::Closed`).
+/// `ic engine stop --until-app-opens`: down until this app's next start (ic's background.blood `HoldKind::Closed`).
 /// BLOCKING.
 pub(crate) fn stop_until_app_opens() -> Result<(), String> {
     let answer = ic_engine(&["stop", "--until-app-opens"], STOP_LIMIT)?;

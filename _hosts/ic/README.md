@@ -27,11 +27,15 @@ sandbox's stored credentials. To change it, run `ic sandbox connect --replace` w
 `INTENTIC_AT_REST_KEY_HOST_FILE` and the old one in `INTENTIC_AT_REST_PREVIOUS_KEY_HOST_FILE`. After a restart and a
 backup, run it once more with `INTENTIC_AT_REST_DROP_PREVIOUS_KEY=1`.
 
-## Two builds
+## Macs
 
-Everything ships from Blood but the ic for Intel Macs, which Blood cannot build for
-([blood#179](https://github.com/anomalyco/blood/issues/179)). That one is the Rust in the same folder. Change both
-together: `src/x.blood` has its `src/x.rs`.
+ic is built for Macs but not tried on one: Macs are left aside for now (2026-12-30). Both builds need macOS 14.4 or
+later, and Blood does not promise Intel Macs ([blood#179](https://github.com/anomalyco/blood/issues/179)).
+
+## Rust beside it
+
+The desktop app is a Tauri program and takes [bounded](bounded), [docker-host](docker-host), [ic-client](ic-client) and
+[sway-ipc](sway-ipc) in Rust. There `src/x.blood` has its `src/x.rs`: change both.
 
 ## Key files
 

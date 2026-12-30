@@ -4,7 +4,7 @@ import { basename } from "node:path";
 /* THE OWNER'S SCREEN, WHEREVER THIS SANDBOX RUNS (2026-12-22). One path in every sandbox: a Wayland socket on the computer
    it runs on, in a folder that computer mounts read-only. An app started on it (bin/on-screen) opens a window of that
    computer's own, with no picture streamed and nothing installed there. Two hosts serve it:
-   - Intentic OS: a listener of this sandbox's own in the compositor (ic's os/screen.rs), which frames its windows.
+   - Intentic OS: a listener of this sandbox's own in the compositor (ic's os/screen.blood), which frames its windows.
    - Windows, for a sandbox on Intentic's own engine: WSLg, the Wayland server WSL runs for that engine's distro, whose
      windows Windows shows among its own (ic's engine/screen.blood). Only the Wayland socket is mounted, never WSLg's X
      display, which would let one sandbox read another's windows and keys.

@@ -46,7 +46,7 @@ _editor/desktop-app/src-tauri/staged-scripts
 # The local files sidecar compiled for each target (_tools/scripts/desktop/stage-local-files.sh).
 _editor/desktop-app/src-tauri/binaries
 _site/site/public/desktop
-# The Rust ic for Intel Macs and the crates the desktop app takes from beside it: their build trees.
+# The build trees of the crates the desktop app takes from beside ic.
 _hosts/ic/target
 _shared/pq-suite/target
 _editor/browser-engine/target

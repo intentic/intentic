@@ -36,7 +36,7 @@ const STAGE_OF_PHASE: Readonly<Record<SetupPhase, HouseStage>> = {
     "creating-tunnel": `ground`,
     "starting-sandbox": `walls`,
     "waiting-health": `roof`,
-    // The folder's link comes right after the daemon answers (ic's connect.rs, 2026-10-21), and its first copy runs while
+    // The folder's link comes right after the daemon answers (ic's connect.blood, 2026-10-21), and its first copy runs while
     // the public address is checked and this computer is connected, so those two are the folder moving in.
     "desktop-sync": `lit`,
     verifying: `moving`,

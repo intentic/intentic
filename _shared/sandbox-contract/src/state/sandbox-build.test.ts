@@ -38,7 +38,7 @@ test("the base is compared by digest when both sides read one, and by its refere
 });
 
 // Each machine's `intentic-sandbox:dev` is whatever its checkout held, so the name agreeing proves nothing, and an update
-// cannot bring it level: `ic` refuses to move a checkout build onto the published image (recreate.rs).
+// cannot bring it level: `ic` refuses to move a checkout build onto the published image (recreate.blood).
 test("nothing to compare, or a build from a checkout on either side, reads as unknown rather than as a warning", () => {
     const parent: SandboxBuild = { base: stable, overlay: "abc" };
     expect(buildParity(parent, undefined)).toBe("unknown");

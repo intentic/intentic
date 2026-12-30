@@ -10,7 +10,7 @@ export const REPO_ROOT = repoRoot(import.meta.url);
 export const SANDBOX_ROOT = "/opt/sandbox";
 export const packageDir = (name) => `${SANDBOX_ROOT}/node_modules/${name}`;
 // Where the whole checkout is mounted, read-only, for what runs inside the container at start (dev-heal-manifests.mjs).
-// Under SANDBOX_ROOT because ic carries a replaced container's binds there and only there (connect.rs, sandbox_binds).
+// Under SANDBOX_ROOT because ic carries a replaced container's binds there and only there (connect.blood, sandbox_binds).
 // docker-entrypoint.sh spells it too.
 export const DEV_CHECKOUT = `${SANDBOX_ROOT}/dev-checkout`;
 

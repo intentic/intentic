@@ -109,7 +109,7 @@ test("the suites' homes, tests and the golden writer are not read; everything el
         [`_devices/keyring/src/service/hello-verify.test.ts`, false],
         [`_platform/api/src/testing.ts`, false],
         [`_platform/ingress/src/rules/grant_tests.blood`, false],
-        [`_hosts/ic/src/sandbox/device_move/tests.rs`, false],
+        [`_editor/mobile-core/src/conversation/tests.rs`, false],
         [`_devices/android/device/src/test/kotlin/dev/intentic/device/passwords/SealGoldenTest.kt`, false],
         [`docs/guide/security.md`, false],
         [`_shared/sandbox-contract/src/protocol/s2s/kem.ts`, true],

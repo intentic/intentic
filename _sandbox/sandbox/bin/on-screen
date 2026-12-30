@@ -1,6 +1,6 @@
 #!/bin/sh
 # The absolute Wayland path reaches only what the host lent this sandbox: Intentic OS's security-context listener, or on
-# a Windows PC WSLg's Wayland folder, which Intentic's engine mounts at the same path (ic's engine/screen.rs, 2026-12-22).
+# a Windows PC WSLg's Wayland folder, which Intentic's engine mounts at the same path (ic's engine/screen.blood, 2026-12-22).
 # Never inherit an X display or try sway's unrestricted socket when it is missing. A private runtime directory also works
 # for non-root app processes.
 set -eu
@@ -141,7 +141,7 @@ if [ -n "$gpu" ]; then
 fi
 
 # SOUND (2026-12-07). While the owner's screen plays this sandbox's sound, the host makes a FIFO in the screen folder
-# (ic's os/screen/sound.rs), or on Windows in a folder of its own (WSLg's is shared by every sandbox), and the sandbox's
+# (ic's os/screen/sound.blood), or on Windows in a folder of its own (WSLg's is shared by every sandbox), and the sandbox's
 # own PulseAudio writes its screen sink into it (src/hosts/audio/pulse/audio-pulse.ts). Apps shown here play to that sink;
 # the rest of the sandbox keeps the server's discarding default.
 if { [ -p /run/intentic/screen/sound ] || [ -p /run/intentic/screen-sound/sound ]; } && [ -S /run/intentic/audio/pulse.sock ]; then

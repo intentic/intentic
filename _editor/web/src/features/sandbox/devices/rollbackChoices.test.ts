@@ -15,7 +15,7 @@ const kept = {
 it(`offers every kept version newest first, the newest as the plain rollback and the rest by what they are`, () => {
     expect(rollbackChoices(takesTo, kept)).toEqual([
         { version: `1.315.0`, to: undefined },
-        // Sent as the exact image `ic` listed, never the version it names (versions.rs ways_back).
+        // Sent as the exact image `ic` listed, never the version it names (versions.blood ways_back).
         { version: `1.314.0`, to: `intentic-sandbox:rollback-work-2` },
         // An image that would not say its version is named by its pinned image, and shown by its short digest.
         { version: `sandbox@sha256:0123456789ab`, to: `ghcr.io/intentic/sandbox@sha256:0123456789abcdef0123` },
@@ -46,7 +46,7 @@ it(`tells kept builds that share a version apart by their image, and sends the i
     ]);
 });
 
-// Which ways back can be had is ic's to say (versions.rs ways_back); the menu offers each distinct one once, so two rows
+// Which ways back can be had is ic's to say (versions.blood ways_back); the menu offers each distinct one once, so two rows
 // can never start the same rollback (2026-10-08, 2026-10-19: three rows of "0.0.0").
 it(`offers one row per image ic listed, each sent as that image`, () => {
     const release = { image: `ghcr.io/intentic/sandbox:1.2.0`, version: `1.2.0`, download: true };

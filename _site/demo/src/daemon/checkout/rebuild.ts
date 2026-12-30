@@ -260,7 +260,7 @@ const imageSteps = (): Printed[] => {
     return steps;
 };
 
-// What ic says once the gate lets it through, as recreate.rs prints it in a log (ui.rs: `intentic: ` narration).
+// What ic says once the gate lets it through, as recreate.blood prints it in a log (ui.blood: `intentic: ` narration).
 const swapSteps = (): Step[] => [
     { at: GATE_AT, gate: true },
     { at: GATE_AT + 400, text: `intentic: pre-flighting the state conversions of ${ENV_IMAGE} on this sandbox's data (read-only)…` },

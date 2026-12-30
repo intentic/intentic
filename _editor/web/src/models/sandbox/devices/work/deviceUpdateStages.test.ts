@@ -1,4 +1,4 @@
-// What an update's stream says about where it is. The lines are `ic`'s own (recreate.rs, preflight.rs, backup.rs) and
+// What an update's stream says about where it is. The lines are `ic`'s own (recreate.blood, preflight.blood, backup.blood) and
 // docker's non-interactive pull, as a machine streams them to the Devices page.
 import type { IcEvent, IcLine } from "@intentic/sandbox-run/ic-events";
 import { type DeviceUpdateRun, foldUpdateLine, settleUpdateRun, startUpdateRun, updateDetail } from "./deviceUpdateStages";

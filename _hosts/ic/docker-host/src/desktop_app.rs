@@ -16,7 +16,7 @@ pub const EXE: &str = "Docker Desktop.exe";
 
 /// The PowerShell that finds Docker Desktop: leaves its launcher's full path in `$dd` (empty when there is none) and
 /// the version its uninstall entry records in `$ddVer`. A fragment, so `ic`'s probe of the PC embeds it and
-/// [`locate_script`] prints it. ASCII and PowerShell 5.1, for the reasons `ic`'s `prepare/shell.rs` gives.
+/// [`locate_script`] prints it. ASCII and PowerShell 5.1, for the reasons `ic`'s `prepare/shell.blood` gives.
 pub const LOCATE: &str = r#"
 $ddCandidates = @()
 foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA, (Join-Path $env:LOCALAPPDATA 'Programs'))) {

@@ -10,7 +10,7 @@ import { olderRunner } from "../live/runner-calls.js";
    it where its machine's listing reads a sandbox's name (runner-presentation.ts). */
 
 /* WHAT A RUNNER CALLS ITSELF ON ITS MACHINE (2026-11-21). The machine lists a runner by the name its daemon keeps in its
-   presentation file (ic's loopback.rs), as it lists a person's sandbox; a runner hears that name, and whose it is, only
+   presentation file (ic's loopback.blood), as it lists a person's sandbox; a runner hears that name, and whose it is, only
    from here. Said on every connect, so a rename made while it was away, or this sandbox's own new name, reaches it the
    next time it dials in, and after a rename while it is online. Never throws: a runner that cannot take it is still a
    runner, listed by its slug. */

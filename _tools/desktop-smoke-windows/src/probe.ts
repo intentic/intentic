@@ -104,7 +104,7 @@ export const runnerTask = async (taskName: string): Promise<RunnerTask[]> => {
 /** Whether a docker CLI is on PATH and its daemon answers. Separate from `dockerContainerOs` on purpose. */
 export const dockerReachable = async (): Promise<boolean> => (await run(`docker`, [`info`, `--format`, `{{.OSType}}`])).code === 0;
 
-/** The variables that point a docker CLI at one engine over another (ic's docker.rs `ENGINE_VARS`). */
+/** The variables that point a docker CLI at one engine over another (ic's docker.blood `ENGINE_VARS`). */
 const ENGINE_VARS = [`DOCKER_HOST`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `DOCKER_CONTEXT`] as const;
 
 /**

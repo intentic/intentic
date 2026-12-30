@@ -18,7 +18,7 @@ import { runIc } from "../ic-run.js";
 import { fleet, findIn, icFlow } from "../sandboxes.js";
 
 /* BACKUPS ONTO A DRIVE AND BACK (2026-12-15, the editor's Backups section on a computer's page). Each op is one `ic` run
-(ic's sandbox/backup_drive.rs, backup_kit.rs, device_move/from_backup.rs) whose `--json` lines this agent passes on as
+(ic's sandbox/backup_drive.blood, backup_kit.blood, device_move/from_backup.blood) whose `--json` lines this agent passes on as
 they come; the daemon reads the progress out of them (sandbox-backups.ts there). The passphrase and the kit reach ic on
 its stdin only, never its argv, which anyone on the machine can read, nor a line of this agent's log. All behind the
 "Manage sandboxes" switch: a backup reads every file a sandbox holds, the kit carries every key that opens them, and a

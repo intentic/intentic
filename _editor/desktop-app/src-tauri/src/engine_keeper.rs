@@ -12,7 +12,7 @@
 //! engine that will not come up gets a person's attention through the card, not a start every 20 seconds.
 //!
 //! WHEN to start is all it decides. HOW is ic's, the same for every starter: a start after one that found the distro's
-//! keeper wedged ends the distro first (ic's engine/background.rs `start_over`).
+//! keeper wedged ends the distro first (ic's engine/background.blood `start_over`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -119,7 +119,7 @@ pub(crate) fn ours() -> bool {
     scripts::engine_env().is_some() || scripts::engine_serves_wsl()
 }
 
-/* THE BACKGROUND SETTING, AS THIS APP CARRIES IT OUT (2026-11-24; ic's engine/background.rs has the setting itself).
+/* THE BACKGROUND SETTING, AS THIS APP CARRIES IT OUT (2026-11-24; ic's engine/background.blood has the setting itself).
  * This app open is what `whenOpen` waits for: its launch asks ic for the app's start, which starts the engine there and
  * lifts the hold its last quit left (and, in `always`, is the sign-in start once this app starts at sign-in). Its quit
  * stops the engine in `whenOpen` ([`before_exit`]). And an engine stopped under it, by a `wsl --shutdown` somebody ran,

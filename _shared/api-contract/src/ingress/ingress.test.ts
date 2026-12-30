@@ -172,16 +172,13 @@ describe("the route table", () => {
     });
 });
 
-// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, Intentic OS in a shell script, and the Rust `ic` that
-// Intel Macs still get. Each path is looked for as the end of a string in the caller's own file, however it builds the rest.
+// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, and Intentic OS in a shell script. Each path is looked for as the end of a string in the caller's own file, however it builds the rest.
 test.each<[string, readonly string[]]>([
     ["_hosts/ic/src/platform.blood", [CONNECT_TOKEN_HEADER, PLATFORM_INGRESS.setupClaim.path, PLATFORM_INGRESS.farewell.path]],
     ["_hosts/ic/src/platform/reports.blood", [PLATFORM_INGRESS.setupReport.path]],
     ["_hosts/ic/src/sandbox/fix/report.blood", [PLATFORM_INGRESS.hostReportClaim.path]],
     ["_hosts/ic/src/sandbox/fix/report/post.blood", [PLATFORM_INGRESS.hostReport.path]],
     ["_hosts/ic/src/sandbox/fix/report/wakes.blood", [PLATFORM_INGRESS.hostWakes.path]],
-    ["_hosts/ic/src/platform.rs", [CONNECT_TOKEN_HEADER, PLATFORM_INGRESS.setupClaim.path, PLATFORM_INGRESS.setupReport.path, PLATFORM_INGRESS.farewell.path]],
-    ["_hosts/ic/src/sandbox/fix/report.rs", [PLATFORM_INGRESS.hostReportClaim.path, PLATFORM_INGRESS.hostReport.path]],
     ["_platform/ingress/src/rules/certificate.blood", [PLATFORM_INGRESS.edgeCertificate.path]],
     ["_platform/ingress/src/rules/revocation.blood", [PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")]],
     ["_platform/ingress/src/rules/own_domains.blood", [PLATFORM_INGRESS.edgeDomains.path]],

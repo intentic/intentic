@@ -54,7 +54,7 @@ export const readDaemonHealth = (stdout: string): DaemonHealthAnswer | undefined
 
 // How many times netd restarted its daemon in ten minutes when one answer of the vitals reads as a daemon that keeps
 // crashing, or undefined: down now, after as many restarts as make a crash loop (the contract's CRASH_LOOP_RESTARTS, which
-// ic's health.rs and the editor's diagnose.ts hold to the same number).
+// ic's health.blood and the editor's diagnose.ts hold to the same number).
 export const crashLoopRestartsOf = (stdout: string): number | undefined => {
     // Not JSON is not netd's answer, which is what undefined says.
     const body = parseJsonOr(stdout, undefined);

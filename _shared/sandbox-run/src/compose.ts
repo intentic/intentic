@@ -67,7 +67,7 @@ export interface ComposeInputs {
     readonly recipe?: ComposeRecipe | undefined;
     // Where the at-rest key is on the Compose host, as the file names it (a path relative to the file's folder works).
     readonly atRestKey?: string;
-    // The side stamps (`ic`'s side.rs): without HOST_PLATFORM every `ic` reads the container as its own to restart.
+    // The side stamps (`ic`'s side.blood): without HOST_PLATFORM every `ic` reads the container as its own to restart.
     readonly host?: ComposeHost;
     // The volumes and network already exist (a sandbox moved or handed over to Compose): `external: true`, so a
     // `compose down` never deletes a workspace. False for a new sandbox, whose storage Compose creates.
@@ -239,7 +239,7 @@ const environmentOf = (spec: SandboxRunSpec, inputs: ComposeInputs, image: strin
         // where LOCAL_PORT names the loopback listener's own port: pinned here, which wins over the file.
         env.set("LOCAL_PORT", String(LOCAL_PORT));
     }
-    // Tells the daemon (and `ic`, compose.rs) Compose owns this container: its updates are Compose's.
+    // Tells the daemon (and `ic`, compose.blood) Compose owns this container: its updates are Compose's.
     env.set("SANDBOX_MANAGER", COMPOSE_MANAGER);
     return env;
 };

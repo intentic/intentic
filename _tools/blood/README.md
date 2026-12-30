@@ -21,7 +21,7 @@ Blood is new and promises no compatibility before 1.0. So the compiler is pinned
 
 ## What still exists in Rust too
 
-Blood does not promise Intel Macs ([blood#179](https://github.com/anomalyco/blood/issues/179)): 0.0.28 does build ic for them, which nobody has run on one yet. It has no target for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)). So [ic](../../_hosts/ic) keeps its Rust for Intel Macs, and [mobile-core](../../_editor/mobile-core) for emulators. The desktop app is a Tauri program and builds the Rust of [pq-suite](../../_shared/pq-suite) and ic's small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
+Blood has no target for x86-64 Android ([blood#335](https://github.com/anomalyco/blood/issues/335)), so [mobile-core](../../_editor/mobile-core) keeps its Rust for emulators. The desktop app is a Tauri program and builds the Rust of [pq-suite](../../_shared/pq-suite) and [ic](../../_hosts/ic)'s small crates. In those folders `x.blood` and `x.rs` are the same thing twice: change both.
 
 ## Key files
 
@@ -39,6 +39,8 @@ Blood writes LLVM output and leaves compiling and linking to a C driver it reads
 
 - The machine's clang compiles Blood's output for every target. A package's own C is compiled against the target's headers.
 - zig links for Linux (either C library, and glibc 2.28 when `INTENTIC_GLIBC` says so) and for macOS, from any Linux.
+  Intel Macs are linked by LLVM's `ld64.lld`, since zig leaves no room for a signature there. Blood does not promise them
+  ([blood#179](https://github.com/anomalyco/blood/issues/179)) and no program of ours has been run on one.
 - Windows links against the SDK `cargo xwin` keeps, with the C runtime inside the program: a fresh Windows has no `VCRUNTIME140.dll`.
 - Android links with the NDK's clang.
 

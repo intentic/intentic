@@ -8,7 +8,7 @@ import type { SyncCommand } from "./deviceOps";
 // sitting at that machine can refuse it.
 //
 // `ic` and `intentic-machine` are spelled bare: both installers put their folder on the user's PATH, and the
-// spellings below are the CLIs' guarded verb surface (ic's main.rs says so in as many words). No `-y` anywhere: a
+// spellings below are the CLIs' guarded verb surface (ic's main.blood says so in as many words). No `-y` anywhere: a
 // person at a terminal answers the CLI's own confirmation, which the agent has nobody to answer.
 
 // Docker's name for a sandbox's container, the one prefix the machine agent and `ic` both write.

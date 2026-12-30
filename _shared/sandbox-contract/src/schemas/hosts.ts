@@ -371,7 +371,7 @@ export const DeviceFeatureSchema = z.enum([
     // installed, so an app can be installed beside it. A device without the word loses them from dpkg's list.
     "live-apply-packages",
     // (2026-12-15) The backup ops onto a drive (`backup-to`, `backups-in`, `backup-kit`, `backup-kit-open`,
-    // `set-daily-backups`) and `lastBackup` on sandbox rows: an ic that says it (ic's sandbox/backup_drive.rs).
+    // `set-daily-backups`) and `lastBackup` on sandbox rows: an ic that says it (ic's sandbox/backup_drive.blood).
     "backup-drive",
     // (2026-12-15) `restore-create`: a sandbox made from the definition its backup carries, as itself.
     "restore-create",
