@@ -30,7 +30,8 @@ fn look_into(
     let (pid, seed) = std.sys.Fs.temp_seed(volume)
     let name = helper_name("$pid", "$seed")
     let run: Vec<str> = ["run", "--rm", "--network", "none", "--log-driver", "none"]
-    if docker_data { run.push("--privileged") }
+    // As the helpers of a move between computers ([[ic.sandbox.device_move]]): Intentic OS refuses more than this right.
+    if docker_data { run.push("--cap-add=SYS_ADMIN") }
     run.append_move(["-v", "$volume:/v:ro", "--entrypoint", "$program", "--name", "$name", "$helper"])
     run.append_cloned(args.to_vec())
     let ran = ic.docker.capture_on(on, run, limit)?

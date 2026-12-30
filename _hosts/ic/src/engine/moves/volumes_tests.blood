@@ -19,6 +19,15 @@ test "the manifest's answer reads as entries and a hash" {
     assert parse_manifest("a b") is .None
 }
 
+test "a Docker engine's own data is listed without every right, which Intentic OS gives no container" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        bounded.Script.on("docker run --rm", bounded.said("2\nabc  -\n"))
+        assert manifest(.Inherited, "v", "tools:1", true)? == Manifest { files: 2, hash: "abc" }
+        let ran = bounded.Script.lines()
+        assert ran.len() == 1 && ran[0].contains(" --cap-add=SYS_ADMIN -v v:/v:ro ") && !ran[0].contains("--privileged")
+    }
+}
+
 test "a look into a volume that outlives its limit is ended on the engine too" {
     provide { ic.fake.Docker, std.sys.Clock.Test } {
         bounded.Script.on("docker run --rm", bounded.hung())

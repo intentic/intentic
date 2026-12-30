@@ -53,6 +53,8 @@ test "a container as every program asks for one" {
     ] {
         assert container(host) == ""
     }
+    // A trusted sandbox with a graphics card, as `ic` makes it on a PC with the desktop.
+    assert container(r#""Binds":["/run/user/1000/intentic/screen/sandbox-a:/run/intentic/screen:ro","intentic-docker-a:/var/lib/docker","/var/home/intentic/.intentic/keys/at-rest-a.key:/run/secrets/intentic-at-rest-key:ro","/var/home/intentic/Downloads:/run/intentic/pc-downloads"],"LogConfig":{"Type":"json-file","Config":{"max-file":"3","max-size":"10m"}},"NetworkMode":"intentic-workspace-a","PortBindings":{"8788/tcp":[{"HostIp":"127.0.0.1","HostPort":"29359"}]},"RestartPolicy":{"Name":"unless-stopped","MaximumRetryCount":0},"CapAdd":["SYS_ADMIN","SYS_PTRACE"],"Dns":["1.1.1.1"],"ExtraHosts":["host.docker.internal:host-gateway"],"GroupAdd":["105"],"Privileged":false,"SecurityOpt":null,"ShmSize":4294967296,"Runtime":"runc","Memory":12884901888,"MemorySwap":16106127360,"Devices":[{"PathOnHost":"/dev/dri/renderD128","PathInContainer":"/dev/dri/renderD128","CgroupPermissions":"rwm"},{"PathOnHost":"/dev/ntsync","PathInContainer":"/dev/ntsync","CgroupPermissions":"rwm"}],"DeviceRequests":[{"Driver":"","Count":-1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":{}}],"MaskedPaths":null,"ReadonlyPaths":null,"Init":true"#) == ""
     // Docker's own programs send the names an older engine had, empty.
     assert container_refused(r#"{"Image":"a","HostConfig":null}"#) is .None
 }
