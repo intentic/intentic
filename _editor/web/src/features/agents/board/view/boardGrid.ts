@@ -144,18 +144,18 @@ const LEDGER_PLACE = {
 } satisfies Record<FleetLane, Record<FleetLane, string>>;
 
 const SHARED = `grid-rows-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)]`;
-// THE GAP BETWEEN LANES IS A SHARE OF THE BOARD, never of the window: 3% of its width, a tenth of a lane where three stand. It
-// is the same share for two lanes, so it stays put as an emptied lane gives its column away, and it follows the board as the
-// chat's edge is dragged. Until 2026-12-31 it was 36px on every board of a wide window: an eighth of a lane beside the docked
-// chat, loose where the cards were short of width, and a twentieth with the chat folded away, where wide lanes ran together.
+// THE GAP BETWEEN LANES FOLLOWS THE BOARD, never the window, and moves with it as the chat's edge is dragged. On a small board
+// (up to some 60rem, a 1600px screen beside the docked chat) it is the board's own sides, so the lanes stand evenly in it and
+// the cards get the width; from there it grows faster than the sides, to a tenth of a lane once the chat is folded away, where
+// wide lanes would run together. Until 2026-12-31 it was 36px on every board of a wide window.
 // Its ends answer to what does not grow with the board:
-// - never under 1.75 of the cards' gap (`gap-4`): columns read as columns only where the gap between them is plainly wider
+// - never under 1.5 of the cards' gap (`gap-4`): columns read as columns only where the gap between them is plainly wider
 //   than the one between cards. At 24px beside cards 18px apart the board was one grid of some twenty boxes (2026-12-27).
 // - never over 4.5rem, past which the lanes of a 4K board drift apart.
-// The board's sides are two thirds of it. Percentages, not container units, which would need a `container-type` over the
-// cards; the browser answers `column-gap` with that share and not its pixels, so laneBox.ts reads the gap off the columns.
-export const LANE_GAP = `gap-x-[clamp(1.75rem,3.1%,4.5rem)]`;
-export const LANE_SIDES = `px-[clamp(1.125rem,2%,3rem)]`;
+// Percentages, not container units, which would need a `container-type` over the cards; the browser answers `column-gap` with
+// that share and not its pixels, so laneBox.ts reads the gap off the columns.
+export const LANE_GAP = `gap-x-[clamp(1.5rem,3.7%_-_0.625rem,4.5rem)]`;
+export const LANE_SIDES = `px-[clamp(1.5rem,2%,3rem)]`;
 const COLUMNS = `${LANE_GAP} pt-5 pb-6`;
 // DOWN A LANE THE GAPS STEP UP WITH WHAT THEY PART: cards of a group (`gap-4`), groups of a lane (`gap-6`, AgentsView), lanes:
 // these, under the lane's own foot (`pb-2.5`) and over its header. A mini or tile board has no pixels for the last two.

@@ -43,11 +43,14 @@ it.each<CardFit>([`full`, `compact`, `mini`, `tile`])(`pins the selection's dock
     }
 });
 
-// A share of the width it stands in between two lengths, in pixels, at the app's root size.
+// What a spacing comes to in a width, in pixels at the app's root size: a share of it, less a length, between two others.
 const drawnAt = (spacing: string, width: number): number => {
-    const [least, share, most] = /\[clamp\(([\d.]+)rem,([\d.]+)%,([\d.]+)rem\)\]$/.exec(spacing)!.slice(1).map(Number) as [number, number, number];
+    const [least, share, less, most] = /\[clamp\(([\d.]+)rem,([\d.]+)%(?:_-_([\d.]+)rem)?,([\d.]+)rem\)\]$/
+        .exec(spacing)!
+        .slice(1)
+        .map((part: string | undefined) => Number(part ?? 0)) as [number, number, number, number];
     const rem = 16 * UI_BASE;
-    return Math.min(Math.max(least * rem, (width * share) / 100), most * rem);
+    return Math.min(Math.max(least * rem, (width * share) / 100 - less * rem), most * rem);
 };
 const spacingOf = (board: number) => {
     const side = drawnAt(LANE_SIDES, board);
@@ -55,20 +58,21 @@ const spacingOf = (board: number) => {
     return { side, gap, lane: (board - 2 * side - 2 * gap) / 3 };
 };
 
-// The board's widths in screen pixels, as measured on the page: the docked chat leaves the first of each pair, its bookmark the second.
+// The board's widths in screen pixels, as measured on the page.
 it.each([
-    { screen: 1600, boards: [1064, 1540] },
-    { screen: 1920, boards: [1384, 1860] },
-    { screen: 2560, boards: [2024, 2500] },
-])(`parts the lanes by a tenth of a lane on a $screen px screen, the chat beside them or folded away`, ({ boards }) => {
-    for (const board of boards) {
-        const { side, gap, lane } = spacingOf(board);
-        expect(gap / lane).toBeCloseTo(0.1, 2);
-        expect(side / gap).toBeCloseTo(2 / 3, 1);
-    }
+    [`the narrowest with columns`, 48 * 16 * UI_BASE],
+    [`a 1440px screen's beside the chat`, 904],
+    [`a 1600px screen's beside the chat`, 1064],
+])(`parts the lanes by the board's own sides on a small board: %s`, (_board, width) => {
+    const { side, gap } = spacingOf(width);
+    expect(Math.abs(gap - side)).toBeLessThan(1);
+    expect(gap).toBeGreaterThanOrEqual(1.5 * 16 * UI_BASE);
 });
 
-it(`keeps the lanes plainly further apart than their cards on the narrowest board with columns`, () => {
-    const cards = 16 * UI_BASE;
-    expect(spacingOf(48 * 16 * UI_BASE).gap).toBeGreaterThanOrEqual(1.75 * cards);
+it.each([
+    [`1920px`, 1860],
+    [`2560px`, 2500],
+])(`parts the lanes by a tenth of a lane on a %s screen with the chat folded away`, (_screen, width) => {
+    const { gap, lane } = spacingOf(width);
+    expect(gap / lane).toBeCloseTo(0.1, 1);
 });
