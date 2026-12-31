@@ -164,20 +164,29 @@ export const dropStaleEnginePids = async (
     return dropped;
 };
 
+// What the panel-docker session runs: dockerd, and again whenever it fails or is killed, after 1, 2, 4… up to 64 s. Nothing
+// else watches it: until 2026-12-31 one failed start left the sandbox without Docker until somebody came looking. Asked to stop,
+// dockerd ends with 0, and so does this.
+export const ENGINE_COMMAND = 'w=1; until dockerd; do echo "dockerd ended, starting it again in $w s"; sleep $w; w=$((w < 60 ? w * 2 : w)); done';
+
+// Whether the last start went unanswered for its 30 s: the session stays, so `running` alone would read as starting for good.
+let unanswered = false;
+
 // Starts dockerd as the panel-docker session and waits for it to answer; false on timeout (output stays in the panel
-// terminal either way).
+// terminal either way, and the session goes on trying).
 const startDockerd = async (ctx: CapabilityCtx): Promise<boolean> => {
     const dropped = await dropStaleEnginePids();
     if (dropped.length > 0) {
         ctx.logger.info({ files: dropped }, "docker: removed pid files of an engine that no longer runs");
     }
-    await ctx.panels.start(DOCKER_PANEL_KEY, { command: "dockerd", cwd: ctx.workspace.root });
+    await ctx.panels.start(DOCKER_PANEL_KEY, { command: ENGINE_COMMAND, cwd: ctx.workspace.root });
     // allow(product-polling): dockerd signals readiness only to systemd, which this container lacks; bounded to its 30 s start
-    if (await pollUntil(dockerUp, { intervalMs: 1_000, timeoutMs: 30_000 })) {
+    unanswered = !(await pollUntil(dockerUp, { intervalMs: 1_000, timeoutMs: 30_000 }));
+    if (!unanswered) {
         ctx.logger.info("docker: daemon started");
         return true;
     }
-    ctx.logger.warn("docker: dockerd did not become ready within 30s, its output is in the panel-docker terminal");
+    ctx.logger.warn("docker: dockerd did not become ready within 30s and is tried again, its output is in the panel-docker terminal");
     return false;
 };
 
@@ -340,10 +349,14 @@ export const dockerHandler: CapabilityHandler = {
             return { state: "error", detail: "GPU access: unsupported on hosted sandboxes" };
         }
         if (await dockerUp()) {
+            unanswered = false;
             return worst(await optionStatuses(config)) ?? { state: "active" };
         }
         if (!(await privileged())) {
             return unprivilegedStatus(config);
+        }
+        if (unanswered) {
+            return { state: "error", detail: "The Docker Engine does not start. It is tried again every minute; the panel-docker terminal says why." };
         }
         if (ctx.panels.running(DOCKER_PANEL_KEY)) {
             return { state: "pending", detail: "starting", settling: true };

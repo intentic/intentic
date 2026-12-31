@@ -19,6 +19,7 @@ import { agentsAtWork } from "./cases/agents-at-work.js";
 import { bootGitHangs } from "./cases/boot-git-hangs.js";
 import { daemonFrozen, daemonKilled } from "./cases/daemon.js";
 import { diskFull } from "./cases/disk-full.js";
+import { engineKilled } from "./cases/engine.js";
 import { EXTENSION_CASES } from "./cases/extensions.js";
 import { daemonKilledMidway, filesdKilled, shareHangs } from "./cases/files.js";
 import { forkLoop } from "./cases/fork-loop.js";
@@ -55,6 +56,7 @@ const ALL: readonly FaultCase[] = [
     shareHangs,
     tmuxKilled,
     agentsTmuxKilled,
+    engineKilled,
     ...MEMORY_CASES,
     forkLoop,
     diskFull,

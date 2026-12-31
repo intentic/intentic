@@ -13,6 +13,7 @@ import {
     WATCHED_MS,
     wentOn,
 } from "../case.js";
+import { engineAnswers, startEngine } from "./engine.js";
 
 // The sandbox keeps the owner's terminals and dev servers on tmux's own server and agents' commands on one of their own
 // (_sandbox/sandbox/src/terminal/servers/tmux-servers.ts).
@@ -22,24 +23,6 @@ const TERMINAL_WITHIN_MS = 15_000;
 const AGAIN_WITHIN_MS = 5_000;
 // The daemon reads which sessions there are this long after tmux says one came, and names the ones that went from that.
 const LISTED_AFTER_MS = 7_000;
-
-const startEngine = async (box: Box): Promise<void> => {
-    const { status, body } = await box.hand.ask({
-        method: "POST",
-        path: "/capabilities",
-        body: { id: "docker", kind: "docker", config: {} },
-        timeoutMs: 60_000,
-    });
-    if (status !== 200 || !(await engineAnswers(box))) {
-        throw new Error(`the sandbox's Docker Engine did not start, so there is none to lose: ${String(status)} ${body.slice(-400)}`);
-    }
-};
-
-const engineAnswers = (box: Box): Promise<boolean> =>
-    box.exec("docker info --format '{{.ServerVersion}}'").then(
-        (version) => /^\d/u.test(version),
-        () => false,
-    );
 
 const COMMAND = "sleep 901";
 const isCommand = ({ args }: RunningProcess): boolean => args === COMMAND;
