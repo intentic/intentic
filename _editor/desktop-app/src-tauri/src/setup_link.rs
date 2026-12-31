@@ -2723,8 +2723,8 @@ L"}"#,
                 WindowVerb::Mode(crate::state::Mode::Dark, Some(crate::state::Look::Sanctum)),
             ),
             (
-                "intentic://window?do=mode&mode=light&look=system",
-                WindowVerb::Mode(crate::state::Mode::Light, Some(crate::state::Look::System)),
+                "intentic://window?do=mode&mode=light&look=light",
+                WindowVerb::Mode(crate::state::Mode::Light, Some(crate::state::Look::Light)),
             ),
             // A look this app cannot name is no look; the scheme beside it still counts.
             (

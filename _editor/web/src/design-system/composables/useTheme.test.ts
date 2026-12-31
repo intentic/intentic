@@ -1,36 +1,11 @@
 import "@intentic/testing/dom";
 import { freshImport, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 
-// The scheme is the one preference with THREE states and two of them spell the same attribute: `system` is the
-// default, and the only value that can move without anybody choosing. Light is what a browser that will not say
-// gets — `no-preference` matches neither query, which is what jsdom's own matchMedia already models.
-
-// The module reads the OS query, the announcement and storage once, at module scope, so each case needs its own
-// evaluation of it; freshImport takes a URL, which is what the package subpath resolves to.
+// The module reads the announcement and storage once, at module scope, so each case needs its own evaluation of it;
+// freshImport takes a URL, which is what the package subpath resolves to.
 const THEME = import.meta.resolve("@intentic/ui/theme");
 const load = () => freshImport<typeof import("@intentic/ui/theme")>(THEME, import.meta.url);
 const root = () => document.documentElement;
-
-/** A `prefers-color-scheme` the test can flip; jsdom's own never matches and never changes. */
-const systemIs = (scheme: "light" | "dark") => {
-    const listeners = new Set<(event: { matches: boolean }) => void>();
-    let dark = scheme === `dark`;
-    stubGlobal(`matchMedia`, (query: string) => ({
-        get matches(): boolean {
-            return dark && query.includes(`dark`);
-        },
-        addEventListener: (_name: string, listener: (event: { matches: boolean }) => void): void => void listeners.add(listener),
-        removeEventListener: (_name: string, listener: (event: { matches: boolean }) => void): void => void listeners.delete(listener),
-    }));
-    return {
-        flip: (next: "light" | "dark"): void => {
-            dark = next === `dark`;
-            for (const listener of listeners) {
-                listener({ matches: dark });
-            }
-        },
-    };
-};
 
 beforeEach(() => {
     localStorage.clear();
@@ -39,40 +14,44 @@ beforeEach(() => {
 });
 
 describe(`the scheme nobody has chosen`, () => {
-    // The whole point of holding `system` rather than resolving it once: an OS that flips at dusk carries the app.
-    it(`repaints when the system flips under it`, async () => {
-        const os = systemIs(`light`);
+    it.each([null, `system`])(`is dark on a light system, with %s stored`, async (stored) => {
+        stubGlobal(`matchMedia`, (query: string) => ({ matches: query.includes(`light`), addEventListener: () => undefined, removeEventListener: () => undefined }));
+        if (stored !== null) {
+            localStorage.setItem(`ui-color-scheme`, stored);
+        }
         const { useTheme } = await load();
 
-        os.flip(`dark`);
-
         expect(useTheme().scheme.value).toBe(`dark`);
+        expect(useTheme().storedChoice.value).toBeNull();
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
-        // Following is not choosing: nothing is written down, so the next flip is still the OS's to make.
-        expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(stored);
     });
 });
 
 describe(`a scheme somebody chose`, () => {
-    it(`outranks the system, and stops following it`, async () => {
-        const os = systemIs(`dark`);
+    it(`is worn and stored`, async () => {
         const { useTheme } = await load();
 
         useTheme().set(`light`);
-        os.flip(`light`);
-        os.flip(`dark`);
 
         expect(useTheme().scheme.value).toBe(`light`);
         expect(root().hasAttribute(`data-mode`)).toBe(false);
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`light`);
+    });
+
+    it(`is stored even where it is the one already worn`, async () => {
+        const { useTheme } = await load();
+
+        useTheme().set(`dark`);
+
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
     });
 });
 
 // The desktop app's own faces stand INSIDE a workspace and are handed its scheme by the binary before they paint
 // (windows.rs `face_init_script`); that is a fact about the window, not a preference this page may hold.
 describe(`a scheme the desktop app announced`, () => {
-    it(`outranks both the setting and the system`, async () => {
-        systemIs(`light`);
+    it(`outranks the setting`, async () => {
         localStorage.setItem(`ui-color-scheme`, `light`);
         stubGlobal(`__INTENTIC_MODE__`, `dark`);
         const { useTheme } = await load();
@@ -85,8 +64,7 @@ describe(`a scheme the desktop app announced`, () => {
 // The Android app hands its WebView the look it wears (web's app/environments/nativeApp.ts). Worn, never stored: the
 // reader's own choice is still underneath once it is handed back.
 describe(`a scheme the Android app handed over`, () => {
-    it(`outranks the setting and the system, and writes nothing`, async () => {
-        systemIs(`light`);
+    it(`outranks the setting, and writes nothing`, async () => {
         localStorage.setItem(`ui-color-scheme`, `light`);
         const { useTheme } = await load();
 

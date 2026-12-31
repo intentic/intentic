@@ -8,11 +8,11 @@ import android.view.ContextThemeWrapper
 import dev.intentic.app.R
 
 /**
- * The look the app wears, one of the web's (Settings ▸ Appearance): `system` follows the phone, `light` and `dark` pin a
- * scheme, and `sanctum`, `silver` and `sunset` are the web's dark skins; Sunset is the default. The native screens have
- * two night looks (scripts/theme.mjs): Sunset's own slate, and Sanctum's stone, which `dark`, `sanctum` and `silver` draw
- * as. The web's settings change it (the WebView's `setLook`), it is kept across starts, and the WebView is handed it on
- * its first load.
+ * The look the app wears, one of the web's (Settings ▸ Appearance): `sunset`, the default, `silver`, and `dark` and
+ * `light`, which the settings call Sanctum dark and Sanctum light. None follows the phone's own day and night. The native
+ * screens have two night looks (scripts/theme.mjs): Sunset's own slate, and Sanctum's stone, which `dark` and `silver`
+ * draw as. The web's settings change it (the WebView's `setLook`), it is kept across starts, and the WebView is handed it
+ * on its first load.
  *
  * Android picks a set of colours by the phone's configuration, which knows day and night and no third. So under Sunset an
  * activity's own configuration also says a country code no network has ([DUSK]), and Sunset's colours are the resources for it
@@ -23,13 +23,16 @@ object Looks {
     private const val PREFS = "look"
     private const val KEY = "look"
     private const val DUSK = 998
-    val NAMES = setOf("system", "light", "dark", "sanctum", "silver", "sunset")
+    private val NAMES = setOf("sunset", "dark", "light", "silver")
+
+    /** What a phone may have kept from before: a skin's own name, and System, which followed the phone until 2026-12-31. */
+    private val OLDER = mapOf("sanctum" to "dark", "system" to DEFAULT)
 
     @Volatile var name = DEFAULT
         private set
 
-    /** Night over the phone's own setting, or null to follow it. */
-    @Volatile var night: Boolean? = null
+    /** Whether the look is a night one, whatever the phone's own setting. */
+    val night: Boolean get() = name != "light"
 
     /** Moves on with every change, so a screen made before it knows to be made again. */
     @Volatile var generation = 0
@@ -39,17 +42,13 @@ object Looks {
         choose(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, DEFAULT) ?: DEFAULT, null)
     }
 
-    /** Wears [look] app-wide, and keeps it when [context] is given. A word not among [NAMES] is ignored. */
-    fun choose(look: String, context: Context?) {
+    /** Wears the look [said] names app-wide, and keeps it when [context] is given. A word not among [NAMES] is ignored. */
+    fun choose(said: String, context: Context?) {
+        val look = OLDER[said] ?: said
         if (look !in NAMES) return
         context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY, look)?.apply()
         if (look == name && generation > 0) return
         name = look
-        night = when (look) {
-            "light" -> false
-            "dark", "sanctum", "silver", "sunset" -> true
-            else -> null
-        }
         generation++
     }
 
@@ -58,14 +57,9 @@ object Looks {
 
     /** Called from an activity's attachBaseContext, before anything reads its resources. */
     fun apply(activity: ContextThemeWrapper, base: Configuration) {
-        val night = night
-        val trial = trial
-        if (night == null && trial == null) return
-        val worn = if (trial == null) Configuration() else Configuration(trial)
-        if (night != null) {
-            val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-            worn.uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
-        }
+        val worn = trial?.let { Configuration(it) } ?: Configuration()
+        val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        worn.uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
         if (name == "sunset") worn.mcc = DUSK
         activity.applyOverrideConfiguration(worn)
     }
@@ -83,7 +77,6 @@ object Looks {
             when (name) {
                 "sunset" -> R.style.Starting_Sunset
                 "light" -> R.style.Starting_Light
-                "system" -> R.style.Starting
                 else -> R.style.Starting_Dark
             },
         )

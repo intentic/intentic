@@ -135,8 +135,8 @@ test("the scheme and the look are announced only inside the app", async () => {
     expect(browser()).toEqual([]);
     const links = page(inApp);
     announceDesktopMode(`light`);
-    announceDesktopMode(`dark`, `sanctum`);
-    expect(links()).toEqual([`intentic://window?do=mode&mode=light`, `intentic://window?do=mode&mode=dark&look=sanctum`]);
+    announceDesktopMode(`dark`, `silver`);
+    expect(links()).toEqual([`intentic://window?do=mode&mode=light`, `intentic://window?do=mode&mode=dark&look=silver`]);
 });
 
 /* THE ACCOUNT'S SANDBOXES, handed to the app for its local windows. The app drops a whole list for one row it cannot take

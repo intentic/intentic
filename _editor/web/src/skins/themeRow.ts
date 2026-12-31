@@ -1,64 +1,42 @@
-import type { ColorScheme, SchemeChoice } from "@intentic/ui/theme";
+import type { ColorScheme } from "@intentic/ui/theme";
 
 // Also bundled into the inline script that runs before the first paint. Keep this module free of Vue and storage.
+// In the order Settings offers them, the default first. It calls `dark` Sanctum dark and `light` Sanctum light; the names
+// here are the ones the desktop and Android apps keep and send, so they stay.
 const LOOKS = {
-    system: { scheme: `system`, skin: `system` },
-    light: { scheme: `light`, skin: `none` },
-    dark: { scheme: `dark`, skin: `sanctum` },
-    silver: { scheme: `dark`, skin: `silver` },
     sunset: { scheme: `dark`, skin: `sanctum-sunset` },
+    dark: { scheme: `dark`, skin: `sanctum` },
+    light: { scheme: `light`, skin: `none` },
+    silver: { scheme: `dark`, skin: `silver` },
 } as const;
 
 export type ThemeRow = keyof typeof LOOKS;
-export type SkinChoice = (typeof LOOKS)[ThemeRow][`skin`];
-type Skin = Exclude<SkinChoice, "system">;
 interface ThemeLook {
-    readonly scheme: SchemeChoice;
-    readonly skin: SkinChoice;
+    readonly scheme: ColorScheme;
+    readonly skin: (typeof LOOKS)[ThemeRow][`skin`];
 }
+
+/** Worn until somebody chooses. */
+const DEFAULT_LOOK: ThemeRow = `sunset`;
 
 export const THEME_ROW = Object.keys(LOOKS) as readonly ThemeRow[];
 export const themeRowLook = (row: ThemeRow): ThemeLook => LOOKS[row];
 
-/** Older native builds call Dark by the name of its skin. */
-export const lookName = (value: unknown): ThemeRow | undefined => (value === `sanctum` ? `dark` : THEME_ROW.find((row) => row === value));
+/** Older native builds call Sanctum dark by its skin's name, and may still say System, which is gone. */
+const OLDER_NAMES: ReadonlyMap<unknown, ThemeRow> = new Map([
+    [`sanctum`, `dark`],
+    [`system`, DEFAULT_LOOK],
+]);
+export const lookName = (value: unknown): ThemeRow | undefined => OLDER_NAMES.get(value) ?? THEME_ROW.find((row) => row === value);
 
-const rowForSkin = (skin: string | null) => THEME_ROW.find((row) => LOOKS[row].skin === skin);
-const isDarkSkin = (skin: SkinChoice): skin is Exclude<Skin, "none"> => skin !== `none` && skin !== `system`;
-
-/** Absence is distinct from an explicit System choice. Older browsers may have saved only a skin. */
-export const resolveLook = (scheme: string | null, skin: string | null): ThemeLook => {
-    if (scheme === null && skin === null) {
-        return LOOKS.sunset;
-    }
-    const selected = rowForSkin(skin);
-    const choice = selected === undefined ? `system` : LOOKS[selected].skin;
-    if (scheme === null && isDarkSkin(choice)) {
-        return { scheme: `dark`, skin: choice };
-    }
-    return { scheme: scheme === `light` || scheme === `dark` ? scheme : `system`, skin: choice };
-};
-
-/** Whether the app is the whole screen, on Intentic OS: its own word, as it says it before a page loads. */
-export const onOwnScreen = (): boolean => window[`__INTENTIC_DESKTOP__`]?.osScreen === true;
-
-/** On Intentic OS (`own`) System is the system's own look, Sunset: the app is the whole of it, with no light of another's to
- *  follow. The app says the same of what it draws itself (state.rs `own_look`). */
-export const systemScheme = (dark: boolean, own: boolean): ColorScheme => (own || dark ? `dark` : `light`);
-
-export const wornSkin = (scheme: ColorScheme, skin: SkinChoice, own = false): Skin => {
-    if (isDarkSkin(skin)) {
-        return skin;
-    }
+/**
+ * The look the two stored halves make; one may be missing or unreadable. A light scheme is Sanctum light whatever skin is
+ * beside it. A stored `system` counts as no choice: until 2026-11 every link from intentic.dev wrote one into the browser.
+ */
+export const resolveLook = (scheme: string | null, skin: string | null): ThemeRow => {
     if (scheme === `light`) {
-        return LOOKS.light.skin;
+        return `light`;
     }
-    return own && skin === `system` ? LOOKS.sunset.skin : LOOKS.dark.skin;
-};
-
-export const themeRowValue = (scheme: SchemeChoice, choice: SkinChoice, skin: Skin): ThemeRow => {
-    if (scheme === `system` && choice === `system`) {
-        return `system`;
-    }
-    return skin === `none` ? scheme : (rowForSkin(skin) ?? scheme);
+    const skinned = THEME_ROW.find((row) => row !== `light` && LOOKS[row].skin === skin);
+    return skinned ?? (scheme === `dark` ? `dark` : DEFAULT_LOOK);
 };

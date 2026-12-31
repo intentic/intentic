@@ -509,7 +509,7 @@ export {
     storedPreference,
     textPreference,
 } from "./composables/preference.js";
-export { type SchemeChoice, useTheme } from "./composables/useTheme.js";
+export { useTheme } from "./composables/useTheme.js";
 // The swatch picker and the ladder it picks from (a sandbox's colour, a preset logo's glyph): every pick at one lightness.
 export { default as ColorPicker } from "./components/forms/ColorPicker.vue";
 export { DEFAULT_SWATCH, SWATCHES, nearestSwatch, swatchHex } from "./lib/themeColor.js";

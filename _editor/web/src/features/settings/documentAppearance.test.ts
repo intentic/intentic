@@ -61,9 +61,9 @@ describe(`installDocumentAppearance`, () => {
         expect(root().getAttribute(attribute)).toBe(raw);
     });
 
-    // The Theme row's Light stores both halves. Dark is Sanctum (2026-12-03), so `none` is plain only under a light
-    // scheme, and the scheme is one instance per window that an earlier case may have left dark.
-    it(`drops a skin back to none when Light is chosen`, async () => {
+    // Sanctum light stores both halves, and `none` is plain only under a light scheme: the scheme is one instance per window
+    // that an earlier case may have left dark.
+    it(`drops a skin back to none when Sanctum light is chosen`, async () => {
         localStorage.setItem(`ui-skin`, `sanctum`);
         await boot();
         changeElsewhere(`ui-color-scheme`, `light`);

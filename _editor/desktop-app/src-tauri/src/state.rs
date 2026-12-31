@@ -80,8 +80,8 @@ impl Mode {
     }
 }
 
-/// The look the reader keeps, as the editor's Theme row names it (web `skins/themeRow.ts`): one of five,
-/// where [`Mode`] is only the light it resolves to. Kept because the app's pages live on different origins — the
+/// The look the reader keeps, as the editor's Theme row names it (web `skins/themeRow.ts`), where [`Mode`] is only the
+/// light it is in. Kept because the app's pages live on different origins — the
 /// workspace on the platform's, every local window and the sandbox face on the app's own bundle — and each origin has
 /// a storage of its own: a look chosen in one was nothing to the next, so a first sandbox opened in the light of an
 /// arriving profile under a reader the app had just shown sanctum (2026-10-25). Every page is handed this before it
@@ -89,11 +89,12 @@ impl Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Look {
-    System,
     Light,
     Dark,
     Sanctum,
     Silver,
+    /// What a page opens in until somebody chooses. System, which followed the desktop's light until 2026-12-31, is read as it.
+    #[serde(alias = "system")]
     Sunset,
 }
 
@@ -101,19 +102,17 @@ impl Look {
     /// The wire spelling, on a link and in the page's own Theme row.
     pub fn parse(value: &str) -> Option<Look> {
         match value {
-            "system" => Some(Look::System),
             "light" => Some(Look::Light),
             "dark" => Some(Look::Dark),
             "sanctum" => Some(Look::Sanctum),
             "silver" => Some(Look::Silver),
-            "sunset" => Some(Look::Sunset),
+            "sunset" | "system" => Some(Look::Sunset),
             _ => None,
         }
     }
 
     pub fn id(self) -> &'static str {
         match self {
-            Look::System => "system",
             Look::Light => "light",
             Look::Dark => "dark",
             Look::Sanctum => "sanctum",
@@ -123,21 +122,11 @@ impl Look {
     }
 }
 
-/// What the app draws of its own beside the reader's pages: the look, and the light it resolves to.
+/// What the app draws of its own beside the reader's pages: the look, and the light it is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Worn {
     pub look: Look,
     pub mode: Mode,
-}
-
-/// `look` where the app is the whole system (`kiosk`, Intentic OS's screen): there System is the system's own look, Sunset,
-/// with no light of another's to follow. The editor's pages have the same rule (web `skins/themeRow.ts`). Pure.
-fn own_look(look: Look, kiosk: bool) -> Look {
-    if kiosk && look == Look::System {
-        Look::Sunset
-    } else {
-        look
-    }
 }
 
 /// What is worn where a page last announced `mode` and `look`: until one has, Sunset, which every page opens in. Pure.
@@ -148,7 +137,6 @@ fn worn(mode: Option<Mode>, look: Option<Look>) -> Worn {
         None => Look::Sunset,
     };
     let mode = match look {
-        Look::System => mode.unwrap_or(Mode::Light),
         Look::Light => Mode::Light,
         Look::Dark | Look::Sanctum | Look::Silver | Look::Sunset => Mode::Dark,
     };
@@ -605,10 +593,9 @@ impl AppState {
         true
     }
 
-    /// The look a page last announced, which the next page built is handed ([`own_look`]).
+    /// The look a page last announced, which the next page built is handed.
     pub fn ui_look(&self) -> Option<Look> {
-        let held = *self.ui_look.lock().unwrap();
-        held.map(|look| own_look(look, crate::machine::kiosk()))
+        *self.ui_look.lock().unwrap()
     }
 
     /// Remember the look a page announced beside its scheme. Written only when it changed, as the scheme is.
@@ -1033,10 +1020,6 @@ mod tests {
         let is = |look, mode| Worn { look, mode };
         assert_eq!(worn(None, None), is(Look::Sunset, Mode::Dark));
         assert_eq!(
-            worn(Some(Mode::Light), Some(Look::System)),
-            is(Look::System, Mode::Light)
-        );
-        assert_eq!(
             worn(Some(Mode::Dark), Some(Look::Silver)),
             is(Look::Silver, Mode::Dark)
         );
@@ -1047,17 +1030,20 @@ mod tests {
         );
     }
 
-    /* A COMPUTER SET UP WHILE SYSTEM WAS THE DEFAULT still holds it, and Intentic OS has no system but the app. */
+    /* A COMPUTER SET UP WHILE SYSTEM WAS THE DEFAULT still holds it, beside whatever light its page resolved it to then. */
     #[test]
-    fn system_on_intentic_os_is_its_own_look() {
-        assert_eq!(own_look(Look::System, true), Look::Sunset);
-        assert_eq!(own_look(Look::System, false), Look::System);
-        assert_eq!(own_look(Look::Light, true), Look::Light);
-        assert_eq!(
-            worn(Some(Mode::Light), Some(own_look(Look::System, true))).mode,
-            Mode::Dark,
-            "whatever light the page resolved it to then"
-        );
+    fn a_kept_system_is_sunset() {
+        let dir = std::env::temp_dir().join(format!("intentic-system-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp config dir");
+        std::fs::write(dir.join("ui-look.json"), "\"system\"").expect("write");
+        std::fs::write(dir.join("ui-mode.json"), "\"light\"").expect("write");
+        let sunset = Worn {
+            look: Look::Sunset,
+            mode: Mode::Dark,
+        };
+        assert_eq!(state_in(&dir).worn(), sunset);
+        assert_eq!(Look::parse("system"), Some(Look::Sunset));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1090,7 +1076,6 @@ mod tests {
         );
         assert_eq!(state_in(&dir).ui_look(), Some(Look::Sanctum));
         for look in [
-            Look::System,
             Look::Light,
             Look::Dark,
             Look::Sanctum,

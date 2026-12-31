@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PROFILE_COOKIE, PROFILE_IDS, PROFILE_PARAM, PROFILE_STORAGE_KEY } from "@intentic/constants";
-import { THEME_ROW, type ThemeRow, themeRowLook, wornSkin } from "./skins/themeRow";
+import { THEME_ROW, type ThemeRow, themeRowLook } from "./skins/themeRow";
 import { bootScript } from "./bootScript.test-helper";
 
 const read = (path: string): string => readFileSync(resolve(import.meta.dirname, path), `utf8`);
@@ -25,10 +25,6 @@ interface Browser {
     readonly app?: { readonly look: () => string };
     /** The look the desktop app hands every page it builds before any script runs (windows/mode.rs `look_init_script`). */
     readonly desktopLook?: string;
-    /** The light it says that look is in, on a card of its own (windows/mode.rs `face_init_script`). */
-    readonly desktopMode?: string;
-    /** That app is the whole screen, on Intentic OS (windows/scripts.rs). */
-    readonly osScreen?: boolean;
     readonly carried?: { version: number; values: Record<string, string | null> };
     readonly name?: string;
 }
@@ -72,9 +68,7 @@ const boot = (path: string, browser: Browser = {}, os: Os = `light`, script = SC
         sessionStorage: storageOver({ ...browser.tab }),
         intenticNative: browser.app,
         __INTENTIC_LOOK__: browser.desktopLook,
-        __INTENTIC_MODE__: browser.desktopMode,
         __INTENTIC_WEAR__: undefined as (() => void) | undefined,
-        __INTENTIC_DESKTOP__: browser.osScreen === undefined ? undefined : { osScreen: browser.osScreen },
         __INTENTIC_PREFS__: browser.carried,
         name: browser.name,
         ...(os === `silent` ? {} : { matchMedia: (query: string) => ({ matches: os === `dark` && query.includes(`dark`) }) }),
@@ -83,8 +77,8 @@ const boot = (path: string, browser: Browser = {}, os: Os = `light`, script = SC
     new Function(`globalThis`, `document`, `window`, `navigator`, script)(window, document, window, { languages: [`en`] });
     const look = () => [worn.get(`data-mode`), worn.get(`data-skin`)];
     /** What the page wears once the app has set `handed` on it and asked it to paint again. */
-    const wear = (handed: { readonly look: string; readonly mode: string }) => {
-        Object.assign(window, { __INTENTIC_LOOK__: handed.look, __INTENTIC_MODE__: handed.mode });
+    const wear = (handed: string) => {
+        Object.assign(window, { __INTENTIC_LOOK__: handed });
         window[`__INTENTIC_WEAR__`]?.();
         return look();
     };
@@ -95,13 +89,12 @@ const DAYLIGHT = [undefined, undefined];
 const SANCTUM = [`dark`, `sanctum`];
 const SUNSET = [`dark`, `sanctum-sunset`];
 
-/** What a Theme row look resolves to on a screen: useTheme's and useSkin's own rule. */
-const wornOf = (row: ThemeRow, os: Os) => {
+/** What the first frame of a look is dressed in. */
+const wornOf = (row: ThemeRow) => {
     const { scheme, skin } = themeRowLook(row);
-    const dark = scheme === `system` ? os === `dark` : scheme === `dark`;
-    const worn = wornSkin(dark ? `dark` : `light`, skin);
-    return [dark ? `dark` : undefined, worn === `none` ? undefined : worn];
+    return [scheme === `dark` ? scheme : undefined, skin === `none` ? undefined : skin];
 };
+/** Each look, under each light the OS may be in: no look follows it. */
 const EVERY_LOOK = THEME_ROW.flatMap((row) => ([`light`, `dark`] as const).map((os) => [row, os] as const));
 
 /** A link into the app that names a profile, as intentic.dev wrote them until 2026-12-13. */
@@ -137,12 +130,13 @@ describe(`the light the first frame is painted in`, () => {
         [`the Sunset default on a dark system`, {}, `dark`, SUNSET],
         [`the Sunset default on a light system`, {}, `light`, SUNSET],
         [`the Sunset default without a system query`, {}, `silent`, SUNSET],
-        [`a dark system`, { [SCHEME]: `system` }, `dark`, SANCTUM],
-        [`a light system`, { [SCHEME]: `system` }, `light`, DAYLIGHT],
-        [`daylight when System cannot be queried`, { [SCHEME]: `system` }, `silent`, DAYLIGHT],
+        // What every link from intentic.dev wrote until 2026-11: nobody's choice.
+        [`Sunset over an old System on a dark system`, { [SCHEME]: `system`, [SKIN]: `system` }, `dark`, SUNSET],
+        [`Sunset over an old System on a light system`, { [SCHEME]: `system`, [SKIN]: `system` }, `light`, SUNSET],
+        [`Sunset over half an old System`, { [SCHEME]: `system` }, `dark`, SUNSET],
         [`light pinned over a dark system`, { [SCHEME]: `light` }, `dark`, DAYLIGHT],
         [`dark pinned over a light system`, { [SCHEME]: `dark` }, `light`, SANCTUM],
-        [`no skin pinned under a dark system`, { [SKIN]: `none` }, `dark`, SANCTUM],
+        [`dark with no skin`, { [SCHEME]: `dark`, [SKIN]: `none` }, `light`, SANCTUM],
         [`sanctum pinned under a light system`, { [SKIN]: `sanctum` }, `light`, SANCTUM],
         // Every setting is the signed-in account's (_editor/ui/src/lib/browserStorage.ts), never another's on this browser.
         [
@@ -170,11 +164,11 @@ describe(`the first frame inside the Android app`, () => {
     const chosen = { [SCHEME]: `light`, [SKIN]: `none` };
 
     it.each(EVERY_LOOK)(`wears %s under a %s system, over the reader's own choice`, (row, os) => {
-        expect(boot(`/settings?embed=native&look=${row}`, { stored: chosen }, os)).toMatchObject({ look: wornOf(row, os), stored: chosen });
+        expect(boot(`/settings?embed=native&look=${row}`, { stored: chosen }, os)).toMatchObject({ look: wornOf(row), stored: chosen });
     });
 
     it.each<[string, string, Browser, (string | undefined)[]]>([
-        [`the app's object over the address`, `/settings?embed=native&look=light`, { app: { look: () => `silver` } }, wornOf(`silver`, `light`)],
+        [`the app's object over the address`, `/settings?embed=native&look=light`, { app: { look: () => `silver` } }, wornOf(`silver`)],
         [`the tab's memory after a reload`, `/settings`, { tab: { "intentic.embed": `native`, "intentic.embed.look": `dark` } }, SANCTUM],
         [`a browser's own choice, whatever look the address names`, `/settings?look=dark`, { stored: chosen }, DAYLIGHT],
         [
@@ -191,16 +185,14 @@ describe(`the first frame inside the Android app`, () => {
 // The desktop app's pages are origins with a storage each. The app hands each the look the reader was last seen in, which
 // a page adopts while its origin holds no look the reader chose, so a first sandbox opens in the look the app just showed.
 describe(`the first frame of a page the desktop app built`, () => {
-    // The default, and System, which was the default until 2026-12-26: the app may hold either with nobody having picked it.
-    const DEFAULTS: readonly ThemeRow[] = [`system`, `sunset`];
-
-    it.each(EVERY_LOOK.filter(([row]) => !DEFAULTS.includes(row)))(`adopts and stores %s under a %s system`, (row, os) => {
+    it.each(EVERY_LOOK.filter(([row]) => row !== `sunset`))(`adopts and stores %s under a %s system`, (row, os) => {
         const { scheme, skin } = themeRowLook(row);
-        expect(boot(`/`, { desktopLook: row }, os)).toMatchObject({ look: wornOf(row, os), stored: { [SCHEME]: scheme, [SKIN]: skin } });
+        expect(boot(`/`, { desktopLook: row }, os)).toMatchObject({ look: wornOf(row), stored: { [SCHEME]: scheme, [SKIN]: skin } });
     });
 
-    it.each(EVERY_LOOK.filter(([row]) => DEFAULTS.includes(row)))(`opens in the default and stores nothing when handed %s under a %s system`, (row, os) => {
-        const first = boot(`/`, { desktopLook: row }, os);
+    // Nobody need have picked either: the default, and System, which an app from before 2026-12-31 may still hold.
+    it.each([`sunset`, `system`])(`opens in the default and stores nothing when handed %s`, (desktopLook) => {
+        const first = boot(`/`, { desktopLook }, `dark`);
         expect(first.look).toEqual(SUNSET);
         expect(first.stored).toEqual({});
     });
@@ -231,7 +223,8 @@ it.each([`local`, `sandbox`, `browser`, `copy`, `offline`, `demo`])(`%s honors t
     const script = await bootScript(page === `demo` ? `../../../_site/demo/index.html` : `../../desktop-app/${page}.html`);
     for (const [stored, expected] of [
         [{}, SUNSET],
-        [{ [SCHEME]: `system`, [SKIN]: `system` }, DAYLIGHT],
+        [{ [SCHEME]: `system`, [SKIN]: `system` }, SUNSET],
+        [{ [SCHEME]: `light`, [SKIN]: `none` }, DAYLIGHT],
         [{ [SKIN]: `sanctum` }, SANCTUM],
     ] as const) {
         const first = boot(`/`, { stored }, `light`, script);
@@ -244,35 +237,19 @@ it.each([`local`, `sandbox`, `browser`, `copy`, `offline`, `demo`])(`%s honors t
     }
 });
 
-// There no desktop stands around the app with a light of its own to follow.
-describe(`System on Intentic OS`, () => {
-    const system = { [SCHEME]: `system`, [SKIN]: `system` };
-
-    it.each([`light`, `dark`, `silent`] as const)(`is Sunset, whatever a %s engine says`, (os) => {
-        expect(boot(`/`, { stored: system, osScreen: true }, os).look).toEqual(SUNSET);
-        expect(boot(`/`, { stored: system, osScreen: false }, os).look).toEqual(wornOf(`system`, os === `silent` ? `light` : os));
-    });
-
-    it.each(THEME_ROW.filter((row) => row !== `system`))(`leaves %s as it was picked`, (row) => {
-        const { scheme, skin } = themeRowLook(row);
-        expect(boot(`/`, { stored: { [SCHEME]: scheme, [SKIN]: skin }, osScreen: true }).look).toEqual(wornOf(row, `light`));
-    });
-});
-
 // The quit question, the sign-in card, the file picker and This computer: the app says what they wear.
 describe(`a card of the desktop app's own`, () => {
-    it.each(EVERY_LOOK)(`wears %s in the %s the app says, and stores nothing`, (row, mode) => {
-        const other = mode === `dark` ? `light` : `dark`;
-        const card = boot(`/`, { desktopLook: row, desktopMode: mode }, other, CARD);
-        expect(card.look).toEqual(wornOf(row, mode));
+    it.each(EVERY_LOOK)(`wears %s under a %s system, and stores nothing`, (row, os) => {
+        const card = boot(`/`, { desktopLook: row }, os, CARD);
+        expect(card.look).toEqual(wornOf(row));
         expect(card.stored).toEqual({});
     });
 
     it(`is Sunset where the app says nothing, and changes with the reader's look while it is up`, () => {
         const card = boot(`/`, {}, `light`, CARD);
         expect(card.look).toEqual(SUNSET);
-        expect(card.wear({ look: `light`, mode: `light` })).toEqual(DAYLIGHT);
-        expect(card.wear({ look: `silver`, mode: `dark` })).toEqual(wornOf(`silver`, `dark`));
+        expect(card.wear(`light`)).toEqual(DAYLIGHT);
+        expect(card.wear(`silver`)).toEqual(wornOf(`silver`));
     });
 });
 

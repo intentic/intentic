@@ -23,9 +23,6 @@
     </style>
 
     <!-- The window Android draws before the app's first frame, by the look the app last wore (ui/Looks.kt `starting`). -->
-    <style name="Starting" parent="Base.Intentic">
-        <item name="android:windowBackground">@color/canvas</item>
-    </style>
     <style name="Starting.Light" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/start_light</item>
     </style>

@@ -9,7 +9,7 @@ const load = () => freshImport<typeof import("./useWallpaper")>("./useWallpaper"
 const root = () => document.documentElement;
 
 beforeEach(() => {
-    useSkin().setLook(`system`);
+    useSkin().setLook(`dark`);
     localStorage.clear();
     root().removeAttribute(`data-wallpaper`);
 });

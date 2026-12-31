@@ -4,7 +4,9 @@ The editor's whole look, worn as one `data-skin` attribute on `<html>`, plus the
 
 ## Rules
 
-- Settings offers five looks: System, Light, Dark, Silver and Sunset. Sunset is the default until somebody chooses a look, and is what System means on Intentic OS. Dark is the `sanctum` skin and keeps that name in storage and in the native apps.
+- Settings offers four looks: Sunset, Sanctum dark, Sanctum light and Silver. Sunset is the default until somebody chooses. None follows the operating system.
+- Code, storage and the native apps call Sanctum dark `dark` (its skin is `sanctum`) and Sanctum light `light` (no skin). Keep those names: installed apps send them.
+- A stored `system` is an old default, never a choice, so it opens in Sunset. Links from intentic.dev wrote it into browsers until 2026-11.
 - Sunset is the `sanctum-sunset` skin: Sanctum cut in slate. `sanctum.css` is scoped to `[data-skin|="sanctum"]`, which matches both, and `sunset.css` answers its materials. Change a shape in `sanctum.css` and Sunset follows.
 - `themeRow.ts` defines the looks and resolves stored choices. Vite inlines `appearance.ts` in each page so the first frame uses the same rules as `useSkin`.
 - A look answers `--ui-light` and `--ui-shadow-tint` first: the kit's plates, chips, hovers, lips and drops are mixed from them. `sanctum.css` says `--ui-light` where it lights something, never its colour, or Sunset wears a lamp's light under its sky.
@@ -20,6 +22,6 @@ pnpm --filter @intentic/web wallpaper:art
 
 ## Key files
 
-- [useSkin.ts](useSkin.ts): the setting and how `system` resolves.
-- [themeRow.ts](themeRow.ts): the five looks.
+- [useSkin.ts](useSkin.ts): the setting, worn on the page.
+- [themeRow.ts](themeRow.ts): the four looks, and which one stored choices make.
 - [useWallpaper.ts](useWallpaper.ts): the wallpaper setting.

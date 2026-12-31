@@ -91,21 +91,15 @@ const diffOpenOptions = computed(
 const { row: themeChoice, setLook, handLook } = useSkin();
 // Its own row rather than another look: a wallpaper is worn under any of them, in its dark or light version.
 const { wallpaper } = useWallpaper();
-// Light says what it is; the others explain themselves (Dark is Sanctum's stone and gold).
-const THEME_HINT = new Map<ThemeRow, string>([
-    [`system`, `systemHint`],
-    [`dark`, `darkHint`],
-    [`silver`, `silverHint`],
-    [`sunset`, `sunsetHint`],
-]);
 const themeOptions = computed(() =>
-    THEME_ROW.map((value) => {
-        const hint = THEME_HINT.get(value);
-        return { label: t(`settings.appearance.theme.${value}`), value, ...(hint === undefined ? {} : { title: t(`settings.appearance.theme.${hint}`) }) };
-    }),
+    THEME_ROW.map((value) => ({
+        label: t(`settings.appearance.theme.${value}`),
+        value,
+        title: t(`settings.appearance.theme.${value}Hint`),
+    })),
 );
 // Icon names the look, not the light level: what the row now chooses.
-const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, silver: `cloud`, sunset: `sunset` };
+const THEME_ICON: Record<ThemeRow, IconName> = { sunset: `sunset`, dark: `moon`, light: `sun`, silver: `cloud` };
 const setThemeChoice = (value: ThemeRow): void => {
     if (inApp) {
         tellNative({ kind: `setLook`, look: value });
@@ -171,9 +165,15 @@ const pickLanguage = (locale: Locale | undefined): void => {
                 </template>
             </Row>
             <Row data-setting="theme" :icon="THEME_ICON[themeChoice]" :title="t(`settings.appearance.look.theme`)">
-                <template #control
-                    ><SegmentedControl :model-value="themeChoice" :options="themeOptions" @update:model-value="setThemeChoice"
-                /></template>
+                <template #control>
+                    <SegmentedControl
+                        :model-value="themeChoice"
+                        :options="themeOptions"
+                        :size="mobile ? `xs` : `sm`"
+                        wrap
+                        @update:model-value="setThemeChoice"
+                    />
+                </template>
             </Row>
             <Row
                 v-if="!inApp"

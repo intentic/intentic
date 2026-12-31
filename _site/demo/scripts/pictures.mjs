@@ -20,7 +20,7 @@ export const PICTURES_USAGE = `preview demo <page>... [--look L,L] [--size S,S] 
   A page is an address inside the demo's sandbox (agents, 'settings/agent?section=jobs'), or one from the app's root with
   a leading slash (/home, /kit). A state goes in its query ('workspace?panel=changes&backup=hook'): preview demo --states
 
-  --look   light, dark, silver, sunset or system        (light,dark)
+  --look   light, dark, silver or sunset                (light,dark)
   --size   desktop (1440x900), phone (390x844, touch) or WxH     (desktop,phone)
   --do     a step before the picture, repeatable, in order: 'click NAME', 'hover NAME', 'type FIELD=TEXT', 'press KEY',
            'scroll NAME', 'wait TEXT'. NAME is what the control says or is labelled; 'NAME #2' the second of several; a CSS

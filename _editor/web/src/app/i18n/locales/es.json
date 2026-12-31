@@ -16372,15 +16372,14 @@
                 "wallpaper": "Fondo del tablero de agentes"
             },
             "theme": {
-                "dark": "Oscuro",
-                "light": "Claro",
+                "dark": "Sanctum oscuro",
+                "light": "Sanctum claro",
+                "lightHint": "Papel cálido a la luz del día: sombras suaves en lugar de líneas, con naranja para lo que importa.",
                 "darkHint": "Piedra ceniza cálida iluminada desde arriba: sombras suaves en lugar de líneas, oro para lo que importa y la tipografía del propio sitio.",
                 "silver": "Plata",
                 "silverHint": "Pizarra fría y cristal esmerilado sobre un valle con niebla, con plata en cada resalte.",
                 "sunset": "Atardecer",
-                "sunsetHint": "Pizarra serena del color del cielo al anochecer, con oro para lo que importa. Pensado para el fondo Atardecer.",
-                "system": "Sistema",
-                "systemHint": "Sigue a tu sistema operativo: el aspecto oscuro cuando está en oscuro, el claro cuando no."
+                "sunsetHint": "Pizarra serena del color del cielo al anochecer, con oro para lo que importa. Pensado para el fondo Atardecer."
             },
             "wallpaper": {
                 "mist": "Niebla",

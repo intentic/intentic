@@ -1,14 +1,13 @@
 // Runs before stylesheets and Vue. Vite inlines only the branches for this page (vite.appearance.ts).
 import { isLocale, LOCALE_KEY, negotiate } from "@intentic/ui/locales";
 import { deviceKey, peekSetting, removeStoredValue, storedValue, storeValue } from "@intentic/ui/storage";
-import { lookName, onOwnScreen, resolveLook, systemScheme, themeRowLook, wornSkin, type ThemeRow } from "./src/skins/themeRow";
+import { lookName, resolveLook, themeRowLook, type ThemeRow } from "./src/skins/themeRow";
 
 // `card` is a card of the desktop app's own (its index.html), which is handed what it wears and keeps nothing.
 declare const APPEARANCE_PAGE: "web" | "local" | "browser" | "sandbox" | "copy" | "offline" | "demo" | "card";
 declare global {
     interface Window {
         __INTENTIC_LOOK__?: unknown;
-        __INTENTIC_MODE__?: unknown;
         /** Paints a card that is up again, in what the app has just set (windows/mode.rs `wear_script`). */
         __INTENTIC_WEAR__?: () => void;
     }
@@ -16,7 +15,6 @@ declare global {
 
 const root = document.documentElement;
 const hero = APPEARANCE_PAGE === `demo` && window.name === `intentic-demo-hero`;
-const ownScreen = onOwnScreen();
 const profileKey = deviceKey(`ui-profile`);
 const schemeKey = `ui-color-scheme`;
 const skinKey = `ui-skin`;
@@ -101,10 +99,10 @@ if (APPEARANCE_PAGE !== `demo` && APPEARANCE_PAGE !== `offline`) {
     root.setAttribute(`lang`, isLocale(locale) ? locale : negotiate(navigator.languages ?? [navigator.language]));
 }
 
-const initialLook = () => {
+const initialLook = (): ThemeRow => {
     const handed = nativeLook();
     if (handed) {
-        return themeRowLook(handed);
+        return handed;
     }
     if (hero) {
         return resolveLook(null, null);
@@ -113,11 +111,11 @@ const initialLook = () => {
     let skin = peekSetting(skinKey);
     const desktop = lookName(window[`__INTENTIC_LOOK__`]);
     if (APPEARANCE_PAGE === `card`) {
-        return desktop ? themeRowLook(desktop) : resolveLook(null, null);
+        return desktop ?? resolveLook(null, null);
     }
     if (desktop && APPEARANCE_PAGE !== `demo` && APPEARANCE_PAGE !== `copy`) {
         if (APPEARANCE_PAGE === `offline`) {
-            return themeRowLook(desktop);
+            return desktop;
         }
         // Old desk links seeded browser-wide Light. Never replace a signed-in account's own choice.
         const seeded =
@@ -127,9 +125,8 @@ const initialLook = () => {
             !skin.fromAccount &&
             (scheme.value === undefined || scheme.value === `light`) &&
             (skin.value === undefined || skin.value === `none`);
-        // The default is kept as nobody's choice, or the next one would never reach this page. So is System, which was the
-        // default until 2026-12-26 and which the app may hold from then.
-        const picked = desktop !== `system` && desktop !== `sunset`;
+        // The default is kept as nobody's choice, or the next one would never reach this page.
+        const picked = desktop !== resolveLook(null, null);
         if ((picked && scheme.value === undefined && skin.value === undefined) || seeded) {
             saveLook(desktop);
             // Storage can be read-only. Paint what the running editor will read.
@@ -140,22 +137,14 @@ const initialLook = () => {
     return resolveLook(scheme.value ?? null, skin.value ?? null);
 };
 
-let look = initialLook();
-const os = window.matchMedia?.(`(prefers-color-scheme: dark)`);
-/** What System is now: as the app says on a card, else as the system does. */
-const systemMode = () => {
-    const said = APPEARANCE_PAGE === `card` ? window[`__INTENTIC_MODE__`] : undefined;
-    return said === `dark` || said === `light` ? said : systemScheme(os?.matches === true, ownScreen);
-};
 const paint = (): void => {
-    const mode = look.scheme === `system` ? systemMode() : look.scheme;
-    const skin = wornSkin(mode, look.skin, ownScreen);
+    const { scheme, skin } = themeRowLook(initialLook());
     if (APPEARANCE_PAGE === `offline`) {
         root.setAttribute(`data-look`, skin === `none` ? `light` : skin);
         return;
     }
-    if (mode === `dark`) {
-        root.setAttribute(`data-mode`, mode);
+    if (scheme === `dark`) {
+        root.setAttribute(`data-mode`, scheme);
     } else {
         root.removeAttribute(`data-mode`);
     }
@@ -164,19 +153,13 @@ const paint = (): void => {
     } else {
         root.setAttribute(`data-skin`, skin);
     }
-    const canvas = skin === themeRowLook(`sunset`).skin ? `#090c15` : mode === `dark` ? `#141210` : `#f4f1ec`;
+    const canvas = skin === themeRowLook(`sunset`).skin ? `#090c15` : scheme === `dark` ? `#141210` : `#f4f1ec`;
     document.querySelector('meta[name="theme-color"]')?.setAttribute(`content`, canvas);
-    if (mode === `dark`) {
+    if (scheme === `dark`) {
         document.querySelector('link[rel="manifest"]')?.setAttribute(`href`, `/manifest-dark.webmanifest`);
     }
 };
 paint();
 if (APPEARANCE_PAGE === `card`) {
-    window[`__INTENTIC_WEAR__`] = () => {
-        look = initialLook();
-        paint();
-    };
-}
-if (APPEARANCE_PAGE === `offline` && look.scheme === `system`) {
-    os?.addEventListener?.(`change`, paint);
+    window[`__INTENTIC_WEAR__`] = paint;
 }

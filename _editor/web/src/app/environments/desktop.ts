@@ -7,6 +7,7 @@
 
 import { isTypingTarget } from "@intentic/ui/event-target";
 import { noteReload } from "@intentic/ui/reload-reason";
+import type { ThemeRow } from "../../skins/themeRow";
 import { inAppPath } from "./inAppPath";
 import { type DesktopRosterAccount, type DesktopRosterEntry, desktopRosterLink } from "./desktopRoster";
 
@@ -158,7 +159,7 @@ export type DesktopWindowVerb = "minimize" | "maximize" | "close" | "drag" | "ra
 
 // The app's own screens are drawn in the light this page last announced, by link since it cannot read this storage; the
 // look rides beside it, handed to every page the app builds next, each its own origin (windows.rs `look_init_script`).
-export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | `light` | `dark` | `sanctum` | `silver` | `sunset`): void => {
+export const announceDesktopMode = (scheme: `light` | `dark`, look?: ThemeRow): void => {
     if (desktopVersion() === undefined) {
         return;
     }

@@ -14,8 +14,8 @@ pub(super) fn card_init_script(app: &AppHandle, worn: Worn) -> String {
     )
 }
 
-/// What a card reads of the reader's look (index.html, whose script is the web's appearance.ts): the look, and the light that
-/// look is in now.
+/// What a card reads of the reader's look: the look (index.html, whose script is the web's appearance.ts), and the light it
+/// is in (@intentic/ui useTheme.ts).
 fn face_init_script(worn: Worn) -> String {
     format!(
         "window.__INTENTIC_MODE__ = \"{}\"; window.__INTENTIC_LOOK__ = \"{}\";",
@@ -163,7 +163,7 @@ mod tests {
         mode: Mode::Dark,
     };
     const PAPER: Worn = Worn {
-        look: Look::System,
+        look: Look::Light,
         mode: Mode::Light,
     };
 
@@ -176,7 +176,7 @@ mod tests {
         );
         assert_eq!(
             wear_script(PAPER),
-            "window.__INTENTIC_MODE__ = \"light\"; window.__INTENTIC_LOOK__ = \"system\"; window.__INTENTIC_WEAR__?.();"
+            "window.__INTENTIC_MODE__ = \"light\"; window.__INTENTIC_LOOK__ = \"light\"; window.__INTENTIC_WEAR__?.();"
         );
     }
 
@@ -187,10 +187,6 @@ mod tests {
             look_init_script(Some(Look::Sanctum)),
             "window.__INTENTIC_LOOK__ = \"sanctum\";"
         );
-        assert_eq!(
-            look_init_script(Some(Look::System)),
-            "window.__INTENTIC_LOOK__ = \"system\";"
-        );
         assert_eq!(look_init_script(None), "");
     }
 
@@ -198,14 +194,12 @@ mod tests {
     fn the_frame_behind_a_face_is_the_canvas_of_its_look() {
         assert_eq!(face_background(SUNSET), Color(9, 12, 21, 255));
         assert_eq!(face_background(PAPER), Color(245, 237, 231, 255));
-        // System in the dark is Sanctum, as Dark is.
         let dark = |look| {
             face_background(Worn {
                 look,
                 mode: Mode::Dark,
             })
         };
-        assert_eq!(dark(Look::System), dark(Look::Dark));
         assert_eq!(dark(Look::Sanctum), dark(Look::Dark));
         assert_ne!(dark(Look::Silver), dark(Look::Dark));
     }

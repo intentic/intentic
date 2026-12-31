@@ -89,7 +89,7 @@ const stage = (start = 3) => {
 };
 
 beforeEach(() => {
-    useSkin().setLook(`system`);
+    useSkin().setLook(`sunset`);
     localStorage.clear();
     sessionStorage.removeItem(`intentic.embed.look`);
     sessionStorage.removeItem(`intentic.embed.back`);
@@ -491,7 +491,7 @@ describe(`the look the app hands over`, () => {
         sessionStorage.setItem(`intentic.embed.look`, `dark`);
         stage();
         expect(useTheme().handed.value).toBe(`dark`);
-        expect(useSkin().handed.value).toBe(`sanctum`);
+        expect(useSkin().row.value).toBe(`dark`);
     });
 });
 

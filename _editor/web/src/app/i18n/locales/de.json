@@ -16372,15 +16372,14 @@
                 "wallpaper": "Hintergrundbild der Agenten-Übersicht"
             },
             "theme": {
-                "dark": "Dunkel",
-                "light": "Hell",
+                "dark": "Sanctum dunkel",
+                "light": "Sanctum hell",
+                "lightHint": "Warmes Papier bei Tag: weiche Schatten statt Linien, mit Orange für das Wesentliche.",
                 "darkHint": "Warmer Aschestein, von oben beleuchtet: weiche Schatten statt Linien, Gold für das Wesentliche und die eigene Schrift der Website.",
                 "silver": "Silber",
                 "silverHint": "Kühler Schiefer und Milchglas über einem nebligen Tal, mit Silber für jede Hervorhebung.",
                 "sunset": "Sonnenuntergang",
-                "sunsetHint": "Ruhiger Schiefer in der Farbe des Abendhimmels, mit Gold für das Wesentliche. Passend zum Hintergrundbild Sonnenuntergang.",
-                "system": "System",
-                "systemHint": "Folgt Ihrem Betriebssystem: das dunkle Aussehen, wenn es dunkel ist, sonst das helle."
+                "sunsetHint": "Ruhiger Schiefer in der Farbe des Abendhimmels, mit Gold für das Wesentliche. Passend zum Hintergrundbild Sonnenuntergang."
             },
             "wallpaper": {
                 "mist": "Nebel",
