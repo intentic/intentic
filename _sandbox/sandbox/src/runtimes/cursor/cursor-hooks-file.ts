@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { errnoCode } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { agentsHeld } from "./cursor-held-hooks.js";
 import { GATE_SCRIPT_NAME, hooksJson } from "./cursor-hook-script.js";
 
 // The machine's one Cursor hooks file (cursor-hooks.ts says what its hooks do): where it is, whether it names this
@@ -37,12 +38,20 @@ export const hooksCover = async (scriptPath: string, hooks: readonly string[]): 
     return installed !== undefined && hooks.every((hook) => (installed[hook] ?? []).some((entry) => entry.command?.includes(scriptPath) === true));
 };
 
+/** Writes `text` where `path` does not hold it already: an agent the daemon before left at work may be running it right now, and would read half. */
+export const writeUnlessThere = async (path: string, text: string, mode: number): Promise<void> => {
+    // one that cannot be read is written, and fails there for a reason worth saying.
+    if ((await readFile(path, "utf8").catch(() => undefined)) !== text) {
+        await writeFile(path, text, { mode });
+    }
+};
+
 /** Best-effort: a container without /etc access is real; answer is unenforced rules, not refusing to boot. */
 export const installHooks = async (scriptPath: string, logger: Logger): Promise<void> => {
     const path = enterpriseHooksPath();
     try {
         await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, hooksJson(scriptPath), { mode: 0o644 });
+        await writeUnlessThere(path, hooksJson(scriptPath, agentsHeld()), 0o644);
     } catch (error) {
         logger.warn({ err: error, path }, "cursor: could not install the command-guard hook, rules will not apply");
     }

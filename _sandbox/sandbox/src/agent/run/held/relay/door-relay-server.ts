@@ -99,6 +99,9 @@ interface Rpc {
 }
 
 const PREFIX = "/mcp/";
+// The privacy shield's proxy before a server (privacy/gateway/mcp-route.ts), where a runtime whose answers nothing else reads
+// makes its calls (runtimes/cursor/cursor-shield.ts). Its address names no server, so no call there is known for one to repeat.
+const SHIELDED_PREFIX = "/privacy/mcp/";
 
 const askedOf = async (incoming: IncomingMessage): Promise<Asked> => {
     const body = await whole(incoming);
@@ -110,7 +113,7 @@ const askedOf = async (incoming: IncomingMessage): Promise<Asked> => {
         path,
         headers: incoming.headers,
         body,
-        server: decodeURIComponent(path.slice(PREFIX.length).split(/[/?]/u)[0] ?? ""),
+        server: path.startsWith(PREFIX) ? decodeURIComponent(path.slice(PREFIX.length).split(/[/?]/u)[0] ?? "") : "",
         calls: messages.flatMap(({ id, method, params }) => (method === "tools/call" ? [{ id: id ?? null, tool: String(params?.name) }] : [])),
         batch: Array.isArray(said),
     };
@@ -240,7 +243,7 @@ export const createDoorRelay = (daemon: string, { patienceMs = PATIENCE_MS, unde
                 gone.abort();
             }
         });
-        if (incoming.url?.startsWith(PREFIX) !== true) {
+        if (![PREFIX, SHIELDED_PREFIX].some((prefix) => incoming.url?.startsWith(prefix) === true)) {
             write(answer, 404, {}, Buffer.alloc(0));
             return;
         }

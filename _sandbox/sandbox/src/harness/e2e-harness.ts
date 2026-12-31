@@ -51,7 +51,8 @@ export const startSandboxContainer = async (environment: Record<string, string>,
     // suites drive the daemon with only a CONNECT_TOKEN; omitting it fails as an opaque 180s /health timeout.
     const container = new GenericContainer(image);
     if (namespaces) {
-        container.withAddedCapabilities("SYS_ADMIN", "SYS_PTRACE").withSecurityOpt("apparmor=unconfined");
+        // The history volume carries each worktree's overlay, which one laid over the image's own overlay cannot.
+        container.withAddedCapabilities("SYS_ADMIN", "SYS_PTRACE").withSecurityOpt("apparmor=unconfined").withTmpFs({ "/history": "rw,exec,mode=755" });
     }
     return container
         .withPullPolicy(pullPolicy)

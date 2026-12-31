@@ -20,6 +20,7 @@ import type {
     RuntimeMessage,
     SteerOutcome,
     WireError,
+    WireId,
     WireRunResult,
     WireTool,
 } from "./cursor-runtime-protocol.js";
@@ -28,11 +29,29 @@ import type {
 // build a mount namespace) runs it in this process, as it always has. A namespaced one runs it in a Node process born in
 // the turn's namespace (cursor-agent-runtime.ts), the way the Claude CLI and the Codex app-server are: @cursor/sdk
 // spawns its shell and edits files in the process that loads it, so in the daemon an absolute /work path named the
-// owner's checkout. The adapter sees one narrow session either way.
+// owner's checkout. A turn whose agent is to outlive the daemon has that same process on plain pipes, whatever its
+// namespace (cursor-held-host.ts). The adapter sees one narrow session either way.
 
 type Sdk = typeof CursorSdk;
 // All of the SDK the daemon's side of the channel needs: the classes an error is rebuilt as.
-type SdkErrors = Pick<Sdk, CodedError>;
+export type SdkErrors = Pick<Sdk, CodedError>;
+
+/** A message of a runtime's, with where it ends in all that runtime said, for one held outside the daemon (cursor-lines.ts). */
+export type RuntimeSaid = RuntimeMessage & { readonly at?: number };
+
+/** What the SDK tells an `onDelta`, with that end. */
+export type CursorDelta = Parameters<NonNullable<SendOptions["onDelta"]>>[0] & { readonly at?: number };
+
+/** What a custom tool of the daemon's is told of a call beyond what the SDK says, where the agent that makes it outlives the daemon. */
+export type CursorToolContext = Parameters<SDKCustomTool["execute"]>[1] & {
+    /** Asked once nothing holds the call back any more, before it does anything. */
+    readonly begins?: () => Promise<void>;
+    /** Nothing held it back with an earlier daemon either: a person who was asked has said yes. */
+    readonly begun?: true;
+};
+
+/** The daemon's tool server closed under a custom tool's call, because the turn is over or the daemon is stopping. */
+export class CallLeft extends Error {}
 
 // The slice of a Run the adapter uses. `steer` is optional: an SDK without it simply has no mid-run injection.
 export interface CursorRunHandle {
@@ -67,7 +86,7 @@ export interface RuntimeProcess {
     send(message: HostMessage, callback: (error: Error | null) => void): boolean;
     disconnect(): void;
     kill(signal: NodeJS.Signals): boolean;
-    on(event: "message", listener: (message: RuntimeMessage) => void): this;
+    on(event: "message", listener: (message: RuntimeSaid) => void): this;
     once(event: "error", listener: (error: Error) => void): this;
     once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
     once(event: "close", listener: () => void): this;
@@ -89,23 +108,29 @@ export const stopCursorRuntimes = (): void => {
     liveRuntimes.clear();
 };
 
-// Stamped with its conversation, so once the turn is over the reaper retires a runtime nobody closed, as it does a
-// Claude turn's CLI.
-const spawnRuntime: CursorRuntimeSpawn = (command, args, spawnDepth, owner) => {
-    const child = spawnAs({ class: "agentRuntime", spawnDepth }, command, args, {
-        env: { ...process.env, ...workloadStamp(owner ?? DAEMON_OWNER) },
-        stdio: ["ignore", "pipe", "pipe", "ipc"],
-        // Leads a process group, so its stop (stopTree) ends what it started with it.
-        detached: true,
-    });
+/** Has the daemon's shutdown end `child`, a runtime it started, if it still runs then. */
+export const endedWithDaemon = <C extends RuntimeProcess>(child: C): C => {
     liveRuntimes.add(child);
     child.once("exit", () => liveRuntimes.delete(child));
     return child;
 };
 
+/** A runtime's environment: stamped with its conversation, so once the turn is over the reaper retires a runtime nobody closed, as it does a Claude turn's CLI. */
+export const runtimeEnv = (owner: string | undefined): NodeJS.ProcessEnv => ({ ...process.env, ...workloadStamp(owner ?? DAEMON_OWNER) });
+
+const spawnRuntime: CursorRuntimeSpawn = (command, args, spawnDepth, owner) =>
+    endedWithDaemon(
+        spawnAs({ class: "agentRuntime", spawnDepth }, command, args, {
+            env: runtimeEnv(owner),
+            stdio: ["ignore", "pipe", "pipe", "ipc"],
+            // Leads a process group, so its stop (stopTree) ends what it started with it.
+            detached: true,
+        }),
+    );
+
 // The runtime entry beside this file, so dev and dist take the same path (.ts under bun, .js under node), absolute so
 // no cwd changes which one runs. Its name carries "agent-runtime", which is how the process scan files it.
-const runtimeCommand = (): { readonly file: string; readonly args: readonly string[] } => {
+export const runtimeCommand = (): { readonly file: string; readonly args: readonly string[] } => {
     const dev = import.meta.url.endsWith(".ts");
     const entry = fileURLToPath(new URL(dev ? "./cursor-agent-runtime.ts" : "./cursor-agent-runtime.js", import.meta.url));
     // A source checkout may have no built workspace dependencies. Select their source exports in the child too.
@@ -151,14 +176,17 @@ const closeRuntime = (child: RuntimeProcess, closed: Promise<unknown>): void => 
     });
 };
 
+// What a reply carried, with where it ends in what a held runtime said (agent/run/held/said-lines.ts endOf reads it back).
+const endedAt = <T extends CallResult | Error>(said: T, at: number | undefined): T => (at === undefined || typeof said !== "object" || said === null ? said : Object.assign(said, { at }));
+
 interface RuntimeChannel {
     readonly call: <M extends CallMethod>(call: Extract<HostCall, { method: M }>) => Promise<CallResults[M]>;
     readonly onDelta: (run: number, listener: SendOptions["onDelta"]) => void;
     readonly close: () => void;
 }
 
-const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTool>, sdk: SdkErrors, logger: Logger): RuntimeChannel => {
-    const pending = new Map<number, { readonly resolve: (value: CallResult) => void; readonly reject: (error: Error) => void }>();
+const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTool>, { sdk, logger, begins, begun }: SessionDeps): RuntimeChannel => {
+    const pending = new Map<WireId, { readonly resolve: (value: CallResult) => void; readonly reject: (error: Error) => void }>();
     const deltas = new Map<number, NonNullable<SendOptions["onDelta"]>>();
     let seq = 0;
     let failure: Error | undefined;
@@ -200,28 +228,40 @@ const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTo
             if (tool === undefined) {
                 throw new Error(`No tool named ${message.name} was given to this turn.`);
             }
-            const value = await tool.execute(message.args, message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {});
+            const context: CursorToolContext = {
+                ...opt("toolCallId", message.toolCallId),
+                ...opt("begins", begins === undefined ? undefined : () => begins(message.call)),
+                ...opt("begun", begun?.has(message.call) === true ? (true as const) : undefined),
+            };
+            const value = await tool.execute(message.args, context);
             write({ kind: "tool-reply", call: message.call, ok: true, value });
         } catch (error) {
+            if (begins !== undefined && error instanceof CallLeft) {
+                // A daemon that stops in order closes its tool servers on the way out, and this agent goes on without it: told
+                // so, it would lose the question a person still has open. The next daemon answers the call (cursor-held.ts).
+                return;
+            }
             write({ kind: "tool-reply", call: message.call, ok: false, message: errorMessage(error) });
         }
     };
 
-    child.on("message", (message: RuntimeMessage) => {
+    child.on("message", (message: RuntimeSaid) => {
         switch (message.kind) {
             case "reply": {
                 const waiter = pending.get(message.seq);
                 pending.delete(message.seq);
                 if (message.ok) {
-                    waiter?.resolve(message.value);
+                    waiter?.resolve(endedAt(message.value, message.at));
                 } else {
-                    waiter?.reject(rebuilt(message.error, sdk));
+                    waiter?.reject(endedAt(rebuilt(message.error, sdk), message.at));
                 }
                 return;
             }
-            case "delta":
-                void deltas.get(message.run)?.({ update: message.update });
+            case "delta": {
+                const delta: CursorDelta = { update: message.update, ...opt("at", message.at) };
+                void deltas.get(message.run)?.(delta);
                 return;
+            }
             case "tool":
                 void runTool(message);
                 return;
@@ -276,6 +316,35 @@ const remoteSession = (channel: RuntimeChannel, agentId: string): CursorSession 
     };
 };
 
+/** What a session in a process of its own is opened with. */
+export interface SessionDeps {
+    readonly sdk: SdkErrors;
+    readonly logger: Logger;
+    /** Told of a custom tool's call once nothing holds it back, before its work begins. */
+    readonly begins?: (call: WireId) => Promise<void>;
+    /** The calls it was told of with an earlier daemon. */
+    readonly begun?: ReadonlySet<unknown>;
+}
+
+/** Opens the turn's agent in a runtime process that was just started. */
+export const sessionIn = async (child: RuntimeProcess, resume: string | undefined, options: AgentOptions, deps: SessionDeps): Promise<CursorSession> => {
+    const { local, ...rest } = options;
+    const { customTools = {}, store: _store, ...localWire } = local ?? {};
+    const channel = runtimeChannel(child, customTools, deps);
+    try {
+        const opened = await channel.call({
+            method: "open",
+            resume,
+            options: { ...rest, ...opt("local", local === undefined ? undefined : localWire) },
+            tools: wireTools(customTools),
+        });
+        return remoteSession(channel, opened.agentId);
+    } catch (error) {
+        channel.close();
+        throw error;
+    }
+};
+
 export interface NamespacedHostInput {
     // The turn's namespace anchor: its pid, and the root as the namespace sees it (/work, which is the worktree there).
     // The reference stays in the daemon, never on the runtime wire; optional only for legacy root-mode descriptors.
@@ -295,24 +364,10 @@ export interface NamespacedHostInput {
 export const namespacedHost =
     (input: NamespacedHostInput): CursorHost =>
     async (resume, options) => {
-        const { local, ...rest } = options;
-        const { customTools = {}, store: _store, ...localWire } = local ?? {};
         const command = input.command ?? runtimeCommand();
         // nsenter execs the runtime into the anchor's namespace and stays a direct child; --wdns makes its cwd /work as
         // the namespace sees it, before the SDK is even loaded.
         const argv = nsenterArgv(namespaceTargetOf(input.namespace), input.namespace.cwd, command.file, [...command.args, input.sdkEntry ?? ""]);
         const child = (input.spawn ?? spawnRuntime)(argv.command, argv.args, input.spawnDepth, input.owner);
-        const channel = runtimeChannel(child, customTools, input.sdk, input.logger);
-        try {
-            const opened = await channel.call({
-                method: "open",
-                resume,
-                options: { ...rest, ...opt("local", local === undefined ? undefined : localWire) },
-                tools: wireTools(customTools),
-            });
-            return remoteSession(channel, opened.agentId);
-        } catch (error) {
-            channel.close();
-            throw error;
-        }
+        return sessionIn(child, resume, options, input);
     };

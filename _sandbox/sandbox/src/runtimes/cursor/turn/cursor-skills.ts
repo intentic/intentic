@@ -51,3 +51,11 @@ export const projectKit = async (skills: CursorSkills, isolation: TurnPlacement 
     await Promise.all(skills.kit.map((dir) => cp(dir, join(root, ".agents", "skills", basename(dir)), { recursive: true })));
     return { dirs: [root], release: () => rm(root, { recursive: true, force: true }) };
 };
+
+/** The kit of a turn whose agent an earlier daemon started: the agent has read it, and it goes when that turn is over. */
+export const takenKit = (roots: readonly string[]): Awaited<ReturnType<typeof projectKit>> => ({
+    dirs: [],
+    release: async () => {
+        await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
+    },
+});

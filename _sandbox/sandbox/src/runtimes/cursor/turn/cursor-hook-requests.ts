@@ -1,16 +1,23 @@
 // The fields Cursor's hook payloads carry that the hooks read (cursor-hooks.ts), as they arrive: unparsed, each one
 // narrowed where it is used.
 
+// What the script adds to everything it asks for a turn whose agent outlives the daemon (cursor-held-hooks.ts): the turn's key,
+// and an id of that run of the script, under which it asks again where a daemon went before it answered.
+export interface MarkedRequest {
+    readonly held?: unknown;
+    readonly ask?: unknown;
+}
+
 // Only the three fields this reads are named; the payload carries more (model, generation_id, workspace roots) and none
 // of it changes the verdict.
-export interface GateRequest {
+export interface GateRequest extends MarkedRequest {
     readonly command?: unknown;
     readonly conversation_id?: unknown;
     readonly cwd?: unknown;
 }
 
 // Both hooks that answer from a turn's own state rather than from the rulebook; neither reads anything else it carries.
-export interface TurnScopedRequest {
+export interface TurnScopedRequest extends MarkedRequest {
     readonly conversation_id?: unknown;
 }
 

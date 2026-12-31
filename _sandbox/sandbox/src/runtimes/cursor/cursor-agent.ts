@@ -2,7 +2,7 @@ import { CURSOR } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { vendorShellEnv } from "../../agent/run/vendor-shell-env.js";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type { AgentOptions, McpServerConfig as CursorMcpServer, ModelSelection, SDKCustomTool, SendOptions } from "@cursor/sdk";
+import type { AgentOptions, InteractionUpdate, McpServerConfig as CursorMcpServer, ModelSelection, SDKCustomTool, SendOptions } from "@cursor/sdk";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Logger } from "pino";
 import { whenAborted } from "@intentic/base/async";
@@ -10,19 +10,24 @@ import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/age
 import { cursorLimitFrame, cursorRunErrorFrame, refusesAccount, SdkCodeSchema } from "./turn/cursor-failures.js";
 import type { AgentRequest, CursorCredential } from "../../agent/providers/agent-request.js";
 import { EventQueue } from "../../agent/run/event-queue.js";
+import { type HeldRun, heldProcessOf } from "../../agent/run/held/held-run.js";
+import { endOf } from "../../agent/run/held/said-lines.js";
 import { splitAttachments, withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import { PLAN_PREAMBLE, planMode } from "../decorators/plan-mode.js";
 import { vendorTurnGate } from "../decorators/vendor-gate.js";
 import type { CursorCatalog } from "./models/cursor-catalog.js";
 import { createCursorEventMapper } from "./cursor-events.js";
-import { type CursorRunHandle, type CursorSession, inProcessHost, namespacedHost, type NamespacedHostInput } from "./cursor-host.js";
-import { type CursorHookService, LIST_HOOKS } from "./cursor-hooks.js";
+import { kitNoted, noteTurn } from "./cursor-held.js";
+import { type HeldHooks, heldHooks as hooksOutliving } from "./cursor-held-hooks.js";
+import { heldHost } from "./cursor-held-host.js";
+import { type CursorDelta, type CursorHost, type CursorRunHandle, type CursorSession, inProcessHost, namespacedHost, type NamespacedHostInput } from "./cursor-host.js";
+import { type CursorHookService, GATE_HOOKS, LIST_HOOKS } from "./cursor-hooks.js";
 import { opt } from "../../opt.js";
 import { selectionFor } from "./models/cursor-models.js";
 import { CURSOR_SDK_MISSING, cursorSdk, cursorSdkEntry } from "./cursor-sdk.js";
 import { cursorMcpServers, TOOLS_WITHHELD, turnCustomTools } from "./cursor-tools.js";
 import { cursorOwner } from "./turn/cursor-approvals.js";
-import { type CursorSkills, NO_SKILLS, projectKit } from "./turn/cursor-skills.js";
+import { type CursorSkills, NO_SKILLS, projectKit, takenKit } from "./turn/cursor-skills.js";
 import { hookTurn } from "./turn/cursor-hook-turn.js";
 import { cursorToolsOption, listedMcpServers } from "./turn/cursor-tool-list.js";
 import { cursorCommands, type CursorCommand, expandCursorCommand } from "./cursor-commands.js";
@@ -43,12 +48,16 @@ import {
 // SDK agent itself runs here too, except for a turn anchored in a mount namespace, whose agent runs in a runtime process
 // born there (cursor-host.ts) and reaches those same tools back over its channel. Reads only the delta stream from
 // `send({ onDelta })`, not the overlapping `run.stream()`.
+//
+// A turn whose agent outlives the daemon (agent/run/held) has that process outside the daemon, wherever it works
+// (cursor-held-host.ts), and each delta goes through the turn's queue as it came: what is drawn and how far into the
+// agent's words that is move together.
 
 export interface CursorAgentDeps {
     readonly catalog: CursorCatalog;
     readonly hooks: CursorHookService;
     readonly logger: Logger;
-    // How an anchored turn's runtime process is started; a suite stands in for the process here.
+    // How the runtime process of an anchored or a held turn is started; a suite stands in for the process here.
     readonly runtime?: Pick<NamespacedHostInput, "spawn" | "command">;
 }
 
@@ -176,9 +185,24 @@ const sealedOptions = (model: ModelSelection, apiKey: string, cwd: string): Agen
 });
 
 // Ends one phase's drain without ending the turn's queue: a plan turn runs two phases, and the tools that push into it
-// were bound to it once, when the agent was created.
-const PHASE_END = Symbol("cursor-phase-end");
-type PhaseItem = AgentEvent | typeof PHASE_END;
+// were bound to it once, when the agent was created. `at`, as below, for one an answer of the agent's ended.
+class PhaseEnd {
+    constructor(readonly at: number | undefined) {}
+}
+
+// A delta of an agent that outlives the daemon, which ends at `at` in all it said (agent/run/held/held-position.ts).
+class HeardDelta {
+    constructor(
+        readonly update: InteractionUpdate,
+        readonly at: number | undefined,
+    ) {}
+}
+type PhaseItem = AgentEvent | PhaseEnd | HeardDelta;
+
+// The queue, with the run told as the turn is done with each of the agent's messages.
+const followed = (held: HeldRun, queue: EventQueue<PhaseItem>): AsyncIterable<PhaseItem> => ({
+    [Symbol.asyncIterator]: () => held.follow(queue[Symbol.asyncIterator](), (item) => ({ at: item instanceof PhaseEnd || item instanceof HeardDelta ? item.at : undefined })),
+});
 
 // Cursor's `plan` mode is read-only by the runtime's own enforcement; `agent` is the full toolbox. Every other posture
 // this repo asks for collapses onto `agent`: finer approvals are the command rulebook's job, not a mode.
@@ -201,19 +225,24 @@ const cancelRun = async (started: Promise<CursorRunHandle | undefined>, logger: 
     }
 };
 
-// Answers, once the channel closes, every message the run handed back, in the order they were typed.
+// Answers, once the channel closes, every message the run handed back, in the order they were typed. The first `again` of
+// them an earlier daemon steered this very run with, so they are asked about whatever became of it since, and answered as
+// they were then.
 const steerInto = async (
     started: Promise<CursorRunHandle | undefined>,
     channel: SteeringChannel,
     settled: () => boolean,
     logger: Logger,
+    again: number,
 ): Promise<readonly string[]> => {
     const handedBack: string[] = [];
+    let before = again;
     for await (const text of channel.steering) {
         const run = await started;
+        before -= 1;
         // A run that has already settled can take nothing, so it is not asked. On a shielded turn the run masks what it
         // is steered with (shieldedSession), and a message it could not mask is refused here and handed back.
-        const outcome = settled()
+        const outcome = settled() && before < 0
             ? undefined
             : await run?.steer?.(text).catch((error: unknown) => {
                   logger.warn({ err: error }, "cursor: steering message rejected by the run");
@@ -232,6 +261,37 @@ const steerInto = async (
 // header restricts, nothing would check a narrowed shell command or an MCP server's tool against the list.
 const CURSOR_LIST_HOOKS_MISSING =
     "This turn may use only some tools, and the hooks that hold Cursor to that list are not installed in this sandbox, so it was not started. Restart the sandbox to reinstall them.";
+
+// What holds the turn's agent outside the daemon, and what its hooks go by; undefined for a turn that runs as it always did.
+interface Outliving {
+    readonly held: HeldRun;
+    readonly hooks: HeldHooks;
+}
+
+// A call an agent makes while no daemon is there is kept from running by the hooks alone, so without them it is not left on its
+// own. One an earlier daemon left may be gone on with before this one's boot got to its hooks.
+const outliving = async (request: AgentRequest, { hooks, logger }: CursorAgentDeps): Promise<Outliving | "given-up" | undefined> => {
+    const held = request.policy.sealed === true ? undefined : heldProcessOf(request.spec);
+    if (held === undefined) {
+        return undefined;
+    }
+    const { takeover } = held;
+    if (takeover !== undefined) {
+        await hooks.start().catch((error: unknown) => logger.warn({ err: error }, "cursor command gate not started"));
+    }
+    if (!(await hooks.covers(GATE_HOOKS))) {
+        logger.warn(
+            { conversationId: request.spec.conversationId, taken: takeover !== undefined },
+            "held agents: Cursor's hooks are not in place, so nothing would hold this turn's calls back while no daemon is there; it runs under the daemon and ends with it",
+        );
+        if (takeover !== undefined) {
+            held.giveUp();
+            return "given-up";
+        }
+        return undefined;
+    }
+    return { held, hooks: hooksOutliving(held, takeover?.past.hookKey ?? hooks.mint()) };
+};
 
 // What a Cursor turn is handed beside its request, worked out where the turn is planned (cursor-provider.ts).
 export interface CursorTurnExtras {
@@ -376,11 +436,13 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         force: boolean,
         shield: TurnShield | undefined,
         replacing: boolean,
+        held: HeldRun | undefined,
     ): AsyncGenerator<AgentEvent, PhaseOutcome> {
         const mapper = createCursorEventMapper(request.spec.cwd, planning);
         // Tokens the model writes, read back before the transcript shows them; absent while the shield reads nothing.
         const restorer = shield === undefined ? undefined : createEventRestorer(shield.restore);
         let sawDelta = false;
+        const shown = (update: InteractionUpdate): AgentEvent[] => mapper.map(update).flatMap((frame) => (restorer === undefined ? [frame] : restorer.map(frame)));
         const options: SendOptions = {
             mode: modeFor(planning),
             ...(selection !== undefined ? { model: selection } : {}),
@@ -388,12 +450,14 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
             ...(force ? { local: { force: true } } : {}),
             // Mapped where it arrives rather than where it is read: the drain below can be parked on a tool handler,
             // and what the mapper captures is read the moment the phase ends.
-            onDelta: ({ update }) => {
+            onDelta: ({ update, at }: CursorDelta) => {
                 sawDelta = true;
-                for (const frame of mapper.map(update)) {
-                    for (const shown of restorer === undefined ? [frame] : restorer.map(frame)) {
-                        queue.push(shown);
-                    }
+                if (held !== undefined) {
+                    queue.push(new HeardDelta(update, at));
+                    return;
+                }
+                for (const frame of shown(update)) {
+                    queue.push(frame);
                 }
             },
         };
@@ -401,19 +465,19 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // Once per phase, however many of the three ways to end one fire; a second sentinel would end the next phase
         // before it had streamed anything.
         let ended = false;
-        const endPhase = (): void => {
+        const endPhase = (answer?: object): void => {
             if (ended) {
                 return;
             }
             ended = true;
-            queue.push(PHASE_END);
+            queue.push(new PhaseEnd(answer === undefined ? undefined : endOf(answer)));
         };
 
         let sendError: unknown;
         // Not awaited: frames arrive via onDelta while this resolves; awaiting first would buffer the turn's opening.
         const started: Promise<CursorRunHandle | undefined> = agent.send(prompt, options).catch((error: unknown) => {
             sendError = error;
-            endPhase();
+            endPhase(error instanceof Error ? error : undefined);
             return undefined;
         });
 
@@ -442,7 +506,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         let settled = false;
 
         // Not awaited: it lives as long as this phase's channel, and the frames below are what the turn is waiting on.
-        const handedBack = channel === undefined ? Promise.resolve([]) : steerInto(started, channel, () => settled, deps.logger);
+        const handedBack = channel === undefined ? Promise.resolve([]) : steerInto(started, channel, () => settled, deps.logger, held?.takeover?.past.again?.length ?? 0);
 
         const finished = (async () => {
             const handle = await started;
@@ -454,20 +518,22 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
                 return undefined;
             });
             settled = true;
-            endPhase();
+            endPhase(result ?? (sendError instanceof Error ? sendError : undefined));
             return result;
         })();
 
         let errored = false;
         try {
-            for await (const item of queue) {
-                if (item === PHASE_END) {
+            for await (const item of held === undefined ? queue : followed(held, queue)) {
+                if (item instanceof PhaseEnd) {
                     break;
                 }
-                if (item.kind === "error") {
-                    errored = true;
+                for (const frame of item instanceof HeardDelta ? shown(item.update) : [item]) {
+                    if (frame.kind === "error") {
+                        errored = true;
+                    }
+                    yield frame;
                 }
-                yield item;
             }
             // What the restorer still holds goes out before anything that ends the phase.
             for (const frame of restorer?.flush() ?? []) {
@@ -508,6 +574,11 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         relay: ReturnType<typeof steeringRelay> | undefined,
         extras: CursorTurnExtras,
     ): AsyncGenerator<AgentEvent> {
+        const outlives = await outliving(request, deps);
+        if (outlives === "given-up") {
+            return;
+        }
+        const held = outlives?.held;
         // The SDK requires an explicit model with no default; the catalog is never empty, so this always resolves.
         const modelId = request.spec.model !== undefined && request.spec.model !== "" ? request.spec.model : (await deps.catalog.models()).default;
         const item = await deps.catalog.item(modelId);
@@ -556,7 +627,10 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // person is itself what stops the deltas, so a card waiting for the next one would never be shown — and the
         // handler holding the turn would never be answered.
         const queue = new EventQueue<PhaseItem>();
-        const push = (event: AgentEvent): void => queue.push(event);
+        const push = (event: AgentEvent): void => {
+            held?.aside(event);
+            queue.push(event);
+        };
 
         // Ends with the attempt, so a card a hook or a tool still holds open is settled once the run is gone.
         const ended = new AbortController();
@@ -567,7 +641,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // Rulebook axis "hooks" makes a hold park on a card, not refuse, while the hook process waits on the socket.
         // Attached to the relay ahead of the options, because a script the model runs is consulted from inside its tool's
         // own handler, where no hook can reach it.
-        const { gate, release } = vendorTurnGate(request, { push, ...opt("approve", owner?.approve) });
+        const { gate, release } = vendorTurnGate(request, { push, ...opt("approve", owner?.approve), ...opt("written", held === undefined ? undefined : () => held.written()) });
 
         // While the shield reads the turn the daemon's own tools mask what they answer and every MCP server is reached
         // through the masking proxy; while it masks, the tools that read past it are withheld too. Watching changes
@@ -575,24 +649,37 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         const customTools = await turnCustomTools(request.tools, owner, list);
         const mcpServers = listedMcpServers(cursorMcpServers(request), list);
         // The worn role's own skills, laid out where Cursor's loader reads them (cursor-skills.ts).
-        const kit = request.policy.sealed === true ? { dirs: [], release: async () => {} } : await projectKit(extras.skills ?? NO_SKILLS, request.spec.isolation);
+        const kit =
+            request.policy.sealed === true
+                ? { dirs: [], release: async () => {} }
+                : held?.takeover === undefined
+                  ? await projectKit(extras.skills ?? NO_SKILLS, request.spec.isolation)
+                  : takenKit(kitNoted(held));
         const options = await turnOptions({ request, selection, systemPrompt, shield, shielded, list, customTools, mcpServers, dirs: kit.dirs, logger: deps.logger });
 
         // An anchored turn's agent runs in a runtime process born in its namespace, so the shell the SDK spawns and the
         // files it edits resolve /work to the worktree, as every other isolated runtime's do. The anchor's cwd is already
         // this request's cwd (stream-agent.ts), so the local store scopes the session the same way in either process.
+        const namespace = anchor === undefined ? undefined : { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace) };
+        const ofItsOwn = async () => ({
+            sdk,
+            sdkEntry: await cursorSdkEntry(),
+            spawnDepth: request.spec.spawnDepth ?? 0,
+            logger: deps.logger,
+            ...opt("owner", request.spec.conversationId),
+        });
+        const underDaemon = async (): Promise<CursorHost> => (namespace === undefined ? inProcessHost(sdk) : namespacedHost({ namespace, ...(await ofItsOwn()), ...deps.runtime }));
         const host =
-            anchor === undefined
-                ? inProcessHost(sdk)
-                : namespacedHost({
-                      namespace: { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace) },
-                      sdk,
-                      sdkEntry: await cursorSdkEntry(),
-                      spawnDepth: request.spec.spawnDepth ?? 0,
-                      logger: deps.logger,
-                      ...opt("owner", request.spec.conversationId),
-                      ...deps.runtime,
-                  });
+            outlives === undefined
+                ? await underDaemon()
+                : heldHost(
+                      { held: outlives.held, hookKey: outlives.hooks.key, namespace, cwd: request.spec.cwd, ...(await ofItsOwn()), ...opt("command", deps.runtime?.command) },
+                      underDaemon,
+                  );
+        if (outlives !== undefined && outlives.held.takeover === undefined) {
+            // Written as the agent starts, before it is told a word.
+            void noteTurn(outlives.held, outlives.hooks.key, kit.dirs);
+        }
 
         let agent: CursorSession | undefined;
         try {
@@ -619,7 +706,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         // and its installs take the install lane as a Claude Code turn's do.
         const shellEnv = { ...request.tools.cliEnv, ...(await vendorShellEnv(request.tools, { ...process.env, ...request.tools.cliEnv })) };
         const retire = deps.hooks.register(
-            hookTurn({ agentId: agent.agentId, request, shellEnv, systemAppend, gate, push, shield, list, owner, skills: extras.skills }),
+            hookTurn({ agentId: agent.agentId, request, shellEnv, systemAppend, gate, push, shield, list, owner, skills: extras.skills, held: outlives?.hooks }),
         );
 
         // The SDK's local store marks a run finished only from inside the process that ran it, so a daemon killed
@@ -639,7 +726,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
                 const force = orphanPossible;
                 orphanPossible = false;
                 try {
-                    const outcome = yield* runPhase(live, request, queue, prompt, selection, planning, channel, force, shield, replacing);
+                    const outcome = yield* runPhase(live, request, queue, prompt, selection, planning, channel, force, shield, replacing, held);
                     // The run has settled, so this phase takes no more steering. Planning leaves what is still queued
                     // for the executing phase; the last phase closes the turn's queue, so a message sent after this is
                     // refused at the route rather than left in a relay nothing will read again.
@@ -660,7 +747,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
                     }
                     // Sent on the same agent and in the same mode, so a plan still ends in a plan; it has no steering of
                     // its own, since admission already closed. The session masks it like any other message.
-                    const followUp = yield* runPhase(live, request, queue, handedBack.join("\n\n"), selection, planning, undefined, false, shield, replacing);
+                    const followUp = yield* runPhase(live, request, queue, handedBack.join("\n\n"), selection, planning, undefined, false, shield, replacing, held);
                     return { errored: followUp.errored, ...opt("planText", followUp.planText ?? outcome.planText) };
                 } finally {
                     channel?.close();
@@ -705,7 +792,7 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
     // is the account's, server-side, and nothing answers it ahead of a send. Kept for the daemon's life, by hashed key.
     const appendOnly = new Set<string>();
 
-    return async function* cursorAgent(request: AgentRequest<CursorCredential>, extras: CursorTurnExtras = {}): AsyncGenerator<AgentEvent> {
+    const cursorAgent = async function* (request: AgentRequest<CursorCredential>, extras: CursorTurnExtras): AsyncGenerator<AgentEvent> {
         const sdk = await cursorSdk();
         if (sdk === undefined) {
             yield { kind: "error", message: CURSOR_SDK_MISSING, own: true };
@@ -731,8 +818,18 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
             }
             // Refused before Cursor said a word: the turn runs again on the append path, on the agent the refusal opened.
             appendOnly.add(account);
+            // An agent an earlier daemon started is that refused one, and the turn has no other to go on with: it runs again from
+            // its start (agent/run/held/held-attach.ts).
+            if (request.spec.held?.takeover !== undefined) {
+                request.spec.held.giveUp();
+                return;
+            }
             deps.logger.info({ reason: error.message }, "cursor: this account may not replace Cursor's base prompt; its turns append to it instead");
             yield* attempt(request, sdk, false, error.agentId ?? request.spec.sessionId, relay, extras);
         }
+    };
+    return (request: AgentRequest<CursorCredential>, extras: CursorTurnExtras = {}): AsyncGenerator<AgentEvent> => {
+        const frames = cursorAgent(request, extras);
+        return heldProcessOf(request.spec)?.pulled(frames, request.signal) ?? frames;
     };
 };

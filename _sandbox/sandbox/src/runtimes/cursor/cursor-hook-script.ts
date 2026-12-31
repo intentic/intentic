@@ -8,6 +8,14 @@ export const GATE_SCRIPT_NAME = "intentic-command-guard.mjs";
 // the rules, the tool list and the shield; any other caller (the owner's own Cursor) still gets the harmless answer.
 export const LIVE_TURNS_NAME = "intentic-live-turns.json";
 
+// What an agent that outlives the daemon is started with (cursor-held-hooks.ts), and with it every hook Cursor runs for it and
+// every shell: the key its turn is known by. Cursor hands its own environment on to both.
+export const HELD_TURN_ENV = "INTENTIC_CURSOR_TURN";
+
+// How long Cursor waits for a hook of such a turn. Its own limit is a minute, which a card can outlast, and one that was up
+// over a restart does; past an hour Cursor says in its log that a limit is long.
+const HELD_HOOK_TIMEOUT_S = 3_600;
+
 // The mode a wrapped shell command runs the script in, and the form the command takes. A command the shield wraps runs
 // through the script, which runs the real command and hands what it prints to the daemon to mask before Cursor (and so
 // its model) reads it. Cursor writes the wrapper into the call's own arguments and sends it back to its servers in the
@@ -36,8 +44,9 @@ export const unshieldedCommand = (command: string): string => wrappedCommand(com
 // the daemon lists as live is refused where a refusal exists (the gate, a tool call, an MCP call, a read), since that
 // turn's rules, tool list and shield would otherwise be skipped; and a wrapped command, whose output cannot be masked
 // without the daemon, is withheld rather than sent.
+// A call of a turn whose agent outlives the daemon is asked about until a daemon answers, and refused when none does.
 // The script is plain JavaScript with no template literals, so nothing in it can be read as this file's interpolation.
-export const gateScript = (socketPath: string, livePath: string): string =>
+export const gateScript = (socketPath: string, livePath: string, asksForMs: number): string =>
     [
         `// managed by intentic: overwritten on daemon boot (src/runtimes/cursor/cursor-hook-script.ts).`,
         `// Asks the daemon for the current turn's environment, its standing instructions, a command-guard verdict, and the`,
@@ -45,13 +54,20 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `// prints reaches the model only as the shield lets it.`,
         `import { request } from "node:http";`,
         `import { spawn } from "node:child_process";`,
+        `import { randomUUID } from "node:crypto";`,
         `import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";`,
         `import { constants } from "node:os";`,
         `import { extname, isAbsolute, resolve } from "node:path";`,
+        `import { setTimeout as sleep } from "node:timers/promises";`,
         `import { StringDecoder } from "node:string_decoder";`,
         ``,
         `const SOCKET = ${JSON.stringify(socketPath)};`,
         `const LIVE = ${JSON.stringify(livePath)};`,
+        `// Set where the turn outlives the daemon: the key the daemon knows it by.`,
+        `const HELD = process.env[${JSON.stringify(HELD_TURN_ENV)}];`,
+        `const ASKS_FOR = ${String(asksForMs)};`,
+        `// One run of this script asks under one id, so a daemon asked what the one before was asked knows it for the same call.`,
+        `const ASKED_BY = randomUUID();`,
         `const UNCHECKED = "The sandbox's daemon could not be reached to check this call against this turn's rules, so it was refused.";`,
         `const REFUSED = { permission: "deny", user_message: UNCHECKED, agent_message: UNCHECKED };`,
         `const MODES = {`,
@@ -74,7 +90,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `const NOT_FETCHED = "[Not run: the privacy shield could not be reached to hand over this command.]\\n";`,
         `const WITHHELD = "\\n[The rest of this command's output was withheld: the privacy shield could not be reached to mask it.]\\n";`,
         ``,
-        `const ask = (path, body) =>`,
+        `const askOnce = (path, body) =>`,
         `    new Promise((settle, fail) => {`,
         `        const call = request({ socketPath: SOCKET, path, method: "POST", headers: { "content-type": "application/json" } }, (response) => {`,
         `            const parts = [];`,
@@ -92,6 +108,24 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `        call.on("error", fail);`,
         `        call.end(JSON.stringify(body));`,
         `    });`,
+        `// A held turn's question waits for a daemon where none is there, or the one asked went before it answered.`,
+        `const ask = async (path, body) => {`,
+        `    if (!HELD) {`,
+        `        return askOnce(path, body);`,
+        `    }`,
+        `    let until;`,
+        `    for (;;) {`,
+        `        try {`,
+        `            return await askOnce(path, { ...body, held: HELD, ask: ASKED_BY });`,
+        `        } catch (error) {`,
+        `            until ??= Date.now() + ASKS_FOR;`,
+        `            if (Date.now() >= until) {`,
+        `                throw error;`,
+        `            }`,
+        `            await sleep(200);`,
+        `        }`,
+        `    }`,
+        `};`,
         ``,
         `const stdin = () =>`,
         `    new Promise((settle) => {`,
@@ -182,7 +216,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `    const spec = MODES[mode] ?? MODES.gate;`,
         `    const payload = parsed(await stdin());`,
         `    if (payload === undefined) {`,
-        `        process.stdout.write(JSON.stringify(spec.fallback));`,
+        `        process.stdout.write(JSON.stringify(HELD && spec.refused !== undefined ? spec.refused : spec.fallback));`,
         `        return;`,
         `    }`,
         `    try {`,
@@ -216,7 +250,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `    try {`,
         `        process.stdout.write(JSON.stringify(await ask(spec.path, payload)));`,
         `    } catch {`,
-        `        process.stdout.write(JSON.stringify(spec.refused !== undefined && live(payload) ? spec.refused : spec.fallback));`,
+        `        process.stdout.write(JSON.stringify(spec.refused !== undefined && (HELD || live(payload)) ? spec.refused : spec.fallback));`,
         `    }`,
         `};`,
         ``,
@@ -399,8 +433,11 @@ export const gateScript = (socketPath: string, livePath: string): string =>
 // afterShellExecution is skipped, its return value is discarded upstream: output is masked before Cursor reads it the
 // other way round, by preToolUse wrapping the shell command so this script runs it and the daemon masks what it prints
 // (cursor-hooks.ts).
-export const hooksJson = (scriptPath: string): string => {
-    const hook = (mode: string, failClosed: boolean) => [{ command: `node ${JSON.stringify(scriptPath)} ${mode}`, failClosed }];
+// `holds`: this daemon's agents may outlive it, so a hook may take as long as a restart and a person's answer do.
+export const hooksJson = (scriptPath: string, holds = false): string => {
+    const hook = (mode: string, failClosed: boolean) => [
+        { command: `node ${JSON.stringify(scriptPath)} ${mode}`, failClosed, ...(holds ? { timeout: HELD_HOOK_TIMEOUT_S } : {}) },
+    ];
     return `${JSON.stringify(
         {
             version: 1,

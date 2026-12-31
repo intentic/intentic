@@ -6,6 +6,8 @@ import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
 import { JS_TOOL_NAME } from "../../seams/js-tool-names.js";
 import { ASK_TOOL_NAMES } from "../../sessions/vocabulary/question-answers.js";
+import { DOOR_CLOSED } from "../daemon-tools/sdk-door.js";
+import { CallLeft, type CursorToolContext } from "./cursor-host.js";
 import { type CursorOwner, mcpAsk } from "./turn/cursor-approvals.js";
 import { secretMaskedCustomTools } from "./turn/cursor-secrets.js";
 import { listedCustomTools } from "./turn/cursor-tool-list.js";
@@ -64,7 +66,8 @@ const requested = async (
     // The id is this one exchange's: the server renumbers what it is sent (daemon-tools/sdk-door.ts).
     const answer = await server.handle({ jsonrpc: "2.0", id: 1, method, params }, signal);
     if (answer === undefined || answer.error !== undefined) {
-        throw new Error(RefusalSchema.safeParse(answer?.error).data?.message ?? `the tool server did not answer ${method}`);
+        const words = RefusalSchema.safeParse(answer?.error).data?.message ?? `the tool server did not answer ${method}`;
+        throw words === DOOR_CLOSED ? new CallLeft(words) : new Error(words);
     }
     return answer.result;
 };
@@ -94,11 +97,13 @@ export const cursorCustomTools = async (
                         ...opt("description", description),
                         inputSchema,
                         ...opt("annotations", annotations),
-                        execute: async (args, context): Promise<SDKCustomToolResult> => {
-                            const answer = asked ? await owner.approve(mcpAsk(name, tool)) : undefined;
+                        execute: async (args, context: CursorToolContext): Promise<SDKCustomToolResult> => {
+                            const answer = asked && context.begun !== true ? await owner.approve(mcpAsk(name, tool)) : undefined;
                             if (answer?.allow === false) {
                                 return answer.reason;
                             }
+                            // From here on the call may have done its work, which a daemon after this one has to know.
+                            await context.begins?.();
                             const { content, isError } = CalledSchema.parse(
                                 await requested(server, "tools/call", { name: tool, arguments: args }, context.signal),
                             );

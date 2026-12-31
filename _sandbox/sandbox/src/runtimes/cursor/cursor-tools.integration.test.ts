@@ -19,6 +19,7 @@ import { opt } from "../../opt.js";
 import { turnRole } from "../../roles/roles.js";
 import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
 import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
+import { CallLeft } from "./cursor-host.js";
 import { CURSOR_MCP_CALL_CEILING_MS, cursorCustomTools } from "./cursor-tools.js";
 import type { CursorOwner } from "./turn/cursor-approvals.js";
 
@@ -119,8 +120,8 @@ test("a call its server refuses comes back in the server's words, as an error", 
     const tools = await cursorCustomTools(built.inProcess);
     expect(await tools["mcp__subagents__spawn"]?.execute({}, {})).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringContaining("prompt") }] });
     lease.release();
-    // Past the turn's end the server is closed, and says so.
-    await expect(called(tools, "mcp__subagents__spawn", { prompt: "port it" })).rejects.toThrow("closed");
+    // Past the turn's end the server is closed, and says so: no answer to a call, for an agent that goes on without this daemon.
+    await expect(called(tools, "mcp__subagents__spawn", { prompt: "port it" })).rejects.toThrow(CallLeft);
 });
 
 describe("in default mode", () => {

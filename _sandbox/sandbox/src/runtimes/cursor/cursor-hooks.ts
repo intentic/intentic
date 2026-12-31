@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { isRecord } from "@intentic/base/escape";
@@ -8,17 +7,20 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { Logger } from "pino";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
+import type { NotedCall } from "../daemon-tools/gate-notes.js";
 import { createHookSocket, type HookAnswer, type HookEndpoint } from "../daemon-tools/hook-socket.js";
-import { consultPolicy, createPolicyGate, guardFailed, type PolicyGate, type PolicyTurn } from "../daemon-tools/policy-gate.js";
+import { consultPolicy, createPolicyGate, guardFailed, type PolicyGate, type PolicyTurn, type PolicyVerdict } from "../daemon-tools/policy-gate.js";
 import { AskFieldsSchema, builtInAsk, type CursorOwner, mcpAsk, shellAsk } from "./turn/cursor-approvals.js";
-import { GATE_SCRIPT_NAME, gateScript, LIVE_TURNS_NAME, shieldedCommand, unshieldedCommand, wrappedCommand } from "./cursor-hook-script.js";
-import { enterpriseHooksPath, hooksCover, installHooks, reclaimHooks, SOCKET_NAME } from "./cursor-hooks-file.js";
+import { agentsHeld, COMES_WITHIN_MS, createMarkedTurns, type HeldHooks, type LeftCommand, type MarkedTurns } from "./cursor-held-hooks.js";
+import { GATE_SCRIPT_NAME, gateScript, HELD_TURN_ENV, LIVE_TURNS_NAME, shieldedCommand, unshieldedCommand, wrappedCommand } from "./cursor-hook-script.js";
+import { enterpriseHooksPath, hooksCover, installHooks, reclaimHooks, SOCKET_NAME, writeUnlessThere } from "./cursor-hooks-file.js";
 import { type CursorSecrets, secretReadRefusal, secretWriteRefusal } from "./turn/cursor-secrets.js";
 import { type CursorTerminal, paneCommand } from "./turn/cursor-terminal.js";
 import { CUSTOM_TOOLS_SERVER, hookRoleRefusal, hookToolRefusal, mcpToolRefusal } from "./turn/cursor-tool-list.js";
 import type { EditedRequest, GateRequest, McpRequest, ReadRequest, ShellCommandRequest, ShellOutputRequest, ToolRequest, TurnScopedRequest } from "./turn/cursor-hook-requests.js";
 import type { RoleScope } from "../../roles/role-scope.js";
-import { writeFileAtomic } from "@intentic/base/fs";
+import { readJsonIfExists, writeFileAtomic } from "@intentic/base/fs";
+import { z } from "zod";
 
 // Owner's command rulebook enforced inside Cursor's own loop via beforeShellExecution, the owner's standing
 // instructions folded onto Cursor's base prompt via beforeSubmitPrompt, the turn's tool list and per-tool cards on every
@@ -94,6 +96,8 @@ export interface CursorGateTurn {
     // call a hook sees in the one tool vocabulary (runtimes/daemon-tools/policy-gate.ts roleRefusal).
     readonly deniedTools?: readonly string[] | undefined;
     readonly scope?: RoleScope | undefined;
+    // Set where the turn's agent outlives the daemon: its calls carry a key and wait for the turn (cursor-held-hooks.ts).
+    readonly held?: HeldHooks | undefined;
 }
 
 export interface CursorHookService {
@@ -102,6 +106,8 @@ export interface CursorHookService {
     // Registers a live turn and returns its retire function; always call retire in a finally, or a gone turn keeps
     // answering.
     readonly register: (turn: CursorGateTurn) => () => void;
+    // The key for the hooks of an agent this daemon is about to start and that may outlive it.
+    readonly mint: () => string;
     // Whether the gate is actually wired, so a turn can report honestly whether its rules are enforced.
     readonly ready: () => boolean;
     // Whether the hooks file in force names this daemon's script for every hook in `hooks` (by default the ones the
@@ -140,6 +146,8 @@ interface HeldCommand {
     readonly at: number;
     // The command with its secrets resolved, set once the gate let it run (beforeShellExecution).
     readonly resolved?: string;
+    // What the daemon before this one had of it, for a command it wrapped and this one's gate was not asked about.
+    readonly left?: LeftCommand | undefined;
 }
 const HELD_COMMAND_MS = 24 * 60 * 60 * 1000;
 // Where Cursor starts a shielded command whose working directory held a token: one that exists, since the real one
@@ -162,6 +170,9 @@ export type CursorHookName = "sessionStart" | "beforeSubmitPrompt" | "beforeShel
 
 // The hooks the privacy shield reads a Cursor turn through; each must name this daemon's script for a shielded turn to run.
 export const SHIELD_HOOKS: readonly CursorHookName[] = ["preToolUse", "beforeReadFile", "afterFileEdit"];
+// The hooks that can refuse a call. An agent that outlives the daemon is held only where each of them names this daemon's
+// script, since nothing else keeps its calls from running while no daemon is there.
+export const GATE_HOOKS: readonly CursorHookName[] = ["preToolUse", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile"];
 // The hooks a tool list is checked through: every built-in call, the shell's narrowing, and an MCP server's tools.
 export const LIST_HOOKS: readonly CursorHookName[] = ["preToolUse", "beforeShellExecution", "beforeMCPExecution"];
 
@@ -211,6 +222,10 @@ interface TurnRegistry {
     readonly behind: WeakMap<PolicyTurn, CursorGateTurn>;
     // The turns whose terminal the panel has been told about, so each is surfaced once.
     readonly surfaced: WeakSet<CursorGateTurn>;
+    // The turns whose agents outlive the daemon, by the key their calls carry.
+    readonly marked: MarkedTurns<CursorGateTurn>;
+    // The turns that were live when the daemon before this one died, while an agent of one can still be at work.
+    readonly left: Set<string>;
     readonly scriptPath: string;
     readonly logger: Logger;
 }
@@ -312,6 +327,24 @@ const resolveHeld = async (registry: TurnRegistry, turn: CursorGateTurn, held: {
 const shellRefusal = async (turn: CursorGateTurn, said: string): Promise<string | undefined> =>
     (turn.allowedTools === undefined ? undefined : hookToolRefusal(turn.allowedTools, "Shell", said)) ?? (await hookRoleRefusal(turn, "Shell", {}));
 
+// What the rules and the person made of a call, asked once: a held turn's call whose answer died with its daemon is asked about
+// again, and is given the same one.
+const judged = async ({ held }: CursorGateTurn, call: NotedCall, judge: () => Promise<PolicyVerdict>): Promise<PolicyVerdict> => {
+    const given = held?.verdicts.given(call)?.verdict;
+    if (given !== undefined) {
+        return given;
+    }
+    const verdict = await judge();
+    await held?.verdicts.keep(call, verdict);
+    return verdict;
+};
+
+// The person's word on a call as a verdict; one nobody asks about is allowed.
+const personally = async (owner: CursorOwner | undefined, ask: Parameters<CursorOwner["approve"]>[0]): Promise<PolicyVerdict> => {
+    const answer = await owner?.approve(ask);
+    return answer?.allow === false ? { decision: "deny", reason: answer.reason } : { decision: "allow" };
+};
+
 // beforeShellExecution: the tool list's narrowing, the owner's rules, the person in `default` mode, and then the
 // command's secrets, in that order.
 const gateHandler = async (registry: TurnRegistry, payload: GateRequest): Promise<HookAnswer> => {
@@ -329,14 +362,26 @@ const gateHandler = async (registry: TurnRegistry, payload: GateRequest): Promis
     if (listed !== undefined) {
         return denied(listed);
     }
-    const { verdict, carded } = await rulesOn(registry, placed.policy, command, held?.holding.cwd ?? asString(payload.cwd));
+    const cwd = held?.holding.cwd ?? asString(payload.cwd);
+    const verdict = await judged(turn, { id: asString(payload.ask), tool: "Shell", input: { command: said }, cwd }, async () => {
+        const rules = await rulesOn(registry, placed.policy, command, cwd);
+        if (rules.verdict.decision === "deny" || rules.carded) {
+            return rules.verdict;
+        }
+        const answer = await personally(turn.owner, shellAsk(said));
+        return answer.decision === "deny" ? answer : rules.verdict;
+    });
     if (verdict.decision === "deny") {
         return denied(verdict.reason);
     }
-    const answer = turn.owner === undefined || carded ? undefined : await turn.owner.approve(shellAsk(said));
-    const refusal = answer?.allow === false ? answer.reason : await resolveHeld(registry, turn, held);
+    const refusal = await resolveHeld(registry, turn, held);
     if (refusal !== undefined) {
         return denied(refusal);
+    }
+    const holding = held === undefined ? undefined : registry.held.get(held.id);
+    if (held !== undefined && holding !== undefined && turn.held !== undefined) {
+        registry.held.set(held.id, { ...holding, left: undefined });
+        await turn.held.commands.allowed(held.id);
     }
     // What the gate had to say about an allowed command (where an install writes) goes to the agent alone.
     return verdict.context === undefined ? { permission: "allow" } : { permission: "allow", agent_message: verdict.context };
@@ -363,8 +408,11 @@ const mcpHandler = async (registry: TurnRegistry, payload: McpRequest): Promise<
         return denied(listed);
     }
     // The daemon's own custom tools ask in their handlers, which every call to one reaches.
-    const answer = turn.owner === undefined || server === CUSTOM_TOOLS_SERVER ? undefined : await turn.owner.approve(mcpAsk(server, tool));
-    return answer?.allow === false ? denied(answer.reason) : { permission: "allow" };
+    if (turn.owner === undefined || server === CUSTOM_TOOLS_SERVER) {
+        return { permission: "allow" };
+    }
+    const answer = await judged(turn, { id: asString(payload.ask), tool: `${server} ${tool}`, input: {} }, () => personally(turn.owner, mcpAsk(server, tool)));
+    return answer.decision === "deny" ? denied(answer.reason) : { permission: "allow" };
 };
 
 // beforeReadFile: a withheld skill's files and a file holding a stored value are refused for whichever turn the read is
@@ -416,17 +464,22 @@ const preToolRefusal = async (turn: CursorGateTurn, tool: string, said: string |
 
 // The person's word on a built-in call in `default` mode; a shell command is put to them in beforeShellExecution, after
 // the rules, whose own card stands in for theirs, and an MCP call in beforeMCPExecution.
-const ownerRefusal = async (turn: CursorGateTurn, tool: string, input: CursorHookToolInput): Promise<string | undefined> => {
-    const ask = builtInAsk(tool, AskFieldsSchema.safeParse(input).data ?? {});
-    const answer = ask === undefined ? undefined : await turn.owner?.approve(ask);
-    return answer?.allow === false ? answer.reason : undefined;
+const ownerRefusal = async (turn: CursorGateTurn, call: NotedCall, input: CursorHookToolInput): Promise<string | undefined> => {
+    const ask = builtInAsk(call.tool, AskFieldsSchema.safeParse(input).data ?? {});
+    if (ask === undefined || turn.owner === undefined) {
+        return undefined;
+    }
+    const answer = await judged(turn, call, () => personally(turn.owner, ask));
+    return answer.decision === "deny" ? answer.reason : undefined;
 };
 
 // A shell command, wrapped so the script runs it: Cursor's arguments keep the command as the model wrote it, inside a
 // wrapper naming the held one; a working directory whose token was read back stays out of them too.
-const wrapShell = (registry: TurnRegistry, turn: CursorGateTurn, original: CursorHookToolInput, input: CursorHookToolInput, command: string, said: string): HookAnswer => {
+const wrapShell = async (registry: TurnRegistry, turn: CursorGateTurn, original: CursorHookToolInput, input: CursorHookToolInput, command: string, said: string): Promise<HookAnswer> => {
     const cwd = typeof input["cwd"] === "string" && input["cwd"] !== original["cwd"] ? input["cwd"] : undefined;
     const id = holdIn(registry, { turn: turn.conversationId, command: unshieldedCommand(command), said, cwd, at: Date.now() });
+    // With its tokens in place, as the command is.
+    await turn.held?.commands.wrapped(id, { said, cwd: cwd === undefined ? undefined : asString(original["cwd"]) });
     return {
         updated_input: inputAnswer({
             ...original,
@@ -460,7 +513,7 @@ const toolHandler = async (registry: TurnRegistry, payload: ToolRequest): Promis
         return denied(verdict.refuse);
     }
     const input = verdict.input ?? original;
-    const declined = await ownerRefusal(turn, tool, input);
+    const declined = await ownerRefusal(turn, { id: asString(payload.ask), tool, input: original }, input);
     if (declined !== undefined) {
         return denied(declined);
     }
@@ -470,6 +523,31 @@ const toolHandler = async (registry: TurnRegistry, payload: ToolRequest): Promis
     }
     return verdict.input === undefined ? {} : { updated_input: inputAnswer(verdict.input) };
 };
+
+// A command an earlier daemon wrapped, held here again: its tokens read back by the shield as they were then, and its secrets
+// resolved where it goes out.
+const recall = async (registry: TurnRegistry, turn: CursorGateTurn, id: string | undefined): Promise<void> => {
+    const left = id === undefined || registry.held.has(id) ? undefined : turn.held?.commands.left(id);
+    if (id === undefined || left === undefined) {
+        return;
+    }
+    const read = await turn.shield?.toolCall({ tool: "Shell", input: { command: left.said, ...opt("cwd", left.cwd) }, existing: undefined });
+    if (read !== undefined && "refuse" in read) {
+        return;
+    }
+    registry.held.set(id, {
+        turn: turn.conversationId,
+        command: unshieldedCommand(asString(read?.input?.["command"]) ?? left.said),
+        said: left.said,
+        cwd: left.cwd === undefined ? undefined : (asString(read?.input?.["cwd"]) ?? left.cwd),
+        at: Date.now(),
+        left,
+    });
+};
+
+// Whether a command the daemon before this one held may still go out: its gate let it run, and nobody was handed it but the
+// very run of the script that asks again.
+const goesOut = (left: LeftCommand | undefined, to: string | undefined): boolean => left === undefined || (left.allowed && (left.to === undefined || left.to === to));
 
 // Exact turn and id only, and once: the script that runs a wrapped command takes it from here, as the tmux line that runs
 // it in the panel where the turn has one, with its secrets resolved where the gate let it run.
@@ -481,7 +559,15 @@ const shellCommandHandler = async (registry: TurnRegistry, payload: ShellCommand
         return { refused: SHELL_COMMAND_GONE };
     }
     registry.held.delete(id);
-    const resolved = command.resolved ?? command.command;
+    if (!goesOut(command.left, asString(payload.ask))) {
+        return { refused: SHELL_COMMAND_GONE };
+    }
+    await turn.held?.commands.handed(id, asString(payload.ask));
+    const ready = command.left === undefined || turn.secrets === undefined ? { command: command.resolved ?? command.command } : await turn.secrets.resolve(command.command);
+    if ("refusal" in ready) {
+        return { refused: ready.refusal };
+    }
+    const resolved = ready.command;
     const terminal = turn.terminal;
     if (terminal !== undefined && !registry.surfaced.has(turn)) {
         registry.surfaced.add(turn);
@@ -542,15 +628,56 @@ const failing =
         return answer(error);
     };
 
+// Said to a call of a turn that was to go on with this daemon and did not, or that is over.
+const TURN_GONE = "The turn this call belongs to is not running in the sandbox any more, so nothing could check it against your owner's rules and it was refused.";
+const REFUSED_GONE = denied(TURN_GONE);
+
+// How an endpoint answers a call that carries the key of a turn whose agent outlives the daemon (cursor-held-hooks.ts).
+interface Unplaced {
+    /** What it answers where that turn is over, or does not come. */
+    readonly gone: HookAnswer;
+    /** It answers by the exact id alone, a subagent's never, and at once while this daemon opens the agent, which may be waiting for it. */
+    readonly exact?: true;
+}
+
+// An endpoint as such a call reaches it: once its turn is here and stands where its agent does, as a call of that turn's
+// whatever conversation it names, and answered once what the turn drew over it is on disk. Any other call is answered as ever.
+const waiting =
+    <T extends TurnScopedRequest>(registry: TurnRegistry, handler: (registry: TurnRegistry, payload: T) => Promise<HookAnswer> | HookAnswer, { gone, exact }: Unplaced): HookEndpoint["answer"] =>
+    async (payload) => {
+        const asked = fields<GateRequest & ShellCommandRequest>(payload);
+        const key = asString(asked.held);
+        const named = asString(asked.conversation_id);
+        if (key === undefined && named !== undefined && registry.left.has(named)) {
+            // The agent of a turn the daemon before this one left, whose calls ought to carry a key and lost it.
+            registry.logger.error({ conversation: named }, "cursor: a call of a turn left by the daemon before this one carried no key, refusing it");
+            return gone;
+        }
+        const known = key === undefined && named !== undefined ? registry.turns.get(named) : undefined;
+        if ((key === undefined && known?.held === undefined) || (exact === true && key !== undefined && registry.marked.opening(key))) {
+            return handler(registry, fields<T>(payload));
+        }
+        const turn = key === undefined ? known : await registry.marked.of(key);
+        await turn?.held?.stands();
+        // It may have ended meanwhile, and a call of no turn is let through.
+        if (turn === undefined || registry.turns.get(turn.conversationId) !== turn) {
+            return gone;
+        }
+        await recall(registry, turn, asString(asked.id) ?? wrappedCommand(asString(asked.command) ?? "")?.id);
+        const answered = await handler(registry, { ...fields<T>(payload), ...(exact === true ? {} : { conversation_id: turn.conversationId }) });
+        await turn.held?.written();
+        return answered;
+    };
+
 // Every endpoint the script posts to, each with the harmless answer its script writes when it cannot reach this socket at
 // all. The gate and the shield's own fail closed when they fail, since a command, a read or an output that could not be
 // checked is exactly what must not reach the model.
 const cursorEndpoints = (registry: TurnRegistry, logger: Logger) =>
     ({
-        "/session-env": { answer: (payload) => environmentHandler(registry, fields(payload)), unreadable: {} },
-        "/prompt": { answer: (payload) => instructionsHandler(registry, fields(payload)), unreadable: { continue: true } },
+        "/session-env": { answer: waiting<TurnScopedRequest>(registry, environmentHandler, { gone: {}, exact: true }), unreadable: {} },
+        "/prompt": { answer: waiting<TurnScopedRequest>(registry, instructionsHandler, { gone: { continue: true }, exact: true }), unreadable: { continue: true } },
         "/read": {
-            answer: (payload) => readHandler(registry, fields(payload)),
+            answer: waiting<ReadRequest>(registry, readHandler, { gone: { permission: "deny", user_message: TURN_GONE } }),
             unreadable: { permission: "allow" },
             failed: failing(logger, "a file read could not be checked, refusing it", (error) => ({
                 permission: "deny",
@@ -558,31 +685,46 @@ const cursorEndpoints = (registry: TurnRegistry, logger: Logger) =>
             })),
         },
         "/pre-tool": {
-            answer: (payload) => toolHandler(registry, fields(payload)),
+            answer: waiting<ToolRequest>(registry, toolHandler, { gone: REFUSED_GONE }),
             unreadable: {},
             failed: failing(logger, "a tool call could not be checked, refusing it", (error) => denied(`This tool call could not be checked (${errorMessage(error)}), so it did not run.`)),
         },
-        "/shell-command": { answer: (payload) => shellCommandHandler(registry, fields(payload)), unreadable: {} },
+        "/shell-command": { answer: waiting<ShellCommandRequest>(registry, shellCommandHandler, { gone: { refused: SHELL_COMMAND_GONE }, exact: true }), unreadable: {} },
         "/shell-output": {
-            answer: (payload) => shellOutputHandler(registry, fields(payload)),
+            answer: waiting<ShellOutputRequest>(registry, shellOutputHandler, { gone: { output: SHELL_OUTPUT_ORPHANED }, exact: true }),
             unreadable: {},
             failed: failing(logger, "a command's output could not be masked, withholding it", () => ({ output: SHELL_OUTPUT_FAILED })),
         },
-        "/edited": { answer: (payload) => editedHandler(registry, fields(payload)), unreadable: {} },
+        "/edited": { answer: waiting<EditedRequest>(registry, editedHandler, { gone: {} }), unreadable: {} },
         "/mcp": {
-            answer: (payload) => mcpHandler(registry, fields(payload)),
+            answer: waiting<McpRequest>(registry, mcpHandler, { gone: REFUSED_GONE }),
             unreadable: { permission: "allow" },
             failed: failing(logger, "an MCP call could not be checked, refusing it", (error) => denied(`This MCP call could not be checked (${errorMessage(error)}), so it did not run.`)),
         },
         // The policy gate already turns a failed consult into a refusal (runtimes/daemon-tools/policy-gate.ts); this is only a throw past it.
         "/gate": {
-            answer: (payload) => gateHandler(registry, fields(payload)),
+            answer: waiting<GateRequest>(registry, gateHandler, { gone: REFUSED_GONE }),
             unreadable: { permission: "allow" },
             failed: failing(logger, "command gate failed, refusing the command", (error) => denied(guardFailed(error))),
         },
     }) satisfies Record<string, HookEndpoint>;
 
-export const createCursorHookService = (socketDir: string, logger: Logger): CursorHookService => {
+// The turns the daemon before this one had live as it died, which the script still reads (cursor-hook-script.ts).
+const leftLive = async (livePath: string, logger: Logger): Promise<readonly string[]> => {
+    try {
+        return (await readJsonIfExists(livePath, z.array(z.string()))) ?? [];
+    } catch (error) {
+        logger.warn({ err: error }, "cursor: what the daemon before this one had live could not be read");
+        return [];
+    }
+};
+
+export const createCursorHookService = (
+    socketDir: string,
+    logger: Logger,
+    // How long a call waits for a daemon, and at one for its turn.
+    { comesWithinMs = COMES_WITHIN_MS }: { readonly comesWithinMs?: number } = {},
+): CursorHookService => {
     const socketPath = join(socketDir, SOCKET_NAME);
     const scriptPath = join(socketDir, GATE_SCRIPT_NAME);
     const livePath = join(socketDir, LIVE_TURNS_NAME);
@@ -592,6 +734,8 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
         policy: createPolicyGate({ logger, noLiveTurn: "allow" }),
         behind: new WeakMap(),
         surfaced: new WeakSet(),
+        marked: createMarkedTurns(comesWithinMs),
+        left: new Set(),
         scriptPath,
         logger,
     };
@@ -613,23 +757,45 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
 
     const socket = createHookSocket(socketPath, cursorEndpoints(registry, logger));
 
-    return {
-        start: async () => {
-            if (socket.listening()) {
-                return;
+    const start = async (): Promise<void> => {
+        // A daemon started from the shell of an agent like that has its key, and would hand it on to agents of its own.
+        delete process.env[HELD_TURN_ENV];
+        if (agentsHeld()) {
+            for (const id of await leftLive(livePath, logger)) {
+                registry.left.add(id);
             }
-            await socket.listen();
-            publishLive();
-            await writeFile(scriptPath, gateScript(socketPath, livePath), { mode: 0o755 });
-            await installHooks(scriptPath, logger);
+            // By then the holder of an agent nobody went on with has ended it, and the id is anybody's again.
+            setTimeout(() => registry.left.clear(), comesWithinMs).unref();
+        }
+        await socket.listen();
+        publishLive();
+        await writeUnlessThere(scriptPath, gateScript(socketPath, livePath, comesWithinMs), 0o755);
+        await installHooks(scriptPath, logger);
+    };
+    // One start, whoever asks first: the boot, or a turn that goes on with an agent before the boot got to it.
+    let starting: Promise<void> | undefined;
+
+    return {
+        start: () => {
+            if (socket.listening() && starting === undefined) {
+                return Promise.resolve();
+            }
+            starting ??= start().finally(() => {
+                starting = undefined;
+            });
+            return starting;
         },
+        mint: registry.marked.mint,
         register: (turn) => {
             turns.set(turn.conversationId, turn);
+            registry.left.delete(turn.conversationId);
+            const unmark = turn.held === undefined ? undefined : registry.marked.register(turn.held.key, turn);
             const registered: PolicyTurn = { gate: turn.gate, push: turn.push };
             registry.behind.set(registered, turn);
             const retirePolicy = registry.policy.register(turn.conversationId, registered);
             publishLive();
             return () => {
+                unmark?.();
                 retirePolicy();
                 if (turns.get(turn.conversationId) !== turn) {
                     return;
@@ -648,7 +814,13 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
         reclaim: async () => (socket.listening() ? reclaimHooks(scriptPath, logger) : undefined),
         paths: () => ({ socket: socketPath, script: scriptPath, hooks: enterpriseHooksPath() }),
         close: async () => {
-            turns.clear();
+            for (const [id, { held: outlives }] of turns) {
+                if (outlives === undefined) {
+                    turns.delete(id);
+                }
+            }
+            registry.marked.close();
+            // The turns whose agents go on stay named, for a script that finds nobody to ask.
             publishLive();
             await writing;
             await socket.close();

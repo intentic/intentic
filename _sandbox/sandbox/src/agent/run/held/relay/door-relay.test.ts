@@ -115,6 +115,22 @@ describe("while no daemon is there", () => {
         expect(heard).toHaveLength(1);
     });
 
+    // Where a server's answers are read by the privacy shield, its own proxy in the daemon is what the agent calls.
+    test("so does one to the privacy shield's proxy, and nothing else is passed on", async () => {
+        const port = await freePort();
+        const relay = await listening(createDoorRelay(`http://127.0.0.1:${String(port)}`, TIMES));
+        const asked = (path: string) => fetch(`http://127.0.0.1:${String(relay)}${path}`, { method: "POST", body: call("install") });
+        const answered = asked("/privacy/mcp/a-session");
+        // allow(timing-hazards): a refused connection is an event nobody can await here; the test holds whichever comes first.
+        await sleep(150);
+        const heard: Heard[] = [];
+        await daemonAt(port, heard, (_, answer) => (heard.length === 1 ? says(answer, text("done")) : answer.destroy()));
+        expect(resultOf(await (await answered).text()).content[0].text).toBe("done");
+        expect(resultOf(await (await asked("/privacy/mcp/a-session")).text())).toEqual({ content: [{ type: "text", text: UNKNOWN_OUTCOME }], isError: true });
+        expect((await asked("/privacy/policy")).status).toBe(404);
+        expect(heard.map(({ path }) => path)).toEqual(["/privacy/mcp/a-session", "/privacy/mcp/a-session"]);
+    });
+
     test("nothing is asked of a daemon that does not know the turn yet but whether it does now", async () => {
         const heard: Heard[] = [];
         const ask = await agentAt(await daemonAt(0, heard, (_, answer) => (heard.length < 4 ? says(answer, { error: "unauthorized" }, 401) : says(answer, text(denied)))));

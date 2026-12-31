@@ -2,6 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { AgentRequest, CursorCredential } from "../../../agent/providers/agent-request.js";
 import { opt } from "../../../opt.js";
 import type { TurnShield } from "../../../privacy/privacy-shield.js";
+import type { HeldHooks } from "../cursor-held-hooks.js";
 import type { CursorGateTurn } from "../cursor-hooks.js";
 import { cursorHookShield } from "../cursor-shield.js";
 import type { CursorOwner } from "./cursor-approvals.js";
@@ -21,6 +22,7 @@ export const hookTurn = (input: {
     readonly list: readonly string[] | undefined;
     readonly owner: CursorOwner | undefined;
     readonly skills: CursorSkills | undefined;
+    readonly held?: HeldHooks | undefined;
 }): CursorGateTurn => {
     const { request, shellEnv, skills } = input;
     return {
@@ -38,5 +40,6 @@ export const hookTurn = (input: {
         ...opt("deniedSkills", skills === undefined || skills.denied.length === 0 ? undefined : skills.denied),
         deniedTools: request.policy.disallowedTools,
         scope: request.policy.roleScope,
+        ...opt("held", input.held),
     };
 };

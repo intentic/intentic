@@ -14,8 +14,9 @@ import { requires } from "@intentic/testing/requires";
 import type { Logger } from "pino";
 import { createTurnIsolation, startAnchor } from "../../conversations/worktrees/isolation.js";
 import { bundledForNode } from "../../harness/on-node.testing.js";
-import { type CursorHost, type CursorRuntimeSpawn, namespacedHost, type RuntimeProcess } from "./cursor-host.js";
-import type { CodedError, HostMessage } from "./cursor-runtime-protocol.js";
+import { opt } from "../../opt.js";
+import { CallLeft, type CursorHost, type CursorRuntimeSpawn, namespacedHost, type RuntimeProcess, sessionIn } from "./cursor-host.js";
+import type { CodedError, HostMessage, WireId } from "./cursor-runtime-protocol.js";
 
 // The real runtime process (cursor-agent-runtime.ts) under node, driving a stand-in SDK module that reports what the
 // process it runs in sees: its cwd, a marker file under the cwd, the tool answer it got back from the daemon. The
@@ -125,43 +126,61 @@ test("a runtime that cannot start fails the turn with what it said, rather than 
     await expect(host(undefined, { apiKey: "key", local: { cwd: scratch } })).rejects.toThrow(/no-such-sdk/);
 });
 
-describe("a runtime asked to close", () => {
-    // A runtime process that opens its agent and answers `close` when the test says so, never on its own; `exits` is its end.
-    class Runtime extends EventEmitter implements RuntimeProcess {
-        readonly stdout = null;
-        readonly stderr = null;
-        connected = true;
-        exitCode: number | null = null;
-        readonly signalCode = null;
-        readonly signals: NodeJS.Signals[] = [];
-        private closing: number | undefined;
-        send(message: HostMessage): boolean {
-            if (message.kind === "call" && message.call.method === "open") {
-                this.reply(message.seq, { agentId: "agent-1" });
-            } else if (message.kind === "call") {
-                this.closing = message.seq;
-            }
-            return true;
+// A runtime process that opens its agent and answers `close` when the test says so, never on its own; `exits` is its end.
+class Runtime extends EventEmitter implements RuntimeProcess {
+    readonly stdout = null;
+    readonly stderr = null;
+    connected = true;
+    exitCode: number | null = null;
+    readonly signalCode = null;
+    readonly signals: NodeJS.Signals[] = [];
+    readonly answered: HostMessage[] = [];
+    private closing: WireId | undefined;
+    send(message: HostMessage): boolean {
+        if (message.kind === "call" && message.call.method === "open") {
+            this.reply(message.seq, { agentId: "agent-1" });
+        } else if (message.kind === "call") {
+            this.closing = message.seq;
+        } else {
+            this.answered.push(message);
         }
-        reply(seq: number, value: unknown): void {
-            queueMicrotask(() => this.emit("message", { kind: "reply", seq, ok: true, value }));
-        }
-        answersClose(): void {
-            this.reply(this.closing ?? -1, null);
-        }
-        exits(): void {
-            this.exitCode = 0;
-            this.emit("exit", 0, null);
-        }
-        disconnect(): void {
-            this.connected = false;
-        }
-        kill(signal: NodeJS.Signals): boolean {
-            this.signals.push(signal);
-            return true;
-        }
+        return true;
     }
+    reply(seq: WireId, value: unknown): void {
+        queueMicrotask(() => this.emit("message", { kind: "reply", seq, ok: true, value }));
+    }
+    answersClose(): void {
+        this.reply(this.closing ?? -1, null);
+    }
+    exits(): void {
+        this.exitCode = 0;
+        this.emit("exit", 0, null);
+    }
+    disconnect(): void {
+        this.connected = false;
+    }
+    kill(signal: NodeJS.Signals): boolean {
+        this.signals.push(signal);
+        return true;
+    }
+}
 
+test("a call left behind by a stopping daemon is told to a runtime that ends with it, and not to one that goes on", async () => {
+    const execute = async (): Promise<never> => {
+        throw new CallLeft("closed");
+    };
+    const asked = async (begins?: () => Promise<void>): Promise<readonly HostMessage[]> => {
+        const runtime = new Runtime();
+        await sessionIn(runtime, undefined, { apiKey: "key", local: { cwd: scratch, customTools: { ask: { execute } } } }, { sdk, logger, ...opt("begins", begins) });
+        runtime.emit("message", { kind: "tool", call: 7, name: "ask", args: {} });
+        await new Promise(setImmediate);
+        return runtime.answered;
+    };
+    expect(await asked()).toEqual([{ kind: "tool-reply", call: 7, ok: false, message: "closed" }]);
+    expect(await asked(async () => undefined)).toEqual([]);
+});
+
+describe("a runtime asked to close", () => {
     const closing = async (): Promise<Runtime> => {
         const runtime = new Runtime();
         const host = namespacedHost({ namespace: { pid: 1, cwd: scratch }, sdk, sdkEntry, spawnDepth: 0, logger, spawn: () => runtime, command });

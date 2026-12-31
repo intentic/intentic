@@ -14,7 +14,8 @@ type DoorTransport = Parameters<SdkInstance["connect"]>[0];
 type JsonRpc = Parameters<DoorTransport["send"]>[0];
 
 // What the server says when the door closed under a call: the turn ended, and the lease with it.
-const CLOSED = { code: -32000, message: "this turn's tool server is closed" } as const;
+export const DOOR_CLOSED = "this turn's tool server is closed";
+const CLOSED = { code: -32000, message: DOOR_CLOSED } as const;
 // A call whose HTTP client hung up before the server answered.
 const ABANDONED = { code: -32000, message: "the call was abandoned by its client" } as const;
 

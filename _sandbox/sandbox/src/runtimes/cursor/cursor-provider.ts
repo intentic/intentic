@@ -8,6 +8,7 @@ import { opt } from "../../opt.js";
 import { authStateRelPath, type ProviderModule, providerAccountEntry } from "../../agent/providers/provider-module.js";
 import type { Services } from "../../composition.js";
 import { createCursorAgent, type CursorTurnExtras } from "./cursor-agent.js";
+import { CURSOR_HELD } from "./cursor-held.js";
 import { withCursorHookGate } from "../../agent/run/harness/settings-hook-gate.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { cursorSkillsOf } from "./turn/cursor-skills.js";
@@ -137,6 +138,7 @@ const CURSOR_ADAPTER: AgentAdapter<"cursor", CursorAdapterDeps> = {
     // Serves helpers too: the Cursor loop reads `policy.sealed`.
     sealed: true,
     preflight: planCursorTurn,
+    held: CURSOR_HELD,
     health: async (services) => {
         const readiness = await attemptProbe(() => cursorReadiness(services.cursorStore));
         if (readiness === undefined) {

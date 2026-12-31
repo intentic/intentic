@@ -3,7 +3,12 @@ import type { AgentOptions, InteractionUpdate, LocalAgentOptions, SDKCustomTool,
 // The wire between the daemon and the Cursor runtime process an isolated turn runs its SDK in (cursor-host.ts spawns
 // it, cursor-agent-runtime.ts is it). Node's IPC channel with its default JSON serialization, which is why every shape
 // here is the SDK's own option or result type with its callbacks taken out: a function cannot cross, so each one the
-// SDK is handed becomes a message the other side answers.
+// SDK is handed becomes a message the other side answers. A runtime held outside the daemon says the same messages as
+// lines on its pipes (cursor-lines.ts).
+
+// What a call and its answer name each other by. The side that asks numbers its own; a daemon that goes on with a held
+// runtime names its new ones apart from those of the daemon before (agent/run/held/request-lines.ts).
+export type WireId = number | string;
 
 // Everything AgentOptions carries but the in-process callbacks and the store object. The custom tools cross as their
 // descriptions (WireTool) and are executed back in the daemon; the store is the SDK's default in both processes.
@@ -58,18 +63,18 @@ export type CallResult = CallResults[CallMethod];
 
 // Daemon → runtime: the calls above, and the answer to a custom tool the SDK invoked there.
 export type HostMessage =
-    | { readonly kind: "call"; readonly seq: number; readonly call: HostCall }
-    | { readonly kind: "tool-reply"; readonly call: number; readonly ok: true; readonly value: SDKCustomToolResult }
-    | { readonly kind: "tool-reply"; readonly call: number; readonly ok: false; readonly message: string };
+    | { readonly kind: "call"; readonly seq: WireId; readonly call: HostCall }
+    | { readonly kind: "tool-reply"; readonly call: WireId; readonly ok: true; readonly value: SDKCustomToolResult }
+    | { readonly kind: "tool-reply"; readonly call: WireId; readonly ok: false; readonly message: string };
 
 // Runtime → daemon: replies, the deltas `send({ onDelta })` streams, and a custom tool call to execute in the daemon.
 export type RuntimeMessage =
-    | { readonly kind: "reply"; readonly seq: number; readonly ok: true; readonly value: CallResult }
-    | { readonly kind: "reply"; readonly seq: number; readonly ok: false; readonly error: WireError }
+    | { readonly kind: "reply"; readonly seq: WireId; readonly ok: true; readonly value: CallResult }
+    | { readonly kind: "reply"; readonly seq: WireId; readonly ok: false; readonly error: WireError }
     | { readonly kind: "delta"; readonly run: number; readonly update: InteractionUpdate }
     | {
           readonly kind: "tool";
-          readonly call: number;
+          readonly call: WireId;
           readonly name: string;
           readonly args: Record<string, SDKJsonValue>;
           readonly toolCallId?: string;

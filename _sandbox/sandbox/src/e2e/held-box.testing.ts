@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { ScriptedStep } from "@intentic/fake-model";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { StartedTestContainer } from "testcontainers";
@@ -39,6 +41,8 @@ export interface HeldBox {
     readonly daemon: () => Promise<string>;
     /** Waits for another daemon than `dying` to be up. */
     readonly nextDaemon: (dying: string) => Promise<string>;
+    /** What its daemons said in their log. */
+    readonly logs: () => Promise<string>;
     readonly stop: () => Promise<unknown>;
 }
 
@@ -121,6 +125,7 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
         record: (name) => `$(grep -l ${idOf(name)} /run/intentic/held/*.json)`,
         daemon: () => inside(DAEMON),
         nextDaemon,
+        logs: async () => (await promisify(execFile)("docker", ["logs", container.getId()], { maxBuffer: 64 * 1024 * 1024 })).stdout,
         stop: () => container.stop().catch(() => undefined),
     };
 };
