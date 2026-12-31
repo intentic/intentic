@@ -19,6 +19,7 @@ import type { Lost } from "../contacts/contact-whereabouts.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sFetch } from "../messages/outbox.js";
+import { notConnected } from "../not-connected.js";
 
 /* THE CALLS CLIENT, the caller's half: one session per contact, opened on first
  * need with one hybrid signature and kept until a minute before it expires, so every call after costs a symmetric seal.
@@ -87,7 +88,7 @@ const failureOf = async (response: Response): Promise<Failure> => {
     if (response.status === 501 || response.status === 401) {
         return { ok: false, status: response.status, message: "it runs a build from before calls between contacts: updating that sandbox brings them" };
     }
-    return { ok: false, status: response.status, message: response.status === 404 && text.includes("no-tunnel") ? "it is not online" : `it answered ${response.status}` };
+    return { ok: false, status: response.status, message: notConnected(response) ?? `it answered ${response.status}` };
 };
 
 const UNPROVEN = "it did not prove it holds the key this sandbox pinned for it: no call goes over that session";

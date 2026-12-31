@@ -12,6 +12,7 @@ import type { Services } from "../composition.js";
 import { readBoundedText } from "../http/bounded-body.js";
 import type { AskerDeps } from "./askers.js";
 import type { S2sFetch } from "./messages/outbox.js";
+import { notConnected } from "./not-connected.js";
 
 // The s2s service wired to this daemon: the base URL a sandbox host answers on, its identity fetched over the network, and
 // who asks at a route as the roster and the principal chain say.
@@ -59,7 +60,7 @@ export const identityFetcher =
             if (!response.ok) {
                 // the status is the answer; a body that does not drain changes nothing.
                 await response.body?.cancel().catch(() => undefined);
-                return { ok: false, status: response.status, error: `it answered ${response.status}` };
+                return { ok: false, status: response.status, error: notConnected(response) ?? `it answered ${response.status}` };
             }
             const read = await readBoundedText(response, S2S_IDENTITY_V2_MAX_BYTES);
             if (read.kind === "tooLarge") {

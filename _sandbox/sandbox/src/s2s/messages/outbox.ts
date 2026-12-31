@@ -18,6 +18,7 @@ import { dueTimer } from "../due-timer.js";
 import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
 import { type Attempted, expired, lostBy, verdictOf } from "./outbox-rules.js";
 import { nativeAead } from "../native-cipher.js";
+import { notConnected } from "../not-connected.js";
 
 export type { OutboxEntry } from "./outbox-entry.js";
 
@@ -160,7 +161,7 @@ const post = async (deps: Pick<OutboxDeps, "fetch">, url: string, envelope: S2sE
             signal: AbortSignal.timeout(DELIVER_TIMEOUT_MS),
         });
         const answer = AnswerSchema.safeParse(parseJsonOr(await response.text(), undefined)).data;
-        return { status: response.status, retryAfter: response.headers.get("retry-after") ?? undefined, error: answer?.error, code: answer?.code };
+        return { status: response.status, retryAfter: response.headers.get("retry-after") ?? undefined, error: answer?.error ?? notConnected(response), code: answer?.code };
     } catch {
         // a sandbox that does not answer at all is the commonest case here, said as status 0.
         return { status: 0, error: "it did not answer" };

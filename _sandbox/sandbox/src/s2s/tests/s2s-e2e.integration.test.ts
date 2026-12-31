@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { edgeErrorHeaders } from "@intentic/sandbox-contract/protocol/edge-verdict";
 import { sealEnvelope } from "@intentic/sandbox-contract/s2s";
 import {
     type S2sContact,
@@ -286,6 +287,36 @@ test("the outbox retries through a sleeping sandbox's 503, carrying its wake sec
     expect(await a.s2s.outbox.list()).toEqual([]);
     expect(sent.state === "queued" ? (await threadOf(a, OWNER_A, sent.thread)).messages[0]?.delivery : undefined).toEqual({ state: "sent", attempts: 2 });
     expect((await b.s2s.threads.list()).map((thread) => thread.messages.map((message) => message.text))).toEqual([["Wake up."]]);
+});
+
+test("a contact the relay holds no connection for is said to be not connected, and a bare 502 stays a status", async () => {
+    const a = await daemon("a", OWNER_A);
+    const b = await daemon("b", OWNER_B);
+    const { aToB } = await handshake(a, b);
+    const row = await a.s2s.contacts.get(aToB);
+    if (row === undefined) {
+        throw new Error("no contact");
+    }
+    const answering = (headers: Readonly<Record<string, string>>) => () => new Response("in between", { status: 502, headers: { ...headers, "retry-after": "0" } });
+    const heldFor = async (attempts: number) => {
+        await until(`attempt ${attempts} is over`, async () => (await a.s2s.outbox.list())[0]?.attempts === attempts);
+        return (await a.s2s.outbox.list())[0]?.lastError;
+    };
+
+    a.intercept = answering(edgeErrorHeaders("no-tunnel"));
+    await send(a, OWNER_A, { to: aToB, text: "Are you there?" });
+    expect(await heldFor(1)).toBe("it is not connected right now");
+    // What a message's large files go over, and what a contact still on an s2s/1 key is asked first: the outbox says their words too.
+    expect(await a.s2s.calls.client.call(row, "message.part", { message: "m", file: 0, size: 1, at: 0 })).toEqual({ ok: false, status: 502, message: "it is not connected right now" });
+    expect((await a.http(OWNER_A, "POST", "/s2s/contacts", { address: "away.example" })).body).toMatchObject({ message: "away.example did not answer: it is not connected right now" });
+
+    a.intercept = answering({});
+    await a.s2s.outbox.drain();
+    expect(await heldFor(2)).toBe("it answered 502");
+
+    a.intercept = undefined;
+    await a.s2s.outbox.drain();
+    await until("it lands once b is back", async () => (await b.s2s.threads.list()).length === 1);
 });
 
 test("a contact that hangs without answering holds up nobody else's sends", async () => {
