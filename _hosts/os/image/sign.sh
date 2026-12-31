@@ -10,6 +10,9 @@
 # Needs sbsigntool, mtools and OpenSSL. Signed kernels stay as they are, so it can be run again.
 set -euo pipefail
 folder=$1 key=$2 cert=$3
+# Named from where the caller stands, which is left below. The release's own job names the certificate so.
+[[ $key == /* ]] || key=$PWD/$key
+[[ $cert == /* ]] || cert=$PWD/$cert
 cd "$folder"
 export MTOOLS_SKIP_CHECK=1
 esp=disk.img@@1M
