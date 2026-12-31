@@ -131,7 +131,7 @@ export type SpeechServerMessage = z.infer<typeof SpeechServerMessageSchema>;
 // length, so nothing it sends is ever refused.
 export const MAX_SPEECH_SAMPLES = 60 * 16_000;
 
-// WAKE WORDS: the names a person calls the sandbox's roles by from across the room ("Teni, fix the build"), each kept on
+// WAKE WORDS: the names a person calls the sandbox's roles by from across the room ("Leon, fix the build"), each kept on
 // its role (schemas/roles.ts `wakeWord`; one for the whole sandbox until 2026-12-30). The editor listens for them on a device
 // the person switched it on for, and hears them with this sandbox's own model, so each is a word the model writes down:
 // letters (any script), with a space, hyphen or apostrophe between them.

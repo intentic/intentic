@@ -6,7 +6,7 @@ Say what you need in one place, and your assistant finds the sandbox it belongs 
    sandbox it names, and **Change** picks another. One with no project in it is best.
 2. Home opens on your assistant from then on. In another sandbox, press **Your assistant** under the text area. On Intentic OS
    it is on the desktop, and **Super+Space** opens it over anything.
-3. Write what you need, or press **Listen for "Teni"** and say it after the name. [Change the name](roles.md#call-a-role-by-name) on its role.
+3. Write what you need, or press **Listen for "Leon"** and say it after the name. [Change the name](roles.md#call-a-role-by-name) on its role.
 
 > Add French to the shop and to the help centre.
 

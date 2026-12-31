@@ -27,7 +27,7 @@ type Reading = Pick<
     `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `names` | `word` | `speaking` | `hearing` | `addressed` | `readiness` | `deafTo` | `micLabel`
 >;
 
-/** The names listened for, any of which calls, as a sentence says them: “Teni” or “Max”. */
+/** The names listened for, any of which calls, as a sentence says them: “Leon” or “Max”. */
 export const quotedNames = (names: readonly string[]): string =>
     formatList(
         names.map((name) => t(`chat.wake.status.quoted`, { name })),

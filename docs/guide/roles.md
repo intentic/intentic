@@ -19,7 +19,7 @@ Turn on **Match new chats to a role** to match a new conversation by its first m
 
 ## Call a role by name
 
-A new sandbox starts with one role, **Teni**, yours to rename or remove.
+A new sandbox starts with one role, **Leon**, yours to rename or remove.
 
 1. On the role's **Speaks as** tab, type a name under **Answers to** and pick a voice.
 2. In **Settings ▸ Notifications & voice**, turn on **Listen for names on this device**.

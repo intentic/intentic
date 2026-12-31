@@ -21,7 +21,7 @@ import { saidToCard } from "./wakeMoment";
 // its name, answer it as before; any others wait for the reader's Send, whatever they set (`unsure`), and words the card
 // could not read at all go on to where they would without it.
 //
-// SOMEONE ELSE CALLED (2026-12-30). "Teni, fix the build … Max, review it" is two requests to two roles. A card about to go
+// SOMEONE ELSE CALLED (2026-12-30). "Leon, fix the build … Max, review it" is two requests to two roles. A card about to go
 // by itself goes then; one that waits for the reader's Send stays, and the other request stands behind it (`nextUp`) until
 // it has gone or been dropped.
 // Free of the chat's own modules, which the shell wires in (WakeListener.vue), so
@@ -179,7 +179,7 @@ export class WakeDelivery {
         const asked = assistant !== undefined && answersTo(assistant, request.name) ? undefined : askedForNew(request.text);
         const text = asked?.request ?? request.text;
         if (asked !== undefined && text === ``) {
-            // "Teni, new session" with nothing yet to put in it: open it, and take the next phrase as its request.
+            // "Leon, new session" with nothing yet to put in it: open it, and take the next phrase as its request.
             this.calledFor = this.host.startNew(``, name);
             this.thread.value = { id: this.calledFor, at: this.host.now() };
             this.host.expectRequest();

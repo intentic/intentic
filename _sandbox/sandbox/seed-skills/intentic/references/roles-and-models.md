@@ -35,7 +35,7 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
 - **What it is told**: the system prompt (**Sandbox**, **Intentic**, **Claude** or **Own**), its own skills and
   the notes it may drop.
 
-A sandbox with no `roles.json` has one role, `teni` (**Teni**, called by that name). It is a card like any other: edited
+A sandbox with no `roles.json` has one role, `leon` (**Leon**, called by that name). It is a card like any other: edited
 or removed for good. A sandbox from before roles had names was given it too, under the name its owner had chosen to call
 the sandbox by, if any.
 

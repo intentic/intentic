@@ -206,7 +206,7 @@ export const RoleSchema = z.object({
         "The harness profile a conversation wearing it runs on, whatever model serves it. Absent leaves it to the model's endpoint card and the sandbox.",
     ),
     wakeWord: WakeWordSchema.optional().describe(
-        `The name you call it by aloud ("Teni, fix the build"), on a device where listening is switched on. It starts a conversation on this role, or goes on with one that answers to the name already. Two or three syllables wake it reliably; a short or everyday word wakes it by mistake. The first ${WAKE_WORDS_MAX} named roles are listened for. Absent, it cannot be called.`,
+        `The name you call it by aloud ("Leon, fix the build"), on a device where listening is switched on. It starts a conversation on this role, or goes on with one that answers to the name already. Two or three syllables wake it reliably; a short or everyday word wakes it by mistake. The first ${WAKE_WORDS_MAX} named roles are listened for. Absent, it cannot be called.`,
     ),
     // Never `voice`: a card kept that key until v1.200.0, and the daemon's store drops it from one written then.
     voices: VoicePicksSchema.optional().describe(
@@ -259,7 +259,7 @@ export const answeringRole = <Named extends Pick<Role, "id" | "wakeWord">>(
  * The role a sandbox starts with, so there is a name to call the first time listening is switched on. A card like any
  * other from there: renamed, given a model, a voice or accounts, or removed for good.
  */
-export const STARTING_ROLE = { id: "teni", label: "Teni", capabilities: [], wakeWord: "Teni" } satisfies Role;
+export const STARTING_ROLE = { id: "leon", label: "Leon", capabilities: [], wakeWord: "Leon" } satisfies Role;
 
 /**
  * The roles a chat nobody picked one for may be matched to by what it says (chat-route.ts). One that has a name and says

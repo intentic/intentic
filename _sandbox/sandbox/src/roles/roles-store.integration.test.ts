@@ -32,7 +32,7 @@ test("a written card holds only the owner's own words", async () => {
     const { store, path } = tempStore();
     await store.upsert({ id: "work", capabilities: ["reddit-work"], label: "Work Reddit", workspace: { startIn: "docs" } });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual([
-        { id: "teni", label: "Teni", capabilities: [], wakeWord: "Teni" },
+        STARTING_ROLE,
         { id: "work", capabilities: ["reddit-work"], label: "Work Reddit", workspace: { startIn: "docs" } },
     ]);
 });

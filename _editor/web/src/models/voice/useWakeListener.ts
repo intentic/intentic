@@ -28,13 +28,13 @@ export type { Addressed, HeardVerdict, WakeMode, WakeRequest } from "./phraseGat
 // speech.routes.ts), and `readiness` says where that stands whenever it is not `ready`.
 //
 // What a phrase means is decided when it opens, by the listener's mode:
-// - `wake`: listening for the names. "Teni, fix the build" is a request; "Teni" alone moves to `called`.
+// - `wake`: listening for the names. "Leon, fix the build" is a request; "Leon" alone moves to `called`.
 // - `called`: a name was said on its own, so the next phrase (within CALLED_MS) is its request, name or not.
 // - `adding`: a request is on the card (wakeDelivery.ts), so the next phrase is more of it, or a word to the card.
 // - `following`: an answer was just given (the delivery says so: wakeDelivery.ts), so the next phrase within the window
 //   goes on without the name, as a person answers back.
 // One window per browser listens (a Web Lock), and one device per person acts on a wake (POST /speech/wake): every
-// device in earshot hears the same "Teni".
+// device in earshot hears the same "Leon".
 
 /** How long after the name alone the next phrase is taken as the request. */
 export const CALLED_MS = 8000;
@@ -753,7 +753,7 @@ const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
     openLink: (lang, wakeWords, events) => openSpeechLink(lang, events, { wakeWords, timing: WAKE_TIMING }),
     claim: async (device, holdMs) => {
-        // Of two windows hearing one "Teni", the one being looked at claims it first.
+        // Of two windows hearing one "Leon", the one being looked at claims it first.
         if (!onScreen.value) {
             await sleep(HIDDEN_CLAIM_MS);
         }

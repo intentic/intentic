@@ -73,14 +73,14 @@ test("a sandbox that never chose a name gets the new role first, with the accoun
 test("a name its owner chose is kept, as the role's own", async () => {
     const { converge, roles } = await sandbox({ roles: [REVIEWER], word: "Jarvis" });
     await converge();
-    expect(await roles()).toEqual([{ id: "teni", label: "Jarvis", capabilities: [], wakeWord: "Jarvis" }, REVIEWER]);
+    expect(await roles()).toEqual([{ ...STARTING_ROLE, label: "Jarvis", wakeWord: "Jarvis" }, REVIEWER]);
 });
 
 test("a card that already has the id keeps it", async () => {
-    const mine = { id: "teni", label: "Mine", capabilities: [] };
+    const mine = { id: STARTING_ROLE.id, label: "Mine", capabilities: [] };
     const { converge, roles } = await sandbox({ roles: [mine] });
     await converge();
-    expect(await roles()).toEqual([{ ...STARTING_ROLE, id: "teni-2" }, mine]);
+    expect(await roles()).toEqual([{ ...STARTING_ROLE, id: `${STARTING_ROLE.id}-2` }, mine]);
 });
 
 test.each<[string, Sandbox, unknown]>([

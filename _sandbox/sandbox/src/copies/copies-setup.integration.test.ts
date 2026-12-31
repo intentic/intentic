@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import type { CopyPlan } from "@intentic/sandbox-contract/schemas/sandbox-copies";
+import { STARTING_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { customPath } from "../environment/overlay.js";
 import { writeRolePrompt } from "../roles/role-kit.js";
 import { type CopyDaemon, copyDaemon, jobEnded } from "./copies.testing.js";
@@ -74,7 +75,7 @@ const SETUP = {
     "files:notes": "new",
 };
 // The role every sandbox starts with is on both already, so there is nothing of it to bring.
-const AT_FIRST = { ...SETUP, "role:teni": "same" };
+const AT_FIRST = { ...SETUP, [`role:${STARTING_ROLE.id}`]: "same" };
 
 test("a set-up sandbox goes to an empty one with its keys, is the same there, and comes back out", async () => {
     const [from, to] = [await filled(), await copyDaemon("target")];
