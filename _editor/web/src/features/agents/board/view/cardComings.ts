@@ -9,7 +9,8 @@ import { fadesOf } from "./cardFade";
 // find only its own cards there.
 //
 // Told as the card comes or goes and not as it was drawn: a card at rest is drawn once and left alone (LaneCards' `v-memo`),
-// long before anybody types the word it does not hold. So these are hooks, and the motion is the browser's own (WAAPI)
+// long before anybody types the word it does not hold. A group folding is no news either: its cards are the fold's to uncover
+// and cover (<Fold>), and until 2026-12-31 their own fades were all the motion a fold had, so a group with no cards had none. So these are hooks, and the motion is the browser's own (WAAPI)
 // rather than classes that Vue would lay the page out twice a card for.
 
 const COMING = { duration: 250, easing: `cubic-bezier(0.2, 0, 0, 1)` };
@@ -59,18 +60,24 @@ export const cardComings = (quiet: () => boolean): CardComings => ({
     },
 });
 
-/** Whether the lanes answer a query, the render that takes the last one back included. */
-export const useAnswering = (words: Readonly<Ref<string>>): (() => boolean) => {
-    let ending = false;
+/** Whether this is the render `source` turned in. */
+export const useTurning = (source: () => unknown): (() => boolean) => {
+    let turning = false;
     watch(
-        words,
-        (asked) => {
-            ending = asked === ``;
+        source,
+        () => {
+            turning = true;
             void nextTick(() => {
-                ending = false;
+                turning = false;
             });
         },
         { flush: `pre` },
     );
-    return () => ending || words.value !== ``;
+    return () => turning;
+};
+
+/** Whether the lanes answer a query, the render that takes the last one back included. */
+export const useAnswering = (words: Readonly<Ref<string>>): (() => boolean) => {
+    const turning = useTurning(() => words.value !== ``);
+    return () => words.value !== `` || turning();
 };

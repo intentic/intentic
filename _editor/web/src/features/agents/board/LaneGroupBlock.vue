@@ -5,10 +5,11 @@
      lane parted Active's groups, one more edge between cards that are all edges. On a mini or tile board, whose cards are
      slimmer than a row, the name stands over them instead. -->
 <script setup lang="ts">
+import { Fold } from "@intentic/ui";
 import { computed } from "vue";
 import ActiveGroupHead from "./ActiveGroupHead.vue";
 import type { LaneFill } from "./view/laneFill";
-import type { LaneGroup } from "./view/laneGroups";
+import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
 const props = defineProps<{
     group: LaneGroup;
@@ -23,24 +24,36 @@ const props = defineProps<{
 }>();
 
 const PANEL = `ground-rows board-plate sheet-ground px-1 py-2`;
+// NO WASH UNDER THE POINTER ON THE HEAD: the first row begins where it ends, so a fill there ran into that row's own
+// (2026-12-27, the owner), and a gap to part them is height the lane needs. Its ink answers instead, name and chevron, and
+// with no fill to hold it is lower than a row; under a finger it keeps a row's height. In a panel its name starts over the
+// rows' rings and its chevron ends over their last words: a row's own inset.
+const HEAD = `gap-1.5 rounded-lg text-2xs text-muted transition-colors hover:text-content`;
+// The cards over no panel stand off their head, while there are any.
+const body = computed(() => {
+    const holds = props.group.shown.length > 0 || (props.group.beside > 0 && !props.group.folded);
+    return [props.rows ? `gap-px` : `gap-4`, props.spans ? `grid grid-cols-2 items-start` : `flex flex-col`, !props.rows && holds ? `mt-2.5` : ``].join(` `);
+});
 const run = computed(() => (props.sheet ? `lane-sheet ground-rows flex flex-col` : props.spans ? `grid grid-cols-2 items-start gap-4` : `flex flex-col gap-4`));
 </script>
 
 <template>
     <!-- `data-lane-panel` moves as one (laneMotion.ts); `data-routines` is what Finished's corner fit keeps clear (cornerCut.ts). -->
-    <div
+    <Fold
         v-if="group.headed"
-        class="col-span-full flex flex-col"
-        :class="rows ? PANEL : `gap-2.5`"
+        :open="!group.folded"
+        class="col-span-full"
+        :class="rows ? PANEL : ``"
+        :head="`${HEAD} ${rows ? `px-3 pb-1.5 pt-1 pointer-coarse:py-2` : `lane-words px-1`}`"
+        :body="body"
         data-lane-panel
         :data-routines="group.key === `routines` ? `` : undefined"
+        @update:open="toggleFold(group.key)"
     >
-        <ActiveGroupHead :group="group" :panel="rows" />
-        <slot v-if="group.beside > 0 && !group.folded" name="beside" />
-        <div v-if="group.shown.length > 0" :class="[rows ? `gap-px` : `gap-4`, spans ? `grid grid-cols-2 items-start` : `flex flex-col`]">
-            <slot />
-        </div>
-    </div>
+        <template #head><ActiveGroupHead :group="group" :panel="rows" /></template>
+        <div v-if="group.beside > 0 && !group.folded" class="col-span-full flex min-w-0 flex-col" data-fold-rows><slot name="beside" /></div>
+        <slot />
+    </Fold>
     <!-- With no card of its own (Attention holding only drafts, Finished only routines) it gives back the gap under it (AgentsView's
          `gap-6`), so the panel stands level with the other lanes' first card. -->
     <div v-else :class="[run, group.shown.length + group.beside === 0 ? `not-last:-mb-6` : ``]">

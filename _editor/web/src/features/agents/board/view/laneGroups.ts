@@ -229,7 +229,7 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
     const quietUnder = (lane: FleetLane): number =>
         lane === `attention` ? attention.value.reduce((sum, { key, cards }) => sum + (key === `draft` ? cards.length : key === `wait` ? 1 : 0), 0) : 0;
 
-    // What is folded, as one value the lanes' motion can watch: a fold moves every card under it, Finished's included.
+    // What is folded, as one value: in the render it turns in, the cards that come and go are the fold's (cardComings.useTurning).
     const activeFolded = computed(() => [...folded.value].join(`,`));
     // In drawing order, each card followed by the rows its tray draws, so a range can start or end on a child; a folded
     // group's cards are not drawn, so no range opens them.

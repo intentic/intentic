@@ -26,6 +26,8 @@ import {
     DisclosureRow,
     EmptyState,
     FilterBar,
+    Fold,
+    FoldMark,
     InfoDialog,
     InfoHint,
     InfoTable,
@@ -515,6 +517,22 @@ const pickedTier = ref(`collaborator`);
                             </template>
                         </Row>
                     </RowGroup>
+                </div>
+
+                <!-- What opens in place, and the one motion it has: a head pressed over its rows, and a press of its own at a list's
+                     foot, whose first rows are drawn either way and stay where they are. -->
+                <SectionHeader label="Fold" density="dense" :heading="3" />
+                <div class="grid items-start gap-4 md:grid-cols-2">
+                    <Fold class="rounded-xl border border-line bg-card" head="gap-2 px-3 py-2 text-xs font-medium text-content" body="flex flex-col gap-1 px-3 pb-3">
+                        <template #head><span>Can wait</span><span class="text-2xs tabular-nums text-subtle">3</span></template>
+                        <template #default="{ open }">
+                            <template v-if="open"><p v-for="at in 3" :key="at" class="text-2xs text-muted">Row {{ at }}, uncovered by the fold's own edge</p></template>
+                        </template>
+                    </Fold>
+                    <Fold v-slot="{ open, press }" class="rounded-xl border border-line bg-card p-3" body="flex flex-col gap-1">
+                        <p v-for="at in open ? 5 : 2" :key="at" class="text-2xs text-muted">Row {{ at }}</p>
+                        <button v-bind="press" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `self-start`)"><FoldMark :open="open" />{{ open ? `Fewer` : `3 more` }}</button>
+                    </Fold>
                 </div>
 
                 <!-- compact is <RowGroup>'s default; dense is the navigator rail, comfortable a card's masthead. -->

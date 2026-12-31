@@ -11,15 +11,9 @@ import type { TrayGroup } from "../../models/fleet/board/childFold";
 
 // CHILDREN STOPPED ON ONE THING, as one row of their parent's tray (childFold.trayOf): how many, what stopped them, and
 // for a spent allowance when it reopens. Their parent was told how each of them ended and is still supervising them,
-// so the row reports and asks nothing; it unfolds into their own rows, in the rows' glyph column, as the finished fold
-// does, so a fold of any kind reads as one more row.
+// so the row reports and asks nothing. The words of the press that unfolds them (ChildRows), as the finished fold's are.
 
-const props = defineProps<{
-    group: TrayGroup;
-    // Whose news these are, named in the row's hover: the card the tray hangs from, and any rider that started some of them.
-    parents: readonly string[];
-}>();
-const emit = defineEmits<{ toggle: [] }>();
+const props = defineProps<{ group: TrayGroup }>();
 
 const t = useT();
 
@@ -65,21 +59,8 @@ const back = computed(() => {
 </script>
 
 <template>
-    <button
-        type="button"
-        class="child-fold ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
-        :aria-expanded="group.open"
-        v-tooltip.top="{
-            title: t(`agents.childRows.parentNotified`),
-            rows: [{ label: t(`agents.childRows.parent`, {}, parents.length), value: parents.join(`, `) }],
-            note: t(`agents.childRows.yoursIfStops`),
-        }"
-        @click="emit(`toggle`)"
-    >
-        <Icon name="chevron-right" class="shrink-0 text-xs transition-transform" :class="group.open ? `rotate-90` : ``" />
-        <span class="min-w-0 flex-1 truncate">{{ label }}</span>
-        <span v-if="back !== undefined" class="inline-flex shrink-0 items-center gap-1 tabular-nums">
-            <Icon name="clock" class="shrink-0 text-2xs" />{{ back }}
-        </span>
-    </button>
+    <span class="min-w-0 flex-1 truncate">{{ label }}</span>
+    <span v-if="back !== undefined" class="inline-flex shrink-0 items-center gap-1 tabular-nums">
+        <Icon name="clock" class="shrink-0 text-2xs" />{{ back }}
+    </span>
 </template>

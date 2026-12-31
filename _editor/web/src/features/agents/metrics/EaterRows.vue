@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SectionHeader, ui } from "@intentic/ui";
+import { Fold, FoldMark, SectionHeader, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { EaterList } from "./resourceEaters";
@@ -32,52 +32,52 @@ const rows = computed(() => (all.value ? [...list.rows, ...list.more] : list.row
             <SectionHeader :label="label" density="dense" :heading="4" class="shrink-0" />
             <span v-if="sum !== undefined" class="ml-auto truncate text-2xs text-subtle tabular-nums" v-tooltip.top="sumTip">{{ sum }}</span>
         </div>
-        <ul class="flex flex-col gap-0.5">
-            <li v-for="row in rows" :key="row.key">
-                <component
-                    :is="row.opens === undefined ? `div` : `button`"
-                    :type="row.opens === undefined ? undefined : `button`"
-                    data-figure
-                    :data-eater="row.key"
-                    class="group relative isolate flex h-7 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-xs"
-                    :class="row.opens === undefined ? `` : `hover:bg-overlay`"
-                    v-tooltip.top="row.tip"
-                    @click="row.opens !== undefined && emit(`open`, row.opens)"
-                >
-                    <span
-                        class="absolute inset-y-0 left-0 -z-10 rounded-md bg-primary-600/20 transition-[width] duration-500"
-                        :style="{ width: `${Math.max(row.share * 100, 0.75)}%` }"
-                    />
-                    <Icon :name="row.icon" :spin="row.spin" class="shrink-0 text-sm" :class="row.ink ?? `text-muted`" />
-                    <span class="min-w-0 truncate" :class="row.opens === undefined ? `text-muted` : `text-content group-hover:underline`">{{
-                        row.label
-                    }}</span>
-                    <Icon v-if="row.subagents" name="subagents" data-with-subagents class="shrink-0 text-2xs text-subtle" />
-                    <span v-if="row.note !== undefined" class="min-w-0 flex-1 truncate text-2xs" :class="row.warn ? `text-warning` : `text-subtle`">{{
-                        row.note
-                    }}</span>
-                    <Icon v-if="row.warn" name="exclamation-circle" class="ml-auto shrink-0 text-warning" />
-                    <span class="shrink-0 tabular-nums" :class="row.warn ? `` : `ml-auto`">
-                        <span class="font-medium" :class="row.warn ? `text-warning` : `text-content`">{{ row.value }}</span>
-                        <span v-if="row.unit !== undefined" class="ml-1 text-2xs text-muted">{{ row.unit }}</span>
-                    </span>
-                </component>
-            </li>
-        </ul>
-        <button
-            v-if="list.more.length > 0"
-            type="button"
-            data-more
-            :class="ui.textButton({ tone: `subtle`, size: `xs` }, `mt-0.5 flex h-7 items-center self-start px-2.5`)"
-            :aria-expanded="all"
-            @click="all = !all"
-        >
-            <Icon :name="all ? `chevron-down` : `chevron-right`" class="shrink-0" />
-            {{
-                all
-                    ? t(`agents.liveMetrics.fewer`)
-                    : t(`agents.liveMetrics.more`, { count: list.more.length, size: list.moreValue }, list.more.length)
-            }}
-        </button>
+        <Fold v-slot="{ press }" v-model:open="all">
+            <ul class="flex flex-col gap-0.5" data-fold-rows>
+                <li v-for="row in rows" :key="row.key">
+                    <component
+                        :is="row.opens === undefined ? `div` : `button`"
+                        :type="row.opens === undefined ? undefined : `button`"
+                        data-figure
+                        :data-eater="row.key"
+                        class="group relative isolate flex h-7 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-xs"
+                        :class="row.opens === undefined ? `` : `hover:bg-overlay`"
+                        v-tooltip.top="row.tip"
+                        @click="row.opens !== undefined && emit(`open`, row.opens)"
+                    >
+                        <span
+                            class="absolute inset-y-0 left-0 -z-10 rounded-md bg-primary-600/20 transition-[width] duration-500"
+                            :style="{ width: `${Math.max(row.share * 100, 0.75)}%` }"
+                        />
+                        <Icon :name="row.icon" :spin="row.spin" class="shrink-0 text-sm" :class="row.ink ?? `text-muted`" />
+                        <span class="min-w-0 truncate" :class="row.opens === undefined ? `text-muted` : `text-content group-hover:underline`">{{
+                            row.label
+                        }}</span>
+                        <Icon v-if="row.subagents" name="subagents" data-with-subagents class="shrink-0 text-2xs text-subtle" />
+                        <span v-if="row.note !== undefined" class="min-w-0 flex-1 truncate text-2xs" :class="row.warn ? `text-warning` : `text-subtle`">{{
+                            row.note
+                        }}</span>
+                        <Icon v-if="row.warn" name="exclamation-circle" class="ml-auto shrink-0 text-warning" />
+                        <span class="shrink-0 tabular-nums" :class="row.warn ? `` : `ml-auto`">
+                            <span class="font-medium" :class="row.warn ? `text-warning` : `text-content`">{{ row.value }}</span>
+                            <span v-if="row.unit !== undefined" class="ml-1 text-2xs text-muted">{{ row.unit }}</span>
+                        </span>
+                    </component>
+                </li>
+            </ul>
+            <button
+                v-if="list.more.length > 0"
+                v-bind="press"
+                data-more
+                :class="ui.textButton({ tone: `subtle`, size: `xs` }, `mt-0.5 flex h-7 items-center self-start px-2.5`)"
+            >
+                <FoldMark :open="all" />
+                {{
+                    all
+                        ? t(`agents.liveMetrics.fewer`)
+                        : t(`agents.liveMetrics.more`, { count: list.more.length, size: list.moreValue }, list.more.length)
+                }}
+            </button>
+        </Fold>
     </div>
 </template>

@@ -366,6 +366,7 @@ export const CHECKS = [
         scoped: true,
         about: "a list row's second line is a fact about it; what a setting means is in its name, or drawn in its `#hint`",
     },
+    { id: "folds", file: "folds.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "what opens and shuts in place on the board is a <Fold>, so all of them move one way" },
     {
         id: "i18n-keys",
         file: "i18n-keys.mjs",

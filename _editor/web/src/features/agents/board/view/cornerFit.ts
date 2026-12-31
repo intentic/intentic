@@ -2,7 +2,7 @@ import { afterResize, layoutResizing } from "@intentic/ui";
 import { canAnimate, FOLDS_TO, lessMotion, slideFrom } from "@intentic/ui/motion";
 import type { BoardView } from "./boardView";
 import { barBleed, LANE_BOX, type LaneRoom, NO_ROOM, roomIn, scrollBox, useBoxScroll } from "./laneBox";
-import { cutCards, type LaneRoomLines, showCards, TRAY, trimCards, unitsIn } from "./cornerCut";
+import { cutCards, IN_TRAY, type LaneRoomLines, showCards, TRAY, trimCards, unitsIn } from "./cornerCut";
 import { useCornerHeight } from "./cornerHeight";
 import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 
@@ -85,10 +85,10 @@ const useWatchedBox = (
     };
     const resized = new ResizeObserver(schedule);
     const mutated = new MutationObserver(scheduleChanged);
-    // What stands in the corner has set off for another height, and says which: read now, before this frame paints, so the
-    // cards make room in the same move rather than frames behind it.
+    // What stands in the corner, or Finished's routines over it, has set off for another height, and says which: read now,
+    // before this frame paints, so the cards make room in the same move rather than frames behind it.
     const setOff = new MutationObserver((changes) => {
-        if (!changes.some(({ target }) => target instanceof HTMLElement && target.hasAttribute(FOLDS_TO) && box.value?.contains(target) === false)) {
+        if (!changes.some(({ target }) => target instanceof HTMLElement && target.hasAttribute(FOLDS_TO) && !target.matches(IN_TRAY))) {
             return;
         }
         changed();

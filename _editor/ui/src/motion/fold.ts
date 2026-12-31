@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, type Ref, watch } from "vue";
+import { type Ref, watch } from "vue";
 import { lessMotion } from "./choice.js";
 
 // HOW A TRAY FOLDS, AND HOW WHAT STANDS BELOW IT MAKES ROOM. Only transform-family properties and opacity animate off the
@@ -19,9 +19,9 @@ export const canAnimate = (el: Element | null | undefined): el is HTMLElement =>
 
 // Slides an element from `dy` back to where it stands, on the individual `translate` property: a `transform` animation of
 // its own (a lane's scale-in, a card's flight) keeps running beside it, where a second `transform` would take both off
-// the compositor.
-export const slideFrom = (el: HTMLElement, dy: number): void => {
-    el.animate([{ translate: `0 ${dy}px` }, { translate: `0 0` }], { duration: FOLD_MS, easing: FOLD_EASE, id: SLIDE });
+// the compositor. `dx` for one that changes column on the way.
+export const slideFrom = (el: HTMLElement, dy: number, dx = 0): void => {
+    el.animate([{ translate: `${dx === 0 ? 0 : `${dx}px`} ${dy}px` }, { translate: `0 0` }], { duration: FOLD_MS, easing: FOLD_EASE, id: SLIDE });
 };
 
 // Drops an element's slide where it stands. Read its place first: a slide cut short restarts from where it was on screen.
@@ -33,8 +33,10 @@ export const stopSlide = (el: HTMLElement): void => {
     }
 };
 
-// The vertical offset an element is drawn at by its own `translate`, mid-slide included (0 at rest).
-const drawnY = (el: HTMLElement): number => Number.parseFloat((getComputedStyle(el).translate ?? ``).split(` `)[1] ?? ``) || 0;
+// The offset an element is drawn at by its own `translate`, mid-slide included (0 at rest).
+const drawnBy = (el: HTMLElement, axis: 0 | 1): number => Number.parseFloat((getComputedStyle(el).translate ?? ``).split(` `)[axis] ?? ``) || 0;
+export const drawnX = (el: HTMLElement): number => drawnBy(el, 0);
+export const drawnY = (el: HTMLElement): number => drawnBy(el, 1);
 
 /** Where an element stands in the page's layout, whatever slides it (a fold's own motion included) or scrolls it. */
 export const layoutTop = (el: HTMLElement): number => {
@@ -48,7 +50,7 @@ export const layoutTop = (el: HTMLElement): number => {
     return top;
 };
 
-const scrollPort = (el: HTMLElement): HTMLElement | undefined => {
+export const scrollPort = (el: HTMLElement): HTMLElement | undefined => {
     for (let at = el.parentElement; at !== null; at = at.parentElement) {
         if ([`auto`, `scroll`].includes(getComputedStyle(at).overflowY)) {
             return at;
@@ -60,21 +62,30 @@ const scrollPort = (el: HTMLElement): HTMLElement | undefined => {
 // How much of what folds open must end up in sight (px): some six rows, enough to read what it holds.
 const PEEK_PX = 190;
 
+/** Of a box on its way open: the height it opens to, how much of that is open yet, and this frame's part of what is left. */
+interface Opening {
+    readonly height: number;
+    readonly share: number;
+    readonly step: number;
+}
+
 // WHAT A PRESS OPENS IS SEEN. At the foot of what scrolls it, a tray or a list would unfold out of sight and the press read
 // as dead, so its first rows are kept above the scroller's foot by scrolling it, never past the card they open under. The
-// scroller's `scroll-padding` is the room it wants kept clear. `height` is what the box opens to and `share` how much of
-// that is open yet: asked as it opens, a scroller growing as fast as the box is left where it is.
-const keepInSight = (opened: HTMLElement, behavior: ScrollBehavior, height = opened.offsetHeight, share = 1): void => {
+// scroller's `scroll-padding` is the room it wants kept clear. Asked at each frame of its opening, it scrolls no further
+// than what is open yet asks for (a scroller growing as fast as the box is left where it is) and no faster than the box
+// opens: a head that stood in that padding already was 31px higher in the first frame.
+export const keepInSight = (opened: HTMLElement, behavior: ScrollBehavior, { height, share, step }: Opening = { height: opened.offsetHeight, share: 1, step: 1 }): void => {
     const port = scrollPort(opened);
     if (port === undefined) {
         return;
     }
     const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(port);
     const topIn = (el: HTMLElement): number => layoutTop(el) - layoutTop(port) - port.clientTop - port.scrollTop;
-    const over = topIn(opened) + (Math.min(height, PEEK_PX) + (Number.parseFloat(scrollPaddingBottom) || 0)) * share - port.clientHeight;
+    const top = topIn(opened);
+    const over = (part: number): number => top + (Math.min(height, PEEK_PX) + (Number.parseFloat(scrollPaddingBottom) || 0)) * part - port.clientHeight;
     const card = opened.closest<HTMLElement>(`[data-fold-unit]`) ?? opened;
-    const by = Math.min(over, topIn(card) - (Number.parseFloat(scrollPaddingTop) || 0));
-    if (by >= 1) {
+    const by = Math.min(over(share), over(1) * step, topIn(card) - (Number.parseFloat(scrollPaddingTop) || 0));
+    if (by >= 0.5) {
         port.scrollBy({ top: by, behavior });
     }
 };
@@ -146,207 +157,21 @@ export const trayFold = {
     },
 };
 
-const rowsOf = (list: HTMLElement): HTMLElement[] => [...list.children].filter((row): row is HTMLElement => row instanceof HTMLElement);
-
-// What a list looked like in the last frame before its fold was pressed.
-interface ListBefore {
-    readonly height: number;
-    readonly tops: ReadonlyMap<HTMLElement, number>;
-    // How far up its rows were still drawn, sliding out as it was pressed again (0 at rest).
-    readonly slid: number;
-    // Its rows as a copy, for a list shutting: the rows themselves leave the page with the render that shuts it.
-    readonly picture: HTMLElement;
-}
-
 /**
- * The height a box on its way to another one will come to rest at, worn while it travels (a list folding open or shut,
+ * The height a box on its way to another one will come to rest at, worn while it travels (a fold opening or shutting,
  * Usage left): what measures the page then (the board's lane fit, cornerFit.ts) reads where things will stand, not where
  * they pass.
  */
 export const FOLDS_TO = `data-folds-to`;
-const PICTURE = `data-fold-picture`;
+/** Worn by the copy of what a shutting fold held, laid over it while it closes (listFold.ts): drawn, and in no count. */
+export const FOLD_PICTURE = `data-fold-picture`;
 
-/** What the boxes travelling under `root` stand taller (or shorter, below 0) than they will come to rest. */
-export const foldingBy = (root: HTMLElement): number =>
-    [...root.querySelectorAll<HTMLElement>(`[${FOLDS_TO}]`)].reduce((sum, list) => sum + list.offsetHeight - Number(list.getAttribute(FOLDS_TO)), 0);
-
-// The picture of a shut list's rows where they stood, sliding back up behind its top edge as it closes. A row still drawn
-// is left out of it.
-const slideAway = (list: HTMLElement, was: ListBefore, kept: ReadonlySet<HTMLElement>, timing: KeyframeAnimationOptions): void => {
-    const pictured = rowsOf(was.picture);
-    [...was.tops.keys()].forEach((row, at) => {
-        if (kept.has(row)) {
-            pictured[at]?.style.setProperty(`visibility`, `hidden`);
-        }
-    });
-    const { picture } = was;
-    picture.setAttribute(PICTURE, ``);
-    picture.setAttribute(`aria-hidden`, `true`);
-    picture.inert = true;
-    Object.assign(picture.style, { position: `absolute`, top: `0`, left: `0`, right: `0`, height: ``, pointerEvents: `none` });
-    list.append(picture);
-    picture.animate(
-        [
-            { translate: `0 ${was.slid}px`, opacity: 1 },
-            { translate: `0 ${-picture.offsetHeight}px`, opacity: 0 },
-        ],
-        timing,
+/** What the boxes travelling under `root` stand taller (or shorter, below 0) than they will come to rest; those `within` alone, by selector. */
+export const foldingBy = (root: HTMLElement, within = `*`): number =>
+    [...root.querySelectorAll<HTMLElement>(`[${FOLDS_TO}]:is(${within}):not([${FOLD_PICTURE}] *)`)].reduce(
+        (sum, box) => sum + box.offsetHeight - Number(box.getAttribute(FOLDS_TO)),
+        0,
     );
-};
-
-// A LIST THAT FOLDS TO FEWER ROWS, OR TO NONE, where trayFold's box comes and goes whole: the rows of `list` (its direct
-// children) are the reader's to open and shut, and one may stay drawn either way (the run whose chat is on screen). They
-// slide out from behind the list's top edge, the row that was pressed, and back behind it; a row drawn both ways slides
-// from its one place to its other.
-//
-// The list's `height` travels with them, which a tray's fold must not do (above): nothing but the fold happens at this
-// press, so the main thread is free to lay the frames out, and in return the plate the list stands on, what stands below
-// it and what gives it the room (Usage left folding under the board's Finished lane) all keep to one edge, both ways. A
-// list at its full height from the first frame flashed a scrollbar on the way open, and left its rows over the bare
-// picture on the way shut. The list is `relative`.
-export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>, open: () => boolean): void => {
-    let before: ListBefore | undefined;
-    let sizing: Animation | undefined;
-    let followFrame = 0;
-    const lifted: HTMLElement[] = [];
-    const clearFollow = (): void => {
-        if (followFrame !== 0) {
-            cancelAnimationFrame(followFrame);
-            followFrame = 0;
-        }
-    };
-    const rest = (el: HTMLElement): void => {
-        sizing = undefined;
-        clearFollow();
-        el.style.overflow = ``;
-        el.removeAttribute(FOLDS_TO);
-        el.querySelector(`:scope > [${PICTURE}]`)?.remove();
-        for (const row of lifted.splice(0)) {
-            row.style.position = ``;
-            row.style.zIndex = ``;
-        }
-    };
-    const follow = (el: HTMLElement, to: number, run: Animation): void => {
-        followFrame = requestAnimationFrame(() => {
-            followFrame = 0;
-            if (sizing !== run || !el.isConnected) {
-                if (sizing === run) {
-                    rest(el);
-                }
-                return;
-            }
-            keepInSight(el, `instant`, to, to === 0 ? 1 : el.offsetHeight / to);
-            if (sizing === run) {
-                follow(el, to, run);
-            }
-        });
-    };
-
-    if (getCurrentScope() !== undefined) {
-        onScopeDispose(() => {
-            clearFollow();
-            const run = sizing;
-            const el = list.value;
-            sizing = undefined;
-            if (canAnimate(el)) {
-                rest(el);
-            }
-            run?.cancel();
-        });
-    }
-
-    watch(
-        open,
-        () => {
-            const el = list.value;
-            before = undefined;
-            if (!canAnimate(el) || lessMotion()) {
-                return;
-            }
-            // Pressed again on the way: from where the list and its rows were drawn.
-            const height = el.offsetHeight;
-            const running = sizing;
-            const last = rowsOf(el).findLast((row) => !row.hasAttribute(PICTURE));
-            const slid = last === undefined ? 0 : drawnY(last);
-            rest(el);
-            running?.cancel();
-            before = {
-                height,
-                tops: new Map(rowsOf(el).map((row) => [row, row.offsetTop])),
-                slid,
-                picture: el.cloneNode(true) as HTMLElement,
-            };
-        },
-        { flush: `pre` },
-    );
-    watch(
-        open,
-        (opened) => {
-            const el = list.value;
-            const was = before;
-            before = undefined;
-            if (!canAnimate(el)) {
-                return;
-            }
-            if (was === undefined) {
-                // Less motion: the rows are simply there, once whatever makes room for them is.
-                followFrame = requestAnimationFrame(() => {
-                    followFrame = requestAnimationFrame(() => {
-                        followFrame = 0;
-                        if (opened && el.isConnected) {
-                            keepInSight(el, `instant`);
-                        }
-                    });
-                });
-                return;
-            }
-            const timing = { duration: FOLD_MS, easing: FOLD_EASE };
-            const rows = rowsOf(el);
-            const kept = new Set(rows.filter((row) => was.tops.has(row)));
-            const to = el.offsetHeight;
-            for (const row of rows) {
-                const from = was.tops.get(row);
-                if (from === undefined) {
-                    // Reveal from the head: new rows fade in from slightly tucked behind their own top edge without
-                    // shifting the tail into the opening slice or painting over kept rows.
-                    const shift = Math.min(0, -Math.min(row.offsetHeight, Math.max(0, to - was.height)));
-                    row.animate([{ translate: `0 ${shift}px`, opacity: 0 }, { translate: `0 0`, opacity: 1 }], timing);
-                } else {
-                    // Keep already-visible rows painted above newly revealed siblings while sliding into place.
-                    row.style.position = `relative`;
-                    row.style.zIndex = `1`;
-                    lifted.push(row);
-                    if (from !== row.offsetTop) {
-                        slideFrom(row, from - row.offsetTop);
-                    }
-                }
-            }
-            el.setAttribute(FOLDS_TO, String(to));
-            el.style.overflow = `clip`;
-            const run = el.animate([{ height: `${was.height}px` }, { height: `${to}px` }], timing);
-            sizing = run;
-            run.finished.then(
-                () => {
-                    if (sizing === run) {
-                        rest(el);
-                    }
-                },
-                // Pressed again on the way already cleared `sizing`; external cancel (detach) still cleans up here.
-                () => {
-                    if (sizing === run) {
-                        rest(el);
-                    }
-                },
-            );
-            if (opened) {
-                follow(el, to, run);
-            } else {
-                slideAway(el, was, kept, { ...timing, fill: `forwards` });
-            }
-        },
-        { flush: `post` },
-    );
-};
 
 // Where each unit under `root` stands, against the root's content box, so a scroll between two reads moves nothing.
 const unitTops = (root: HTMLElement): Map<HTMLElement, number> => {

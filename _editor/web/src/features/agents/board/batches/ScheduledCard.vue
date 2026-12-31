@@ -1,7 +1,7 @@
 <!-- The runs automations have booked for an agent (models/fleet/batches/upcoming.ts): the next few on the board, the rest and
      what each is told a press away. Up next, a row that opens. They are set on the Automations page. -->
 <script setup lang="ts">
-import { ui } from "@intentic/ui";
+import { Fold, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { here, page } from "../../../../lib/routes/links";
@@ -11,6 +11,7 @@ import { DRAFTS_AT_REST, DRAFTS_STEP, type ScheduledRun } from "../../../../mode
 import { navigation } from "../../../../workbench/navigation/navigation";
 import type { CardFit } from "../view/boardGrid";
 import BatchHead from "./BatchHead.vue";
+import { BATCH_PRESS } from "./batchPress";
 import DraftList from "./DraftList.vue";
 import { useStandingWords } from "./standingWords";
 
@@ -39,11 +40,23 @@ const words = computed(() => (runs[0] === undefined ? `` : goesAt(runs[0].at, no
 </script>
 
 <template>
-    <div class="flex w-full min-w-0 flex-col text-left" data-fit-unit role="group" :aria-label="t(`agents.batches.scheduled`)">
-        <BatchHead v-model:open="opened" icon="automations" :title="t(`agents.batches.scheduledCount`, { count: runs.length }, runs.length)" :words="words" :folds="whole" :fit="fit" />
-        <div v-if="whole" class="flex min-w-0 flex-col items-start gap-1.5 pb-2 pl-10 pr-3">
+    <Fold
+        v-model:open="opened"
+        class="w-full text-left"
+        :folds="whole"
+        :head="BATCH_PRESS"
+        :body="whole ? `flex min-w-0 flex-col items-start gap-1.5 pb-2 pl-10 pr-3` : ``"
+        :drawn="drafts.length"
+        data-fit-unit
+        role="group"
+        :aria-label="t(`agents.batches.scheduled`)"
+    >
+        <template #head>
+            <BatchHead icon="automations" :title="t(`agents.batches.scheduledCount`, { count: runs.length }, runs.length)" :words="words" :row="whole" :fit="fit" />
+        </template>
+        <template v-if="whole">
             <DraftList class="w-full" :drafts="drafts" :more="runs.length - drafts.length" names @more="more" />
             <button v-if="opened" type="button" :class="ui.textButton({ size: `xs` })" @click="navigation().push(here(page.extension(`automations`)))">{{ t(`agents.batches.openAutomations`) }}</button>
-        </div>
-    </div>
+        </template>
+    </Fold>
 </template>

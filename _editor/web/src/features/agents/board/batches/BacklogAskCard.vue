@@ -2,7 +2,7 @@
      yes and a no of its own, or one press for them all. A yes goes first in the next batch, whatever the pace. -->
 <script setup lang="ts">
 import type { BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
-import { Button, Icon, ui } from "@intentic/ui";
+import { Button, Fold, Icon, ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -27,15 +27,6 @@ const chat = computed(() => (alone && backlog.conversationId !== undefined ? her
 const AT_REST = 3;
 const all = ref(alone);
 const shown = computed(() => (all.value ? asks.value : asks.value.slice(0, AT_REST)));
-// The questions read in full; at rest each keeps three lines.
-const read = ref<ReadonlySet<string>>(new Set());
-const unfold = (id: string): void => {
-    const next = new Set(read.value);
-    if (!next.delete(id)) {
-        next.add(id);
-    }
-    read.value = next;
-};
 
 const answering = ref(false);
 const refused = ref<string | undefined>(undefined);
@@ -66,22 +57,27 @@ const everything = (go: boolean): Promise<void> => answer(asks.value.map(({ id }
             @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
         />
         <template v-if="whole">
-            <ul class="flex flex-col gap-3 pl-7">
-                <li v-for="item in shown" :key="item.id" class="flex min-w-0 items-start gap-2">
-                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <a v-if="item.url !== undefined" :href="item.url" target="_blank" rel="noreferrer" :class="ui.textButton({ tone: `content`, size: `sm`, inline: true }, `line-clamp-2 break-words`)">{{ item.title }}</a>
-                        <span v-else class="line-clamp-2 break-words text-xs text-content">{{ item.title }}</span>
-                        <button v-if="item.note !== undefined" type="button" class="whitespace-pre-line break-words text-left text-2xs leading-4 text-muted" :class="read.has(item.id) ? `` : `line-clamp-3`" :aria-expanded="read.has(item.id)" @click="unfold(item.id)">{{ item.note }}</button>
-                    </div>
-                    <span v-if="answers && asks.length > 1" class="flex shrink-0 items-center">
-                        <button type="button" :class="ui.iconButton({ size: `xs` })" :disabled="answering" :aria-label="t(`agents.batches.leaveOne`, { title: item.title })" v-tooltip.top="t(`ui.action.leave`)" @click="answer([item.id], false)"><Icon name="times" class="text-2xs" /></button>
-                        <button type="button" :class="ui.iconButton({ size: `xs` }, `text-link`)" :disabled="answering" :aria-label="t(`agents.batches.doOne`, { title: item.title })" v-tooltip.top="t(`agents.batches.doIt`)" @click="answer([item.id], true)"><Icon name="check" class="text-2xs" /></button>
-                    </span>
-                </li>
-            </ul>
-            <button v-if="asks.length > AT_REST" type="button" :class="ui.textButton({ size: `xs` }, `ml-7`)" @click="all = !all">
-                {{ all ? t(`ui.action.showFewer`) : t(`agents.batches.showAll`, { count: asks.length }) }}
-            </button>
+            <Fold v-slot="{ press }" v-model:open="all" :drawn="shown.length" body="flex min-w-0 flex-col gap-3">
+                <ul class="flex flex-col gap-3 pl-7" data-fold-rows>
+                    <li v-for="item in shown" :key="item.id" class="flex min-w-0 items-start gap-2">
+                        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <a v-if="item.url !== undefined" :href="item.url" target="_blank" rel="noreferrer" :class="ui.textButton({ tone: `content`, size: `sm`, inline: true }, `line-clamp-2 break-words`)">{{ item.title }}</a>
+                            <span v-else class="line-clamp-2 break-words text-xs text-content">{{ item.title }}</span>
+                            <!-- At rest a question keeps three lines. -->
+                            <Fold v-if="item.note !== undefined" v-slot="{ open, press: read }">
+                                <button v-bind="read" class="whitespace-pre-line break-words text-left text-2xs leading-4 text-muted" :class="open ? `` : `line-clamp-3`">{{ item.note }}</button>
+                            </Fold>
+                        </div>
+                        <span v-if="answers && asks.length > 1" class="flex shrink-0 items-center">
+                            <button type="button" :class="ui.iconButton({ size: `xs` })" :disabled="answering" :aria-label="t(`agents.batches.leaveOne`, { title: item.title })" v-tooltip.top="t(`ui.action.leave`)" @click="answer([item.id], false)"><Icon name="times" class="text-2xs" /></button>
+                            <button type="button" :class="ui.iconButton({ size: `xs` }, `text-link`)" :disabled="answering" :aria-label="t(`agents.batches.doOne`, { title: item.title })" v-tooltip.top="t(`agents.batches.doIt`)" @click="answer([item.id], true)"><Icon name="check" class="text-2xs" /></button>
+                        </span>
+                    </li>
+                </ul>
+                <button v-if="asks.length > AT_REST" v-bind="press" :class="ui.textButton({ size: `xs` }, `ml-7`)">
+                    {{ all ? t(`ui.action.showFewer`) : t(`agents.batches.showAll`, { count: asks.length }) }}
+                </button>
+            </Fold>
             <p v-if="refused !== undefined" class="select-text pl-7 text-2xs text-warning" role="alert">{{ refused }}</p>
             <div v-if="answers && asks.length > 0" class="flex justify-end gap-2">
                 <Button size="small" tier="quiet" thumb :disabled="answering" @click="everything(false)">{{ asks.length === 1 ? t(`ui.action.leave`) : t(`agents.batches.leaveAll`) }}</Button>

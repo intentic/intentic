@@ -1,4 +1,4 @@
-import { computed, type Ref } from "vue";
+import { computed, type Ref, unref } from "vue";
 import type { ProcedureName } from "../client/sandbox/sandboxRpc";
 import { sandboxKey } from "../app/storage/activeSandbox";
 
@@ -31,11 +31,12 @@ const NO_PART: KeyPart = () => undefined;
  * asked now (`key`) name the same sandbox (every key ends with it, `sandboxKey`) and the same `part`. `keepPreviousData`
  * alone drew one sandbox's answer on the page of the sandbox switched to, until that one answered, or for as long as it
  * could not (2026-12-21). A new function with every key: vue-query hands an answer already kept on to the next key
- * without asking again while the function is the same one.
+ * without asking again while the function is the same one. The key asked now is read as vue-query will hand it back, its
+ * refs opened: `sandboxKey` ends on the active sandbox's ref, which equalled no answered key's id, so nothing was kept.
  */
 export const keepWithinSandbox = (key: Readonly<Ref<readonly unknown[]>>, part: KeyPart = NO_PART) =>
     computed(() => {
-        const now = key.value;
+        const now = key.value.map((piece) => unref(piece));
         return <T>(previous: T | undefined, previousQuery: { readonly queryKey: readonly unknown[] } | undefined): T | undefined =>
             previousQuery !== undefined && previousQuery.queryKey.at(-1) === now.at(-1) && part(previousQuery.queryKey) === part(now) ? previous : undefined;
     });

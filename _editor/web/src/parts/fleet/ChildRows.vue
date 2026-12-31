@@ -15,7 +15,7 @@ import {
     type TrayGroup,
     trayOf,
 } from "../../models/fleet/board/childFold";
-import { ListFill, ListFold } from "@intentic/ui";
+import { Fold, ListFill } from "@intentic/ui";
 import { trayFold } from "@intentic/ui/motion";
 import ChildGroupRow from "./ChildGroupRow.vue";
 import ChildRow from "./ChildRow.vue";
@@ -92,6 +92,17 @@ const newsOf = (child: TrayChild): { news?: boolean } => (inProcess(child) || bo
 const wornBy = (child: TrayChild) => ({ ...lineOf(child), ...foundOf(child), ...newsOf(child) });
 // Whom a stop group's children report to, by name: the card, and any rider that started some of them.
 const startersOf = (group: TrayGroup): readonly string[] => reportsTo(group.members, starters.value, props.agent).map((agent) => agentDisplayTitle(agent));
+// Whose news a group is, in its hover.
+const tipOf = (group: TrayGroup) => {
+    const parents = startersOf(group);
+    return {
+        title: t(`agents.childRows.parentNotified`),
+        rows: [{ label: t(`agents.childRows.parent`, {}, parents.length), value: parents.join(`, `) }],
+        note: t(`agents.childRows.yoursIfStops`),
+    };
+};
+// The press of a fold in the tray, its chevron in the rows' own glyph column, where a row has its standing: one more row.
+const FOLD = `child-fold ui-row-select min-h-7 gap-2 rounded-md px-2 text-2xs text-subtle max-md:min-h-10`;
 // Whether one of the rows is on screen: its chat in a pane, or its transcript in this card's column.
 const childOnScreen = computed(
     () =>
@@ -209,43 +220,40 @@ const inset = computed(() => (props.rail ? `ml-7.75` : props.raised && !props.co
                             />
                         </template>
                     </ListFill>
-                    <template v-for="group in tray.groups" :key="group.key">
-                        <!-- One child alone is its own row: a fold of one would be a press to read a single line. -->
-                        <ChildGroupRow v-if="group.members.length > 1" :group="group" :parents="startersOf(group)" @toggle="board?.toggle(agent, group.key)" />
-                        <ListFold :open="group.open">
-                            <ListFill :pitch="ROW_PX" :least="leastOf(group.shown)">
-                                <ChildRow
-                                    v-for="child in group.shown"
-                                    :key="child.id"
-                                    :ref="(el) => setRow(child, el)"
-                                    :child="child"
-                                    :selected="selected(child)"
-                                    :provider="agent.provider"
-                                    :needle="board.needle.value"
-                                    :match-case="board.matchCase.value"
-                                    :menus="board.menu !== undefined"
-                                    :peeks="board.peeks === true"
-                                    v-bind="wornBy(child)"
-                                    @open="(event) => open(child, event)"
-                                    @review="review(child)"
-                                    @menu="(event) => menu(child, event)"
-                                />
-                            </ListFill>
-                        </ListFold>
-                    </template>
-                    <!-- The fold, in the rows' own glyph column: a chevron where a row has its standing, so the count reads as one more row. -->
-                    <button
-                        v-if="tray.folded > 0"
-                        type="button"
-                        class="child-fold ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
-                        :aria-expanded="tray.open"
-                        @click="board.toggle(agent, FINISHED_FOLD)"
+                    <Fold
+                        v-for="group in tray.groups"
+                        :key="group.key"
+                        :open="group.open"
+                        mark="lead"
+                        :head="FOLD"
+                        :tip="tipOf(group)"
+                        @update:open="board?.toggle(agent, group.key)"
                     >
-                        <!-- Rotation, not an icon swap, as every disclosure in the app turns (DisclosureRow). -->
-                        <Icon name="chevron-right" class="shrink-0 text-xs transition-transform" :class="tray.open ? `rotate-90` : ``" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`agents.childRows.finished`, { count: tray.folded }, tray.folded) }}</span>
-                    </button>
-                    <ListFold :open="tray.open">
+                        <!-- One child alone is its own row: a fold of one would be a press to read a single line. -->
+                        <template v-if="group.members.length > 1" #head><ChildGroupRow :group="group" /></template>
+                        <ListFill :pitch="ROW_PX" :least="leastOf(group.shown)">
+                            <ChildRow
+                                v-for="child in group.shown"
+                                :key="child.id"
+                                :ref="(el) => setRow(child, el)"
+                                :child="child"
+                                :selected="selected(child)"
+                                :provider="agent.provider"
+                                :needle="board.needle.value"
+                                :match-case="board.matchCase.value"
+                                :menus="board.menu !== undefined"
+                                :peeks="board.peeks === true"
+                                v-bind="wornBy(child)"
+                                @open="(event) => open(child, event)"
+                                @review="review(child)"
+                                @menu="(event) => menu(child, event)"
+                            />
+                        </ListFill>
+                    </Fold>
+                    <Fold :open="tray.open" mark="lead" :head="FOLD" @update:open="board.toggle(agent, FINISHED_FOLD)">
+                        <template v-if="tray.folded > 0" #head>
+                            <span class="min-w-0 flex-1 truncate">{{ t(`agents.childRows.finished`, { count: tray.folded }, tray.folded) }}</span>
+                        </template>
                         <ListFill :pitch="ROW_PX" :least="leastOf(tray.tail)">
                             <ChildRow
                                 v-for="child in tray.tail"
@@ -264,7 +272,7 @@ const inset = computed(() => (props.rail ? `ml-7.75` : props.raised && !props.co
                                 @menu="(event) => menu(child, event)"
                             />
                         </ListFill>
-                    </ListFold>
+                    </Fold>
                 </div>
             </div>
         </Transition>

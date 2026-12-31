@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
-import { effectScope, nextTick, ref } from "vue";
-import { cardComings, useAnswering } from "../cardComings";
+import { effectScope, nextTick, ref, watch } from "vue";
+import { cardComings, useAnswering, useTurning } from "../cardComings";
 
 // The test DOM animates nothing, so what a card was asked to play is recorded, and ended by hand.
 const card = () => {
@@ -73,5 +73,24 @@ it(`counts the render that takes the query back as part of its answer, and nothi
     expect(within).toBe(true);
     await nextTick();
     expect(answering()).toBe(false);
+    scope.stop();
+});
+
+// A group that opens is one move (<Fold>): a fade of each card's own beside it was a motion the groups without cards lacked.
+it(`says a turn for the render it is made in and none after, so the cards a fold draws play nothing of their own`, async () => {
+    const folded = ref(true);
+    const scope = effectScope();
+    let within: boolean | undefined;
+    const turning = scope.run(() => {
+        watch(folded, () => (within = turned()), { flush: `post` });
+        const turned = useTurning(() => folded.value);
+        return turned;
+    })!;
+    expect(turning()).toBe(false);
+    folded.value = false;
+    await nextTick();
+    expect(within).toBe(true);
+    await nextTick();
+    expect(turning()).toBe(false);
     scope.stop();
 });

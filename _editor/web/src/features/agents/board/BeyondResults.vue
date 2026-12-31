@@ -242,6 +242,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
             <Icon name="search" class="shrink-0 text-subtle" />
             <span class="min-w-0 flex-1 truncate font-medium text-content">{{ label }}</span>
         </div>
+        <!-- allow(folds): the bar of a docked pane its reader sizes by its top edge, as the terminal's is, not a head over its rows. -->
         <button
             v-else
             type="button"

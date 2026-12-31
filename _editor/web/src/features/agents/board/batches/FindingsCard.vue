@@ -2,7 +2,7 @@
      leaves one out, and when they start. Up next, a row that opens to all of them. -->
 <script setup lang="ts">
 import type { Findings, FindingsStart } from "@intentic/sandbox-contract/schemas/findings";
-import { Button, Icon, ui } from "@intentic/ui";
+import { Button, Fold, Icon, ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -13,6 +13,7 @@ import { leaveFinding, startFindingsNow, timeFindings } from "../../../../models
 import FindingsTime from "../../../../parts/fleet/FindingsTime.vue";
 import type { CardFit } from "../view/boardGrid";
 import BatchHead from "./BatchHead.vue";
+import { BATCH_PRESS } from "./batchPress";
 import DraftList from "./DraftList.vue";
 import { useStandingWords } from "./standingWords";
 
@@ -38,6 +39,7 @@ const words = computed(() => {
 const listed = computed(() => (opened.value ? findings.waiting : findings.waiting.filter(({ left }) => !left).slice(0, DRAFTS_AT_REST)));
 const drafts = computed(() => listed.value.map((one) => ({ ...findingDraft(one), out: one.left, end: formatAge(one.since) })));
 const unlisted = computed(() => (opened.value ? 0 : findings.waiting.length - listed.value.length));
+const lists = computed(() => whole.value && (opened.value || drafts.value.length > 0));
 
 const refused = ref<string | undefined>(undefined);
 const press = async (done: Promise<void>): Promise<void> => {
@@ -52,9 +54,21 @@ const time = (start: FindingsStart): Promise<void> => press(timeFindings(start))
 </script>
 
 <template>
-    <div class="flex w-full min-w-0 flex-col text-left" data-fit-unit role="group" :aria-label="t(`agents.batches.findings`)">
-        <BatchHead v-model:open="opened" icon="moon" :title="t(`agents.batches.findingsCount`, { count: starting }, starting)" :words="words" :folds="whole" :fit="fit" />
-        <div v-if="whole && (opened || drafts.length > 0)" class="flex min-w-0 flex-col gap-2 pb-2 pl-10 pr-3">
+    <Fold
+        v-model:open="opened"
+        class="w-full text-left"
+        :folds="whole"
+        :head="BATCH_PRESS"
+        :body="lists ? `flex min-w-0 flex-col gap-2 pb-2 pl-10 pr-3` : ``"
+        :drawn="drafts.length"
+        data-fit-unit
+        role="group"
+        :aria-label="t(`agents.batches.findings`)"
+    >
+        <template #head>
+            <BatchHead icon="moon" :title="t(`agents.batches.findingsCount`, { count: starting }, starting)" :words="words" :row="whole" :fit="fit" />
+        </template>
+        <template v-if="lists">
             <DraftList :drafts="drafts" :more="unlisted" @more="opened = true">
                 <template v-if="sets && opened" #end="{ draft: { id, title, out } }">
                     <button
@@ -73,6 +87,6 @@ const time = (start: FindingsStart): Promise<void> => press(timeFindings(start))
                 <FindingsTime :start="findings.start" @set="time" />
                 <Button v-if="starting > 0" size="small" tier="boring" thumb @click="press(startFindingsNow())">{{ t(`agents.batches.startNow`) }}</Button>
             </div>
-        </div>
-    </div>
+        </template>
+    </Fold>
 </template>

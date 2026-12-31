@@ -1,4 +1,4 @@
-import { foldingBy, layoutTop } from "@intentic/ui/motion";
+import { FOLD_PICTURE, foldingBy, layoutTop } from "@intentic/ui/motion";
 import { belowIn, drop, giveBack, isOut, layBack, slideHome, takeOut, topsOf } from "./cutMotion";
 
 // WHICH OF FINISHED'S CARDS FIT ABOVE THE CORNER, AND WHEN THE CORNER GIVES WAY (cornerFit.ts, which holds the lane there).
@@ -13,11 +13,14 @@ import { belowIn, drop, giveBack, isOut, layBack, slideHome, takeOut, topsOf } f
 // Read off layout offsets, not boxes on screen: a card sliding to its new place (fold.ts) is already there in the layout.
 
 // FINISHED'S ROUTINES ARE NEVER CUT (laneGroups.isRoutine): one row per automation, standing at the foot of the lane's own
-// cards (AgentsView's `data-routines` block), so the lane's own cards give way for them as they do for the corner.
+// cards (AgentsView's `data-routines` block), so the lane's own cards give way for them as they do for the corner. As the
+// block opens or shuts, for as much of it as it is on its way to, so the cards go or come back in that same move.
 const FOOT = `[data-routines]`;
 // A card's tray (ChildRows), and the box in it that opens and shuts; the rest of a tray is drawn under any card.
 export const TRAY = `data-tray`;
 const TRAY_FOLD = `[data-tray-fold]`;
+/** What stands in a tray, by selector: what folds there decides no cut. */
+export const IN_TRAY = `[${TRAY}] *`;
 // What pressing a row opens under it at the least: a tray of one line (ChildRows' fold row in its padding).
 const SHUT_TRAY_REM = 2.25;
 // The card list's own bottom padding (AgentsView's `pb-2.5`), between the last card and the "N earlier" row; and that
@@ -97,7 +100,7 @@ export const unitsIn = (box: HTMLElement): HTMLElement[] =>
 
 // What the open trays under `root` take of the layout now. One folding shut has left the flow already (fold.ts trayFold).
 const traysIn = (root: HTMLElement): number =>
-    [...root.querySelectorAll<HTMLElement>(`[${TRAY}]`)].reduce((sum, tray) => {
+    [...root.querySelectorAll<HTMLElement>(`[${TRAY}]:not([${FOLD_PICTURE}] *)`)].reduce((sum, tray) => {
         const fold = tray.querySelector<HTMLElement>(`:scope > ${TRAY_FOLD}`);
         if (fold === null || fold.style.position === `absolute`) {
             return sum;
@@ -109,23 +112,30 @@ const traysIn = (root: HTMLElement): number =>
 const readLane = (box: HTMLElement, units: readonly HTMLElement[]): LaneReading => {
     const origin = layoutTop(box.closest<HTMLElement>(`[data-lane]`) ?? box);
     const foot = box.querySelector<HTMLElement>(FOOT);
+    // What a fold in it has yet to travel: on a card's face (its notices), and in its tray.
+    const folds = units.map((unit) => {
+        const tray = foldingBy(unit, IN_TRAY);
+        return { tray, face: foldingBy(unit) - tray };
+    });
     let above = 0;
-    const feet = units.map((unit) => {
-        above += traysIn(unit);
+    const feet = units.map((unit, at) => {
+        above += traysIn(unit) + folds[at]!.face;
         return layoutTop(unit) + unit.offsetHeight - origin - above;
     });
     const footTop = foot === null ? 0 : layoutTop(foot) - origin;
     const first = units[0];
     const footTrays = foot === null ? 0 : traysIn(foot);
+    const folding = foot === null ? 0 : foldingBy(foot);
+    const footTraysFolding = foot === null ? 0 : foldingBy(foot, IN_TRAY);
     const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     return {
         start: first === undefined ? footTop : layoutTop(first) - origin,
         feet,
         gap: foot === null || feet.length === 0 ? 0 : footTop - above - (feet.at(-1) ?? 0),
-        routines: foot === null ? 0 : foot.offsetHeight - footTrays,
+        routines: foot === null ? 0 : foot.offsetHeight - footTrays - (folding - footTraysFolding),
         // Where a list folding in one will come to rest, not where it passes.
-        opened: units.map((unit) => traysIn(unit) - foldingBy(unit)),
-        routinesOpened: foot === null ? 0 : footTrays - foldingBy(foot),
+        opened: units.map((unit, at) => traysIn(unit) - folds[at]!.tray),
+        routinesOpened: footTrays - footTraysFolding,
         spare: box.querySelector(`[${TRAY}]`) === null ? 0 : SHUT_TRAY_REM * rem,
     };
 };

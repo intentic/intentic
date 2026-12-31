@@ -3,7 +3,7 @@
      extension's powers are answered on their own pages, which the press opens. A press that is refused says so in its words. -->
 <script setup lang="ts">
 import type { ViewAskAction } from "@intentic/extension-api";
-import { BrandMark, Button, Icon, Markdown, Notice, ui } from "@intentic/ui";
+import { BrandMark, Button, Fold, Icon, Markdown, Notice, ui } from "@intentic/ui";
 import { formatAge } from "@intentic/ui/format";
 import { isIconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
@@ -51,14 +51,8 @@ const goThere = (): void => {
 };
 const opened = ref(props.alone);
 const reading = computed(() => opened.value && own.value !== undefined && whole.value);
-const open = (): void => {
-    // A slim card has no room to read one in.
-    if (own.value === undefined || !whole.value || props.alone) {
-        goThere();
-        return;
-    }
-    opened.value = !opened.value;
-};
+// A slim card has no room to read one in.
+const leads = computed(() => own.value === undefined || !whole.value || props.alone);
 
 // The press is the ask's, in the operations ledger: a post going out or hooks starting run as long as they run, so a
 // board left mid-press holds it where it is drawn again, and its refusal is still said there.
@@ -89,7 +83,7 @@ const dismissRequest = (): void => {
 <template>
     <div
         class="session-card session-card-attention flex w-full cursor-default flex-col rounded-2xl border text-left"
-        :class="fit === `tile` ? `items-center p-2` : whole ? `gap-1.5 px-4 py-3.5` : `gap-2 p-3`"
+        :class="fit === `tile` ? `items-center p-2` : whole ? `px-4 py-3.5` : `p-3`"
         data-fit-unit
         data-board-ask-card
         role="group"
@@ -98,8 +92,8 @@ const dismissRequest = (): void => {
         <button v-if="fit === `tile`" type="button" :class="ui.iconButton()" :aria-label="`${ask.title} · ${about}`" v-tooltip.right="`${ask.title} · ${about}`" @click="goThere">
             <Icon :name="ask.icon" :class="ask.broken ? `text-danger` : `text-warning`" />
         </button>
-        <template v-else>
-            <button type="button" class="group/ask flex w-full min-w-0 items-start gap-2.5 text-left" :aria-expanded="own === undefined || !whole ? undefined : reading" @click="open">
+        <Fold v-else v-slot="{ press: turn }" :open="reading" :body="`flex min-w-0 flex-col ${whole ? `gap-1.5` : `gap-2`}`" @update:open="opened = !opened">
+            <button v-bind="leads ? { type: `button`, onClick: goThere } : turn" class="group/ask flex w-full min-w-0 items-start gap-2.5 text-left">
                 <span class="flex h-5.5 w-4.5 shrink-0 items-center justify-center">
                     <BrandMark v-if="ask.logo" :size="16" :name="ask.kind" :logo="ask.logo" />
                     <Icon v-else :name="ask.icon" class="text-base" :class="ask.broken ? `text-danger` : `text-warning`" />
@@ -109,12 +103,13 @@ const dismissRequest = (): void => {
                 /></span>
                 <span v-if="age" class="shrink-0 text-2xs leading-5.5 tabular-nums text-muted">{{ age }}</span>
             </button>
-            <!-- Its presses beside what it is, as on an agent's card, and under it where the card is too narrow for both. -->
-            <div class="flex flex-wrap items-center gap-2" :class="whole ? `pl-7` : ``">
+            <!-- Its presses beside what it is, as on an agent's card, and under it where the card is too narrow for both. Each a row
+                 of the fold, so the line stays as they go. -->
+            <div class="flex flex-wrap items-center gap-2" :class="whole ? `pl-7` : ``" data-fold-rows>
                 <span class="min-w-32 flex-1 truncate text-2xs text-muted" v-tooltip.top.overflow="about"><MarkedText :text="about" :needle="query" :match-case="matchCase" /></span>
                 <span v-if="!reading" class="ml-auto flex items-center gap-2">
                     <Button v-if="ask.source === `access`" size="small" thumb tier="quiet" :disabled="pressing.busy.value" @click="dismissRequest">{{ t(`ui.action.dismiss`) }}</Button>
-                    <CardAsk :verb="t(`agents.asks.review`)" @open="open" />
+                    <CardAsk :verb="t(`agents.asks.review`)" @open="leads ? goThere() : turn.onClick()" />
                 </span>
             </div>
             <template v-if="own && reading">
@@ -144,6 +139,6 @@ const dismissRequest = (): void => {
                 </div>
             </template>
             <Notice v-if="pressing.failure.value" :of="pressing.failure.value" size="sm" />
-        </template>
+        </Fold>
     </div>
 </template>

@@ -10,6 +10,9 @@ jest.doMock("@intentic/ui", async () => {
     const Bare = vue.defineComponent({ setup: () => () => null });
     return {
         Button: Bare,
+        // Shut: what stands in it is the rows drawn either way.
+        Fold: vue.defineComponent({ setup: (_props, { slots }) => () => slots[`default`]?.({ open: false, press: {} }) }),
+        FoldMark: Bare,
         Meter: Bare,
         SectionHeader: Bare,
         StatusBadge: Bare,

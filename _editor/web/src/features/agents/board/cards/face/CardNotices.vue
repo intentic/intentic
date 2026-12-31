@@ -3,7 +3,7 @@
      most pressing alone and the rest behind a quiet "2 more" at the end of its line, opened on this
      card only. Each keeps the look it had on a line of its own (AgentCard). -->
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button, Fold, FoldMark, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import type { CardLine } from "../../../../../models/agent-status/agentStatus-chips";
@@ -59,7 +59,12 @@ watch(
 </script>
 
 <template>
-    <div v-if="notices.drawn.size > 0" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2" :class="dense ? 'gap-y-1.5' : 'gap-y-2'">
+    <Fold
+        v-if="notices.drawn.size > 0"
+        v-slot="{ press }"
+        v-model:open="open"
+        :body="`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 ${dense ? `gap-y-1.5` : `gap-y-2`}`"
+    >
         <CardFailure v-if="failure !== undefined && notices.drawn.has(`failure`)" :failure="failure" :dense="dense" class="col-start-1" />
 
         <!-- Work it landed that is no longer in the tree. One row (fact left, press right), not a stack: Land again takes the
@@ -117,14 +122,13 @@ watch(
         <!-- The rest of them, at the end of the first one's line, opened on this card alone in the same order. -->
         <button
             v-if="notices.folded > 0 || open"
-            type="button"
+            v-bind="press"
             :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true }, `col-start-2 row-start-1 flex items-baseline`)"
-            :aria-expanded="open"
             data-notices-more
-            @click.stop="open = !open"
+            @click.stop
         >
             {{ open ? t(`agents.agentCard.noticesLess`) : t(`agents.agentCard.noticesMore`, { count: notices.folded }) }}
-            <Icon :name="open ? `chevron-up` : `chevron-down`" class="text-2xs" />
+            <FoldMark :open="open" class="text-2xs" />
         </button>
-    </div>
+    </Fold>
 </template>

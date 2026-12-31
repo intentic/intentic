@@ -13,13 +13,15 @@ import OwedCard from "./OwedCard.vue";
 import ScheduledCard from "./ScheduledCard.vue";
 import WaitRows from "./WaitRows.vue";
 
-const { part, batches, fit = `full`, query = ``, matchCase = false } = defineProps<{
+const { part, batches, fit = `full`, query = ``, matchCase = false, spans = false } = defineProps<{
     part: `running` | `waiting` | `asking` | `canWait`;
     batches: BoardBatches;
     fit?: CardFit;
     // The board's search, while there is one: the asks and findings it kept mark it.
     query?: string;
     matchCase?: boolean;
+    // The lane sets its cards two abreast.
+    spans?: boolean;
 }>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
 const { asks, owed, wait, asking, running, waiting, findings, scheduled, now } = batches;
@@ -33,7 +35,7 @@ const { asks, owed, wait, asking, running, waiting, findings, scheduled, now } =
     </div>
     <template v-else-if="part === `asking`">
         <OwedCard v-if="owed.length > 0" :rows="owed" :fit="fit" :now="now" :query="query" :match-case="matchCase" />
-        <AskCards v-if="asks.length > 0" :asks="asks" :fit="fit" :query="query" :match-case="matchCase" />
+        <AskCards v-if="asks.length > 0" :asks="asks" :fit="fit" :query="query" :match-case="matchCase" :spans="spans" />
         <BacklogAskCard v-for="backlog in asking" :key="backlog.id" :backlog="backlog" :fit="fit" @open="(id) => emit(`open`, id)" />
     </template>
     <WaitRows v-else-if="part === `canWait`" :rows="wait" :fit="fit" :now="now" />

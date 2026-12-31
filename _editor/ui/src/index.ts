@@ -353,8 +353,9 @@ export { SurfaceGround } from "./components/overlays/surfaceGround.js";
 // A long list drawn a screenful first; <RowGroup> does it by itself, any other list wraps its `v-for` in it.
 export { ListFill } from "./components/rows/fill/listFill.js";
 export { fillClock, nextStep } from "./components/rows/fill/fillClock.js";
-// The rows behind a fold's row, sliding out from under it and back, with any the host keeps drawn while it is shut.
-export { default as ListFold } from "./components/rows/ListFold.vue";
+// What opens and shuts in place: its press, its chevron and how its rows are uncovered and covered again.
+export { default as Fold } from "./components/rows/Fold.vue";
+export { default as FoldMark } from "./components/rows/FoldMark.vue";
 export { default as RowNote } from "./components/rows/RowNote.vue";
 // A row a thumb swipes aside to take its one action (archive, take back); the action keeps a press of its own elsewhere.
 export { type SwipeAction, default as SwipeRow } from "./components/rows/SwipeRow.vue";

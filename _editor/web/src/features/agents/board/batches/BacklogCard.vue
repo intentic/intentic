@@ -4,7 +4,7 @@
      card for it while one runs (boardBatches.ts). -->
 <script setup lang="ts">
 import type { BacklogPace, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
-import { Picker, SegmentedControl, ui } from "@intentic/ui";
+import { Fold, Picker, SegmentedControl, ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -19,6 +19,7 @@ import { useStandingWords } from "./standingWords";
 import type { CardFit } from "../view/boardGrid";
 import BacklogEnd from "./BacklogEnd.vue";
 import BatchHead from "./BatchHead.vue";
+import { BATCH_PRESS } from "./batchPress";
 import DraftList from "./DraftList.vue";
 
 const { backlog, row = false, fit = `full`, now, alone = false } = defineProps<{ backlog: BacklogSummary; row?: boolean; fit?: CardFit; now: number; alone?: boolean }>();
@@ -91,19 +92,31 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
 </script>
 
 <template>
-    <div class="flex w-full min-w-0 flex-col text-left" :class="row ? `` : `board-plate sheet-ground ${whole ? `gap-2.5 px-4 py-3.5` : `p-2`}`" data-fit-unit role="group" :aria-label="backlog.title">
-        <BatchHead
-            v-model:open="opened"
-            icon="list-check"
-            :title="backlog.title"
-            :words="standingWords(standing, now)"
-            :spin="standing.kind === `running`"
-            :folds="row && whole"
-            :fit="fit"
-            :links="!(row && whole) && backlog.conversationId !== undefined"
-            :to="chat"
-            @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
-        />
+    <Fold
+        v-model:open="opened"
+        class="w-full text-left"
+        :class="row ? `` : `board-plate sheet-ground ${whole ? `px-4 py-3.5` : `p-2`}`"
+        :folds="row && whole"
+        :head="BATCH_PRESS"
+        :body="`flex min-w-0 flex-col ${!row && whole ? `mt-2.5` : ``}`"
+        :drawn="drafts.length"
+        data-fit-unit
+        role="group"
+        :aria-label="backlog.title"
+    >
+        <template #head>
+            <BatchHead
+                icon="list-check"
+                :title="backlog.title"
+                :words="standingWords(standing, now)"
+                :spin="standing.kind === `running`"
+                :row="row && whole"
+                :fit="fit"
+                :links="!(row && whole) && backlog.conversationId !== undefined"
+                :to="chat"
+                @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
+            />
+        </template>
         <div v-if="whole && (!row || opened)" class="flex min-w-0 flex-col gap-2.5" :class="row ? `px-3 pb-3 pt-1 pl-10` : `pl-7`">
             <DraftList v-if="!row && batch.length > 0" :drafts="batch" />
             <div class="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
@@ -124,5 +137,5 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
             </button>
         </div>
         <DraftList v-if="row && whole && drafts.length > 0" class="pb-2 pl-10 pr-3" :drafts="drafts" :more="shown < ITEMS_READ ? left - drafts.length : 0" @more="more" />
-    </div>
+    </Fold>
 </template>

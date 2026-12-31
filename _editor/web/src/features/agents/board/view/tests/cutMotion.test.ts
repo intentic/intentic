@@ -138,6 +138,23 @@ describe(`the cut's motion`, () => {
         expect(out(box)).toEqual([`card 4`]);
     });
 
+    // A <Fold> says where it will stop (`data-folds-to`); drawn, it is only passing.
+    it(`cuts for the height the routines, or a card's own notices, are on their way to, and for no fold in a tray`, () => {
+        const room = (into: string, fold: string): string[] => {
+            const box = lane();
+            box.querySelector(`[data-name="${into}"]`)!.innerHTML = fold;
+            // Three cards and 40 over, which is the line a shut tray is kept (36) and less than the fold's 60.
+            cutCards(box, { full: lines(3).full + 40, slim: 2_000 }, false, false, new Set());
+            return out(box);
+        };
+        const folding = `<div data-folds-to="60"></div>`;
+        expect(room(`routines`, folding)).toEqual([`card 3`, `card 4`]);
+        expect(room(`card 1`, folding)).toEqual([`card 3`, `card 4`]);
+        expect(room(`card 1`, `<div data-tray>${folding}</div>`)).toEqual([`card 4`]);
+        // What it held is drawn over it while it shuts, and counts for nothing.
+        expect(room(`routines`, `<div data-fold-picture>${folding}</div>`)).toEqual([`card 4`]);
+    });
+
     it(`cuts at once for a reader who asked for less motion`, () => {
         stubGlobal(`matchMedia`, (query: string) => ({ matches: query === `(prefers-reduced-motion: reduce)`, media: query }));
         const box = lane();

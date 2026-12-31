@@ -89,7 +89,7 @@ import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
 import { barPin, boardInset, boardSides, LANE_GLYPH, LANE_HEAD, LANE_INSET, LANE_SIDES, PAGE_GUTTER, useBoardGrid } from "./view/boardGrid";
 import { BOARD_COVER, useBoardCards } from "./view/boardOpening";
-import { cardComings, useAnswering } from "./view/cardComings";
+import { cardComings, useAnswering, useTurning } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
 import { scrollersIn, useLaneBoxes, usePageFade } from "./view/laneBox";
 import { useCardMenu } from "./view/cardMenu";
@@ -169,8 +169,9 @@ const restoreFound = (agent: FleetAgent): void => {
     void restore([agent.id]);
 };
 // What opens and shuts the trays under the cards (ChildRows' `shown`): the ring, the panes beside it, a subagent's
-// transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
-const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
+// transcript on screen. A render that moves any of it is one the lanes' motion measures across. Not a group folded, whose
+// height travels and carries what stands under it (<Fold>).
+const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}`;
 const { setCardEl, isMovingLane, revealCard, elementOf } = useLaneMotion({ lanes: boardLanes, filtering, drag, folds });
 // The board is put together under a cover and shown whole (boardOpening.ts, BoardCover.vue); of a long lane the cards in sight
 // are drawn first, begun again for every word the board is asked (laneFill.ts).
@@ -192,8 +193,9 @@ const { opening, fills, reveal } = useBoardCards({
     reveal: revealCard,
 });
 const answering = useAnswering(asked);
+const folding = useTurning(() => lanes.activeFolded.value);
 // Nor under the cover, where nobody sees one sandbox's cards make way for another's.
-const comings = cardComings(() => covered.value || answering());
+const comings = cardComings(() => covered.value || answering() || folding());
 const focus = useCardFocus({
     ring,
     lanes,
@@ -667,7 +669,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         class="relative flex flex-col gap-6 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
-                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" v-bind="marked" @open="openBatches" /></template>
+                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" :spans="spans(lane.key)" v-bind="marked" @open="openBatches" /></template>
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"

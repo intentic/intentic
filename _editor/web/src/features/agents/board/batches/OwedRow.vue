@@ -2,8 +2,8 @@
      source's own board on it, one line of where and what is owed, and the press that puts an agent on it or takes it away.
      A step an agent left is under it, whole on a press, since the press beside it has an agent take that step. -->
 <script setup lang="ts">
-import { AgentRunButton, Button, Icon, Notice } from "@intentic/ui";
-import { computed, ref } from "vue";
+import { AgentRunButton, Button, Fold, Icon, Notice } from "@intentic/ui";
+import { computed } from "vue";
 import MarkedText from "../../../../components/match/MarkedText.vue";
 import { FACET_ICONS } from "../../../inbox/inboxFacets";
 import { findingAbout, type InboxRow } from "../../../inbox/inboxSources";
@@ -14,7 +14,6 @@ const { row, now, query = ``, matchCase = false } = defineProps<{ row: InboxRow;
 const finding = computed(() => row.finding);
 const about = computed(() => findingAbout(finding.value, now, finding.value.agent?.label));
 const step = computed(() => finding.value.outcome?.step);
-const read = ref(false);
 
 const INKS = { danger: `text-danger`, warning: `text-warning`, info: `text-subtle` } as const;
 
@@ -31,7 +30,9 @@ const { picker, pressing, failure, fixable, fix, done, finish } = useFindingPres
                         <MarkedText :text="finding.title" :needle="query" :match-case="matchCase" />
                     </button>
                     <span v-tooltip.top.overflow="about" class="truncate text-2xs text-muted"><MarkedText :text="about" :needle="query" :match-case="matchCase" /></span>
-                    <button v-if="step" type="button" class="break-words text-left text-2xs leading-4 text-content" :class="read ? `` : `line-clamp-3`" :aria-expanded="read" @click="read = !read">{{ step }}</button>
+                    <Fold v-if="step" v-slot="{ open, press }">
+                        <button v-bind="press" class="break-words text-left text-2xs leading-4 text-content" :class="open ? `` : `line-clamp-3`">{{ step }}</button>
+                    </Fold>
                 </div>
             </div>
             <!-- A thumb's press is taller than its words: under the row's line it takes that height out of the line's own. -->
