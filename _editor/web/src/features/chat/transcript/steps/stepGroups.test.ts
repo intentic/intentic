@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
-import { bandRowsOf, stepGroupsOf, stepsFold } from "./stepGroups";
+import { type BandsHost, bandsOf, stepGroupsOf, stepsFold } from "./stepGroups";
 
 const job = (id: number): ChatMessage => ({
     id, role: `notice`, text: `Background job ${id}`,
@@ -84,16 +84,50 @@ it(`steps over rows the column does not draw, so a run compacted between its row
     });
 });
 
-it(`names each band by the row it leads to, whether words came of it or not`, () => {
+describe(`bandsOf`, () => {
+    const NEVER = (): boolean => false;
+    const ALWAYS = (): boolean => true;
+    // Rows with a moment to say, a minute apart by their ids, as the sandbox stamps them.
+    const stamped = (row: ChatMessage): ChatMessage => ({ ...row, openedAt: row.id * 60_000 });
     const words = (id: number): ChatMessage => ({ id, role: `assistant`, text: `Done.` });
-    const turns = [
-        turn(calls(1, `First.`), job(2), calls(3), calls(4, `Second.`), words(5), calls(6), words(7), job(8), words(9)),
-        turn(calls(10), job(11), calls(12)),
-    ];
-    const bands = (unseen: (message: ChatMessage) => boolean) =>
-        bandRowsOf(turns, stepGroupsOf(turns, new Map(), new Set(), undefined, unseen), unseen).map((row) => row.id);
-    expect(bands(() => false)).toEqual([1, 4, 6, 8, 12]);
-    expect(bands((message) => message.id === 6 || message.id === 12)).toEqual([1, 4, 8, 11]);
+    const sent = (id: number): ChatMessage => ({ id, role: `user`, text: `Main's CI failed` });
+    // Each band as the row that draws it and the row it leads to, `!` where it may say no time at rest.
+    const bands = (rows: readonly ChatMessage[], host: Partial<BandsHost> = {}, cuts = new Map<number, number>()): string[] => {
+        const turns = [turn(...rows.map(stamped))];
+        const { live, unseen = NEVER, folds = ALWAYS } = host;
+        return bandsOf(turns, stepGroupsOf(turns, cuts, new Set(), live, unseen), { live, unseen, folds }).map(
+            (band) => `${band.on}>${band.ledTo.id}${band.crowded ? `!` : ``}`,
+        );
+    };
+
+    it(`leads a row of calls to the words in the row under it, as it does to words of its own`, () => {
+        expect(bands([calls(1), words(2), calls(3), words(4), calls(5, `Third.`), words(6)])).toEqual([`1>2`, `3>4`, `5>5`]);
+        expect(bands([job(1), words(2), job(3), calls(4), words(5)])).toEqual([`1>2`, `3>5`]);
+        expect(bands([job(1), calls(2, `Done.`), words(3)])).toEqual([`1>2`]);
+    });
+
+    it(`leads through what is not drawn, and to nothing past a line that is`, () => {
+        const synced: ChatMessage = { id: 2, role: `notice`, text: `Rebased mid-turn` };
+        expect(bands([calls(1), synced, words(3)], { unseen: (message) => message.id === 2 })).toEqual([`1>3`]);
+        expect(bands([calls(1), synced, words(3)])).toEqual([`1>1`]);
+        expect(bands([job(1), calls(2)])).toEqual([`1>2`]);
+    });
+
+    it(`leads to a row still being written from its first word, never to an empty one`, () => {
+        expect(bands([calls(1), { ...words(2), text: `` }], { live: 2 })).toEqual([`1>1`]);
+        expect(bands([calls(1), words(2)], { live: 2 })).toEqual([`1>2`]);
+        // Its own steps so far shimmer and say no time, so the band above them keeps its own.
+        expect(bands([calls(1), calls(2)], { live: 2 })).toEqual([`1>1`, `2>2`]);
+    });
+
+    it(`keeps a band quiet where a time it did not lead to may stand right under it`, () => {
+        expect(bands([calls(1), sent(2), words(3)])).toEqual([`1>1!`]);
+        expect(bands([calls(1), calls(2, `Done.`)], {}, new Map([[2, 1]]))).toEqual([`1>1!`, `2>2`]);
+    });
+
+    it(`leaves the rows of a group that does not stand as its band to themselves`, () => {
+        expect(bands([job(1), calls(2), calls(3, `Done.`)], { folds: NEVER })).toEqual([`3>3`]);
+    });
 });
 
 it(`preserves a job's context notes as their own row`, () => {

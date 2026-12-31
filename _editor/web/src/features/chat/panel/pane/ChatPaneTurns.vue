@@ -312,7 +312,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             stepGroups.heads.has(message.id) ? backgroundJobs : undefined,
                             steps.headState(message.id),
                             steps.tailSteps(message.id),
-                            steps.marked(message.id),
+                            steps.timeState(message.id),
                         ]"
                         class="chat-row contents"
                         :class="cutsAbove.get(message.id) !== undefined && !props.subagent && `chat-cut-row`"
@@ -325,7 +325,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :live="backgroundJobs"
                             :folds="steps.folds(stepGroups.heads.get(message.id)!)"
                             :open="steps.isOpen(stepGroups.heads.get(message.id)!)"
-                            :marked="steps.marked(message.id)"
+                            :time="steps.time(message.id)"
                             :class="{ 'chat-doomed': doomed.has(message.id) }"
                             @update:open="steps.setOpen(stepGroups.heads.get(message.id)!, $event)"
                         >
@@ -361,7 +361,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :checklist-view="checklistViews.get(message.id)"
                             :opening="opening?.id === message.id"
                             :steps="steps.tailSteps(message.id)"
-                            :marked="steps.marked(message.id)"
+                            :band="steps.time(message.id)"
                         />
                     </div>
                     <!-- Pages the live turn is still writing, drawn as their markup streams in, just above where the turn says it is working. -->

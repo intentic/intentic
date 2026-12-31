@@ -1,8 +1,8 @@
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, type Ref, shallowRef, watch } from "vue";
 import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
-import { timeMarksOf } from "../../../../models/conversations/transcript/rowTimes";
-import { bandRowsOf, ledToOf, type MergedSteps, type StepGroup, stepGroupsOf, stepsFold } from "./stepGroups";
+import { type BandTime, saidAtOf, timeMarksOf } from "../../../../models/conversations/transcript/rowTimes";
+import { bandsOf, type MergedSteps, type StepGroup, stepGroupsOf, stepsFold } from "./stepGroups";
 
 // A pane's step groups (stepGroups.ts) and which of them the reader opened. Open is kept here rather than in the group,
 // since a group's tail is a row of its own that opens and shuts with it.
@@ -24,12 +24,17 @@ export interface StepGroupsHost {
 
 export const useStepGroups = (host: StepGroupsHost) => {
     const groups = computed(() => stepGroupsOf(host.turns.value, host.cuts.value, host.doomed.value, host.live.value, host.unseen));
-    const marks = computed(() => timeMarksOf(bandRowsOf(host.turns.value, groups.value, host.unseen)));
     const opened = shallowRef<ReadonlySet<number>>(new Set());
     watch(host.conversationId, () => {
         opened.value = new Set();
     });
     const folds = (group: StepGroup): boolean => stepsFold(group, host.jobs.value, host.showToolCalls.value);
+    // What each band says, by the row that draws it.
+    const times = computed((): ReadonlyMap<number, BandTime> => {
+        const bands = bandsOf(host.turns.value, groups.value, { live: host.live.value, unseen: host.unseen, folds });
+        const marks = timeMarksOf(bands.filter((band) => !band.crowded).map((band) => band.ledTo));
+        return new Map(bands.map(({ on, ledTo }) => [on, { id: ledTo.id, at: saidAtOf(ledTo), marked: marks.has(ledTo.id) }]));
+    });
     const isOpen = (group: StepGroup): boolean => opened.value.has(group.head);
     // How a group's own runs draw: undefined while each member draws as it would alone.
     const merged = (group: StepGroup, last: boolean): MergedSteps | undefined => {
@@ -54,10 +59,12 @@ export const useStepGroups = (host: StepGroupsHost) => {
             }
             opened.value = next;
         },
-        // Whether the band a row draws says at rest when what it led to came: a head's group band, any other row's own.
-        marked: (id: number): boolean => {
-            const group = groups.value.heads.get(id);
-            return marks.value.has(group === undefined ? id : ledToOf(group).id);
+        // What the band a row draws says; undefined for a row that draws none.
+        time: (id: number): BandTime | undefined => times.value.get(id),
+        // The same as one value for the pane's v-memo.
+        timeState: (id: number): string | undefined => {
+            const time = times.value.get(id);
+            return time === undefined ? undefined : `${time.id}:${time.at}:${time.marked}`;
         },
         // A member's run: never the last, since a group with members only carries the press itself (ChatStepGroup).
         memberSteps: (group: StepGroup): MergedSteps | undefined => merged(group, false),

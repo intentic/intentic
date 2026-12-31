@@ -8,12 +8,12 @@ import { computed, inject, useTemplateRef } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { kindRows, spanRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
-import { saidAtOf, stepsSpanOf } from "../../../../models/conversations/transcript/rowTimes";
+import { type BandTime, stepsSpanOf } from "../../../../models/conversations/transcript/rowTimes";
 import ChatSpineNode from "../asides/ChatSpineNode.vue";
 import ChatSpineWash from "../asides/ChatSpineWash.vue";
 import { jobOfRow, jobPhase } from "../jobPhase";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
-import { ledToOf, type StepGroup } from "./stepGroups";
+import type { StepGroup } from "./stepGroups";
 
 // A run of steps as ONE band in the seam (stepGroups.ts): the background jobs and the rows of calls between them, and the
 // leading calls of the reply they led to. Pressed, the members open in place under one mark in the gutter, and the
@@ -26,8 +26,8 @@ const props = defineProps<{
     // Whether the group stands as its band (stepsFold); otherwise each member draws as it would alone.
     folds: boolean;
     open: boolean;
-    // Whether its band says its time at rest (rowTimes.ts timeMarksOf).
-    marked?: boolean;
+    // What its band says of when they ran (useStepGroups).
+    time?: BandTime | undefined;
 }>();
 const emit = defineEmits<{ "update:open": [open: boolean] }>();
 
@@ -76,15 +76,12 @@ const label = computed(() =>
 const foldLabel = computed(() =>
     jobsOnly.value ? t(`chat.chatJobRow.hideJobs`, { count: jobs.value.length }) : t(`chat.chatTurnAsides.foldSteps`),
 );
-// The rows the band stands for, and the one they led to, whose moment is the band's.
-const rows = computed(() => (props.group.tail === undefined ? props.group.members : [...props.group.members, props.group.tail]));
-const ledTo = computed(() => ledToOf(props.group));
 // The count broken into what the steps were, so a hover answers "what was that" without opening anything.
 const tip = computed((): TooltipValue => {
     if (jobsOnly.value) {
         return { title: t(`chat.chatJobRow.jobs`, { count: jobs.value.length }), note: failureLine.value };
     }
-    const facts: TipRow[] = [...spanRows(stepsSpanOf(rows.value)), ...(run.value === undefined ? [] : kindRows(run.value, maker.value))];
+    const facts: TipRow[] = [...spanRows(stepsSpanOf(props.group.members, props.time?.at)), ...(run.value === undefined ? [] : kindRows(run.value, maker.value))];
     if (jobs.value.length > 0) {
         facts.push({ label: t(`chat.chatTurnAsides.kindJobs`), value: jobs.value.length });
     }
@@ -114,9 +111,7 @@ const tip = computed((): TooltipValue => {
                 :label="label"
                 :tip="tip"
                 :failed="failures > 0"
-                :at="saidAtOf(ledTo)"
-                :marked="marked"
-                :led-to="ledTo.id"
+                :time="time"
                 @toggle="toggle"
             />
             <!-- Cheap rows stay searchable, and a browser match opens this same disclosure. No combined duration:

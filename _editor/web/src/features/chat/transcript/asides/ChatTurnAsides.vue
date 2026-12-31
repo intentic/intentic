@@ -9,7 +9,7 @@ import ChatSpineWash from "./ChatSpineWash.vue";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { kindRows, spanRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
-import type { TimeSpan } from "../../../../models/conversations/transcript/rowTimes";
+import type { BandTime, TimeSpan } from "../../../../models/conversations/transcript/rowTimes";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../../app/useAudience";
 import type { MergedSteps } from "../steps/stepGroups";
@@ -30,9 +30,9 @@ const props = defineProps<{
     // The band of a step group above stands for this run (steps/stepGroups.ts): shut, nothing is drawn here; open, the
     // thought and the calls are drawn inline, under that group's mark rather than one of their own.
     merged?: MergedSteps | undefined;
-    // The row they are in, for the band to say its time (ChatSpineWash): which it is, when it said what they led to, whether
-    // that is said at rest (rowTimes.ts timeMarksOf), and when the thought and the calls ran, for the band's hover card.
-    row?: { readonly id: number; readonly at: number | undefined; readonly marked: boolean; readonly span: TimeSpan | undefined } | undefined;
+    // What the band says of when they were (ChatSpineWash), and from when to when they ran, for its hover card.
+    time?: BandTime | undefined;
+    span?: TimeSpan | undefined;
 }>();
 
 const { showToolCalls } = useToolCalls();
@@ -94,7 +94,7 @@ const label = computed(() => {
 const tip = computed((): TooltipValue => {
     const summary = run.value;
     // A run still going has no end to say.
-    const ran = props.live ? [] : spanRows(props.row?.span);
+    const ran = props.live ? [] : spanRows(props.span);
     if (summary === undefined) {
         return ran.length === 0 ? t(`chat.chatTurnAsides.thinking`) : { title: t(`chat.chatTurnAsides.thinking`), rows: ran };
     }
@@ -140,9 +140,7 @@ const tip = computed((): TooltipValue => {
             :tip="tip"
             :failed="(run?.failed ?? 0) > 0"
             :live="live"
-            :at="row?.at"
-            :marked="row?.marked"
-            :led-to="row?.id"
+            :time="time"
             @toggle="toggle"
         />
         <!-- One node open or shut: beforematch reveals the element it fired on, and a swapped-in copy would lose the

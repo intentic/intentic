@@ -11,7 +11,7 @@ import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, co
 import { pinPrompt, type PromptStand } from "./promptPins";
 import { pressProse } from "./prosePress";
 import { watchClamp } from "./clampWatch";
-import { saidAtOf, stepsSpanOf } from "../../../models/conversations/transcript/rowTimes";
+import { type BandTime, saidAtOf, stepsSpanOf } from "../../../models/conversations/transcript/rowTimes";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
 import { useMarkdown } from "../../../lib/markdown/useMarkdown";
 import { prosePicture } from "../../../models/workspace/home/thumbnails";
@@ -76,8 +76,9 @@ const props = defineProps<{
     // The rows drawn as one here (noticeLayout.ts ArrivalGroup): the reports, or news about subagents, that arrived back to
     // back with this one, or what was said of the background job this row is about.
     arrivals?: readonly ChatMessage[] | undefined;
-    // The row's band says its time at rest (rowTimes.ts timeMarksOf).
-    marked?: boolean;
+    // What the row's band says of when it was (useStepGroups), where the pane laid its bands out: its own moment, or that of
+    // the next row, when the words its steps led to are there.
+    band?: BandTime | undefined;
 }>();
 
 // A fresh start's divider opens the notes it holds from its own Context glyph (NoticeFreshStart), except for a reader of
@@ -349,6 +350,7 @@ const attachmentsAside = computed(
 // When this row was said, for the clock a pointer on it is shown (ChatClock): the minute alone, since the day stands over the
 // first turn sent on it. Undefined on a row nobody stamped.
 const saidAt = computed(() => saidAtOf(props.message));
+const band = computed((): BandTime => props.band ?? { id: props.message.id, at: saidAt.value, marked: false });
 // The rows whose clock stands in the seam above them: all but the reader's bubble, which has a margin beside it, a notice,
 // whose line ends on its own, and a bubble still being written.
 const inSeam = computed(() => saidAt.value !== undefined && !props.streaming && !bubbled.value && (props.message.role !== `notice` || props.message.need !== undefined));
@@ -394,7 +396,7 @@ const asideFade = computed(
             'empty:hidden': streaming,
         }"
         :data-ask-row="askKey"
-        :data-said="inSeam ? message.id : undefined"
+        :data-said="inSeam ? band.id : undefined"
         @click="onMarkdownClick"
         @pointerdown="copyCodeFromEvent"
     >
@@ -495,7 +497,7 @@ const asideFade = computed(
         </div>
         <!-- A background job: its own row, since what matters about it (running, done, failed) is still changing. What the
              sandbox told the agent about it while it ran opens under it. -->
-        <ChatJobRow v-else-if="job" :job="job" :news="newsOnRow(message, arrivals)" :at="saidAt" :marked="marked === true" />
+        <ChatJobRow v-else-if="job" :job="job" :news="newsOnRow(message, arrivals)" :time="band" />
         <!-- A low-memory hold: one line for a turn the sandbox kept, nothing for words the queue holds. -->
         <NoticeMemory v-else-if="isMemoryHold(message)" :message="message" />
         <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn. -->
@@ -518,7 +520,8 @@ const asideFade = computed(
                 :tools="message.tools"
                 :live="live"
                 :merged="steps"
-                :row="{ id: message.id, at: saidAt, marked: marked === true, span: stepsSpanOf([message]) }"
+                :time="band"
+                :span="stepsSpanOf([message], band.at)"
             />
             <ChatTodoList v-if="showsTodos" :todos="message.todos!" :live="live" :view="checklistView" />
 

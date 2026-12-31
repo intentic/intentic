@@ -1,5 +1,6 @@
 import { holdsRequest } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
+import { saidAtOf } from "../../../../models/conversations/transcript/rowTimes";
 import { allowedAsStep, type ChatMessage, type ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { jobOfRow, jobPhase } from "../jobPhase";
 
@@ -24,9 +25,6 @@ export interface StepGroups {
     // A tail's id to its group.
     readonly tails: ReadonlyMap<number, StepGroup>;
 }
-
-// The row a group's band leads to: the reply that ends it, or its last step where none came. Its moment is the band's.
-export const ledToOf = (group: StepGroup): ChatMessage => group.tail ?? group.members.at(-1)!;
 
 const hasRun = (message: ChatMessage): boolean => (message.tools?.length ?? 0) > 0 || (message.thinking ?? ``) !== ``;
 
@@ -110,18 +108,59 @@ export const stepGroupsOf = (
     return into;
 };
 
-// The column's bands in the order they stand, each as the row it leads to: a group's, a row's own run, a lone job.
-export const bandRowsOf = (turns: readonly ChatTurn[], groups: StepGroups, unseen: (message: ChatMessage) => boolean): ChatMessage[] =>
-    turns.flatMap((turn) =>
-        turn.messages.flatMap((message) => {
-            const group = groups.heads.get(message.id);
-            if (group !== undefined) {
-                return [ledToOf(group)];
+// A band as it stands in the column. Its seam says ONE time, the band's: when what it led to came.
+export interface Band {
+    // The row that draws it: a group's head, a lone job, a row's own run.
+    readonly on: number;
+    // The words or the card right under it, in its own row or in the next one: an agent that says a line between two calls
+    // leaves its calls and its words as rows of their own. Its last step, where nothing came of it.
+    readonly ledTo: ChatMessage;
+    // Right under it stands a row with a time of its own that it did not lead to: a prompt the sandbox sent, a band that a
+    // fork or an edit keeps apart. It then says no time at rest, or a pointer on that row would show two, one on the other.
+    readonly crowded: boolean;
+}
+
+export interface BandsHost {
+    // The row still being written: its band says no time yet, and it is nothing to lead to before its first word.
+    readonly live?: number | undefined;
+    readonly unseen: (message: ChatMessage) => boolean;
+    // Whether a group stands as its band (stepsFold); otherwise its rows draw as they would alone.
+    readonly folds: (group: StepGroup) => boolean;
+}
+
+// What a band can lead to: a row of the agent's with a moment to say, and no band of its own to say it in.
+const ledUpTo = (message: ChatMessage, live: number | undefined): boolean =>
+    !hasRun(message) &&
+    (message.role === `assistant` || message.need !== undefined) &&
+    !(message.id === live && message.text === ``) &&
+    saidAtOf(message) !== undefined;
+
+// The column's bands in the order they stand.
+export const bandsOf = (turns: readonly ChatTurn[], groups: StepGroups, { live, unseen, folds }: BandsHost): Band[] => {
+    const bands: Band[] = [];
+    for (const turn of turns) {
+        // The last thing drawn is the last band, with nothing under it.
+        let bare = false;
+        for (const message of turn.messages) {
+            const lent = groups.tails.get(message.id);
+            if (unseen(message) || groups.folded.has(message.id) || (lent !== undefined && folds(lent))) {
+                continue;
             }
-            const alone = !groups.folded.has(message.id) && !groups.tails.has(message.id) && !unseen(message);
-            return alone && (hasRun(message) || isJob(message)) ? [message] : [];
-        }),
-    );
+            const group = groups.heads.get(message.id);
+            const banded = group === undefined ? hasRun(message) || isJob(message) : folds(group);
+            if (bare && !banded && ledUpTo(message, live)) {
+                bands.push({ ...bands.pop()!, ledTo: message });
+            } else if (bare && (banded ? message.id !== live : message.role === `user`)) {
+                bands.push({ ...bands.pop()!, crowded: true });
+            }
+            if (banded) {
+                bands.push({ on: message.id, ledTo: group === undefined ? message : (group.tail ?? group.members.at(-1)!), crowded: false });
+            }
+            bare = banded && (group === undefined ? isJob(message) || isRunOnly(message) : group.tail === undefined);
+        }
+    }
+    return bands;
+};
 
 // Whether a group stands as its band: tool calls hidden, and none of its jobs still running, since a running job is
 // news and its row says so. Until then each member draws as it would alone.

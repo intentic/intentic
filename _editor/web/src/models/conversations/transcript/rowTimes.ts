@@ -35,20 +35,27 @@ export interface TimeSpan {
     readonly to: number;
 }
 
-/** The time a stretch of steps took, over the rows that hold them: from the first one opening to what they led to. */
-export const stepsSpanOf = (rows: readonly ChatMessage[]): TimeSpan | undefined => {
+/** What a band of steps says: when the row it led to came, which row that is, and whether it says so at rest. */
+export interface BandTime {
+    readonly id: number;
+    readonly at: number | undefined;
+    readonly marked: boolean;
+}
+
+/** The time a stretch of steps took, over the rows that hold them: from the first one opening to what they led to, `until`. */
+export const stepsSpanOf = (rows: readonly ChatMessage[], until?: number): TimeSpan | undefined => {
     const from = rows.find((row) => row.openedAt !== undefined)?.openedAt;
     if (from === undefined) {
         return undefined;
     }
-    return { from, to: rows.reduce((latest, row) => Math.max(latest, saidAtOf(row) ?? latest), from) };
+    return { from, to: rows.reduce((latest, row) => Math.max(latest, saidAtOf(row) ?? latest), Math.max(from, until ?? from)) };
 };
 
 // How much time passes between two marks: near enough to place any row by the mark above it, too far apart to be a column.
 const MARK_EVERY_MS = 5 * 60_000;
 
 /**
- * The bands that say their time at rest, out of the rows the bands lead to (stepGroups.ts bandRowsOf), by those rows' ids: the
+ * The bands that say their time at rest, out of the rows the bands lead to (stepGroups.ts bandsOf), by those rows' ids: the
  * first, and then each one five minutes or more from the last time said.
  */
 export const timeMarksOf = (bands: readonly ChatMessage[]): ReadonlySet<number> => {

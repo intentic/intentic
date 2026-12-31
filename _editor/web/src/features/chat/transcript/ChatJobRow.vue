@@ -4,6 +4,7 @@ import { useNow } from "@intentic/ui/async";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import type { TranscriptBackgroundJob, TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import { computed, inject, ref, useTemplateRef } from "vue";
+import type { BandTime } from "../../../models/conversations/transcript/rowTimes";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
@@ -33,9 +34,8 @@ const props = defineProps<{
     news?: readonly TranscriptJobNews[];
     // An adjacent group owns the one disclosure for all its jobs.
     unfolded?: boolean;
-    // When it was started, and whether its band says so at rest (ChatSpineWash).
-    at?: number | undefined;
-    marked?: boolean;
+    // What its band says of when it was (useStepGroups).
+    time?: BandTime | undefined;
 }>();
 const emit = defineEmits<{ inspect: [] }>();
 
@@ -146,7 +146,7 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
         <div v-if="folds" class="chat-spine-bar">
             <ChatSpineNode v-if="open" icon="chevron-up" :open="true" :label="t(`chat.chatJobRow.hideJob`)" :tip="tip" :failed="failed" @toggle="toggle" />
         </div>
-        <ChatSpineWash v-if="folds && !open" :label="t(`chat.chatJobRow.showJob`)" :tip="tip" :failed="failed" :at="at" :marked="marked" @toggle="toggle" />
+        <ChatSpineWash v-if="folds && !open" :label="t(`chat.chatJobRow.showJob`)" :tip="tip" :failed="failed" :time="time" @toggle="toggle" />
         <template v-else>
             <!-- A META ROW (chat.css `.chat-meta`), the same as a notice: the state's glyph in the mark box on the column's edge, the
                  label on the hang. What sets it apart is the glyph still moving, not a box drawn round it. -->
