@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, nextTick, onScopeDispose, useTemplateRef, watch } from "vue";
 import { wheelSideways } from "../../lib/wheelSideways";
 import type { SideViewLabel } from "../../workbench/side/sideViews";
+import SideGlyph from "./SideGlyph.vue";
 
 // The side panel's strip: one tab per thing opened beside, in the workspace file strip's idiom (FileTabs.vue) so the two
 // read as one habit. Presentational: the panel owns the list and answers every gesture. The peek draws italic until
@@ -153,12 +154,7 @@ onScopeDispose(() => resized.disconnect());
                 class="flex min-w-0 items-center gap-1.5 self-stretch rounded-sm outline-offset-[-2px]"
                 @keydown="onKeydown($event, tab.id)"
             >
-                <Icon
-                    :name="tab.label.icon"
-                    class="shrink-0 text-2xs"
-                    :class="tab.label.iconClass ?? (tab.id === active ? `` : `text-muted`)"
-                    data-select-glyph
-                />
+                <SideGlyph :label="tab.label" :quiet="tab.id !== active" class="shrink-0 text-2xs" />
                 <!-- Italic slants past its box; the padding keeps truncation from clipping the last glyph. -->
                 <span
                     class="min-w-0 truncate"

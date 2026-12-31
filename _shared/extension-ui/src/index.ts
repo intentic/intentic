@@ -187,6 +187,8 @@ export {
     // Deprecated (2026-10-20): <Await>'s insides, kept so extensions built against them still link.
     SkeletonSnapshot,
     vSkeletonSource,
+    // A side view's own tools (`api.sideViews`), in the side panel's one bar beside its tab; never a bar of its own under it.
+    SideBarTools,
     SplitView,
     StatStrip,
     StatusBadge,

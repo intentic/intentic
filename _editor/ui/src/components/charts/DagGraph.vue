@@ -3,6 +3,7 @@
 import { VueFlow, BaseEdge, Handle, Position } from "@xyflow/vue";
 import type { Edge, Node, VueFlowInstance } from "@xyflow/vue";
 import "@xyflow/vue/base.css";
+import "./flowCanvas.css";
 import { computed, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { type DagEdge, type DagExtent, type DagNode, type DagPoint, laneKey, lanePath, layoutDag, layoutSignature, smoothPath } from "./dagLayout.js";
@@ -44,7 +45,8 @@ const {
     // Spacing between columns, and cards within one; unset for the roomy default, tighter for row-list cards.
     rankSep?: number;
     nodeSep?: number;
-    // Vertical anchor for the readable-zoom clamp: `start` pins to top for shallow bands, `center` for a full pane.
+    // Where the picture stands top to bottom: `start` pins it to the top, for shallow bands; `center` centres one that
+    // fits. Side to side it is always centred when it fits.
     fitAlign?: `center` | `start`;
     // Inset around the fitted picture as a fraction of the frame; `{x,y}` sets horizontal/vertical separately.
     fitPadding?: number | { readonly x: number; readonly y: number };
@@ -187,14 +189,20 @@ const applyFit = (store: VueFlowInstance<CardNode, LaneEdge>, frame: { readonly 
         return;
     }
     const fitted = Math.min((frame.width * (1 - 2 * pad.x)) / box.width, (frame.height * (1 - 2 * pad.y)) / box.height, magnify ? 2 : 1);
-    // Left to right, the picture starts at the frame's left edge, where its first column is. Top to bottom, its rows
-    // are centred on the widest, so a picture narrower than the frame is centred in it too.
-    const left = (zoom: number): number =>
-        direction === `TB` && box.width * zoom < frame.width * (1 - 2 * pad.x) ? (frame.width - box.width * zoom) / 2 : frame.width * pad.x;
+    // A picture that fits its frame is centred in it. One longer than the frame, the way it reads, starts at its leading
+    // edge, where its first column or row is.
+    const start = (size: number, room: number, inset: number): number => (size < room * (1 - 2 * inset) ? (room - size) / 2 : room * inset);
+    const top = (height: number): number => {
+        if (fitAlign === `start`) {
+            return frame.height * pad.y;
+        }
+        // Columns taller than the frame stay on their middle, where the lines between them run.
+        return direction === `TB` ? start(height, frame.height, pad.y) : (frame.height - height) / 2;
+    };
     const place = (zoom: number): void => {
         void store.setViewport({
-            x: left(zoom) - box.x * zoom,
-            y: (fitAlign === `start` ? frame.height * pad.y : (frame.height - box.height * zoom) / 2) - box.y * zoom,
+            x: start(box.width * zoom, frame.width, pad.x) - box.x * zoom,
+            y: top(box.height * zoom) - box.y * zoom,
             zoom,
         });
     };
@@ -349,10 +357,6 @@ const toggle = (id: string): void => {
 </template>
 
 <style>
-/* Each edge is an svg in a box with no width of its own; capped to it (base.css), the svg is 0 wide and draws nothing. */
-.dag-graph .vue-flow__edges svg {
-    max-width: none;
-}
 .dag-graph .vue-flow__edge-path {
     stroke: currentColor;
     stroke-opacity: 0.45;

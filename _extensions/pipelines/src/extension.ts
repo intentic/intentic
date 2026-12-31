@@ -5,6 +5,7 @@ import { pipelinesSource } from "./attention/inboxSource";
 import { bindHost } from "./host";
 import { t } from "./i18n.js";
 import { claimRunUrl, describeRun, RUN_SIDE_VIEW, runHome } from "./runSide";
+import { runOnScreen } from "./useRun";
 
 const forgeConnected = (capabilities: readonly CapabilityFacts[]): boolean =>
     capabilities.some(
@@ -41,7 +42,7 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
         // ci-fix errand names), with the board one "Open in Pipelines" away.
         api.sideViews.register({
             id: RUN_SIDE_VIEW,
-            describe: (input) => describeRun(input, ciRunsNow()),
+            describe: (input) => describeRun(input, runOnScreen(input, ciRunsNow())),
             home: runHome,
             claim: (url) => claimRunUrl(url, ciRunsNow()),
             view: async () => (await import(`./PipelineRunSide.vue`)).default,

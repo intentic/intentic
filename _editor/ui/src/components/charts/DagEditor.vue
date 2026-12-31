@@ -3,6 +3,7 @@
 import { ConnectionMode, Handle, Panel, Position, VueFlow } from "@xyflow/vue";
 import type { Connection, Edge, Node, VueFlowInstance } from "@xyflow/vue";
 import "@xyflow/vue/base.css";
+import "./flowCanvas.css";
 import { type ComponentPublicInstance, computed, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { type DagEdge, type DagNode, layoutDag, layoutSignature } from "./dagLayout.js";
 import Icon from "../primitives/Icon.vue";
@@ -265,10 +266,6 @@ const fit = (): void => {
 
 <style>
 /* Matches DagGraph's edge chrome, plus two states unique here: a picked edge, and a grabbable handle. */
-/* Each edge is an svg in a box with no width of its own; capped to it (base.css), the svg is 0 wide and draws nothing. */
-.dag-editor .vue-flow__edges svg {
-    max-width: none;
-}
 .dag-editor .vue-flow__edge-path {
     stroke: currentColor;
     stroke-opacity: 0.45;

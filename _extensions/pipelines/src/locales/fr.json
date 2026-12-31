@@ -250,9 +250,11 @@
         "run": "Exécution",
         "runs": "Exécutions",
         "started": "Démarré",
+        "status": "Statut",
         "updated": "Mis à jour",
         "step": "Étape",
-        "why": "Raison"
+        "why": "Raison",
+        "workflow": "Workflow"
     },
     "runners": {
         "title": "Runners sur {device}",

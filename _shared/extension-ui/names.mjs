@@ -126,6 +126,7 @@ export const extensionUiNames = [
     "Await",
     "SkeletonSnapshot",
     "vSkeletonSource",
+    "SideBarTools",
     "SplitView",
     "StatStrip",
     "StatusBadge",

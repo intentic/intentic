@@ -2,6 +2,7 @@
 import { vMiddleclick } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, useTemplateRef } from "vue";
+import SideGlyph from "./SideGlyph.vue";
 import type { SideStripItem } from "./SideStrip.vue";
 
 // WHAT WAS OPENED BESIDE, TUCKED AWAY: one icon per tab, in a strip where the tabs stood between the page and the open
@@ -111,7 +112,7 @@ defineExpose({ focusActive });
             @contextmenu.prevent="emit('contextmenu', tab.id, $event)"
         >
             <!-- In the glyph's own colour (a file's type), as on the strip: on a column of icons alone, it tells them apart. -->
-            <Icon :name="tab.label.icon" class="text-xs" :class="tab.label.iconClass" data-select-glyph />
+            <SideGlyph :label="tab.label" class="text-xs" />
         </button>
     </div>
 </template>

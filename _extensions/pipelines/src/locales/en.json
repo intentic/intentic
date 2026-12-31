@@ -250,9 +250,11 @@
         "run": "Run",
         "runs": "Runs",
         "started": "Started",
+        "status": "Status",
         "updated": "Updated",
         "step": "Step",
-        "why": "Why"
+        "why": "Why",
+        "workflow": "Workflow"
     },
     "runners": {
         "title": "Runners on {device}",

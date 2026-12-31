@@ -26,6 +26,7 @@ one agent that stays on it; any other failing branch gets one per commit. Re-run
 - [src/server/branch-fixer/branch-fixer.ts](src/server/branch-fixer/branch-fixer.ts): agents on other branches.
 - [src/attention/attention.ts](src/attention/attention.ts): what CI owes you.
 - [src/graph/pipelineDag.ts](src/graph/pipelineDag.ts): a run's job graph.
+- [src/PipelineRunSide.vue](src/PipelineRunSide.vue): one run in the side panel, its tab the only heading it has.
 
 ## Commands
 

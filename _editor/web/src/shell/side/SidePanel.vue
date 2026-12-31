@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, ResizeSeam } from "@intentic/ui";
+import { ContextMenu, ResizeSeam, sideBarSeatId } from "@intentic/ui";
 import { loadChunk } from "@intentic/ui/chunk";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
@@ -50,12 +50,12 @@ import {
     type SideViewLabel,
     sideViewOf,
 } from "../../workbench/side/sideViews";
-import { sideBarSeatId } from "../../workbench/side/sideBar";
 import SideBarActions from "./SideBarActions.vue";
 import SideBarSeat from "./SideBarSeat.vue";
 import PageSpine from "./PageSpine.vue";
 import { usePanelEdge } from "./sideEdge";
 import { useSideGlance } from "./sideGlance";
+import SideGlyph from "./SideGlyph.vue";
 import SideBookmark from "./SideBookmark.vue";
 import SideStrip, { type SideStripItem } from "./SideStrip.vue";
 import SideTucked from "./SideTucked.vue";
@@ -501,7 +501,7 @@ commandsWhileMounted(() => [
             @click="revealFromStrip(glanceCard.id)"
         >
             <div class="flex min-w-0 items-center gap-2 px-3 text-xs text-content" :style="{ height: glanceCard.titleHeight }">
-                <Icon :name="glanceCard.label.icon" class="shrink-0" :class="glanceCard.label.iconClass ?? `text-muted`" />
+                <SideGlyph :label="glanceCard.label" quiet class="shrink-0" />
                 <span class="truncate">{{ glanceCard.label.title }}</span>
             </div>
         </div>

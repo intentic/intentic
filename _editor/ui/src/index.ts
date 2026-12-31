@@ -331,6 +331,9 @@ export { type RepoRailAll, type RepoRailGroup, type RepoRailRow } from "./compon
 // A column docked beside the page it serves, sized by its edge and folded to a bar by drawing that edge in. <SplitView>
 // docks every view's index in one; a page that draws its own (the workspace's explorer) takes it from here.
 export { default as SideColumn } from "./components/layout/SideColumn.vue";
+// The tools of a view opened in the side panel, in the panel's one bar beside its tab; never a second bar under it.
+export { default as SideBarTools } from "./components/layout/SideBarTools.vue";
+export { SIDE_BAR_SEAT, sideBarSeatId, useSideBarSeat } from "./components/layout/sideBar.js";
 // Drag strip between two panes.
 export { default as ResizeSeam } from "./components/layout/ResizeSeam.vue";
 // Anchored panel on desktop, bottom sheet on a phone, behind one open flag.

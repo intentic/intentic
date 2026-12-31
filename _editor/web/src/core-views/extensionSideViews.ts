@@ -24,11 +24,12 @@ const describeWith =
         // SAFETY: an extension's glyph is an open string, and the Icon component draws its fallback for a name its set
         // lacks, as it does for a document provider's.
         const icon = (said.icon ?? `extensions`) as IconName;
-        const label = { title: said.title, icon };
-        if (said.tooltip === undefined || said.tooltip === ``) {
+        const label = { title: said.title, icon, tone: said.tone };
+        const facts = said.facts ?? [];
+        if ((said.tooltip === undefined || said.tooltip === ``) && facts.length === 0) {
             return label;
         }
-        return { ...label, tip: { title: said.tooltip } };
+        return { ...label, tip: { title: said.tooltip || said.title, tone: said.tone, rows: facts.length === 0 ? undefined : facts } };
     };
 
 // `go` takes the reader to an app path: the host's own navigation, handed in so this registry needs no route table.

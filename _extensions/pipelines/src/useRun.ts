@@ -1,9 +1,10 @@
-import { isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import { computed, type Ref } from "vue";
+import type { SideViewInput } from "@intentic/extension-api";
+import { type CiRunsResponse, isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { computed, onScopeDispose, type Ref, shallowReactive, watch } from "vue";
 import { posting } from "./backendCall";
 import { RUN_ROUTE } from "./backendRoutes";
 import { host } from "./host";
-import { type RunRef, runOf } from "./runSide";
+import { type RunRef, runOf, runRefOf } from "./runSide";
 import { usePipelines } from "./usePipelines";
 
 /* ONE RUN BY ITS NUMBER, whether or not the list holds it (2026-12-30). The daemon lists each repository's newest few runs,
@@ -15,6 +16,17 @@ const POLL_MS = 45_000;
 const SETTLED_STALE_MS = 60_000;
 
 const inFlight = (run: PipelineRun | undefined): boolean => run !== undefined && isPipelineInFlight(run.status);
+
+// What each open tab has read, for the words on the tab itself: those are asked for as the strip draws and may not fetch,
+// and the list alone would leave a run it no longer holds as a bare number over its own graph.
+const opened = shallowReactive(new Map<string, PipelineRun>());
+const keyOf = ({ repo, runId }: RunRef): string => `${repo}#${runId}`;
+
+/** The run a side tab shows, as its body last read it, else as the list has it: a lookup. */
+export const runOnScreen = (input: SideViewInput, response: CiRunsResponse): PipelineRun | undefined => {
+    const ref = runRefOf(input);
+    return ref === undefined ? undefined : (opened.get(keyOf(ref)) ?? runOf(response, ref));
+};
 
 export function useRun(ref: Ref<RunRef | undefined>) {
     const api = host();
@@ -38,6 +50,26 @@ export function useRun(ref: Ref<RunRef | undefined>) {
         (before) =>
             listed.value ?? query.data.value?.run ?? (before?.repo === ref.value?.repo && before?.runId === ref.value?.runId ? before : undefined),
     );
+
+    let shown: string | undefined;
+    const forget = (): void => {
+        if (shown !== undefined) {
+            opened.delete(shown);
+            shown = undefined;
+        }
+    };
+    watch(
+        run,
+        (now) => {
+            forget();
+            if (now !== undefined) {
+                shown = keyOf(now);
+                opened.set(shown, now);
+            }
+        },
+        { immediate: true },
+    );
+    onScopeDispose(forget);
 
     return {
         run,

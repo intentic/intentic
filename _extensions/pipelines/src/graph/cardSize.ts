@@ -11,6 +11,8 @@ import { runDuration, STATUS_TONE } from "../statusVisual";
 // that width, so the gutter between two columns stays one straight band for the elbows to turn in. Each line's height
 // is set from here on the row too, so the box the layout places is the box the rows fill.
 
+// WIDTHS HERE ARE AT 16px TO THE REM, what a string measures included: the app's text size scales every rem, the paddings
+// and glyphs added up below with the words, so the host draws a card that much wider than it is sized here.
 // Width of a string in px as one of the row's texts: the name, the caller above it, the status line's text, the
 // failing-streak badge.
 export type MeasureText = (text: string, size: `label` | `caller` | `meta` | `badge`) => number;
@@ -23,10 +25,11 @@ export const CARD_MAX_WIDTH = 152;
 // The row's fixed width, mirroring PipelineDagGraph's row: pl-2.5, pr-2 and the card's two 1px borders. What is left
 // is the text column every line shares.
 const ROW_CHROME = 10 + 8 + 2;
-// The status line: its icon at text-xs, then gap-1 between its parts; the streak badge's px-1 on both sides.
+// The status line: its icon at text-xs, then gap-1 between its parts; the streak badge's own glyph and the air after it
+// (`.ui-tag-glyph`: 1em and 0.3em of text-2xs).
 const STATUS_ICON = 12;
 const GAP = 4;
-const BADGE_PAD = 8;
+const BADGE_GLYPH = 14.3;
 // Subpixel rounding: a name one pixel short of its box wraps for nothing.
 const SLACK = 2;
 
@@ -50,7 +53,7 @@ export const jobStatusLine = (job: PipelineJob, recurring: ReadonlyMap<string, n
 });
 
 const statusWidth = (line: JobStatusLine, measure: MeasureText): number =>
-    STATUS_ICON + GAP + (line.streak === undefined ? 0 : BADGE_PAD + measure(`×${line.streak}`, `badge`) + GAP) + measure(line.text, `meta`);
+    STATUS_ICON + GAP + (line.streak === undefined ? 0 : BADGE_GLYPH + measure(`×${line.streak}`, `badge`) + GAP) + measure(line.text, `meta`);
 
 // The text column a row wants: the longest of its lines, its name taken on one line.
 const textWidth = (job: PipelineJob, recurring: ReadonlyMap<string, number>, measure: MeasureText): number => {
@@ -138,7 +141,7 @@ const jobLineWidth = (job: PipelineJob, cluster: PipelineJobCluster, recurring: 
         STATUS_ICON +
         GAP +
         measure(jobName(job.name).title, `label`) +
-        (line.streak === undefined ? 0 : GAP + BADGE_PAD + measure(`×${line.streak}`, `badge`)) +
+        (line.streak === undefined ? 0 : GAP + BADGE_GLYPH + measure(`×${line.streak}`, `badge`)) +
         DURATION_GAP +
         measure(line.text, `meta`);
     return Math.max(main, caller === undefined ? 0 : STATUS_ICON + GAP + measure(caller, `caller`));

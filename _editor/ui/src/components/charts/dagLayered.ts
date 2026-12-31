@@ -322,7 +322,9 @@ const placeAcross = (order: readonly (readonly string[])[], layers: Layers, node
     for (const members of order) {
         settle(members, (id) => [...(layers.up.get(id) ?? []), ...(layers.down.get(id) ?? [])]);
     }
-    const low = Math.min(...[...centre.entries()].map(([id, at]) => at - spanOf(id) / 2), 0);
+    // From the picture's own edge: a row pulled toward what it joins leaves room at the start of a wide frame, and a host
+    // centring the picture would centre that room with it.
+    const low = centre.size === 0 ? 0 : Math.min(...[...centre.entries()].map(([id, at]) => at - spanOf(id) / 2));
     return new Map([...centre.entries()].map(([id, at]) => [id, at - low]));
 };
 

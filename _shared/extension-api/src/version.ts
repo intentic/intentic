@@ -468,4 +468,9 @@
 // opening one of the extension's side views as its conversation (`ContactSource`). Additive: `api.contacts` is absent on an
 // older host, so an extension that asks for it first needs no higher `engines.intentic` floor. The recorded surface grows
 // `api`.
-export const extensionApiVersion = "2.112.0";
+// 2.113.0 (2026-12-31) lets a side view stand under one bar: `<SideBarTools>` of @intentic/extension-ui puts its own tools in
+// the side panel's bar, beside its tab, and its tab says how the thing stands (`tone` on a `SideViewLabel`, worn by the
+// glyph) and lists its facts on hover (`facts`), so no view draws a second bar to say either. Additive: an older host
+// ignores the two label members, and an extension that imports the part raises its `engines.intentic` floor to here. The
+// recorded surface grows `uiKitExports`.
+export const extensionApiVersion = "2.113.0";

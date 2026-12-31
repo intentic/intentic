@@ -250,9 +250,11 @@
         "run": "Przebieg",
         "runs": "Przebiegi",
         "started": "Start",
+        "status": "Status",
         "updated": "Zmiana",
         "step": "Krok",
-        "why": "Powód"
+        "why": "Powód",
+        "workflow": "Workflow"
     },
     "runners": {
         "title": "Runnery na {device}",

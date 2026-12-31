@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PipelineJob } from "@intentic/sandbox-contract/schemas/ci";
-import { DagGraph, Icon, SegmentedControl, StatusBadge, toneTint, ui, type DagNode } from "@intentic/extension-ui";
+import { DagGraph, Icon, StatusBadge, toneTint, ui, type DagNode } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { jobName, pipelineDag, type PipelineJobCluster, type PipelineStage, stageOfNode } from "./pipelineDag";
 import {
@@ -24,6 +24,7 @@ import {
     textsAsked,
 } from "./cardSize";
 import { useGraphLayout } from "./graphLayout";
+import GraphTools from "./GraphTools.vue";
 import { READABLE_ZOOM, ROW_GAP, spreadColumns, spreadRows } from "./spread";
 import { STATUS_TONE, type StatusTone } from "../statusVisual";
 import { t } from "../i18n.js";
@@ -45,6 +46,7 @@ const {
     stages,
     recurring,
     fill = false,
+    bare = false,
     direction,
 } = defineProps<{
     stages: readonly PipelineStage[];
@@ -52,9 +54,11 @@ const {
     recurring: ReadonlyMap<string, number>;
     // Fill the parent instead of sizing an inline band: what the full-screen dialog wants.
     fill?: boolean;
+    // The canvas alone, for a host that is its frame and holds its tools (GraphTools.vue): a tab of the side panel.
+    bare?: boolean;
     // Which way the stages run, held there whatever the reader picked: `TB` for a column narrower than the run is long
     // (the side panel), where left to right would shrink every card past reading. Unset, the graph runs the way the
-    // reader's layout switch says, and draws that switch.
+    // reader's layout switch says, and its strip draws that switch.
     direction?: `LR` | `TB`;
 }>();
 // Row owns the dialog; the canvas only asks. A filled instance already has the window, no button needed.
@@ -73,11 +77,6 @@ const dag = computed(() => pipelineDag(stages, focus.value));
 
 const layout = useGraphLayout();
 const rows = computed(() => (direction ?? (layout.value === `rows` ? `TB` : `LR`)) === `TB`);
-// The shape of each layout is its icon; the word says which, the tip which way it reads.
-const layoutOptions = computed(() => [
-    { label: t(`pipelineDagGraph.columns`), value: `columns` as const, icon: `flow-columns` as const, title: { title: t(`pipelineDagGraph.leftToRight`) } },
-    { label: t(`pipelineDagGraph.rows`), value: `rows` as const, icon: `flow-rows` as const, title: { title: t(`pipelineDagGraph.topToBottom`) } },
-]);
 
 // Split over the card's two ends, plus its two 1px borders, so the rows keep their full allocated height.
 const CARD_PADDING_Y = 12 + 2;
@@ -92,6 +91,8 @@ const root = ref<HTMLElement>();
 // The canvas's own box, under the strip: what the zoom is solved for and a filled graph's height is read off.
 const frame = ref<HTMLElement>();
 const graph = ref<{ fitAll: () => void }>();
+const fitAll = (): void => graph.value?.fitAll();
+defineExpose({ fitAll });
 const containerWidth = ref<number>(0);
 const containerHeight = ref<number>(0);
 let resizeObserver: ResizeObserver | undefined;
@@ -104,7 +105,7 @@ const PROBE_CLASS: Record<Parameters<MeasureText>[1], string> = {
     label: `text-2xs font-medium`,
     caller: `text-3xs`,
     meta: `text-3xs tabular-nums`,
-    badge: `text-3xs font-semibold`,
+    badge: `text-2xs`,
 };
 const fontsLoaded = ref(0);
 const fontLoaded = (): void => {
@@ -116,16 +117,19 @@ const fontLoaded = (): void => {
 const laidOut = computed(() => containerWidth.value > 0);
 interface Measurer {
     readonly text: MeasureText;
+    // How much larger than 16px the rem is drawn: what is sized at 16 (cardSize) is drawn this much wider.
+    readonly rem: number;
     // Measures every string given that is not known yet, all in one layout.
     readonly prime: (texts: readonly (readonly [string, Parameters<MeasureText>[1]])[]) => void;
 }
-const ESTIMATED: Measurer = { text: estimateText, prime: () => undefined };
+const ESTIMATED: Measurer = { text: estimateText, rem: 1, prime: () => undefined };
 const measure = computed<Measurer>(() => {
     void fontsLoaded.value;
     const element = root.value;
     if (element === undefined || !laidOut.value) {
         return ESTIMATED;
     }
+    const rem = Number.parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize) / 16 || 1;
     const known = new Map<string, number>();
     // Measured as nothing wide (hidden after all): not remembered, so it is estimated now and measured by the next
     // batch, and not measured again one at a time in between.
@@ -153,7 +157,7 @@ const measure = computed<Measurer>(() => {
         // enough to cut a name that fits: the scale is read off the root's own box and taken back out.
         const drawn = element.getBoundingClientRect().width;
         const scale = drawn > 0 && element.offsetWidth > 0 ? drawn / element.offsetWidth : 1;
-        const measured = probes.map((probe) => probe.getBoundingClientRect().width / scale);
+        const measured = probes.map((probe) => probe.getBoundingClientRect().width / scale / rem);
         batch.remove();
         for (const [at, [text, size]] of missing.entries()) {
             const key = keyOf(text, size);
@@ -173,7 +177,7 @@ const measure = computed<Measurer>(() => {
         }
         return known.get(key) ?? estimateText(text, size);
     };
-    return { text: one, prime };
+    return { text: one, rem, prime };
 });
 // A sizing pass run once on estimates to learn the strings it measures, which are then measured together, and once
 // for real.
@@ -187,11 +191,12 @@ const sized = <T>(pass: (text: MeasureText) => T): T => {
 // Columns share one width per column, so the gutter between two is one straight band; a row's cards each fit their own.
 const widths = computed(() => sized((text) => columnWidths(dag.value.nodes, recurring, text)));
 const rowWidths = computed(() => sized((text) => rowCardWidths(dag.value.nodes, recurring, text)));
-const widthOf = (nodeId: string): number =>
+const sizeOf = (nodeId: string): number =>
     rows.value ? (rowWidths.value.get(nodeId) ?? ROW_CARD_MAX_WIDTH) : (widths.value.get(stageOfNode(nodeId)) ?? CARD_MAX_WIDTH);
+const widthOf = (nodeId: string): number => Math.ceil(sizeOf(nodeId) * measure.value.rem);
 // A job's height in its card, which the template sets too, so the box the layout places is the box the rows fill.
 const heightOf = (node: DagNode<PipelineJobCluster>, job: PipelineJob): number =>
-    rows.value ? jobLineHeight(job, node.data) : rowHeight(job, widthOf(node.id), measure.value.text);
+    rows.value ? jobLineHeight(job, node.data) : rowHeight(job, sizeOf(node.id), measure.value.text);
 // A card is its rows: the layout is told this per node rather than being handed one size for all of them.
 const cardHeight = (node: DagNode<PipelineJobCluster>): number =>
     rows.value ? CARD_PADDING_Y + rowCardRows(node.data) : node.data.jobs.reduce((sum, member) => sum + heightOf(node, member.job), CARD_PADDING_Y);
@@ -246,7 +251,7 @@ const spread = computed(() => {
         return spreadRows({ contentWidth: contentWidth.value, frameWidth: Math.max(100, width - 2 * PAD_PX) });
     }
     return spreadColumns({
-        cardsWidth: [...widths.value.values()].reduce((sum, columnWidth) => sum + columnWidth, 0),
+        cardsWidth: [...widths.value.values()].reduce((sum, columnWidth) => sum + Math.ceil(columnWidth * measure.value.rem), 0),
         columns: widths.value.size,
         contentHeight: contentHeight.value,
         frameWidth: Math.max(100, width - 2 * PAD_PX),
@@ -334,18 +339,8 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
     <div ref="root" class="flex flex-col gap-1.5" :class="fill ? `h-full min-h-0` : ``">
         <!-- The graph's own controls, above it rather than over it: a row layout can be taller than the screen, and a
              corner of the canvas is then a place the reader has scrolled away from. -->
-        <div class="flex min-w-0 items-center gap-2">
-            <SegmentedControl v-if="direction === undefined" v-model="layout" :options="layoutOptions" size="xs" :aria-label="t(`pipelineDagGraph.layout`)" />
-            <div class="ml-auto flex shrink-0 items-center gap-px">
-                <button
-                    type="button"
-                    :class="ui.iconButton({ size: `md` })"
-                    :aria-label="t(`pipelineDagGraph.fit`)"
-                    v-tooltip.top="t(`pipelineDagGraph.fitAll`)"
-                    @click="graph?.fitAll()"
-                >
-                    <Icon name="collapse-all" class="text-sm" />
-                </button>
+        <div v-if="!bare" class="flex min-w-0 items-center gap-2">
+            <GraphTools :held="direction !== undefined" @fit="fitAll()">
                 <button
                     v-if="!fill"
                     type="button"
@@ -356,12 +351,12 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                 >
                     <Icon name="expand" class="text-sm" />
                 </button>
-            </div>
+            </GraphTools>
         </div>
         <div
             ref="frame"
-            class="relative overflow-hidden rounded-lg border border-line bg-canvas"
-            :class="fill ? `min-h-0 flex-1` : ``"
+            class="relative overflow-hidden bg-canvas"
+            :class="[fill ? `min-h-0 flex-1` : ``, bare ? `` : `rounded-lg border border-line`]"
             :style="fill ? undefined : { height: `${bandHeight}px` }"
         >
             <!-- A row layout inline is shown whole and as tall as it is, so the wheel goes on scrolling the page over it. -->
@@ -382,7 +377,6 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                 :readable-zoom="READABLE_ZOOM"
                 :min-zoom="0.15"
                 :fit-padding="fitPadding"
-                :fit-align="rows ? `start` : `center`"
                 :wheel-zoom="fill || !rows"
             >
                 <template #node="{ node }">
@@ -488,7 +482,7 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                                     draggable="false"
                                     class="shrink-0 rounded-xs text-2xs font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-link"
                                     :class="[
-                                        nameLines(member.job, widthOf(node.id), measure.text) === 1 ? `truncate` : `line-clamp-2 break-words`,
+                                        nameLines(member.job, sizeOf(node.id), measure.text) === 1 ? `truncate` : `line-clamp-2 break-words`,
                                         member.job.status === `failed` ? `text-danger` : `text-content hover:text-link`,
                                     ]"
                                     :style="{ lineHeight: `${NAME_LINE}px` }"
@@ -502,7 +496,7 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                                     v-else
                                     class="shrink-0 text-2xs font-medium"
                                     :class="[
-                                        nameLines(member.job, widthOf(node.id), measure.text) === 1 ? `truncate` : `line-clamp-2 break-words`,
+                                        nameLines(member.job, sizeOf(node.id), measure.text) === 1 ? `truncate` : `line-clamp-2 break-words`,
                                         member.job.status === `failed` ? `text-danger` : `text-content`,
                                     ]"
                                     :style="{ lineHeight: `${NAME_LINE}px` }"

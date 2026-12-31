@@ -2,8 +2,8 @@
 import { computed, inject } from "vue";
 import { viewersOfPath } from "../../../workbench/presence/usePresence";
 import PresenceAvatars from "../../../workbench/presence/PresenceAvatars.vue";
-import { useSideBarSeat } from "../../../workbench/side/sideBar";
 import { CHROME_SCOPE, contextTarget, HOISTED_CONTEXT, viewerActionsTarget } from "../files/viewerChrome";
+import { useSideBarSeat } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 // Presence avatars and viewer's own controls teleported into the tab row bar: the Workspace pane's, or, for a file

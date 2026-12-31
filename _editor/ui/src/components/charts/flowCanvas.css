@@ -1,0 +1,21 @@
+/* What <DagGraph> and <DagEditor> both take back from Vue Flow's own look (@xyflow/vue/base.css). */
+
+/* The surface a graph stands on is the surface it was put on, in the app's look. Since 2.0 Vue Flow paints a canvas of its
+   own, #141414 wherever the computer prefers dark, whatever the app wears: a brown-grey slab in every dark look, and in the
+   light one. `color-scheme` is what it reads that from, so it is the app's again too. */
+.vue-flow {
+    color-scheme: inherit;
+    --xy-background-color: transparent;
+}
+
+/* Each edge is an svg in a box with no width of its own; capped to it (base.css), the svg is 0 wide and draws nothing. */
+.vue-flow__edges svg {
+    max-width: none;
+}
+
+/* A node says `visibility: visible` of itself once it is measured, which shows it through a parent that is hidden: every
+   graph kept alive in a tab behind the one on screen (SidePanel.vue) was drawn over that one. It is as visible as what
+   holds it. */
+.vue-flow__node[style*="visibility: visible"] {
+    visibility: inherit !important;
+}

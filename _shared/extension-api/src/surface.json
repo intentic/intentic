@@ -1,5 +1,5 @@
 {
-    "version": "2.112.0",
+    "version": "2.113.0",
     "manifestSchema": "cd3891517c58546a2c2413d1ebb6df52f6e4295238047a7c48db19339d04891e",
     "since": {
         "manifest": {
@@ -310,6 +310,7 @@
             "SegmentedControl": "2.31.0",
             "SkeletonRows": "2.31.0",
             "SkeletonSnapshot": "2.31.0",
+            "SideBarTools": "2.113.0",
             "SplitView": "2.31.0",
             "StandsAs": "2.108.0",
             "StatStrip": "2.31.0",

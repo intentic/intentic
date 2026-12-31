@@ -237,13 +237,19 @@ export interface DocumentProviderRegistration {
 // look the rest up when drawing.
 export type SideViewInput = Readonly<Record<string, string | number | boolean>>;
 
-// What a side panel tab says about the thing it shows. An unknown `icon` falls back in the host's set.
+// What a side panel tab says about the thing it shows. The tab is the thing's one heading: what it is and how it stands go
+// here, and the view starts right under the tabs, its own tools in the same bar (`<SideBarTools>` of the kit).
 export interface SideViewLabel {
     // Short: the tab is narrow ("#4812 build", "Nightly run").
     readonly title: string;
+    // An unknown one falls back in the host's set; `spinner` turns.
     readonly icon?: string | undefined;
+    // How the thing stands, worn by the glyph: a run that failed, one still going. Absent, the tab's own ink. Since 2.113.0.
+    readonly tone?: "success" | "info" | "warning" | "danger" | undefined;
     // What hovering the tab explains beyond the title: the thing's full name, where it lives.
     readonly tooltip?: string | undefined;
+    // The facts under it, a name and a figure each: which branch, when, how long. Since 2.113.0.
+    readonly facts?: readonly { readonly label: string; readonly value: string }[] | undefined;
 }
 
 // Something an extension can show in the editor's side panel for one input, beside whatever section the reader is in.

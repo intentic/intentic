@@ -13,7 +13,7 @@
      waiting for a yes on the phone; and until that yes it may come as stills, which a press here asks the phone to
      replace with its live screen. -->
 <script setup lang="ts">
-import { Button, ContextMenu, Icon, Picker, SegmentedControl, StatusBadge, ui, useDevice } from "@intentic/ui";
+import { Button, ContextMenu, Icon, Picker, SegmentedControl, StatusBadge, ui, useDevice, useSideBarSeat } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { useT } from "@intentic/ui/i18n";
 import { onScreen } from "../../workbench/window/onScreen";
@@ -23,7 +23,6 @@ import { type RouteLocationRaw, RouterLink, useRouter } from "vue-router";
 import { useOwnBar } from "../../app/environments/nativeBar";
 import { usePhoneStage } from "../../components/phoneStage";
 import { useBusySince, useLineWithElapsed } from "../../components/progress/useProgress";
-import { useSideBarSeat } from "../../workbench/side/sideBar";
 import { usePixelSnap } from "../../models/browsers/media/pixelSnap";
 import { windowOf } from "../../models/browsers/media/pixelRatio";
 import { type RemoteMonitor, useRemoteApi } from "../../models/sandbox/devices/remote/remoteApi";

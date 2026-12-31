@@ -7,7 +7,7 @@ import { QueryClient, useQuery, VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, createApp, effectScope, ref, toValue } from "vue";
 import { bindHost } from "./host";
 import { pipelineRun } from "./testing";
-import { useRun } from "./useRun";
+import { runOnScreen, useRun } from "./useRun";
 
 // A link to a run opens it whether or not the daemon's list still holds it. On 2026-12-30 every link to an OS release, two and
 // a half hours long on a repository with a hundred runs a day, opened on "isn't among the recent runs the sandbox keeps".
@@ -72,7 +72,11 @@ it(`asks the forge for a run the list does not hold, and says it is reading unti
     answer.resolve(pipelineRun({ runId: 7, title: `OS release` }));
     await waitFor(() => expect(tab.run.value?.title).toBe(`OS release`));
     expect(tab.reading.value).toBe(false);
+    // What the tab over it is named by, while it is open: the list has nothing to say of this run.
+    const named = (): string | undefined => runOnScreen({ repo: `web`, runId: 7 }, { repos: [], runs: [] })?.title;
+    await waitFor(() => expect(named()).toBe(`OS release`));
     tab.close();
+    expect(named()).toBeUndefined();
 });
 
 it(`keeps a run that leaves the list on screen while its forge is asked`, async () => {

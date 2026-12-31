@@ -69,6 +69,7 @@ export const SearchBar = m["SearchBar"];
 export const Section = m["Section"];
 export const SectionHeader = m["SectionHeader"];
 export const SegmentedControl = m["SegmentedControl"];
+export const SideBarTools = m["SideBarTools"];
 export const SkeletonRows = m["SkeletonRows"];
 export const SkeletonSnapshot = m["SkeletonSnapshot"];
 export const SplitView = m["SplitView"];

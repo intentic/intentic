@@ -1,7 +1,8 @@
 import type { SideViewInput, SideViewLabel } from "@intentic/extension-api";
+import { formatTimestamp } from "@intentic/extension-ui/format";
 import { legacyPathOf, page as appPage } from "@intentic/sandbox-contract/app-routes";
 import type { CiRepo, CiRunsResponse, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import { STATUS_TONE } from "./statusVisual";
+import { runDuration, STATUS_TONE } from "./statusVisual";
 import { t } from "./i18n.js";
 
 // One CI run in the editor's side panel: which run a tab or a link names, what its tab says, and where its page is.
@@ -52,19 +53,26 @@ export const claimRunUrl = (url: string, response: CiRunsResponse): SideViewInpu
     return undefined;
 };
 
-// The tab's words: the workflow and number while the run is known, its number alone before the runs are read.
-export const describeRun = (input: SideViewInput, response: CiRunsResponse): SideViewLabel => {
+// THE TAB IS THE RUN'S ONE HEADING, so it says what a bar over the graph would: how the run went, as the board's glyph in
+// its tone; what it is called, as the board's row calls it; and on hover the rest. The forge's own number, eleven digits on
+// GitHub, only while nothing else is known.
+export const describeRun = (input: SideViewInput, run: PipelineRun | undefined): SideViewLabel => {
     const ref = runRefOf(input);
-    const run = ref === undefined ? undefined : runOf(response, ref);
-    const number = `#${ref?.runId ?? ``}`;
+    const numbered = t(`runSide.run`, { number: `#${ref?.runId ?? ``}` });
     if (run === undefined) {
-        return { title: t(`runSide.run`, { number }), icon: `pipelines`, tooltip: ref?.repo };
+        return { title: numbered, icon: `pipelines`, tooltip: ref?.repo };
     }
-    return {
-        title: run.workflow === undefined ? t(`runSide.run`, { number }) : `${run.workflow} ${number}`,
-        icon: `pipelines`,
-        tooltip: `${run.repo} · ${run.branch} · ${STATUS_TONE[run.status].label}`,
-    };
+    const { icon, label, variant } = STATUS_TONE[run.status];
+    const title = run.title ?? run.workflow ?? numbered;
+    const facts = [
+        { label: t(`tip.status`), value: [label, runDuration(run.durationSeconds)].filter((part) => part !== undefined).join(` · `) },
+        { label: t(`tip.repo`), value: run.repo },
+        // GitHub calls a run nobody pushed for by its workflow's name.
+        ...(run.workflow === undefined || run.workflow === title ? [] : [{ label: t(`tip.workflow`), value: run.workflow }]),
+        { label: t(`tip.branch`), value: `${run.branch} · ${run.sha.slice(0, 7)}` },
+        { label: t(`tip.started`), value: formatTimestamp(run.createdAt) },
+    ];
+    return { title, icon, tone: variant === `neutral` || variant === `primary` ? undefined : variant, tooltip: title, facts };
 };
 
 // The board, narrowed to the run's repository: what "Open in Pipelines" shows, and where a phone goes instead. A side

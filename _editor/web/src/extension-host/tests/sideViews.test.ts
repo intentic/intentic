@@ -82,6 +82,13 @@ it(`draws a declared side view under the extension's own id, its tab in the exte
     expect(push).toHaveBeenCalledWith(RUN_7);
 });
 
+it(`has the tab wear how the thing stands, and list its facts on hover`, () => {
+    const facts = [{ label: `Branch`, value: `main` }];
+    apiOf(manifestWith([{ id: `run`, label: `CI run` }])).sideViews.register({ ...RUN, describe: () => ({ title: `OS release`, icon: `stop`, tone: `danger`, facts }) });
+    const tab = { id: sideTabId(`acme.ci/run`, { runId: 7 }), view: `acme.ci/run`, input: { runId: 7 } };
+    expect(describeTab(tab)).toEqual({ title: `OS release`, icon: `stop`, tone: `danger`, tip: { title: `OS release`, tone: `danger`, rows: facts } });
+});
+
 it(`takes the chat's links only where the manifest says it may`, () => {
     apiOf(manifestWith([{ id: `run`, label: `CI run` }])).sideViews.register(RUN);
     expect(claimLink(RUN_URL)).toBeUndefined();

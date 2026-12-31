@@ -132,6 +132,19 @@ describe(`layoutDag`, () => {
         expect(topOf(placed, `tail`)).toBe(3 * rowGap);
     });
 
+    // A frame far wider than the run it holds: the host centres the picture's box, so room counted in that no card or line
+    // stands in put a run of two short branches 150px right of the middle.
+    it(`boxes the picture alone, however wide the frame it may wrap to`, () => {
+        const cards: readonly DagNode<undefined>[] = [card(`install`, 0), card(`check`, 0), card(`unit`, 1), card(`build`, 0), card(`e2e`, 0), card(`deploy`, 0)];
+        const wires = [edge(`install`, `check`), edge(`install`, `unit`), edge(`check`, `build`), edge(`build`, `e2e`), edge(`e2e`, `deploy`), edge(`unit`, `deploy`)];
+        // SAFETY: the layout never reads a node's payload, so an undefined one stands in for any.
+        const placed = layoutDag(cards as readonly DagNode<never>[], wires, { ...options, direction: `TB`, wrapAt: 8 * options.nodeWidth });
+        const lefts = [...placed.nodes.values()].map((at) => at.x);
+        expect(placed.extent.x).toBe(0);
+        expect(Math.min(...lefts)).toBeCloseTo(0);
+        expect(Math.max(...lefts) + options.nodeWidth).toBeCloseTo(placed.extent.width);
+    });
+
     // A line drawn across a card reads as going through it. An edge that skips rows gets a lane kept free in every row
     // it passes, so the cards there move aside for it rather than it squeezing between them.
     it(`keeps a lane free through every row a long edge passes`, () => {

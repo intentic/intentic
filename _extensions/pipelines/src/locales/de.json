@@ -250,9 +250,11 @@
         "run": "Lauf",
         "runs": "Läufe",
         "started": "Gestartet",
+        "status": "Status",
         "updated": "Aktualisiert",
         "step": "Schritt",
-        "why": "Grund"
+        "why": "Grund",
+        "workflow": "Workflow"
     },
     "runners": {
         "title": "Runner auf {device}",

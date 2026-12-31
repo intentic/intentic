@@ -1,5 +1,5 @@
 import type { Disposable } from "@intentic/extension-api";
-import type { IconName, Tip } from "@intentic/ui";
+import type { IconName, Signal, Tip } from "@intentic/ui";
 import { type Component, computed, ref, shallowRef } from "vue";
 import { handOffToMainWindow } from "../window/mainWindow";
 import { type OpenBesideOptions, openBeside, type SideInput, type SideTab, sideDocked, sideTabId, useSidePanel } from "./sideTabs";
@@ -14,6 +14,8 @@ export interface SideViewLabel {
     readonly icon: IconName;
     // Extra classes for the glyph (a file's type colour); absent draws it in the strip's own ink.
     readonly iconClass?: string;
+    // How the thing stands, worn by the glyph on the tab on screen too, where a type's colour gives way to the accent.
+    readonly tone?: Signal | undefined;
     // The hover card; absent, the tab's title is its whole hover.
     readonly tip?: Tip;
 }
