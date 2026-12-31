@@ -78,6 +78,7 @@ pub fn allowed_during_a_move(command: ic.commands.Command) -> bool {
             .Versions { .. } => true,
             .Backups { .. } => true,
             .BackupsIn { .. } => true,
+            .BackupOutside { place, .. } => place is .None,
             .Logs { .. } => true,
             .Inspect { .. } => true,
             .Doctor { .. } => true,

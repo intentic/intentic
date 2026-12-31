@@ -8,7 +8,7 @@ namespace ic.features
 
 /// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
 /// it, never sooner: an agent advertises exactly this.
-pub const FEATURES: [str; 16] = [
+pub const FEATURES: [str; 17] = [
     "reshape-later",
     "set-shape",
     "rollback-to",
@@ -39,9 +39,12 @@ pub const FEATURES: [str; 16] = [
     "backup-drive",
     // `ic sandbox backup-restore --create`: a sandbox made from the definition its backup carries, as itself.
     "restore-create",
-    // `ic sandbox backup-delete <slug>`: the one backup this device keeps of a sandbox on its own disk deleted, and
-    // `backupBytes` on list rows, what it takes there.
+    // `ic sandbox backup-delete <slug>`: the backups this device keeps of a sandbox on its own disk deleted, and
+    // `backupBytes` on list rows, what they take there.
     "backup-delete",
+    // Seven daily and four weekly backups kept, checked and test-restored (`backup-check`), copied outside the computer
+    // (`backup-outside`, `backup --outside`), one looked into (`backups --snapshot`), and `backups` on list rows.
+    "backup-generations",
     // `INTENTIC_EVENTS=1`: every line as a typed event (ic-client/src/event.blood), so a reader asks for them only of an
     // ic that has them.
     "events",

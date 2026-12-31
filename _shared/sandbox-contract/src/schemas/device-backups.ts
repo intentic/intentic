@@ -9,28 +9,125 @@ machine-wide ones take `slug: "*"`: `backups-in` lists the drive backups `backup
 key there under `backup.passphrase` and answers the sealed kit, `backup-kit-open` writes `backup.kit`'s keys there, and
 `set-daily-backups` turns the agent's daily backup round on or off (`backup.on`; off by default, since 2026-12-15).
 `restore-create` makes the sandbox `slug` there from its drive backup in `backup.folder`, as itself, and `backup-delete`
-deletes the one backup that computer keeps of `slug` on its own disk (sent only to an agent advertising it). */
+deletes the backups that computer keeps of `slug` on its own disk (sent only to an agent advertising it).
+
+(2026-12-31) Several generations are kept, and a copy outside the computer: sent only to an agent advertising
+`backup-generations`. `set-outside-backups` (`slug: "*"`) says where that copy goes, `backup.place` (a folder on another
+drive or a share, a restic address, "" for nowhere), `backup.synced` where something else carries a folder of the
+computer's own disk away; `backup-outside` takes it now. `backup-look` lists the generations of `slug` in `backup.from` or
+`backup.folder`, and with a `backup.snapshot` says what that one holds. `restore-files` puts one's files into a new folder
+under `backup.to`, `restore-into` writes them over the sandbox `slug` itself, which is stopped for it. `backup-accept` says
+that the newest one is right though it is far smaller than the one before, and `backup-check` reads a part back and
+restores a sample now rather than in its week. */
 export const DEVICE_BACKUP_OP_NAMES = ["backup-to", "backups-in", "backup-kit", "backup-kit-open", "set-daily-backups", "restore-create", "backup-delete"] as const;
+export const DEVICE_BACKUP_GENERATION_OP_NAMES = [
+    "set-outside-backups",
+    "backup-outside",
+    "backup-look",
+    "restore-files",
+    "restore-into",
+    "backup-accept",
+    "backup-check",
+] as const;
 export const DEVICE_BACKUP_OPS: ReadonlySet<DeviceSandboxOp> = new Set(DEVICE_BACKUP_OP_NAMES);
+export const DEVICE_BACKUP_GENERATION_OPS: ReadonlySet<DeviceSandboxOp> = new Set(DEVICE_BACKUP_GENERATION_OP_NAMES);
+
+const SnapshotSchema = z.string().regex(/^(latest|[0-9a-f]{8,64})$/);
+const FolderSchema = z.string().min(1).max(4096);
+/** Which of a computer's places a generation is read from: the one its daily backups go to, or the copy outside it. */
+export const BackupFromSchema = z.enum(["here", "outside"]);
+export type BackupFrom = z.infer<typeof BackupFromSchema>;
 
 // What a backup op carries, each field for the ops that read it and refused by the agent for any other. The folder is
 // a path on that computer as it spells it (a drive's mount point, `E:\\`); the passphrase and the kit reach ic on its
 // stdin only, never its argv or a log.
 export const DeviceSandboxBackupSchema = z.strictObject({
-    folder: z.string().min(1).max(4096).optional(),
-    snapshot: z
-        .string()
-        .regex(/^(latest|[0-9a-f]{8,64})$/)
-        .optional(),
+    folder: FolderSchema.optional(),
+    snapshot: SnapshotSchema.optional(),
     passphrase: z.string().min(12).max(1024).optional().meta({ secret: true }),
     kit: z.string().min(1).max(1_000_000).optional(),
     on: z.boolean().optional(),
+    place: z.string().max(4096).optional(),
+    synced: z.boolean().optional(),
+    from: BackupFromSchema.optional(),
+    to: FolderSchema.optional(),
 });
 export type DeviceSandboxBackup = z.infer<typeof DeviceSandboxBackupSchema>;
 
 // A sandbox row's `lastBackup`: this side's newest full backup of it, daily or onto a drive (`ic sandbox backup --to`),
 // when, into which repository, which snapshot. Null when this side has taken none; absent from an ic without `backup-drive`.
 export const DeviceLastBackupSchema = z.object({ at: z.number(), repo: z.string(), snapshot: z.string().nullable().optional() });
+export type DeviceLastBackup = z.infer<typeof DeviceLastBackupSchema>;
+
+/* (2026-12-31) WHAT A SIDE KEEPS OF A SANDBOX (`ic sandbox list --json`, a row's `backups`): what its last runs wrote down,
+read without opening a repository. Every field is absent until there is one, and read leniently: a newer ic's word for a
+doubt or a result must not fail the row. */
+
+/** The doubt that its owner has to look at: a backup without the workspace. */
+export const DOUBT_NO_WORKSPACE = "no-workspace";
+
+/** One generation, its id as restic shows it. `doubt` says why it is not a good one: `partial` (files it could not read),
+ *  `no-workspace`, `fewer-files`, `smaller`; while the newest is doubted no good one before it is let go. */
+export const BackupGenerationSchema = z.object({
+    id: z.string(),
+    at: z.number(),
+    reason: z.string().optional(),
+    bytes: z.number().optional(),
+    files: z.number().optional(),
+    workFiles: z.number().optional(),
+    doubt: z.string().optional(),
+});
+export type BackupGeneration = z.infer<typeof BackupGenerationSchema>;
+
+/** A part of a repository read back, `part` of `parts` (one a week, so all of it over that many): `ok` or `damaged`. */
+const BackupCheckedSchema = z.object({ at: z.number(), result: z.string(), part: z.number().optional(), parts: z.number().optional(), said: z.string().optional() });
+/** A sample of the newest generation restored beside the sandbox: `ok` or `failed`, and what was looked at. */
+const BackupTestedSchema = z.object({
+    at: z.number(),
+    result: z.string(),
+    files: z.number().optional(),
+    compared: z.number().optional(),
+    database: z.boolean().optional(),
+    said: z.string().optional(),
+});
+
+export const DeviceBackupsSchema = z.object({
+    // Newest first; `readAt` is when they were read.
+    generations: z.array(BackupGenerationSchema).optional(),
+    readAt: z.number().optional(),
+    // How many older ones went for want of disk room, and when last.
+    gaveUp: z.object({ at: z.number(), count: z.number() }).optional(),
+    check: BackupCheckedSchema.optional(),
+    outsideCheck: BackupCheckedSchema.optional(),
+    test: BackupTestedSchema.optional(),
+    // Why the last look gave way (the computer was busy, a drive was not there).
+    waiting: z.object({ at: z.number(), said: z.string() }).optional(),
+    // The copy outside the computer: `place` as its owner set it, null where they want none, when the newest one went there
+    // and into which repository, and why the last try did not. Absent while nobody has said anything of it.
+    outside: z
+        .object({
+            place: z.string().nullable().optional(),
+            at: z.number().optional(),
+            repo: z.string().nullable().optional(),
+            generations: z.array(BackupGenerationSchema).optional(),
+            said: z.string().optional(),
+            triedAt: z.number().optional(),
+        })
+        .optional(),
+});
+export type DeviceBackups = z.infer<typeof DeviceBackupsSchema>;
+
+/** What one generation holds (`backup-look` with a `snapshot`): the folders at the top of its workspace, at most forty of
+ *  `folderCount`; whether its conversations are in it, and what a sandbox is made again from. */
+export const BackupHoldsSchema = BackupGenerationSchema.extend({
+    folders: z.array(z.string()),
+    folderCount: z.number(),
+    looseFiles: z.number(),
+    conversations: z.boolean(),
+    definition: z.boolean(),
+    key: z.boolean(),
+});
+export type BackupHolds = z.infer<typeof BackupHoldsSchema>;
 
 // (2026-12-15) What `ic sandbox backup-delete --json` answers: `none` when that computer's disk held no backup of it.
 export const BackupDeletedSchema = z.object({ slug: z.string(), result: z.enum(["deleted", "none"]), bytes: z.number() });
@@ -58,6 +155,8 @@ export const DriveBackupResultSchema = z.object({
     result: z.enum(["done", "failed", "skipped"]),
     snapshot: z.string().optional(),
     repo: z.string().optional(),
+    // The new folder `restore-files` put the files into, as that computer spells it.
+    folder: z.string().optional(),
     reason: z.string().optional(),
 });
 export type DriveBackupResult = z.infer<typeof DriveBackupResultSchema>;
@@ -137,13 +236,13 @@ computer by its host id, as the Devices view does, and a folder as that computer
 
 export const SandboxBackupToFolderSchema = z.strictObject({
     hostId: z.string().min(1),
-    folder: z.string().min(1).max(4096),
+    folder: FolderSchema,
     // Which sandboxes; left out, every one that computer keeps (never a runner, nor one another side of it keeps).
     slugs: z.array(z.string().min(1)).max(200).optional(),
 });
 export type SandboxBackupToFolder = z.infer<typeof SandboxBackupToFolderSchema>;
 
-export const SandboxBackupFolderSchema = z.strictObject({ hostId: z.string().min(1), folder: z.string().min(1).max(4096) });
+export const SandboxBackupFolderSchema = z.strictObject({ hostId: z.string().min(1), folder: FolderSchema });
 export type SandboxBackupFolder = z.infer<typeof SandboxBackupFolderSchema>;
 
 export const SandboxBackupsInFolderSchema = z.object({ backups: z.array(DriveBackupFoundSchema) });
@@ -164,20 +263,46 @@ export const SandboxBackupOpenKitSchema = z.strictObject({
 
 export const SandboxBackupRestoreSchema = z.strictObject({
     hostId: z.string().min(1),
-    folder: z.string().min(1).max(4096),
+    folder: FolderSchema,
     slug: z.string().min(1),
-    snapshot: z
-        .string()
-        .regex(/^(latest|[0-9a-f]{8,64})$/)
-        .optional(),
+    snapshot: SnapshotSchema.optional(),
 });
 export type SandboxBackupRestore = z.infer<typeof SandboxBackupRestoreSchema>;
 
 export const SandboxBackupDailySchema = z.strictObject({ hostId: z.string().min(1), on: z.boolean() });
 export const SandboxBackupDailyAnswerSchema = z.object({ message: z.string() });
 
-// The one backup a computer keeps of a sandbox on its own disk, deleted (`backup-delete`).
+// The backups a computer keeps of a sandbox on its own disk, deleted (`backup-delete`).
 export const SandboxBackupDeleteSchema = z.strictObject({ hostId: z.string().min(1), slug: z.string().min(1) });
+
+/* (2026-12-31) The generations a computer keeps, and its copy outside itself. A place is `here`, `outside`, or a `folder`
+drive backups are in. */
+
+const placeOf = { hostId: z.string().min(1), slug: z.string().min(1), from: BackupFromSchema.optional(), folder: FolderSchema.optional() };
+
+export const SandboxBackupGenerationsAskSchema = z.strictObject(placeOf);
+export type SandboxBackupGenerationsAsk = z.infer<typeof SandboxBackupGenerationsAskSchema>;
+export const SandboxBackupGenerationsSchema = z.object({ generations: z.array(BackupGenerationSchema) });
+export const SandboxBackupHoldsAskSchema = z.strictObject({ ...placeOf, snapshot: SnapshotSchema });
+export type SandboxBackupHoldsAsk = z.infer<typeof SandboxBackupHoldsAskSchema>;
+
+export const SandboxBackupRestoreFilesSchema = z.strictObject({ ...placeOf, snapshot: SnapshotSchema, to: FolderSchema });
+export type SandboxBackupRestoreFiles = z.infer<typeof SandboxBackupRestoreFilesSchema>;
+export const SandboxBackupRestoreIntoSchema = z.strictObject({ ...placeOf, snapshot: SnapshotSchema });
+export type SandboxBackupRestoreInto = z.infer<typeof SandboxBackupRestoreIntoSchema>;
+
+export const SandboxBackupOutsideSchema = z.strictObject({ hostId: z.string().min(1), place: z.string().max(4096), synced: z.boolean().optional() });
+export type SandboxBackupOutside = z.infer<typeof SandboxBackupOutsideSchema>;
+export const SandboxBackupOutsideAnswerSchema = z.object({ place: z.string().nullable() });
+export const SandboxBackupOutsideNowSchema = z.strictObject({ hostId: z.string().min(1), slugs: z.array(z.string().min(1)).max(200).optional() });
+export type SandboxBackupOutsideNow = z.infer<typeof SandboxBackupOutsideNowSchema>;
+
+export const SandboxBackupOneSchema = z.strictObject({ hostId: z.string().min(1), slug: z.string().min(1) });
+/** How a look ended: `done` when all was well, `damaged`, `postponed` with its reason, `none` with no backup to look at. */
+export const BackupCheckedAnswerSchema = z.object({ slug: z.string(), result: z.string(), found: z.array(z.string()).default([]), reason: z.string().optional() });
+export type BackupCheckedAnswer = z.infer<typeof BackupCheckedAnswerSchema>;
+export const BackupAcceptedSchema = z.object({ slug: z.string(), result: z.string(), snapshot: z.string().optional() });
+export type BackupAccepted = z.infer<typeof BackupAcceptedSchema>;
 
 // One line of a backup onto a folder, or a restore, as the editor reads it: a sandbox's progress (a backup's restic
 // reading, a restore's step), how it ended, and with several, a last summary. `error` ends a stream that could not go on.
@@ -196,6 +321,7 @@ export const SandboxBackupLineSchema = z.discriminatedUnion("kind", [
         result: z.enum(["done", "failed", "skipped"]),
         snapshot: z.string().optional(),
         repo: z.string().optional(),
+        folder: z.string().optional(),
         reason: z.string().optional(),
     }),
     z.object({ kind: z.literal("done"), ok: z.number().int().nonnegative(), failed: z.number().int().nonnegative() }),

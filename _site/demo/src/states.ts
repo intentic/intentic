@@ -141,6 +141,12 @@ export const DEMO_STATES = {
         what: `where the first repository's backup stands`,
         at: `daemon/git/backup.ts`,
     },
+    backups: {
+        key: `intentic.demo.backups`,
+        values: [`asked`, `late`, `doubted`, `damaged`, `none`, `older`],
+        what: `the backups ada-pc keeps of its sandboxes (devices?device=ada-pc): nobody has said where a copy outside it goes, that copy is over a week old, the newest has no workspace in it, one is damaged and would not restore, none was ever taken, or an agent that keeps one of each`,
+        at: `daemon/backups/generations.ts`,
+    },
     copy: {
         key: `intentic.demo.copy`,
         values: [`made`, `copying`, `waiting`, `failed`, `older`],

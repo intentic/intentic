@@ -1,0 +1,142 @@
+namespace ic.sandbox.backup
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000
+
+/// A daily snapshot of day `day`: an id restic would show, its size, and how many files its workspace had.
+priv fn taken(day: u64, mib: u64, work_files: u64) -> Generation {
+    Generation {
+        id: "${ic.util.zeros(day, 8)}ffff",
+        at: day * DAY_MS,
+        bytes: .Some(mib * 1024 * 1024),
+        files: .Some(work_files * 2),
+        work_files: .Some(work_files),
+        reason: "daily",
+    }
+}
+
+/// restic's own rule (`--keep-daily 7 --keep-weekly 4`), for a test to do without restic: the last snapshot of each of
+/// the last seven days and of each of the last four weeks that have one. The proof with restic itself is
+/// `_tools/e2e/backups`.
+priv fn policy(all: [Generation]) -> Vec<str> {
+    let kept: Vec<str> = []
+    for (span, most) in [(1u64, 7u64), (7, 4)] {
+        let seen: Vec<u64> = []
+        for i in 0..all.len() {
+            let one = all[all.len() - 1 - i]
+            let bucket = one.at / DAY_MS / span
+            if seen.contains(bucket) || seen.len() == most { continue }
+            seen.push(bucket)
+            kept.push(one.id.clone())
+        }
+    }
+    [one.id.clone() for one in all if !kept.contains(one.id)]
+}
+
+/// A backup a day for as long as `days` says, each run tended as [[tend]] does; what is left of them.
+priv fn after(days: u64, of: (u64) -> Generation) -> (Vec<Generation>, Vec<Option<Doubt>>) {
+    let all: Vec<Generation> = []
+    for day in 1..days + 1 {
+        all.push(of(day))
+        let doubted = doubts(all, [], .None)
+        let gone = to_drop(all, doubted, policy(all))
+        all.retain({ one => !gone.contains(one.id) })
+    }
+    let doubted = doubts(all, [], .None)
+    (all, doubted)
+}
+
+priv fn days_of(all: [Generation]) -> Vec<u64> { [one.at / DAY_MS for one in all] }
+
+test "ten weeks of days leave seven days and four weeks" {
+    let (all, doubted) = after(70, { day => taken(day, 1000 + day, 5000) })
+    let days = days_of(all)
+    // The last seven days, and before them the last day of each week that is still one of four.
+    assert days.slice(days.len() - 7, days.len()) == [64, 65, 66, 67, 68, 69, 70]
+    assert days == [55, 62, 64, 65, 66, 67, 68, 69, 70] || days.len() <= 11 && days[0] <= 56
+    assert !doubted.any({ one => one is .Some(_) })
+}
+
+test "a workspace lost on day thirty takes none of the good ones however long nobody notices" {
+    let (before, _) = after(29, { day => taken(day, 1000, 5000) })
+    let (all, doubted) = after(75, { day => if day < 30 { taken(day, 1000, 5000) } else { taken(day, 990, 40) } })
+    for one in before { assert all.any({ kept => kept.id == one.id }) }
+    let good = 0u64
+    for one in doubted { if one is .None { good += 1 } }
+    assert good == before.len()
+    // The doubted ones still age out by the policy, so a sandbox nobody looks at does not fill the disk either.
+    assert all.len() - good <= 11
+    assert doubted[doubted.len() - 1] == .Some(.FewerFiles { was: 5000, now: 40 })
+}
+
+test "once the workspace is back the older ones age out again" {
+    let (all, doubted) = after(90, { day => if day < 30 || day > 40 { taken(day, 1000, 5000) } else { taken(day, 990, 0) } })
+    assert all.len() <= 11 && !doubted.any({ one => one is .Some(_) })
+}
+
+test "a snapshot is doubted against the last good one and not against the bad one before it" {
+    let all: Vec<Generation> = [taken(1, 4000, 5000), taken(2, 900, 5000), taken(3, 890, 5000), taken(4, 3900, 5000)]
+    let doubted = doubts(all, [], .None)
+    let mib: u64 = 1024 * 1024
+    assert doubted[0] is .None && doubted[3] is .None
+    assert doubted[1] == .Some(.Smaller { was: 4000 * mib, now: 900 * mib })
+    assert doubted[2] == .Some(.Smaller { was: 4000 * mib, now: 890 * mib })
+    // Its owner says the second is right: the third is measured against it, and only growing back is then a change.
+    let accepted = doubts(all, [], .Some("00000002"))
+    assert !accepted.any({ one => one is .Some(_) })
+}
+
+test "small sandboxes and tidied ones are not doubted for moving a little" {
+    // Half of a few files, or of a few megabytes, is an afternoon's work.
+    assert !doubts([taken(1, 40, 60), taken(2, 15, 25)], [], .None).any({ one => one is .Some(_) })
+    // A git gc or cleared dependencies move no count of the workspace, and a size by less than half.
+    assert !doubts([taken(1, 4000, 900), taken(2, 2100, 880)], [], .None).any({ one => one is .Some(_) })
+}
+
+test "a snapshot without the workspace or without files that could not be read is doubted" {
+    let state = Generation { id: "aaaa0000ffff", at: 5, workspace: false }
+    assert doubts([state], [], .None)[0] == .Some(.NoWorkspace)
+    assert doubts([taken(1, 10, 10), taken(2, 10, 0)], [], .None)[1] == .Some(.NoWorkspace)
+    // A new sandbox starts with an empty one.
+    assert doubts([taken(1, 10, 0), taken(2, 10, 0)], [], .None)[1] is .None
+    let partial = doubts([taken(1, 10, 10), taken(2, 10, 10)], ["00000002"], .None)
+    assert partial[0] is .None && partial[1] == .Some(.Partial)
+}
+
+test "snapshots from before files were counted are measured by what they do say" {
+    let old = Generation { id: "aaaa0000ffff", at: 5, bytes: .Some(1000), files: .Some(3) }
+    let older = Generation { id: "bbbb0000ffff", at: 4 }
+    assert !doubts([older, old, taken(1, 900, 4)], [], .None).any({ one => one is .Some(_) })
+}
+
+test "the newest and the newest good one are given up for nothing" {
+    let all: Vec<Generation> = [taken(1, 4000, 9), taken(2, 4000, 9), taken(3, 4000, 9), taken(4, 10, 9)]
+    let doubted = doubts(all, [], .None)
+    assert to_give_up(all, doubted) == ["00000001ffff", "00000002ffff"]
+    // Nor by a policy that would drop them.
+    let every: Vec<str> = [one.id.clone() for one in all]
+    assert to_drop(all, doubted, every).len() == 0
+    let none: Vec<Generation> = []
+    assert to_give_up(none, []).len() == 0 && to_drop(none, [], []).len() == 0
+}
+
+const FORGET: str = r#"[{"tags":null,"host":"s","paths":null,"keep":[{"time":"2026-12-04T10:00:00Z","paths":["/src/history","/src/work"],"tags":["intentic","daily","work-files=12"],"summary":{"total_files_processed":4,"total_bytes_processed":77},"id":"bbbb1111cccc","short_id":"bbbb1111"}],"remove":[{"time":"2026-12-02T10:00:00.5Z","paths":["/src/history"],"id":"aaaa1111cccc","short_id":"aaaa1111"}],"reasons":[]}]"#
+
+test "restics answer is read oldest first with what its policy drops" {
+    let (all, dropped) = proposed_in(FORGET).get()?
+    assert dropped == ["aaaa1111cccc"]
+    assert all[0].id == "aaaa1111cccc" && !all[0].workspace && all[0].bytes is .None
+    assert all[1].work_files == .Some(12) && all[1].reason == "daily" && all[1].bytes == .Some(77)
+    assert jsonx.encode(all[1].json(.Some(.Partial)))
+        == r#"{"at":1796378400000,"bytes":77,"doubt":"partial","files":4,"id":"bbbb1111","reason":"daily","workFiles":12}"#
+    // Nothing kept yet, which restic says with no words at all, and an answer that is none.
+    assert proposed_in("\n").get()?.0.len() == 0
+    assert proposed_in("null").get()?.0.len() == 0
+    assert proposed_in("Fatal: wrong password") is .None && proposed_in("{}") is .None
+}
+
+test "the policy is asked by host alone and what goes is named by its id" {
+    assert policy_script("abc") == "restic forget --dry-run --no-lock --json --host 'abc' --group-by host --keep-daily 7 --keep-weekly 4"
+    assert drop_script(["aa", "bb"], false) == "restic forget 'aa' 'bb' >/dev/null && restic prune >/dev/null"
+    // A disk near its floor is only deleted from.
+    assert drop_script(["aa"], true).ends_with("&& restic prune --max-unused unlimited >/dev/null")
+}

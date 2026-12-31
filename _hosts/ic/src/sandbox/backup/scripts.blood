@@ -39,6 +39,9 @@ const ALWAYS_EXCLUDED: [str; 18] = [
 /// Single-quoted for the image's shell.
 fn quoted(value: str) -> str { "'${value.replace("'", r"'\''")}'" }
 
+/// How many files the workspace holds, for the snapshot's [[WORK_FILES_TAG]].
+const COUNT_WORK: str = "find /src/work '(' -path /src/work/.intentic -o -path /src/work/refs -o -name .git -o -name node_modules -o -name .venv -o -name __pycache__ ')' -prune -o -type f -print | wc -l"
+
 /// The lines a backup runs. `sealed` is the at-rest key sealed under the backup password, written into the worker's own
 /// filesystem and backed up in the same snapshot; `.None` when the sandbox has no at-rest key, and then nothing is.
 ///
@@ -47,12 +50,12 @@ fn quoted(value: str) -> str { "'${value.replace("'", r"'\''")}'" }
 /// there one day and not the next would cost a re-read of the whole sandbox each time.
 fn backup_script(slug: str, database_staged: bool, reason: str, sealed: Option<str>, progress: bool) -> str {
     let dir = ic.sandbox.backup_seal.SEALED_DIR
-    let script = "mkdir -p $dir && "
+    let script = "mkdir -p $dir && work=$$($COUNT_WORK) && "
     if sealed is .Some(key) { script.push("printf '%s' ${quoted(key)} > ${ic.sandbox.backup_seal.SEALED_FILE} && ") }
     // Without --quiet restic's JSON says where it is (a status line at RESTIC_PROGRESS_FPS), read for a drive backup's
     // progress; the daily run keeps quiet.
     let quiet = if progress { "" } else { " --quiet" }
-    script.push("restic backup --json$quiet --host ${quoted(slug)} --tag intentic --tag ${quoted(reason)} --exclude-caches")
+    script.push("restic backup --json$quiet --host ${quoted(slug)} --tag intentic --tag ${quoted(reason)} --tag $WORK_FILES_TAG$$work --exclude-caches")
     for path in ALWAYS_EXCLUDED { script.push(" --exclude ${quoted(path)}") }
     if database_staged {
         // The live database files are replaced by the consistent copy.
@@ -60,18 +63,6 @@ fn backup_script(slug: str, database_staged: bool, reason: str, sealed: Option<s
     }
     script.push(" /src/work /src/history $dir")
     script
-}
-
-/// ONE BACKUP PER REPOSITORY. A repository keeps the newest snapshot of the sandbox and nothing else: what a backup is
-/// for is getting the sandbox back after its disk or Docker's is lost, and a sandbox's own timeline already holds its
-/// history. The newest snapshot is kept until the next one has finished, so a run that fails leaves the last one whole.
-///
-/// Grouped by host alone, with no path filter: restic's own grouping is by host AND the exact set of paths, and a set
-/// that changed left the older snapshots a series of their own that `--keep-last` never reaches. Then one prune, which
-/// on a `tight` disk deletes what nothing holds and repacks nothing.
-fn forget_script(slug: str, tight: bool) -> str {
-    let prune = if tight { "restic prune --max-unused unlimited" } else { "restic prune" }
-    "restic forget --host ${quoted(slug)} --group-by host --keep-last 1 >/dev/null && $prune >/dev/null"
 }
 
 /// What a run stopped from outside left: its lock, and the packs it wrote that no snapshot holds.
@@ -96,6 +87,47 @@ fn carried_script(snapshot: str, file: str, none: str) -> str {
     let snap = quoted(snapshot)
     let listed = quoted("\"path\":\"$file\"")
     "restic ls --json $snap ${quoted(ic.sandbox.backup_seal.SEALED_DIR)} > /tmp/ls || exit $$?; if grep -q $listed /tmp/ls; then restic dump --quiet $snap ${quoted(file)}; else echo $none; fi"
+}
+
+/// What a snapshot holds, a level deep: the workspace's own folders, and whether the conversations and what a restore
+/// needs are in it. `restic ls` answers a folder by its children, and nothing for one that is not there.
+fn holding_script(slug: str, snapshot: str) -> str {
+    "restic ls --no-lock --json --host ${quoted(slug)} ${quoted(snapshot)} /src/work /src/history /src/history/.ic/backup ${quoted(ic.sandbox.backup_seal.SEALED_DIR)}"
+}
+
+/// How many of the workspace's folders are named.
+const FOLDERS_NAMED: u64 = 40
+
+/// The answer of [[holding_script]] as `--json` gives it. `.None` when it names no snapshot.
+fn holding_of(stdout: str) -> Option<std.json.Value> {
+    let snapshot: Option<std.json.Value> = .None
+    let folders: Vec<str> = []
+    let loose = 0u64
+    let conversations = false
+    let definition = false
+    let key = false
+    for line in stdout.lines() {
+        let .Some(said) = ic.json.parse(line) else { continue }
+        if ic.json.text(said, "/message_type") == .Some("snapshot") { snapshot = .Some(said); continue }
+        let path = ic.json.text(said, "/path") ?? ""
+        if path == ic.sandbox.backup_seal.DEFINITION_FILE { definition = true }
+        if path == ic.sandbox.backup_seal.SEALED_FILE { key = true }
+        if path == STAGED_DB_SRC || path == "/src/history/conversations.db" { conversations = true }
+        let .Ok(name) = try path.strip_prefix("/src/work/") else { continue }
+        if name == ".intentic" || name.contains("/") { continue }
+        if ic.json.text(said, "/type") == .Some("dir") { folders.push(name) } else { loose += 1 }
+    }
+    let one = generation_of(snapshot?)?
+    let fields = ic.json.members(one.json(.None), "")
+    fields.append_move([
+        ("folders", ic.json.strings(folders.slice(0, std.num.min<u64>(folders.len(), FOLDERS_NAMED)))),
+        ("folderCount", ic.json.num(folders.len())),
+        ("looseFiles", ic.json.num(loose)),
+        ("conversations", ic.json.bool(conversations)),
+        ("definition", ic.json.bool(definition)),
+        ("key", ic.json.bool(key)),
+    ])
+    .Some(ic.json.object(fields))
 }
 
 /// What a snapshot says about the at-rest key it may carry.

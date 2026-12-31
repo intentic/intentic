@@ -20,15 +20,28 @@ pub struct Repo {
 }
 
 /// Whether a restic run may write into a folder repository, which is then handed back to this user (`chown -R`, a walk
-/// of every file in it: not paid for a run that only reads).
+/// of every file in it: not paid for a run that only reads). `Leisure` only reads and gives way to everything: the
+/// least of the processor, under a name of its own that any run that writes removes.
 @derive(Copy, Eq, Show)
-enum Writes { Yes, No }
+enum Writes { Yes, No, Leisure }
+
+/// The least share of the processor docker gives a container (`--cpu-shares`; every other has 1024).
+const LEAST_CPU: str = "2"
 
 /// The worker container's name: per sandbox and per side. Both sides of a PC drive one engine, and one shared name
 /// would mean each side's `rm -f` before its run killed the other side's backup in the middle of it; a name of this
 /// side's own is only ever a run of this side's that outlived its ic.
-fn worker_name(slug: str, side: ic.sandbox.side.Side) -> str {
-    let name = "intentic-backup-$slug-"
+fn worker_name(slug: str, side: ic.sandbox.side.Side) -> str { "intentic-backup-$slug-${spelled_for_docker(side)}" }
+
+/// The container that checks a repository and restores a sample of it ([[ic.sandbox.backup.check]]): a name of its own,
+/// so a backup can have it removed and never waits for it.
+fn care_name(slug: str, side: ic.sandbox.side.Side) -> str {
+    "intentic-backup-check-$slug-${spelled_for_docker(side)}"
+}
+
+/// A side in the letters a container's name may have.
+fn spelled_for_docker(side: ic.sandbox.side.Side) -> str {
+    let name = ""
     for c in side.wire().chars() {
         if c < 128 && std.text.is_ascii_alnum(c.to_u8()) {
             name.push_scalar(std.text.ascii_lower(c.to_u8()).to_u32())
@@ -78,11 +91,15 @@ fn restic_args(slug: str, repo: Repo, mounts: [str], script: str, writes: Writes
         fail ic.Fail { said: target_refused(slug, repo.location, "$path is not there") }
     }
     let here = ic.sandbox.side.here()
-    let name = worker_name(slug, here)
+    let name = if writes is .Leisure { care_name(slug, here) } else { worker_name(slug, here) }
     ic.docker.quiet(["rm", "-f", "$name"])
+    // What reads the repository at leisure gives way to what writes into it: a prune under a check would take packs
+    // from it that it then reports as missing.
+    if writes is .Yes { ic.docker.quiet(["rm", "-f", care_name(slug, here)]) }
     let args: Vec<str> = ["run"]
     args.append_move(ic.sandbox.labels.args(slug, .BackupWorker, here.wire()))
     args.append_move(["--rm", "--name", "$name"])
+    if writes is .Leisure { args.append_move(["--cpu-shares", "$LEAST_CPU"]) }
     let key_mount = ic.docker.bind_spec(repo.key, "/key:ro")?
     match repo.location {
         .Folder { path } => args.append_move(
@@ -131,7 +148,7 @@ fn restic(slug: str, repo: Repo, mounts: [str], script: str, writes: Writes, log
     ran
 }
 
-priv fn kept(name: str, ran: bounded.Captured, log: ic.logfile.Log)
+fn kept(name: str, ran: bounded.Captured, log: ic.logfile.Log)
     needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
 {
     log.line(ran.stdout)
@@ -139,9 +156,15 @@ priv fn kept(name: str, ran: bounded.Captured, log: ic.logfile.Log)
     if ran.timed_out { ic.docker.quiet(["rm", "-f", "$name"]) }
 }
 
+/// How a backup's run ended: what restic said, and when its disk came down to the floor, where and how far that is.
+struct Wrote {
+    ran: bounded.Captured
+    tripped: Option<ic.sandbox.backup_room.Tripped>
+}
+
 /// [[restic]] for a backup, which writes into the repository: its folder's disk is watched so the run never takes it
 /// under its floor ([[ic.sandbox.backup_room]]), and what a stopped run wrote is cleared again.
-fn restic_writing(slug: str, repo: Repo, mounts: [str], script: str, log: ic.logfile.Log) -> bounded.Captured
+fn restic_writing(slug: str, repo: Repo, mounts: [str], script: str, log: ic.logfile.Log) -> Wrote
     needs { Restic } fails { ic.Fail }
 {
     let (name, args) = restic_args(slug, repo, mounts, script, .Yes)?
@@ -150,8 +173,8 @@ fn restic_writing(slug: str, repo: Repo, mounts: [str], script: str, log: ic.log
     let (done, tripped) = beside_its_disk(name, repo, { => try ic.docker.bounded_run(worker, LIMIT) })
     let ran = done?
     kept(name, ran, log)
-    after_stopped(slug, repo, ran.timed_out, tripped, log)?
-    ran
+    clear_stopped(slug, repo, ran.timed_out || tripped is .Some(_), log)
+    Wrote { ran, tripped }
 }
 
 /// [[restic_writing]] with its output read as it comes: each of restic's status lines handed to `progress` (and kept out
@@ -163,7 +186,7 @@ fn restic_streamed(
     script: str,
     log: ic.logfile.Log,
     progress: (std.json.Value) -> (),
-) -> bounded.Captured needs { Restic } fails { ic.Fail } {
+) -> Wrote needs { Restic } fails { ic.Fail } {
     let (name, line) = restic_args(slug, repo, mounts, script, .Yes)?
     // One status line every two seconds: restic's JSON default is sixty a second.
     let args: Vec<str> = ["run", "-e", "RESTIC_PROGRESS_FPS=0.5"]
@@ -176,8 +199,8 @@ fn restic_streamed(
     let ran = done?
     log.line(ran.stdout)
     log.line(ran.stderr)
-    after_stopped(slug, repo, ran.timed_out, tripped, log)?
-    ran
+    clear_stopped(slug, repo, ran.timed_out || tripped is .Some(_), log)
+    Wrote { ran, tripped }
 }
 
 /// Runs `work` with the repository's disk watched; a remote one's room is its host's to keep.
@@ -246,22 +269,16 @@ priv fn hear(line: [u8], mut kept: str, progress: (std.json.Value) -> ()) {
 
 /// A run stopped from outside, by its deadline or by its disk coming down to the floor, leaves its lock and the packs it
 /// wrote, which no snapshot holds. Both are cleared at once, so the disk gets back what the run took. The lock removed is
-/// that run's own: this side holds the sandbox's lock for every run into its repository, and the worker is gone. A run
-/// the disk stopped then fails, saying so.
-priv fn after_stopped(
-    slug: str,
-    repo: Repo,
-    timed_out: bool,
-    tripped: Option<ic.sandbox.backup_room.Tripped>,
-    log: ic.logfile.Log,
-) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
-    if (timed_out || tripped is .Some(_)) && !repo.location.is_remote() {
-        let _cleared = try restic(slug, repo, [], CLEAR_STOPPED, .Yes, log)
-    }
-    let .Some(stop) = tripped else { return }
-    fail ic.Fail {
-        said: "$slug's backup was stopped: ${stop.place} came down to ${ic.util.human_bytes(stop.floor)} free, the least a backup leaves there, and what it had written was cleared again. Free some space, or back up onto another drive with `ic sandbox backup $slug --to <folder>`.",
-    }
+/// that run's own: this side holds the sandbox's lock for every run into its repository, and the worker is gone.
+priv fn clear_stopped(slug: str, repo: Repo, stopped: bool, log: ic.logfile.Log)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    if stopped && !repo.location.is_remote() { let _cleared = try restic(slug, repo, [], CLEAR_STOPPED, .Yes, log) }
+}
+
+/// What a backup its disk stopped fails with.
+fn stopped_at_floor(slug: str, stop: ic.sandbox.backup_room.Tripped) -> str {
+    "$slug's backup was stopped: ${stop.place} came down to ${ic.util.human_bytes(stop.floor)} free, the least a backup leaves there, and what it had written was cleared again. Free some space, or back up onto another drive with `ic sandbox backup $slug --to <folder>`."
 }
 
 /// Why a backup into `location` should not start now: its folder's disk is already near the floor. A folder that is not

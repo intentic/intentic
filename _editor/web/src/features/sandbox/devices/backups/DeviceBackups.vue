@@ -29,22 +29,27 @@ import {
     standingWords,
     warningWords,
 } from "../../../../models/sandbox/devices/backups/deviceBackups";
+import { keptCount, rowTrouble, troubleWords } from "../../../../models/sandbox/devices/backups/backupGenerations";
 import { BACKUPS_ANCHOR } from "../../../../models/sandbox/devices/deviceLinks";
 import { type MachineRow, slugOfDaemonUrl } from "../../../../models/sandbox/devices/deviceRows";
 import PartGroup from "../PartGroup.vue";
 import DeviceOpFailure from "../runners/DeviceOpFailure.vue";
 import BackupRunNote from "./BackupRunNote.vue";
 import BackupToFolderDialog from "./BackupToFolderDialog.vue";
+import OutsideCopyRow from "./OutsideCopyRow.vue";
 import RecoveryKitDialog from "./RecoveryKitDialog.vue";
 import RestoreDialog from "./RestoreDialog.vue";
 import RunStateLine from "./RunStateLine.vue";
+import SandboxBackupsDialog from "./SandboxBackupsDialog.vue";
 import { useDeviceBackups } from "./useDeviceBackups";
 
 // A COMPUTER'S BACKUPS, ON ITS PAGE (2026-12-15): what a reader brings here before wiping the computer, answered in the
 // order they bring it. Backups are optional and cost disk, so nothing here asks for them: the one warning is a daily round
 // the owner turned on that has let a backup go days old. Then the daily round's switch, saying what it takes on this
-// disk or would; then each sandbox with its newest backup, when, how big here and where, and with `backup-delete` a way
-// to give that space back. The three acts of a reinstall are in the header: everything onto a drive, the keys into a kit
+// disk or would; with `backup-generations` the copy outside the computer (OutsideCopyRow.vue); then each sandbox with its
+// newest backup and how many are kept, opening its own backups: the looks at them, each by date, and the restore
+// (SandboxBackupsDialog.vue). From an older agent the row says where the one it keeps is, with `backup-delete` a way to
+// give that space back. The three acts of a reinstall are in the header: everything onto a drive, the keys into a kit
 // kept elsewhere, and on the fresh computer, everything back. Drawn only where the computer's agent backs up
 // (`backup-drive`); restoring needs `restore-create` as well. Linked to as `#backups` from a sandbox's Overview.
 
@@ -67,14 +72,28 @@ const busy = computed(() => backups.backups.busy.value || backups.restores.busy.
 const offline = computed(() => door.value?.online !== true);
 
 // Each row's picture: the logo this account gave the sandbox, by the slug its address carries.
-const { sandboxes: account } = useSandbox();
+const { sandboxes: account, daemonUrl } = useSandbox();
 const logoOf = (slug: string): string | null | undefined => account.value.find((sandbox) => slugOfDaemonUrl(sandbox.daemonUrl) === slug)?.image;
 
 const said = computed(() => new Map(rows.value.map((row) => [row.slug, standingWords(row.standing, readAt, backups.daily.value)])));
 const saidOf = (slug: string) => said.value.get(slug) ?? standingWords({ kind: `unknown` }, readAt, backups.daily.value);
 
 // What the round takes on this disk, or would: the switch's own line.
-const dailyLine = computed(() => dailyWords(backups.daily.value, dailyCost(rows.value, backups.daily.value)));
+const dailyLine = computed(() => dailyWords(backups.daily.value, dailyCost(rows.value, backups.daily.value), door.value?.generations === true));
+
+// One sandbox's own backups, open: the row as the newest reading has it, so a look or a yes shows in the box that asked.
+const showing = ref<string | undefined>(undefined);
+const shown = computed(() => rows.value.find((row) => row.slug === showing.value));
+const showOpen = ref(false);
+const show = (row: BackupRow): void => {
+    showing.value = row.slug;
+    showOpen.value = true;
+};
+const ownSlug = computed(() => slugOfDaemonUrl(daemonUrl.value));
+const troubleOf = (row: BackupRow): string | undefined => {
+    const trouble = rowTrouble(row);
+    return trouble === undefined ? undefined : troubleWords(trouble, machine.label, readAt);
+};
 
 // The daily round's switch: said as pressed until the computer's reading agrees, its press and refusal the computer's
 // run rather than this page's (useDeviceBackups.ts).
@@ -123,6 +142,11 @@ const deletingBusy = computed(() => backups.deletes.busy.value);
 const deleteFailure = computed(() => backups.deletes.failure.value);
 const deleted = computed(() => backups.deletes.said.value);
 const canDelete = (row: BackupRow): boolean => door.value?.deletes === true && row.bytes !== undefined;
+const deleteDetail = computed(() => {
+    const words = { size: formatBinaryBytes(deleting.value?.bytes), machine: machine.label };
+    const count = keptCount(deleting.value?.backups);
+    return count === undefined ? t(`sandbox.deviceBackups.delete.detail`, words) : t(`sandbox.deviceBackups.delete.severalDetail`, { ...words, count });
+});
 const confirmDelete = async (): Promise<void> => {
     const row = deleting.value;
     if (row === undefined || deletingBusy.value) {
@@ -224,30 +248,47 @@ onMounted(async () => {
                         @update:model-value="(on: boolean) => void toggleDaily(on)"
                     />
                 </template>
+                <template v-if="door.generations" #hint>{{ t(`sandbox.deviceBackups.daily.severalHint`) }}</template>
                 <template v-if="dailyFailure" #below>
                     <DeviceOpFailure :of="dailyFailure" :machine="machine.label" />
                 </template>
             </Row>
 
-            <Row v-for="row in rows" :key="row.slug" :title="row.name">
+            <OutsideCopyRow v-if="door.generations && rows.length > 0" :door="door" :name="machine.label" :rows="rows" :now="readAt" :generations="backups.generations" :held="offline || busy" />
+
+            <Row
+                v-for="row in rows"
+                :key="row.slug"
+                :title="row.name"
+                :interactive="door.generations"
+                :header-button="door.generations"
+                :chevron="door.generations"
+                indent
+                @header-click="show(row)"
+                @click="door.generations && show(row)"
+            >
                 <template #lead="{ mark }">
                     <SandboxLogo :image="logoOf(row.slug)" :name="row.name" :size="mark" />
                 </template>
                 <template #description>
                     <!-- Where it is, a path to type at that computer, is left out on a phone. -->
-                    <span class="flex min-w-0 items-baseline gap-1.5">
+                    <span class="flex min-w-0 items-baseline gap-x-1.5" :class="door.generations ? `flex-wrap` : ``">
                         <span class="shrink-0" :class="saidOf(row.slug).warn ? toneInk(`warning`) : ``">{{ saidOf(row.slug).when }}</span>
+                        <template v-if="keptCount(row.backups)">
+                            <span aria-hidden="true">·</span>
+                            <span class="shrink-0 tabular-nums">{{ t(`sandbox.deviceBackups.kept`, { count: keptCount(row.backups) }) }}</span>
+                        </template>
                         <template v-if="row.bytes !== undefined">
                             <span aria-hidden="true">·</span>
                             <span class="shrink-0 tabular-nums">{{ formatBinaryBytes(row.bytes) }}</span>
                         </template>
-                        <template v-if="saidOf(row.slug).where && !mobile">
+                        <template v-if="saidOf(row.slug).where && !mobile && !door.generations">
                             <span aria-hidden="true">·</span>
                             <span class="min-w-0 truncate font-mono" :title="saidOf(row.slug).where">{{ saidOf(row.slug).where }}</span>
                         </template>
                     </span>
                 </template>
-                <template v-if="canDelete(row)" #control>
+                <template v-if="canDelete(row) && !door.generations" #control>
                     <button
                         v-if="mobile"
                         type="button"
@@ -268,7 +309,8 @@ onMounted(async () => {
                         @click="deleting = row"
                     />
                 </template>
-                <template v-if="rowState(row.slug) || deleteFailure?.slug === row.slug" #below>
+                <template v-if="rowState(row.slug) || deleteFailure?.slug === row.slug || troubleOf(row)" #below>
+                    <p v-if="troubleOf(row)" :class="toneInk(`warning`, `text-xs`)">{{ troubleOf(row) }}</p>
                     <RunStateLine v-if="rowState(row.slug)" :state="rowState(row.slug) ?? RUN_WAITING" :running="backupRunning" />
                     <DeviceOpFailure v-if="deleteFailure?.slug === row.slug" :of="deleteFailure.notice" :machine="machine.label" />
                 </template>
@@ -280,13 +322,26 @@ onMounted(async () => {
         <BackupToFolderDialog v-model:open="backupOpen" :door="door" :name="machine.label" :count="rows.length" :seed="backups.lastFolder.value" @start="startBackup" />
         <ConfirmDialog
             :open="deleting !== undefined"
-            :header="t(`sandbox.deviceBackups.delete.header`, { name: deleting?.name ?? `` })"
-            :description="t(`sandbox.deviceBackups.delete.detail`, { size: formatBinaryBytes(deleting?.bytes), machine: machine.label })"
+            :header="door.generations ? t(`sandbox.deviceBackups.delete.severalHeader`, { name: deleting?.name ?? `` }) : t(`sandbox.deviceBackups.delete.header`, { name: deleting?.name ?? `` })"
+            :description="deleteDetail"
             :confirm-label="t(`ui.action.delete`)"
             confirm-icon="trash"
             :loading="deletingBusy"
             @cancel="deleting = undefined"
             @confirm="confirmDelete"
+        />
+        <SandboxBackupsDialog
+            v-if="shown"
+            v-model:open="showOpen"
+            :row="shown"
+            :door="door"
+            :name="machine.label"
+            :now="readAt"
+            :generations="backups.generations"
+            :own="shown.slug === ownSlug"
+            :held="offline || busy"
+            :removable="canDelete(shown)"
+            @remove="deleting = shown"
         />
         <RecoveryKitDialog v-model:open="kitOpen" :name="machine.label" :save="backups.saveKit" @saved="(file) => (kitSaved = file)" />
         <RestoreDialog
@@ -296,6 +351,7 @@ onMounted(async () => {
             :name="machine.label"
             :seed="backups.lastFolder.value"
             :read="backups.inFolder"
+            :dates="door.generations ? backups.generations.inFolder : undefined"
             :open-kit="backups.openKit"
             @start="backups.restore"
         />

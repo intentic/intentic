@@ -283,6 +283,7 @@ fn ours(kind: Kind, name: str) -> bool {
             "${ic.sandbox.nix_store.PREFIX}",
             "intentic-trashed-",
             "intentic-move-",
+            "intentic-backup-scratch-",
             "$LOGINS",
         ],
         .Network => ["intentic-workspace-"],

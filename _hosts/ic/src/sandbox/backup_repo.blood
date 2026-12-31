@@ -157,12 +157,12 @@ pub fn missing_here(slug: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// The names in `needed` that `present` lacks, in order.
-fn missing(needed: [str], present: [str]) -> Vec<str> {
+pub fn missing(needed: [str], present: [str]) -> Vec<str> {
     [name.clone() for name in needed if !present.any({ one => one == name })]
 }
 
 /// The credential variables set in this process's environment, by name ([[credential_names]]).
-fn names_here() -> Vec<str> needs { std.sys.Env } {
+pub fn names_here() -> Vec<str> needs { std.sys.Env } {
     let all: Vec<str> = [pair.0.clone() for pair in std.sys.Env.vars()]
     credential_names(all)
 }

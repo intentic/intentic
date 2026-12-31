@@ -1,6 +1,7 @@
+import { backupTroubleOwed } from "@intentic/sandbox-contract/schemas/backup-trouble";
 import type { IconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
-import { type BackupDoor, dailyOn } from "../../../../models/sandbox/devices/backups/deviceBackups";
+import { type BackupDoor, backupRows, dailyOn } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { MapPort } from "./useMachinePorts";
 
 // WHAT THE PICTURE SAYS A COMPUTER HAS BESIDE ITS SYSTEMS AND SANDBOXES (MapDoors.vue): what it lends this sandbox
@@ -45,16 +46,24 @@ const portDoor = (port: MapPort): MapDoor => {
     };
 };
 
-/** What the computer has beside its systems and sandboxes, in the picture's order. */
-export const mapDoors = (ports: readonly MapPort[], backups: BackupDoor | undefined): MapDoor[] => {
+// The daily round, or how many of its sandboxes have backups somebody has to look at.
+const backupState = (door: BackupDoor, daily: boolean | undefined, now: number): MapDoor[`state`] => {
+    const count = backupRows(door, now).filter(({ trouble }) => trouble !== undefined && backupTroubleOwed(trouble)).length;
+    if (count > 0) {
+        return { text: t(`sandbox.machineMap.toFix`, { count }, count), tone: `warning` };
+    }
+    return daily === undefined ? undefined : { text: daily ? t(`sandbox.machineMap.daily`) : onOff(false) };
+};
+
+/** What the computer has beside its systems and sandboxes, in the picture's order; its backups judged as of `now`. */
+export const mapDoors = (ports: readonly MapPort[], backups: BackupDoor | undefined, now: number): MapDoor[] => {
     const lent = ports.map(portDoor);
     if (backups === undefined) {
         return lent;
     }
     const daily = dailyOn(backups);
-    const word = daily === undefined ? undefined : daily ? t(`sandbox.machineMap.daily`) : onOff(false);
     return [
         ...lent,
-        { kind: `backups`, icon: `history`, label: t(`sandbox.deviceBackups.heading`), lit: daily !== false, state: word === undefined ? undefined : { text: word } },
+        { kind: `backups`, icon: `history`, label: t(`sandbox.deviceBackups.heading`), lit: daily !== false, state: backupState(backups, daily, now) },
     ];
 };

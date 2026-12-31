@@ -1,4 +1,4 @@
-import type { DEVICE_BACKUP_OP_NAMES } from "@intentic/sandbox-contract/schemas/device-backups";
+import type { DEVICE_BACKUP_GENERATION_OP_NAMES, DEVICE_BACKUP_OP_NAMES } from "@intentic/sandbox-contract/schemas/device-backups";
 import {
     type CardlessHost,
     type Device,
@@ -74,7 +74,7 @@ export function useDevices({ poll = true, wanted = true }: { poll?: MaybeRefOrGe
 const frameText = (line: Record<string, unknown>, key: string): string | undefined => (typeof line[key] === `string` ? line[key] : undefined);
 
 // Backup actions use the sandboxBackups routes.
-type ManagedSandboxOp = Exclude<DeviceSandboxOp, (typeof DEVICE_BACKUP_OP_NAMES)[number]>;
+type ManagedSandboxOp = Exclude<DeviceSandboxOp, (typeof DEVICE_BACKUP_OP_NAMES)[number] | (typeof DEVICE_BACKUP_GENERATION_OP_NAMES)[number]>;
 
 /** Takes a flow's lines as they arrive, each with what it says where the machine's ic said it in events. */
 export type FlowSink = (line: string, event?: IcEvent) => void;

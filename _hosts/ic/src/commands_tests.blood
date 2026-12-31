@@ -307,8 +307,17 @@ test "rollback takes an optional target and the watch and backup verbs parse" {
 test "a drive backup its kit and a restore that creates parse" {
     provide { std.sys.Env.Test } {
         assert verb("backup --all --to /mnt/usb --json")
-            == .Some(.Backup { slug: .None, repo: .None, to: .Some("/mnt/usb"), all: true, auto: false, json: true })
+            == .Some(.Backup { slug: .None, repo: .None, to: .Some("/mnt/usb"), all: true, outside: false, auto: false, json: true })
         assert verb("backup abc --repo /mnt/nas/x") is .Some(.Backup { repo: .Some(_), .. })
+        assert verb("backup abc --outside --auto --json") is .Some(.Backup { outside: true, auto: true, .. })
+        assert verb("backup abc --outside --to /mnt/usb") is .None
+        assert verb("backup-outside /mnt/nas --synced")
+            == .Some(.BackupOutside { place: .Some("/mnt/nas"), synced: true, json: false })
+        assert verb("backup-outside --json") == .Some(.BackupOutside { place: .None, synced: false, json: true })
+        assert verb("backup-check abc --auto --json")
+            == .Some(.BackupCheck { slug: .Some("abc"), auto: true, json: true })
+        assert verb("backup-accept abc") == .Some(.BackupAccept { slug: "abc", json: false })
+        assert verb("backups abc --snapshot 1234abcd --repo /mnt/usb/r --key-file /k --json") is .Some(.Backups { snapshot: .Some(_), repo: .Some(_), key_file: .Some(_), json: true, .. })
         assert verb("backup-delete gone-one --json") == .Some(.BackupDelete { slug: "gone-one", json: true })
         assert verb("backups-in /mnt/usb --json") == .Some(.BackupsIn { folder: "/mnt/usb", json: true })
         assert verb("backup-kit --out - --passphrase-stdin") is .Some(.BackupKit { .. })

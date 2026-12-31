@@ -14573,14 +14573,23 @@
                 "offAbout": "Wyłączone. Po włączeniu na tym dysku będzie jedna kopia każdego sandboxa: około {size}",
                 "failed": "Nie udało się zmienić codziennych kopii na {name}",
                 "turningOn": "Włączanie codziennych kopii na {name}",
-                "turningOff": "Wyłączanie codziennych kopii na {name}"
+                "turningOff": "Wyłączanie codziennych kopii na {name}",
+                "several": "7 dni i 4 tygodnie każdego sandboxa",
+                "severalKept": "7 dni i 4 tygodnie każdego sandboxa: {size} na tym dysku",
+                "severalAbout": "7 dni i 4 tygodnie każdego sandboxa: na początek około {size}",
+                "severalOff": "Wyłączone. Zachowywałyby 7 dni i 4 tygodnie każdego",
+                "severalOffAbout": "Wyłączone. Zachowywałyby 7 dni i 4 tygodnie: na początek około {size}",
+                "severalHint": "Raz dziennie każdy sandbox jest kopiowany na tym komputerze, zaszyfrowany. 10% dysku zostaje wolne: gdy się zapełnia, najstarsze kopie znikają pierwsze."
             },
             "delete": {
                 "header": "Usunąć kopię sandboxa {name}?",
                 "detail": "Zwalnia {size} na {machine}. Kopie zrobione do folderu zostają.",
                 "failed": "Nie udało się usunąć kopii sandboxa {name}",
                 "done": "Usunięto kopię sandboxa {name}: zwolniono {size}",
-                "deleting": "Usuwanie kopii sandboxa {name} na {machine}"
+                "deleting": "Usuwanie kopii sandboxa {name} na {machine}",
+                "open": "Usuń te kopie…",
+                "severalHeader": "Usunąć kopie sandboxa {name}?",
+                "severalDetail": "Znikną wszystkie na {machine} ({count}), co zwolni {size}. Kopie poza nim zostają."
             },
             "phase": {
                 "backingUp": "Kopiowanie",
@@ -14589,13 +14598,15 @@
                 "volumes": "Tworzenie wolumenów",
                 "files": "Przywracanie plików",
                 "creating": "Uruchamianie",
-                "tunnel": "Czekanie, aż adres odpowie"
+                "tunnel": "Czekanie, aż adres odpowie",
+                "restoring": "Zapisywanie jego plików"
             },
             "state": {
                 "done": "Gotowe",
                 "failed": "Nie udało się: {why}",
                 "skipped": "Pominięty: {why}",
-                "waiting": "Czeka na swoją kolej"
+                "waiting": "Czeka na swoją kolej",
+                "into": "W"
             },
             "run": {
                 "backingUp": "Kopiowanie sandboxów z {name}",
@@ -14655,7 +14666,108 @@
                 "kitFailed": "Nie udało się otworzyć zestawu odzyskiwania",
                 "kitOpened": "{count} klucz jest teraz na tym komputerze. | {count} klucze są teraz na tym komputerze. | {count} kluczy jest teraz na tym komputerze.",
                 "kitConflicts": "{count} klucz jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} klucze są teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} kluczy jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian.",
-                "start": "Przywróć {count} sandbox | Przywróć {count} sandboxy | Przywróć {count} sandboxów"
+                "start": "Przywróć {count} sandbox | Przywróć {count} sandboxy | Przywróć {count} sandboxów",
+                "otherDate": "Inna data…",
+                "date": "Data",
+                "datesFailed": "Nie udało się wypisać innych kopii"
+            },
+            "of": "Kopie sandboxa {name}",
+            "noneYet": "Nie ma jeszcze kopii.",
+            "noneHere": "Tu nie jest trzymana żadna. Ostatnia trafiła do {where}.",
+            "kept": "zachowane: {count}",
+            "keptHere": "Na {name}",
+            "keptOutside": "Poza {name}",
+            "outside": {
+                "row": "Kopia poza tym komputerem",
+                "none": "Brak: gdy dysk padnie, przepadną też kopie na nim",
+                "declined": "Nie jest trzymana",
+                "byHand": "Najnowsza {ago}, zrobiona ręcznie",
+                "nothingYet": "Jeszcze nic nie skopiowano",
+                "newest": "Najnowsza {ago}",
+                "late": "{names} nie ma tam kopii z ostatniego tygodnia. | {names} nie mają tam kopii z ostatniego tygodnia. | {names} nie mają tam kopii z ostatniego tygodnia.",
+                "choose": "Wybierz miejsce…",
+                "change": "Zmień…",
+                "notNeeded": "Niepotrzebna",
+                "copyNow": "Skopiuj teraz",
+                "title": "Kopia poza {name}",
+                "lead": "Raz dziennie każdy sandbox z {name}, zaszyfrowany, do folderu na innym dysku albo w udziale sieciowym.",
+                "synced": "Coś innego kopiuje ten folder poza komputer",
+                "set": "Trzymaj tam kopię",
+                "stop": "Nie trzymaj kopii",
+                "setting": "Ustawianie miejsca na kopię poza {name}",
+                "failed": "Nie udało się ustawić miejsca na kopię poza {name}",
+                "copying": "Kopiowanie sandboxów z {name} na zewnątrz"
+            },
+            "doubt": {
+                "noWorkspace": "Bez obszaru roboczego",
+                "partial": "Brakuje części plików",
+                "smaller": "Dużo mniejsza niż poprzednia"
+            },
+            "look": {
+                "check": "Odczyt kontrolny",
+                "test": "Próba przywracania",
+                "now": "Sprawdź teraz",
+                "neverChecked": "Jeszcze nie: co tydzień odczytywana jest część",
+                "neverTried": "Jeszcze nie: co tydzień przywracana jest próbka",
+                "part": "część {part} z {parts}",
+                "whole": "{ago}, nic nie jest uszkodzone",
+                "wholePart": "{ago}, nic nie jest uszkodzone ({part})",
+                "damaged": "Uszkodzona, wykryto {ago}. {why}",
+                "restored": "{ago}, przywrócono {files}",
+                "restoredWithDatabase": "{ago}, przywrócono {files} i otwarto bazę danych",
+                "failed": "Nie powiodła się {ago}. {why}",
+                "waited": "Ostatnie sprawdzenie odłożono {ago}: {why}.",
+                "gaveUp": "{count} starsza kopia zniknęła {ago}, żeby nie zapełnić dysku. | {count} starsze kopie zniknęły {ago}, żeby nie zapełnić dysku. | {count} starszych kopii zniknęło {ago}, żeby nie zapełnić dysku.",
+                "accept": "Tak ma być",
+                "accepting": "Potwierdzanie najnowszej kopii sandboxa {name}",
+                "acceptFailed": "Nie udało się potwierdzić najnowszej kopii sandboxa {name}",
+                "checking": "Sprawdzanie kopii sandboxa {name}",
+                "checked": "Kopie sandboxa {name} są w porządku",
+                "checkedBad": "Kopie sandboxa {name} wymagają uwagi",
+                "checkFailed": "Nie udało się sprawdzić kopii sandboxa {name}"
+            },
+            "trouble": {
+                "outsideNone": "Nie ma kopii tego sandboxa poza {device}. Wybierz na nią miejsce",
+                "outsideOld": "Brak nowej kopii poza {device} od {date}",
+                "old": "Najnowsza kopia na {device} jest z {date}",
+                "noWorkspace": "Najnowsza kopia na {device} nie ma obszaru roboczego. Wcześniejsze zostają",
+                "partial": "W najnowszej kopii na {device} brakuje plików, których nie dało się odczytać. Wcześniejsze zostają",
+                "smaller": "Najnowsza kopia na {device} jest dużo mniejsza niż poprzednia. Starsze zostają",
+                "restoreFailed": "Najnowszej kopii na {device} nie udało się przywrócić na próbę",
+                "damaged": "Kopia na {device} jest uszkodzona. Zrób nową w innym folderze",
+                "damagedOutside": "Kopia poza {device} jest uszkodzona. Wybierz na nią inne miejsce"
+            },
+            "held": {
+                "heading": "Co zawiera",
+                "files": "{count} plik | {count} pliki | {count} plików",
+                "folders": "Foldery",
+                "foldersMore": "{folders} i jeszcze {count} | {folders} i jeszcze {count} | {folders} i jeszcze {count}",
+                "loose": "{count} plik, bez folderów | {count} pliki, bez folderów | {count} plików, bez folderów",
+                "nothing": "Nic: obszar roboczy jest pusty",
+                "conversations": "Rozmowy",
+                "in": "Są w niej",
+                "out": "Nie ma ich w niej",
+                "failed": "Nie udało się odczytać, co zawiera"
+            },
+            "back": {
+                "title": "Kopia z {moment}",
+                "where": "Przywróć",
+                "folderTitle": "Do nowego folderu",
+                "folderNote": "Do przejrzenia albo wzięcia plików. {name} zostaje bez zmian.",
+                "overTitle": "Na {name}",
+                "overNote": "Jego pliki i rozmowy wracają do tamtej chwili.",
+                "under": "Utwórz folder w, na {name}",
+                "restore": "Przywróć",
+                "restoreOver": "Przywróć…",
+                "sure": "Cofnąć {name} do {moment}?",
+                "lost": "{name} zatrzyma się, kopia zostanie na niego zapisana i ruszy ponownie. To, co od tamtej pory zmieniło się w jego plikach i rozmowach, przepadnie; pliki utworzone później zostaną.",
+                "ownPage": "Ta strona straci go na te kilka minut i sama wróci.",
+                "toFolder": "Zapisywanie kopii sandboxa {name} z {moment} do folderu na {machine}",
+                "inFolder": "Kopia sandboxa {name} z {moment} jest w folderze na {machine}",
+                "over": "Cofanie {name} do {moment}",
+                "restored": "{name} wrócił do {moment} i startuje",
+                "away": "{name} jest zatrzymany, dopóki kopia jest na niego zapisywana, i sam wróci.",
+                "failed": "Nie udało się przywrócić kopii sandboxa {name}"
             }
         },
         "autosaveNotice": {

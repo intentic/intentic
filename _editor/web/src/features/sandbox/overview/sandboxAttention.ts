@@ -1,6 +1,7 @@
 import type { IconName } from "@intentic/ui";
 import type { ViewBadge } from "@intentic/extension-api";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
+import { parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import type { NeedsYouRow } from "@intentic/sandbox-contract/schemas/needs-you";
 import { formatBytes, timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -14,7 +15,8 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { here, page } from "../../../lib/routes/links";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { problemSentence } from "../../../models/changes/backup/backupWords";
-import { syncRoute } from "../../../models/sandbox/devices/deviceLinks";
+import { troubleWords } from "../../../models/sandbox/devices/backups/backupGenerations";
+import { BACKUPS_ANCHOR, syncRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { contactsPath } from "../../../models/sandbox/sandboxNav";
@@ -140,6 +142,13 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
     gpu: () => ({ icon: `exclamation-triangle`, tone: `warning`, message: t(`sandbox.sandboxAttention.gpuPaused`), to: here(page.sandboxSettings()) }),
     away: (row) => ({ icon: `desktop`, tone: `warning`, message: awayMessage(row), to: here(page.devices()) }),
     ciDisk: (row) => ({ icon: `database`, tone: `warning`, message: ciDiskMessage(row), to: here(page.devices()) }),
+    // Its Backups section, where each of them is put right; a computer with no place for a copy outside it is only asked.
+    hostBackup: ({ device, trouble }) => ({
+        icon: `history`,
+        tone: trouble.kind === `outsideNone` ? `info` : `warning`,
+        message: troubleWords(trouble, device, Date.now()),
+        to: here(page.devices({ query: { device: parseHostConnection(device).card }, hash: BACKUPS_ANCHOR })),
+    }),
     // The Changes panel, where its one press is.
     backup: (row, { several, audience }) => ({
         icon: `cloud-upload`,

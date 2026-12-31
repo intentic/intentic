@@ -55,6 +55,7 @@ import { hostLedgerDoor, hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
 import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroup } from "../system/resources/cgroup.js";
+import { BACKUP_CARE_EVERY_MS, BACKUP_CARE_WARMUP_MS } from "../hosts/backup-care/backup-care.js";
 import { CI_DISK_EVERY_MS } from "../hosts/ci-disk/ci-disk-watch.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
@@ -365,12 +366,35 @@ const startCiDisks = (services: BootPhase["services"]): (() => void) => {
     );
 };
 
-// What the sandbox follows of the owner's computers: their sound and cameras, the disks CI fills on them, those that go
+// This sandbox's backups on the computer that runs it, judged by what that computer lists (hosts/backup-care/backup-care.ts).
+const startBackupCare = (services: BootPhase["services"]): (() => void) => {
+    const restored = services.backupCare.restore();
+    return whileHostsConnected(
+        () => services.hostHub.connected(),
+        () => {
+            // allow(product-polling): the computer lists its sandboxes only when asked, and what is judged is days old by
+            // nature; one ask in half an hour of the one computer this runs on, only while it is connected.
+            const rounds = startPeriodic({
+                warmupMs: BACKUP_CARE_WARMUP_MS,
+                everyMs: BACKUP_CARE_EVERY_MS,
+                run: async () => {
+                    await restored;
+                    await services.backupCare.round();
+                },
+                onError: (error) => services.logger.warn({ err: error }, "backup care: this sandbox's backups could not be judged; the next round tries again"),
+            });
+            return () => rounds.dispose();
+        },
+    );
+};
+
+// What the sandbox follows of the owner's computers: their sound and cameras, the disks CI fills on them, this sandbox's backups there, those that go
 // away and stay away, told once and cleared on return (hosts/away/computer-away.ts), and when they may copy the sandbox's
 // own state, where a person asked for that (hosts/sync/state-copy.ts).
 const startComputers = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
     startAudio(services, shutdown);
     shutdown.push(startCiDisks(services));
+    shutdown.push(startBackupCare(services));
     shutdown.push(services.stateCopy.start((listener) => onSettingsFileChange(services.sandboxSettings, listener)));
     const stopAway = services.computersAway.start(services.hostHub.watch, services.hostHub.connected());
     shutdown.push(() => void stopAway.then((stop) => stop()));

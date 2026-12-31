@@ -1,0 +1,198 @@
+/// The command lines that look after a repository at leisure, and what is read off their answers: a part of its data
+/// read back, and a sample of it restored.
+namespace ic.sandbox.backup
+
+/// The exit of a leisurely run that did not start, or stopped, because the computer is busy...
+const PRESSED: i32 = 75
+/// ...and of one for which the disk has no room.
+const NO_ROOM: i32 = 76
+
+/// `script` run only while the computer has time for it: at the lowest priority the kernel has for the processor and the
+/// disk, not begun while programs have waited on memory, the disk or the processor over the last minute
+/// (`/proc/pressure`, or the load where a kernel does not keep it), and ended when they begin to wait on memory. Where
+/// Docker runs in a machine of its own, that machine's is what is read, since that is where this runs.
+fn at_leisure(script: str) -> str {
+    let over = """
+        over() { awk -v k="$$2" -v f="$$3" -v m="$$4" '$$1 == k { split($$f, a, "="); if (a[2] + 0 > m) bad = 1 } END { exit !bad }' "/proc/pressure/$$1" 2>/dev/null; }
+        """
+    let busy = """
+        if over memory some 3 10 || over io full 3 25 || over cpu some 3 60; then exit $PRESSED; fi
+        if [ ! -r /proc/pressure/cpu ] && awk -v n="$$(nproc)" '{ exit !($$1 > n) }' /proc/loadavg; then exit $PRESSED; fi
+        """
+    let watched = """
+        ( while sleep 10; do if over memory full 2 10; then kill -USR1 $$$$; exit; fi; done ) &
+        trap 'exit $PRESSED' USR1
+        """
+    "renice -n 19 $$$$ >/dev/null 2>&1; ionice -c 3 -p $$$$ >/dev/null 2>&1\n$over\n$busy\n$watched\n( $script ) & wait $$!; exit $$?"
+}
+
+/// One part of `parts` of the repository's data read back and held to its checksums, and the whole of its index and
+/// folders with it. It takes no lock, so it never stands in a backup's way.
+fn check_script(part: u64, parts: u64) -> str {
+    at_leisure("restic check --no-lock --json --read-data-subset=$part/$parts")
+}
+
+/// What a check came to.
+@derive(Eq, Show)
+enum Checked {
+    Whole,
+    Damaged { said: str },
+    /// It says nothing of the repository: the computer was busy, a backup took its place, it could not be opened.
+    Unsaid { why: str },
+}
+
+/// What a leisurely run that ended without an answer is said to have waited for; `.None` for any other end.
+fn waited_for(ran: bounded.Captured) -> Option<str> {
+    if ran.timed_out { return .Some("it did not finish in time") }
+    let code = ran.code ?? 137
+    if code == PRESSED { return .Some("this computer was busy") }
+    if code == NO_ROOM { return .Some("the disk has no room to restore a sample into") }
+    // Removed from outside: a backup is let past ([[restic_args]]), and so is an `ic uninstall`.
+    if code == 137 || code == 143 { return .Some("a backup needed the repository") }
+    .None
+}
+
+fn checked_of(ran: bounded.Captured) -> Checked {
+    if waited_for(ran) is .Some(why) { return .Unsaid { why } }
+    if finished(ran) { return .Whole }
+    // A repository that does not open, or answer, ends as badly as a damaged one: only the count of errors tells.
+    let errors = 0u64
+    for line in ran.stdout.lines() {
+        let .Some(said) = ic.json.parse(line) else { continue }
+        errors += ic.json.count(said, "/num_errors") ?? 0
+    }
+    let first = ""
+    for line in ran.stderr.lines() {
+        let .Some(said) = ic.json.parse(line) else { continue }
+        if ic.json.text(said, "/message_type") == .Some("error") && first.len() == 0 {
+            first = ic.util.clip(ic.util.trimmed(ic.json.text(said, "/message") ?? ""), 200)
+        }
+    }
+    if errors > 0 && ran.stderr.contains("contains errors") {
+        return .Damaged { said: if first.len() > 0 { first } else { "restic found $errors errors" } }
+    }
+    .Unsaid { why: "restic could not read the repository" }
+}
+
+/// How many files of the workspace, and of the sandbox's history, a restore test brings back...
+const SAMPLE: u64 = 25
+/// ...none of them larger than this.
+const SAMPLE_BYTES: u64 = 8 * 1024 * 1024
+/// What a restore test leaves free on Docker's disk beside what it restores.
+const SCRATCH_SPARE: u64 = 4 * 1024 * 1024 * 1024
+
+/// Where a restore test puts what it restores, in its containers.
+const SCRATCH: str = "/scratch"
+
+/// A sample of a snapshot restored into the scratch volume: files drawn at random from the workspace and from the
+/// history, and the conversation database, each held to its checksum by restic. What was drawn is left beside them, a
+/// JSON line per file with what the snapshot says of it. A name restic or the shell would read as a pattern is not drawn.
+fn sample_script(slug: str, snapshot: str) -> str {
+    let snap = "--host ${quoted(slug)} ${quoted(snapshot)}"
+    let plain = r#"select(.path | test("[\\\\*?\\[\\]$\\n\\r]|^\\s|\\s$") | not)"#
+    let small = r#"(.path | test("^/src/(work|history)/")) and .size > 0 and .size <= MOST_BYTES and (.path | test("\\.(db|sqlite)(-wal|-shm)?$") | not)"#
+        .replace("MOST_BYTES", "$SAMPLE_BYTES")
+    let database = r#"(.path | test("^/src/history/(\\.ic/backup/)?conversations\\.db(-wal|-shm)?$"))"#
+    let filter = "select(.type == \"file\") | $plain | select(($small) or $database) | {path, size, mtime, ctime, database: $database}"
+    let draw = "BEGIN { srand() } /\"database\":true/ { print; next } { k = index($$0, \"\\\"path\\\":\\\"/src/work/\") ? 0 : 1; n[k]++; i = n[k] <= $SAMPLE ? n[k] : int(rand() * n[k]) + 1; if (i <= $SAMPLE) row[k, i] = $$0 } END { for (at in row) print row[at] }"
+    let steps: Vec<str> = [
+        "set -o pipefail",
+        "restic ls --json --no-lock $snap | jq -c ${quoted(filter)} | awk ${quoted(draw)} > $SCRATCH/sample.jsonl || exit 1",
+        "need=$$(jq -s 'map(.size) | add // 0' $SCRATCH/sample.jsonl)",
+        "free=$$(df -Pk $SCRATCH | awk 'NR == 2 { print $$4 }')",
+        "[ $$((need / 1024 + ${SCRATCH_SPARE / 1024})) -lt \"$$free\" ] || exit $NO_ROOM",
+        "jq -r .path $SCRATCH/sample.jsonl > /tmp/drawn",
+        "restic restore --no-lock --quiet --verify $snap --include-file /tmp/drawn --target $SCRATCH/files >/dev/null",
+    ]
+    at_leisure(std.text.join(steps, "\n"))
+}
+
+/// The restored database opened and read through (`PRAGMA quick_check`), and each restored file held to the size the
+/// snapshot says and hashed, by the `node` of the sandbox's own image. One line of JSON: how many files came back, which
+/// did not, and what SQLite said (`null` where the snapshot holds no database).
+const OPEN_SCRIPT: str = r#"
+const fs = require('node:fs'), crypto = require('node:crypto');
+const rows = fs.readFileSync('/scratch/sample.jsonl', 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+const missing = [];
+const hashes = {};
+for (const row of rows) {
+    const at = '/scratch/files' + row.path;
+    if (!fs.existsSync(at) || fs.statSync(at).size !== row.size) { missing.push(row.path); continue; }
+    if (!row.database) hashes[row.path] = crypto.createHash('sha256').update(fs.readFileSync(at)).digest('hex');
+}
+fs.writeFileSync('/scratch/hashes.json', JSON.stringify(hashes));
+let database = null;
+const file = ['/src/history/.ic/backup/conversations.db', '/src/history/conversations.db'].map((path) => '/scratch/files' + path).find((path) => fs.existsSync(path));
+if (file !== undefined) {
+    try {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(file);
+        const said = db.prepare('PRAGMA quick_check(1)').all().map((row) => Object.values(row)[0]).join('; ');
+        const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get().n;
+        db.close();
+        database = said !== 'ok' ? said : tables > 0 ? 'ok' : 'it holds no tables';
+    } catch (error) { database = String(error.message ?? error); }
+}
+console.log(JSON.stringify({ files: rows.length - missing.length, missing: missing.slice(0, 5), database }));
+"#
+
+/// The restored files held against the sandbox's own that have not changed since the snapshot: the same size, and the
+/// same moments of change down to the nanosecond. One line of JSON: how many were compared, and which differ.
+const COMPARE_SCRIPT: str = r#"
+const fs = require('node:fs'), crypto = require('node:crypto');
+const rows = fs.readFileSync('/scratch/sample.jsonl', 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+const hashes = JSON.parse(fs.readFileSync('/scratch/hashes.json', 'utf8'));
+const nanos = (text) => BigInt(Date.parse(text.slice(0, 19) + 'Z')) * 1000000n + BigInt((/\.(\d+)/.exec(text)?.[1] ?? '').padEnd(9, '0').slice(0, 9));
+let compared = 0;
+const different = [];
+for (const row of rows) {
+    if (hashes[row.path] === undefined) continue;
+    const live = '/live' + row.path;
+    const same = () => { const now = fs.lstatSync(live, { bigint: true, throwIfNoEntry: false }); return now !== undefined && now.isFile() && now.size === BigInt(row.size) && now.mtimeNs === nanos(row.mtime) && now.ctimeNs === nanos(row.ctime); };
+    if (!same()) continue;
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(live)).digest('hex');
+    if (!same()) continue;
+    compared += 1;
+    if (hash !== hashes[row.path]) different.push(row.path);
+}
+console.log(JSON.stringify({ compared, different: different.slice(0, 5) }));
+"#
+
+/// What a restore test came to.
+@derive(Eq, Show)
+struct Restored {
+    files: u64 = 0
+    /// How many were held against the sandbox's own unchanged files; `.None` when that could not be done.
+    compared: Option<u64> = .None
+    /// `ok`, what SQLite said was wrong, or `.None` for a snapshot without a database.
+    database: Option<str> = .None
+    /// Why the backup would not have restored well.
+    wrong: Option<str> = .None
+}
+
+/// Reads the answer of [[OPEN_SCRIPT]]; `.None` when it is none.
+fn restored_of(stdout: str) -> Option<Restored> {
+    let said = ic.json.parse(stdout.trim())?
+    let out = Restored { files: ic.json.count(said, "/files")?, database: ic.json.text(said, "/database") }
+    let missing = ic.json.list(said, "/missing")
+    if missing.len() > 0 {
+        out.wrong = .Some("${missing[0].as_str() ?? "a file"} did not come back")
+    } else if out.database is .Some(database) && database != "ok" {
+        out.wrong = .Some("its conversation database does not open: ${ic.util.clip(ic.util.visible(database), 160)}")
+    } else if out.files == 0 {
+        out.wrong = .Some("it holds no files")
+    }
+    .Some(out)
+}
+
+/// Adds the answer of [[COMPARE_SCRIPT]].
+fn Restored.held_against(restored: Restored, stdout: str) -> Restored {
+    let out = restored.clone()
+    let said = ic.json.parse(stdout.trim()) ?? .Null
+    out.compared = ic.json.count(said, "/compared")
+    let different = ic.json.list(said, "/different")
+    if out.wrong is .None && different.len() > 0 {
+        out.wrong = .Some("${different[0].as_str() ?? "a file"} came back different from the sandbox's own")
+    }
+    out
+}

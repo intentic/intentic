@@ -117,9 +117,10 @@ fn backups(mut tally: Tally, known: Known, dry_run: bool) needs { ic.Device } {
         match fate {
             .Keep { why } => {
                 journal.note("backups of $slug: keep — $why")
-                // One kept is one backup: a repository of older ones is trimmed to its newest.
-                if ic.sandbox.backup.trim_to_one(slug) is .Some(freed) {
-                    journal.note("backups of $slug: trimmed to the newest, ${gigabytes(freed)} GB given back")
+                ic.sandbox.backup.sweep_scratch(slug)
+                // Its older generations go as the disk fills up, whether or not it is backed up any more.
+                if ic.sandbox.backup.tend_daily(slug) is .Some(freed) {
+                    journal.note("backups of $slug: older ones given up for room, ${gigabytes(freed)} GB given back")
                     tally.trimmed.push((slug.clone(), freed))
                 }
             },

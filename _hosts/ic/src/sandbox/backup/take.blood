@@ -1,5 +1,5 @@
-/// A backup taken: into the repository it went into before or nowhere, self-contained, and the older one let go only
-/// once the new one is whole.
+/// A backup taken: into the repository it went into before or nowhere, self-contained, and older ones let go only once
+/// the new one is whole ([[ic.sandbox.backup.tend]]).
 namespace ic.sandbox.backup
 
 /// The volumes a backup reads: what the sandbox's container (live or parked) mounts, else the names the run contract
@@ -41,9 +41,18 @@ priv fn stage_database(container: str) -> bool needs { ic.docker.Cli } {
 priv fn open_repository(slug: str, repo: Repo, log: ic.logfile.Log)
     needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
 {
-    let home = ic.logfile.intentic_home()
-    let known = ic.sandbox.backup_target.recorded_in(home, slug, repo.location)
     let own = repo.location == ours(slug)
+    let expected = !own && last_full(slug, repo.location) is .Some(_)
+    let record = ic.sandbox.backup_target.file_in(ic.logfile.intentic_home(), slug)
+    open_recorded(slug, repo, own, expected, record, log)?
+}
+
+/// [[open_repository]] for any repository of a sandbox's, what it is being recorded in the file `record`. `own` is ic's
+/// own folder; `expected` says that a backup went into this one before, whatever is recorded.
+fn open_recorded(slug: str, repo: Repo, own: bool, expected: bool, record: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let known = ic.sandbox.backup_target.recorded_at(record, repo.location)
     let rules = if own { Option<ic.sandbox.backup_target.Identity>.None } else { known.clone() }
     let filesystem: Option<str> = .None
     if repo.location is .Folder { path } {
@@ -56,7 +65,6 @@ priv fn open_repository(slug: str, repo: Repo, log: ic.logfile.Log)
             fail ic.Fail { said: target_refused(slug, repo.location, why) }
         }
     }
-    let expected = !own && last_full(slug, repo.location) is .Some(_)
     let found = config_in(restic(slug, repo, [], "restic cat config", .No, log)?)
     let id = match ic.sandbox.backup_target.opened(rules, expected, found) {
         .Use { id } => id.clone(),
@@ -76,72 +84,13 @@ priv fn open_repository(slug: str, repo: Repo, log: ic.logfile.Log)
     let identity =
         ic.sandbox.backup_target.Identity { repo: repo.location.spelled(), repository_id: id, filesystem }
     if known == .Some(identity.clone()) { return }
-    if (try ic.sandbox.backup_target.record_in(home, slug, identity)) is .Err(e) {
+    if (try ic.sandbox.backup_target.record_at(record, identity)) is .Err(e) {
         ic.ui.Screen.warn("$slug's backup repository was not recorded, so a later run cannot tell it from another: ${e.said}")
     }
 }
 
 priv fn config_in(ran: bounded.Captured) -> ic.sandbox.backup_target.Config {
     ic.sandbox.backup_target.config_of(if ran.timed_out { .None } else { ran.code }, ran.stdout)
-}
-
-/// Every snapshot of this sandbox but the newest forgotten and pruned. Never stopped at the disk's floor, since it is
-/// what gives the disk back: with the disk already near it the prune only deletes, rather than first writing the packs
-/// it repacks. The caller knows that the newest is whole.
-pub fn forget_old(slug: str, repo: Repo, log: ic.logfile.Log)
-    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
-{
-    let tight = short_of_room(repo.location) is .Some(_)
-    // One that fails leaves more than is needed, and the log says why; the next backup tries again.
-    let _forgotten = try restic(slug, repo, [], forget_script(slug, tight), .Yes, log)
-}
-
-/// The snapshots ic's own repository of a sandbox holds, read off its folder: restic writes one file per snapshot, named
-/// by its id.
-priv fn snapshots_held(slug: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
-    [entry.name.clone() for entry in ic.files.list(ic.files.join(repo_dir(slug), "snapshots"))]
-}
-
-/// Whether the newest snapshot in ic's own repository is the one the last full backup finished with. A run that failed
-/// can leave one that lacks files, and before an update ic once took snapshots of its state alone: with either on top,
-/// letting the others go would let the sandbox's only whole backup go.
-priv fn newest_is_whole(slug: str, held: [str]) -> bool needs { std.sys.Env, std.sys.Fs } {
-    let .Some(marker) = marker_of(ic.files.text(last_path(slug)) ?? "") else { return false }
-    if last_full_into(marker, ours(slug), repo_dir(slug)) is .None { return false }
-    let folder = ic.files.join(repo_dir(slug), "snapshots")
-    let newest = ""
-    let at = 0u64
-    let tied = false
-    for id in held {
-        let .Some(stat) = ic.files.stat(ic.files.join(folder, id)) else { return false }
-        let taken = ms_of(stat.modified)
-        if newest.len() > 0 && taken == at { tied = true }
-        if newest.len() == 0 || taken > at { newest = id.clone(); at = taken; tied = false }
-    }
-    // Copied without their times: which one restic would keep is not known here.
-    if tied { return false }
-    if marker.snapshot is .Some(id) { newest.starts_with(id) } else { at <= marker.at }
-}
-
-/// Trims a repository from before one backup was all one kept to its newest snapshot, and measures every one (tidy,
-/// daily). Answers the bytes given back; `.None` when it held one or none, has no key here, or its newest snapshot is
-/// not known to be a whole backup, which the next backup that finishes settles.
-pub fn trim_to_one(slug: str) -> Option<u64> needs { ic.Device } {
-    let held = snapshots_held(slug)
-    let repo = Repo { location: ours(slug), key: key_path(slug) }
-    if held.len() <= 1 || !ic.files.exists(repo.key) || !newest_is_whole(slug, held) {
-        if held_bytes(slug) is .None && is_held(slug) { measure_held(slug) }
-        return .None
-    }
-    let before = ic.util.folder_bytes(repo_dir(slug)) ?? 0
-    let log = match move (try ic.logfile.Log.create_named("backup", "backup-$slug")) {
-        .Ok(made) => made,
-        .Err(_) => return .None,
-    }
-    defer log.close()
-    forget_old(slug, repo, log)
-    let after = measure_held(slug)
-    if snapshots_held(slug).len() <= 1 { .Some(before.saturating_sub(after)) } else { .None }
 }
 
 /// A one-off drive repository opened, or made where the folder holds none. Nothing is recorded: it is never the daily
@@ -177,8 +126,8 @@ pub struct Taken {
     container: str
 }
 
-/// Takes a backup into `location`, the one it keeps from then on. Answers the snapshot's id. The caller holds the
-/// sandbox's lock.
+/// Takes a backup into `location`, the repository its generations are kept in. Answers the snapshot's id. The caller
+/// holds the sandbox's lock.
 fn take(slug: str, reason: str, location: ic.sandbox.backup_repo.Location) -> str
     needs { ic.Device } fails { ic.Fail }
 {
@@ -187,7 +136,14 @@ fn take(slug: str, reason: str, location: ic.sandbox.backup_repo.Location) -> st
     defer log.close()
     let repo = Repo { location: location.clone(), key: ensure_key(slug)? }
     open_repository(slug, repo, log)?
-    let taken = take_into(slug, reason, repo, log, false, { _ => () })?
+    let known = partial_ids(slug).len()
+    let tried = try take_into(slug, reason, repo, log, false, { _ => () })
+    if tried is .Err(_) && partial_ids(slug).len() != known {
+        // A sandbox with a file that never reads ends every day so: what those runs leave is kept to the policy too, and
+        // a snapshot doubted lets no whole one go.
+        settle(slug, repo, log)
+    }
+    let taken = tried?
     // Said on the sandbox's own volume, where every side reads it: tidy on another side removes its own stale copy of
     // this sandbox once this, the keeping side's, is newer than it.
     if taken.container.len() > 0 {
@@ -195,12 +151,21 @@ fn take(slug: str, reason: str, location: ic.sandbox.backup_repo.Location) -> st
         ic.sandbox.inside.write_stamped(taken.container, BACKUP_FILE, body)
     }
     // Without the marker the next run takes one more backup; the one just taken is no worse for it.
-    let body = last_full_body(ic.util.now_ms(), repo.location.spelled(), .Some(taken.snapshot.clone()))
+    let own = repo.location != ours(slug) && !outlives(repo.location)
+    let body = last_full_body(ic.util.now_ms(), repo.location.spelled(), .Some(taken.snapshot.clone()), own)
     let _written = try ic.files.replace(last_path(slug), body)
-    forget_old(slug, repo, log)
-    if repo.location == ours(slug) { measure_held(slug) }
+    settle(slug, repo, log)
     taken.snapshot.clone()
 }
+
+/// The daily repository tended and written down.
+priv fn settle(slug: str, repo: Repo, log: ic.logfile.Log) needs { ic.Device } {
+    if tend(slug, repo, log) is .Some(held) { write_generations(slug, repo.location, held) }
+    if repo.location == ours(slug) { let _bytes = measure_held(slug) }
+}
+
+/// restic's exit when it took a snapshot without files it could not read.
+const UNREADABLE: i32 = 3
 
 /// One backup of the sandbox's volumes into an opened repository: its at-rest key and its definition sealed into the
 /// snapshot ([[ic.sandbox.backup_seal]]), the conversation database staged consistently. With `streamed`, `progress` is
@@ -214,6 +179,7 @@ pub fn take_into(
     progress: (std.json.Value) -> (),
 ) -> Taken needs { ic.Device } fails { ic.Fail } {
     let (work, history) = both_sources(slug)?
+    let _gave_up = make_room(slug, repo, log)
     if short_of_room(repo.location) is .Some(why) {
         fail ic.Fail {
             said: "Nothing was backed up: $why. Free some space, or back up onto another drive with `ic sandbox backup $slug --to <folder>`.",
@@ -233,16 +199,39 @@ pub fn take_into(
         mounts.push(ic.docker.bind_spec(file, "${ic.sandbox.backup_seal.DEFINITION_FILE}:ro")?)
     }
     let script = backup_script(slug, staged, reason, sealed, streamed)
-    let ran = if streamed {
-        restic_streamed(slug, repo, mounts, script, log, { status => progress(status) })?
-    } else {
-        restic_writing(slug, repo, mounts, script, log)?
+    let wrote = written(slug, repo, mounts, script, streamed, { status => progress(status) }, log)?
+    // Its disk came down to the floor in the middle of it: older generations go before the backup does.
+    if wrote.tripped is .Some(_) && give_up_all(slug, repo, log) > 0 {
+        wrote = written(slug, repo, mounts, script, streamed, { status => progress(status) }, log)?
+    }
+    if wrote.tripped is .Some(stop) { fail ic.Fail { said: stopped_at_floor(slug, stop) } }
+    let ran = wrote.ran
+    if ran.code == .Some(UNREADABLE) && snapshot_of(ran.stdout) is .Some(id) {
+        note_partial(slug, id)
+        fail ic.Fail { said: "the backup of $slug did not finish: it went without files that could not be read. Log: ${log.path}" }
     }
     if !finished(ran) {
         let late = if ran.timed_out { " in time" } else { "" }
         fail ic.Fail { said: "the backup of $slug did not finish$late. Log: ${log.path}" }
     }
     Taken { snapshot: snapshot_of(ran.stdout) ?? "saved", bytes: bytes_of(ran.stdout), container: container.clone() }
+}
+
+/// The run itself, quiet or with its progress told.
+priv fn written(
+    slug: str,
+    repo: Repo,
+    mounts: [str],
+    script: str,
+    streamed: bool,
+    progress: (std.json.Value) -> (),
+    log: ic.logfile.Log,
+) -> Wrote needs { ic.Device } fails { ic.Fail } {
+    if streamed {
+        restic_streamed(slug, repo, mounts, script, log, { status => progress(status) })?
+    } else {
+        restic_writing(slug, repo, mounts, script, log)?
+    }
 }
 
 priv fn forget_file(path: Option<str>) needs { std.sys.Fs } {

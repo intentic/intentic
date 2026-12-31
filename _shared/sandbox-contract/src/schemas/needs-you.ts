@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BackupTroubleSchema } from "./backup-trouble.js";
 import { CiDiskTroubleSchema } from "./ci-disk.js";
 import { RepoBackupSchema } from "./git/backup.js";
 import { HostAwaySchema } from "./hosts.js";
@@ -25,6 +26,9 @@ export const NeedsYouRowSchema = z.discriminatedUnion("kind", [
     row("away", { device: z.string(), ...HostAwaySchema.shape }),
     // A computer whose CI disk nothing keeps, or that cannot be kept.
     row("ciDisk", { device: z.string(), trouble: CiDiskTroubleSchema }),
+    // This sandbox's own backups on the computer that runs it: one that would not restore, one nobody should trust yet, or
+    // no recent copy outside that computer.
+    row("hostBackup", { device: z.string(), trouble: BackupTroubleSchema }),
     // A repository whose saved work did not reach its remote, with the problem that stopped it.
     row("backup", { repo: RepoBackupSchema }),
     // Nothing here can run a turn: no AI account, API key, local model or installed agent.

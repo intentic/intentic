@@ -1,0 +1,279 @@
+/// THE COPY OUTSIDE THIS COMPUTER.
+///
+/// The daily backups go by default onto this computer's own disk, which a dead drive or a thief takes together with the
+/// sandbox they are of. So a computer may have a second place, for every sandbox this side keeps: a folder on another
+/// drive, a NAS share, or a restic repository somewhere else (`~/.intentic/backups/outside.json`, `{"place","needs"}`).
+/// Once a day, after every daily backup is done, each sandbox is backed up there as well.
+///
+/// It is a backup of its own, taken off the sandbox and not copied out of the daily repository: damage there never
+/// travels, and it works with the daily ones off. It opens with the same key, carries the at-rest key and the definition
+/// sealed as every snapshot does, keeps the same generations, and in a folder it lies where a drive backup does
+/// ([[ic.sandbox.backup_drive]]), so whatever reads one reads the other.
+///
+/// A sandbox whose daily repository is itself elsewhere (`--repo`), or that was backed up onto a drive by hand, has a
+/// copy outside too: the listing says the newest of them all.
+namespace ic.sandbox.backup
+
+/// What clears the place.
+const NO_PLACE: str = "none"
+
+fn outside_file() -> str needs { std.sys.Env } {
+    ic.files.join(ic.files.join(ic.logfile.intentic_home(), "backups"), "outside.json")
+}
+
+/// What is written down of a sandbox's copy there.
+fn outside_state(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "outside.json") }
+
+/// Which repository it was ([[ic.sandbox.backup_target]]).
+fn outside_target(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "outside-target.json") }
+
+/// The place as it was given, for every sandbox; `.None` when there is none.
+pub fn outside_place() -> Option<ic.sandbox.backup_repo.Location> needs { std.sys.Env, std.sys.Fs } {
+    let said = ic.json.text(ic.json.parse(ic.files.text(outside_file())?)?, "/place")?
+    let place: Option<ic.sandbox.backup_repo.Location> = try ic.sandbox.backup_repo.parse(said)
+    place
+}
+
+/// The repository of one sandbox's copy outside this computer; `.None` when the computer has no second place.
+pub fn outside_of(slug: str) -> Option<ic.sandbox.backup_repo.Location> needs { std.sys.Env, std.sys.Fs } {
+    .Some(within_place(outside_place()?, slug))
+}
+
+/// The credential variables a remote place was given with, by name ([[ic.sandbox.backup_repo]]).
+pub fn outside_needs(slug: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let _every_sandbox_has_the_same = slug.len()
+    let kept = ic.json.parse(ic.files.text(outside_file()) ?? "") ?? .Null
+    let names: Vec<str> = []
+    for name in ic.json.list(kept, "/needs") { if name.as_str() is .Some(text) { names.push(text) } }
+    names
+}
+
+/// A sandbox's own repository in a place: a drive backup's folder, or the URL with the sandbox's name at its end.
+fn within_place(place: ic.sandbox.backup_repo.Location, slug: str) -> ic.sandbox.backup_repo.Location {
+    match place {
+        .Folder { path } => .Folder { path: ic.sandbox.backup_drive.drive_repo(path, slug) },
+        .Remote { url } => .Remote { url: url_within(url, slug) },
+    }
+}
+
+/// `url` with `slug` as its last part. b2, azure, gs and swift name a bucket and then, after a colon, a path in it.
+fn url_within(url: str, slug: str) -> str {
+    if url.ends_with("/") { return "$url$slug" }
+    let lower = url.ascii_lower_str()
+    if lower.starts_with("sftp:") && url.ends_with(":") { return "$url$slug" }
+    for scheme in ["b2:", "azure:", "gs:", "swift:"] {
+        if !lower.starts_with(scheme) { continue }
+        let bucket = url[scheme.len()..].clone()
+        if !bucket.contains(":") { return "$url:/$slug" }
+        if bucket.ends_with(":") { return "$url/$slug" }
+    }
+    "$url/$slug"
+}
+
+/// Whether what lies at `location` outlives this computer: anything but a folder on its own disk. A disk that does not
+/// say which it is counts as another one, as it does for the room it keeps.
+fn outlives(location: ic.sandbox.backup_repo.Location) -> bool
+    needs { bounded.Programs, ic.win.Files, std.sys.Env, std.sys.Fs }
+{
+    let .Folder { path } = location else { return true }
+    !ic.sandbox.backup_room.on_own_disk(path)
+}
+
+/// `ic sandbox backup-outside [<place> | none] [--synced] [--json]`: the place set, cleared, or shown. A folder on this
+/// computer's own disk goes with it, so it is refused unless something else carries it away (`--synced`: a folder
+/// Dropbox or OneDrive keeps).
+pub fn outside(place: Option<str>, synced: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let .Some(asked) = place else {
+        show_place(outside_place(), json)
+        return
+    }
+    let file = outside_file()
+    if ic.util.trimmed(asked) == NO_PLACE {
+        // Kept as an answer, so nobody is asked for a place again.
+        write_place(file, [("place", .Null)])?
+        show_place(.None, json)
+        return
+    }
+    let named = ic.sandbox.backup_repo.parse(asked)?
+    if named is .Folder { path } {
+        if !ic.files.is_dir(path) {
+            fail ic.Fail { said: "Nothing was changed: $path is not there. Plug the drive in or mount the share, then set it again; ic never makes that folder, since on this computer's own disk it would be the wrong place." }
+        }
+        if !synced && !outlives(named) {
+            fail ic.Fail { said: "Nothing was changed: $path is on this computer's own disk, so a copy there is lost with it. Choose a folder on another drive or a network share, or add --synced if something else copies that folder away from this computer." }
+        }
+    }
+    let needed: Vec<str> = if named.is_remote() { ic.sandbox.backup_repo.names_here() } else { [] }
+    let fields: Vec<(str, std.json.Value)> =
+        [("place", ic.json.str(named.spelled())), ("needs", ic.json.strings(needed))]
+    if synced { fields.push(("synced", ic.json.bool(true))) }
+    write_place(file, fields)?
+    show_place(.Some(named), json)
+}
+
+priv fn write_place(file: str, move fields: Vec<(str, std.json.Value)>) needs { std.sys.Fs } fails { ic.Fail } {
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(file) ?? "")?
+        ic.files.replace(file, "${jsonx.encode(ic.json.object(fields))}\n")?
+    } catch {
+        e => fail ic.Fail { said: "could not write $file: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// Whether its owner has said where a copy outside this computer goes, or that they want none.
+pub fn outside_answered() -> bool needs { std.sys.Env, std.sys.Fs } { outside_place() is .Some(_) || declined() }
+
+/// Whether its owner said that no copy goes outside this computer.
+priv fn declined() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let said = ic.json.parse(ic.files.text(outside_file()) ?? "") ?? .Null
+    ic.json.has(said, "/place") && ic.json.text(said, "/place") is .None
+}
+
+priv fn show_place(place: Option<ic.sandbox.backup_repo.Location>, json: bool) needs { ic.ui.Screen } {
+    let spelled: Option<str> = if place is .Some(at) { .Some(at.spelled()) } else { .None }
+    if json { ic.ui.Screen.line(jsonx.encode(ic.json.object([("place", ic.json.maybe(spelled))]))); return }
+    if spelled is .Some(at) {
+        ic.ui.Screen.done("A copy of every sandbox here goes to $at once a day, besides its daily backup.")
+        ic.ui.Screen.later([("take one now", "ic sandbox backup <slug> --outside")])
+    } else {
+        ic.ui.Screen.quiet("No copy of these sandboxes goes outside this computer.")
+        ic.ui.Screen.later([("choose a place", "ic sandbox backup-outside <folder on another drive, or a restic address>")])
+    }
+}
+
+/// `ic sandbox backup [slug] --outside [--auto] [--json]`: the sandbox's copy outside this computer taken now, or with
+/// `--auto` when a day has passed since the last one.
+pub fn run_outside(slug: Option<str>, auto: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox backup --outside")?
+    let .Some(place) = outside_place() else {
+        if auto { tell_outside(slug, json, "none", .None, .None); return }
+        fail ic.Fail { said: "Nothing was backed up: this computer has no place for a copy outside it. Choose one with `ic sandbox backup-outside <folder on another drive, or a restic address>`." }
+    }
+    if auto && ic.sandbox.side.unattended(slug) is .Theirs { side } {
+        tell_outside(slug, json, "elsewhere", .None, .Some(ic.sandbox.side.sentence(side)))
+        return
+    }
+    let held = match move (ic.sandbox.lock.hold(slug, if auto { .Skip } else { .Block })?) {
+        .Some(lock) => lock,
+        .None => {
+            tell_outside(slug, json, "skipped", .None, .Some("another ic run is working on it"))
+            return
+        },
+    }
+    defer held.release()
+    let location = within_place(place, slug)
+    let before = outside_known(slug, location)
+    if auto {
+        let last = ic.json.count(before, "/at")
+        if auto_skip(last, ic.util.now_ms(), false, swapping(slug), stopped_at(slug)) is .Some(why) {
+            tell_outside(slug, json, "skipped", .None, .Some(why))
+            return
+        }
+    }
+    let taken = try take_outside(slug, place, location)
+    if taken is .Err(e) {
+        // Said in the listing until the next one succeeds: nobody reads the machine agent's log.
+        let fields = ic.json.members(before, "")
+        fields.retain({ field => field.0 != "said" && field.0 != "triedAt" && field.0 != "place" })
+        fields.append_move([
+            ("place", ic.json.str(location.spelled())), ("triedAt", ic.json.num(ic.util.now_ms())), ("said", ic.json.str(e.said)),
+        ])
+        write_outside(slug, fields)
+    }
+    let snapshot = taken?
+    tell_outside(slug, json, "done", .Some(snapshot), .Some(location.spelled()))
+}
+
+priv fn tell_outside(slug: str, json: bool, result: str, snapshot: Option<str>, detail: Option<str>)
+    needs { ic.ui.Screen }
+{
+    if json {
+        let fields: Vec<(str, std.json.Value)> = [("slug", ic.json.str(slug)), ("result", ic.json.str(result))]
+        if snapshot is .Some(id) { fields.push(("snapshot", ic.json.str(id))) }
+        if detail is .Some(text) { fields.push((if result == "done" { "repo" } else { "reason" }, ic.json.str(text))) }
+        ic.ui.Screen.line(jsonx.encode(ic.json.object(fields)))
+        return
+    }
+    if snapshot is .Some(id) {
+        ic.ui.Screen.done("Backed up $slug (snapshot $id) to ${detail ?? ""}.")
+    } else {
+        ic.ui.Screen.quiet("No copy of $slug outside this computer this time: ${detail ?? "it has no place for one"}.")
+    }
+}
+
+/// What is written down of the sandbox's copy at `location`; nothing when it was of another place.
+fn outside_known(slug: str, location: ic.sandbox.backup_repo.Location) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs }
+{
+    let known = ic.json.parse(ic.files.text(outside_state(slug)) ?? "") ?? .Null
+    if ic.json.text(known, "/place") == .Some(location.spelled()) { known } else { .Null }
+}
+
+priv fn write_outside(slug: str, move fields: Vec<(str, std.json.Value)>) needs { std.sys.Env, std.sys.Fs } {
+    let _made = try std.sys.Fs.make_dir_all(backups_dir(slug))
+    let _written = try ic.files.replace(outside_state(slug), jsonx.encode(ic.json.object(fields)))
+}
+
+priv fn take_outside(slug: str, place: ic.sandbox.backup_repo.Location, location: ic.sandbox.backup_repo.Location) -> str
+    needs { ic.Device } fails { ic.Fail }
+{
+    let missing = ic.sandbox.backup_repo.missing(outside_needs(slug), ic.sandbox.backup_repo.names_here())
+    if missing.len() > 0 {
+        fail ic.Fail { said: "${place.spelled()} needs ${std.text.join(missing, ", ")}, which this run's environment does not set." }
+    }
+    let known = ic.sandbox.backup_target.recorded_at(outside_target(slug), location)
+    if place is .Folder { path } {
+        if !ic.files.is_dir(path) { fail ic.Fail { said: "$path is not there: the drive or share is not connected." } }
+        // Made the first time alone: afterwards a place without it is a drive that is not mounted.
+        if known is .None { ic.sandbox.backup_drive.made_on(path, slug)? }
+    }
+    let log = ic.logfile.Log.create_named("backup", "outside-$slug")?
+    defer log.close()
+    let repo = Repo { location: location.clone(), key: ensure_key(slug)? }
+    // A drive backup taken there by hand is this repository already, and is used as it is.
+    open_recorded(slug, repo, false, false, outside_target(slug), log)?
+    let taken = take_into(slug, "outside", repo, log, false, { _ => () })?
+    let at = if place is .Folder { path } { ic.sandbox.backup_drive.leave_index(path, slug, taken)? } else { ic.util.now_ms() }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("place", ic.json.str(location.spelled())), ("at", ic.json.num(at)), ("snapshot", ic.json.str(taken.snapshot)),
+    ]
+    if tend(slug, repo, log) is .Some(held) { fields.push(("generations", held.json())) }
+    write_outside(slug, fields)
+    taken.snapshot.clone()
+}
+
+/// The newest copy of a sandbox outside this computer, for the listing: the place the computer has for it, with when the
+/// last one went there and why the last try did not, or a null one where its owner wants none; else a daily repository
+/// that is elsewhere, or the last backup onto a drive. `.None` when there is neither a place nor a copy.
+fn outside_row(slug: str) -> Option<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    let set = outside_of(slug)
+    let fields: Vec<(str, std.json.Value)> = []
+    let newest = 0u64
+    if declined() { fields.push(("place", .Null)) }
+    if set is .Some(location) {
+        let known = outside_known(slug, location)
+        let place: Option<str> = if outside_place() is .Some(given) { .Some(given.spelled()) } else { .None }
+        fields.push(("place", ic.json.maybe(place)))
+        for name in ["said", "triedAt", "generations"] {
+            if ic.json.find(known, "/$name") is .Some(value) { fields.push((name.clone(), value.to_owned())) }
+        }
+        newest = ic.json.count(known, "/at") ?? 0
+        if newest > 0 { fields.append_move([("at", ic.json.num(newest)), ("repo", ic.json.str(location.spelled()))]) }
+    }
+    for marker in [daily_elsewhere(slug), marker_at(last_drive_path(slug))] {
+        let .Some(one) = marker else { continue }
+        if one.own || one.at <= newest { continue }
+        newest = one.at
+        fields.retain({ field => field.0 != "at" && field.0 != "repo" })
+        fields.append_move([("at", ic.json.num(one.at)), ("repo", (one.repo ?? std.json.Value.Null).clone())])
+    }
+    if fields.len() == 0 { .None } else { .Some(ic.json.object(fields)) }
+}
+
+/// The last daily backup, when it went into a repository that is not on this computer's own disk.
+priv fn daily_elsewhere(slug: str) -> Option<Marker> needs { std.sys.Env, std.sys.Fs } {
+    let marker = marker_at(last_path(slug))?
+    let repo = marker.repo.clone()?.as_str()?
+    if repo == repo_dir(slug) { .None } else { .Some(marker) }
+}

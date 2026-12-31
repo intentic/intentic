@@ -1,6 +1,19 @@
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import { box, collect, device } from "./move.testing.js";
-import { type BackupDeps, backupToFolder, deleteBackupHere, makeKit, restoreFromFolder } from "./sandbox-backups.js";
+import {
+    type BackupDeps,
+    backupToFolder,
+    checkNow,
+    copyOutside,
+    deleteBackupHere,
+    generationsIn,
+    holdsOf,
+    makeKit,
+    restoreFiles,
+    restoreFromFolder,
+    restoreInto,
+    setOutside,
+} from "./sandbox-backups.js";
 
 // What the daemon adds to the agent's backup ops: one sandbox after another with a summary, ic's lines read into the
 // page's, a failure that does not stop the rest, the kit handed back as ic sealed it, and a restore refused while the
@@ -108,4 +121,66 @@ it("deletes a gone sandbox's backup on the computer's own disk, and says what it
     expect(await deleteBackupHere(deps, "rog", "sandbox-a")).toEqual({ slug: "sandbox-a", result: "deleted", bytes: 41 });
     expect(sent).toEqual([{ op: "backup-delete", slug: "sandbox-a" }]);
     await expect(deleteBackupHere(fake(() => [result("not json")]).deps, "rog", "sandbox-a")).rejects.toThrow("did not read");
+});
+
+describe("the generations of a sandbox", () => {
+    const AT = { hostId: "rog", slug: "sandbox-a" };
+
+    it("are listed newest first, from the place that was asked for", async () => {
+        const { deps, sent } = fake(() => [result([{ id: "a", at: 1 }, { id: "b", at: 9, bytes: 5, doubt: "smaller" }])]);
+        expect(await generationsIn(deps, { ...AT, from: "outside" })).toEqual([{ id: "b", at: 9, bytes: 5, doubt: "smaller" }, { id: "a", at: 1 }]);
+        // A folder names its own repository, whatever else was said.
+        await generationsIn(deps, { ...AT, from: "here", folder: "/mnt/usb" });
+        expect(sent.map((flow) => [flow.op, flow.backup])).toEqual([
+            ["backup-look", { from: "outside" }],
+            ["backup-look", { folder: "/mnt/usb" }],
+        ]);
+    });
+
+    it("say what one of them holds", async () => {
+        const holds = { id: "b", at: 9, folders: ["shop"], folderCount: 1, looseFiles: 2, conversations: true, definition: true, key: true };
+        const { deps, sent } = fake(() => [result(holds)]);
+        expect(await holdsOf(deps, { ...AT, snapshot: "abcdef01" })).toEqual(holds);
+        expect(sent[0]?.backup).toEqual({ snapshot: "abcdef01" });
+        await expect(holdsOf(fake(() => [result("[]")]).deps, { ...AT, snapshot: "abcdef01" })).rejects.toThrow("did not read");
+    });
+
+    it("restore into a new folder, whose name comes back, or over the sandbox itself", async () => {
+        const { deps, sent } = fake((flow) => [line({ slug: "sandbox-a", phase: "restoring" }), result({ slug: "sandbox-a", result: "done", ...(flow.op === "restore-files" ? { folder: "/home/a/sandbox-a-abcdef01" } : {}) })]);
+        const files = await collect(restoreFiles(deps, { ...AT, snapshot: "abcdef01", to: "/home/a" }));
+        expect(files).toEqual([
+            { kind: "progress", slug: "sandbox-a", phase: "restoring" },
+            { kind: "sandbox", slug: "sandbox-a", result: "done", folder: "/home/a/sandbox-a-abcdef01" },
+        ]);
+        await collect(restoreInto(deps, { ...AT, snapshot: "abcdef01", from: "outside" }));
+        expect(sent.map((flow) => [flow.op, flow.backup])).toEqual([
+            ["restore-files", { snapshot: "abcdef01", to: "/home/a" }],
+            ["restore-into", { snapshot: "abcdef01", from: "outside" }],
+        ]);
+    });
+
+    it("are copied outside the computer one sandbox after another", async () => {
+        const sandboxes = [box("a"), box("b"), box("w", { keptElsewhere: "windows" })];
+        const { deps, sent } = fake((flow) => (flow.slug === "a" ? [result({ slug: "a", result: "done" })] : [{ kind: "error", message: "/mnt/nas is not there" }]), {
+            devices: async () => [device("rog", { sandboxes })],
+        });
+        expect((await collect(copyOutside(deps, { hostId: "rog" }))).at(-1)).toEqual({ kind: "done", ok: 1, failed: 1 });
+        expect(sent).toEqual([
+            { op: "backup-outside", slug: "a" },
+            { op: "backup-outside", slug: "b" },
+        ]);
+    });
+
+    it("go to a place the computer spells back, or are refused in its words", async () => {
+        const { deps, sent } = fake(() => [result({ place: "/mnt/nas" })]);
+        expect(await setOutside(deps, { hostId: "rog", place: "/mnt/nas" })).toEqual({ place: "/mnt/nas" });
+        expect(sent[0]).toEqual({ op: "set-outside-backups", slug: "*", backup: { place: "/mnt/nas" } });
+        const refused = fake(() => [{ kind: "error", message: "/home/a is on this computer's own disk" }]);
+        await expect(setOutside(refused.deps, { hostId: "rog", place: "/home/a" })).rejects.toThrow("own disk");
+    });
+
+    it("are checked now, with what was found", async () => {
+        const { deps } = fake(() => [result({ slug: "sandbox-a", result: "damaged", found: ["pack aa contains 2 errors"] })]);
+        expect(await checkNow(deps, "rog", "sandbox-a")).toEqual({ slug: "sandbox-a", result: "damaged", found: ["pack aa contains 2 errors"] });
+    });
 });

@@ -1,0 +1,325 @@
+/// WHETHER A BACKUP WOULD RESTORE, asked every week rather than on the day it is needed.
+///
+/// `ic sandbox backup-check` reads a part of the repository's data back and holds it to its checksums, another part each
+/// week, with the whole of its index; and it restores a sample of the newest snapshot into a scratch volume, opens the
+/// conversation database in it and holds the files against the sandbox's own that have not changed since. What it found
+/// is kept in `care.json` beside the repository for the listing, a damaged part until a later check finds that part
+/// whole.
+///
+/// It gives way to everything. It runs at the lowest priority and not at all while the computer is busy; it holds the
+/// sandbox's lock only for the seconds the sandbox's own volumes are read; and a backup that starts removes its
+/// container rather than waiting for it. A run that gave way is no answer: the machine agent asks again an hour later.
+/// The scratch volume is removed at the end of every run, before the next one, and by tidy when a run never got there.
+namespace ic.sandbox.backup
+
+/// A check, and a restore test, is due this long after the last.
+const CHECK_EVERY_MS: u64 = 7 * 24 * 60 * 60 * 1000
+
+/// The parts a folder's data is read in, one a week...
+const FOLDER_PARTS: u64 = 8
+/// ...and a remote repository's, whose data comes over a network somebody may pay for.
+const REMOTE_PARTS: u64 = 32
+
+/// The restored database is read through once; past this something is wrong.
+const OPEN_LIMIT: std.time.Duration = std.time.seconds(60 * 60)
+/// Reading the sample's files off the sandbox's own volumes, which its lock is held for.
+const COMPARE_LIMIT: std.time.Duration = std.time.seconds(3 * 60)
+
+fn care_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "care.json") }
+
+fn care_of(slug: str) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    ic.json.parse(ic.files.text(care_path(slug)) ?? "") ?? .Null
+}
+
+/// Writes one finding down beside the others; the reason the last run gave way goes with it.
+priv fn note_care(slug: str, name: str, move finding: std.json.Value) needs { std.sys.Env, std.sys.Fs } {
+    let fields = ic.json.members(care_of(slug), "")
+    fields.retain({ field => field.0 != name && field.0 != "waiting" })
+    fields.push((name.clone(), finding))
+    let _written = try ic.files.replace(care_path(slug), jsonx.encode(ic.json.object(fields)))
+}
+
+/// What was found of the daily repository, forgotten with it.
+fn forget_care(slug: str) needs { std.sys.Env, std.sys.Fs } {
+    let fields = ic.json.members(care_of(slug), "")
+    fields.retain({ field => field.0 == "outsideCheck" })
+    let _written = if fields.len() == 0 {
+        try std.sys.Fs.remove(care_path(slug))
+    } else {
+        try ic.files.replace(care_path(slug), jsonx.encode(ic.json.object(fields)))
+    }
+}
+
+/// Something that is looked after: its name in `care.json`, and the repository.
+priv struct Kept {
+    name: str
+    location: ic.sandbox.backup_repo.Location
+}
+
+/// The repositories of a sandbox that hold something: the daily one, and its copy outside this computer.
+priv fn repositories(slug: str) -> Vec<Kept> needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let all: Vec<Kept> = []
+    let daily = location_of(slug)
+    let held = if daily == ours(slug) { is_held(slug) } else { last_full(slug, daily) is .Some(_) }
+    if held { all.push(Kept { name: "check", location: daily }) }
+    if outside_of(slug) is .Some(location) && ic.json.has(outside_known(slug, location), "/at") {
+        all.push(Kept { name: "outsideCheck", location })
+    }
+    all
+}
+
+/// Whether a finding is a week old, or there is none.
+priv fn due(care: std.json.Value, name: str, now: u64) -> bool {
+    let .Some(at) = ic.json.count(care, "/$name/at") else { return true }
+    now.saturating_sub(at) >= CHECK_EVERY_MS
+}
+
+/// How one piece of looking after ended.
+@derive(Eq, Show)
+priv enum Look {
+    Good { said: str },
+    Bad { said: str },
+    Waits { why: str },
+}
+
+/// `ic sandbox backup-check [slug] [--auto] [--json]`. With `--auto` only what is due; by hand, all of it.
+pub fn check(slug: Option<str>, auto: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox backup-check")?
+    if auto && ic.sandbox.side.unattended(slug) is .Theirs { side } {
+        tell_check(slug, json, "elsewhere", [], .Some(ic.sandbox.side.sentence(side)))
+        return
+    }
+    let kept = repositories(slug)
+    let care = care_of(slug)
+    let now = ic.util.now_ms()
+    let checks: Vec<Kept> = [one.clone() for one in kept if !auto || due(care, one.name, now)]
+    let tests = kept.len() > 0 && (!auto || due(care, "test", now))
+    if checks.len() == 0 && !tests {
+        let why = if kept.len() == 0 { "it has no backup yet" } else { "its last check is less than a week old" }
+        tell_check(slug, json, "none", [], .Some(why))
+        return
+    }
+    if cannot_start(slug) is .Some(why) { gave_way(slug, json, [], why); return }
+    let log = ic.logfile.Log.create_named("backup", "check-$slug")?
+    defer log.close()
+    let found: Vec<Look> = []
+    for one in checks {
+        let look = checked(slug, one, care, log)
+        if look is .Waits { why } { gave_way(slug, json, found, why); return }
+        found.push(look)
+    }
+    if tests {
+        let look = tested(slug, kept[0].location, log)
+        if look is .Waits { why } { gave_way(slug, json, found, why); return }
+        found.push(look)
+    }
+    let bad = found.any({ look => look is .Bad { .. } })
+    tell_check(slug, json, if bad { "damaged" } else { "done" }, found, .None)
+    if bad && !json { fail ic.Fail { said: "$slug's backups need a look. The log is ${log.path}." } }
+}
+
+/// The sandbox's lock, when nothing else of ic's holds it.
+priv fn lock_if_free(slug: str) -> Option<ic.sandbox.lock.Held> needs { ic.Device } {
+    match move (try ic.sandbox.lock.hold(slug, .Skip)) { .Ok(lock) => lock, .Err(_) => .None }
+}
+
+/// Why it does not start now.
+priv fn cannot_start(slug: str) -> Option<str> needs { ic.Device } {
+    let .Some(lock) = lock_if_free(slug) else { return .Some("another ic run is working on it") }
+    lock.release()
+    let disk = ic.checks.check_disk()
+    if disk is .Warn { .. } || disk is .Fail { .. } { return .Some("this computer is short of disk") }
+    .None
+}
+
+/// Said and written down: nothing was found out, and it is asked again.
+priv fn gave_way(slug: str, json: bool, found: [Look], why: str) needs { ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    note_care(slug, "waiting", ic.json.object([("at", ic.json.num(ic.util.now_ms())), ("said", ic.json.str(why))]))
+    tell_check(slug, json, "postponed", found, .Some(why.clone()))
+}
+
+priv fn tell_check(slug: str, json: bool, result: str, found: [Look], reason: Option<str>) needs { ic.ui.Screen } {
+    let said: Vec<str> = []
+    for look in found { if look is .Good { said: text } | .Bad { said: text } { said.push(text.clone()) } }
+    if json {
+        let fields: Vec<(str, std.json.Value)> = [
+            ("slug", ic.json.str(slug)), ("result", ic.json.str(result)), ("found", ic.json.strings(said)),
+        ]
+        if reason is .Some(why) { fields.push(("reason", ic.json.str(why))) }
+        ic.ui.Screen.line(jsonx.encode(ic.json.object(fields)))
+        return
+    }
+    for look in found {
+        match look {
+            .Good { said } => ic.ui.Screen.done("$slug: $said"),
+            .Bad { said } => ic.ui.Screen.warn("$slug: $said"),
+            .Waits { .. } => (),
+        }
+    }
+    if reason is .Some(why) { ic.ui.Screen.quiet("$slug's backups were not checked${if found.len() > 0 { " to the end" } else { "" }}: $why.") }
+}
+
+/// One repository's part of this week read back. A part found damaged is read again the next time, and no other, so
+/// that it is said until it is whole.
+priv fn checked(slug: str, one: Kept, care: std.json.Value, log: ic.logfile.Log) -> Look needs { ic.Device } {
+    let parts = if one.location.is_remote() { REMOTE_PARTS } else { FOLDER_PARTS }
+    let last = ic.json.count(care, "/${one.name}/part") ?? 0
+    let again = ic.json.text(care, "/${one.name}/result") == .Some("damaged") && last > 0
+    let part = if again { last } else { last % parts + 1 }
+    let repo = Repo { location: one.location.clone(), key: key_path(slug) }
+    if folder_gone(slug, one.location) is .Some(_) || !reachable(one.location) {
+        return .Waits { why: "${one.location.spelled()} is not there: the drive or share is not connected" }
+    }
+    let began = ic.util.now_ms()
+    let ran = match move (try restic(slug, repo, [], check_script(part, parts), .Leisure, log)) {
+        .Ok(done) => done,
+        .Err(e) => return .Waits { why: e.said.clone() },
+    }
+    let place = if one.name == "check" { "the backup" } else { "the copy outside this computer" }
+    let fields: Vec<(str, std.json.Value)> =
+        [("at", ic.json.num(ic.util.now_ms())), ("part", ic.json.num(part)), ("parts", ic.json.num(parts))]
+    match checked_of(ran) {
+        .Unsaid { why } => .Waits { why },
+        .Whole => {
+            fields.push(("result", ic.json.str("ok")))
+            note_care(slug, one.name, ic.json.object(fields))
+            .Good { said: "part $part of $parts of $place read back whole" }
+        },
+        .Damaged { said } => {
+            // A backup that ran beside it may have pruned what it was about to read.
+            if written_since(slug, began) { return .Waits { why: "a backup needed the repository" } }
+            fields.append_move([("result", ic.json.str("damaged")), ("said", ic.json.str(said))])
+            note_care(slug, one.name, ic.json.object(fields))
+            .Bad { said: "$place is damaged: $said" }
+        },
+    }
+}
+
+/// Whether a folder repository's folder is there.
+priv fn reachable(location: ic.sandbox.backup_repo.Location) -> bool needs { std.sys.Fs } {
+    if location is .Folder { path } { ic.files.exists(ic.files.join(path, "config")) } else { true }
+}
+
+/// Whether a run of ic's wrote into one of the sandbox's repositories since `began`, or is doing so now.
+priv fn written_since(slug: str, began: u64) -> bool needs { ic.Device } {
+    if cannot_start(slug) is .Some(_) { return true }
+    for path in [last_path(slug), last_drive_path(slug), outside_state(slug), generations_path(slug)] {
+        if ic.files.stat(path) is .Some(stat) && ms_of(stat.modified) >= began { return true }
+    }
+    false
+}
+
+fn scratch_name(slug: str, side: ic.sandbox.side.Side) -> str { "intentic-backup-scratch-$slug-${spelled_for_docker(side)}" }
+
+/// Removes what a restore test left behind, when none is under way: the volume of a run that was cut off before it
+/// could, by a power cut or a kill.
+pub fn sweep_scratch(slug: str) needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } {
+    let here = ic.sandbox.side.here()
+    if ic.docker.container_presence(care_name(slug, here)) is .Absent {
+        ic.docker.quiet(["volume", "rm", "-f", scratch_name(slug, here)])
+    }
+}
+
+/// A sample of the newest snapshot restored, opened and compared.
+priv fn tested(slug: str, location: ic.sandbox.backup_repo.Location, log: ic.logfile.Log) -> Look needs { ic.Device } {
+    if !reachable(location) {
+        return .Waits { why: "${location.spelled()} is not there: the drive or share is not connected" }
+    }
+    let here = ic.sandbox.side.here()
+    let volume = scratch_name(slug, here)
+    let worker = care_name(slug, here)
+    ic.docker.quiet(["rm", "-f", "$worker"])
+    ic.docker.quiet(["volume", "rm", "-f", "$volume"])
+    if !ic.sandbox.labels.create_volume(volume, slug, .VolumeBackupScratch) {
+        return .Waits { why: "docker made no volume to restore a sample into" }
+    }
+    defer {
+        ic.docker.quiet(["rm", "-f", "$worker"])
+        ic.docker.quiet(["volume", "rm", "-f", "$volume"])
+    }
+    let repo = Repo { location: location.clone(), key: key_path(slug) }
+    let mounts: Vec<str> = ["$volume:$SCRATCH"]
+    let began = ic.util.now_ms()
+    let ran = match move (try restic(slug, repo, mounts, sample_script(slug, "latest"), .Leisure, log)) {
+        .Ok(done) => done,
+        .Err(e) => return .Waits { why: e.said.clone() },
+    }
+    if waited_for(ran) is .Some(why) { return .Waits { why } }
+    if !finished(ran) {
+        if written_since(slug, began) { return .Waits { why: "a backup needed the repository" } }
+        return told_test(slug, Restored { wrong: .Some("restic could not restore a sample of it") })
+    }
+    let container = if ic.docker.container_exists(ic.sandbox.container_of(slug)) {
+        ic.sandbox.container_of(slug)
+    } else {
+        ic.sandbox.parked_of(slug)
+    }
+    let .Some(image) = ic.docker.inspect(container, "{{.Image}}") else {
+        // Restored and held to its checksums by restic; there is no sandbox here to open the database with.
+        return .Waits { why: "the sandbox has no container here to open the restored database with" }
+    }
+    let .Some(opened) = beside(slug, worker, volume, [], image, OPEN_SCRIPT, OPEN_LIMIT, log) else {
+        return .Waits { why: "docker did not run the sandbox's own image" }
+    }
+    if waited_for(opened) is .Some(why) { return .Waits { why } }
+    let .Some(restored) = restored_of(opened.stdout) else {
+        return .Waits { why: "the sandbox's own image could not read what was restored" }
+    }
+    told_test(slug, compared(slug, restored, worker, volume, image, log))
+}
+
+/// The restored files held against the sandbox's own, under its lock: a sandbox is not removed, moved or swapped while
+/// something else has its volumes.
+priv fn compared(slug: str, restored: Restored, worker: str, volume: str, image: str, log: ic.logfile.Log) -> Restored
+    needs { ic.Device }
+{
+    let .Some(held) = lock_if_free(slug) else { return restored.clone() }
+    defer held.release()
+    let (work, history) = sources(slug)
+    let .Some(w) = work else { return restored.clone() }
+    let .Some(h) = history else { return restored.clone() }
+    let mounts: Vec<str> = ["$w:/live/src/work:ro", "$h:/live/src/history:ro"]
+    let ran = beside(slug, worker, volume, mounts, image, COMPARE_SCRIPT, COMPARE_LIMIT, log)
+    if ran is .Some(done) && finished(done) { restored.held_against(done.stdout) } else { restored.clone() }
+}
+
+/// `script` run by the `node` of the sandbox's own image beside the scratch volume, with no network.
+priv fn beside(
+    slug: str,
+    worker: str,
+    volume: str,
+    mounts: [str],
+    image: str,
+    script: str,
+    limit: std.time.Duration,
+    log: ic.logfile.Log,
+) -> Option<bounded.Captured> needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let args: Vec<str> = ["run"]
+    args.append_move(ic.sandbox.labels.here(slug, .BackupWorker))
+    args.append_move([
+        "--rm", "--name", "$worker", "--network", "none", "--cpu-shares", "$LEAST_CPU", "--user", "0", "-v", "$volume:$SCRATCH",
+    ])
+    for mount in mounts { args.append_move(["-v", "$mount"]) }
+    args.append_move(["--entrypoint", "node", image.trim().clone(), "-e", "$script"])
+    let ran: Option<bounded.Captured> = (try ic.docker.capture_bounded(args, limit)).ok()
+    let done = ran?
+    kept(worker, done, log)
+    .Some(done)
+}
+
+/// A restore test's finding, written down and said.
+priv fn told_test(slug: str, restored: Restored) -> Look needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let fields: Vec<(str, std.json.Value)> = [
+        ("at", ic.json.num(ic.util.now_ms())), ("files", ic.json.num(restored.files)),
+        ("result", ic.json.str(if restored.wrong is .None { "ok" } else { "failed" })),
+        ("database", ic.json.bool(restored.database == .Some("ok"))),
+    ]
+    if restored.compared is .Some(n) { fields.push(("compared", ic.json.num(n))) }
+    if restored.wrong is .Some(why) { fields.push(("said", ic.json.str(why))) }
+    note_care(slug, "test", ic.json.object(fields))
+    if restored.wrong is .Some(why) { return .Bad { said: "a sample of the newest backup did not restore well: $why" } }
+    let opened = if restored.database is .Some(_) { ", its conversation database opened" } else { "" }
+    let same = if restored.compared is .Some(n) { ", ${ic.util.plural(n, "file")} compared with the sandbox's own" } else { "" }
+    .Good { said: "${ic.util.plural(restored.files, "file")} of the newest backup restored$opened$same" }
+}

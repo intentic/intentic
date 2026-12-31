@@ -1,5 +1,6 @@
 // hosts: the user's own connected devices (the `host` capability's live half)
 import { z } from "zod";
+import { BackupTroubleSchema } from "./backup-trouble.js";
 import { CiDiskSchema, CiDiskTroubleSchema } from "./ci-disk.js";
 import { HostPowerSchema } from "./host-power.js";
 import { HostReachSchema } from "./host-reach.js";
@@ -375,9 +376,12 @@ export const DeviceFeatureSchema = z.enum([
     "backup-drive",
     // (2026-12-15) `restore-create`: a sandbox made from the definition its backup carries, as itself.
     "restore-create",
-    // (2026-12-15) `backup-delete`: the one backup a computer keeps of a sandbox on its own disk deleted, and
-    // `backupBytes` on sandbox rows, what it takes there.
+    // (2026-12-15) `backup-delete`: the backups a computer keeps of a sandbox on its own disk deleted, and
+    // `backupBytes` on sandbox rows, what they take there.
     "backup-delete",
+    // (2026-12-31) Seven daily and four weekly backups kept instead of one, a weekly check and restore test, a copy outside
+    // the computer, and a restore from any of them (schemas/device-backups.ts, `backups` on sandbox rows).
+    "backup-generations",
     // The stack_inspect tool reads service stats, compose files, environment names and container files and changes.
     "stacks-inspect",
     // (2026-12-21) `installed_apps`, `launch_app`, `install_app`, `uninstall_app`, `app_job` and `cancel_app_job`: the
@@ -601,6 +605,8 @@ export const HostSummarySchema = z.object({
     away: HostAwaySchema.optional(),
     // The owner was told its CI disk is not being kept (./ci-disk.ts): the attention row the editor draws until it is.
     ciDisk: CiDiskTroubleSchema.optional(),
+    // What is wrong with the backups it keeps of this sandbox (./backup-trouble.ts), on the computer that runs it alone.
+    backups: BackupTroubleSchema.optional(),
 });
 export type HostSummary = z.infer<typeof HostSummarySchema>;
 export const HostsListSchema = z.object({ hosts: z.array(HostSummarySchema) });

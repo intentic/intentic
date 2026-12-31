@@ -20,7 +20,7 @@ import { callTool } from "./device-reports.js";
 import { createDeviceRuns, type DeviceRuns } from "./runs/device-runs.js";
 import { createRunBuilds, type RunBuilds } from "./runs/run-builds.js";
 import { HOST_PEER, type HostAnnounced, type HostClient, type HostHub, type HostStore } from "./host-peer.js";
-import { hostDeviceReach, type HostDeviceReach } from "./self-host.js";
+import { hostDeviceReach, type HostDeviceReach, ownHostDevices, ownSlug } from "./self-host.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote/remote-access.js";
 import { hubRemoteLink } from "./remote/remote-device.js";
 import { fileRemoteKeys, RUN_DIR_REMOTE_KEYS, uplinkIdOf } from "./remote/remote-keys.js";
@@ -37,6 +37,9 @@ import { remotePhones } from "./android/phone-remote.js";
 import { createPhoneLeases, type PhoneLeases } from "./android/phone-leases.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
 import { fileAwayStore } from "./away/away-store.js";
+import { type BackupCare, createBackupCare, ownBackupsIn } from "./backup-care/backup-care.js";
+import { fileBackupCareStore } from "./backup-care/backup-care-store.js";
+import { tellBackupCare } from "./backup-care/tell-backup-care.js";
 import { fileCiDiskStore } from "./ci-disk/ci-disk-store.js";
 import { type CiDiskWatch, ciDiskBeats, createCiDiskWatch } from "./ci-disk/ci-disk-watch.js";
 import { tellCiDisk } from "./ci-disk/tell-ci-disk.js";
@@ -58,6 +61,8 @@ export interface HostsSlice extends CameraParts {
     readonly computersAway: ComputerAway;
     // Which of them host CI runners on a disk nothing keeps, told to the owner while there is still room (ci-disk/).
     readonly ciDisks: CiDiskWatch;
+    // Whether this sandbox's backups on the computer that runs it can be relied on, told to the owner when not (backup-care/).
+    readonly backupCare: BackupCare;
     // What used those of them on Intentic OS that hand it over, kept for agents to ask about (os-usage/).
     readonly osUsage: UsageStore;
     // When the computers syncing /work may copy this sandbox's own state too, where a person turned that on (sync/state-copy.ts).
@@ -97,14 +102,24 @@ export interface HostsSlice extends CameraParts {
     readonly listening: ListeningSessions;
 }
 
-type CiDiskCore = Pick<CompositionCore, "logger" | "whole"> & { readonly config: Pick<CompositionCore["config"], "historyRoot"> };
+type WatchCore = Pick<CompositionCore, "logger" | "whole"> & { readonly config: Pick<CompositionCore["config"], "historyRoot"> };
 
-const ciDiskWatch = ({ config: { historyRoot }, logger, whole }: CiDiskCore): CiDiskWatch =>
+const ciDiskWatch = ({ config: { historyRoot }, logger, whole }: WatchCore): CiDiskWatch =>
     createCiDiskWatch({
         store: fileCiDiskStore(historyRoot),
         tell: (notice) => tellCiDisk(whole().pushSender, notice, Date.now()),
         beats: () => ciDiskBeats(whole().hostHub),
         enrolled: (id) => whole().hosts.enrolled(id),
+        changed: () => publishRuntimeChange(HOST_PEER.hub.domain),
+        logger,
+        now: Date.now,
+    });
+
+const backupCare = ({ config: { historyRoot }, logger, whole }: WatchCore): BackupCare =>
+    createBackupCare({
+        store: fileBackupCareStore(historyRoot),
+        tell: (notice) => tellBackupCare(whole().pushSender, notice, Date.now()),
+        own: async () => ownBackupsIn(await ownHostDevices(whole()), ownSlug(whole())),
         changed: () => publishRuntimeChange(HOST_PEER.hub.domain),
         logger,
         now: Date.now,
@@ -159,6 +174,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 now: Date.now,
             }),
             ciDisks: ciDiskWatch({ config: { historyRoot }, logger, whole }),
+            backupCare: backupCare({ config: { historyRoot }, logger, whole }),
             osUsage: fileUsageStore(historyRoot),
             stateCopy: stateCopy({ logger, whole }),
             syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),

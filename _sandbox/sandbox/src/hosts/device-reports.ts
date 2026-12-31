@@ -405,6 +405,13 @@ export const heldHostDevices = async (services: Services): Promise<Device[]> =>
         [],
     );
 
+// The rows of these connections alone, each read as every reader reads one: from memory while that is fresh, asked again
+// where it has aged. No other computer is asked.
+export const askedHostDevices = async (services: Services, ids: readonly string[]): Promise<Device[]> => {
+    const hosts = hostConnections(await hostSummaries(services)).filter((host) => host.online && ids.includes(host.id));
+    return deviceRows(await Promise.all(hosts.map(async (host) => ({ host, result: await served(services, host.id) }))), []);
+};
+
 // The folders one machine pairs, as its freshest reading says: a connected machine is read as every reader reads it
 // (served from memory within the TTL), one that dropped answers with what it last said before it went. Undefined when
 // it never described itself to this daemon (its "Run commands" switch is off, or it was never read): what project

@@ -32,7 +32,7 @@ struct Tally {
     other_sides: Vec<(str, ic.sandbox.side.Side)> = []
     /// Whose backups went, why, and the bytes they held.
     backups: Vec<(str, str, u64)> = []
-    /// Repositories from before one backup was all one kept, trimmed to their newest snapshot: the bytes given back.
+    /// Repositories whose older generations were given up for room: the bytes given back.
     trimmed: Vec<(str, u64)> = []
     build_cache: BuildCache = .Reclaimed { bytes: 0 }
     /// Bytes of ic's own files nothing reads any more: downloads another way overtook, spools of runs that died.

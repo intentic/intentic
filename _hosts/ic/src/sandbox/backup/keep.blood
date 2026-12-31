@@ -1,0 +1,273 @@
+/// What becomes of a repository after a backup: restic's policy carried out unless the newest snapshot is doubted
+/// ([[ic.sandbox.backup.to_drop]]), older generations held to their share of the disk, and what is left written down for
+/// the listing, which is read far more often than a repository should be opened.
+namespace ic.sandbox.backup
+
+/// The generations of the repository a sandbox's daily backups go into, as last read.
+fn generations_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "generations.json") }
+
+/// The snapshots restic finished with files it could not read, an id a line.
+priv fn partial_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "partial") }
+
+/// The snapshot its owner said is right though far smaller than the one before it.
+priv fn accepted_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "accepted") }
+
+/// How many of the latest partial snapshots are remembered: more than a repository keeps.
+const PARTIAL_KEPT: u64 = 32
+
+/// Remembers a snapshot that restic finished without some files.
+fn note_partial(slug: str, id: str) needs { std.sys.Env, std.sys.Fs } {
+    let ids = partial_ids(slug)
+    ids.push(id.clone())
+    let from = if ids.len() > PARTIAL_KEPT { ids.len() - PARTIAL_KEPT } else { 0 }
+    // Forgotten, it would only count as a whole one.
+    let _written = try ic.files.replace(partial_path(slug), "${std.text.join(ids.slice(from, ids.len()), "\n")}\n")
+}
+
+fn partial_ids(slug: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let ids: Vec<str> = []
+    for line in (ic.files.text(partial_path(slug)) ?? "").lines() { if line.trim().len() > 0 { ids.push(line.trim().clone()) } }
+    ids
+}
+
+fn accepted_id(slug: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let said = ic.files.text(accepted_path(slug))?.trim().clone()
+    if said.len() > 0 { .Some(said) } else { .None }
+}
+
+/// A repository's snapshots, oldest first, and what each is doubted for.
+struct Held {
+    all: Vec<Generation> = []
+    doubted: Vec<Option<Doubt>> = []
+    /// How many were given up for room, in this run.
+    gave_up: u64 = 0
+}
+
+priv fn Held.without(held: Held, ids: [str]) -> Held {
+    let left = Held { gave_up: held.gave_up }
+    for i in 0..held.all.len() {
+        if ids.any({ id => id == held.all[i].id }) { continue }
+        left.all.push(held.all[i].clone())
+        left.doubted.push(held.doubted[i])
+    }
+    left
+}
+
+/// A repository's snapshots and the ids restic's policy would drop. `.None` when restic did not answer.
+priv fn held_in(slug: str, repo: Repo, log: ic.logfile.Log) -> Option<(Held, Vec<str>)>
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let ran: Option<bounded.Captured> = (try restic(slug, repo, [], policy_script(slug), .No, log)).ok()
+    let said = ran?
+    if !finished(said) { return .None }
+    let (all, proposed) = proposed_in(said.stdout)?
+    let doubted = doubts(all, partial_ids(slug), accepted_id(slug))
+    .Some((Held { all, doubted }, proposed))
+}
+
+/// Drops `ids` and prunes. On a disk already near its floor the prune only deletes.
+priv fn dropped(slug: str, repo: Repo, ids: [str], log: ic.logfile.Log) -> bool
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let tight = short_of_room(repo.location) is .Some(_)
+    // One that fails leaves more than is needed, and the log says why; the next backup tries again.
+    match move (try restic(slug, repo, [], drop_script(ids, tight), .Yes, log)) {
+        .Ok(ran) => finished(ran),
+        .Err(_) => false,
+    }
+}
+
+/// THE SHARE OF OLDER GENERATIONS. What they take on the disk beyond what the newest needs is never more than what is
+/// left free above the floor a backup keeps there: on a roomy disk they are all kept, and as a disk fills up they are
+/// the first thing that goes, down to the one backup there always was. Half of them at a time, the oldest first, since a
+/// prune is what costs.
+priv fn hold_to_share(slug: str, repo: Repo, held: Held, log: ic.logfile.Log) -> Held
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let .Folder { path } = repo.location else { return held.clone() }
+    let left = held.clone()
+    while true {
+        let ids = to_give_up(left.all, left.doubted)
+        if ids.len() == 0 { break }
+        let .Some(spare) = ic.sandbox.backup_room.spare_under(path) else { break }
+        let whole = ic.util.folder_bytes(path) ?? 0
+        if whole <= spare { break }
+        let .Some(needed) = bytes_needed(slug, repo, left, ids, log) else { break }
+        if enough_room(whole, needed, spare) { break }
+        let going = ids.slice(0, (ids.len() + 1) / 2)
+        if !dropped(slug, repo, going, log) { break }
+        left = left.without(going)
+        left.gave_up += going.len()
+    }
+    left
+}
+
+/// Whether what a repository of `whole` bytes holds beyond the `needed` ones fits its share of a disk with `spare`
+/// bytes left above the floor.
+fn enough_room(whole: u64, needed: u64, spare: u64) -> bool { whole.saturating_sub(needed) <= spare }
+
+/// What the snapshots that may not be given up take in the repository by themselves (`restic stats`).
+priv fn bytes_needed(slug: str, repo: Repo, held: Held, going: [str], log: ic.logfile.Log) -> Option<u64>
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let kept: Vec<str> = [quoted(one.id) for one in held.all if !going.any({ id => id == one.id })]
+    let script = "restic stats --no-lock --json --mode raw-data ${std.text.join(kept, " ")}"
+    let ran: Option<bounded.Captured> = (try restic(slug, repo, [], script, .No, log)).ok()
+    let said = ran?
+    if !finished(said) { return .None }
+    ic.json.count(ic.json.parse(said.stdout.trim())?, "/total_size")
+}
+
+/// Older generations given up, oldest first and half at a time, until `short` no longer says so or only the ones that
+/// must stay are left. How many went.
+priv fn give_up_while(slug: str, repo: Repo, log: ic.logfile.Log, short: () -> bool) -> u64
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let .Some((held, _)) = held_in(slug, repo, log) else { return 0 }
+    let left = held
+    while short() {
+        let ids = to_give_up(left.all, left.doubted)
+        if ids.len() == 0 { break }
+        let going = ids.slice(0, (ids.len() + 1) / 2)
+        if !dropped(slug, repo, going, log) { break }
+        left = left.without(going)
+        left.gave_up += going.len()
+    }
+    if left.gave_up > 0 && repo.location == ours(slug) { write_generations(slug, repo.location, left) }
+    left.gave_up
+}
+
+/// Makes room for a backup into `repo` by giving up older generations, when its disk is already near the floor. Nothing
+/// is opened on a disk that has room.
+fn make_room(slug: str, repo: Repo, log: ic.logfile.Log) -> u64
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let .Folder { path } = repo.location else { return 0 }
+    if !ic.files.exists(ic.files.join(path, "config")) || !ic.files.exists(repo.key) { return 0 }
+    if short_of_room(repo.location) is .None { return 0 }
+    give_up_while(slug, repo, log, { => short_of_room(repo.location) is .Some(_) })
+}
+
+/// Every older generation of a repository given up at once, for a backup its disk has just stopped.
+fn give_up_all(slug: str, repo: Repo, log: ic.logfile.Log) -> u64
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    give_up_while(slug, repo, log, { => true })
+}
+
+/// Tends a repository once a backup into it has ended: the policy carried out, the share kept. What it holds then;
+/// `.None` when restic did not say, and then nothing was dropped.
+pub fn tend(slug: str, repo: Repo, log: ic.logfile.Log) -> Option<Held>
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let (held, proposed) = held_in(slug, repo, log)?
+    let ids = to_drop(held.all, held.doubted, proposed)
+    let left = held.clone()
+    if ids.len() > 0 && dropped(slug, repo, ids, log) { left = held.without(ids) }
+    if left.all.len() > 0 && left.doubted[left.all.len() - 1] is .Some(why) {
+        log.line("the newest backup is doubted (${why.sentence()}), so no good one before it is let go")
+    }
+    .Some(hold_to_share(slug, repo, left, log))
+}
+
+/// What is written down of a repository's generations: the listing's `backups.generations`, newest first.
+fn Held.json(held: Held) -> std.json.Value {
+    let rows: Vec<std.json.Value> = []
+    for i in 0..held.all.len() {
+        let at = held.all.len() - 1 - i
+        rows.push(held.all[at].json(held.doubted[at]))
+    }
+    ic.json.items(rows)
+}
+
+/// How long the listing says that generations were given up for room.
+const GAVE_UP_SAID_MS: u64 = 30 * 24 * 60 * 60 * 1000
+
+/// Writes down what the daily repository holds. Without it the listing says less; the backups are no worse for it.
+fn write_generations(slug: str, location: ic.sandbox.backup_repo.Location, held: Held)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let now = ic.util.now_ms()
+    let fields: Vec<(str, std.json.Value)> = [
+        ("repo", ic.json.str(location.spelled())),
+        ("readAt", ic.json.num(now)),
+        ("generations", held.json()),
+    ]
+    if held.gave_up > 0 {
+        fields.push(("gaveUp", ic.json.object([("at", ic.json.num(now)), ("count", ic.json.num(held.gave_up))])))
+    } else {
+        let before = ic.json.parse(ic.files.text(generations_path(slug)) ?? "") ?? .Null
+        if ic.json.count(before, "/gaveUp/at") is .Some(at) && now.saturating_sub(at) < GAVE_UP_SAID_MS {
+            if ic.json.find(before, "/gaveUp") is .Some(kept) { fields.push(("gaveUp", kept.to_owned())) }
+        }
+    }
+    let _written = try ic.files.replace(generations_path(slug), jsonx.encode(ic.json.object(move fields)))
+}
+
+/// What the listing says of a sandbox's backups beyond the last one and its size: read off what each run wrote down, no
+/// repository opened. `{generations, readAt, gaveUp, check, outsideCheck, test, waiting, outside}`, each only when there
+/// is one.
+pub fn listed(slug: str) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    let fields: Vec<(str, std.json.Value)> = []
+    let known = ic.json.parse(ic.files.text(generations_path(slug)) ?? "") ?? .Null
+    for name in ["generations", "readAt", "gaveUp"] {
+        if ic.json.find(known, "/$name") is .Some(value) { fields.push((name.clone(), value.to_owned())) }
+    }
+    let care = care_of(slug)
+    for name in ["check", "outsideCheck", "test", "waiting"] {
+        if ic.json.find(care, "/$name") is .Some(value) { fields.push((name.clone(), value.to_owned())) }
+    }
+    if outside_row(slug) is .Some(row) { fields.push(("outside", row)) }
+    ic.json.object(fields)
+}
+
+/// The daily round's look at ic's own repository of a sandbox, whether or not it was backed up today: the share of its
+/// older generations held to as the disk fills up, its size measured, and its generations read once for a repository from
+/// before they were written down. Answers the bytes given back, `.None` when no generation went.
+pub fn tend_daily(slug: str) -> Option<u64> needs { ic.Device } {
+    let repo = Repo { location: ours(slug), key: key_path(slug) }
+    if !is_held(slug) || !ic.files.exists(repo.key) { return .None }
+    let bytes = held_bytes(slug) ?? measure_held(slug)
+    let known = ic.files.exists(generations_path(slug)) || location_of(slug) != repo.location
+    let spare = ic.sandbox.backup_room.spare_under(repo_dir(slug)) ?? std.u64.MAX
+    if known && (bytes <= spare || ic.files.list(ic.files.join(repo_dir(slug), "snapshots")).len() <= 1) { return .None }
+    let made: Option<ic.logfile.Log> = (try ic.logfile.Log.create_named("backup", "backup-$slug")).ok()
+    let .Some(log) = move made else { return .None }
+    defer log.close()
+    let .Some((held, _)) = held_in(slug, repo, log) else { return .None }
+    let left = hold_to_share(slug, repo, held, log)
+    if location_of(slug) == repo.location { write_generations(slug, repo.location, left) }
+    if left.gave_up == 0 { return .None }
+    .Some(bytes.saturating_sub(measure_held(slug)))
+}
+
+/// `ic sandbox backup-accept <slug>`: its owner says that the newest backup is right though far smaller than the one
+/// before it. The next ones are measured against it, and the ones before it age out as ever.
+pub fn accept(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    let path = generations_path(slug)
+    let known = ic.json.parse(ic.files.text(path) ?? "") ?? .Null
+    let .Some(newest) = ic.json.text(known, "/generations/0/id") else {
+        fail ic.Fail { said: "Nothing was changed: this device has no backup of $slug that it knows of. Take one with `ic sandbox backup $slug`." }
+    }
+    if (try ic.files.replace(accepted_path(slug), newest)) is .Err(e) {
+        fail ic.Fail { said: "could not write ${accepted_path(slug)}: ${bounded.words(e.kind)}" }
+    }
+    // The listing at once; the next backup writes it whole.
+    let rows = ic.json.list(known, "/generations")
+    let first = ic.json.members(rows[0], "")
+    first.retain({ field => field.0 != "doubt" })
+    rows[0] = ic.json.object(first)
+    let fields = ic.json.members(known, "")
+    fields.retain({ field => field.0 != "generations" })
+    fields.push(("generations", ic.json.items(rows)))
+    let _written = try ic.files.replace(path, jsonx.encode(ic.json.object(fields)))
+    if json {
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([
+            ("slug", ic.json.str(slug)), ("result", ic.json.str("accepted")), ("snapshot", ic.json.str(newest)),
+        ])))
+    } else {
+        ic.ui.Screen.done("$slug's newest backup ($newest) counts as good from now on.")
+    }
+}

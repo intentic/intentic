@@ -1,10 +1,13 @@
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
+import type { BackupDoor } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { DeviceConcern } from "../../../../models/sandbox/devices/deviceAttention";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
 import { listedDevice } from "../../../../testing/listedDevice";
 import { mapDoors } from "./mapDoors";
 import { defaultPart, errandsOf, mapLayout, memoryBar, memorySlices, partExists, partOf, partValue, usedBeside } from "./machineMap";
 import type { MapPort } from "./useMachinePorts";
+
+const NOW = 1_700_000_000_000;
 
 // One computer holding containers and the folder of a sandbox that runs somewhere else.
 const container = (slug: string): DeviceSandbox => ({ slug, container: `intentic-sandbox-${slug}`, running: true, image: `img:${slug}` });
@@ -121,10 +124,16 @@ describe(`the bars, all on the computer's own scale`, () => {
 
 describe(`what else the computer has`, () => {
     const port = (kind: MapPort[`kind`], over: Partial<MapPort> = {}): MapPort => ({ kind, icon: `screen`, label: kind, lit: true, ...over });
+    const door = (daily?: boolean): BackupDoor => ({
+        hostId: `rog`,
+        online: true,
+        restore: false,
+        deletes: false,
+        generations: false,
+        device: { ...computer([]), facts: { os: `Arch Linux`, arch: `x64`, shell: `zsh`, home: `/home/ada`, roots: [], ...(daily === undefined ? {} : { sandboxBackups: daily }) } },
+    });
     const said = (ports: MapPort[], daily?: boolean) =>
-        mapDoors(ports, { hostId: `rog`, online: true, restore: false, deletes: false, device: { ...computer([]), facts: { os: `Arch Linux`, arch: `x64`, shell: `zsh`, home: `/home/ada`, roots: [], ...(daily === undefined ? {} : { sandboxBackups: daily }) } } }).map(
-            (door) => [door.kind, door.lit, door.state?.text],
-        );
+        mapDoors(ports, door(daily), NOW).map((each) => [each.kind, each.lit, each.state?.text]);
 
     it(`says where each stands`, () => {
         expect(said([port(`remote`), port(`sound`, { lit: false }), port(`camera`, { lit: false, count: { value: 1, tone: `danger`, label: `1 watching now` } })], true)).toEqual([
@@ -139,9 +148,19 @@ describe(`what else the computer has`, () => {
         ]);
     });
 
+    it(`counts the sandboxes whose backups somebody has to look at, and not one that only has no copy outside`, () => {
+        const at = NOW - 3_600_000;
+        const damaged: DeviceSandbox = { ...container(`work`), backups: { check: { at, result: `damaged` } } };
+        const asking: DeviceSandbox = { ...container(`play`), backups: { generations: [{ id: `ab12cd34`, at }] } };
+        const base = door(true);
+        const state = (sandboxes: DeviceSandbox[]) => mapDoors([], { ...base, generations: true, device: { ...base.device, sandboxes } }, NOW)[0]?.state;
+        expect(state([damaged, asking])).toEqual({ text: `1 to fix`, tone: `warning` });
+        expect(state([asking])).toEqual({ text: `every day` });
+    });
+
     it(`says nothing of backups the computer did not report, and offers none it cannot make`, () => {
         expect(said([])).toEqual([[`backups`, true, undefined]]);
-        expect(mapDoors([], undefined)).toEqual([]);
+        expect(mapDoors([], undefined, NOW)).toEqual([]);
     });
 });
 

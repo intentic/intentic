@@ -23,7 +23,7 @@ const machine = (device: Device) => {
 // Which side backs up
 
 test(`backs up through a computer whose agent says it can, and only there`, () => {
-    expect(backupDoorOf(machine(computer(`rog`)))).toMatchObject({ hostId: `rog`, online: true, restore: true, deletes: true });
+    expect(backupDoorOf(machine(computer(`rog`)))).toMatchObject({ hostId: `rog`, online: true, restore: true, deletes: true, generations: false });
     expect(backupDoorOf(machine(computer(`old`, { facts: facts({ features: [] }) })))).toBeUndefined();
     expect(backupDoorOf(machine(computer(`held`, { manages: false })))).toBeUndefined();
     expect(backupDoorOf(machine(computer(`half`, { facts: facts({ features: [`backup-drive`] }) })))).toMatchObject({ restore: false, deletes: false });

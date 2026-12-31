@@ -98,7 +98,7 @@ test "a drive backup leaves an index and its own stamp and no daily one" {
         assert runs.len() == 3
         assert runs[0].starts_with("if [ -f /repo/config ]")
         assert runs[1].contains("restic backup --json --host 'sandbox-a'") && runs[1].contains("--tag 'drive'")
-        assert runs[2].starts_with("restic forget ")
+        assert runs[2].starts_with("restic forget --dry-run ")
         std.sys.Stdio.Capture.clear_stdout()
         list_in("/usb", true)?
         let row = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)

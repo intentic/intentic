@@ -2,9 +2,8 @@
 
 The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.
 
-It runs on the host, never inside a sandbox. It also gets Docker there (on Windows its own engine, see
-[engine](engine/README.md)), drives Intentic OS (`ic os`) and takes intentic off a computer (`ic uninstall`). The setup
-scripts, the desktop app and the machine agent all act on sandboxes through it. `ic --help` lists the commands.
+It runs on the host, never inside a sandbox. It also gets Docker there (on Windows its own [engine](engine/README.md)),
+drives Intentic OS and uninstalls intentic. The setup scripts, the desktop app and the machine agent all act through it.
 
 ## Rules
 
@@ -14,36 +13,36 @@ scripts, the desktop app and the machine agent all act on sandboxes through it. 
 - On a Windows PC, Windows and each WSL distro drive one engine. Unattended commands act only on the sandboxes their side
   keeps, or ones whose keeper has been silent for 30 minutes.
 - Never delete data unattended. A clean-up moves orphans to the trash, which `ic sandbox restore` can reverse for 7 days.
-- A sandbox Docker Compose runs stays Compose's: no parked old container, and no at-rest key the Compose file does not
-  mount.
+- No older backup is dropped while the newest looks wrong (much smaller, or no workspace). The oldest go before one fails
+  for lack of room.
+- A sandbox Docker Compose runs stays Compose's: no parked old container, and no at-rest key its file does not mount.
 - Setup scripts download the newest ic each run, so an older machine agent may be driving it. Keep old flags and
   `--json` shapes working.
 - Files shared with the daemon and the platform are pinned by golden files. Change both sides together.
 
 ## At-rest key
 
-ic makes one key per sandbox in `~/.intentic/keys/`, outside the sandbox, and never makes it again. Losing it loses the
-sandbox's stored credentials. To change it, run `ic sandbox connect --replace` with the new key file in
-`INTENTIC_AT_REST_KEY_HOST_FILE` and the old one in `INTENTIC_AT_REST_PREVIOUS_KEY_HOST_FILE`. After a restart and a
-backup, run it once more with `INTENTIC_AT_REST_DROP_PREVIOUS_KEY=1`.
+ic makes one key per sandbox in `~/.intentic/keys/`, once. Losing it loses the sandbox's stored credentials. To change
+it, run `ic sandbox connect --replace` with the new key file in `INTENTIC_AT_REST_KEY_HOST_FILE` and the old one in
+`INTENTIC_AT_REST_PREVIOUS_KEY_HOST_FILE`. After a restart and a backup, run it once more with
+`INTENTIC_AT_REST_DROP_PREVIOUS_KEY=1`.
 
 ## Macs
 
-ic is built for Macs but not tried on one: Macs are left aside for now (2026-12-30). Both builds need macOS 14.4 or
-later, and Blood does not promise Intel Macs ([blood#179](https://github.com/anomalyco/blood/issues/179)).
+Built for macOS 14.4 or later, untried.
 
 ## Rust beside it
 
-The desktop app is a Tauri program and takes [bounded](bounded), [docker-host](docker-host), [ic-client](ic-client) and
-[sway-ipc](sway-ipc) in Rust. There `src/x.blood` has its `src/x.rs`: change both.
+The desktop app takes [bounded](bounded), [docker-host](docker-host), [ic-client](ic-client) and [sway-ipc](sway-ipc) in
+Rust. There `src/x.blood` has its `src/x.rs`: change both.
 
 ## Key files
 
-- [src/main.blood](src/main.blood): how a command line becomes a command.
+- [src/main.blood](src/main.blood): reads the command line.
 - [src/sandbox/recreate.blood](src/sandbox/recreate.blood): every image swap (update, rollback, rebuild, reshape).
-- [src/sandbox/live_apply/update.blood](src/sandbox/live_apply/update.blood): a new version of Intentic's own code, put into
-  the running container.
+- [src/sandbox/live_apply/update.blood](src/sandbox/live_apply/update.blood): a new version put into the running container.
 - [src/sandbox/probation.blood](src/sandbox/probation.blood): rolls a failing new version back.
+- [src/sandbox/backup/keep.blood](src/sandbox/backup/keep.blood): which backups stay; `check.blood` beside it tries them.
 - [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
 - [src/sandbox/side.blood](src/sandbox/side.blood): which side of a computer keeps a sandbox.
 

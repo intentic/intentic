@@ -22,4 +22,4 @@ With the shield on, real values are put back into the answers on the sandbox's m
 - Trusted providers read the real data. A model running on the sandbox's machine is always trusted.
 - Conversations are kept forever unless you set a number of days. Deleted records do not come back.
 - The drafts leave blanks for what only your office knows. They are not legal advice.
-- Backups made outside the sandbox are yours to protect.
+- [Backups](sandbox-backups.md) outside the sandbox keep what you deleted for about 4 weeks. They are encrypted; the recovery kit is yours to protect.

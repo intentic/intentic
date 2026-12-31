@@ -25,7 +25,7 @@ pub fn restore(args: Restore) needs { ic.Device } fails { ic.Fail } {
     ic.docker.require_daemon()?
     let from = backup_source(args.slug, held_here(), args.into)
     let location =
-        if args.repo is .Some(named) { ic.sandbox.backup_repo.parse(named)? } else { run_location(from, .Person)?.location }
+        if args.repo is .Some(named) { located(from, named)? } else { run_location(from, .Person)?.location }
     let key = if args.key_file is .Some(file) { ic.files.absolute(file)? } else { key_path(from) }
     if !ic.files.is_file(key) {
         fail nothing_restored(
@@ -47,9 +47,9 @@ pub fn restore(args: Restore) needs { ic.Device } fails { ic.Fail } {
     let log = ic.logfile.Log.create_named("backup", "restore-$from")?
     defer log.close()
     if args.to is .Some(folder) && args.into is .None {
-        restore_to(from, repo, args.snapshot, folder, log)?
+        answered(from, args.json, { => try restore_to(from, repo, args.snapshot, folder, args.json, log) })?
     } else if args.into is .Some(into) && args.to is .None {
-        restore_into(from, repo, args.snapshot, into, args.yes, log)?
+        answered(from, args.json, { => try restore_into(from, repo, args.snapshot, into, args.yes, args.json, log) })?
     } else if args.to is .None && args.create {
         restore_as_itself(from, repo, args.snapshot, args.json, log)?
     } else {
@@ -71,12 +71,31 @@ fn backup_source(given: str, held: [str], into: Option<str>) -> str {
     if known { prefixed } else { given.clone() }
 }
 
-priv fn restore_to(from: str, repo: Repo, snapshot: str, folder: str, log: ic.logfile.Log)
+/// Runs a restore, and for a program says how it ended in its answer's last line.
+priv fn answered(from: str, json: bool, restored: () -> Result<(), ic.Fail>) needs { ic.ui.Screen } fails { ic.Fail } {
+    let ended = restored()
+    if json { say_ended(from, if ended is .Err(e) { .Some(e.said.clone()) } else { .None }) }
+    ended?
+}
+
+/// The answer's last line, read by the machine agent.
+priv fn say_ended(from: str, why: Option<str>) needs { ic.ui.Screen } {
+    let line: Vec<(str, std.json.Value)> = [("slug", ic.json.str(from))]
+    if why is .Some(reason) {
+        line.append_move([("result", ic.json.str("failed")), ("reason", ic.json.str(reason))])
+    } else {
+        line.push(("result", ic.json.str("done")))
+    }
+    ic.ui.Screen.line(jsonx.encode(ic.json.object(move line)))
+}
+
+priv fn restore_to(from: str, repo: Repo, snapshot: str, folder: str, json: bool, log: ic.logfile.Log)
     needs { ic.Device } fails { ic.Fail }
 {
     if (try std.sys.Fs.make_dir_all(folder)) is .Err(e) { fail ic.Fail.io(e) }
     // A relative one would reach docker as a volume's name, and the files would land somewhere nobody looks.
     let target = ic.files.absolute(folder)?
+    if json { entered(from, json, "restoring") }
     let script = "restic restore ${quoted(snapshot)} --exclude ${quoted(ic.sandbox.backup_seal.SEALED_DIR)} --target /out"
     let ran = restic(from, repo, [ic.docker.bind_spec(target, "/out")?], script, .Yes, log)?
     if !finished(ran) {
@@ -86,7 +105,7 @@ priv fn restore_to(from: str, repo: Repo, snapshot: str, folder: str, log: ic.lo
             .None,
         ) }
     }
-    ic.ui.Screen.done("$from's files from snapshot $snapshot are in $target (src/work and src/history).")
+    if !json { ic.ui.Screen.done("$from's files from snapshot $snapshot are in $target (src/work and src/history).") }
 }
 
 /// `backup-restore --create`, with its answer.
@@ -94,16 +113,7 @@ priv fn restore_as_itself(from: str, repo: Repo, snapshot: str, json: bool, log:
     needs { ic.Device } fails { ic.Fail }
 {
     let made = try restore_create(from, repo, snapshot, json, log)
-    if json {
-        // The answer's last line, read by the machine agent.
-        let line: Vec<(str, std.json.Value)> = [("slug", ic.json.str(from))]
-        if made is .Err(e) {
-            line.append_move([("result", ic.json.str("failed")), ("reason", ic.json.str(e.said))])
-        } else {
-            line.push(("result", ic.json.str("done")))
-        }
-        ic.ui.Screen.line(jsonx.encode(ic.json.object(move line)))
-    }
+    if json { say_ended(from, if made is .Err(e) { .Some(e.said.clone()) } else { .None }) }
     let label = made?
     if !json {
         ic.ui.Screen.done("$from is back on $label from snapshot $snapshot, as itself: the platform makes this computer its host.")
@@ -244,9 +254,16 @@ fn credentials_sentence(plan: ic.sandbox.backup_seal.KeyPlan, from: str, into: s
     }
 }
 
-priv fn restore_into(from: str, repo: Repo, snapshot: str, into: str, yes: bool, log: ic.logfile.Log)
-    needs { ic.Device } fails { ic.Fail }
-{
+priv fn restore_into(
+    from: str,
+    repo: Repo,
+    snapshot: str,
+    into: str,
+    yes: bool,
+    json: bool,
+    log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    if json { entered(from, json, "opening") }
     let held = ic.sandbox.lock.hold_for_person(into)?
     defer held.release()
     let container = ic.sandbox.container_of(into)
@@ -286,7 +303,7 @@ priv fn restore_into(from: str, repo: Repo, snapshot: str, into: str, yes: bool,
         return
     }
     if carried is .Some(key) { give_key(key, plan, same, into)? }
-    ic.ui.Screen.act("Restoring $from's snapshot $snapshot into $into")
+    if json { entered(from, json, "restoring") } else { ic.ui.Screen.act("Restoring $from's snapshot $snapshot into $into") }
     halted(container, into)?
     let mounts: Vec<str> = ["${work ?? ""}:/src/work", "${history ?? ""}:/src/history"]
     let ran = try restic(from, repo, mounts, restore_script(snapshot, !(plan is .Exclude)), .Yes, log)
@@ -308,7 +325,7 @@ priv fn restore_into(from: str, repo: Repo, snapshot: str, into: str, yes: bool,
             .Some("ic sandbox start $into"),
         ) }
     }
-    ic.ui.Screen.done("$from's snapshot $snapshot is restored into $into, which is starting again.$credentials")
+    if !json { ic.ui.Screen.done("$from's snapshot $snapshot is restored into $into, which is starting again.$credentials") }
 }
 
 /// The keys first, before any file is written: a recreate that fails leaves the sandbox as it was.

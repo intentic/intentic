@@ -18,6 +18,30 @@ test.each<[Parameters<typeof icBackupArgs>[0], string, DeviceSandboxBackup, Node
     ["backup-delete", SLUG, {}, "linux", ["sandbox", "backup-delete", SLUG, "--json"]],
     ["restore-create", SLUG, { folder: "/mnt/usb" }, "linux", restored(`/mnt/usb/intentic-backups/${SLUG}/repo`)],
     ["restore-create", SLUG, { folder: "E:\\" }, "win32", restored(`E:\\intentic-backups\\${SLUG}\\repo`)],
+    ["set-outside-backups", "*", { place: "/mnt/nas" }, "linux", ["sandbox", "backup-outside", "/mnt/nas", "--json"]],
+    ["set-outside-backups", "*", { place: "/home/a/Dropbox", synced: true }, "linux", ["sandbox", "backup-outside", "/home/a/Dropbox", "--synced", "--json"]],
+    ["set-outside-backups", "*", { place: "" }, "linux", ["sandbox", "backup-outside", "none", "--json"]],
+    ["backup-outside", SLUG, {}, "linux", ["sandbox", "backup", SLUG, "--outside", "--json"]],
+    ["backup-look", SLUG, {}, "linux", ["sandbox", "backups", SLUG, "--json"]],
+    ["backup-look", SLUG, { snapshot: "abcdef01", from: "outside" }, "linux", ["sandbox", "backups", SLUG, "--snapshot", "abcdef01", "--repo", "outside", "--json"]],
+    ["backup-look", SLUG, { folder: "E:\\" }, "win32", ["sandbox", "backups", SLUG, "--repo", `E:\\intentic-backups\\${SLUG}\\repo`, "--json"]],
+    // Into a new folder under the one that was named, so nothing that is there is written over.
+    [
+        "restore-files",
+        SLUG,
+        { snapshot: "abcdef01", to: "/home/a", from: "here" },
+        "linux",
+        ["sandbox", "backup-restore", SLUG, "--snapshot", "abcdef01", "--to", `/home/a/${SLUG}-abcdef01`, "-y", "--json"],
+    ],
+    [
+        "restore-into",
+        SLUG,
+        { snapshot: "abcdef01", from: "outside" },
+        "linux",
+        ["sandbox", "backup-restore", SLUG, "--snapshot", "abcdef01", "--into", SLUG, "--repo", "outside", "-y", "--json"],
+    ],
+    ["backup-accept", SLUG, {}, "linux", ["sandbox", "backup-accept", SLUG, "--json"]],
+    ["backup-check", SLUG, {}, "linux", ["sandbox", "backup-check", SLUG, "--json"]],
 ])("%s of %s with %j on %s", (op, slug, backup, platform, argv) => {
     expect(icBackupArgs(op, slug, backup, platform)).toEqual([...argv]);
 });
@@ -29,6 +53,11 @@ test("an order whose slug, stray fields or missing fields do not fit its op is r
     expect(backupRefusal("backup-kit-open", "*", { passphrase: "correct horse battery" })).toContain("needs kit");
     expect(backupRefusal("set-daily-backups", "*", { on: false })).toBeUndefined();
     expect(backupRefusal("restore-create", SLUG, { folder: "/x", snapshot: "latest" })).toBeUndefined();
+    expect(backupRefusal("restore-into", SLUG, {})).toContain("needs snapshot");
+    expect(backupRefusal("restore-files", SLUG, { snapshot: "latest" })).toContain("needs to");
+    expect(backupRefusal("set-outside-backups", SLUG, { place: "/x" })).toContain('slug is "*"');
+    expect(backupRefusal("set-outside-backups", "*", { place: "--synced" })).toContain("neither a folder nor an address");
+    expect(backupRefusal("set-outside-backups", "*", { place: "" })).toBeUndefined();
     const order = { slug: "*", backup: { folder: "/x" } };
     await expect(backupFlow("backup-to", order, grantWith(["sandboxes"]), () => undefined)).rejects.toThrow("Nothing was changed");
     await expect(backupFlow("backups-in", order, grantWith(), () => undefined)).rejects.toThrow("Manage sandboxes on this device");

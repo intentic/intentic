@@ -115,7 +115,7 @@ priv fn rows(tally: Tally, dry_run: bool, purged: [str]) -> Vec<ic.ui.Item> need
             "$moved those of ${std.text.join(tally.trashed_sets, ", ")} into the trash for ${ic.sandbox.trash.GRACE_DAYS} days"))
     }
     for (slug, freed) in tally.trimmed {
-        rows.push(ic.ui.item(.Ok, "backups of $slug", "trimmed to the newest, ${gigabytes(freed)} GB given back"))
+        rows.push(ic.ui.item(.Ok, "backups of $slug", "older ones given up for room, ${gigabytes(freed)} GB given back"))
     }
     for (slug, why, bytes) in tally.backups {
         rows.push(ic.ui.item(.Ok, "backups of $slug", "$verb${if bytes > 0 { " ${gigabytes(bytes)} GB" } else { "" }}: $why"))

@@ -85,6 +85,7 @@ import { guardrailsFromSettingsStep } from "../guardrails/guardrails-from-settin
 import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { computersAwayDocument } from "../hosts/away/away-store.js";
+import { backupCareDocument } from "../hosts/backup-care/backup-care-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
 import { ciDisksDocument } from "../hosts/ci-disk/ci-disk-store.js";
 import { foldSyncEnrollmentsStep, syncEnrollmentsDocument } from "../hosts/enrollment/older-sync-file.js";
@@ -289,6 +290,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     listeningSessionDocument,
     transcriptDocument,
     computersAwayDocument,
+    backupCareDocument,
     watchEventsDocument,
     watchingSessionDocument,
     ciDisksDocument,
@@ -307,10 +309,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     noteUsesDocument,
     orgJoinedDocument,
     hostEnrollmentsDocument,
-    hostPairConsumedDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
@@ -360,10 +362,10 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
     secretProgramGuardsDocument,
-    secretMarksDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretMarksDocument,
     secretNotesDocument,
     sandboxSecretsDocument,
     secretUsesDocument,

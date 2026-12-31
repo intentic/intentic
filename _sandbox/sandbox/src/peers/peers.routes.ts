@@ -5,6 +5,7 @@ import { ensureMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { emitDefinitionToml, settingsDefinition } from "../definition/definition.js";
 import { awayOnRoster } from "../hosts/away/computer-away.js";
+import { backupsOnRoster } from "../hosts/backup-care/backup-care.js";
 import { ciDiskOnRoster } from "../hosts/ci-disk/ci-disk-watch.js";
 import { manageDeviceSandbox } from "../hosts/device-reports.js";
 import { HOST_PEER, hostSummaries } from "../hosts/host-peer.js";
@@ -61,9 +62,11 @@ export const createPeersRoutes = (services: Services) => {
     const phones = peerPairings(services, PHONE_PEER, services.phones, services.phoneHub);
     const runners = peerPairings(services, RUNNER_PEER, services.runners, services.runnerHub);
     return {
-        // With what the owner was told of each computer that went away and of each CI disk nothing keeps, which the
-        // editor's attention rows read.
-        hosts: os.hosts.handler(async () => ({ hosts: ciDiskOnRoster(awayOnRoster(await hostSummaries(services), services.computersAway), services.ciDisks) })),
+        // With what the owner was told of each computer that went away and of each CI disk nothing keeps, and what is wrong
+        // with this sandbox's own backups, which the editor's attention rows read.
+        hosts: os.hosts.handler(async () => ({
+            hosts: backupsOnRoster(ciDiskOnRoster(awayOnRoster(await hostSummaries(services), services.computersAway), services.ciDisks), services.backupCare),
+        })),
         // Beside the token, a short code its install command carries instead (redeem-codes.ts), which the install script redeems.
         pairHost: os.pairHost.handler(async ({ input, context }) => {
             const minted = await hosts.mint(context.headers, input.query.id);

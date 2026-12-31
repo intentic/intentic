@@ -28,7 +28,10 @@ const words = computed(() => (state.phase === undefined ? undefined : phaseWords
 </script>
 
 <template>
-    <p v-if="state.result === `done`" :class="toneInk(`success`, `flex min-w-0 items-center gap-1.5 text-xs`)" role="status">
+    <p v-if="state.result === `done` && state.into" class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted" role="status">
+        {{ t(`sandbox.deviceBackups.state.into`) }}<span class="min-w-0 break-all font-mono text-content">{{ state.into }}</span>
+    </p>
+    <p v-else-if="state.result === `done`" :class="toneInk(`success`, `flex min-w-0 items-center gap-1.5 text-xs`)" role="status">
         <Icon name="check-circle" class="shrink-0" aria-hidden="true" />{{ t(`sandbox.deviceBackups.state.done`) }}
     </p>
     <p v-else-if="state.result === `failed` || state.result === `skipped`" class="flex min-w-0 items-start gap-1.5 text-xs text-content" role="alert">

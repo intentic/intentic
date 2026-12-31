@@ -41,6 +41,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { startAgent } from "../../../../models/fleet/agentActions";
+import { rowTrouble, troubleWords } from "../../../../models/sandbox/devices/backups/backupGenerations";
 import { backupDoorOf, backupRows, standingWords } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import { osMark } from "../../../../models/sandbox/devices/deviceFacts";
 import { clearable, commandable, type DeviceRow, fixable, folderOwner, type MachineRow, manageable, notOnAccount, removableHere } from "../../../../models/sandbox/devices/deviceRows";
@@ -168,7 +169,12 @@ const flipPort = (port: DevicePortRow): void => {
 const door = computed(() => backupDoorOf(machine));
 const backup = computed(() => {
     const row = door.value === undefined ? undefined : backupRows(door.value, readAt).find((entry) => entry.slug === group.sandbox?.slug);
-    return row === undefined ? undefined : standingWords(row.standing, readAt, door.value?.device.facts?.sandboxBackups);
+    if (row === undefined) {
+        return undefined;
+    }
+    const said = standingWords(row.standing, readAt, door.value?.device.facts?.sandboxBackups);
+    const trouble = rowTrouble(row);
+    return trouble === undefined ? said : { ...said, where: troubleWords(trouble, machine.label, readAt), warn: true };
 });
 const resources = computed(() => (group.sandbox === undefined ? undefined : resourcesSummary(group.sandbox)));
 const version = computed(() => (group.sandbox === undefined ? undefined : versionLine(group.sandbox, readAt)));
@@ -341,7 +347,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
 
             <div v-if="backup" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.backup`) }}</span>
-                <!-- Where it went is the hover's: a backup folder's path is a second line nobody reads to know it is safe. -->
+                <!-- What is wrong with it, or where it went, is the hover's: a backup folder's path is a second line nobody reads to know it is safe. -->
                 <span :class="FACT_VALUE">
                     <span :class="backup.warn ? toneInk(`warning`) : `text-content`" v-tooltip.top="backup.where">{{ backup.when }}</span>
                 </span>

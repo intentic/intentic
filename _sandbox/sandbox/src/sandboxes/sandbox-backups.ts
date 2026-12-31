@@ -1,7 +1,15 @@
 import { errorMessage } from "@intentic/base/errors";
 import {
+    type BackupAccepted,
+    BackupAcceptedSchema,
+    type BackupCheckedAnswer,
+    BackupCheckedAnswerSchema,
     type BackupDeleted,
     BackupDeletedSchema,
+    type BackupGeneration,
+    BackupGenerationSchema,
+    type BackupHolds,
+    BackupHoldsSchema,
     type DeviceSandboxBackup,
     type DriveBackupFound,
     DriveBackupFoundSchema,
@@ -13,15 +21,23 @@ import {
     RecoveryKitOpenedSchema,
     RecoveryKitSchema,
     RestoreStepSchema,
+    type SandboxBackupGenerationsAsk,
+    type SandboxBackupHoldsAsk,
     type SandboxBackupKit,
     type SandboxBackupLine,
+    type SandboxBackupOutside,
+    SandboxBackupOutsideAnswerSchema,
+    type SandboxBackupOutsideNow,
     type SandboxBackupRestore,
+    type SandboxBackupRestoreFiles,
+    type SandboxBackupRestoreInto,
     type SandboxBackupToFolder,
 } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device, DeviceFlowLine, DeviceSandbox, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
+import { opt } from "../opt.js";
 import { backgroundLines } from "./editor-move.js";
 
 /* A COMPUTER'S BACKUPS FROM THE EDITOR (2026-12-15, sandboxBackups.*): each route is one or more backup ops on that
@@ -32,6 +48,8 @@ this daemon's own:
 
 - A backup of several sandboxes runs them one after another, and runs to its end whether or not the page still reads
   (backgroundLines): a closed tab never leaves half a drive written.
+- A restore over a sandbox stops it, which may be this one: the computer's agent carries it to its end by itself, and
+  nothing here is left to say so.
 - A restore that makes a sandbox is refused while that sandbox answers anywhere else, as a connected computer's listing
   or the platform's last sighting says, so two copies never answer as one. */
 
@@ -106,12 +124,27 @@ const sandboxLineOf = (slug: string, outcome: { readonly result?: string | undef
     return said === undefined ? { kind: "sandbox", slug, result: "done" } : { kind: "sandbox", ...said, slug };
 };
 
-/** `sandboxBackups.toFolder`: each sandbox backed up into the folder, one after another, then a summary. */
-export const backupToFolder = (deps: BackupDeps, input: SandboxBackupToFolder): AsyncGenerator<SandboxBackupLine> =>
+type Push = (line: SandboxBackupLine) => void;
+
+/** One sandbox's backup or restore to its end: its progress as it comes, then how it ended. */
+const runOne = async (deps: BackupDeps, hostId: string, flow: DeviceSandboxFlow, push: Push): Promise<SandboxBackupLine> => {
+    const outcome = await finished(deps.runFlow(hostId, flow), (text) => {
+        const line = backupLineOf(text);
+        if (line !== undefined) {
+            push(line);
+        }
+    });
+    const line = sandboxLineOf(flow.slug, outcome);
+    push(line);
+    return line;
+};
+
+/** Several sandboxes of a computer, one after another, then a summary: `slugs`, or every one of a person's it keeps. */
+const runEach = (deps: BackupDeps, hostId: string, given: readonly string[] | undefined, flowOf: (slug: string) => DeviceSandboxFlow): AsyncGenerator<SandboxBackupLine> =>
     backgroundLines<SandboxBackupLine>(
         async (push) => {
-            const device = await computerOf(deps, input.hostId);
-            const slugs = input.slugs ?? (device.sandboxes === undefined ? undefined : ownSandboxes(device.sandboxes));
+            const device = await computerOf(deps, hostId);
+            const slugs = given ?? (device.sandboxes === undefined ? undefined : ownSandboxes(device.sandboxes));
             if (slugs === undefined) {
                 push({ kind: "error", message: `${device.label} has not said which sandboxes it keeps${device.sandboxesUnread === undefined ? "" : `: ${device.sandboxesUnread}`}.` });
                 return;
@@ -119,14 +152,8 @@ export const backupToFolder = (deps: BackupDeps, input: SandboxBackupToFolder): 
             let ok = 0;
             let failed = 0;
             for (const slug of slugs) {
-                const outcome = await finished(deps.runFlow(input.hostId, { op: "backup-to", slug, backup: { folder: input.folder } }), (text) => {
-                    const line = backupLineOf(text);
-                    if (line !== undefined) {
-                        push(line);
-                    }
-                });
-                const line = sandboxLineOf(slug, outcome);
-                push(line);
+                // one at a time: two backups at once double the computer's worst moment
+                const line = await runOne(deps, hostId, flowOf(slug), push);
                 if (line.kind === "sandbox" && line.result === "done") {
                     ok += 1;
                 } else if (line.kind === "sandbox" && line.result === "failed") {
@@ -137,6 +164,14 @@ export const backupToFolder = (deps: BackupDeps, input: SandboxBackupToFolder): 
         },
         (message) => ({ kind: "error", message }),
     );
+
+/** `sandboxBackups.toFolder`: each sandbox backed up into the folder, one after another, then a summary. */
+export const backupToFolder = (deps: BackupDeps, input: SandboxBackupToFolder): AsyncGenerator<SandboxBackupLine> =>
+    runEach(deps, input.hostId, input.slugs, (slug) => ({ op: "backup-to", slug, backup: { folder: input.folder } }));
+
+/** `sandboxBackups.copyOutside`: the same into the computer's place outside itself. */
+export const copyOutside = (deps: BackupDeps, input: SandboxBackupOutsideNow): AsyncGenerator<SandboxBackupLine> =>
+    runEach(deps, input.hostId, input.slugs, (slug) => ({ op: "backup-outside", slug }));
 
 /** `sandboxBackups.inFolder`: what the folder holds. */
 export const backupsInFolder = async (deps: BackupDeps, hostId: string, folder: string): Promise<DriveBackupFound[]> => {
@@ -233,16 +268,7 @@ export const restoreFromFolder = (deps: BackupDeps, input: SandboxBackupRestore)
             if (input.snapshot !== undefined) {
                 backup.snapshot = input.snapshot;
             }
-            const outcome = await finished(
-                deps.runFlow(input.hostId, { op: "restore-create", slug: input.slug, backup }),
-                (text) => {
-                    const line = backupLineOf(text);
-                    if (line !== undefined) {
-                        push(line);
-                    }
-                },
-            );
-            push(sandboxLineOf(input.slug, outcome));
+            await runOne(deps, input.hostId, { op: "restore-create", slug: input.slug, backup }, push);
         },
         (message) => ({ kind: "error", message }),
     );
@@ -253,13 +279,63 @@ export const setDaily = async (deps: BackupDeps, hostId: string, on: boolean): P
     return { message: await answerOf(deps.runFlow(hostId, { op: "set-daily-backups", slug: "*", backup: { on } })) };
 };
 
-/** `sandboxBackups.deleteHere`: the one backup the computer keeps of a sandbox on its own disk, deleted. The slug may be of
- * a sandbox gone from there, whose backup stayed behind. */
-export const deleteBackupHere = async (deps: BackupDeps, hostId: string, slug: string): Promise<BackupDeleted> => {
+/** One flow's answer, read by its schema. */
+const askComputer = async <T>(deps: BackupDeps, hostId: string, flow: DeviceSandboxFlow, schema: z.ZodType<T>): Promise<T> => {
     await computerOf(deps, hostId);
-    const deleted = lineOf(await answerOf(deps.runFlow(hostId, { op: "backup-delete", slug })), BackupDeletedSchema);
-    if (deleted === undefined) {
+    const answer = jsonOf(await answerOf(deps.runFlow(hostId, flow)), schema);
+    if (answer === undefined) {
         throw new ORPCError("BAD_GATEWAY", { message: "The computer's answer did not read." });
     }
-    return deleted;
+    return answer;
 };
+
+/** `sandboxBackups.deleteHere`: the backups the computer keeps of a sandbox on its own disk, deleted. The slug may be of a
+ * sandbox gone from there, whose backups stayed behind. */
+export const deleteBackupHere = async (deps: BackupDeps, hostId: string, slug: string): Promise<BackupDeleted> =>
+    await askComputer(deps, hostId, { op: "backup-delete", slug }, BackupDeletedSchema);
+
+/** The place an ask names, as the op carries it. Pure. */
+const placeOf = ({ from, folder }: Pick<SandboxBackupGenerationsAsk, "from" | "folder">): DeviceSandboxBackup => ({
+    ...opt("from", folder === undefined ? from : undefined),
+    ...opt("folder", folder),
+});
+
+/** `sandboxBackups.generations`: the backups one place holds of a sandbox, newest first. */
+export const generationsIn = async (deps: BackupDeps, ask: SandboxBackupGenerationsAsk): Promise<BackupGeneration[]> => {
+    const listed = await askComputer(deps, ask.hostId, { op: "backup-look", slug: ask.slug, backup: placeOf(ask) }, z.array(BackupGenerationSchema));
+    return listed.toSorted((a, b) => b.at - a.at);
+};
+
+/** `sandboxBackups.holds`: what one of them holds. */
+export const holdsOf = async (deps: BackupDeps, ask: SandboxBackupHoldsAsk): Promise<BackupHolds> =>
+    await askComputer(deps, ask.hostId, { op: "backup-look", slug: ask.slug, backup: { ...placeOf(ask), snapshot: ask.snapshot } }, BackupHoldsSchema);
+
+/** One restore as a stream, which goes on to its end whether or not it is read. */
+const restoring = (deps: BackupDeps, hostId: string, flow: DeviceSandboxFlow): AsyncGenerator<SandboxBackupLine> =>
+    backgroundLines<SandboxBackupLine>(
+        async (push) => {
+            await computerOf(deps, hostId);
+            await runOne(deps, hostId, flow, push);
+        },
+        (message) => ({ kind: "error", message }),
+    );
+
+/** `sandboxBackups.restoreFiles`: one backup's files into a new folder under the one named. */
+export const restoreFiles = (deps: BackupDeps, input: SandboxBackupRestoreFiles): AsyncGenerator<SandboxBackupLine> =>
+    restoring(deps, input.hostId, { op: "restore-files", slug: input.slug, backup: { ...placeOf(input), snapshot: input.snapshot, to: input.to } });
+
+/** `sandboxBackups.restoreInto`: one backup's files over the sandbox they were taken of. */
+export const restoreInto = (deps: BackupDeps, input: SandboxBackupRestoreInto): AsyncGenerator<SandboxBackupLine> =>
+    restoring(deps, input.hostId, { op: "restore-into", slug: input.slug, backup: { ...placeOf(input), snapshot: input.snapshot } });
+
+/** `sandboxBackups.setOutside`: where the computer's copy outside itself goes, as it spells it back. */
+export const setOutside = async (deps: BackupDeps, { hostId, place, synced }: SandboxBackupOutside): Promise<{ place: string | null }> =>
+    await askComputer(deps, hostId, { op: "set-outside-backups", slug: "*", backup: { place, ...opt("synced", synced) } }, SandboxBackupOutsideAnswerSchema);
+
+/** `sandboxBackups.accept`: the newest backup is right, though far smaller than the one before it. */
+export const acceptNewest = async (deps: BackupDeps, hostId: string, slug: string): Promise<BackupAccepted> =>
+    await askComputer(deps, hostId, { op: "backup-accept", slug }, BackupAcceptedSchema);
+
+/** `sandboxBackups.check`: a part read back and a sample restored now. */
+export const checkNow = async (deps: BackupDeps, hostId: string, slug: string): Promise<BackupCheckedAnswer> =>
+    await askComputer(deps, hostId, { op: "backup-check", slug }, BackupCheckedAnswerSchema);

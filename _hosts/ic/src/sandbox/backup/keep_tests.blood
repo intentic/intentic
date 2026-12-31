@@ -1,0 +1,173 @@
+namespace ic.sandbox.backup
+
+const OWN: str = "/h/backups/sandbox-a/repo"
+
+/// restic's word on a repository of `days` daily snapshots, the last `bad` of them without a workspace, its policy
+/// dropping those numbered in `drops`.
+fn held_answer(days: u64, bad: u64, drops: [u64]) -> bounded.Captured {
+    let keep: Vec<str> = []
+    let remove: Vec<str> = []
+    for day in 1..days + 1 {
+        let files: u64 = if day > days - bad { 0 } else { 5000 }
+        let one = "{\"id\":\"${ic.util.zeros(day, 8)}ffff\",\"time\":\"2026-12-${ic.util.zeros(day, 2)}T10:00:00Z\",\"paths\":[\"/src/work\"],\"tags\":[\"daily\",\"work-files=$files\"],\"summary\":{\"total_bytes_processed\":5000}}"
+        if drops.any({ gone => gone == day }) { remove.push(one) } else { keep.push(one) }
+    }
+    bounded.said("[{\"keep\":[${std.text.join(keep, ",")}],\"remove\":[${std.text.join(remove, ",")}]}]\n")
+}
+
+/// The disk under everything, `free` GiB of a thousand: a tenth is the floor.
+priv fn disk(free: u64) needs { bounded.Script } {
+    bounded.Script.on("df -Pk", bounded.said(
+        "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda ${1000u64 * 1024 * 1024} 5 ${free * 1024 * 1024} 50% /\n",
+    ))
+}
+
+/// A repository of ic's own as big as `bytes`, with its key.
+priv fn own_repository(bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.fake.file("$OWN/config", "{}")
+    ic.fake.file("$OWN/data/pack", "x".repeat(bytes))
+    ic.fake.file("/h/keys/backup-sandbox-a.key", "0123")
+}
+
+priv fn forgets() -> Vec<str> needs { bounded.Script } { [script.clone() for script in scripts() if script.starts_with("restic forget '")] }
+
+test "a backup drops by id what the policy would and writes down what is left" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n"), held_answer(9, 0, [1, 2]), bounded.said("")])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        assert forgets().len() == 1
+        assert forgets()[0].starts_with("restic forget '00000001ffff' '00000002ffff' >/dev/null && restic prune >/dev/null")
+        let kept = ic.fake.json(ic.files.text("/h/backups/sandbox-a/generations.json") ?? "")
+        assert ic.json.list(kept, "/generations").len() == 7
+        // Newest first, as they are shown.
+        assert ic.json.text(kept, "/generations/0/id") == .Some("00000009")
+        assert ic.json.text(kept, "/repo") == .Some(OWN)
+        assert ic.json.count(ic.fake.part(listed("sandbox-a"), "/generations/6"), "/workFiles") == .Some(5000)
+    }
+}
+
+test "a backup that lost its workspace lets no older one go and says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n"), held_answer(9, 1, [1, 2])])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        assert forgets().len() == 0
+        let row = listed("sandbox-a")
+        assert ic.json.list(row, "/generations").len() == 9
+        assert ic.json.text(row, "/generations/0/doubt") == .Some("no-workspace")
+        // Its owner says it is right.
+        std.sys.Stdio.Capture.clear_stdout()
+        accept("sandbox-a", true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"result\":\"accepted\",\"slug\":\"sandbox-a\",\"snapshot\":\"00000009\"}\n"
+        assert ic.json.text(listed("sandbox-a"), "/generations/0/doubt") is .None
+        assert accepted_id("sandbox-a") == .Some("00000009")
+    }
+}
+
+test "nothing goes when restic does not say what there is" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n"), bounded.refused(1, "Fatal: unable to open")])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        assert forgets().len() == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"done""#)
+    }
+}
+
+test "a backup without files that could not be read is remembered and lets no good one go" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let partial = bounded.Captured { code: .Some(UNREADABLE), stdout: "{\"message_type\":\"summary\",\"snapshot_id\":\"00000009ffff\"}\n" }
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), partial, held_answer(9, 0, [1, 2])])?
+        assert why(try run(.Some("sandbox-a"), .None, false, true)).contains("went without files that could not be read")
+        assert forgets().len() == 0
+        assert ic.json.text(listed("sandbox-a"), "/generations/0/doubt") == .Some("partial")
+        // It is no last full backup, so the next daily run tries again.
+        assert !ic.files.exists("/h/backups/sandbox-a/last-full-backup")
+    }
+}
+
+test "older generations take no more of the disk than is left free above the floor" {
+    assert enough_room(100, 60, 40) && !enough_room(101, 60, 40)
+    // What the newest needs is never held against the disk.
+    assert enough_room(60, 60, 0)
+}
+
+test "as the disk fills up the older generations go half at a time and the newest stays" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // Nothing above the floor is left; what the newest needs is all but nothing of what is there.
+        sandbox_whose_restic([held_answer(8, 0, []), stats(10), bounded.said(""), stats(10), bounded.said(""), stats(10), bounded.said("")])?
+        own_repository(4000)?
+        disk(100)
+        assert tend_daily("sandbox-a") is .Some(_)
+        let went = forgets()
+        assert went.len() == 3
+        // Four of the seven older ones, then two, then the last.
+        assert went[0].starts_with("restic forget '00000001ffff' '00000002ffff' '00000003ffff' '00000004ffff' >")
+        assert went[1].starts_with("restic forget '00000005ffff' '00000006ffff' >")
+        assert went[2].starts_with("restic forget '00000007ffff' >")
+        // On a disk this near its floor a prune writes nothing first.
+        assert went[0].contains("--max-unused unlimited")
+        let row = listed("sandbox-a")
+        assert ic.json.list(row, "/generations").len() == 1 && ic.json.count(row, "/gaveUp/count") == .Some(7)
+    }
+}
+
+test "on a roomy disk nothing is asked of restic day after day" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([held_answer(8, 0, [])])?
+        own_repository(4000)?
+        disk(600)
+        // Read once, for a repository from before its generations were written down.
+        assert tend_daily("sandbox-a") is .None
+        assert scripts().len() == 1 && ic.json.list(listed("sandbox-a"), "/generations").len() == 8
+        assert tend_daily("sandbox-a") is .None
+        assert scripts().len() == 1
+    }
+}
+
+priv fn stats(bytes: u64) -> bounded.Captured { bounded.said("{\"total_size\":$bytes}\n") }
+
+test "a backup gives up older generations before it is refused for want of room" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([
+            bounded.said("$CONFIG\n"),
+            held_answer(3, 0, []),
+            bounded.said(""),
+            bounded.said("$SUMMARY\n"),
+            held_answer(3, 0, [1]),
+            stats(10),
+        ])?
+        own_repository(10)?
+        // The floor is a hundred. Two looks before the backup asks for room and the two of the prune find it near; then
+        // there is some again.
+        for _ in 0..6 { bounded.Script.on("df -Pk", df_at(100)) }
+        bounded.Script.on("df -Pk", df_at(300))
+        // The backup's disk is watched beside it, by a task that has to run while it does.
+        let taken = provide { std.tasks.PoolTasks } { why(try run(.Some("sandbox-a"), .None, false, true)) }
+        assert taken == ""
+        assert forgets()[0].starts_with("restic forget '00000001ffff' >/dev/null && restic prune --max-unused unlimited")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"done""#)
+    }
+}
+
+priv fn df_at(free: u64) -> bounded.Captured {
+    bounded.said("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda ${1000u64 * 1024 * 1024} 5 ${free * 1024 * 1024} 50% /\n")
+}
+
+test "a repository from before generations were kept is read and backed up into as it is" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // Its one snapshot counts no workspace files, and its marker is an ic's of before.
+        let old = "{\"id\":\"aaaa1111ffff\",\"time\":\"2026-12-01T10:00:00Z\",\"paths\":[\"/src/work\"],\"tags\":[\"intentic\",\"daily\"],\"summary\":{\"total_bytes_processed\":5000}}"
+        let new = "{\"id\":\"bbbb1111ffff\",\"time\":\"2026-12-02T10:00:00Z\",\"paths\":[\"/src/work\"],\"tags\":[\"intentic\",\"daily\",\"work-files=9\"],\"summary\":{\"total_bytes_processed\":5100}}"
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n"), bounded.said("[{\"keep\":[$new,$old],\"remove\":null}]")])?
+        own_repository(10)?
+        ic.fake.file("/h/backups/sandbox-a/last-full-backup", last_full_body(5, OWN, .Some("aaaa1111")))
+        run(.Some("sandbox-a"), .None, false, true)?
+        assert forgets().len() == 0
+        let row = listed("sandbox-a")
+        assert ic.json.list(row, "/generations").len() == 2
+        assert ic.json.text(row, "/generations/1/id") == .Some("aaaa1111") && ic.json.text(row, "/generations/1/doubt") is .None
+    }
+}

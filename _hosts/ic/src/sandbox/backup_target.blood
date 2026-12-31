@@ -29,7 +29,7 @@ pub struct Identity {
     filesystem: Option<str> = .None
 }
 
-fn file_in(home: str, slug: str) -> str {
+pub fn file_in(home: str, slug: str) -> str {
     ic.files.join(ic.files.join(ic.files.join(home, "backups"), slug), "target.json")
 }
 
@@ -37,13 +37,21 @@ fn file_in(home: str, slug: str) -> str {
 pub fn recorded_in(home: str, slug: str, location: ic.sandbox.backup_repo.Location) -> Option<Identity>
     needs { std.sys.Fs }
 {
-    let kept: Option<Identity> = try jsonx.decode<Identity>(ic.files.text(file_in(home, slug))?)
+    recorded_at(file_in(home, slug), location)
+}
+
+/// [[recorded_in]] in a file of its own: the copy outside this computer has one beside the daily repository's.
+pub fn recorded_at(path: str, location: ic.sandbox.backup_repo.Location) -> Option<Identity> needs { std.sys.Fs } {
+    let kept: Option<Identity> = try jsonx.decode<Identity>(ic.files.text(path)?)
     let identity = kept?
     if identity.repo == location.spelled() { .Some(identity) } else { .None }
 }
 
 pub fn record_in(home: str, slug: str, identity: Identity) needs { std.sys.Fs } fails { ic.Fail } {
-    let path = file_in(home, slug)
+    record_at(file_in(home, slug), identity)?
+}
+
+pub fn record_at(path: str, identity: Identity) needs { std.sys.Fs } fails { ic.Fail } {
     try {
         std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "")?
         ic.files.replace(path, "${jsonx.encode(identity)}\n")?

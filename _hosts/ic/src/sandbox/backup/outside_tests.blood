@@ -1,0 +1,142 @@
+namespace ic.sandbox.backup
+
+test "a sandboxs copy lies in a folder of its own at the place" {
+    let folder = within_place(.Folder { path: "/usb" }, "abc")
+    assert folder == .Folder { path: "/usb/intentic-backups/abc/repo" }
+    for (place, there) in [
+        ("sftp:me@nas:/backups", "sftp:me@nas:/backups/abc"),
+        ("sftp:me@nas:", "sftp:me@nas:abc"),
+        ("s3:https://host/bucket", "s3:https://host/bucket/abc"),
+        ("rest:https://host:8000/", "rest:https://host:8000/abc"),
+        ("b2:bucket", "b2:bucket:/abc"),
+        ("b2:bucket:path", "b2:bucket:path/abc"),
+        ("gs:bucket:/", "gs:bucket:/abc"),
+        ("azure:box:", "azure:box:/abc"),
+    ] { assert url_within(place, "abc") == there }
+}
+
+/// `sandbox-a` on a computer whose own disk is at `/` and whose second one is mounted at `/usb`.
+priv fn with_a_second_disk(runs: [bounded.Captured])
+    needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError }
+{
+    sandbox_whose_restic(runs)?
+    for dir in ["/h", "/usb"] { std.sys.Fs.make_dir_all(dir)? }
+    for (path, place) in [("/h", "/"), ("/", "/"), ("/usb", "/usb")] {
+        bounded.Script.on("df -Pk $path", bounded.said("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 2000000000 5 1900000000 5% $place\n"))
+    }
+}
+
+test "a place on this computers own disk is refused unless something carries it away" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_a_second_disk([])?
+        assert why(try outside(.Some("/h"), false, true)).contains("on this computer's own disk")
+        assert outside_place() is .None && outside_of("sandbox-a") is .None && !outside_answered()
+        outside(.Some("/h"), true, true)?
+        assert outside_of("sandbox-a") == .Some(.Folder { path: "/h/intentic-backups/sandbox-a/repo" })
+        outside(.Some("/usb"), false, true)?
+        assert outside_place() == .Some(.Folder { path: "/usb" })
+        assert why(try outside(.Some("/media/none"), false, true)).contains("is not there")
+        assert outside_place() == .Some(.Folder { path: "/usb" })
+        // Nobody has said anything of a place yet, and then that they want none.
+        std.sys.Fs.remove("/h/backups/outside.json")?
+        assert !ic.json.has(listed("sandbox-a"), "/outside")
+        outside(.Some("none"), false, true)?
+        assert outside_place() is .None && outside_answered()
+        assert ic.fake.part(listed("sandbox-a"), "/outside") == ic.json.object([("place", .Null)])
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("{\"place\":null}\n")
+    }
+}
+
+test "the credentials of a remote place are kept by name" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_a_second_disk([])?
+        std.sys.Env.Test.set("AWS_SECRET_ACCESS_KEY", "s3cret")
+        outside(.Some("s3:host/bucket"), false, true)?
+        assert outside_needs("sandbox-a") == ["AWS_SECRET_ACCESS_KEY"]
+        assert !(ic.files.text("/h/backups/outside.json") ?? "").contains("s3cret")
+        assert outside_of("sandbox-a") == .Some(.Remote { url: "s3:host/bucket/sandbox-a" })
+        assert located("sandbox-a", "outside")? == .Remote { url: "s3:host/bucket/sandbox-a" }
+    }
+}
+
+test "the copy outside is a backup of its own with its index and says when it was taken" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_a_second_disk([bounded.refused(10, "Fatal: repository does not exist"), bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n"), held_answer(2, 0, [])])?
+        std.sys.Clock.sleep(std.time.seconds(10))
+        outside(.Some("/usb"), false, true)?
+        std.sys.Stdio.Capture.clear_stdout()
+        run_outside(.Some("sandbox-a"), true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with(
+            "{\"repo\":\"/usb/intentic-backups/sandbox-a/repo\",\"result\":\"done\",\"slug\":\"sandbox-a\",\"snapshot\":\"abcdef01\"}\n",
+        )
+        assert bounded.Script.lines().any({ line => line.contains(" -v /usb/intentic-backups/sandbox-a/repo:/repo ") && line.contains("--tag 'outside'") })
+        let row = listed("sandbox-a")
+        assert ic.json.text(row, "/outside/place") == .Some("/usb")
+        assert (ic.json.count(row, "/outside/at") ?? 0) > 0
+        assert ic.json.list(row, "/outside/generations").len() == 2
+        // A drive backup by every other name, and no word on the daily one.
+        assert ic.files.exists("/usb/intentic-backups/sandbox-a/sandbox.json")
+        assert !ic.files.exists("/h/backups/sandbox-a/last-full-backup")
+        // Not again on the same day.
+        std.sys.Stdio.Capture.clear_stdout()
+        run_outside(.Some("sandbox-a"), true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("within the last day")
+    }
+}
+
+test "a drive that is not plugged in fails the copy and is said until it is back" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_a_second_disk([])?
+        std.sys.Clock.sleep(std.time.seconds(3 * 24 * 60 * 60))
+        outside(.Some("/usb"), false, true)?
+        ic.fake.file("/h/backups/sandbox-a/outside.json", r#"{"place":"/usb/intentic-backups/sandbox-a/repo","at":7,"snapshot":"old"}"#)
+        std.sys.Fs.remove_tree("/usb")?
+        assert why(try run_outside(.Some("sandbox-a"), true, true)) == "/usb is not there: the drive or share is not connected."
+        assert !ic.files.exists("/usb") && scripts().len() == 0
+        let row = listed("sandbox-a")
+        // When the last one was taken is still known, and why there is none since.
+        assert ic.json.count(row, "/outside/at") == .Some(7)
+        assert (ic.json.text(row, "/outside/said") ?? "").contains("not connected")
+    }
+}
+
+/// A drive's mount point is a folder on this computer's own disk while the drive is away.
+test "an empty mount point is never made a repository again" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_a_second_disk([])?
+        outside(.Some("/usb"), false, true)?
+        ic.fake.file("/h/backups/sandbox-a/outside-target.json", r#"{"repo":"/usb/intentic-backups/sandbox-a/repo","repositoryId":"aaaa","filesystem":null}"#)
+        assert why(try run_outside(.Some("sandbox-a"), true, true)).contains("is not there, so the drive or share it is on is not mounted")
+        assert !ic.files.exists("/usb/intentic-backups")
+    }
+}
+
+test "without a place the unattended run has nothing to say and a person is told how to choose one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        run_outside(.Some("sandbox-a"), true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"result\":\"none\",\"slug\":\"sandbox-a\"}\n"
+        assert why(try run_outside(.Some("sandbox-a"), false, true)).contains("ic sandbox backup-outside")
+        assert ic.json.members(listed("sandbox-a"), "").len() == 0
+    }
+}
+
+test "a daily repository elsewhere and a backup onto a drive are copies outside too" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        ic.fake.file("/h/backups/sandbox-a/last-full-backup", last_full_body(50, "sftp:nas:/b", .None))
+        ic.fake.file("/h/backups/sandbox-a/last-drive-backup", last_full_body(70, "/usb/x", .None))
+        assert ic.json.count(listed("sandbox-a"), "/outside/at") == .Some(70)
+        // One made into a folder of this computer's own disk is not.
+        ic.fake.file("/h/backups/sandbox-a/last-drive-backup", last_full_body(70, "/home/x", .None, true))
+        let row = listed("sandbox-a")
+        assert ic.json.count(row, "/outside/at") == .Some(50) && ic.json.text(row, "/outside/repo") == .Some("sftp:nas:/b")
+        // Nor is ic's own folder.
+        ic.fake.file("/h/backups/sandbox-a/last-full-backup", last_full_body(50, "/h/backups/sandbox-a/repo", .None))
+        assert ic.json.find(listed("sandbox-a"), "/outside") is .None
+    }
+}

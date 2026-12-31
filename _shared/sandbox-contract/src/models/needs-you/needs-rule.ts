@@ -1,4 +1,5 @@
 import type { RunnableProviders } from "../../contracts/providers.contract.js";
+import { backupTroubleOwed } from "../../schemas/backup-trouble.js";
 import type { Device, SyncStatus } from "../../schemas/devices.js";
 import { hostRunningSandbox } from "../../schemas/devices.js";
 import type { Environment } from "../../schemas/environment.js";
@@ -75,13 +76,17 @@ const canRunTurn = (providers: RunnableProviders): boolean =>
 const backupRows = (status: NeedsYouFacts["backup"]): NeedsYouRow[] =>
     (status?.repos ?? []).filter((repo) => repo.state === "problem" && repo.problem !== undefined).map((repo) => ({ kind: "backup", owed: true, repo }));
 
-// The owner's computers that need them: gone for a day, then hosting CI on a disk nothing keeps.
+// The owner's computers that need them: gone for a day, then hosting CI on a disk nothing keeps, then what is wrong with
+// the backups one of them keeps of this sandbox.
 const computerRows = (hosts: readonly HostSummary[] | undefined): NeedsYouRow[] => {
     const away = (hosts ?? []).flatMap((host): NeedsYouRow[] => (host.away === undefined ? [] : [{ kind: "away", owed: true, device: host.id, ...host.away }]));
     const disks = (hosts ?? []).flatMap((host): NeedsYouRow[] =>
         host.ciDisk === undefined ? [] : [{ kind: "ciDisk", owed: true, device: host.id, trouble: host.ciDisk }],
     );
-    return away.concat(disks);
+    const backups = (hosts ?? []).flatMap((host): NeedsYouRow[] =>
+        host.backups === undefined ? [] : [{ kind: "hostBackup", owed: backupTroubleOwed(host.backups), device: host.id, trouble: host.backups }],
+    );
+    return [...away, ...disks, ...backups];
 };
 
 type Rule = (facts: NeedsYouFacts) => NeedsYouRow[];

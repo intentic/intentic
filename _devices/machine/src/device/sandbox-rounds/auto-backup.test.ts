@@ -1,5 +1,7 @@
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import { backupNews, backupTargets, tidyNews } from "./auto-backup.js";
+import { icInFlight } from "../tools/sandboxes.js";
+import { newRoundState, runRound } from "./ic-rounds.js";
+import { backupNews, backupTargets, checkNews, outsideNews, tidyNews } from "./auto-backup.js";
 
 /* The daily round's DECISIONS, without timers or an ic: which sandboxes it copies, and what each answer is logged as. */
 
@@ -22,6 +24,34 @@ test("a backup is logged as ic answered it: the snapshot it wrote, why it did no
     expect(backupNews("work", 'backing up…\n{"slug":"work","result":"done","snapshot":"5f2a","repo":"/r"}\n')).toBe("auto-backup work: done (5f2a)");
     expect(backupNews("work", '{"slug":"work","result":"skipped","reason":"one ran 3 hours ago"}')).toBe("auto-backup work: skipped (one ran 3 hours ago)");
     expect(backupNews("work", "intentic: backed up\n")).toBe("auto-backup work: intentic: backed up");
+});
+
+test("the copy outside is said as a backup is, and a machine with no place for one says nothing every day", () => {
+    expect(outsideNews("work", '{"slug":"work","result":"done","snapshot":"5f2a","repo":"/mnt/nas/r"}')).toBe("auto-backup-outside work: done (5f2a)");
+    expect(outsideNews("work", '{"slug":"work","result":"none"}')).toBeUndefined();
+});
+
+test("a look at the backups says what it found or why it gave way, and nothing when none was due", () => {
+    expect(checkNews("work", '{"slug":"work","result":"damaged","found":["pack aa contains 2 errors","51 files restored"]}')).toBe(
+        "backup-check work: damaged (pack aa contains 2 errors; 51 files restored)",
+    );
+    expect(checkNews("work", '{"slug":"work","result":"postponed","found":[],"reason":"this computer is busy"}')).toBe("backup-check work: postponed (this computer is busy)");
+    expect(checkNews("work", '{"slug":"work","result":"none","found":[],"reason":"its last check is less than a week old"}')).toBeUndefined();
+    expect(checkNews("theirs", '{"slug":"theirs","result":"elsewhere","found":[]}')).toBeUndefined();
+    expect(checkNews("work", "docker is not running\n")).toBe("backup-check work: docker is not running");
+});
+
+test("a look gives way to every other run: it is not itself in flight, and waits out a backup round", async () => {
+    const seen: boolean[] = [];
+    const run = async (slug: string) => {
+        seen.push(icInFlight.has(slug));
+        return { code: 0, output: "" };
+    };
+    const job = { name: "backup-check", run, said: () => undefined, givesWay: true };
+    await runRound(newRoundState(), ["work"], job, () => undefined);
+    await runRound(newRoundState(), ["work"], { ...job, givesWay: false }, () => undefined);
+    await runRound(newRoundState(), ["work"], job, () => undefined, { has: () => true });
+    expect(seen).toEqual([false, true]);
 });
 
 // A volume is never deleted by the tidy, so its line names the ones nobody claims: that is the owner's decision.

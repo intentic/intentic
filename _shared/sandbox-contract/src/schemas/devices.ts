@@ -1,6 +1,6 @@
 // What one of the user's own machines is running.
 import { z } from "zod";
-import { DEVICE_BACKUP_OP_NAMES, DeviceLastBackupSchema, DeviceSandboxBackupSchema } from "./device-backups.js";
+import { DEVICE_BACKUP_GENERATION_OP_NAMES, DEVICE_BACKUP_OP_NAMES, DeviceBackupsSchema, DeviceLastBackupSchema, DeviceSandboxBackupSchema } from "./device-backups.js";
 import {
     SandboxResourcesAskSchema,
     SandboxResourcesSchema,
@@ -91,9 +91,12 @@ export const DeviceSandboxSchema = z.object({
     runnerOf: z.object({ url: z.string(), name: z.string().nullable().optional() }).nullable().optional(),
     usage: DeviceSandboxUsageSchema.optional(), // (2026-12-09) what it actually uses (device-move.ts)
     lastBackup: DeviceLastBackupSchema.nullable().optional(), // (2026-12-15) its newest full backup (device-backups.ts)
-    // (2026-12-15) What the one backup that computer keeps of it takes on its own disk, as ic last measured it (after each
-    // backup, and daily); null with none there, or not measured yet. Absent from an ic without `backup-delete`.
+    // (2026-12-15) What the backups that computer keeps of it take on its own disk together, as ic last measured them (after
+    // each backup, and daily); null with none there, or not measured yet. Absent from an ic without `backup-delete`.
     backupBytes: z.number().nullable().optional(),
+    // (2026-12-31) Its generations, when they were last checked and tried, and the copy outside that computer
+    // (device-backups.ts). Absent from an ic without `backup-generations`.
+    backups: DeviceBackupsSchema.optional(),
 });
 export type DeviceSandbox = z.infer<typeof DeviceSandboxSchema>;
 // One operation on one sandbox, streamed as lines ending in a `result` or `error` frame. `prepare` builds the pending
@@ -139,6 +142,7 @@ export const DeviceSandboxOpSchema = z.enum([
     "move-out",
     "move-in",
     ...DEVICE_BACKUP_OP_NAMES, // (2026-12-15) backups onto a drive and back (device-backups.ts)
+    ...DEVICE_BACKUP_GENERATION_OP_NAMES, // (2026-12-31) several kept, looked after, copied outside the computer
 ]);
 export type DeviceSandboxOp = z.infer<typeof DeviceSandboxOpSchema>;
 // STRICT, like every input a device is sent: an agent rejects a field it does not know instead of dropping it and doing

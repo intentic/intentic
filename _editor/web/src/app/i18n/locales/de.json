@@ -15713,14 +15713,23 @@
                 "offAbout": "Aus. Eingeschaltet bleibt eine Kopie jeder Sandbox auf dieser Festplatte: etwa {size}",
                 "failed": "Die täglichen Backups von {name} ließen sich nicht ändern",
                 "turningOn": "Tägliche Backups auf {name} werden eingeschaltet",
-                "turningOff": "Tägliche Backups auf {name} werden ausgeschaltet"
+                "turningOff": "Tägliche Backups auf {name} werden ausgeschaltet",
+                "several": "7 Tage und 4 Wochen von jeder Sandbox",
+                "severalKept": "7 Tage und 4 Wochen von jeder Sandbox: {size} auf dieser Festplatte",
+                "severalAbout": "7 Tage und 4 Wochen von jeder Sandbox: anfangs etwa {size}",
+                "severalOff": "Aus. Würde 7 Tage und 4 Wochen von jeder aufbewahren",
+                "severalOffAbout": "Aus. Würde 7 Tage und 4 Wochen aufbewahren: anfangs etwa {size}",
+                "severalHint": "Einmal am Tag wird jede Sandbox auf diesem Computer verschlüsselt gesichert. 10 % der Festplatte bleiben frei: Wird sie voll, gehen die ältesten Backups zuerst."
             },
             "delete": {
                 "header": "Backup von {name} löschen?",
                 "detail": "Gibt {size} auf {machine} frei. Backups in einem Ordner bleiben erhalten.",
                 "failed": "Das Backup von {name} ließ sich nicht löschen",
                 "done": "Backup von {name} gelöscht: {size} frei",
-                "deleting": "Backup von {name} auf {machine} wird gelöscht"
+                "deleting": "Backup von {name} auf {machine} wird gelöscht",
+                "open": "Diese Backups löschen…",
+                "severalHeader": "Backups von {name} löschen?",
+                "severalDetail": "Alle {count} auf {machine} werden gelöscht, das gibt {size} frei. Kopien außerhalb bleiben erhalten."
             },
             "phase": {
                 "backingUp": "Wird gesichert",
@@ -15729,13 +15738,15 @@
                 "volumes": "Volumes werden angelegt",
                 "files": "Dateien werden wiederhergestellt",
                 "creating": "Wird gestartet",
-                "tunnel": "Warten, bis seine Adresse antwortet"
+                "tunnel": "Warten, bis seine Adresse antwortet",
+                "restoring": "Dateien werden geschrieben"
             },
             "state": {
                 "done": "Fertig",
                 "failed": "Fehlgeschlagen: {why}",
                 "skipped": "Übersprungen: {why}",
-                "waiting": "Wartet, bis sie dran ist"
+                "waiting": "Wartet, bis sie dran ist",
+                "into": "In"
             },
             "run": {
                 "backingUp": "Sandboxes auf {name} werden gesichert",
@@ -15795,7 +15806,108 @@
                 "kitFailed": "Das Wiederherstellungs-Kit ließ sich nicht öffnen",
                 "kitOpened": "{count} Schlüssel ist jetzt auf diesem Computer. | {count} Schlüssel sind jetzt auf diesem Computer.",
                 "kitConflicts": "{count} Schlüssel ist jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert. | {count} Schlüssel sind jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert.",
-                "start": "{count} Sandbox wiederherstellen | {count} Sandboxes wiederherstellen"
+                "start": "{count} Sandbox wiederherstellen | {count} Sandboxes wiederherstellen",
+                "otherDate": "Anderes Datum…",
+                "date": "Datum",
+                "datesFailed": "Die anderen Backups ließen sich nicht auflisten"
+            },
+            "of": "Backups von {name}",
+            "noneYet": "Noch kein Backup.",
+            "noneHere": "Hier wird keins aufbewahrt. Das letzte ging nach {where}.",
+            "kept": "{count} aufbewahrt",
+            "keptHere": "Auf {name}",
+            "keptOutside": "Außerhalb von {name}",
+            "outside": {
+                "row": "Kopie außerhalb dieses Computers",
+                "none": "Keine: Fällt die Platte aus, sind die Backups weg",
+                "declined": "Wird nicht aufbewahrt",
+                "byHand": "Neueste {ago}, von Hand gemacht",
+                "nothingYet": "Noch nichts kopiert",
+                "newest": "Neueste {ago}",
+                "late": "{names} hat dort keine Kopie aus der letzten Woche. | {names} haben dort keine Kopie aus der letzten Woche.",
+                "choose": "Ort wählen…",
+                "change": "Ändern…",
+                "notNeeded": "Nicht nötig",
+                "copyNow": "Jetzt kopieren",
+                "title": "Kopie außerhalb von {name}",
+                "lead": "Einmal am Tag jede Sandbox auf {name}, verschlüsselt, in einen Ordner auf einem anderen Laufwerk oder einer Netzwerkfreigabe.",
+                "synced": "Etwas anderes kopiert diesen Ordner vom Computer weg",
+                "set": "Hierhin kopieren",
+                "stop": "Keine Kopie aufbewahren",
+                "setting": "Ort für die Kopie außerhalb von {name} wird festgelegt",
+                "failed": "Der Ort für die Kopie außerhalb von {name} ließ sich nicht festlegen",
+                "copying": "Sandboxes auf {name} werden nach außen kopiert"
+            },
+            "doubt": {
+                "noWorkspace": "Kein Arbeitsbereich darin",
+                "partial": "Einige Dateien fehlen",
+                "smaller": "Viel kleiner als das davor"
+            },
+            "look": {
+                "check": "Rückgelesen",
+                "test": "Probe-Wiederherstellung",
+                "now": "Jetzt prüfen",
+                "neverChecked": "Noch nicht: Jede Woche wird ein Teil zurückgelesen",
+                "neverTried": "Noch nicht: Jede Woche wird eine Stichprobe wiederhergestellt",
+                "part": "Teil {part} von {parts}",
+                "whole": "{ago}, nichts beschädigt",
+                "wholePart": "{ago}, nichts beschädigt ({part})",
+                "damaged": "Beschädigt, gefunden {ago}. {why}",
+                "restored": "{ago}, {files} wiederhergestellt",
+                "restoredWithDatabase": "{ago}, {files} wiederhergestellt und die Datenbank geöffnet",
+                "failed": "Fehlgeschlagen {ago}. {why}",
+                "waited": "Die letzte Prüfung wurde {ago} verschoben: {why}.",
+                "gaveUp": "{count} älteres Backup wurde {ago} gelöscht, damit die Festplatte nicht vollläuft. | {count} ältere Backups wurden {ago} gelöscht, damit die Festplatte nicht vollläuft.",
+                "accept": "Das ist so gewollt",
+                "accepting": "Neuestes Backup von {name} wird bestätigt",
+                "acceptFailed": "Das neueste Backup von {name} ließ sich nicht bestätigen",
+                "checking": "Backups von {name} werden geprüft",
+                "checked": "Die Backups von {name} sind in Ordnung",
+                "checkedBad": "Die Backups von {name} brauchen einen Blick",
+                "checkFailed": "Die Backups von {name} ließen sich nicht prüfen"
+            },
+            "trouble": {
+                "outsideNone": "Keine Kopie dieser Sandbox außerhalb von {device}. Wähle einen Ort dafür",
+                "outsideOld": "Seit {date} keine neue Kopie außerhalb von {device}",
+                "old": "Das neueste Backup auf {device} ist vom {date}",
+                "noWorkspace": "Im neuesten Backup auf {device} fehlt der Arbeitsbereich. Die davor bleiben erhalten",
+                "partial": "Im neuesten Backup auf {device} fehlen Dateien, die es nicht lesen konnte. Die davor bleiben erhalten",
+                "smaller": "Das neueste Backup auf {device} ist viel kleiner als das davor. Die älteren bleiben erhalten",
+                "restoreFailed": "Das neueste Backup auf {device} ließ sich zur Probe nicht wiederherstellen",
+                "damaged": "Ein Backup auf {device} ist beschädigt. Mach ein neues in einen anderen Ordner",
+                "damagedOutside": "Die Kopie außerhalb von {device} ist beschädigt. Wähle einen anderen Ort dafür"
+            },
+            "held": {
+                "heading": "Was darin ist",
+                "files": "{count} Datei | {count} Dateien",
+                "folders": "Ordner",
+                "foldersMore": "{folders} und {count} weiterer | {folders} und {count} weitere",
+                "loose": "{count} Datei, keine Ordner | {count} Dateien, keine Ordner",
+                "nothing": "Nichts: Der Arbeitsbereich ist leer",
+                "conversations": "Unterhaltungen",
+                "in": "Enthalten",
+                "out": "Nicht enthalten",
+                "failed": "Der Inhalt ließ sich nicht lesen"
+            },
+            "back": {
+                "title": "Backup von {moment}",
+                "where": "Wiederherstellen",
+                "folderTitle": "In einen neuen Ordner",
+                "folderNote": "Zum Durchsehen oder Herauskopieren. {name} bleibt, wie sie ist.",
+                "overTitle": "Über {name}",
+                "overNote": "Ihre Dateien und Unterhaltungen gehen auf diesen Stand zurück.",
+                "under": "Ordner anlegen in, auf {name}",
+                "restore": "Wiederherstellen",
+                "restoreOver": "Wiederherstellen…",
+                "sure": "{name} auf den Stand vom {moment} zurücksetzen?",
+                "lost": "{name} hält an, das Backup wird darübergeschrieben, dann startet sie wieder. Was sich seitdem in Dateien und Unterhaltungen geändert hat, ist verloren; seitdem neu angelegte Dateien bleiben.",
+                "ownPage": "Diese Seite verliert sie für diese Minuten und kommt von selbst zurück.",
+                "toFolder": "Backup von {name} vom {moment} wird in einen Ordner auf {machine} geschrieben",
+                "inFolder": "Das Backup von {name} vom {moment} liegt in einem Ordner auf {machine}",
+                "over": "{name} wird auf den Stand vom {moment} zurückgesetzt",
+                "restored": "{name} ist wieder auf dem Stand vom {moment} und startet",
+                "away": "{name} ist angehalten, während ihr Backup darübergeschrieben wird, und kommt von selbst zurück.",
+                "failed": "Das Backup von {name} ließ sich nicht wiederherstellen"
             }
         },
         "autosaveNotice": {

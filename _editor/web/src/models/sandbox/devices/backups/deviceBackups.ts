@@ -1,4 +1,5 @@
-import type { SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
+import { type BackupTrouble, backupTroubleIn } from "@intentic/sandbox-contract/schemas/backup-trouble";
+import type { DeviceBackups, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { formatBinaryBytes, timeAgo } from "@intentic/ui/format";
@@ -8,11 +9,13 @@ import { type MachineRow, managerOf } from "../deviceRows";
 // A COMPUTER'S BACKUPS, AS ITS PAGE AND A SANDBOX'S OVERVIEW SAY THEM (2026-12-15). The machine agent's `backup-drive`
 // feature brings the ops behind a computer's Backups section (contracts/sandbox-backups.contract.ts): its daily round's
 // switch, a backup onto a drive, the recovery kit, and with `restore-create` a restore onto a fresh computer; with
-// `backup-delete`, the one backup it keeps of a sandbox deleted. Its listing carries each sandbox's newest backup
-// (`lastBackup`) and what its backup takes on that disk (`backupBytes`), and its facts whether the daily round is on. This
-// file reads those into what the page draws: which side of the computer the ops go through, how each sandbox stands,
-// what the daily round costs in disk, what to warn about, and a backup or restore folded from its stream. Backups are
-// optional (2026-12-15): off is a quiet state, and only a round the owner turned on that has missed days is warned of.
+// `backup-delete`, what it keeps of a sandbox deleted. With `backup-generations` (2026-12-31) it keeps several of each, looks
+// after them and has a place outside the computer: that half is backupGenerations.ts. Its listing carries each sandbox's
+// newest backup (`lastBackup`) and what its backups take on that disk (`backupBytes`), and its facts whether the daily
+// round is on. This file reads those into what the page draws: which side of the computer the ops go through, how each
+// sandbox stands, what the daily round costs in disk, what to warn about, and a backup or restore folded from its stream.
+// Backups are optional (2026-12-15): off is a quiet state, and only a round the owner turned on that has missed days is
+// warned of.
 // Pure (deviceBackups.test.ts); words built when read.
 
 /** A backup older than this, while the daily round is on, is worth a warning: the round missed it for days. */
@@ -25,8 +28,10 @@ export interface BackupDoor {
     readonly online: boolean;
     /** It can make a sandbox from its drive backup (`restore-create`), not only back one up. */
     readonly restore: boolean;
-    /** It can delete the one backup it keeps of a sandbox on its own disk (`backup-delete`). */
+    /** It can delete what it keeps of a sandbox on its own disk (`backup-delete`). */
     readonly deletes: boolean;
+    /** It keeps several backups of each, looks after them and takes a copy outside the computer (`backup-generations`). */
+    readonly generations: boolean;
 }
 
 const backsUp = (device: Device): boolean => device.hostId !== undefined && device.manages !== false && deviceSupports(device.facts, `backup-drive`);
@@ -49,6 +54,7 @@ export const backupDoorOf = (machine: MachineRow): BackupDoor | undefined => {
         online: door.online === true,
         restore: deviceSupports(door.facts, `restore-create`),
         deletes: deviceSupports(door.facts, `backup-delete`),
+        generations: deviceSupports(door.facts, `backup-generations`),
     };
 };
 
@@ -80,11 +86,18 @@ export interface BackupRow {
     readonly name: string;
     readonly running: boolean;
     readonly standing: BackupStanding;
-    /** What its one backup takes on this computer's own disk; undefined with none there, or where the ic did not say. */
+    /** What its backups take on this computer's own disk; undefined with none there, or where the ic did not say. */
     readonly bytes: number | undefined;
     /** What the sandbox itself takes on disk, as the listing last measured it. */
     readonly diskBytes: number | undefined;
+    /** Its generations, the looks at them and its copy outside the computer; undefined from an agent that keeps one. */
+    readonly backups: DeviceBackups | undefined;
+    /** What is wrong with them, the worst alone. */
+    readonly trouble: BackupTrouble | undefined;
 }
+
+/** Whether the computer's daily round is on; undefined where its agent did not say. */
+export const dailyOn = (door: BackupDoor): boolean | undefined => door.device.facts?.sandboxBackups;
 
 /** The sandboxes the door lists, by name. */
 export const backupRows = (door: BackupDoor, now: number): BackupRow[] =>
@@ -97,11 +110,10 @@ export const backupRows = (door: BackupDoor, now: number): BackupRow[] =>
             standing: standingOf(sandbox, now),
             bytes: sandbox.backupBytes ?? undefined,
             diskBytes: sandbox.usage?.diskBytes,
+            backups: door.generations ? sandbox.backups : undefined,
+            trouble: door.generations ? backupTroubleIn({ backups: sandbox.backups, lastBackup: sandbox.lastBackup, daily: dailyOn(door) }, now) : undefined,
         }))
         .toSorted((a, b) => a.name.localeCompare(b.name));
-
-/** Whether the computer's daily round is on; undefined where its agent did not say. */
-export const dailyOn = (door: BackupDoor): boolean | undefined => door.device.facts?.sandboxBackups;
 
 /** Backups days old while the daily round is on: the one thing the section warns about. */
 export interface BackupWarning {
@@ -122,7 +134,7 @@ export const warningWords = (warning: BackupWarning): string =>
 // ---- What the daily round costs in disk ----
 
 /**
- * What the daily round takes on this computer's disk, one copy of each sandbox: while it is on and the copies are measured,
+ * What the daily round takes on this computer's disk: while it is on and the backups are measured,
  * what they take (`kept`); otherwise what they would, about the sandboxes' own size (`about`); `unknown` where the listing
  * measured neither.
  */
@@ -142,9 +154,27 @@ export const dailyCost = (rows: readonly BackupRow[], daily: boolean | undefined
     return about === undefined ? { kind: `unknown` } : { kind: `about`, bytes: about };
 };
 
-/** The daily switch's line: what the round does, and what it takes or would take on this disk. */
-export const dailyWords = (daily: boolean | undefined, cost: DailyCost): string => {
+// The switch's line on a computer that keeps a week of days and a month of weeks.
+const severalWords = (daily: boolean | undefined, cost: DailyCost, size: string): string => {
+    if (daily === false) {
+        return cost.kind === `unknown` ? t(`sandbox.deviceBackups.daily.severalOff`) : t(`sandbox.deviceBackups.daily.severalOffAbout`, { size });
+    }
+    switch (cost.kind) {
+        case `kept`:
+            return t(`sandbox.deviceBackups.daily.severalKept`, { size });
+        case `about`:
+            return t(`sandbox.deviceBackups.daily.severalAbout`, { size });
+        case `unknown`:
+            return t(`sandbox.deviceBackups.daily.several`);
+    }
+};
+
+/** The daily switch's line: what the round does, and what it takes or would take on this disk. `several` where it keeps more than the newest. */
+export const dailyWords = (daily: boolean | undefined, cost: DailyCost, several = false): string => {
     const size = cost.kind === `unknown` ? `` : formatBinaryBytes(cost.bytes);
+    if (several) {
+        return severalWords(daily, cost, size);
+    }
     if (daily === false) {
         return cost.kind === `unknown` ? t(`sandbox.deviceBackups.daily.off`) : t(`sandbox.deviceBackups.daily.offAbout`, { size });
     }
@@ -267,11 +297,17 @@ export interface SandboxRunState {
     readonly bytesTotal: number | undefined;
     readonly result: `done` | `failed` | `skipped` | undefined;
     readonly reason: string | undefined;
+    /** The new folder its files were put into, on that computer. */
+    readonly into: string | undefined;
 }
 
 /** A run over several sandboxes, one after another: a backup onto a folder, or restores from one. */
 export interface BackupRun {
     readonly folder: string;
+    /** The run's own words where the folder does not say what it is: one sandbox put back from one of its backups. */
+    readonly said?: { readonly going: string; readonly ended: string };
+    /** The sandbox serving the page was stopped for it: it goes on, and this page hears no more of it. */
+    readonly away?: boolean;
     readonly order: readonly string[];
     readonly names: Readonly<Record<string, string>>;
     readonly states: Readonly<Record<string, SandboxRunState>>;
@@ -280,10 +316,11 @@ export interface BackupRun {
 }
 
 /** A sandbox that has not started its part yet. */
-export const RUN_WAITING: SandboxRunState = { phase: undefined, percent: undefined, bytesDone: undefined, bytesTotal: undefined, result: undefined, reason: undefined };
+export const RUN_WAITING: SandboxRunState = { phase: undefined, percent: undefined, bytesDone: undefined, bytesTotal: undefined, result: undefined, reason: undefined, into: undefined };
 
-export const startRun = (folder: string, sandboxes: readonly { readonly slug: string; readonly name: string }[]): BackupRun => ({
+export const startRun = (folder: string, sandboxes: readonly { readonly slug: string; readonly name: string }[], said?: BackupRun[`said`]): BackupRun => ({
     folder,
+    ...(said === undefined ? {} : { said }),
     order: sandboxes.map((sandbox) => sandbox.slug),
     names: Object.fromEntries(sandboxes.map((sandbox) => [sandbox.slug, sandbox.name])),
     states: Object.fromEntries(sandboxes.map((sandbox) => [sandbox.slug, RUN_WAITING])),
@@ -307,7 +344,7 @@ export const foldRunLine = (run: BackupRun, line: SandboxBackupLine): BackupRun 
                 bytesTotal: line.bytesTotal ?? undefined,
             });
         case `sandbox`:
-            return withState(run, line.slug, { result: line.result, reason: line.reason });
+            return withState(run, line.slug, { result: line.result, reason: line.reason, into: line.folder });
         case `error`:
             return { ...run, error: line.message };
         case `done`:
@@ -344,6 +381,7 @@ const PHASE_WORDS = {
     files: () => t(`sandbox.deviceBackups.phase.files`),
     creating: () => t(`sandbox.deviceBackups.phase.creating`),
     tunnel: () => t(`sandbox.deviceBackups.phase.tunnel`),
+    restoring: () => t(`sandbox.deviceBackups.phase.restoring`),
 } satisfies Record<string, () => string>;
 
 const knownPhase = (phase: string): phase is keyof typeof PHASE_WORDS => Object.hasOwn(PHASE_WORDS, phase);

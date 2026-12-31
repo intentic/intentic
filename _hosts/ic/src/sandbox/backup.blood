@@ -13,9 +13,13 @@
 /// ([[ic.sandbox.backup_repo]]). And a backup goes into the repository it went into before or nowhere
 /// ([[ic.sandbox.backup_target]]).
 ///
-/// Here: the verbs. `backup/take.blood` takes one, `backup/restic.blood` runs restic, `backup/scripts.blood` has its
-/// command lines, `backup/markers.blood` what is written down about the last one, and `backup/restore.blood` the way
-/// back.
+/// A repository keeps seven daily and four weekly generations, fewer as its disk fills up
+/// (`backup/generations.blood`). They are checked and test-restored once a week (`backup/check.blood`), and copied
+/// outside this computer where it has a place for that (`backup/outside.blood`).
+///
+/// Here: the verbs. `backup/take.blood` takes one, `backup/keep.blood` tends the repository after it,
+/// `backup/restic.blood` runs restic, `backup/scripts.blood` has its command lines, `backup/markers.blood` what is written
+/// down about the last one, and `backup/restore.blood` the way back.
 namespace ic.sandbox.backup
 
 /// A background run skips a sandbox whose last full backup is younger than this.
@@ -199,18 +203,31 @@ priv fn waits(slug: str, location: ic.sandbox.backup_repo.Location) -> Option<st
     let last = last_full(slug, location)
     let disk = ic.checks.check_disk()
     let short = disk is .Warn { .. } || disk is .Fail { .. }
-    let swapping = if (try ic.record.read(slug)) is .Ok(record) {
-        record.swap is .Some(swap) && swap.phase is .Cutover
-    } else {
-        false
-    }
-    if auto_skip(last, ic.util.now_ms(), short, swapping, stopped_at(slug)) is .Some(why) { return .Some(why) }
+    if auto_skip(last, ic.util.now_ms(), short, swapping(slug), stopped_at(slug)) is .Some(why) { return .Some(why) }
     // The repository's own disk, which Docker's is not always (a drive, the Windows drive under WSL's): a daily run that
-    // would leave it under its floor waits for room as one on a short Docker disk does.
-    short_of_room(location)
+    // would leave it under its floor waits for room as one on a short Docker disk does, once older generations have gone.
+    let why = short_of_room(location)?
+    if make_room_unattended(slug, location) && short_of_room(location) is .None { return .None }
+    .Some(why)
 }
 
-/// `ic sandbox backup-delete <slug> [--json]`: the backup this device keeps of a sandbox on its own disk deleted. Its
+/// Whether a swap of the sandbox is in flight.
+priv fn swapping(slug: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Ok(record) = try ic.record.read(slug) else { return false }
+    record.swap is .Some(swap) && swap.phase is .Cutover
+}
+
+/// Older generations given up for the daily run that is about to be skipped for want of room; whether any went.
+priv fn make_room_unattended(slug: str, location: ic.sandbox.backup_repo.Location) -> bool
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let made: Option<ic.logfile.Log> = (try ic.logfile.Log.create_named("backup", "backup-$slug")).ok()
+    let .Some(log) = move made else { return false }
+    defer log.close()
+    make_room(slug, Repo { location: location.clone(), key: key_path(slug) }, log) > 0
+}
+
+/// `ic sandbox backup-delete <slug> [--json]`: the backups this device keeps of a sandbox on its own disk deleted. Their
 /// key stays, since a backup onto a drive opens with it, and so does a repository saved elsewhere (`--repo`), which is
 /// not on this disk. The slug is taken as given: a sandbox removed from here may have left its backup behind.
 pub fn delete_here(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } {
@@ -225,6 +242,9 @@ pub fn delete_here(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } 
         }
     }
     forget_file(.Some(held_path(slug)))
+    forget_file(.Some(generations_path(slug)))
+    // What was found of a repository that is gone is said of no other.
+    forget_care(slug)
     // The stamp of a backup into this folder goes with it, so a daily run takes a new one; one naming a saved repository
     // elsewhere stays.
     if last_full(slug, ours(slug)) is .Some(_) { forget_file(.Some(last_path(slug))) }
@@ -245,11 +265,29 @@ pub fn delete_here(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } 
 /// A size in GB to one decimal.
 fn gigabytes(bytes: u64) -> str { std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1e9, 1) }
 
-/// `ic sandbox backups [slug] [--json]`: the snapshots kept for this sandbox, read only.
-pub fn list(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+pub struct Listing {
+    slug: Option<str>
+    /// What this one holds, rather than which there are.
+    snapshot: Option<str> = .None
+    /// The repository to read when it is not the one kept for the sandbox, and the file with its password.
+    repo: Option<str> = .None
+    key_file: Option<str> = .None
+    json: bool
+}
+
+/// `ic sandbox backups [slug] [--snapshot <id>] [--repo <where>|outside [--key-file <file>]] [--json]`: the snapshots
+/// kept for this sandbox, or what one of them holds. Read only.
+pub fn list(args: Listing) needs { ic.Device } fails { ic.Fail } {
     ic.docker.require_daemon()?
-    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox backups")?
-    let location = run_location(slug, .Person)?.location
+    let json = args.json
+    // One named with a repository may be of a sandbox this device never had.
+    let slug = if args.repo is .Some(_) && args.slug is .Some(named) {
+        if !ic.sandbox.is_slug(named) { fail ic.Fail { said: ic.sandbox.missing(named) } }
+        named.clone()
+    } else {
+        ic.sandbox.resolve_slug(args.slug, "ic sandbox backups")?
+    }
+    let location = if args.repo is .Some(named) { located(slug, named)? } else { run_location(slug, .Person)?.location }
     // A folder says whether it is a repository; a remote one is asked, since it may hold backups this machine never
     // stamped (another machine's, or ones taken before it was saved here).
     if folder_gone(slug, location) is .Some(why) {
@@ -260,49 +298,101 @@ pub fn list(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail }
         ) }
     }
     let empty = location is .Folder { path } && !ic.files.exists(ic.files.join(path, "config"))
-    let repo = Repo { location: location.clone(), key: key_path(slug) }
+    let key = if args.key_file is .Some(file) { ic.files.absolute(file)? } else { key_path(slug) }
+    let repo = Repo { location: location.clone(), key }
     if empty || !ic.files.is_file(repo.key) {
+        if args.snapshot is .Some(_) || (args.repo is .Some(_) && !empty) {
+            fail ic.Fail { said: "$slug's backups in ${location.spelled()} could not be read: ${if empty { "there is no repository there" } else { "this device has no key for them (${repo.key})" }}." }
+        }
         none_yet(slug, location, json)
         return
     }
     let log = ic.logfile.Log.create_named("backup", "backups-$slug")?
     defer log.close()
-    let ran = restic(slug, repo, [], "restic snapshots --json --host ${quoted(slug)}", .Yes, log)?
+    if args.snapshot is .Some(id) { show_holding(slug, repo, id, json, log)?; return }
+    let ran = restic(slug, repo, [], "restic snapshots --no-lock --json --host ${quoted(slug)}", .No, log)?
     if ran.code == .Some(ic.sandbox.backup_target.NO_REPOSITORY) {
         none_yet(slug, location, json)
         return
     }
-    if ran.code != .Some(0) {
-        fail ic.Fail { said: ic.ui.explain(
-            "$slug's backups could not be read.",
-            .Some("restic stopped. Its log is ${log.path}."),
-            .None,
-        ) }
-    }
+    if ran.code != .Some(0) { fail unread(slug, log) }
     let snapshots = ic.json.list(ic.json.parse(ran.stdout.trim()) ?? .Null, "")
-    if json {
-        let rows: Vec<std.json.Value> = [
-            ic.json.object([
-                ("id", field(snapshot, "/short_id")),
-                ("time", field(snapshot, "/time")),
-                ("tags", field(snapshot, "/tags")),
-            ])
-            for snapshot in snapshots
+    let known = generations_in(snapshots)
+    let doubted = doubts(known, partial_ids(slug), accepted_id(slug))
+    let rows: Vec<std.json.Value> = []
+    let items: Vec<ic.ui.Item> = []
+    for snapshot in snapshots {
+        let id = ic.json.text(snapshot, "/id") ?? ""
+        let doubt: Option<Doubt> = .None
+        let one: Option<Generation> = .None
+        for i in 0..known.len() { if known[i].id == id { one = .Some(known[i].clone()); doubt = doubted[i] } }
+        let fields: Vec<(str, std.json.Value)> = [
+            ("id", field(snapshot, "/short_id")),
+            ("time", field(snapshot, "/time")),
+            ("tags", field(snapshot, "/tags")),
+            ("whole", ic.json.bool(doubt is .None)),
         ]
-        ic.ui.Screen.line(jsonx.encode(ic.json.items(rows)))
-        return
+        let holds = ""
+        if one is .Some(generation) {
+            for pair in ic.json.members(generation.json(doubt), "") {
+                if pair.0 != "id" { fields.push(pair.clone()) }
+            }
+            if generation.bytes is .Some(n) { holds = "  ${ic.util.human_bytes(n)}" }
+            if generation.work_files is .Some(n) { holds.push(" · ${ic.util.plural(n, "workspace file")}") }
+        }
+        if doubt is .Some(why) { holds.push(" · not a good one: ${why.sentence()}") }
+        rows.push(ic.json.object(fields))
+        let taken = ic.json.text(snapshot, "/time") ?? "?"
+        let why = if one is .Some(generation) { generation.reason.clone() } else { "" }
+        items.push(ic.ui.item(
+            if doubt is .None { .Ok } else { .Warn }, ic.json.text(snapshot, "/short_id") ?? "?", "$taken  $why$holds",
+        ))
     }
+    if json { ic.ui.Screen.line(jsonx.encode(ic.json.items(rows))); return }
     ic.ui.Screen.report("intentic · $slug backups", .Some(location.spelled()))
     if snapshots.len() == 0 { ic.ui.Screen.quiet("There are no snapshots yet.") }
-    let rows: Vec<ic.ui.Item> = []
-    for snapshot in snapshots {
-        let tags: Vec<str> = []
-        for tag in ic.json.list(snapshot, "/tags") { if tag.as_str() is .Some(text) { tags.push(text) } }
-        let taken = ic.json.text(snapshot, "/time") ?? "?"
-        rows.push(ic.ui.item(.Ok, ic.json.text(snapshot, "/short_id") ?? "?", "$taken  ${std.text.join(tags, ", ")}"))
+    ic.ui.Screen.items(items)
+    ic.ui.Screen.later([
+        ("see what one holds", "ic sandbox backups $slug --snapshot <id>"),
+        ("restore one", "ic sandbox backup-restore $slug --snapshot <id> --to <folder>"),
+    ])
+}
+
+/// The repository `--repo` names to read: `outside` for the copy this computer keeps outside itself, wherever that is.
+fn located(slug: str, named: str) -> ic.sandbox.backup_repo.Location needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if named != "outside" { return ic.sandbox.backup_repo.parse(named)? }
+    if outside_of(slug) is .Some(location) { return location.clone() }
+    fail ic.Fail { said: "This computer has no place for backups outside itself yet: name one with `ic sandbox backup-outside <folder>`." }
+}
+
+/// What one snapshot holds.
+priv fn show_holding(slug: str, repo: Repo, snapshot: str, json: bool, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let ran = restic(slug, repo, [], holding_script(slug, snapshot), .No, log)?
+    if !finished(ran) { fail unread(slug, log) }
+    let .Some(held) = holding_of(ran.stdout) else { fail unread(slug, log) }
+    if json { ic.ui.Screen.line(jsonx.encode(held)); return }
+    let at = ic.json.count(held, "/at") ?? 0
+    ic.ui.Screen.report("intentic · $slug, ${ic.util.utc_minute(at)}", .Some(repo.location.spelled()))
+    let items: Vec<ic.ui.Item> = []
+    for name in ic.json.list(held, "/folders") { items.push(ic.ui.item(.Ok, ic.util.visible(name.as_str() ?? "?"), "")) }
+    let more = (ic.json.count(held, "/folderCount") ?? 0).saturating_sub(items.len())
+    if more > 0 { items.push(ic.ui.item(.Skip, "and $more more", "")) }
+    for (name, path) in [("conversations", "/conversations"), ("what a restore elsewhere needs", "/definition")] {
+        let there = ic.json.flag(held, path) == .Some(true)
+        items.push(ic.ui.item(if there { .Ok } else { .Warn }, name, if there { "" } else { "not in it" }))
     }
-    ic.ui.Screen.items(rows)
-    ic.ui.Screen.later([("restore one", "ic sandbox backup-restore $slug --snapshot <id> --to <folder>")])
+    ic.ui.Screen.items(items)
+    ic.ui.Screen.later([("restore it", "ic sandbox backup-restore $slug --snapshot ${short(ic.json.text(held, "/id") ?? snapshot)} --to <folder>")])
+}
+
+priv fn unread(slug: str, log: ic.logfile.Log) -> ic.Fail {
+    ic.Fail { said: ic.ui.explain(
+        "$slug's backups could not be read.",
+        .Some("restic stopped. Its log is ${log.path}."),
+        .None,
+    ) }
 }
 
 priv fn field(value: std.json.Value, path: str) -> std.json.Value {

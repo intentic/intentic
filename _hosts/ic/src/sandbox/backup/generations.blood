@@ -1,0 +1,220 @@
+/// GENERATIONS: which of a repository's snapshots are kept, and which of them can be trusted.
+///
+/// A repository keeps seven daily and four weekly snapshots. Until 2026-12-31 it kept the newest alone, since the
+/// sandbox's own timeline holds its history: but that timeline is on the disk being protected, so damage nobody noticed
+/// within a day replaced the last good copy, and a dead disk took both. What keeping one protected was the disk, and
+/// that comes first here too ([[ic.sandbox.backup.enough_room]]): older generations never take more than what is left
+/// free above the floor a backup keeps, and they are given up before a backup is refused for want of room.
+///
+/// restic decides what its policy drops (`restic forget --dry-run`), and ic drops it by id unless the newest snapshot is
+/// one it doubts: one that carries no workspace, one restic could not finish, or one far smaller than the last that was
+/// whole. While the newest is doubted no whole snapshot goes, however old: it may be the last one from before the damage.
+/// The owner says that a smaller one is right (`ic sandbox backup-accept`), and it is then what the next ones are measured
+/// against.
+namespace ic.sandbox.backup
+
+/// What restic keeps: the last snapshot of each of the last seven days and four weeks that have one.
+const KEEP_POLICY: str = "--keep-daily 7 --keep-weekly 4"
+
+/// The tag a snapshot carries for how many files the workspace held, `.git` folders, dependencies and Intentic's own
+/// files left out: a `git gc` or a cleared `node_modules` moves the size of a snapshot, and never this.
+const WORK_FILES_TAG: str = "work-files="
+
+/// A workspace is far smaller when more than half of its files are gone, and this many at least.
+const FILES_LOST: u64 = 200
+/// A snapshot is far smaller when more than half of its bytes are gone, and this many at least.
+const BYTES_LOST: u64 = 256 * 1024 * 1024
+
+/// One snapshot of a sandbox, as its repository says it.
+@derive(Eq, Show)
+pub struct Generation {
+    id: str
+    /// Milliseconds since the epoch.
+    at: u64
+    /// What restic read for it; `.None` for one from a restic that did not say.
+    bytes: Option<u64> = .None
+    files: Option<u64> = .None
+    /// The files its workspace held; `.None` for one from before they were counted.
+    work_files: Option<u64> = .None
+    /// Whether the workspace is in it at all: before an update ic once took snapshots of its state alone.
+    workspace: bool = true
+    /// Why it was taken: `daily`, `manual`, `drive`, `outside`.
+    reason: str = ""
+}
+
+/// What a snapshot is doubted for.
+@derive(Copy, Eq, Show)
+pub enum Doubt {
+    /// It was finished with files restic could not read.
+    Partial,
+    /// It carries no workspace, or an empty one where there was one before.
+    NoWorkspace,
+    /// Its workspace has far fewer files than the last whole one's.
+    FewerFiles { was: u64, now: u64 },
+    /// It is far smaller than the last whole one, its workspace being there.
+    Smaller { was: u64, now: u64 },
+}
+
+/// The word a program reads it by.
+fn Doubt.word(doubt: Doubt) -> str {
+    match doubt {
+        .Partial => "partial",
+        .NoWorkspace => "no-workspace",
+        .FewerFiles { .. } => "fewer-files",
+        .Smaller { .. } => "smaller",
+    }
+}
+
+/// How it is said to a person.
+fn Doubt.sentence(doubt: Doubt) -> str {
+    match doubt {
+        .Partial => "some files could not be read for it",
+        .NoWorkspace => "it has no workspace in it",
+        .FewerFiles { was, now } => "its workspace has $now files, and the last good one had $was",
+        .Smaller { was, now } =>
+            "it holds ${ic.util.human_bytes(now)}, and the last good one held ${ic.util.human_bytes(was)}",
+    }
+}
+
+/// A snapshot as `restic snapshots --json` and `restic forget --json` write it. `.None` for one that names no moment.
+fn generation_of(said: std.json.Value) -> Option<Generation> {
+    let one = Generation {
+        id: ic.json.text(said, "/id")?,
+        at: ic.sandbox.fix.clock.rfc3339_ms(ic.json.text(said, "/time")?)?,
+        bytes: ic.json.count(said, "/summary/total_bytes_processed"),
+        files: ic.json.count(said, "/summary/total_files_processed"),
+    }
+    let paths = ic.json.list(said, "/paths")
+    one.workspace = paths.len() == 0 || paths.any({ path => path.as_str() == .Some("/src/work") })
+    for tag in ic.json.list(said, "/tags") {
+        let .Some(text) = tag.as_str() else { continue }
+        if (try text.strip_prefix(WORK_FILES_TAG)) is .Ok(count) {
+            one.work_files = ic.util.number(count)
+        } else if text != "intentic" {
+            one.reason = text.clone()
+        }
+    }
+    .Some(one)
+}
+
+fn generations_in(said: [std.json.Value]) -> Vec<Generation> {
+    let all: Vec<Generation> = []
+    for one in said { if generation_of(one) is .Some(made) { all.push(made) } }
+    all.sort_by({ a, b => a.at.cmp(b.at) })
+    all
+}
+
+/// What `restic forget --dry-run --json` answers: every snapshot, oldest first, and the ids its policy drops. `.None`
+/// when it is no such answer.
+fn proposed_in(stdout: str) -> Option<(Vec<Generation>, Vec<str>)> {
+    let said = stdout.trim()
+    // A repository that holds none of this sandbox's answers nothing at all.
+    if said.len() == 0 || said == "null" { return .Some(([], [])) }
+    let groups = ic.json.parse(said)?
+    if !(groups is .List { .. }) { return .None }
+    let all: Vec<std.json.Value> = []
+    let dropped: Vec<str> = []
+    for group in ic.json.list(groups, "") {
+        all.append_move(ic.json.list(group, "/keep"))
+        for one in ic.json.list(group, "/remove") {
+            if ic.json.text(one, "/id") is .Some(id) { dropped.push(id) }
+            all.push(one.clone())
+        }
+    }
+    .Some((generations_in(all), dropped))
+}
+
+/// Whether `id` names the snapshot `full`: restic shows eight characters of the sixty-four, and markers keep those.
+fn names(id: str, full: str) -> bool { id.len() >= 8 && full.starts_with(id) }
+
+priv fn far_less(was: u64, now: u64, lost: u64) -> bool { now < was / 2 && was - now >= lost }
+
+/// What each of `all` (oldest first) is doubted for, if anything: each is measured against the last one before it that
+/// was whole, so a second small one is not excused by the first. `partial` are the ids of runs restic finished with
+/// files it could not read; the snapshot `accepted` names is whole because its owner said so.
+fn doubts(all: [Generation], partial: [str], accepted: Option<str>) -> Vec<Option<Doubt>> {
+    let out: Vec<Option<Doubt>> = []
+    let last: Option<Generation> = .None
+    for one in all {
+        let said = accepted is .Some(id) && names(id, one.id)
+        let doubt = if said { Option<Doubt>.None } else { doubt_of(one, last, partial) }
+        if doubt is .None { last = .Some(one.clone()) }
+        out.push(doubt)
+    }
+    out
+}
+
+priv fn doubt_of(one: Generation, last: Option<Generation>, partial: [str]) -> Option<Doubt> {
+    if !one.workspace { return .Some(.NoWorkspace) }
+    if partial.any({ id => names(id, one.id) }) { return .Some(.Partial) }
+    let before = last?
+    if before.work_files is .Some(was) && one.work_files is .Some(now) {
+        if was > 0 && now == 0 { return .Some(.NoWorkspace) }
+        if far_less(was, now, FILES_LOST) { return .Some(.FewerFiles { was, now }) }
+    }
+    if before.bytes is .Some(was) && one.bytes is .Some(now) && far_less(was, now, BYTES_LOST) {
+        return .Some(.Smaller { was, now })
+    }
+    .None
+}
+
+/// The place of the newest whole snapshot.
+priv fn newest_whole(doubted: [Option<Doubt>]) -> Option<u64> {
+    let at: Option<u64> = .None
+    for i in 0..doubted.len() { if doubted[i] is .None { at = .Some(i) } }
+    at
+}
+
+/// The ids to drop of those restic's policy `proposed`, with `all` oldest first. The newest snapshot stays, and so does
+/// the newest whole one; while the newest is doubted, every whole one does.
+fn to_drop(all: [Generation], doubted: [Option<Doubt>], proposed: [str]) -> Vec<str> {
+    let ids: Vec<str> = []
+    if all.len() == 0 { return ids }
+    let suspect = doubted[all.len() - 1] is .Some(_)
+    let whole = newest_whole(doubted)
+    for i in 0..all.len() - 1 {
+        if whole == .Some(i) || (suspect && doubted[i] is .None) { continue }
+        if proposed.any({ id => id == all[i].id }) { ids.push(all[i].id.clone()) }
+    }
+    ids
+}
+
+/// The ids that may be given up for room, oldest first: every one but the newest and the newest whole one.
+fn to_give_up(all: [Generation], doubted: [Option<Doubt>]) -> Vec<str> {
+    let ids: Vec<str> = []
+    if all.len() == 0 { return ids }
+    let whole = newest_whole(doubted)
+    for i in 0..all.len() - 1 { if whole != .Some(i) { ids.push(all[i].id.clone()) } }
+    ids
+}
+
+/// The policy asked of restic, changing nothing. Grouped by host alone: restic's own grouping is by host AND the exact
+/// set of paths, and a set that changed left the older snapshots a series of their own that no rule reached.
+fn policy_script(slug: str) -> str {
+    "restic forget --dry-run --no-lock --json --host ${quoted(slug)} --group-by host $KEEP_POLICY"
+}
+
+/// `ids` dropped, then one prune. On a `tight` disk it deletes what nothing holds and repacks nothing, since repacking
+/// first writes what it then deletes.
+fn drop_script(ids: [str], tight: bool) -> str {
+    let named: Vec<str> = [quoted(id) for id in ids]
+    let prune = if tight { "restic prune --max-unused unlimited" } else { "restic prune" }
+    "restic forget ${std.text.join(named, " ")} >/dev/null && $prune >/dev/null"
+}
+
+/// A generation as `--json` answers it, and as it is written down.
+fn Generation.json(one: Generation, doubt: Option<Doubt>) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [
+        ("id", ic.json.str(short(one.id))),
+        ("at", ic.json.num(one.at)),
+        ("reason", ic.json.str(one.reason)),
+    ]
+    for (name, value) in [("bytes", one.bytes), ("files", one.files), ("workFiles", one.work_files)] {
+        if value is .Some(n) { fields.push((name.clone(), ic.json.num(n))) }
+    }
+    if doubt is .Some(why) { fields.push(("doubt", ic.json.str(why.word()))) }
+    ic.json.object(move fields)
+}
+
+/// The eight characters restic shows of an id.
+fn short(id: str) -> str { if id.len() > 8 && id.is_char_boundary(8) { id[..8].clone() } else { id.clone() } }

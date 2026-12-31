@@ -15713,14 +15713,23 @@
                 "offAbout": "Desactivadas. Al activarlas se guarda una copia de cada sandbox en este disco: unos {size}",
                 "failed": "No se pudieron cambiar las copias diarias de {name}",
                 "turningOn": "Activando las copias diarias en {name}",
-                "turningOff": "Desactivando las copias diarias en {name}"
+                "turningOff": "Desactivando las copias diarias en {name}",
+                "several": "7 días y 4 semanas de cada sandbox",
+                "severalKept": "7 días y 4 semanas de cada sandbox: {size} en este disco",
+                "severalAbout": "7 días y 4 semanas de cada sandbox: unos {size} al principio",
+                "severalOff": "Desactivadas. Guardarían 7 días y 4 semanas de cada uno",
+                "severalOffAbout": "Desactivadas. Guardarían 7 días y 4 semanas: unos {size} al principio",
+                "severalHint": "Una vez al día se hace una copia cifrada de cada sandbox en este equipo. El 10 % del disco queda libre: cuando se llena, las copias más antiguas se van primero."
             },
             "delete": {
                 "header": "¿Borrar la copia de {name}?",
                 "detail": "Libera {size} en {machine}. Las copias hechas en una carpeta se conservan.",
                 "failed": "No se pudo borrar la copia de {name}",
                 "done": "Copia de {name} borrada: {size} liberados",
-                "deleting": "Eliminando la copia de {name} en {machine}"
+                "deleting": "Eliminando la copia de {name} en {machine}",
+                "open": "Borrar estas copias…",
+                "severalHeader": "¿Borrar las copias de {name}?",
+                "severalDetail": "Se borran las {count} de {machine} y se liberan {size}. Las copias de fuera se conservan."
             },
             "phase": {
                 "backingUp": "Copiando",
@@ -15729,13 +15738,15 @@
                 "volumes": "Creando sus volúmenes",
                 "files": "Restaurando sus archivos",
                 "creating": "Iniciándolo",
-                "tunnel": "Esperando a que su dirección responda"
+                "tunnel": "Esperando a que su dirección responda",
+                "restoring": "Escribiendo sus archivos"
             },
             "state": {
                 "done": "Hecho",
                 "failed": "Falló: {why}",
                 "skipped": "Omitido: {why}",
-                "waiting": "Esperando su turno"
+                "waiting": "Esperando su turno",
+                "into": "En"
             },
             "run": {
                 "backingUp": "Copiando los sandboxes de {name}",
@@ -15795,7 +15806,108 @@
                 "kitFailed": "No se pudo abrir el kit de recuperación",
                 "kitOpened": "Ahora hay {count} clave en este equipo. | Ahora hay {count} claves en este equipo.",
                 "kitConflicts": "Ahora hay {count} clave en este equipo. Ya había otra clave para {names} y se dejó como estaba. | Ahora hay {count} claves en este equipo. Ya había otra clave para {names} y se dejó como estaba.",
-                "start": "Restaurar {count} sandbox | Restaurar {count} sandboxes"
+                "start": "Restaurar {count} sandbox | Restaurar {count} sandboxes",
+                "otherDate": "Otra fecha…",
+                "date": "Fecha",
+                "datesFailed": "No se pudieron listar sus otras copias"
+            },
+            "of": "Copias de {name}",
+            "noneYet": "Aún no hay copia.",
+            "noneHere": "Aquí no se guarda ninguna. La última fue a {where}.",
+            "kept": "{count} guardadas",
+            "keptHere": "En {name}",
+            "keptOutside": "Fuera de {name}",
+            "outside": {
+                "row": "Copia fuera de este equipo",
+                "none": "Ninguna: si falla el disco, sus copias se pierden también",
+                "declined": "No se guarda",
+                "byHand": "La más reciente, {ago}, hecha a mano",
+                "nothingYet": "Aún no se ha copiado nada",
+                "newest": "La más reciente, {ago}",
+                "late": "{names} no tiene allí una copia de la última semana. | {names} no tienen allí una copia de la última semana.",
+                "choose": "Elegir un sitio…",
+                "change": "Cambiar…",
+                "notNeeded": "No hace falta",
+                "copyNow": "Copiar ahora",
+                "title": "Copia fuera de {name}",
+                "lead": "Una vez al día, cada sandbox de {name}, cifrado, a una carpeta de otra unidad o de un recurso de red.",
+                "synced": "Otra cosa copia esta carpeta fuera del equipo",
+                "set": "Guardar una copia allí",
+                "stop": "No guardar copia",
+                "setting": "Fijando dónde va la copia fuera de {name}",
+                "failed": "No se pudo fijar dónde va la copia fuera de {name}",
+                "copying": "Copiando fuera los sandboxes de {name}"
+            },
+            "doubt": {
+                "noWorkspace": "Sin espacio de trabajo",
+                "partial": "Faltan algunos archivos",
+                "smaller": "Mucho menor que la anterior"
+            },
+            "look": {
+                "check": "Lectura de control",
+                "test": "Prueba de restauración",
+                "now": "Comprobar ahora",
+                "neverChecked": "Aún no: cada semana se relee una parte",
+                "neverTried": "Aún no: cada semana se restaura una muestra",
+                "part": "parte {part} de {parts}",
+                "whole": "{ago}, nada dañado",
+                "wholePart": "{ago}, nada dañado ({part})",
+                "damaged": "Dañada, detectado {ago}. {why}",
+                "restored": "{ago}, {files} restaurados",
+                "restoredWithDatabase": "{ago}, {files} restaurados y su base de datos abierta",
+                "failed": "Falló {ago}. {why}",
+                "waited": "La última comprobación se aplazó {ago}: {why}.",
+                "gaveUp": "Se descartó {count} copia antigua {ago} para no llenar el disco. | Se descartaron {count} copias antiguas {ago} para no llenar el disco.",
+                "accept": "Es lo que quiero",
+                "accepting": "Confirmando la copia más reciente de {name}",
+                "acceptFailed": "No se pudo confirmar la copia más reciente de {name}",
+                "checking": "Comprobando las copias de {name}",
+                "checked": "Las copias de {name} están bien",
+                "checkedBad": "Las copias de {name} necesitan atención",
+                "checkFailed": "No se pudieron comprobar las copias de {name}"
+            },
+            "trouble": {
+                "outsideNone": "No hay copia de este sandbox fuera de {device}. Elige un sitio para una",
+                "outsideOld": "Sin copia nueva fuera de {device} desde el {date}",
+                "old": "La copia más reciente en {device} es del {date}",
+                "noWorkspace": "La copia más reciente en {device} no tiene espacio de trabajo. Las anteriores se conservan",
+                "partial": "A la copia más reciente en {device} le faltan archivos que no pudo leer. Las anteriores se conservan",
+                "smaller": "La copia más reciente en {device} es mucho menor que la anterior. Las antiguas se conservan",
+                "restoreFailed": "La copia más reciente en {device} no se restauró al probarla",
+                "damaged": "Una copia en {device} está dañada. Haz una nueva en otra carpeta",
+                "damagedOutside": "La copia fuera de {device} está dañada. Elige otro sitio para ella"
+            },
+            "held": {
+                "heading": "Qué contiene",
+                "files": "{count} archivo | {count} archivos",
+                "folders": "Carpetas",
+                "foldersMore": "{folders} y {count} más | {folders} y {count} más",
+                "loose": "{count} archivo, sin carpetas | {count} archivos, sin carpetas",
+                "nothing": "Nada: el espacio de trabajo está vacío",
+                "conversations": "Conversaciones",
+                "in": "Incluidas",
+                "out": "No incluidas",
+                "failed": "No se pudo leer qué contiene"
+            },
+            "back": {
+                "title": "Copia de {moment}",
+                "where": "Restaurar",
+                "folderTitle": "En una carpeta nueva",
+                "folderNote": "Para mirar o copiar de ella. {name} se queda como está.",
+                "overTitle": "Sobre {name}",
+                "overNote": "Sus archivos y conversaciones vuelven a ese momento.",
+                "under": "Crear la carpeta dentro de, en {name}",
+                "restore": "Restaurar",
+                "restoreOver": "Restaurar…",
+                "sure": "¿Devolver {name} al {moment}?",
+                "lost": "{name} se detiene, se escribe la copia encima y vuelve a arrancar. Se pierde lo que haya cambiado en sus archivos y conversaciones desde entonces; los archivos creados después se quedan.",
+                "ownPage": "Esta página lo pierde durante esos minutos y vuelve sola.",
+                "toFolder": "Poniendo la copia de {name} del {moment} en una carpeta de {machine}",
+                "inFolder": "La copia de {name} del {moment} está en una carpeta de {machine}",
+                "over": "Devolviendo {name} al {moment}",
+                "restored": "{name} ha vuelto al {moment} y está arrancando",
+                "away": "{name} está detenido mientras se escribe su copia encima, y vuelve solo.",
+                "failed": "No se pudo restaurar la copia de {name}"
             }
         },
         "autosaveNotice": {

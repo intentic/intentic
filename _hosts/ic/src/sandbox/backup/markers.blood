@@ -5,10 +5,12 @@
 /// repositories could move, is a stamp of this machine's own disk.
 namespace ic.sandbox.backup
 
-/// The marker's body, naming the snapshot when there is one.
-pub fn last_full_body(at: u64, repo: str, snapshot: Option<str>) -> str {
+/// The marker's body, naming the snapshot when there is one. `own` says that the repository, though not ic's own folder,
+/// is on this computer's own disk and so is no copy outside it.
+pub fn last_full_body(at: u64, repo: str, snapshot: Option<str>, own: bool = false) -> str {
     let fields: Vec<(str, std.json.Value)> = [("at", ic.json.num(at)), ("repo", ic.json.str(repo))]
     if snapshot is .Some(id) { fields.push(("snapshot", ic.json.str(id))) }
+    if own { fields.push(("own", ic.json.bool(true))) }
     jsonx.encode(ic.json.object(move fields))
 }
 
@@ -19,6 +21,8 @@ struct Marker {
     /// `.None` from an ic before repositories could move.
     repo: Option<std.json.Value> = .None
     snapshot: Option<str> = .None
+    /// Whether that repository is on this computer's own disk, as far as the run that wrote it could tell.
+    own: bool = false
 }
 
 /// `.None` when it names no moment.
@@ -31,6 +35,7 @@ fn marker_of(text: str) -> Option<Marker> {
         at: ic.json.count(value, "/at")?,
         repo: .Some((ic.json.find(value, "/repo") ?? std.json.Value.Null).to_owned()),
         snapshot: ic.json.text(value, "/snapshot"),
+        own: ic.json.flag(value, "/own") == .Some(true),
     })
 }
 

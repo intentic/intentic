@@ -1,0 +1,168 @@
+namespace ic.sandbox.backup
+
+const WHOLE: str = r#"{"message_type":"summary","num_errors":0,"broken_packs":null}"#
+const RESTORED: str = r#"{"files":40,"missing":[],"database":"ok"}"#
+const COMPARED: str = r#"{"compared":31,"different":[]}"#
+
+/// restic's own words on a repository whose pack was written over (0.19.1).
+priv fn damaged() -> bounded.Captured {
+    bounded.Captured {
+        code: .Some(1),
+        stdout: "{\"message_type\":\"summary\",\"num_errors\":1,\"broken_packs\":[\"476759cf\"]}\n",
+        stderr: "{\"message_type\":\"error\",\"message\":\"pack 476759cf contains 3 errors\"}\n{\"message_type\":\"exit_error\",\"code\":1,\"message\":\"Fatal: repository contains errors\"}\n",
+    }
+}
+
+/// `sandbox-a` with a repository of its own, on a docker that answers the check's containers with `runs`.
+priv fn backed_up_here(runs: [bounded.Captured])
+    needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError }
+{
+    sandbox_whose_restic(runs)?
+    std.sys.Clock.sleep(std.time.seconds(30 * 24 * 60 * 60))
+    ic.fake.file("/h/backups/sandbox-a/repo/config", "{}")
+    ic.fake.file("/h/keys/backup-sandbox-a.key", "0123")
+    bounded.Script.on("docker inspect --format {{.Image}} $HERE", bounded.said("sha256:cafe\n"))
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: no such volume"))
+}
+
+priv fn a_week() needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.seconds(7 * 24 * 60 * 60)) }
+
+test "a check reads another part each week and a sample is restored opened and compared" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up_here([bounded.said(WHOLE), bounded.said(""), bounded.said(RESTORED), bounded.said(COMPARED), bounded.said(WHOLE), bounded.said(""), bounded.said(RESTORED), bounded.said(COMPARED)])?
+        check(.Some("sandbox-a"), true, true)?
+        let ran = scripts()
+        assert ran.len() == 4
+        assert ran[0].contains("restic check --no-lock --json --read-data-subset=1/8")
+        assert ran[1].contains("restic restore --no-lock --quiet --verify --host 'sandbox-a' 'latest'")
+        let row = listed("sandbox-a")
+        assert ic.json.text(row, "/check/result") == .Some("ok") && ic.json.count(row, "/check/part") == .Some(1)
+        assert ic.json.text(row, "/test/result") == .Some("ok") && ic.json.count(row, "/test/compared") == .Some(31)
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"done""#)
+        // Not again before a week is over.
+        check(.Some("sandbox-a"), true, true)?
+        assert scripts().len() == 4
+        a_week()
+        check(.Some("sandbox-a"), true, true)?
+        assert scripts()[4].contains("--read-data-subset=2/8")
+    }
+}
+
+test "what a check runs gives way to everything and leaves nothing behind" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up_here([bounded.said(WHOLE), bounded.said(""), bounded.said(RESTORED), bounded.said(COMPARED)])?
+        check(.Some("sandbox-a"), true, true)?
+        let lines = bounded.Script.lines()
+        let runs: Vec<str> = [line.clone() for line in lines if line.starts_with("docker run ")]
+        for line in runs {
+            assert line.contains(" --name intentic-backup-check-sandbox-a-") && line.contains(" --cpu-shares 2 ")
+            assert line.contains(" --network none ") && !line.contains("chown")
+        }
+        // The sandbox's own files are read by the comparison alone, and written by nothing.
+        assert !runs[1].contains("intentic-workspace-sandbox-a:") && !runs[2].contains("intentic-workspace-sandbox-a:")
+        assert runs[3].contains(" -v intentic-workspace-sandbox-a:/live/src/work:ro ")
+        assert lines[lines.len() - 1].starts_with("docker volume rm -f intentic-backup-scratch-sandbox-a-")
+        assert lines[lines.len() - 2].starts_with("docker rm -f intentic-backup-check-sandbox-a-")
+    }
+}
+
+test "a damaged part is found said and read again until it is whole" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up_here([damaged(), bounded.said(""), bounded.said(RESTORED), bounded.said(COMPARED), bounded.said(WHOLE), bounded.said(""), bounded.said(RESTORED), bounded.said(COMPARED)])?
+        check(.Some("sandbox-a"), true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"damaged""#)
+        let row = listed("sandbox-a")
+        assert ic.json.text(row, "/check/result") == .Some("damaged")
+        assert ic.json.text(row, "/check/said") == .Some("pack 476759cf contains 3 errors")
+        a_week()
+        check(.Some("sandbox-a"), true, true)?
+        assert scripts()[4].contains("--read-data-subset=1/8")
+        assert ic.json.text(listed("sandbox-a"), "/check/result") == .Some("ok")
+    }
+}
+
+test "a restore test that fails is said with why" {
+    for (answer, part) in [
+        (r#"{"files":39,"missing":["/src/work/a.txt"],"database":"ok"}"#, "/src/work/a.txt did not come back"),
+        (r#"{"files":40,"missing":[],"database":"database disk image is malformed"}"#, "its conversation database does not open"),
+        (r#"{"files":0,"missing":[],"database":null}"#, "it holds no files"),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            backed_up_here([bounded.said(WHOLE), bounded.said(""), bounded.said(answer), bounded.said(COMPARED)])?
+            check(.Some("sandbox-a"), true, true)?
+            let row = listed("sandbox-a")
+            assert ic.json.text(row, "/test/result") == .Some("failed")
+            assert (ic.json.text(row, "/test/said") ?? "").contains(part)
+            assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"damaged""#)
+        }
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // restic gave the sample up, and a file came back other than the sandbox's own.
+        backed_up_here([bounded.said(WHOLE), bounded.refused(1, "Fatal: ciphertext verification failed")])?
+        check(.Some("sandbox-a"), true, true)?
+        assert ic.json.text(listed("sandbox-a"), "/test/said") == .Some("restic could not restore a sample of it")
+        let restored = restored_of(RESTORED).get()?.held_against(r#"{"compared":3,"different":["/src/work/b"]}"#)
+        assert restored.wrong == .Some("/src/work/b came back different from the sandbox's own")
+    }
+}
+
+test "a check that gave way is no answer and is asked again" {
+    for (ran, why) in [
+        (bounded.refused(PRESSED, ""), "this computer was busy"),
+        (bounded.refused(137, ""), "a backup needed the repository"),
+        (bounded.refused(1, "Fatal: unable to open repository"), "restic could not read the repository"),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            backed_up_here([ran.clone()])?
+            check(.Some("sandbox-a"), true, true)?
+            assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"postponed""#)
+            let row = listed("sandbox-a")
+            assert ic.json.text(row, "/waiting/said") == .Some(why.clone()) && ic.json.find(row, "/check") is .None
+            check(.Some("sandbox-a"), true, true)?
+            assert scripts().len() > 1
+        }
+    }
+}
+
+test "damage read beside a backup is not believed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up_here([damaged()])?
+        // A backup finished while the check read: what it pruned is what the check missed.
+        ic.fake.file("/h/backups/sandbox-a/last-full-backup", "5")
+        std.sys.Fs.set_times("/h/backups/sandbox-a/last-full-backup", .Omit, .At { value: std.time.Timestamp { ns: std.i64.MAX / 2 } })?
+        check(.Some("sandbox-a"), true, true)?
+        assert ic.json.find(listed("sandbox-a"), "/check") is .None
+        assert ic.json.text(listed("sandbox-a"), "/waiting/said") == .Some("a backup needed the repository")
+    }
+}
+
+test "a backup takes the checks place in the repository rather than waiting for it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n")])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        let lines = bounded.Script.lines()
+        let removed = lines.len()
+        for i in 0..lines.len() {
+            if removed == lines.len() && lines[i].starts_with("docker rm -f intentic-backup-check-sandbox-a-") { removed = i }
+            if lines[i].contains("restic backup") { assert removed < i }
+        }
+        assert removed < lines.len()
+    }
+}
+
+test "a sandbox without a backup is not checked and what a cut off test left is swept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        check(.Some("sandbox-a"), true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"none""#) && scripts().len() == 0
+        sweep_scratch("sandbox-a")
+        assert bounded.Script.lines().any({ line => line.starts_with("docker volume rm -f intentic-backup-scratch-sandbox-a-") })
+    }
+}
+
+test "the names a shell or restic would read as a pattern are not drawn" {
+    let script = sample_script("abc", "latest")
+    assert script.contains(r#"test("[\\\\*?\\[\\]$\\n\\r]|^\\s|\\s$")"#)
+    assert script.contains(".size <= $SAMPLE_BYTES") && script.contains("n[k] <= $SAMPLE ?")
+    assert at_leisure("true").contains("/proc/pressure/$$1") && at_leisure("true").contains("exit $PRESSED")
+}

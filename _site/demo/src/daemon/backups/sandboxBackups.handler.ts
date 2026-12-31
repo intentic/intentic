@@ -1,12 +1,16 @@
 import { Frames, refuse } from "@intentic/contract-serve";
 import {
     type BackupDeleted,
+    type BackupGeneration,
+    type BackupHolds,
     type DriveBackupFound,
     type RecoveryKitOpened,
     RecoveryKitSchema,
     type SandboxBackupFolder,
+    type SandboxBackupGenerationsAsk,
     type SandboxBackupKit,
     type SandboxBackupLine,
+    type SandboxBackupOutsideNow,
     type SandboxBackupRestore,
     type SandboxBackupsInFolder,
     type SandboxBackupToFolder,
@@ -23,13 +27,15 @@ import {
     setDemoDailyBackups,
 } from "../../fixture/devices";
 import type { Doors } from "../doors";
+import { acceptDemoBackup, copyDemoOutside, demoHoldsOf, lookAtDemoBackup, setDemoPlace } from "./generations";
 
 // A COMPUTER'S BACKUPS (contracts/sandbox-backups.contract.ts), for the computer page's Backups section: its sandboxes
 // backed up into a folder there, paced so the progress can be watched and laid on the fleet at the end (each one's last
 // backup is then that folder); a recovery kit made under a passphrase; a folder's backups listed, two of them from a
 // computer that is gone, one whose key this computer has and one whose key only a kit gives; a restore that walks ic's
-// steps and then lists the sandbox on its new computer; the daily round's switch, which the next reading shows; and the
-// one backup a computer keeps of a sandbox on its own disk deleted, answering the space it gave back.
+// steps and then lists the sandbox on its new computer; the daily round's switch, which the next reading shows; what a
+// computer keeps of a sandbox on its own disk deleted, answering the space it gave back; and the generations it keeps
+// (generations.ts): what one holds, one put into a folder or over its sandbox, the copy outside the computer, a look now.
 
 const STEP_MS = 450;
 const TICKS = 6;
@@ -228,6 +234,51 @@ const deleteHere = (hostId: string, slug: string): BackupDeleted => {
     return { slug, result: `deleted`, bytes };
 };
 
+// The copy outside, as ic runs it: no reading of how far it is, one sandbox after another.
+const copyOutside = ({ hostId, slugs }: SandboxBackupOutsideNow): Frames<SandboxBackupLine> =>
+    new Frames((sink) => {
+        const device = hostOf(hostId);
+        const chosen = slugs ?? ownSlugs(device);
+        const lines = chosen.flatMap((slug): (() => SandboxBackupLine)[] => [
+            () => ({ kind: `progress`, slug, phase: `backing-up` }),
+            () => {
+                copyDemoOutside(slug, Date.now());
+                return { kind: `sandbox`, slug, result: `done`, snapshot: snapshotId() };
+            },
+        ]);
+        lines.push(() => ({ kind: `done`, ok: chosen.length, failed: 0 }));
+        return paced(lines, () => undefined, sink);
+    });
+
+const generationsOf = ({ hostId, slug, from, folder }: SandboxBackupGenerationsAsk): BackupGeneration[] => {
+    const listed = hostOf(hostId).sandboxes?.find((held) => held.slug === slug)?.backups;
+    if (folder !== undefined) {
+        const found = inFolder({ hostId, folder }).backups.find((each) => each.slug === slug);
+        return found === undefined ? [] : [0, 7, 14].map((days) => ({ id: found.snapshot, at: found.at - days * 24 * 3_600_000, bytes: found.bytes ?? GIB, files: 5_120 - days }));
+    }
+    return (from === `outside` ? listed?.outside?.generations : listed?.generations) ?? [];
+};
+
+const holdsOf = (ask: SandboxBackupGenerationsAsk & { readonly snapshot: string }): BackupHolds => {
+    const generation = generationsOf(ask).find((each) => each.id === ask.snapshot);
+    return generation === undefined ? refuse(`There is no backup ${ask.snapshot} of ${ask.slug}.`, 404) : demoHoldsOf(generation);
+};
+
+// One backup's files written out, into `folder` or over the sandbox.
+const putBack = (slug: string, snapshot: string, folder?: string): Frames<SandboxBackupLine> =>
+    new Frames((sink) =>
+        paced<SandboxBackupLine>(
+            [
+                () => ({ kind: `progress`, slug, phase: `opening` }),
+                () => ({ kind: `progress`, slug, phase: `restoring` }),
+                () => ({ kind: `progress`, slug, phase: `restoring` }),
+                () => ({ kind: `sandbox`, slug, result: `done`, snapshot, ...(folder === undefined ? {} : { folder }) }),
+            ],
+            () => undefined,
+            sink,
+        ),
+    );
+
 export const sandboxBackupsDoors = {
     toFolder: (input) => toFolder(input),
     inFolder: (input) => inFolder(input),
@@ -240,4 +291,30 @@ export const sandboxBackupsDoors = {
         return { message: on ? `Daily backups on ${nameOf(device)} are on.` : `Daily backups on ${nameOf(device)} are off.` };
     },
     deleteHere: ({ hostId, slug }) => deleteHere(hostId, slug),
+    generations: (ask) => ({ generations: generationsOf(ask) }),
+    holds: (ask) => holdsOf(ask),
+    restoreFiles: ({ hostId, slug, snapshot, to }) => {
+        const device = hostOf(hostId);
+        return absolute(device, to) ? putBack(slug, snapshot, joined(device, to, `${slug}-${snapshot}`)) : refuse(`${to} isn't a whole path on ${nameOf(device)}.`, 400);
+    },
+    restoreInto: ({ slug, snapshot }) => putBack(slug, snapshot),
+    setOutside: ({ hostId, place, synced }) => {
+        const device = hostOf(hostId);
+        if (place !== `` && !absolute(device, place) && !place.includes(`:`)) {
+            return refuse(`${place} isn't a whole path on ${nameOf(device)}.`, 400);
+        }
+        if (/^c:/i.test(place) && synced !== true) {
+            return refuse(`${place} is on this computer's own disk, so a copy there is lost with it. Choose a folder on another drive or a network share.`, 400);
+        }
+        return { place: setDemoPlace(cardOf(device), place) };
+    },
+    copyOutside: (input) => copyOutside(input),
+    accept: ({ slug }) => {
+        acceptDemoBackup(slug);
+        return { slug, result: `accepted` };
+    },
+    check: ({ slug }) => {
+        lookAtDemoBackup(slug, Date.now());
+        return { slug, result: `done`, found: [`part 5 of 8 of the backup read back whole`] };
+    },
 } satisfies Doors<`sandboxBackups`>;

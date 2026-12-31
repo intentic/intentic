@@ -125,6 +125,17 @@ pub fn short_now(folder: str) -> Option<str> needs { bounded.Programs, ic.win.Fi
     short_before(at.room, at.floor, at.own)
 }
 
+/// Whether `folder` is on this computer's own disk, the one ic's home is on. A disk that does not say is not.
+pub fn on_own_disk(folder: str) -> bool needs { bounded.Programs, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    if floor_of(folder, ic.logfile.intentic_home()) is .Some(at) { at.own } else { false }
+}
+
+/// What is left free above the floor a backup keeps under `folder`. `.None` when the disk does not say.
+pub fn spare_under(folder: str) -> Option<u64> needs { bounded.Programs, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    let at = floor_of(folder, ic.logfile.intentic_home())?
+    .Some(at.room.free.saturating_sub(at.floor))
+}
+
 /// What stopped a watched run: the place and the floor it came down to.
 @derive(Eq, Show)
 pub struct Tripped {

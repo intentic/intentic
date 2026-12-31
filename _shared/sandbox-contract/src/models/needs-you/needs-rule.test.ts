@@ -83,6 +83,15 @@ test("names each computer that is gone and each whose CI disk is not kept", () =
     ]);
 });
 
+test("says what is wrong with this sandbox's backups on the computer that keeps them, owed unless it is an offer", () => {
+    const damaged = { kind: "damaged" as const, since: 2, said: "pack aa contains 2 errors" };
+    const none = { kind: "outsideNone" as const, since: 3 };
+    expect(rowsOf({ hosts: [host({ id: "rog", backups: damaged }), host({ id: "nas", backups: none })] })).toEqual([
+        { kind: "hostBackup", owed: true, device: "rog", trouble: damaged },
+        { kind: "hostBackup", owed: false, device: "nas", trouble: none },
+    ]);
+});
+
 test("extensions, contacts and a moved extension are a maintainer's to answer", () => {
     const facts: Partial<NeedsYouFacts> = {
         extensions: { pending: [{}, {}] },

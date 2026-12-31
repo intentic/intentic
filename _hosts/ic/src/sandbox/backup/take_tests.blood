@@ -39,11 +39,9 @@ fn scripts() -> Vec<str> needs { bounded.Script } {
     all
 }
 
-priv fn forgets() -> bool needs { bounded.Script } { scripts().any({ script => script.contains("restic forget") }) }
-
 fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
 
-test "a first backup makes its key and its repository and lets the older one go last" {
+test "a first backup makes its key and its repository and tends it last" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         sandbox_whose_restic([bounded.refused(10, "Fatal: repository does not exist"), bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n")])?
         run(.Some("sandbox-a"), .None, false, true)?
@@ -51,7 +49,7 @@ test "a first backup makes its key and its repository and lets the older one go 
         assert ran.len() == 4
         assert ran[0].starts_with("restic cat config") && ran[1].starts_with("restic init >/dev/null && restic cat config")
         assert ran[2].contains(" && restic backup --json --quiet --host 'sandbox-a' --tag intentic --tag 'manual'")
-        assert ran[3].starts_with("restic forget --host 'sandbox-a' --group-by host --keep-last 1")
+        assert ran[3] == policy_script("sandbox-a")
         // A repository made by root is the person's again after every run that writes.
         if !(std.os.target() is .Windows) {
             assert ran[2].ends_with(" ; status=$$?; chown -R 1000:1000 /repo; exit $$status")
@@ -98,12 +96,13 @@ test "the worker of a folder repository has no network and reads the sandbox wit
 }
 
 test "a backup that did not finish lets no older one go and is not written down as one" {
-    // Stopped by an error, and finished with files it could not read: neither is whole.
-    for code in [1i32, 3] {
+    // Stopped by an error, and finished with files it could not read: neither is whole. The second leaves a snapshot,
+    // which is remembered as a partial one and never lets a good one go (keep_tests.blood).
+    for code in [1i32, UNREADABLE] {
         provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
             sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.Captured { code: .Some(code), stdout: "$SUMMARY\n" }])?
-            assert why(try run(.Some("sandbox-a"), .None, false, true)).starts_with("the backup of sandbox-a did not finish. Log: ")
-            assert scripts().len() == 2 && !forgets()
+            assert why(try run(.Some("sandbox-a"), .None, false, true)).starts_with("the backup of sandbox-a did not finish")
+            assert !scripts().any({ script => script.contains("restic forget '") })
             assert !ic.files.exists("/h/backups/sandbox-a/last-full-backup")
         }
     }
@@ -189,31 +188,6 @@ test "the at-rest key rides sealed and is in no command line" {
     }
 }
 
-/// A run that failed can leave a newest snapshot that lacks files, and then the one below it is the only whole backup.
-test "a repository of several is trimmed only when its newest snapshot is a whole one" {
-    // Which is the newest is read off the files, and is not known of two that say the same.
-    for (marked, first, second, trims) in [
-        ("bbbb2222", 1000i64, 2000i64, true),
-        ("aaaa1111", 1000, 2000, false),
-        ("aaaa1111", 2000, 2000, false),
-    ] {
-        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-            sandbox_whose_restic([bounded.said("")])?
-            let snapshots = "/h/backups/sandbox-a/repo/snapshots"
-            std.sys.Fs.make_dir_all(snapshots)?
-            ic.files.replace("/h/keys/backup-sandbox-a.key", "0123")?
-            for (id, at) in [("aaaa1111cccc", first), ("bbbb2222cccc", second)] {
-                ic.files.write("$snapshots/$id", "1")?
-                std.sys.Fs.set_times("$snapshots/$id", .Omit, .At { value: std.time.Timestamp { ns: at * 1_000_000_000 } })?
-            }
-            let body = last_full_body(ic.util.now_ms(), "/h/backups/sandbox-a/repo", .Some(marked.clone()))
-            ic.files.replace("/h/backups/sandbox-a/last-full-backup", body)?
-            let _given_back = trim_to_one("sandbox-a")
-            assert forgets() == trims
-        }
-    }
-}
-
 test "a drive backup tells how far it is and keeps that out of its log" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         sandbox_whose_restic([])?
@@ -233,7 +207,7 @@ test "a drive backup tells how far it is and keeps that out of its log" {
         assert taken.snapshot == "abcdef01" && taken.bytes == .Some(4096)
         let kept = ic.files.text("/ic.log").get()?
         assert kept.contains("said\n") && !kept.contains("percent_done")
-        assert !scripts()[0].contains("--quiet") && !forgets()
+        assert !scripts()[0].contains("--quiet") && !scripts().any({ script => script.contains("restic forget") })
     }
 }
 

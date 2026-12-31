@@ -1,6 +1,7 @@
-import type { Device } from "@intentic/sandbox-contract/schemas/devices";
+import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { EgressOwnerKeysRead } from "@intentic/sandbox-contract/schemas/egress";
+import { demoBackupsOf, demoGenerations, demoNoBackups } from "../daemon/backups/generations";
 import { demoQuiet, deskEdition } from "../mode";
 import { DEMO_DAEMON_ORIGIN } from "../transport";
 import { demoDeviceReach } from "../deviceReach";
@@ -68,10 +69,10 @@ const TIB = 1024 * GIB;
 // What carrying a sandbox between computers needs of each (schemas/hosts.ts): the move itself, its post-quantum channel,
 // and the warm copy while it runs. Every computer here moves warm but the small server, whose older agent moves cold.
 const MOVES = [`sandbox-move`, `sandbox-move-pq`, `sandbox-move-warm`] as const;
-// An agent that backs its sandboxes up onto a drive, keeps a recovery kit, makes one again from its backup, and deletes
-// the one backup it keeps of one on its own disk: what the computer page's Backups section is offered by
-// (daemon/backups/sandboxBackups.handler.ts).
-const BACKUPS = [`backup-drive`, `restore-create`, `backup-delete`] as const;
+// An agent that backs its sandboxes up onto a drive, keeps a recovery kit, makes one again from its backup, deletes what it
+// keeps of one on its own disk, and keeps a week of days and a month of weeks of each: what the computer page's Backups
+// section is offered by (daemon/backups/sandboxBackups.handler.ts).
+const BACKUPS = [`backup-drive`, `restore-create`, `backup-delete`, ...(demoGenerations ? ([`backup-generations`] as const) : [])] as const;
 // An agent whose files a person can look through (daemon/machine/files/homes.ts); the servers' is from before that.
 const FILES = [`file-copy`, `file-browse`] as const;
 // The PC's facts the placement board weighs a move by: its graphics card, the disk Docker keeps its data on, and its power
@@ -339,9 +340,24 @@ const SEEDED_BACKUPS = new Map<string, { readonly ago: number; readonly repo: st
     [`staging-api`, { ago: 30 * HOUR, repo: `/home/ci/.intentic/backups/staging-api/repo`, bytes: 2.1 * GIB }],
 ]);
 
-// Each sandbox's last backup and what its backup takes on this disk, as an agent with `backup-drive` lists them, and the
-// sandboxes restored onto its computer beside the rest. A backup deleted here leaves only one onto a drive, as ic's
-// `backup-delete` does. An older agent says nothing of backups, as a real one does.
+// A sandbox's last backup and what its backups take on this disk, as an agent with `backup-drive` lists them. Those deleted
+// here leave only one onto a drive, as ic's `backup-delete` does.
+const backedUp = (box: DeviceSandbox, now: number): DeviceSandbox => {
+    const deleted = demoBackupsDeleted.has(box.slug) || demoNoBackups;
+    const seeded = deleted ? undefined : SEEDED_BACKUPS.get(box.slug);
+    const backupBytes = seeded?.bytes ?? null;
+    const taken = demoBackups.get(box.slug);
+    if (taken !== undefined) {
+        return { ...box, lastBackup: { at: taken.at, repo: taken.repo, snapshot: taken.snapshot }, backupBytes };
+    }
+    if (box.lastBackup !== undefined) {
+        return { ...box, backupBytes: box.backupBytes ?? null };
+    }
+    return { ...box, lastBackup: seeded === undefined || seeded === null ? null : { at: now - seeded.ago, repo: seeded.repo }, backupBytes };
+};
+
+// Each with that, and what its computer keeps of it, beside the sandboxes restored onto it. An older agent says nothing of
+// backups, as a real one does.
 const withBackups = (devices: Device[], now: number): Device[] =>
     devices.map((device) => {
         if (device.facts?.features?.includes(`backup-drive`) !== true || device.sandboxes === undefined) {
@@ -353,17 +369,9 @@ const withBackups = (devices: Device[], now: number): Device[] =>
         return {
             ...device,
             sandboxes: listed.map((box) => {
-                const deleted = demoBackupsDeleted.has(box.slug);
-                const seeded = deleted ? undefined : SEEDED_BACKUPS.get(box.slug);
-                const backupBytes = seeded?.bytes ?? null;
-                const taken = demoBackups.get(box.slug);
-                if (taken !== undefined) {
-                    return { ...box, lastBackup: { at: taken.at, repo: taken.repo, snapshot: taken.snapshot }, backupBytes };
-                }
-                if (box.lastBackup !== undefined) {
-                    return { ...box, backupBytes: box.backupBytes ?? null };
-                }
-                return { ...box, lastBackup: seeded === undefined || seeded === null ? null : { at: now - seeded.ago, repo: seeded.repo }, backupBytes };
+                const row = backedUp(box, now);
+                const newest = row.lastBackup && row.backupBytes ? { at: row.lastBackup.at, bytes: row.backupBytes } : undefined;
+                return demoGenerations ? { ...row, backups: demoBackupsOf(card, box.slug, newest, now) } : row;
             }),
         };
     });

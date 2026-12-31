@@ -1,4 +1,4 @@
-import type { DriveBackupFound, RecoveryKitOpened, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
+import type { DriveBackupFound, RecoveryKitOpened } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { NoticeModel } from "@intentic/ui";
 import { messageOr, noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes } from "@intentic/ui/format";
@@ -7,12 +7,12 @@ import { computed, type ComputedRef, reactive, watch } from "vue";
 import { backupFolderKey, storedValue, storeValue } from "../../../../app/storage/browserStorage";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { saveBlob } from "../../../../lib/files/saveBlob";
-import { rpcKey } from "../../../../lib/queryKeys";
-import { queryClient } from "../../../../lib/queryPersistence";
 import { acquireStreamSlot } from "../../../../lib/streamBudget";
 import { type BackupDoor, backupDoorOf, type BackupRun, foldRunLine, runCounts, startRun } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { type OperationReport, type OperationView, useOperation, useOperations } from "../../../../workbench/operations/operations";
+import { backUpAll, type BackupRunView, follow, refreshDevices, type RunEntry } from "./backupRuns";
+import { type Generations, useGenerations } from "./useGenerations";
 
 // A COMPUTER'S BACKUPS, PRESSED FROM ITS PAGE (2026-12-15): each act is one route of `sandboxBackups`, sent through the
 // side whose agent backs up (deviceBackups.ts `backupDoorOf`). A backup onto a folder and a run of restores take minutes
@@ -23,20 +23,10 @@ import { type OperationReport, type OperationView, useOperation, useOperations }
 // `backups/delete/<slug>`): the page that pressed may be gone when the computer answers, and a second window must hold
 // the same switch and the same Delete. The kit is the reader's own question, answered in its dialog.
 
-/** A sandbox to back up or restore, by its slug and the name the reader knows it by. */
-export interface RunEntry {
-    readonly slug: string;
-    readonly name: string;
-}
-
-export type BackupRunView = OperationView<BackupRun, NoticeModel, BackupRun>;
-
 // The daily round's switch as last pressed here, until the computer's facts say the same: the agent re-describes itself
 // on its own clock, and a switch that sprang back until then would read as refused.
 // a press outliving the page that made it, until the computer's own reading catches up
 const dailyAsked = reactive(new Map<string, boolean>());
-
-const refreshDevices = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`system.devices`) });
 
 /** One sandbox's backup on the computer's own disk, as the reader picked it to delete. */
 export interface DeleteAsk {
@@ -66,9 +56,11 @@ export interface DeviceBackups {
     /** Seals the kit and saves it; answers the file name it was saved as. */
     readonly saveKit: (passphrase: string) => Promise<string>;
     readonly openKit: (content: string, passphrase: string) => Promise<RecoveryKitOpened>;
-    /** Deletes the one backup the computer keeps of the sandbox on its own disk, then reads the computer again. */
+    /** Deletes what the computer keeps of the sandbox on its own disk, then reads the computer again. */
     readonly deleteHere: (ask: DeleteAsk) => Promise<void>;
     readonly deletes: BackupDeletes;
+    /** The generations it keeps and its copy outside the computer (useGenerations.ts), where its agent has them. */
+    readonly generations: Generations;
     /** The folder last used on this computer from this browser, for the next backup or the restore after a reinstall. */
     readonly lastFolder: ComputedRef<string | undefined>;
 }
@@ -81,32 +73,6 @@ interface RunAsk {
     readonly sandboxes: readonly RunEntry[];
 }
 
-// One stream to its end, each line folded into the run and reported; an `error` line is the route's refusal.
-const follow = async (lines: AsyncIterable<SandboxBackupLine>, report: OperationReport<BackupRun>, run: { current: BackupRun }): Promise<void> => {
-    for await (const line of lines) {
-        run.current = foldRunLine(run.current, line);
-        report.progress(run.current);
-        if (line.kind === `error`) {
-            throw new Error(line.message);
-        }
-    }
-};
-
-// Every chosen sandbox onto the folder, as one stream the computer runs one after another.
-const backUp = async (ask: RunAsk, report: OperationReport<BackupRun>, started: BackupRun): Promise<BackupRun> => {
-    const slugs = ask.sandboxes.map((sandbox) => sandbox.slug);
-    const run = { current: started };
-    const slot = await acquireStreamSlot(`attach`);
-    try {
-        await follow(await sandboxRpc.sandboxBackups.toFolder({ hostId: ask.hostId(), folder: ask.folder, slugs }), report, run);
-    } finally {
-        slot?.();
-        // Each sandbox's newest backup is on its row: read again, whatever became of the run.
-        void refreshDevices();
-    }
-    return run.current;
-};
-
 // The chosen ones one after another, each its own stream: one that fails does not stop the rest.
 const restoreAll = async (ask: RunAsk, report: OperationReport<BackupRun>, started: BackupRun): Promise<BackupRun> => {
     const run = { current: started };
@@ -114,7 +80,8 @@ const restoreAll = async (ask: RunAsk, report: OperationReport<BackupRun>, start
     try {
         for (const sandbox of ask.sandboxes) {
             try {
-                await follow(await sandboxRpc.sandboxBackups.restore({ hostId: ask.hostId(), folder: ask.folder, slug: sandbox.slug }), report, run);
+                const from = { hostId: ask.hostId(), folder: ask.folder, slug: sandbox.slug };
+                await follow(await sandboxRpc.sandboxBackups.restore(sandbox.snapshot === undefined ? from : { ...from, snapshot: sandbox.snapshot }), report, run);
             } catch (error) {
                 // Said on its own line; the run goes on to the next.
                 run.current = foldRunLine(
@@ -244,7 +211,8 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
             machines: { on: [ask.machine.key], sandboxes: sandboxes.map((sandbox) => sandbox.slug), doing: t(`sandbox.deviceBackups.run.doing`) },
             failed: (error) => noticeFrom(error, t(`sandbox.deviceBackups.run.backupFailed`, { name: ask.machine.label })),
             done: (run) => t(`sandbox.deviceBackups.run.backedUp`, { done: runCounts(run).done, total: runCounts(run).total, folder: run.folder }),
-            task: (report) => backUp(ask, report, started),
+            task: (report) =>
+                backUpAll(() => sandboxRpc.sandboxBackups.toFolder({ hostId: ask.hostId(), folder, slugs: sandboxes.map((sandbox) => sandbox.slug) }), report, started),
         });
     };
 
@@ -280,6 +248,7 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
         },
         openKit: (content, passphrase) => sandboxRpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),
         ...useBackupDeletes(machine, hostId),
+        generations: useGenerations({ machine, hostId, backups, restores }),
         lastFolder,
     };
 }

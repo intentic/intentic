@@ -15713,14 +15713,23 @@
                 "offAbout": "Désactivées. Activées, elles gardent une copie de chaque sandbox sur ce disque : environ {size}",
                 "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}",
                 "turningOn": "Activation des sauvegardes quotidiennes sur {name}",
-                "turningOff": "Désactivation des sauvegardes quotidiennes sur {name}"
+                "turningOff": "Désactivation des sauvegardes quotidiennes sur {name}",
+                "several": "7 jours et 4 semaines de chaque sandbox",
+                "severalKept": "7 jours et 4 semaines de chaque sandbox : {size} sur ce disque",
+                "severalAbout": "7 jours et 4 semaines de chaque sandbox : environ {size} au début",
+                "severalOff": "Désactivées. Garderaient 7 jours et 4 semaines de chacune",
+                "severalOffAbout": "Désactivées. Garderaient 7 jours et 4 semaines : environ {size} au début",
+                "severalHint": "Une fois par jour, chaque sandbox est sauvegardée sur cet ordinateur, chiffrée. 10 % du disque reste libre : quand il se remplit, les sauvegardes les plus anciennes partent en premier."
             },
             "delete": {
                 "header": "Supprimer la sauvegarde de {name} ?",
                 "detail": "Libère {size} sur {machine}. Les sauvegardes faites dans un dossier sont conservées.",
                 "failed": "Impossible de supprimer la sauvegarde de {name}",
                 "done": "Sauvegarde de {name} supprimée : {size} libérés",
-                "deleting": "Suppression de la sauvegarde de {name} sur {machine}"
+                "deleting": "Suppression de la sauvegarde de {name} sur {machine}",
+                "open": "Supprimer ces sauvegardes…",
+                "severalHeader": "Supprimer les sauvegardes de {name} ?",
+                "severalDetail": "Les {count} sur {machine} partent et libèrent {size}. Les copies à l'extérieur sont gardées."
             },
             "phase": {
                 "backingUp": "Sauvegarde en cours",
@@ -15729,13 +15738,15 @@
                 "volumes": "Création de ses volumes",
                 "files": "Restauration de ses fichiers",
                 "creating": "Démarrage",
-                "tunnel": "En attente de réponse de son adresse"
+                "tunnel": "En attente de réponse de son adresse",
+                "restoring": "Écriture de ses fichiers"
             },
             "state": {
                 "done": "Terminé",
                 "failed": "Échec : {why}",
                 "skipped": "Ignorée : {why}",
-                "waiting": "En attente de son tour"
+                "waiting": "En attente de son tour",
+                "into": "Dans"
             },
             "run": {
                 "backingUp": "Sauvegarde des sandboxes de {name}",
@@ -15795,7 +15806,108 @@
                 "kitFailed": "Impossible d'ouvrir le kit de récupération",
                 "kitOpened": "{count} clé est maintenant sur cet ordinateur. | {count} clés sont maintenant sur cet ordinateur.",
                 "kitConflicts": "{count} clé est maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle. | {count} clés sont maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle.",
-                "start": "Restaurer {count} sandbox | Restaurer {count} sandboxes"
+                "start": "Restaurer {count} sandbox | Restaurer {count} sandboxes",
+                "otherDate": "Autre date…",
+                "date": "Date",
+                "datesFailed": "Impossible de lister ses autres sauvegardes"
+            },
+            "of": "Sauvegardes de {name}",
+            "noneYet": "Pas encore de sauvegarde.",
+            "noneHere": "Aucune n'est gardée ici. La dernière est allée dans {where}.",
+            "kept": "{count} gardées",
+            "keptHere": "Sur {name}",
+            "keptOutside": "Hors de {name}",
+            "outside": {
+                "row": "Copie hors de cet ordinateur",
+                "none": "Aucune : si le disque lâche, ses sauvegardes partent avec",
+                "declined": "Non gardée",
+                "byHand": "La plus récente {ago}, faite à la main",
+                "nothingYet": "Rien n'est encore copié",
+                "newest": "La plus récente {ago}",
+                "late": "{names} n'y a pas de copie de la dernière semaine. | {names} n'y ont pas de copie de la dernière semaine.",
+                "choose": "Choisir un endroit…",
+                "change": "Modifier…",
+                "notNeeded": "Pas nécessaire",
+                "copyNow": "Copier maintenant",
+                "title": "Copie hors de {name}",
+                "lead": "Une fois par jour, chaque sandbox de {name}, chiffrée, dans un dossier d'un autre disque ou d'un partage réseau.",
+                "synced": "Autre chose copie ce dossier hors de l'ordinateur",
+                "set": "Y garder une copie",
+                "stop": "Ne garder aucune copie",
+                "setting": "Réglage de l'endroit où va la copie hors de {name}",
+                "failed": "Impossible de régler où va la copie hors de {name}",
+                "copying": "Copie des sandboxes de {name} à l'extérieur"
+            },
+            "doubt": {
+                "noWorkspace": "Sans espace de travail",
+                "partial": "Des fichiers manquent",
+                "smaller": "Bien plus petite que la précédente"
+            },
+            "look": {
+                "check": "Relecture",
+                "test": "Essai de restauration",
+                "now": "Vérifier maintenant",
+                "neverChecked": "Pas encore : une partie est relue chaque semaine",
+                "neverTried": "Pas encore : un échantillon est restauré chaque semaine",
+                "part": "partie {part} sur {parts}",
+                "whole": "{ago}, rien d'abîmé",
+                "wholePart": "{ago}, rien d'abîmé ({part})",
+                "damaged": "Abîmée, découvert {ago}. {why}",
+                "restored": "{ago}, {files} restaurés",
+                "restoredWithDatabase": "{ago}, {files} restaurés et sa base de données ouverte",
+                "failed": "Échec {ago}. {why}",
+                "waited": "La dernière vérification a été reportée {ago} : {why}.",
+                "gaveUp": "{count} ancienne sauvegarde a été abandonnée {ago} pour ne pas remplir le disque. | {count} anciennes sauvegardes ont été abandonnées {ago} pour ne pas remplir le disque.",
+                "accept": "C'est voulu",
+                "accepting": "Confirmation de la dernière sauvegarde de {name}",
+                "acceptFailed": "Impossible de confirmer la dernière sauvegarde de {name}",
+                "checking": "Vérification des sauvegardes de {name}",
+                "checked": "Les sauvegardes de {name} sont bonnes",
+                "checkedBad": "Les sauvegardes de {name} demandent un coup d'œil",
+                "checkFailed": "Impossible de vérifier les sauvegardes de {name}"
+            },
+            "trouble": {
+                "outsideNone": "Aucune copie de cette sandbox hors de {device}. Choisissez un endroit pour une",
+                "outsideOld": "Pas de nouvelle copie hors de {device} depuis le {date}",
+                "old": "La dernière sauvegarde sur {device} date du {date}",
+                "noWorkspace": "La dernière sauvegarde sur {device} n'a pas d'espace de travail. Les précédentes sont gardées",
+                "partial": "Il manque à la dernière sauvegarde sur {device} des fichiers qu'elle n'a pas pu lire. Les précédentes sont gardées",
+                "smaller": "La dernière sauvegarde sur {device} est bien plus petite que la précédente. Les anciennes sont gardées",
+                "restoreFailed": "La dernière sauvegarde sur {device} n'a pas pu être restaurée à l'essai",
+                "damaged": "Une sauvegarde sur {device} est abîmée. Faites-en une nouvelle dans un autre dossier",
+                "damagedOutside": "La copie hors de {device} est abîmée. Choisissez un autre endroit pour elle"
+            },
+            "held": {
+                "heading": "Ce qu'elle contient",
+                "files": "{count} fichier | {count} fichiers",
+                "folders": "Dossiers",
+                "foldersMore": "{folders} et {count} autre | {folders} et {count} autres",
+                "loose": "{count} fichier, aucun dossier | {count} fichiers, aucun dossier",
+                "nothing": "Rien : l'espace de travail est vide",
+                "conversations": "Conversations",
+                "in": "Incluses",
+                "out": "Non incluses",
+                "failed": "Impossible de lire ce qu'elle contient"
+            },
+            "back": {
+                "title": "Sauvegarde de {moment}",
+                "where": "Restaurer",
+                "folderTitle": "Dans un nouveau dossier",
+                "folderNote": "Pour la parcourir ou en copier. {name} reste telle quelle.",
+                "overTitle": "Par-dessus {name}",
+                "overNote": "Ses fichiers et conversations reviennent à ce moment.",
+                "under": "Créer le dossier dans, sur {name}",
+                "restore": "Restaurer",
+                "restoreOver": "Restaurer…",
+                "sure": "Ramener {name} au {moment} ?",
+                "lost": "{name} s'arrête, la sauvegarde est écrite par-dessus, puis elle redémarre. Ce qui a changé depuis dans ses fichiers et conversations est perdu ; les fichiers créés depuis restent.",
+                "ownPage": "Cette page la perd pendant ces minutes et revient d'elle-même.",
+                "toFolder": "Mise de la sauvegarde de {name} du {moment} dans un dossier de {machine}",
+                "inFolder": "La sauvegarde de {name} du {moment} est dans un dossier de {machine}",
+                "over": "Retour de {name} au {moment}",
+                "restored": "{name} est revenue au {moment} et redémarre",
+                "away": "{name} est arrêtée pendant que sa sauvegarde est écrite par-dessus, et revient d'elle-même.",
+                "failed": "Impossible de restaurer la sauvegarde de {name}"
             }
         },
         "autosaveNotice": {

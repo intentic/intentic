@@ -1,9 +1,9 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
-import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
+import { type Device, hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import type { Services } from "../composition.js";
-import { heldHostDevices } from "./device-reports.js";
+import { askedHostDevices, heldHostDevices } from "./device-reports.js";
 import { hostSummaries } from "./host-peer.js";
 
 // The machine THIS sandbox runs on, when the owner has connected it as a device. Anything that has to happen out there
@@ -18,6 +18,13 @@ export const ownSlug = (services: Services): string | undefined => sandboxSlugOf
 // so a caller must treat it as "not known to be reachable", not as "no such machine".
 export const hostRunningSelf = async (services: Services): Promise<string | undefined> =>
     hostRunningSandbox(await heldHostDevices(services), ownSlug(services));
+
+// The same computer's sides that list this sandbox, asked again where what is held has aged. Nothing when none is known.
+export const ownHostDevices = async (services: Services): Promise<Device[]> => {
+    const slug = ownSlug(services);
+    const ids = (await heldHostDevices(services)).flatMap((device) => ((device.sandboxes ?? []).some((box) => box.slug === slug) && device.hostId !== undefined ? [device.hostId] : []));
+    return ids.length === 0 ? [] : await askedHostDevices(services, ids);
+};
 
 // One environment of a machine that has several, as a turn needs to know it: the key `run_command`'s `in` takes, and
 // what that side is.

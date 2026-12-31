@@ -21,9 +21,9 @@ const INDEX_FILE: str = "sandbox.json"
 /// More than an index ever is. A drive is somebody else's to fill.
 const INDEX_MOST: u64 = 64 * 1024
 
-fn drive_dir(folder: str, slug: str) -> str { ic.files.join(ic.files.join(folder, DRIVE_DIR), slug) }
+pub fn drive_dir(folder: str, slug: str) -> str { ic.files.join(ic.files.join(folder, DRIVE_DIR), slug) }
 
-fn drive_repo(folder: str, slug: str) -> str { ic.files.join(drive_dir(folder, slug), "repo") }
+pub fn drive_repo(folder: str, slug: str) -> str { ic.files.join(drive_dir(folder, slug), "repo") }
 
 /// Who a drive backup is of, as its index says it: never a secret.
 struct Identity {
@@ -149,7 +149,7 @@ const BUSY: str = "another ic run is working on it"
 /// The folder a sandbox's repository is in on the drive, made. restic writes there as root and then hands every file in
 /// it to this user, so none of the folders ic makes under the one it was given may be a link that leads elsewhere: what
 /// is on a drive or a share may have been put there by somebody else.
-priv fn made_on(folder: str, slug: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+pub fn made_on(folder: str, slug: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
     let at = folder.clone()
     for name in [DRIVE_DIR, "$slug", "repo"] {
         at = ic.files.join(at, name)
@@ -162,6 +162,19 @@ priv fn made_on(folder: str, slug: str) -> str needs { std.sys.Fs } fails { ic.F
                 said: "$at is not a folder of its own (it is a link or a file), so ic does not write a backup there. Take it away, or back up into another folder.",
             }
         }
+    }
+    at
+}
+
+/// Writes the index beside a drive backup just taken. Answers the moment it says.
+pub fn leave_index(folder: str, slug: str, taken: ic.sandbox.backup.Taken) -> u64
+    needs { ic.Device } fails { ic.Fail }
+{
+    let at = ic.util.now_ms()
+    let index = index_body(slug, identity_of(slug), ic.sandbox.side.here().wire(), at, taken)
+    let file = ic.files.join(drive_dir(folder, slug), INDEX_FILE)
+    if (try ic.files.replace(file, jsonx.pretty(index))) is .Err(e) {
+        fail ic.Fail { said: "$file: ${bounded.words(e.kind)}" }
     }
     at
 }
@@ -189,18 +202,14 @@ priv fn one(slug: str, folder: str, json: bool) -> Option<str> needs { ic.Device
             ic.ui.Screen.line(jsonx.encode(progress_line(slug, status)))
         }
     })?
-    let at = ic.util.now_ms()
-    let index = index_body(slug, identity_of(slug), ic.sandbox.side.here().wire(), at, taken)
-    let file = ic.files.join(drive_dir(folder, slug), INDEX_FILE)
-    if (try ic.files.replace(file, jsonx.pretty(index))) is .Err(e) {
-        fail ic.Fail { said: "$file: ${bounded.words(e.kind)}" }
-    }
+    let at = leave_index(folder, slug, taken)?
     // The stamp the listing reads. Without it the listing says less; the backup is no worse for it.
     let _made = try std.sys.Fs.make_dir_all(ic.sandbox.backup.backups_dir(slug))
-    let stamp = ic.sandbox.backup.last_full_body(at, dir, .Some(taken.snapshot.clone()))
+    let own = ic.sandbox.backup_room.on_own_disk(folder)
+    let stamp = ic.sandbox.backup.last_full_body(at, dir, .Some(taken.snapshot.clone()), own)
     let _written = try ic.files.replace(ic.sandbox.backup.last_drive_path(slug), stamp)
-    // Last, so whatever stopped before it left the older one there too.
-    ic.sandbox.backup.forget_old(slug, repo, log)
+    // Last, so whatever stopped before it left the older ones there too.
+    let _kept = ic.sandbox.backup.tend(slug, repo, log)
     .Some(taken.snapshot.clone())
 }
 

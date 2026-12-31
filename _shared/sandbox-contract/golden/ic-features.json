@@ -15,6 +15,7 @@
     "backup-drive",
     "restore-create",
     "backup-delete",
+    "backup-generations",
     "events"
   ]
 }

@@ -368,6 +368,8 @@ pub fn list_json() needs { ic.Device } fails { ic.Fail } {
         fields.push(("lastBackup", ic.sandbox.backup.last_backup(one.slug)))
         let bytes = ic.sandbox.backup.held_bytes(one.slug)
         fields.push(("backupBytes", if bytes is .Some(n) { ic.json.num(n) } else { std.json.Value.Null }))
+        // The generations kept, what the last check and the last restore test found, and the copy outside this computer.
+        fields.push(("backups", ic.sandbox.backup.listed(one.slug)))
         if fields.any({ pair => pair.0 == "running" && pair.1.as_bool() == .Some(true) }) {
             running.push(one.container.clone())
         }

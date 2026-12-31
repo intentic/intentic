@@ -1,20 +1,27 @@
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import type { Log } from "@intentic/local-agent";
+import { BackupCheckedAnswerSchema } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
 import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
 import { type IcRun, lastLine, newRoundState, type Rounds, runRound, type SlugJob, startRounds } from "./ic-rounds.js";
 import { lastJsonLine } from "../tools/json-lines.js";
+import { deviceFeatures } from "../tools/ic-binary.js";
 import { runIc } from "../tools/ic-run.js";
-import { fleet } from "../tools/sandboxes.js";
+import { fleet, icInFlight } from "../tools/sandboxes.js";
 
 // A copy of every sandbox on this machine once a day, only where the owner turned daily backups on (off by default:
-// `dailyBackupsOn`): `ic sandbox backup <slug> --auto` writes an encrypted, incremental backup, the one copy ic keeps, to
-// the sandbox's repository (this machine's disk, or the folder or remote one `ic sandbox backup
-// --repo` saved for it, which ic reads itself), and decides everything itself (skipped when one ran in the last day or
-// so, when the disk is low, or while a swap is in flight). This file only keeps the clock, one sandbox at a time, and
-// backs off from a sandbox whose backups keep failing, as auto-prepare does.
+// `dailyBackupsOn`): `ic sandbox backup <slug> --auto` writes an encrypted, incremental backup to the sandbox's repository
+// (this machine's disk, or the folder or remote one `ic sandbox backup --repo` saved for it, which ic reads itself), and
+// decides everything itself (skipped when one ran in the last day or so, when the disk is low, or while a swap is in
+// flight; which older ones go). This file only keeps the clock, one sandbox at a time, and backs off from a sandbox whose
+// backups keep failing, as auto-prepare does.
+//
+// (2026-12-31) Then the copy outside this machine, `ic sandbox backup <slug> --outside --auto`, for a machine whose owner
+// named a place for it, whether or not the daily ones are on: ic answers `none` where there is no place. And once an hour
+// a look at each sandbox's backups, `ic sandbox backup-check <slug> --auto`, which finds a week's work to do in one hour
+// of a hundred and says `none` in the rest: by the hour, since it gives way to a busy machine and to every other ic run.
 
 // Well clear of boot and of auto-prepare's first pull (auto-prepare.ts): twenty to forty minutes after start.
 const FIRST_TICK_MS = 20 * 60_000;
@@ -36,6 +43,9 @@ export const backupTargets = (boxes: readonly DeviceSandbox[]): string[] =>
 
 // `--auto` is what lets ic say "not now"; `--json` is the one line this reads back.
 const autoBackupArgs = (slug: string): string[] => ["sandbox", "backup", slug, "--auto", "--json"];
+
+const outsideArgs = (slug: string): string[] => ["sandbox", "backup", slug, "--outside", "--auto", "--json"];
+const checkArgs = (slug: string): string[] => ["sandbox", "backup-check", slug, "--auto", "--json"];
 
 // What `ic sandbox backup --json` answers, one line of it. `result` is ic's word, read as a string so a new one is
 // still reported rather than dropped.
@@ -62,6 +72,44 @@ const BACKUP: SlugJob = {
     said: (slug, run) => backupNews(slug, run.output),
 };
 
+// The copy outside this machine, said as a backup is; `none`, a machine with no place for one, is no news.
+export const outsideNews = (slug: string, output: string): string | undefined =>
+    lastJsonLine(output, BackupAnswerSchema)?.result === "none" ? undefined : backupNews(slug, output).replace("auto-backup", "auto-backup-outside");
+
+const OUTSIDE: SlugJob = {
+    name: "auto-backup-outside",
+    run: async (slug) => await runIc(outsideArgs(slug), () => undefined),
+    said: (slug, run) => outsideNews(slug, run.output),
+};
+
+// What a look at a sandbox's backups found; nothing where none was due or another side of this machine looks.
+export const checkNews = (slug: string, output: string): string | undefined => {
+    const answer = lastJsonLine(output, BackupCheckedAnswerSchema);
+    if (answer === undefined) {
+        return `backup-check ${slug}: ${lastLine(output) ?? "done"}`;
+    }
+    if (answer.result === "none" || answer.result === "elsewhere") {
+        return undefined;
+    }
+    const said = [...answer.found, ...(answer.reason === undefined ? [] : [answer.reason])].join("; ");
+    return `backup-check ${slug}: ${answer.result}${said === "" ? "" : ` (${said})`}`;
+};
+
+// A look that gives way each hour for the same reason is said once, and again when it says something else.
+const checkJob = (saidLast: Map<string, string>): SlugJob => ({
+    name: "backup-check",
+    run: async (slug) => await runIc(checkArgs(slug), () => undefined),
+    said: (slug, run) => {
+        const news = checkNews(slug, run.output);
+        const again = news === saidLast.get(slug);
+        if (news !== undefined) {
+            saidLast.set(slug, news);
+        }
+        return again ? undefined : news;
+    },
+    givesWay: true,
+});
+
 /* THE DAILY TIDY, after the backups: `ic sandbox tidy` clears what swaps and removals leave behind on this machine (images
    no sandbox can go back to any more, records of sandboxes that are gone, the trash past its week). It never deletes a
    volume: a set no sandbox claims is moved into ic's trash, from which a person can still restore it for a week. */
@@ -79,7 +127,8 @@ const TidyAnswerSchema = z.object({
     trashedVolumeSets: z.array(z.string()).default([]),
     danglingBuilds: z.number().default(0),
     backups: z.array(z.object({ slug: z.string(), reason: z.string().optional() })).default([]),
-    // (2026-12-15) Repositories from when several backups were kept, trimmed to their newest (ic's backup.blood `trim_to_one`).
+    // (2026-12-31) Repositories whose older backups went because the disk is filling up. An ic from 2026-12-15 on says it of
+    // the repositories it trimmed to their newest one.
     trimmedBackups: z.array(z.object({ slug: z.string(), bytes: z.number().optional() })).default([]),
 });
 
@@ -97,7 +146,7 @@ export const tidyNews = (run: IcRun): string => {
         answer.backups.length === 0 ? undefined : `${plural(answer.backups.length, "stale backup")} (${answer.backups.map((backup) => backup.slug).join(", ")})`,
         answer.trimmedBackups.length === 0
             ? undefined
-            : `older backups of ${answer.trimmedBackups.map((trimmed) => trimmed.slug).join(", ")}, each repository trimmed to its newest`,
+            : `older backups of ${answer.trimmedBackups.map((trimmed) => trimmed.slug).join(", ")}, given up for disk room`,
     ].filter((part) => part !== undefined);
     const trashed =
         answer.trashedVolumeSets.length === 0 ? "" : `; volumes no sandbox claims moved to the trash for a week: ${answer.trashedVolumeSets.join(", ")}`;
@@ -107,11 +156,37 @@ export const tidyNews = (run: IcRun): string => {
     return `auto-tidy: ${removed.length === 0 ? "nothing to clear" : `cleared ${removed.join(", ")}`}${trashed}${kept}`;
 };
 
+// An ic from before them refuses both verbs, and would be asked in vain every round.
+const keepsGenerations = async (): Promise<boolean> => (await deviceFeatures()).includes("backup-generations");
+
+const CHECK_FIRST_MS = 90 * 60_000;
+const CHECK_EVERY_MS = 60 * 60_000;
+
+// The hourly look. Not while a backup round is under way (`backups`), for the sandboxes it has yet to reach as well as the
+// one it is at.
+const startBackupChecks = (log: Log, backups: Pick<Rounds, "running">, { delayMs = 0 }: { readonly delayMs?: number } = {}): Rounds => {
+    const state = newRoundState();
+    const job = checkJob(new Map());
+    const busy = { has: (slug: string) => backups.running() || icInFlight.has(slug) };
+    return startRounds(
+        "backup-check",
+        log,
+        delayMs + CHECK_FIRST_MS + Math.floor(Math.random() * FIRST_SPREAD_MS),
+        () => CHECK_EVERY_MS + Math.floor(Math.random() * FIRST_SPREAD_MS),
+        async () => {
+            if (!backups.running() && (await keepsGenerations())) {
+                await runRound(state, backupTargets(await fleet()), job, log, busy);
+            }
+        },
+    );
+};
+
 // Both switches (`intentic-machine updates --backups`, `--tidy`) are re-read every round; a config that does not read
 // skips the round, since it may be the one holding them off.
 // `delayMs` pushes the first round later, for the second environment on one engine (resident.ts).
-export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: number } = {}): Rounds => {
+const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: number } = {}): Rounds => {
     const state = newRoundState();
+    const outside = newRoundState();
     return startRounds(
         "auto-backup",
         log,
@@ -119,8 +194,12 @@ export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: 
         () => TICK_MS + Math.floor(Math.random() * JITTER_MS),
         async () => {
             const config = await readMachineConfig();
+            // Every daily one first: a copy that waits on a slow share never holds one up.
             if (dailyBackupsOn(config)) {
                 await runRound(state, backupTargets(await fleet()), BACKUP, log);
+            }
+            if (await keepsGenerations()) {
+                await runRound(outside, backupTargets(await fleet()), OUTSIDE, log);
             }
             if (config.sandboxTidy !== false) {
                 // A throw (no ic at all) is a failed line like any other, since the round goes on.
@@ -128,4 +207,16 @@ export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: 
             }
         },
     );
+};
+
+// Both rounds, which one stop ends.
+export const startBackupRounds = (log: Log, options: { readonly delayMs?: number } = {}): Pick<Rounds, "stop"> => {
+    const backups = startAutoBackup(log, options);
+    const checks = startBackupChecks(log, backups, options);
+    return {
+        stop: () => {
+            checks.stop();
+            backups.stop();
+        },
+    };
 };

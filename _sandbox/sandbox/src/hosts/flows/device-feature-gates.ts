@@ -1,4 +1,4 @@
-import { DEVICE_BACKUP_OPS } from "@intentic/sandbox-contract/schemas/device-backups";
+import { DEVICE_BACKUP_GENERATION_OPS, DEVICE_BACKUP_OPS } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import { type DeviceFeature, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
@@ -80,6 +80,13 @@ const FEATURE_GATES: readonly {
         refusal: (id) =>
             `The agent on "${id}", or the ic it drives, is too old to bring a sandbox back from its backup as itself. Nothing was changed. Update that device's agent, then try again.`,
     },
+    {
+        // (2026-12-31) Several backups of each, checked, copied outside the computer, and any of them restored.
+        asks: (input) => DEVICE_BACKUP_GENERATION_OPS.has(input.op),
+        feature: "backup-generations",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to keep several backups of a sandbox. Nothing was changed. Update that device's agent, then try again.`,
+    },
 ];
 
 export const refuseUnsupported = (id: string, facts: Parameters<typeof deviceSupports>[0], input: DeviceSandboxFlow): void => {
@@ -97,6 +104,7 @@ const MOVE_FLOW_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const isMoveOp = (op: DeviceSandboxFlow["op"]): boolean => op === "move-prepare" || op === "move-out" || op === "move-in";
 // (2026-12-15) A first backup of a large sandbox onto a USB disk, or its restore back, takes hours the same way; ic
 // bounds its own restic run (twelve hours).
-const isLongBackupOp = (op: DeviceSandboxFlow["op"]): boolean => op === "backup-to" || op === "restore-create";
+const LONG_BACKUP_OPS: ReadonlySet<DeviceSandboxFlow["op"]> = new Set(["backup-to", "restore-create", "backup-outside", "restore-files", "restore-into", "backup-check"]);
+const isLongBackupOp = (op: DeviceSandboxFlow["op"]): boolean => LONG_BACKUP_OPS.has(op);
 export const flowTimeoutMs = (op: DeviceSandboxFlow["op"], otherwise: number): number =>
     isMoveOp(op) || isLongBackupOp(op) ? MOVE_FLOW_TIMEOUT_MS : otherwise;

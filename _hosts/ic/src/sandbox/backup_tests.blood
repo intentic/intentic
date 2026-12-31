@@ -72,9 +72,9 @@ test "the snapshots kept are listed for a person and for a program" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         backed_up()?
         bounded.Script.on("docker run", bounded.said("$SNAPSHOTS\n"))
-        list(.Some("sandbox-a"), true)?
+        list(Listing { slug: .Some("sandbox-a"), json: true })?
         assert std.sys.Stdio.Capture.stdout_text()?
-            == "[{\"id\":\"1234abcd\",\"tags\":[\"intentic\",\"daily\"],\"time\":\"2026-12-20T10:00:00Z\"}]\n"
+            == "[{\"id\":\"1234abcd\",\"tags\":[\"intentic\",\"daily\"],\"time\":\"2026-12-20T10:00:00Z\",\"whole\":true}]\n"
     }
 }
 
@@ -84,10 +84,10 @@ test "a repository folder that is gone is not no backups yet" {
         std.sys.Fs.make_dir_all("/usb/repo")?
         ic.sandbox.backup_repo.save("sandbox-a", .Some(.Folder { path: "/usb/repo" }))?
         // Never backed up into: an empty folder, and nothing is asked of docker.
-        list(.Some("sandbox-a"), true)?
+        list(Listing { slug: .Some("sandbox-a"), json: true })?
         assert std.sys.Stdio.Capture.stdout_text()? == "[]\n"
         ic.files.replace("/h/backups/sandbox-a/last-full-backup", last_full_body(5, "/usb/repo", .None))?
-        let ended = try list(.Some("sandbox-a"), true)
+        let ended = try list(Listing { slug: .Some("sandbox-a"), json: true })
         assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains("is not mounted")
         assert !bounded.Script.lines().any({ line => line.starts_with("docker run") })
     }
@@ -97,10 +97,10 @@ test "a repository restic cannot read is said and one it says is not there has n
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         backed_up()?
         bounded.Script.on("docker run", bounded.refused(1, "Fatal: wrong password"))
-        let ended = try list(.Some("sandbox-a"), true)
+        let ended = try list(Listing { slug: .Some("sandbox-a"), json: true })
         assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains("could not be read")
         bounded.Script.on("docker run", bounded.refused(10, "Fatal: repository does not exist"))
-        list(.Some("sandbox-a"), true)?
+        list(Listing { slug: .Some("sandbox-a"), json: true })?
         assert std.sys.Stdio.Capture.stdout_text()? == "[]\n"
     }
 }

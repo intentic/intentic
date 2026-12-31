@@ -260,7 +260,7 @@ const layout = computed(() => mapLayout(machine.groups, lists.value.sandboxes, l
 const ports = useMachinePorts(() => machine);
 const backupDoor = computed(() => backupDoorOf(machine));
 const backups = computed(() => backupDoor.value !== undefined);
-const doors = computed(() => mapDoors(ports.value, backupDoor.value));
+const doors = computed(() => mapDoors(ports.value, backupDoor.value, readAt));
 const wholes = computed(
     () =>
         new Set<MapPart[`kind`]>([

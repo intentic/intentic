@@ -7,7 +7,7 @@ import { autostart, claimPidFile, holdPidFile, type Log, type PidRecord, release
 import { beginTrial, type Trial } from "../agent-trial.js";
 import { MACHINE_AUTOSTART } from "../autostart/autostart.js";
 import { baseDir, memoryLogPath, runLogPath, runPidPath } from "../config.js";
-import { startAutoBackup } from "../device/sandbox-rounds/auto-backup.js";
+import { startBackupRounds } from "../device/sandbox-rounds/auto-backup.js";
 import { startAutoPrepare } from "../device/sandbox-rounds/auto-prepare.js";
 import { startHostReserve } from "../device/sandbox-rounds/host-reserve/host-reserve.js";
 import { enableIcServe } from "../device/tools/ic-serve/ic-serve.js";
@@ -377,7 +377,7 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
             { keepsSandboxes, windowsSide: WINDOWS_SIDE },
             {
                 session: () => sessionRounds(later, connections, lease, log),
-                backupAndTidy: () => startAutoBackup(log, { delayMs: later }),
+                backupAndTidy: () => startBackupRounds(log, { delayMs: later }),
                 hostReserve: () => startHostReserve(log),
             },
         ),

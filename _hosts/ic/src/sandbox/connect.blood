@@ -450,7 +450,7 @@ fn reachability_warning(hostname: str, grant: str, ingress: str) -> Option<str> 
 
 /// The ending, ranked: the verdict and where to go, then what a person may want later. A log gets plain sentences, one
 /// after the other.
-priv fn ending(slug: str, container: str, public_url: str) needs { ic.ui.Screen, std.sys.Env } {
+priv fn ending(slug: str, container: str, public_url: str) needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
     let logs = ic.logfile.log_dir()
     let here_only = "Your sandbox answers on this device only. Open it from the platform on this device."
     if ic.ui.Screen.mode() is .Rich {
@@ -460,6 +460,10 @@ priv fn ending(slug: str, container: str, public_url: str) needs { ic.ui.Screen,
             ("remove it", "ic sandbox remove $slug -y"),
             ("setup log", logs),
         ]
+        // Its backups lie on this disk until there is a second place; asked of a computer whose owner has not answered.
+        if !ic.sandbox.backup.outside_answered() {
+            footnotes.push(("keep a copy on another drive", "ic sandbox backup-outside <folder>"))
+        }
         let instruction = if public_url.len() == 0 {
             here_only.clone()
         } else {

@@ -196,6 +196,9 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             ic.cli.flag("all", """
                 With --to: every sandbox this side keeps, running or stopped, one after another
                 """).only_with("to"),
+            ic.cli.flag("outside", """
+                The sandbox's copy outside this computer, into the place `ic sandbox backup-outside` keeps
+                """).not_with(["to", "repo"]),
             ic.cli.flag("auto", """
                 Unattended mode (the machine agent's daily tick): skip when a backup ran within a day, the disk is
                 short, or a swap is in flight
@@ -203,6 +206,37 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             ic.cli.flag("json", ""),
         ])
             .grouped(ic.cli.Group { id: "which", members: ["slug", "all"] }),
+        ic.cli.command("backup-outside", """
+            Where a copy of every sandbox here goes once a day besides its daily backup, so one outlives this
+            computer: shown, or set
+            """, [
+            ic.cli.operand("place", """
+                An absolute folder on another drive or a network share, or a restic URL (sftp:, s3:, rest:, b2:,
+                azure:, gs:, swift:); `none` for no such copy
+                """),
+            ic.cli.flag("synced", """
+                The folder is on this computer's own disk, and something else copies it away (Dropbox, OneDrive)
+                """),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-check", """
+            Whether a sandbox's backups would restore: a part of their data read back, and a sample of the newest
+            restored and opened, in a scratch volume that is removed again
+            """, [
+            ic.cli.operand("slug", "The sandbox (omit when this device runs exactly one)"),
+            ic.cli.flag("auto", """
+                Unattended mode (the machine agent's hourly tick): only what is a week old, and nothing while this
+                computer is busy
+                """),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-accept", """
+            Say that a sandbox's newest backup is right though it is far smaller than the one before it, so older ones
+            age out again
+            """, [
+            ic.cli.operand("slug", "The sandbox whose newest backup is right").must(),
+            ic.cli.flag("json", ""),
+        ]),
         ic.cli.command("backups-in", """
             The drive backups a folder holds (`backup --to`), and whether this device holds the key of each
             (read-only)
@@ -231,7 +265,7 @@ priv fn sandbox_spec() -> ic.cli.Spec {
             ic.cli.flag("json", ""),
         ]),
         ic.cli.command("backup-delete", """
-            Delete the backup this device keeps of a sandbox on its own disk; its key stays, for any backup of it on a
+            Delete the backups this device keeps of a sandbox on its own disk; its key stays, for any backup of it on a
             drive
             """, [
             ic.cli.operand("slug", """
@@ -241,6 +275,14 @@ priv fn sandbox_spec() -> ic.cli.Spec {
         ]),
         ic.cli.command("backups", "The backups kept for a sandbox on this device (read-only)", [
             ic.cli.operand("slug", "The sandbox (omit when this device runs exactly one)"),
+            ic.cli.option("snapshot", "What one of them holds (an id from this list, or `latest`)"),
+            ic.cli.option("repo", """
+                The repository to read, when it is not the one this device keeps for the sandbox: an absolute folder,
+                a restic URL, or `outside` for the copy outside this computer
+                """),
+            ic.cli.option("key_file", """
+                The backup key (restic password file) that opens it, when this device holds none for the sandbox
+                """).of(.Path),
             ic.cli.flag("json", ""),
         ]),
         ic.cli.command("backup-restore", """
@@ -254,7 +296,7 @@ priv fn sandbox_spec() -> ic.cli.Spec {
                 """),
             ic.cli.option("repo", """
                 The repository to restore from, when it is not the one this device keeps for the sandbox: an absolute
-                folder or a restic URL
+                folder, a restic URL, or `outside` for the copy outside this computer
                 """),
             ic.cli.option("key_file", """
                 The backup key (restic password file) that opens it, when this device holds none for the sandbox

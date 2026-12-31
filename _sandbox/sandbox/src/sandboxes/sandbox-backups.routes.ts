@@ -8,7 +8,24 @@ import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { heldHostDevices, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { fleetList } from "./fleet-client.js";
-import { backupsInFolder, backupToFolder, type BackupDeps, deleteBackupHere, makeKit, openKit, restoreFromFolder, setDaily } from "./sandbox-backups.js";
+import {
+    acceptNewest,
+    backupsInFolder,
+    backupToFolder,
+    type BackupDeps,
+    checkNow,
+    copyOutside,
+    deleteBackupHere,
+    generationsIn,
+    holdsOf,
+    makeKit,
+    openKit,
+    restoreFiles,
+    restoreFromFolder,
+    restoreInto,
+    setDaily,
+    setOutside,
+} from "./sandbox-backups.js";
 import { fleetEntry } from "./sandboxes.routes.js";
 
 /* `sandboxBackups.*`: a computer's Backups section in the editor (sandbox-backups.ts). Floored as
@@ -74,8 +91,46 @@ export const createSandboxBackupsRoutes = (services: Services) => {
         }),
         deleteHere: i.deleteHere.handler(async ({ input, context }) => {
             await requireMaintainer(services, context.headers, REFUSAL);
-            noteAudit({ target: input.slug, details: { on: input.hostId, deleted: "backup on its own disk" } });
+            noteAudit({ target: input.slug, details: { on: input.hostId, deleted: "backups on its own disk" } });
             return await deleteBackupHere(deps, input.hostId, input.slug);
+        }),
+        generations: i.generations.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            return { generations: await generationsIn(deps, input) };
+        }),
+        holds: i.holds.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            return await holdsOf(deps, input);
+        }),
+        restoreFiles: i.restoreFiles.handler(async function* ({ input, context }) {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.slug, details: { on: input.hostId, snapshot: input.snapshot, to: input.to } });
+            yield* restoreFiles(deps, input);
+        }),
+        restoreInto: i.restoreInto.handler(async function* ({ input, context }) {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.slug, details: { on: input.hostId, snapshot: input.snapshot, over: "the sandbox" } });
+            yield* restoreInto(deps, input);
+        }),
+        setOutside: i.setOutside.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            // Not the place: an address may carry a name nobody meant for the log.
+            noteAudit({ target: input.hostId, details: { copyOutside: input.place === "" ? "off" : "set" } });
+            return await setOutside(deps, input);
+        }),
+        copyOutside: i.copyOutside.handler(async function* ({ input, context }) {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.hostId, details: { copiedOutside: input.slugs ?? "all" } });
+            yield* copyOutside(deps, input);
+        }),
+        accept: i.accept.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.slug, details: { on: input.hostId, accepted: "newest backup" } });
+            return await acceptNewest(deps, input.hostId, input.slug);
+        }),
+        check: i.check.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            return await checkNow(deps, input.hostId, input.slug);
         }),
     };
 };

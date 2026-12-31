@@ -6,7 +6,9 @@ import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan
 import { FINISHED_TAG, type PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { plainWords } from "@intentic/base/plain-words";
+import type { BackupTrouble } from "@intentic/sandbox-contract/schemas/backup-trouble";
 import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
+import { DOUBT_NO_WORKSPACE } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 
 // Every notification's fixed wording, kept out of the subsystems that trigger it so the vocabulary a user can receive
@@ -335,6 +337,52 @@ export const ciDiskOver = (id: string, drive: string, freeBytes: number): PushNo
     body: `${drive} has ${gigabytes(freeBytes)} free.`,
     url: legacyPathOf(page.devices()),
     tag: ciDiskTag(id),
+});
+
+// This sandbox's own backups on the computer that runs it (hosts/backup-care/backup-care.ts). One tag, so a worse word
+// replaces the one before it and its end the last.
+const BACKUP_CARE_TAG = "backup-care";
+
+const backupTitle = (id: string, trouble: BackupTrouble): string => {
+    switch (trouble.kind) {
+        case "outsideNone":
+        case "outsideOld":
+            return `No recent backup outside ${id}`;
+        case "old":
+            return `No backup on ${id} for over a week`;
+        case "doubted":
+            return trouble.doubt === DOUBT_NO_WORKSPACE ? "The newest backup has no workspace in it" : "The newest backup holds less than the one before";
+        case "restoreFailed":
+            return "The newest backup did not restore";
+        case "damaged":
+            return trouble.outside === true ? `The backup outside ${id} is damaged` : `The backup on ${id} is damaged`;
+    }
+};
+
+export const backupTrouble = (id: string, trouble: BackupTrouble, now: number): PushNotification => {
+    const days = Math.max(1, Math.floor((now - trouble.since) / (24 * 3_600_000)));
+    const why = {
+        outsideNone: "Every backup of this sandbox is on that computer.",
+        outsideOld: `The newest one is ${String(days)} days old. If that computer's disk fails, the days since are gone.`,
+        old: `Daily backups are on there, and the newest is ${String(days)} days old.`,
+        doubted: "The good ones before it are kept until you have looked.",
+        restoreFailed: "A sample of it was restored to try it out.",
+        damaged: "A part of it did not read back. Take a new one onto another drive.",
+    }[trouble.kind];
+    return {
+        title: backupTitle(id, trouble),
+        body: summarize([why, ...(trouble.said === undefined ? [] : [`${trouble.said}.`])].join(" "), 260),
+        url: legacyPathOf(page.devices()),
+        tag: BACKUP_CARE_TAG,
+        requireInteraction: true,
+    };
+};
+
+export const backupsInOrder = (id: string): PushNotification & { readonly tag: string } => ({
+    title: "Backups are in order again",
+    body: `This sandbox's backups on ${id} are what they should be.`,
+    url: legacyPathOf(page.devices()),
+    tag: BACKUP_CARE_TAG,
 });
 
 // Where every automation's news opens: the Automations view, which is the automations extension's own. Until 2026-11-04

@@ -40,4 +40,4 @@ It starts the other version, puts the screen settings aside, checks the disk, or
 
 Put its disk into another PC. The recovery key opens it there, in any Linux.
 
-A disk that dies takes everything with it but what was elsewhere: repositories online, a sandbox you [copied](copy-sandbox.md), a [browser backup](browser-backup.md).
+A disk that dies takes everything with it but what was elsewhere: repositories online, a [sandbox backup](sandbox-backups.md) on another drive, a [browser backup](browser-backup.md).

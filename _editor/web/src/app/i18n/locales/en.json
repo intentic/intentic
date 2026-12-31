@@ -15713,14 +15713,23 @@
                 "offAbout": "Off. Turning it on keeps one copy of each sandbox on this disk: about {size}",
                 "failed": "Couldn't change {name}'s daily backups",
                 "turningOn": "Turning on daily backups on {name}",
-                "turningOff": "Turning off daily backups on {name}"
+                "turningOff": "Turning off daily backups on {name}",
+                "several": "7 days and 4 weeks of each sandbox",
+                "severalKept": "7 days and 4 weeks of each sandbox: {size} on this disk",
+                "severalAbout": "7 days and 4 weeks of each sandbox: about {size} at first",
+                "severalOff": "Off. Would keep 7 days and 4 weeks of each",
+                "severalOffAbout": "Off. Would keep 7 days and 4 weeks: about {size} at first",
+                "severalHint": "Once a day each sandbox is backed up on this computer, encrypted. 10% of the disk is left free: as it fills up, the oldest backups go first."
             },
             "delete": {
                 "header": "Delete {name}'s backup?",
                 "detail": "Gives back {size} on {machine}. Backups made to a folder are kept.",
                 "failed": "Couldn't delete {name}'s backup",
                 "done": "Deleted {name}'s backup: {size} given back",
-                "deleting": "Deleting {name}'s backup on {machine}"
+                "deleting": "Deleting {name}'s backup on {machine}",
+                "open": "Delete these backups…",
+                "severalHeader": "Delete {name}'s backups?",
+                "severalDetail": "All {count} on {machine} go, giving back {size}. Copies outside it are kept."
             },
             "phase": {
                 "backingUp": "Backing up",
@@ -15729,13 +15738,15 @@
                 "volumes": "Making its volumes",
                 "files": "Restoring its files",
                 "creating": "Starting it",
-                "tunnel": "Waiting for its address to answer"
+                "tunnel": "Waiting for its address to answer",
+                "restoring": "Writing its files"
             },
             "state": {
                 "done": "Done",
                 "failed": "Failed: {why}",
                 "skipped": "Skipped: {why}",
-                "waiting": "Waiting its turn"
+                "waiting": "Waiting its turn",
+                "into": "In"
             },
             "run": {
                 "backingUp": "Backing up the sandboxes on {name}",
@@ -15795,8 +15806,109 @@
                 "kitFailed": "Couldn't open the recovery kit",
                 "kitOpened": "{count} key is on this computer now. | {count} keys are on this computer now.",
                 "kitConflicts": "{count} key is on this computer now. A different key was already here for {names}, and was left as it is. | {count} keys are on this computer now. A different key was already here for {names}, and was left as it is.",
-                "start": "Restore {count} sandbox | Restore {count} sandboxes"
-            }
+                "start": "Restore {count} sandbox | Restore {count} sandboxes",
+                "otherDate": "Another date…",
+                "date": "Date",
+                "datesFailed": "Couldn't list its other backups"
+            },
+            "of": "Backups of {name}",
+            "noneYet": "No backup yet.",
+            "kept": "{count} kept",
+            "keptHere": "On {name}",
+            "keptOutside": "Outside {name}",
+            "outside": {
+                "row": "Copy outside this computer",
+                "none": "None: if its disk fails, the backups on it go too",
+                "declined": "Not kept",
+                "byHand": "Newest {ago}, taken by hand",
+                "nothingYet": "Nothing copied yet",
+                "newest": "Newest {ago}",
+                "late": "{names} has no copy there from the last week. | {names} have no copy there from the last week.",
+                "choose": "Choose a place…",
+                "change": "Change…",
+                "notNeeded": "Not needed",
+                "copyNow": "Copy now",
+                "title": "Copy outside {name}",
+                "lead": "Once a day, every sandbox on {name}, encrypted, to a folder on another drive or a network share.",
+                "synced": "Something else copies this folder away from the computer",
+                "set": "Keep a copy there",
+                "stop": "Keep no copy",
+                "setting": "Setting where {name}'s copy outside goes",
+                "failed": "Couldn't set where {name}'s copy outside goes",
+                "copying": "Copying the sandboxes on {name} outside it"
+            },
+            "doubt": {
+                "noWorkspace": "No workspace in it",
+                "partial": "Some files missing",
+                "smaller": "Far smaller than the one before"
+            },
+            "look": {
+                "check": "Read back",
+                "test": "Restore test",
+                "now": "Check now",
+                "neverChecked": "Not yet: a part is read back every week",
+                "neverTried": "Not yet: a sample is restored every week",
+                "part": "part {part} of {parts}",
+                "whole": "{ago}, nothing damaged",
+                "wholePart": "{ago}, nothing damaged ({part})",
+                "damaged": "Damaged, found {ago}. {why}",
+                "restored": "{ago}, {files} restored",
+                "restoredWithDatabase": "{ago}, {files} restored and its database opened",
+                "failed": "Failed {ago}. {why}",
+                "waited": "The last look was put off {ago}: {why}.",
+                "gaveUp": "{count} older backup was given up {ago} to keep the disk from filling. | {count} older backups were given up {ago} to keep the disk from filling.",
+                "accept": "That's intended",
+                "accepting": "Saying {name}'s newest backup is right",
+                "acceptFailed": "Couldn't say that {name}'s newest backup is right",
+                "checking": "Checking {name}'s backups",
+                "checked": "{name}'s backups are sound",
+                "checkedBad": "{name}'s backups need a look",
+                "checkFailed": "Couldn't check {name}'s backups"
+            },
+            "trouble": {
+                "outsideNone": "No copy of this sandbox outside {device}. Choose a place for one",
+                "outsideOld": "No new copy outside {device} since {date}",
+                "old": "The newest backup on {device} is from {date}",
+                "noWorkspace": "The newest backup on {device} has no workspace in it. The ones before it are kept",
+                "partial": "The newest backup on {device} is missing files it couldn't read. The ones before it are kept",
+                "smaller": "The newest backup on {device} is far smaller than the one before it. The older ones are kept",
+                "restoreFailed": "The newest backup on {device} didn't restore when tried",
+                "damaged": "A backup on {device} is damaged. Take a new one into another folder",
+                "damagedOutside": "The copy outside {device} is damaged. Choose another place for it"
+            },
+            "held": {
+                "heading": "What it holds",
+                "files": "{count} file | {count} files",
+                "folders": "Folders",
+                "foldersMore": "{folders} and {count} more | {folders} and {count} more",
+                "loose": "{count} file, no folders | {count} files, no folders",
+                "nothing": "Nothing: the workspace is empty",
+                "conversations": "Conversations",
+                "in": "In it",
+                "out": "Not in it",
+                "failed": "Couldn't read what it holds"
+            },
+            "back": {
+                "title": "Backup from {moment}",
+                "where": "Put it back",
+                "folderTitle": "Into a new folder",
+                "folderNote": "To look through or copy from. {name} is left as it is.",
+                "overTitle": "Over {name}",
+                "overNote": "Its files and conversations go back to that moment.",
+                "restore": "Restore",
+                "restoreOver": "Restore…",
+                "sure": "Put {name} back to {moment}?",
+                "lost": "{name} stops, the backup is written over it, and it starts again. What changed in its files and conversations since then is lost; files made since stay.",
+                "ownPage": "This page loses it for those minutes and comes back by itself.",
+                "toFolder": "Putting {name}'s backup from {moment} into a folder on {machine}",
+                "inFolder": "{name}'s backup from {moment} is in a folder on {machine}",
+                "over": "Putting {name} back to {moment}",
+                "restored": "{name} is back to {moment} and starting again",
+                "away": "{name} is stopped while its backup is written over it, and comes back by itself.",
+                "failed": "Couldn't restore {name}'s backup",
+                "under": "Make the folder in, on {name}"
+            },
+            "noneHere": "None kept here. The last one went to {where}."
         },
         "autosaveNotice": {
             "changedElsewhere": "Also changed elsewhere: {fields}. Your version was saved."

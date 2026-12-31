@@ -463,6 +463,12 @@
       "since": "v1.465.0"
     }
   ],
+  "history:backup-care.json": [
+    {
+      "type": "{ record?: { bareSince?: number; id: string; told?: { at: number; kind: \"outsideNone\" | \"outsideOld\" | \"old\" | \"doubted\" | \"restoreFailed\" | \"damaged\" }; trouble?: { doubt?: string; kind: \"outsideNone\" | \"outsideOld\" | \"old\" | \"doubted\" | \"restoreFailed\" | \"damaged\"; outside?: boolean; said?: string; since: number } } }",
+      "since": "unreleased"
+    }
+  ],
   "history:backup-handovers.json": [
     {
       "type": "{ handovers: { at: number; conversation: string; kind: string; repo: string; signature: string }[] }",

@@ -32,6 +32,8 @@ export interface SlugJob {
     readonly name: string;
     readonly run: (slug: string) => Promise<IcRun>;
     readonly said: (slug: string, run: IcRun) => string | undefined;
+    // Left out of what is in flight: a run other rounds need not wait for, as ic makes it give way to theirs.
+    readonly givesWay?: boolean;
 }
 
 // ic's last output line names the outcome or, on failure, what broke.
@@ -47,7 +49,7 @@ export const sayOnce = (said: Map<string, string>, key: string, line: string, lo
 };
 
 const runOne = async (state: RoundState, slug: string, job: SlugJob, log: Log): Promise<void> => {
-    const release = holdIcFlow(slug, { moves: false });
+    const release = job.givesWay === true ? () => undefined : holdIcFlow(slug, { moves: false });
     let run: IcRun;
     try {
         run = await job.run(slug);
@@ -76,7 +78,7 @@ const runOne = async (state: RoundState, slug: string, job: SlugJob, log: Log): 
 
 // Serialised: two ic runs at once double the machine's worst moment for no benefit. `busy` is the slugs a flow of this
 // process is touching right now, left alone until the next round.
-export const runRound = async (state: RoundState, targets: readonly string[], job: SlugJob, log: Log, busy: ReadonlySet<string> = icInFlight): Promise<void> => {
+export const runRound = async (state: RoundState, targets: readonly string[], job: SlugJob, log: Log, busy: Pick<ReadonlySet<string>, "has"> = icInFlight): Promise<void> => {
     // Drops entries for slugs no longer here, so history can't leak onto a reused name.
     for (const slug of [...state.failures.keys(), ...state.waits.keys()]) {
         if (!targets.includes(slug)) {

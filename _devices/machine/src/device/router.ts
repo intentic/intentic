@@ -226,6 +226,13 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
     "set-daily-backups": backupFlowFor("set-daily-backups"),
     "restore-create": backupFlowFor("restore-create"),
     "backup-delete": backupFlowFor("backup-delete"),
+    "set-outside-backups": backupFlowFor("set-outside-backups"),
+    "backup-outside": backupFlowFor("backup-outside"),
+    "backup-look": backupFlowFor("backup-look"),
+    "restore-files": backupFlowFor("restore-files"),
+    "restore-into": backupFlowFor("restore-into"),
+    "backup-accept": backupFlowFor("backup-accept"),
+    "backup-check": backupFlowFor("backup-check"),
 };
 
 const refusedFlow =

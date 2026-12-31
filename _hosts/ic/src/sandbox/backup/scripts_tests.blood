@@ -4,7 +4,7 @@ test "a full backup covers both volumes and leaves out what regrows" {
     let script = backup_script("abc", true, "daily", .None, false)
     assert script.ends_with(" /src/work /src/history /src/ic")
     for part in [
-        "--host 'abc' --tag intentic --tag 'daily'",
+        "--host 'abc' --tag intentic --tag 'daily' --tag work-files=$$work",
         "--exclude 'node_modules'",
         "--exclude '/src/history/engines'",
         "--exclude-caches",
@@ -17,14 +17,14 @@ test "a full backup covers both volumes and leaves out what regrows" {
     // The worktrees (agents' unfinished work) and the repositories' history are in a full backup.
     assert !script.contains("'/src/history/worktrees'") && !script.contains("'/src/history/gits'")
     // The backup never makes a repository: that is decided before it, and only where restic says there is none.
-    assert script.starts_with("mkdir -p /src/ic && restic backup ")
+    assert script.starts_with("mkdir -p /src/ic && work=$$(find /src/work ") && script.contains(" | wc -l) && restic backup ")
     assert !script.contains("init") && !script.contains("cat config")
 }
 
 test "the sealed at rest key rides in the same snapshot only when there is one" {
     let sealed = r#"{"v":1,"keyId":"0123456789abcdef","nonce":"00","ciphertext":"11"}"#
     let script = backup_script("abc", false, "daily", .Some(sealed.clone()), false)
-    assert script.contains("mkdir -p /src/ic && printf '%s' ${quoted(sealed)} > /src/ic/at-rest-key.sealed.json && restic backup")
+    assert script.contains(" | wc -l) && printf '%s' ${quoted(sealed)} > /src/ic/at-rest-key.sealed.json && restic backup")
     assert script.ends_with(" /src/work /src/history /src/ic")
     assert !backup_script("abc", false, "daily", .None, false).contains("at-rest-key")
 }
@@ -50,13 +50,6 @@ test "caches clones of other projects and base checkouts stay out of every backu
     }
     // What was set aside in the trash (a clone's unpushed commits) was backed up where it stood before.
     assert !script.contains("'/src/history/trash'")
-}
-
-test "a repository keeps the newest snapshot alone whatever paths the older ones carried" {
-    let script = forget_script("abc", false)
-    assert script == "restic forget --host 'abc' --group-by host --keep-last 1 >/dev/null && restic prune >/dev/null"
-    // A disk near its floor is only deleted from.
-    assert forget_script("abc", true).ends_with("&& restic prune --max-unused unlimited >/dev/null")
 }
 
 test "a snapshot without a sealed key is told apart from one that could not be read" {

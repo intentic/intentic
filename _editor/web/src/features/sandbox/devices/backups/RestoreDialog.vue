@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import type { DriveBackupFound, RecoveryKitOpened } from "@intentic/sandbox-contract/schemas/device-backups";
+import type { BackupGeneration, DriveBackupFound, RecoveryKitOpened } from "@intentic/sandbox-contract/schemas/device-backups";
 import { Button, Checkbox, Icon, LeaveAsk, Modal, Notice, type NoticeModel, Row, RowGroup, RowNote, toneInk, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { type BackupDoor, folderExample, PASSPHRASE_MIN } from "../../../../models/sandbox/devices/backups/deviceBackups";
-import type { RunEntry } from "./useDeviceBackups";
+import type { RunEntry } from "./backupRuns";
+import DriveDatePick from "./DriveDatePick.vue";
 
 // "RESTORE FROM A FOLDER…" (2026-12-15), the half of a reinstall that happens on the fresh computer: the folder the
 // backup went into, what it holds (`sandboxBackups.inFolder`), and the ones chosen made here again as themselves, one
@@ -15,11 +16,13 @@ import type { RunEntry } from "./useDeviceBackups";
 
 const t = useT();
 
-const { door, name, seed, read, openKit } = defineProps<{
+const { door, name, seed, read, dates, openKit } = defineProps<{
     door: BackupDoor;
     name: string;
     seed: string | undefined;
     read: (folder: string) => Promise<readonly DriveBackupFound[]>;
+    /** Every backup the folder holds of one sandbox, where the computer's agent can list them. */
+    dates: ((folder: string, slug: string) => Promise<readonly BackupGeneration[]>) | undefined;
     openKit: (content: string, passphrase: string) => Promise<RecoveryKitOpened>;
 }>();
 const open = defineModel<boolean>("open", { required: true });
@@ -33,6 +36,8 @@ const found = shallowRef<readonly DriveBackupFound[] | undefined>(undefined);
 const reading = ref(false);
 const failure = shallowRef<NoticeModel | undefined>(undefined);
 const chosen = ref(new Set<string>());
+// Another date than the newest, by sandbox.
+const snapshots = ref<Record<string, string | undefined>>({});
 
 const restorable = (backup: DriveBackupFound): boolean => backup.keyHere && !backup.sandboxHere;
 const titleOf = (backup: DriveBackupFound): string => backup.name ?? backup.slug;
@@ -47,6 +52,7 @@ const look = async (): Promise<void> => {
     try {
         const backups = await read(at);
         found.value = backups;
+        snapshots.value = {};
         looked.value = at;
         // Every one that can come back, chosen; a reader unticks rather than ticks eight.
         chosen.value = new Set(backups.filter(restorable).map((backup) => backup.slug));
@@ -140,7 +146,7 @@ const start = (): void => {
     emit(
         `start`,
         at,
-        picks.value.map((backup) => ({ slug: backup.slug, name: titleOf(backup) })),
+        picks.value.map((backup) => ({ slug: backup.slug, name: titleOf(backup), snapshot: snapshots.value[backup.slug] })),
     );
 };
 </script>
@@ -186,6 +192,9 @@ const start = (): void => {
                                 ? t(`sandbox.deviceBackups.restore.taken`, { ago: timeAgo(backup.at, { days: true }) })
                                 : t(`sandbox.deviceBackups.restore.takenSize`, { ago: timeAgo(backup.at, { days: true }), size: formatBinaryBytes(backup.bytes) })
                         }}<template v-if="backup.sandboxHere"> · {{ t(`sandbox.deviceBackups.restore.here`, { name }) }}</template>
+                    </template>
+                    <template v-if="dates && looked && restorable(backup)" #control>
+                        <DriveDatePick v-model="snapshots[backup.slug]" :key="looked" :read="() => dates!(looked!, backup.slug)" />
                     </template>
                     <template v-if="!backup.sandboxHere && !backup.keyHere" #below>
                         <p :class="toneInk(`warning`, `text-xs`)">{{ t(`sandbox.deviceBackups.restore.noKey`, { name }) }}</p>

@@ -58,6 +58,19 @@ const drawn = async (...rows: NeedsYouRow[]) => {
     return attention();
 };
 
+// The computer that runs this sandbox keeps its backups, so the row opens that computer's Backups. No place outside it yet is
+// an offer; anything else is something gone wrong.
+it(`opens the computer's backups for what is wrong with them`, async () => {
+    const list = await drawn(
+        { kind: `hostBackup`, owed: true, device: `studio`, trouble: { kind: `damaged`, since: Date.now() } },
+        { kind: `hostBackup`, owed: false, device: `studio`, trouble: { kind: `outsideNone`, since: Date.now() } },
+    );
+    const to = insidePath(BOX, page.devices({ query: { device: `studio` }, hash: `backups` }));
+    expect(list.needs.value.map((item) => [item.to, item.tone])).toEqual([[to, `warning`]]);
+    expect(list.notes.value.map((item) => [item.to, item.tone])).toEqual([[to, `info`]]);
+    expect(list.needs.value[0]?.message).toContain(`studio`);
+});
+
 // Badged with the update's arrow only once taking it is a restart. The switcher's update row clicked five times while
 // already on the sandbox's settings, going nowhere: both update notes point at the update card's own button, which the
 // switcher scrolls to and focuses once the page is there.
