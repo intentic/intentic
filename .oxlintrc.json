@@ -596,6 +596,7 @@
                                     "!@intentic/sandbox-contract/state/fix-closing",
                                     "!@intentic/sandbox-contract/state/fix-stance",
                                     "!@intentic/sandbox-contract/state/fixes/job-on-ladder",
+                                    "!@intentic/sandbox-contract/state/fixes/version-bump",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state"
                                 ],
@@ -701,6 +702,7 @@
                                     "!@intentic/sandbox-contract/state/fix-closing",
                                     "!@intentic/sandbox-contract/state/fix-stance",
                                     "!@intentic/sandbox-contract/state/fixes/job-on-ladder",
+                                    "!@intentic/sandbox-contract/state/fixes/version-bump",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state",
                                     "!@intentic/testing",

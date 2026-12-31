@@ -6,7 +6,7 @@ import type { BoardFilter } from "../../models/fleet/board/boardFilter";
 import { boardReader } from "../../models/fleet/boardReader";
 import { useFindings } from "../../models/fleet/batches/useFindings";
 import { finishedNeedsAction, fleet } from "../../models/fleet/useAgents-fleet";
-import { type InboxRow, inboxRowsOf, inboxSources } from "./inboxSources";
+import { canWait, type InboxRow, inboxRowsOf, inboxSources } from "./inboxSources";
 import { findingMatches, owedFindings } from "./owedFindings";
 
 /** Gathered from the sources' own module state, the night's list and the fleet, so the Agents tile counts it with the board closed. */
@@ -23,7 +23,7 @@ export const useOwedFindings = (): Readonly<Ref<readonly InboxRow[]>> => {
     return computed(() => owedFindings(rows.value, { tonight: tonight.value, asking: new Set(asking.value.split(`\n`)) }));
 };
 
-/** What the board's card draws: every one, or a query's matches; none over the archive. */
+/** What the board draws of them: every one, or a query's matches; none over the archive. */
 export const useBoardFindings = ({ archive, filter }: BoardFilter): Readonly<Ref<readonly InboxRow[]>> => {
     const owed = useOwedFindings();
     return computed(() => {
@@ -34,11 +34,11 @@ export const useBoardFindings = ({ archive, filter }: BoardFilter): Readonly<Ref
     });
 };
 
-/** Called once from the shell, so the Agents tile counts their card with the board closed. */
+/** Called once from the shell, so the Agents tile counts their card with the board closed: what can wait is not on it. */
 export const trackFindings = (): void => {
     const owed = useOwedFindings();
     watch(
-        () => owed.value.length,
+        () => owed.value.filter((row) => !canWait(row)).length,
         (count) => (findingsStanding.value = count),
         { immediate: true },
     );

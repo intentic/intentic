@@ -19436,6 +19436,7 @@
         "emptyLine": "Was deine Nutzer, die Forges, CI, PostHog und deine Dienste melden, landet hier.",
         "move": {
             "you": "Du bist dran",
+            "wait": "Kann warten",
             "agent": "Ein Agent ist dran",
             "clearing": "Wartet auf Entwarnung",
             "others": "Wartet auf andere"

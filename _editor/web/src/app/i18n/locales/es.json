@@ -19436,6 +19436,7 @@
         "emptyLine": "Lo que informan tus usuarios, las forjas, la CI, PostHog y tus servicios llega aquí.",
         "move": {
             "you": "Te toca",
+            "wait": "Puede esperar",
             "agent": "Un agente se ocupa",
             "clearing": "A la espera de confirmarse",
             "others": "Esperando a otros"

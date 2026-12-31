@@ -97,7 +97,12 @@ class PagedCard(private val ui: Ui, private val acts: PagedActs) : LinearLayout(
         failure.put(card.failure)
         bindLines(row)
         more.visibility = if (row.more > 0 || row.opened) VISIBLE else GONE
-        more.text = if (row.more > 0) context.getString(R.string.agents_child_rows_calls_more, row.more.toString()) else context.getString(R.string.ui_action_show_fewer)
+        more.text = when {
+            row.more == 0 -> context.getString(R.string.ui_action_show_fewer)
+            // One that keeps none at rest (what can wait) has nothing for these to be more than; how many is at its end.
+            row.lines.isEmpty() -> context.getString(R.string.agents_agents_view_show_them)
+            else -> context.getString(R.string.agents_child_rows_calls_more, row.more.toString())
+        }
         more.contentDescription = "${more.text}, ${card.title}"
         more.setOnClickListener { if (row.more > 0) acts.morePaged(row) else acts.fewerPaged(card) }
         presses.bind(card.presses, card.title, waits) { acts.pressPaged(card, it) }

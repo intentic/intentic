@@ -31,8 +31,9 @@ const list = (id: string, over: Partial<BacklogSummary> = {}): BacklogSummary =>
 const run = (id: string, at: number): ScheduledRun => ({ id, title: id, at, checks: false });
 // SAFETY: the board counts the asks and hands them on; it reads nothing of one.
 const ask = { key: `access:ann@example.com` } as BoardAsk;
-// SAFETY: as the asks, counted and handed on.
-const found = [{ key: `one` }, { key: `two` }] as unknown as readonly InboxRow[];
+// SAFETY: as the asks, handed on; of a finding only whose move it is and how bad are read.
+const row = (key: string, severity: string) => ({ key, finding: { id: key, move: `you`, severity } }) as unknown as InboxRow;
+const found: readonly InboxRow[] = [row(`one`, `danger`), row(`two`, `warning`), row(`bump`, `info`)];
 
 it(`counts the asks, a list's questions and the findings' one card in Attention, and what comes next in Active, quiet or not`, () => {
     backlogs.value = [list(`videos`, { nextAt: now + 3 * HOUR, counts: { waiting: 3, working: 0, done: 0, nothing: 0, ask: 2 } })];
@@ -44,9 +45,14 @@ it(`counts the asks, a list's questions and the findings' one card in Attention,
     const batches = effects.run(() => useBoardBatches(quiet, ref([ask]), owed))!;
     try {
         expect(batches.next.value).toEqual({ count: 3, goesAt: now + HOUR });
-        expect([batches.rowsIn(`attention`), batches.rowsIn(`active`), batches.rowsIn(`finished`)]).toEqual([3, 3, 0]);
-        // Under a search only the asks that match it are left, which come already narrowed.
+        // What can wait takes a row of its own, and asks nothing.
+        expect([batches.owed.value.map(({ key }) => key), batches.wait.value.map(({ key }) => key)]).toEqual([[`one`, `two`], [`bump`]]);
+        expect([batches.asked.value, batches.rowsIn(`attention`), batches.rowsIn(`active`), batches.rowsIn(`finished`)]).toEqual([3, 4, 3, 0]);
+        owed.value = [row(`bump`, `info`)];
+        expect([batches.asked.value, batches.rowsIn(`attention`)]).toEqual([2, 3]);
+        // Under a search only what matches it is left, which comes already narrowed, and all of it on the one card.
         quiet.value = true;
+        expect([batches.owed.value.length, batches.wait.value.length]).toEqual([1, 0]);
         owed.value = [];
         expect([batches.rowsIn(`attention`), batches.rowsIn(`active`), batches.asked.value]).toEqual([1, 0, 1]);
     } finally {

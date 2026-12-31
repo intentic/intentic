@@ -157,8 +157,8 @@ const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: batches.asked, routineTitle });
-const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: batches.asked, wait: computed(() => batches.wait.value.length), routineTitle });
+const { boardLanes, quietUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
 // A restored hit lands on the board and so ends `beyondOnly`; the list the reader is going through stays open rather than folding under them.
@@ -309,7 +309,7 @@ useAttentionAsk({
     clearFilter,
     inArchive: computed(() => view.value.archive),
     leaveArchive: toggleArchive,
-    // Not the drafts at the lane's foot, which nobody is waiting on.
+    // Not the drafts and what can wait at the lane's foot, which nobody is waiting on.
     rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length + batches.asked.value }),
     openCard: (agent) => focusAgent(agent),
     openRun,
@@ -656,7 +656,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         <CopyOffer class="px-1" />
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
-                    <template v-else-if="saysEmpty(lane.key) && draftsUnder(lane.key) === 0">
+                    <template v-else-if="saysEmpty(lane.key) && quietUnder(lane.key) === 0">
                         <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile` && (first ? lane.first : lane.empty)" class="pb-3 text-2xs text-subtle" :class="LANE_INSET[fit]">
                             {{ first ? lane.first : lane.empty }}
                         </p>
@@ -667,7 +667,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         class="relative flex flex-col gap-6 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
-                            <template #beside><LaneBatches :part="lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" v-bind="marked" @open="openBatches" /></template>
+                            <template #beside><LaneBatches :part="group.key === `wait` ? `canWait` : lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" v-bind="marked" @open="openBatches" /></template>
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"

@@ -111,6 +111,15 @@ test(`a check declared at HEAD fails into a problem the view, the tools and an a
     expect(projectedOutsideSubset(await it.fake.tools())).toEqual([]);
 });
 
+test(`a feed's problem that can wait is listed as routine, under the rest, and one of a severity nobody knows as trouble`, async () => {
+    const it = await ready({ feed: true });
+    it.service.problems = [{ ...NEAR, id: `left`, severity: `info`, title: `Leftovers on one machine` }, { ...NEAR, severity: `dire` }];
+    expect((await refreshed(it)).findings.map(({ title, severity }) => [title, severity])).toEqual([
+        [`Nearly out of machines`, `warning`],
+        [`Leftovers on one machine`, `info`],
+    ]);
+});
+
 test(`a feed is read with its key, only its urgent problems may start an agent, and one an agent is on may not again`, async () => {
     const it = await ready({ feed: true });
     it.service.problems = [CAPACITY, NEAR];

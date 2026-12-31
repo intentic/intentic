@@ -9,7 +9,7 @@ const clipped = (most: number) => z.string().transform((text) => text.slice(0, m
 
 const FeedProblemSchema = z.object({
     id: z.string().min(1).max(200),
-    severity: z.enum([`danger`, `warning`]).catch(`warning`),
+    severity: z.enum([`danger`, `warning`, `info`]).catch(`warning`),
     title: clipped(200),
     detail: clipped(4000).catch(``),
     url: z.url({ protocol: /^https?$/ }).optional().catch(undefined),

@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiFixPush, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
+import { bumpsVersions } from "@intentic/sandbox-contract/state/fixes/version-bump";
 import { branchGoneQuiet, branchKey, type FailureStreak, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
 import { branchFixes, fixesByRun, ownerStepOf, pushOf } from "../fixes/ciFixes";
 import type { BoardRuns, RunnerFailure } from "../backendRoutes";
@@ -272,10 +273,12 @@ export const ciAttention = (
 };
 
 /** One breakage's tone, on the tile and in the Inbox: danger only for what is broken with nobody on it; a step, a stall or a
- *  runner to look at, and what an agent is still fixing, is a warning; a review, an answer or a push is ordinary work. */
-export const toneOf = ({ kind }: Pick<Breakage, "kind">): `danger` | `warning` | `info` => {
+ *  runner to look at, and what an agent is still fixing, is a warning; a review, an answer or a push is ordinary work, and
+ *  so is a version bump that failed, which no agent has been tried on: it can wait for the next one (version-bump.ts). */
+export const toneOf = ({ kind, branch, main, release }: Pick<Breakage, "kind" | "branch" | "main" | "release">): `danger` | `warning` | `info` => {
     switch (kind) {
         case `unowned`:
+            return !main && !release && bumpsVersions(branch) ? `info` : `danger`;
         case `handed-back`:
             return `danger`;
         case `answer`:

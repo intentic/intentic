@@ -1,9 +1,10 @@
 import { holdsTerm } from "../../models/fleet/board/holdsTerm";
 import type { InboxRow } from "./inboxSources";
 
-/* THE FINDINGS THAT WAIT ON THE READER, for the one card the board's Attention lane draws of them (2026-12-31). Until then
-   they were counted on the Inbox's tile alone, so the work nobody would start was the one kind the board did not show. The
-   Inbox still lists every finding, whoever's move it is. Pure: no store, no Vue. */
+/* THE FINDINGS THAT WAIT ON THE READER, for what the board's Attention lane draws of them (2026-12-31): one card of those
+   that need them, and a folded panel of those that can wait (inboxSources.canWait). Until then they were counted on the
+   Inbox's tile alone, so the work nobody would start was the one kind the board did not show. The Inbox still lists every
+   finding, whoever's move it is. Pure: no store, no Vue. */
 
 /** What the board shows already, each by its conversation. */
 export interface AlreadyOnBoard {

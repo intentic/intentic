@@ -12,6 +12,7 @@ const batches = { ...actualBatches };
 const board = {
     asks: ref([{ key: `ext:approvals:refund` }]),
     owed: ref([{ key: `checks:ci`, finding: { id: `ci` }, source: { open: opened } }]),
+    wait: ref([{ key: `forge:bump`, finding: { id: `bump` }, source: { open: opened } }]),
     asking: ref([{ id: `shops` }]),
     running: ref([{ id: `docs` }]),
     waiting: ref([{ id: `shops` }]),
@@ -74,6 +75,13 @@ describe(`a board card's own page`, () => {
         expect(opened.mock.calls).toEqual([[`ci`]]);
         await showing(`/cards/owed?row=checks:ci`);
         expect(opened).toHaveBeenCalledTimes(1);
+    });
+
+    it(`leads one that can wait on to its board too, and one whose standing changed since the app drew it`, async () => {
+        await showing(`/cards/can-wait?row=forge:bump`);
+        history.replaceState(null, ``);
+        await showing(`/cards/owed?row=forge:bump`);
+        expect(opened.mock.calls).toEqual([[`bump`], [`bump`]]);
     });
 
     it(`says a card is gone only once what holds it had its moment to load`, async () => {

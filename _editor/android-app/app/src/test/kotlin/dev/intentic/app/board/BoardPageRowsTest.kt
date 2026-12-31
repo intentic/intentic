@@ -63,6 +63,14 @@ class BoardPageRowsTest {
     }
 
     @Test
+    fun aCardOfWhatCanWaitStandsShutUntilAPressShowsIt() {
+        val wait = paged("can-wait", at = PageCard.UNDER).copy(rows = List(2) { PageRow("$it", "Bump $it") }, rest = 0)
+        fun row(pages: Int) = boardRows(emptyList(), beside = Beside(listOf(wait), lines = mapOf("can-wait" to pages))).filterIsInstance<BoardRow.Paged>().single()
+        assertEquals(listOf(0, 2, false), row(0).run { listOf(lines.size, more, opened) })
+        assertEquals(listOf(2, 0, true), row(1).run { listOf(lines.size, more, opened) })
+    }
+
+    @Test
     fun aSearchReadsThePagesWordsAndPutsWhatIsNamedFirst() {
         val cards = listOf(boardCard("one", title = "Fix the login"), boardCard("two", title = "Docs"), boardCard("three", title = "Copy"))
         val beside = Beside(listOf(paged("wake", title = "Watch inwin")), mapOf("two" to PageFace("two", facts = "Opus 5.6 · inwin"), "three" to PageFace("three", title = "Inwin nightly")))

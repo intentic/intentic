@@ -20,7 +20,7 @@ import FindingsCard from "../batches/FindingsCard.vue";
 import ScheduledCard from "../batches/ScheduledCard.vue";
 import HeldWakeCard from "../cards/HeldWakeCard.vue";
 import { useBoardBatches } from "../view/boardBatches";
-import { GETTING_STARTED, OWED, SCHEDULED, TONIGHT } from "./nativeCards";
+import { CAN_WAIT, GETTING_STARTED, OWED, SCHEDULED, TONIGHT } from "./nativeCards";
 
 const t = useT();
 const route = useRoute();
@@ -29,7 +29,7 @@ const words = useVocabulary();
 const now = useNow(true, 30_000);
 const agents = useAgents();
 const whole = { archive: () => false, filter: { active: ref(false), needle: ref(``), matchCase: ref(false) } };
-const { asks, owed, asking, running, waiting, findings, scheduled } = useBoardBatches(ref(false), useBoardAsks(whole), useBoardFindings(whole));
+const { asks, owed, wait, asking, running, waiting, findings, scheduled } = useBoardBatches(ref(false), useBoardAsks(whole), useBoardFindings(whole));
 
 // A repeated or missing id names nothing.
 const word = z.string().catch(``);
@@ -49,7 +49,7 @@ const release = async (verb: `approve` | `reject`): Promise<void> => {
 };
 
 // A finding is read on its source's own board. This page is then only the way there, so coming back to it goes on back.
-const finding = computed(() => (card.value === OWED ? owed.value.find(({ key }) => key === row.value) : undefined));
+const finding = computed(() => (card.value === OWED || card.value === CAN_WAIT ? [...owed.value, ...wait.value].find(({ key }) => key === row.value) : undefined));
 const LED_ON = `ledOn`;
 const ledOn = z.object({ [LED_ON]: z.literal(true) }).safeParse(globalThis.history?.state).success;
 if (ledOn) {

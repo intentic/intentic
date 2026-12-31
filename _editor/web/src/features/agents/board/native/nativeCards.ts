@@ -206,20 +206,18 @@ const SEVERITY: Record<InboxRow[`finding`][`severity`], NativeMark[`tone`]> = { 
 /** A first run's checklist: no card of the board's, but a page of its own like theirs (shell/rail/phone/NativeShellFeed.vue). */
 export const GETTING_STARTED = `getting-started`;
 
-/** The findings that wait on the reader, all of them on one card named for the Inbox, which it opens. */
-export const OWED = `owed`;
-export const owedCard = (
-    rows: readonly InboxRow[],
-    host: { readonly now: number; readonly inbox: string; readonly pressed: (row: InboxRow) => FindingPressed; readonly fix: (row: InboxRow) => void; readonly finish: (row: InboxRow) => void },
-    page: CardPage,
-): LiveCard => ({
-    id: OWED,
-    lane: `attention`,
-    at: `under`,
-    mark: mark(`inbox`, `warning`),
-    title: t(`inbox.title`),
+interface FindingsHost {
+    readonly now: number;
+    readonly inbox: string;
+    readonly pressed: (row: InboxRow) => FindingPressed;
+    readonly fix: (row: InboxRow) => void;
+    readonly finish: (row: InboxRow) => void;
+}
+const findingsCard = (id: string, rows: readonly InboxRow[], host: FindingsHost, page: CardPage) => ({
+    id,
+    lane: `attention` as const,
+    at: `under` as const,
     end: t(`agents.batches.findingsCount`, { count: rows.length }, rows.length),
-    loud: `warning`,
     ...listed(
         rows.map((row) => {
             const { finding, source, key } = row;
@@ -230,7 +228,7 @@ export const owedCard = (
                 mark: mark(FACET_ICONS[finding.facet], SEVERITY[finding.severity]),
                 ...said(`says`, findingAbout(finding, host.now, finding.agent?.label)),
                 ...said(`note`, finding.outcome?.step),
-                path: page(OWED, key),
+                path: page(id, key),
                 presses: [
                     ...(source.done === undefined || finding.done === undefined ? [] : [{ id: `done`, label: finding.done.label, run: () => host.finish(row) }]),
                     ...(source.fix === undefined || finding.fix === undefined ? [] : [{ id: `fix`, label: finding.fix.label, main: true as const, run: () => host.fix(row) }]),
@@ -242,6 +240,24 @@ export const owedCard = (
         rows.length,
     ),
     path: host.inbox,
+});
+
+/** The findings that need the reader, all of them on one card named for the Inbox, which it opens. */
+export const OWED = `owed`;
+export const owedCard = (rows: readonly InboxRow[], host: FindingsHost, page: CardPage): LiveCard => ({
+    ...findingsCard(OWED, rows, host, page),
+    mark: mark(`inbox`, `warning`),
+    title: t(`inbox.title`),
+    loud: `warning`,
+});
+
+/** Those that can wait, under it: shut until a press shows them, as the web's panel of them starts folded, and lit by nothing. */
+export const CAN_WAIT = `can-wait`;
+export const waitCard = (rows: readonly InboxRow[], host: FindingsHost, page: CardPage): LiveCard => ({
+    ...findingsCard(CAN_WAIT, rows, host, page),
+    mark: mark(`inbox`),
+    title: t(`inbox.move.wait`),
+    rest: 0,
 });
 
 /** Something that waits on a person and is no chat's: read on its own page, where it is answered. */

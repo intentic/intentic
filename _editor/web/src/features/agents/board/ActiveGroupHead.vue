@@ -7,8 +7,8 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
-// The head of a lane's group (LaneGroupBlock): up next, drafts (activePhase.ts) or Finished's routines
-// (laneGroups.isRoutine). Its name and a press that folds it; folded, how many it holds, and Up next also says when the
+// The head of a lane's group (LaneGroupBlock): up next, drafts (activePhase.ts), the findings that can wait
+// (inboxSources.canWait) or Finished's routines (laneGroups.isRoutine). Its name and a press that folds it; folded, how many it holds, and Up next also says when the
 // first of them goes: what the rows in sight would have answered. Working has none (laneGroups.ts): it is
 // always first, right under the lane's own header.
 
@@ -26,6 +26,8 @@ const label = computed(() => {
             return t(`agents.activeGroups.next`);
         case `draft`:
             return t(`agents.activeGroups.drafts`);
+        case `wait`:
+            return t(`inbox.move.wait`);
         case `routines`:
             return t(`agents.activeGroups.routines`);
         default:

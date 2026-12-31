@@ -37,8 +37,8 @@ export interface PhoneLanesHost {
     readonly lanes: {
         readonly cardsFor: (lane: FleetLane) => readonly unknown[];
         readonly runsFor: (lane: FleetLane) => readonly unknown[];
-        // The drafts drawn at a lane's foot, which are nothing the lane is read for (laneGroups.draftsUnderAttention).
-        readonly draftsUnder: (lane: FleetLane) => number;
+        // The drafts and what can wait at a lane's foot, which are nothing the lane is read for (laneGroups.quietUnder).
+        readonly quietUnder: (lane: FleetLane) => number;
         // The held wakes Attention draws, a query's matches among them while there is one.
         readonly held: Readonly<Ref<readonly unknown[]>>;
         readonly hiddenFinished: Readonly<Ref<number>>;
@@ -57,8 +57,8 @@ export interface PhoneLanesHost {
 }
 
 // The board's lanes as a phone draws them (all of them elsewhere), and per lane: whether it is Finished drawn for its
-// archive door alone, which says nothing under its header; and whether it has no work rows to show (drafts under Attention
-// still keep the lane's body open for their own panel).
+// archive door alone, which says nothing under its header; and whether it has no work rows to show (drafts and what can wait
+// under Attention still keep the lane's body open for their own panels).
 export const usePhoneLanes = (host: PhoneLanesHost) => {
     const { mobile, view, lanes, scope, dragging, filtering } = host;
     const launched = (key: FleetLane): number => (key === `active` ? (host.launching?.value.length ?? 0) : 0);
@@ -76,6 +76,6 @@ export const usePhoneLanes = (host: PhoneLanesHost) => {
     const drawnLanes = computed(() => (mobile.value ? phoneLanes(host.heads.value, (head) => content(head.key), facts.value) : host.heads.value));
     const bareLane = (key: FleetLane): boolean => mobile.value && !lanes.first.value && !dragging.value && content(key) === `header`;
     const saysEmpty = (key: FleetLane): boolean =>
-        !bareLane(key) && rows(key) === lanes.draftsUnder(key) && !(key === `attention` && lanes.held.value.length > 0);
+        !bareLane(key) && rows(key) === lanes.quietUnder(key) && !(key === `attention` && lanes.held.value.length > 0);
     return { drawnLanes, bareLane, saysEmpty, content };
 };

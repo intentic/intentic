@@ -13,12 +13,14 @@ import type { Disposable } from "../disposable.js";
 // service itself says it.
 export type InboxFacet = "users" | "forge" | "ci" | "posthog" | "sandboxes" | "operations";
 
-// Whose move it is: the reader's (also a row of the one card the board's Attention lane draws of them, since 2.109.0), an
+// Whose move it is: the reader's (also a row of what the board's Attention lane draws of them, since 2.109.0), an
 // agent's (one is on it), or somebody else's (its author, other people, a check still running). A finding nobody needs to
 // move on at all is not handed over.
 export type InboxMove = "you" | "agent" | "others";
 
-// How bad it is: danger for a breakage nobody is on, warning for trouble, info for routine.
+// How bad it is: danger for a breakage nobody is on, warning for trouble, info for routine. It is also whether the reader's
+// move can wait: `info` is drawn apart as what can, folded on the board and never counted, so nobody's badge stands over a
+// package bump. Say `warning` for what is worse tomorrow.
 export type InboxSeverity = "danger" | "warning" | "info";
 
 // The agent on a finding, as the contract's `fixStance` reads its latest attempt.

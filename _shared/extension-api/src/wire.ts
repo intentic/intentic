@@ -83,6 +83,8 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/state/fix-stance",
     // (2026-12-21) Whether one of its own jobs is on a rung (`jobOnLadder`), the owner's switch for what it starts by itself.
     "@intentic/sandbox-contract/state/fixes/job-on-ladder",
+    // (2026-12-31) Whether a branch only moves versions (`bumpsVersions`), whose failure is routine and not the reader's to hurry.
+    "@intentic/sandbox-contract/state/fixes/version-bump",
     "@intentic/sandbox-contract/time",
     "@intentic/sandbox-contract/workspace-state",
 ] as const;

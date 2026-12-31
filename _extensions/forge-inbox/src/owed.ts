@@ -1,3 +1,4 @@
+import { bumpsVersions } from "@intentic/sandbox-contract/state/fixes/version-bump";
 import type { Item } from "./wire";
 
 /* WHAT AN ITEM OWES THE READER, the one rule the badge, the view's sections and the agent's tool all count by, the rule
@@ -77,14 +78,30 @@ export const owedOf = (item: Item): Owed | undefined => {
 // The owed kinds that are trouble rather than routine: what tints the badge a warning.
 const TROUBLE: ReadonlySet<Owed> = new Set([`checks`, `answer`, `handed-back`]);
 
-/** Trouble rather than routine: a failing check nobody is on, an agent waiting on an answer, one that gave an issue back. */
-export const troubling = (owes: Owed): boolean => TROUBLE.has(owes);
+// A version bump that fails with no agent tried on it waits for the next one (version-bump.ts).
+const failedBump = ({ pull, agent, labels }: Item, owes: Owed): boolean =>
+    owes === `checks` && agent === undefined && pull !== undefined && (bumpsVersions(pull.head) || labels.includes(`dependencies`));
 
-/** Malware nobody is on is a breakage: the one item louder than a warning. */
-export const breakage = (item: Item): boolean => item.kind === `malware` && [`unowned`, `handed-back`].includes(owedOf(item) ?? ``);
+// A package that ships with a hole its advisory calls critical. Not a scanner's own critical: of 42 of those, 36 were
+// dismissed as not real (server/alerts.ts).
+const holed = ({ kind, alerts = [] }: Item, owes: Owed): boolean => kind === `dependabot` && owes === `unowned` && alerts.some(({ severity, dev }) => severity === `critical` && dev !== true);
+
+/** How bad an item is, which is also whether it can wait: danger for malware nobody is on; a warning for trouble (a failing
+ *  check nobody is on, an agent waiting on an answer, one that gave an issue back, a critical hole in what ships); the resting
+ *  tone for the routine (an issue to start on, a review, a merge, a version bump that failed), and where nothing is owed. */
+export const severityOf = (item: Item): `danger` | `warning` | `info` => {
+    const owes = owedOf(item);
+    if (owes === undefined || failedBump(item, owes)) {
+        return `info`;
+    }
+    if (item.kind === `malware` && (owes === `unowned` || owes === `handed-back`)) {
+        return `danger`;
+    }
+    return TROUBLE.has(owes) || holed(item, owes) ? `warning` : `info`;
+};
 
 /** Whether the agent press takes the accent: for trouble only, since it repeats down the list. */
-export const loudPress = (item: Item): boolean => breakage(item) || [`checks`, `handed-back`].includes(owedOf(item) ?? ``);
+export const loudPress = (item: Item): boolean => severityOf(item) !== `info` && [`unowned`, `checks`, `handed-back`].includes(owedOf(item) ?? ``);
 
 export interface Attention {
     readonly owed: number;
@@ -93,9 +110,8 @@ export interface Attention {
     readonly tone: `warning` | `info`;
 }
 
-/** The badge's reading: how many items owe the reader, how many agents are on the rest, and how loud to be. A warning
- *  for a failing check nobody is on, an agent waiting on an answer or one that gave an issue back; the resting tone for
- *  the routine (an issue to start on, a review, a merge). Never danger: Pipelines speaks for a broken main. */
+/** The badge's reading: how many items owe the reader, how many agents are on the rest, and how loud to be: a warning for
+ *  what cannot wait (severityOf), the resting tone for the routine. Never danger: Pipelines speaks for a broken main. */
 export const attentionOf = (items: readonly Item[]): Attention => {
     let owed = 0;
     let handled = 0;
@@ -107,7 +123,7 @@ export const attentionOf = (items: readonly Item[]): Attention => {
             continue;
         }
         owed += 1;
-        if (troubling(owes)) {
+        if (severityOf(item) !== `info`) {
             tone = `warning`;
         }
     }

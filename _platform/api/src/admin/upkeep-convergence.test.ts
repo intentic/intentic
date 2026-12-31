@@ -29,7 +29,8 @@ describe(`upkeepConvergence`, () => {
 
     it(`raises one digest line only for machines on the newest agent that still hold leftovers`, () => {
         const rows = upkeepConvergence([report(`rog`, `2026-10-06T10:00:00Z`, { found: 5, fixed: 4, skipped: 1, agentVersion: `1.330.0`, kinds: { "second-ic": 1 } })]);
-        expect(convergenceDigestLines(rows)).toHaveLength(1);
+        // The operator has nothing to press on it, so it never stands in their count of what needs them.
+        expect(convergenceDigestLines(rows)).toMatchObject([{ severity: `info` }]);
         expect(convergenceDigestLines(upkeepConvergence([report(`rog`, `2026-10-06T10:00:00Z`, { found: 2, fixed: 2, skipped: 0, agentVersion: `1.330.0` })]))).toEqual([]);
     });
 });

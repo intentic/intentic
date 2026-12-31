@@ -6,7 +6,8 @@ import { z } from "zod";
 export const OperatorProblemSchema = z.object({
     // Stands for one occurrence with `since`: a problem that closed and came back is told again.
     id: z.string(),
-    severity: z.enum(["danger", "warning"]),
+    // `info` is what can wait: listed, and counted by nobody.
+    severity: z.enum(["danger", "warning", "info"]),
     title: z.string(),
     detail: z.string(),
     since: z.iso.datetime(),

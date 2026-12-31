@@ -10,7 +10,7 @@ import type { FeedProblem } from "./feeds.js";
    nobody's problem and a service going up and down is one. */
 
 // As a check declares it and a feed tells it.
-const SeveritySchema = z.enum([`danger`, `warning`]);
+const SeveritySchema = z.enum([`danger`, `warning`, `info`]);
 
 const OpenSchema = z.object({
     id: z.string(),

@@ -20,5 +20,5 @@ A problem leaves the list when the service stops reporting it. Nothing here mark
 }
 ```
 
-`id` and `title` are required. `severity` is `danger` or `warning`. A new `since` on the same `id` is a new occurrence.
+`id` and `title` are required. `severity` is `danger`, `warning`, or `info` for what can wait, which is listed and not counted. A new `since` on the same `id` is a new occurrence.
 The key goes as `Authorization: Bearer <key>`.

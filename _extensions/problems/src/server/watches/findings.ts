@@ -30,7 +30,7 @@ const findingOf = (state: State, open: Open, roster: readonly AgentSummary[]): F
         sourceId: open.told ?? open.watch,
         kind: source,
         lane: `fix`,
-        severity: open.severity === `danger` ? `critical` : `warning`,
+        severity: open.severity === `danger` ? `critical` : open.severity,
         title: open.title,
         summary: open.detail.split(`\n`)[0] ?? ``,
         since: open.since,

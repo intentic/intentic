@@ -17,10 +17,13 @@ const TOP_ITEMS = 12;
  * off, and what the app-shape check would not touch. Mail-only: the feed's rows come from the database, while these
  * exist only in the pass that found them, so they ride the digest that pass sends. */
 export interface AdminDigestLine {
-    readonly severity: `danger` | `warning`;
+    // `info` is what a human may look at and nobody has to.
+    readonly severity: `danger` | `warning` | `info`;
     readonly title: string;
     readonly detail?: string;
 }
+
+const MARKS = { danger: `🔴`, warning: `🟡`, info: `⚪` } as const;
 
 export const sendAdminDigest = async (
     prisma: PrismaClient,
@@ -50,7 +53,7 @@ export const sendAdminDigest = async (
         .slice(0, TOP_ITEMS)
         .map(
             (item) =>
-                `<li style="margin: 0.4rem 0;">${item.severity === `danger` ? `🔴` : `🟡`} ${escapeHtml(item.title)}${item.detail ? `<br/><span style="color:#888; font-size: 0.85rem;">${escapeHtml(item.detail)}</span>` : ``}</li>`,
+                `<li style="margin: 0.4rem 0;">${MARKS[item.severity]} ${escapeHtml(item.title)}${item.detail ? `<br/><span style="color:#888; font-size: 0.85rem;">${escapeHtml(item.detail)}</span>` : ``}</li>`,
         )
         .join(``);
     const more = items.length > TOP_ITEMS ? `<p style="color:#888;">…and ${items.length - TOP_ITEMS} more in the panel.</p>` : ``;

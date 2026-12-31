@@ -33,7 +33,7 @@
        "tone": "warning"
       },
       "title": "Inbox",
-      "end": "16 findings",
+      "end": "9 findings",
       "loud": "warning",
       "rest": 3,
       "path": "/ext/inbox",
@@ -125,7 +125,7 @@
         "presses": []
        }
       ],
-      "beyond": 11
+      "beyond": 4
      },
      {
       "id": "ask:access:jo@acme.dev",
@@ -355,6 +355,69 @@
         "id": "do",
         "label": "Do all",
         "main": true
+       }
+      ]
+     },
+     {
+      "id": "can-wait",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "M3 13 6 4h12l3 9v6l-2 2H5l-2-2Z M3 13h5l1 3h6l1-3h5"
+       }
+      },
+      "title": "Can wait",
+      "end": "3 findings",
+      "rest": 0,
+      "path": "/ext/inbox",
+      "rows": [
+       {
+        "id": "forge-packages",
+        "title": "3 vulnerable packages",
+        "mark": {
+         "glyph": {
+          "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
+         }
+        },
+        "says": "web · tar, undici, cookie · 25m ago",
+        "path": "/cards/can-wait?row=forge-packages",
+        "presses": [
+         {
+          "id": "fix",
+          "label": "Fix with agent",
+          "main": true
+         }
+        ]
+       },
+       {
+        "id": "forge-215",
+        "title": "Fix the flaky signup e2e test",
+        "mark": {
+         "glyph": {
+          "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
+         }
+        },
+        "says": "web · #215 · into main · 48m ago",
+        "path": "/cards/can-wait?row=forge-215"
+       },
+       {
+        "id": "forge-212",
+        "title": "Checkout total shows NaN when a coupon empties the cart",
+        "mark": {
+         "glyph": {
+          "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
+         }
+        },
+        "says": "web · #212 · 2h ago",
+        "path": "/cards/can-wait?row=forge-212",
+        "presses": [
+         {
+          "id": "fix",
+          "label": "Fix with agent",
+          "main": true
+         }
+        ]
        }
       ]
      },

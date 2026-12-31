@@ -1,6 +1,7 @@
 <!-- What a lane draws of the work done in batches (view/boardBatches.ts): what is under way, leading Active; what waits for its
-     hour, as rows of Up next, with the runs automations have booked; and under the agents that stand still in Attention, the
-     problems nobody will start on unasked, what waits on a person and is no chat's, and what a list's agent asks. -->
+     hour, as rows of Up next, with the runs automations have booked; under the agents that stand still in Attention, the
+     problems that need the reader, what waits on a person and is no chat's, and what a list's agent asks; and, on a panel
+     under those, the problems that can wait. -->
 <script setup lang="ts">
 import AskCards from "../../../asks/AskCards.vue";
 import type { BoardBatches } from "../view/boardBatches";
@@ -10,9 +11,10 @@ import BacklogCard from "./BacklogCard.vue";
 import FindingsCard from "./FindingsCard.vue";
 import OwedCard from "./OwedCard.vue";
 import ScheduledCard from "./ScheduledCard.vue";
+import WaitRows from "./WaitRows.vue";
 
 const { part, batches, fit = `full`, query = ``, matchCase = false } = defineProps<{
-    part: `running` | `waiting` | `asking`;
+    part: `running` | `waiting` | `asking` | `canWait`;
     batches: BoardBatches;
     fit?: CardFit;
     // The board's search, while there is one: the asks and findings it kept mark it.
@@ -20,7 +22,7 @@ const { part, batches, fit = `full`, query = ``, matchCase = false } = definePro
     matchCase?: boolean;
 }>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
-const { asks, owed, asking, running, waiting, findings, scheduled, now } = batches;
+const { asks, owed, wait, asking, running, waiting, findings, scheduled, now } = batches;
 </script>
 
 <template>
@@ -34,6 +36,7 @@ const { asks, owed, asking, running, waiting, findings, scheduled, now } = batch
         <AskCards v-if="asks.length > 0" :asks="asks" :fit="fit" :query="query" :match-case="matchCase" />
         <BacklogAskCard v-for="backlog in asking" :key="backlog.id" :backlog="backlog" :fit="fit" @open="(id) => emit(`open`, id)" />
     </template>
+    <WaitRows v-else-if="part === `canWait`" :rows="wait" :fit="fit" :now="now" />
     <div v-else-if="running.length > 0" class="flex flex-col gap-4 pb-6">
         <BacklogCard v-for="backlog in running" :key="backlog.id" :backlog="backlog" :fit="fit" :now="now" @open="(id) => emit(`open`, id)" />
     </div>

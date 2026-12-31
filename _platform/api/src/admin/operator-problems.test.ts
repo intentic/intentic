@@ -49,6 +49,12 @@ describe(`the list`, () => {
         expect((await listed(START + MINUTE_MS)).toSorted()).toEqual([`No machine came up`, `The edge is down`]);
     });
 
+    it(`tells the worst first, what can wait last`, async () => {
+        const { prisma, stands } = world();
+        await stands(START, { ...full, key: `left`, severity: `info`, title: `Leftovers` }, { ...full, key: `near`, severity: `warning`, title: `Nearly full` }, full);
+        expect((await readProblems(prisma, START)).map(({ title, severity }) => [title, severity])).toEqual([[`The lane is full`, `danger`], [`Nearly full`, `warning`], [`Leftovers`, `info`]]);
+    });
+
     it(`takes a problem back within hours as the same one, and as a new one after that`, async () => {
         const { prisma, stands } = world();
         const sinceAt = async (at: number) => (await readProblems(prisma, at)).map((problem) => Date.parse(problem.since));

@@ -38,12 +38,28 @@ export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[]): 
                 (right.finding.since ?? 0) - (left.finding.since ?? 0),
         );
 
-// How the page groups them: by whose move it is, with what a landed fix only has to clear on its own, after the agents
-// still at work and before what waits on others.
-const SECTIONS = [`you`, `agent`, `clearing`, `others`] as const;
+/**
+ * THE READER'S MOVE, AND NOTHING IS LOST BY LEAVING IT (2026-12-31, the owner): what its source calls routine, a package
+ * bump to merge or an issue to pick up. There is always one, so counted with a failing main it kept a 1 on the Agents tile for good,
+ * and a number that is always there is read by nobody. It is listed apart everywhere (the board's Can wait, the Inbox's
+ * section of that name), and nothing counts it.
+ */
+export const canWait = ({ finding: { move, severity, agent } }: InboxRow): boolean =>
+    // An agent that asks something, or holds a fix for the reader, stands still until they answer, whatever it is on.
+    move === `you` && severity === `info` && agent?.stance !== `needs-you` && agent?.stance !== `ready`;
+
+// How the page groups them: by whose move it is, the reader's that can wait after what cannot, with what a landed fix only
+// has to clear on its own, after the agents still at work and before what waits on others.
+const SECTIONS = [`you`, `wait`, `agent`, `clearing`, `others`] as const;
 export type InboxSection = (typeof SECTIONS)[number];
 
-const sectionOf = ({ finding }: InboxRow): InboxSection => (finding.clearing === true && finding.move !== `you` ? `clearing` : finding.move);
+const sectionOf = (row: InboxRow): InboxSection => {
+    const { move, clearing } = row.finding;
+    if (canWait(row)) {
+        return `wait`;
+    }
+    return clearing === true && move !== `you` ? `clearing` : move;
+};
 
 /** The rows by section, in the page's order; one with none is left out. */
 export const inboxSectionsOf = (rows: readonly InboxRow[]): { readonly id: InboxSection; readonly rows: readonly InboxRow[] }[] =>
@@ -56,12 +72,13 @@ export const findingAbout = ({ where, ref, owes, outcome, since }: InboxFinding,
         .join(` · `);
 
 /**
- * How many of these are the reader's move, toned by the worst of them: what a place of the Inbox wears. Viewing never
- * clears it, and an agent at work is never counted. The Inbox's own tile wears none since 2026-12-31: what waits on the
- * reader stands on the board (owedFindings.ts), and a second count of it was a second place to look.
+ * How many of these are the reader's move and cannot wait, toned by the worst of them: what a place of the Inbox wears.
+ * Viewing never clears it, and an agent at work is never counted, nor is what can wait (canWait). The Inbox's own tile wears
+ * none since 2026-12-31: what waits on the reader stands on the board (owedFindings.ts), and a second count of it was a
+ * second place to look.
  */
 export const owedBadgeOf = (rows: readonly InboxRow[], words: (count: number) => string): ViewBadge | undefined => {
-    const owed = rows.filter((row) => row.finding.move === `you`);
+    const owed = rows.filter((row) => row.finding.move === `you` && !canWait(row));
     if (owed.length === 0) {
         return undefined;
     }

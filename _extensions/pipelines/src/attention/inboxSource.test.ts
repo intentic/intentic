@@ -29,6 +29,13 @@ it(`offers Fix on a failure nobody is on, as the job the press runs as`, () => {
     expect(findings({ runs, failures })).toMatchObject([{ move: `you`, severity: `danger`, fix: { role: `pipeline-repair`, loud: true } }]);
 });
 
+it(`calls a failed version bump routine while no agent was tried on it, and main's or a release's failure never`, () => {
+    const bump = pipelineRun({ runId: 1, branch: `engines/bump` });
+    expect(findings({ runs: [bump] })).toMatchObject([{ move: `you`, severity: `info`, fix: { loud: false } }]);
+    expect(findings({ runs: [bump] }, [agentCard(ciFixConversationId(bump.repo, bump.runId), { status: `error` })])).toMatchObject([{ move: `you`, severity: `danger` }]);
+    expect(findings({ runs: [pipelineRun({ runId: 1, branch: `feat/scrollback` })] })).toMatchObject([{ severity: `danger`, fix: { loud: true } }]);
+});
+
 it(`offers no second press where an agent works, or its fix has landed`, () => {
     expect(findings({ runs: [failed] }, [fixer(`running`)])).toMatchObject([
         { move: `agent`, severity: `warning`, agent: { stance: `working` }, owes: undefined, fix: undefined },

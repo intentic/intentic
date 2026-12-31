@@ -58,7 +58,8 @@ export const upkeepConvergence = (reports: readonly HostReport[]): ConvergenceRo
     return [...rows.entries()].map(([version, row]) => ({ version, ...row })).toSorted((left, right) => compareVersions(right.version, left.version));
 };
 
-/** The digest's line, when machines on the newest agent still hold leftovers their own pass could not clear. Pure. */
+/** The digest's line, when machines on the newest agent still hold leftovers their own pass could not clear. It can wait:
+ *  each owner sees their own, and the operator has nothing to press. Pure. */
 export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): AdminDigestLine[] => {
     const newest = rows.find((row) => row.version !== `unknown`);
     if (newest === undefined || newest.holding === 0) {
@@ -71,7 +72,7 @@ export const convergenceDigestLines = (rows: readonly ConvergenceRow[]): AdminDi
         .join(`, `);
     return [
         {
-            severity: `warning`,
+            severity: `info`,
             title: `${newest.holding} of ${newest.machines} ${newest.machines === 1 ? `machine` : `machines`} on agent ${newest.version} still hold leftovers their upkeep could not clear`,
             ...(kinds === `` ? {} : { detail: `Found on them: ${kinds}. Their owners see each on This device; \`intentic-machine doctor\` there says why.` }),
         },

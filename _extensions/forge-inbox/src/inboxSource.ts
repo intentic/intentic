@@ -2,7 +2,7 @@ import type { InboxFinding, InboxFixPress, InboxMove, InboxSource } from "@inten
 import { fixStanceWords } from "@intentic/extension-ui/tone";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { agentAsked, atWork, breakage, loudPress, owedOf, troubling } from "./owed";
+import { agentAsked, atWork, loudPress, owedOf, severityOf } from "./owed";
 import { post } from "./presses";
 import { unwatched } from "./scanners";
 import { factOf, handleOf, titleOf } from "./sections";
@@ -39,31 +39,28 @@ const owesOf = (item: Item): string | undefined => {
     return owes === `checks` ? t(`checks.failure`) : owes === `review` ? t(`section.review`) : undefined;
 };
 
-export const findingOf = (item: Item): InboxFinding => {
-    const owes = owedOf(item);
-    return {
-        id: item.id,
-        facet: `forge`,
-        title: titleOf(item),
-        where: item.repo,
-        ref: handleOf(item),
-        move: moveOf(item),
-        owes: owesOf(item),
-        severity: breakage(item) ? `danger` : owes !== undefined && troubling(owes) ? `warning` : `info`,
-        // What waits for the next batch is dated by that (`owes`), not by the last.
-        since: item.batchAt === undefined ? item.updatedAt : undefined,
-        agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, ...fixStanceWords(item.agent) },
-        startsAs: item.agent === undefined ? fixBase(item.id) : undefined,
-        fix: agentAsked(item)
-            ? {
-                  label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),
-                  role: `forge-fix`,
-                  attempt: item.agent === undefined ? undefined : { summary: fixStanceWords(item.agent).label, continuable: item.agent.stance === `ended` },
-                  loud: loudPress(item),
-              }
-            : undefined,
-    };
-};
+export const findingOf = (item: Item): InboxFinding => ({
+    id: item.id,
+    facet: `forge`,
+    title: titleOf(item),
+    where: item.repo,
+    ref: handleOf(item),
+    move: moveOf(item),
+    owes: owesOf(item),
+    severity: severityOf(item),
+    // What waits for the next batch is dated by that (`owes`), not by the last.
+    since: item.batchAt === undefined ? item.updatedAt : undefined,
+    agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, ...fixStanceWords(item.agent) },
+    startsAs: item.agent === undefined ? fixBase(item.id) : undefined,
+    fix: agentAsked(item)
+        ? {
+              label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),
+              role: `forge-fix`,
+              attempt: item.agent === undefined ? undefined : { summary: fixStanceWords(item.agent).label, continuable: item.agent.stance === `ended` },
+              loud: loudPress(item),
+          }
+        : undefined,
+});
 
 // The one question about repositories whose dependency alerts are off, no item of the board.
 const UNWATCHED = `unwatched`;

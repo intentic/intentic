@@ -19436,6 +19436,7 @@
         "emptyLine": "Tu trafia to, co zgłoszą twoi użytkownicy, forge, CI, PostHog i twoje usługi.",
         "move": {
             "you": "Twój ruch",
+            "wait": "Może poczekać",
             "agent": "Agent się tym zajmuje",
             "clearing": "Czeka na potwierdzenie",
             "others": "Czeka na innych"

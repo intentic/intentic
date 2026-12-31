@@ -16,7 +16,7 @@ import { linkEmail, operatorEmails, sendMail } from "../mail.js";
 export interface OperatorFault {
     // The watch's own name for the problem, stable for as long as it is the same one.
     readonly key: string;
-    readonly severity: "danger" | "warning";
+    readonly severity: OperatorProblem["severity"];
     readonly title: string;
     readonly detail: string;
     // When it last moved, for a fault that counts several things: a later moment is a new occurrence.
@@ -94,18 +94,24 @@ const openAt = (now: number): Prisma.OperatorProblemWhereInput => ({
     OR: [{ expiresAt: null, foundAt: { gt: new Date(now - FOUND_WITHIN_MS) } }, { expiresAt: { gt: new Date(now) } }],
 });
 
+// A row's severity is a plain column, whose own order puts `info` over `warning`.
+const RANK: Readonly<Record<OperatorProblem["severity"], number>> = { danger: 0, warning: 1, info: 2 };
+const severityOf = (stored: string): OperatorProblem["severity"] => (stored === `danger` || stored === `info` ? stored : `warning`);
+
 /** The open problems, worst and newest first, for the sandbox asking; reading them is what keeps them out of the mail. */
 export const readProblems = async (prisma: PrismaClient, now: number): Promise<OperatorProblem[]> => {
     const rows = await prisma.operatorProblem.findMany({ where: openAt(now), orderBy: [{ severity: `asc` }, { openedAt: `desc` }], take: LISTED });
     const readAt = new Date(now);
     await prisma.operatorFeedRead.upsert({ where: { id: FEED }, create: { id: FEED, readAt }, update: { readAt } });
-    return rows.map((row) => ({
-        id: row.id,
-        severity: row.severity === `danger` ? `danger` : `warning`,
-        title: row.title,
-        detail: row.detail,
-        since: row.openedAt.toISOString(),
-    }));
+    return rows
+        .map((row) => ({
+            id: row.id,
+            severity: severityOf(row.severity),
+            title: row.title,
+            detail: row.detail,
+            since: row.openedAt.toISOString(),
+        }))
+        .toSorted((left, right) => RANK[left.severity] - RANK[right.severity]);
 };
 
 const lastRead = async (prisma: PrismaClient): Promise<number> => (await prisma.operatorFeedRead.findUnique({ where: { id: FEED } }))?.readAt.getTime() ?? 0;

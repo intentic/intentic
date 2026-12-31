@@ -5,7 +5,7 @@ import { unstubbed } from "@intentic/testing";
 import { bindHost } from "./host.js";
 import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
-import { aBatch, anAgent, anIssue, aPull, NOW, pullFacts } from "./item.testing.js";
+import { aBatch, anAgent, anAlert, anIssue, aPull, NOW, pullFacts } from "./item.testing.js";
 import { manifest } from "./manifest.js";
 import { fixBase, type Item, type RepoState } from "./wire.js";
 
@@ -14,15 +14,24 @@ import { fixBase, type Item, type RepoState } from "./wire.js";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
-const failing = pullFacts({ checks: `failure` });
+const failing = pullFacts({ checks: `failure`, head: `feat/scrollback` });
+const failingBump = pullFacts({ checks: `failure`, head: `dependabot/npm_and_yarn/vite-7.1.0` });
+const holed = (over: Parameters<typeof anAlert>[0]) => aBatch({ kind: `dependabot`, alerts: [anAlert({ kind: `dependabot`, rule: `undici`, severity: `critical`, ...over })] });
 
 test.each<[string, Item, string, string, boolean | undefined]>([
     [`an issue nobody is on`, anIssue(), `you`, `info`, false],
     [`an issue its agent gave back`, anIssue({ agent: anAgent(`ended`) }), `you`, `warning`, true],
     [`an issue an agent works on`, anIssue({ agent: anAgent(`working`) }), `agent`, `info`, undefined],
     [`a pull request whose checks fail`, aPull({ lane: `checks`, pull: failing }), `you`, `warning`, true],
+    [`a version bump that is green`, aPull(), `you`, `info`, undefined],
+    [`one whose checks fail`, aPull({ lane: `checks`, pull: failingBump }), `you`, `info`, false],
+    [`one told by its label alone`, aPull({ lane: `checks`, pull: failing, labels: [`dependencies`] }), `you`, `info`, false],
+    [`one an agent gave up on`, aPull({ lane: `checks`, pull: failingBump, agent: anAgent(`ended`) }), `you`, `warning`, true],
     [`a pull request waiting on others`, aPull({ lane: `others` }), `others`, `info`, undefined],
-    [`code scanning alerts`, aBatch(), `you`, `info`, false],
+    [`code scanning alerts`, aBatch({ alerts: [anAlert({ severity: `critical` })] }), `you`, `info`, false],
+    [`a critical hole in what ships`, holed({}), `you`, `warning`, true],
+    [`one only development has`, holed({ dev: true }), `you`, `info`, false],
+    [`a lesser one`, holed({ severity: `high` }), `you`, `info`, false],
     [`alerts waiting for the next batch`, aBatch({ lane: `others`, actions: [], batchAt: NOW }), `others`, `info`, undefined],
     [`malware nobody is on`, aBatch({ kind: `malware` }), `you`, `danger`, true],
     [`malware an agent works on`, aBatch({ kind: `malware`, agent: anAgent(`working`) }), `agent`, `info`, undefined],

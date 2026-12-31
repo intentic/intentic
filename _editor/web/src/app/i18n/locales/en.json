@@ -19436,6 +19436,7 @@
         "emptyLine": "What your users, the forges, CI, PostHog and your services report lands here.",
         "move": {
             "you": "Your move",
+            "wait": "Can wait",
             "agent": "An agent is on it",
             "clearing": "Waiting to clear",
             "others": "Waiting on others"

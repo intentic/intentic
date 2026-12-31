@@ -31,8 +31,8 @@ export type Assertion = z.infer<typeof AssertionSchema>;
 const CheckSchema = z.strictObject({
     name: z.string().min(1).max(80),
     url: z.url({ protocol: /^https?$/ }),
-    // An agent starts by itself on `danger` alone.
-    severity: z.enum([`danger`, `warning`]).default(`danger`),
+    // An agent starts by itself on `danger` alone, and `info` can wait: it is listed, and counted by nobody.
+    severity: z.enum([`danger`, `warning`, `info`]).default(`danger`),
     every: DurationSchema.default(60_000),
     // How long it stays wrong before anyone is told, and right again before it is closed.
     for: DurationSchema.default(5 * 60_000),

@@ -129,6 +129,8 @@ export interface LanesHost {
     readonly next?: Readonly<Ref<BesideCards>>;
     // How many cards Attention holds under its agents' that no agent waits on: the asks, and what a list's batches ask.
     readonly asking?: Readonly<Ref<number>>;
+    // How many findings that can wait stand under those, on a panel of their own.
+    readonly wait?: Readonly<Ref<number>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
@@ -172,6 +174,7 @@ const useBoardGroups = (
         routineTitle: host.routineTitle,
         next: host.next,
         asking: host.asking,
+        wait: host.wait,
         trayFor,
         scope: host.scope,
     });

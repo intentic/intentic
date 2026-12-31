@@ -3,6 +3,7 @@ import { waitFor } from "@intentic/testing/bun";
 import type { InboxFinding, InboxSource } from "@intentic/extension-api";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
+import type { Component } from "vue";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { mounting } from "../../../../testing/mounting";
@@ -13,15 +14,16 @@ import type { InboxRow } from "../../../inbox/inboxSources";
 const went = jest.fn();
 jest.doMock(`../../../../workbench/navigation/navigation`, () => ({ navigation: () => ({ push: went }) }));
 const { default: OwedCard } = await import("./OwedCard.vue");
+const { default: WaitRows } = await import("./WaitRows.vue");
 
 const opened = jest.fn();
 const fix = jest.fn(async (_id: string, _press: unknown) => undefined);
 const done = jest.fn(async (_id: string) => undefined);
 const source: InboxSource = { view: `forge-inbox`, findings: () => [], open: opened, fix, done };
-const row = (id: string, over: Partial<InboxFinding> = {}): InboxRow => ({ key: id, owner: `forge`, source, finding: { id, facet: `forge`, title: `Problem ${id}`, move: `you`, severity: `info`, ...over } });
+const row = (id: string, over: Partial<InboxFinding> = {}): InboxRow => ({ key: id, owner: `forge`, source, finding: { id, facet: `forge`, title: `Problem ${id}`, move: `you`, severity: `warning`, ...over } });
 
 const mounted = mounting();
-const mount = (props: Record<string, unknown>): HTMLElement => mounted(OwedCard, { now: Date.now(), ...props }, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient }).use(PrimeVue)] });
+const mount = (props: Record<string, unknown>, card: Component = OwedCard): HTMLElement => mounted(card, { now: Date.now(), ...props }, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient }).use(PrimeVue)] });
 const button = (host: HTMLElement, name: string): HTMLButtonElement | undefined =>
     [...host.querySelectorAll<HTMLButtonElement>(`button`)].find((one) => (one.getAttribute(`aria-label`) ?? one.textContent ?? ``).trim().startsWith(name));
 const press = async (host: HTMLElement, name: string): Promise<void> => (await waitFor(() => button(host, name) ?? Promise.reject(new Error(`no "${name}"`)))).click();
@@ -48,6 +50,19 @@ it(`stands a few at rest under how many there are, more on a press, and every ma
 it(`is named for the Inbox, how many it holds said as what waits on the reader`, () => {
     const host = mount({ rows: [row(`a`), row(`b`)] });
     expect(button(host, `Inbox`)?.querySelector(`.ui-tag-lit`)?.textContent?.trim()).toBe(`2 findings`);
+});
+
+// A bump there is always one of is no reason for a light: not on the panel it waits on, nor where a search brings it up.
+it(`lights nothing over what can wait, on its own panel or as a search's only match`, async () => {
+    const bump = row(`bump`, { severity: `info` });
+    const panel = mount({ rows: [bump, row(`b`, { severity: `info` }), row(`c`, { severity: `info` }), row(`d`, { severity: `info` })] }, WaitRows);
+    expect([drawn(panel), panel.querySelectorAll(`.ui-tag-lit`).length]).toEqual([3, 0]);
+    await press(panel, `1 more`);
+    await waitFor(() => expect(drawn(panel)).toBe(4));
+
+    const found = mount({ rows: [bump], query: `Problem` });
+    expect([found.querySelectorAll(`.ui-tag-lit, .session-card-attention`).length, found.textContent?.includes(`1 finding`)]).toEqual([0, true]);
+    expect(mount({ rows: [row(`a`), bump], query: `Problem` }).querySelectorAll(`.ui-tag-lit`).length).toBe(1);
 });
 
 it(`opens a finding on its source's board, and its name the Inbox`, async () => {
