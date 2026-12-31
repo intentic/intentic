@@ -67,8 +67,8 @@ pub enum SandboxAccess {
         conversation: str
         /// Something has been said in it. The first message opens it, under this id.
         opened: bool
-        /// The work it accepts lands by itself, as its person may land here; otherwise it waits on a maintainer. Absent until the
-        /// sandbox has said which since this app reads it.
+        /// The work it accepts lands by itself, as its person may land here; otherwise it waits on a maintainer. Absent
+        /// until the sandbox has said which since this app reads it.
         @jsonx.Json(omit: true) lands: Option<bool> = .None
     }
 }
