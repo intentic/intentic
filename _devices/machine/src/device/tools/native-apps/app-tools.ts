@@ -1,10 +1,21 @@
+import { stat } from "node:fs/promises";
+import { extname, resolve } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { APP_JOB_LOG_LINES, DeviceAppArgsSchema, DeviceAppJobArgsSchema, InstallAppArgsSchema } from "@intentic/sandbox-contract/schemas/device-apps";
+import {
+    APP_JOB_LOG_LINES,
+    DEVICE_INSTALLER_FILES,
+    DeviceAppArgsSchema,
+    DeviceAppJobArgsSchema,
+    InstallAppArgsSchema,
+    InstallAppFileArgsSchema,
+} from "@intentic/sandbox-contract/schemas/device-apps";
 import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
 import { assertReadable, assertScope } from "../../policy.js";
 import { assertDesktop } from "../../session.js";
+import { inRuns } from "../programs/artifacts.js";
 import { createNativeApps, machinePlatform, type NativeApps } from "./native-apps.js";
 
 /* THE APPS TOOLS (2026-12-21): the programs with a window on this computer, for the sandbox's Apps view (its dock of
@@ -31,7 +42,24 @@ const appsHere = (): NativeApps => {
     return apps;
 };
 
-export const appTools = (here: () => NativeApps = appsHere): McpTool<DeviceScopes>[] => [
+// An installer this sandbox sent, where it is one Windows opens. Nothing else on the computer is run through here: that is
+// a command, which has a switch of its own.
+const sentInstaller = async (path: string, sandboxUrl: string): Promise<string> => {
+    const file = resolve(path);
+    const taken: readonly string[] = DEVICE_INSTALLER_FILES.windows;
+    if (!inRuns(file, sandboxUrl)) {
+        throw new Error(`${path} is not a file this sandbox sent to this computer.`);
+    }
+    if (!taken.includes(extname(file).toLowerCase())) {
+        throw new Error(`Only these are installed from a file here: ${taken.join(", ")}.`);
+    }
+    if ((await stat(file).catch(undefinedIfMissing))?.isFile() !== true) {
+        throw new Error(`Nothing at ${path}: send it again.`);
+    }
+    return file;
+};
+
+export const appTools = (sandbox: () => string, here: () => NativeApps = appsHere): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "installed_apps",
         description:
@@ -73,6 +101,16 @@ export const appTools = (here: () => NativeApps = appsHere): McpTool<DeviceScope
         run: async (args, scopes) => {
             assertActing(scopes);
             return textResult(JSON.stringify(await here().install(args)));
+        },
+    }),
+    deviceTool({
+        name: "install_app_file",
+        description:
+            "Run an installer this sandbox sent to this computer (`devices push`, or the sandbox's own Install), as its person would open it: an .exe or an .msi on Windows. Its window opens on this computer's screen for whoever is there, and Windows asks for an administrator's yes where it needs one; the job waits meanwhile. `path` is where it was filed here, `name` names the app in the job, and `listing` the sandbox's catalog entry it is. Answers at once with the job as JSON; app_job follows it. Requires 'Run programs this sandbox sends' and someone signed in.",
+        input: InstallAppFileArgsSchema,
+        run: async (args, scopes) => {
+            assertActing(scopes);
+            return textResult(JSON.stringify(here().installFile({ ...args, path: await sentInstaller(args.path, sandbox()) })));
         },
     }),
     deviceTool({

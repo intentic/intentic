@@ -17,6 +17,7 @@ const PLAN: LocalBrowserDownload = {
     total: 2 * MB,
     state: `done`,
     gone: false,
+    installs: false,
     isNew: true,
 };
 const FILM: LocalBrowserDownload = { ...PLAN, id: 6, name: `film.mp4`, received: MB, total: 4 * MB, state: `going` };
@@ -126,6 +127,13 @@ it(`opens one that was filed where it went, and puts it back`, async () => {
     await waitFor(() => expect(did).toEqual([[`file`, 5, `downloads`]]));
     row()?.querySelector(`button`)?.click();
     await waitFor(() => expect(did.at(-1)).toEqual([`open`, 5]));
+});
+
+it(`installs an app from its installer, which a press on any other file only opens`, async () => {
+    const { did, press } = await opened([{ ...PLAN, id: 8, name: `KilnSetup.exe`, installs: true }, PLAN]);
+    expect(document.querySelectorAll(`[data-install-file]`)).toHaveLength(1);
+    press(`Install: KilnSetup.exe`);
+    await waitFor(() => expect(did).toEqual([[`open`, 8]]));
 });
 
 it(`moves one to the folder suggested for it, and leads to where filing is tried`, async () => {

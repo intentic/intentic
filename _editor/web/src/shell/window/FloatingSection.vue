@@ -26,12 +26,15 @@ import FloatingBoard from "./FloatingBoard.vue";
 import { conversationSettingsAsk } from "../../models/fleet/presses/conversationSettings";
 import { undoLandedAsk } from "../../models/fleet/presses/undoLanded";
 import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
+import { installAsk } from "../../models/install/installAsk";
 import { sendToAsk } from "../../models/send-to/sendToAsk";
+import { isInstalling } from "../../features/run/apps/install/installing";
 
 // The window's one Share dialog, as the shell draws it in the main window: a popped-out chat's pages, file chips and menus
 // ask it too, and this window has no shell around it.
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/share-links/ShareLinkHost.vue`)));
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/send-to/SendToHost.vue`)));
+const InstallHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/run/apps/install/InstallHost.vue`)));
 const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/agents/settings/ConversationSettingsHost.vue`)));
 const UndoLandedHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/agents/undo/UndoLandedHost.vue`)));
 
@@ -163,6 +166,7 @@ onUnmounted(() => {
     </div>
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
+    <InstallHost v-if="installAsk || isInstalling" />
     <ConversationSettingsHost v-if="conversationSettingsAsk" />
     <UndoLandedHost v-if="undoLandedAsk" />
 </template>

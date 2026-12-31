@@ -68,7 +68,7 @@ const quiet = (id: string): AppSource => ({
     cancel: async () => undefined,
 });
 
-const setup = () => {
+const setup = (raise: () => Promise<void> = async () => undefined) => {
     globalThis.askedInTest = [];
     const root = mkdtempSync(join(tmpdir(), "extension-app-source-"));
     const extensionsDir = join(root, "extensions");
@@ -98,7 +98,7 @@ const setup = () => {
             status: () => ({ state: "starting", extensions: [] }),
         }),
     });
-    const apps = createNativeApps({ debian: quiet("debian"), device: quiet("device"), extensions: () => createExtensionSources(services) });
+    const apps = createNativeApps({ debian: quiet("debian"), device: quiet("device"), extensions: () => createExtensionSources(services, raise) });
     const startHost = async (): Promise<() => Promise<void>> => {
         const app = await createBackendHostApp({
             port: 0,
@@ -172,8 +172,9 @@ test("a press reaches its handler, a file goes to it by type, and a refusal come
     try {
         const source = await apps.source(EXTENSION);
         expect(await source.install({ listing: "discord", place: "sandbox", source: EXTENSION, build: "windows" })).toMatchObject({ id: "job-1", phase: "queued", fixable: false });
-        expect((await apps.sourceOfFile("Downloads/Setup.EXE")).id).toBe(EXTENSION);
-        expect(await (await apps.sourceOfFile("Downloads/setup.exe")).installFile?.({ place: "sandbox", path: "Downloads/setup.exe" })).toMatchObject({ id: "job-2" });
+        expect((await apps.sourceOfFile("Downloads/Setup.EXE", "sandbox")).id).toBe(EXTENSION);
+        const installing = { file: "/w/Downloads/setup.exe", name: "Setup", say: () => undefined, signal: new AbortController().signal };
+        expect(await (await apps.sourceOfFile("Downloads/setup.exe", "sandbox")).installFile?.({ place: "sandbox", path: "Downloads/setup.exe" }, installing)).toMatchObject({ id: "job-2" });
         expect(await (await apps.sourceOfKey({ key: `${EXTENSION}:discord` })).open({ key: `${EXTENSION}:discord` })).toEqual({ opens: "browsers", window: "0x2a" });
         const refused = await refusalOf(source.install({ listing: "nope", place: "sandbox", source: EXTENSION, build: "windows" }));
         expect(refused.kind).toBe("refused");
@@ -183,6 +184,27 @@ test("a press reaches its handler, a file goes to it by type, and a refusal come
         const ownStart = () => Promise.reject(new Error("an extension starts its own"));
         expect(await source.fix?.({ key: `${EXTENSION}:discord` }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com on its job's model" });
         expect(await source.fix?.({ key: `${EXTENSION}:discord`, pick: { agent: "codex", model: "gpt-5" } }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com on gpt-5" });
+    } finally {
+        await stop();
+    }
+});
+
+test("the sandbox's desktop is up before an install here, whatever became of it, and not for one on a computer", async () => {
+    let raised = 0;
+    const { apps, startHost } = setup(async () => {
+        raised += 1;
+        throw new Error("no display");
+    });
+    const stop = await startHost();
+    try {
+        const source = await apps.source(EXTENSION);
+        await source.install({ listing: "discord", place: "device:ada-pc", source: EXTENSION, build: "windows" });
+        await apps.state();
+        expect(raised).toBe(0);
+        expect(await source.install({ listing: "discord", place: "sandbox", source: EXTENSION, build: "windows" })).toMatchObject({ id: "job-1" });
+        const installing = { file: "/w/Downloads/setup.exe", name: "Setup", say: () => undefined, signal: new AbortController().signal };
+        expect(await source.installFile?.({ place: "sandbox", path: "Downloads/setup.exe" }, installing)).toMatchObject({ id: "job-2" });
+        expect(raised).toBe(2);
     } finally {
         await stop();
     }

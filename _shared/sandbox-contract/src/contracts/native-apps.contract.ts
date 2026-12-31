@@ -1,5 +1,7 @@
 import { procedure } from "../protocol/route-meta.js";
 import {
+    AppFileInputSchema,
+    AppFileSchema,
     AppFixInputSchema,
     AppFixStartedSchema,
     AppInstallFileSchema,
@@ -42,13 +44,23 @@ export const nativeAppsContract = {
         .meta({ extension: false })
         .input(AppInstallSchema)
         .output(AppJobSchema),
+    file: procedure
+        .route({
+            method: "GET",
+            path: "/apps/file",
+            summary: "What an installer is",
+            description:
+                "Reads an installer or package in the workspace, or in the Downloads of the PC this sandbox came with: the app's name, maker, version and picture as the file says them, where it was downloaded from, the catalog's listing of the same app when there is one, and what this sandbox would add before it could install it. Refused for a file that installs nothing.",
+        })
+        .input(AppFileInputSchema)
+        .output(AppFileSchema),
     installFile: procedure
         .route({
             method: "POST",
             path: "/apps/install-file",
             summary: "Install an app from a file",
             description:
-                "Installs an installer or package already in the workspace (an .exe, .msi, .zip, .deb or AppImage) in one place, through the source that takes that kind of file. Refused, saying which kinds are taken, for any other file.",
+                "Installs an installer or package already in the workspace, or in the Downloads of the PC this sandbox came with (an .exe, .msi, .zip, .deb or AppImage), in one place: in this sandbox through the source that takes that kind of file, on one of your computers by handing it over and running it there. With `support`, what the sandbox lacks for it is added first. Answers with the job, which names the file. Refused, saying which kinds are taken, for any other file.",
         })
         // It changes what this sandbox is made of, or acts on a computer: a person's press, never an extension's.
         .meta({ extension: false })

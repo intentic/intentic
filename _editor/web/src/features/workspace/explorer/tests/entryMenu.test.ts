@@ -50,7 +50,7 @@ it(`offers a file its verbs, counts a bulk one and drops Rename from it, and cre
 });
 
 // Each row that can only name one kind of entry: where it is offered, and every place it must not be.
-const EXTRAS: Partial<EntryMenuInput> = { verbs: { ...verbs(), send: { label: `Send to…`, run: jest.fn() }, ask: jest.fn() } };
+const EXTRAS: Partial<EntryMenuInput> = { verbs: { ...verbs(), send: { label: `Send to…`, run: jest.fn() }, ask: jest.fn(), install: jest.fn() } };
 it.each<[label: string, on: Partial<EntryMenuInput>, never: readonly Partial<EntryMenuInput>[]]>([
     [`Open Terminal`, { target: dir }, [{ target: file }, { target: dir, multi: true }, { target: dir, canEdit: false }]],
     [`Keep folder`, { target: dir, barren: true }, [{ target: dir }, { target: dir, barren: true, multi: true }, { target: file, barren: true }]],
@@ -59,6 +59,7 @@ it.each<[label: string, on: Partial<EntryMenuInput>, never: readonly Partial<Ent
     [`Send to…`, { target: dir, ...EXTRAS }, [{}, { ...EXTRAS, target: undefined }]],
     [`Send to…`, { ...EXTRAS, multi: true, canEdit: false }, [{ ...EXTRAS, locked: true }]],
     [`Ask an agent about this`, { ...EXTRAS, canEdit: false }, [{}, { ...EXTRAS, target: dir }, { ...EXTRAS, multi: true }, { ...EXTRAS, archived: true }]],
+    [`Install`, EXTRAS, [{}, { ...EXTRAS, target: dir }, { ...EXTRAS, multi: true }, { ...EXTRAS, archived: true }, { ...EXTRAS, canEdit: false }]],
     // Pasting a cut already moves it.
     [
         `Move Here`,

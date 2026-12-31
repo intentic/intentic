@@ -12,9 +12,11 @@ import {
     ExtensionAppsAnswerSchema,
     type ExtensionAppsRequest,
     ExtensionAppsRequestSchema,
+    SANDBOX_PLACE,
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import { installedExtensions, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
+import { agentDesktop, desktopAvailable } from "../../desktop/agent-desktop.js";
 import { BACKEND_HOST_HEADER } from "../../extensions/backend/backend-host-config.js";
 import { backendDown } from "../../extensions/backend/extension-mcp.js";
 import { opt } from "../../opt.js";
@@ -74,7 +76,16 @@ const ask = async (services: Backend, installId: string, label: string, asked: E
 
 const unexpected = (label: string, op: string): AppRefusal => new AppRefusal("failed", `${label} answered "${op}" with something other than what it asks for.`);
 
-const extensionSource = (services: Backend, installed: Pick<InstalledExtension, "id" | "manifest">): AppSource | undefined => {
+// What an extension installs here opens its windows on the sandbox's desktop: a wizard its pages, and Wine a window of its
+// own even for an installer that asks nothing. No extension can start it, so it is up before one is asked (2026-12-31: a
+// wizard ended with "this sandbox's own desktop is not running" wherever nobody had looked at the desktop yet).
+const desktopUp = async (): Promise<void> => {
+    if (desktopAvailable()) {
+        await agentDesktop();
+    }
+};
+
+const extensionSource = (services: Backend & Pick<Services, "logger">, installed: Pick<InstalledExtension, "id" | "manifest">, raise: () => Promise<void>): AppSource | undefined => {
     const declared = installed.manifest.contributes?.appSources;
     if (declared === undefined) {
         return undefined;
@@ -87,6 +98,13 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
             throw unexpected(label, asked.op);
         }
         return answer.job;
+    };
+    const install = async (asked: Extract<ExtensionAppsRequest, { op: "install" | "installFile" }>): Promise<AppJob> => {
+        if (asked.input.place === SANDBOX_PLACE) {
+            // on the owner's own screen an install does without it, so what lacks it is the extension's to say
+            await raise().catch((error: unknown) => services.logger.warn({ err: error, source: label }, "the desktop did not start for an install"));
+        }
+        return await job(asked);
     };
     const files = declared.files ?? [];
     // An app source starts agents on nothing but its own failures, so the one job it declares is theirs; of several, none
@@ -104,7 +122,7 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
             }
             return answer.state;
         },
-        install: (input) => job({ op: "install", input }),
+        install: (input) => install({ op: "install", input }),
         open: async (input): Promise<AppOpened> => {
             const answer = await call({ op: "open", input });
             if (!("opened" in answer)) {
@@ -142,14 +160,14 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
         },
     };
     // Only a source declaring file types installs from a file; the daemon says which types install where.
-    return files.length === 0 ? source : { ...source, installFile: (input) => job({ op: "installFile", input }) };
+    return files.length === 0 ? source : { ...source, installFile: (input) => install({ op: "installFile", input }) };
 };
 
 /** One source per enabled extension declaring an app source; the first installed wins an id, as for watch kinds. */
-export const createExtensionSources = async (services: Services): Promise<AppSource[]> => {
+export const createExtensionSources = async (services: Services, raise: () => Promise<void> = desktopUp): Promise<AppSource[]> => {
     const sources = new Map<string, AppSource>();
     for (const extension of await installedExtensions(services)) {
-        const source = extension.enabled ? extensionSource(services, extension) : undefined;
+        const source = extension.enabled ? extensionSource(services, extension, raise) : undefined;
         if (source !== undefined && !sources.has(source.id)) {
             sources.set(source.id, source);
         }

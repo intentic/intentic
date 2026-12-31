@@ -109,5 +109,11 @@ export const DownloadedFileSchema = z.object({
     message: S2sEnvelopeIdSchema.optional().describe("The message that carries it, for a contact's file nobody saved into the workspace."),
 });
 export type DownloadedFile = z.infer<typeof DownloadedFileSchema>;
+
+/** What the id of one in the PC's Downloads begins with, before when it arrived and its name: `pc:1767171600000/Setup.exe`. The
+ *  desktop app writes the same (its browser/downloads/filed.rs). */
+export const PC_FILE = "pc:";
+/** Whether what names a file means one in the PC's Downloads, which has no path in the workspace. */
+export const isPcFile = (id: string): boolean => id.startsWith(PC_FILE);
 export const DownloadsListSchema = z.object({ files: z.array(DownloadedFileSchema).max(DOWNLOADS_LISTED).describe("Newest first.") });
 export type DownloadsList = z.infer<typeof DownloadsListSchema>;

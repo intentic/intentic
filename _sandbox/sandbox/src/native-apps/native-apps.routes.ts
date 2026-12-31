@@ -3,13 +3,14 @@ import type { AppFixPress, AppJobPhase, AppsState } from "@intentic/sandbox-cont
 import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
-import { requireMaintainer } from "../auth/owner-gates.js";
+import { callerEmail, requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { assertionOfRequest } from "../extensions/backend/caller-assertion.js";
 import { pressedFix } from "../extensions/problems/problems.routes.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { stopWindow } from "./desktop-quit.js";
-import { createNativeApps, type NativeApps, nativeAppsSources } from "./native-apps.js";
+import { fileInstallsOf } from "../needs/app-installers/file-installs-here.js";
+import { type NativeApps, nativeAppsOf } from "./native-apps.js";
 import { AppRefusal, type AppRefusalKind, type FixStarter } from "./source.js";
 
 // The `nativeApps` routes (contracts/native-apps.contract.ts): GET /apps from every source at once, and each press handed
@@ -64,8 +65,9 @@ const refusedWithout = (what: string): never => {
     throw new AppRefusal("invalid", `This source cannot ${what}.`);
 };
 
-export const createNativeAppsRoutes = (services: Services, apps: NativeApps = createNativeApps(nativeAppsSources(services))) => {
+export const createNativeAppsRoutes = (services: Services, apps: NativeApps = nativeAppsOf(services)) => {
     const i = implement(nativeAppsContract).$context<OrpcContext>();
+    const files = fileInstallsOf(services, apps);
     const putAgentOn = pressedFix(services);
     // The agent a Fix press puts on a failure, or the one already on it.
     const fixStarter =
@@ -78,18 +80,18 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
             return { conversation: attempt.conversationId };
         };
     return {
-        state: i.state.handler(async () => followMoving(await apps.state())),
+        state: i.state.handler(async () => followMoving(files.over(await apps.state()))),
         install: i.install.handler(({ input, context }) =>
             answering(async () => {
                 await requireMaintainer(services, context.headers, PRESS_REFUSAL);
                 return (await apps.source(input.source)).install(input);
             }),
         ),
+        file: i.file.handler(({ input }) => answering(() => files.read(input.path), false)),
         installFile: i.installFile.handler(({ input, context }) =>
             answering(async () => {
                 await requireMaintainer(services, context.headers, PRESS_REFUSAL);
-                const source = await apps.sourceOfFile(input.path);
-                return source.installFile === undefined ? refusedWithout("install from a file") : source.installFile(input);
+                return await files.install(input, await callerEmail(services, context.headers));
             }),
         ),
         open: i.open.handler(({ input }) => answering(async () => (await apps.sourceOfKey(input)).open(input))),
@@ -111,7 +113,9 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
         cancel: i.cancel.handler(({ input, context }) =>
             answering(async () => {
                 await requireMaintainer(services, context.headers, PRESS_REFUSAL);
-                await (await apps.source(input.source)).cancel(input);
+                if (!(await files.cancel(input))) {
+                    await (await apps.source(input.source)).cancel(input);
+                }
                 return { ok: true } as const;
             }),
         ),
@@ -126,8 +130,10 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
         ),
         fix: i.fix.handler(({ input, context }) =>
             answering(async () => {
-                const source = "job" in input ? await apps.source(input.job.source) : await apps.sourceOfKey(input);
-                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input, fixStarter(context, input), (extension) => assertionOfRequest(services, extension, context));
+                const job = "job" in input ? files.behind(input.job) : undefined;
+                const asked = "job" in input && job !== undefined ? { ...input, job } : input;
+                const source = "job" in asked ? await apps.source(asked.job.source) : await apps.sourceOfKey(asked);
+                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(asked, fixStarter(context, input), (extension) => assertionOfRequest(services, extension, context));
             }, false),
         ),
     };

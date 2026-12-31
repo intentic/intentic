@@ -41,6 +41,18 @@ export const appFailure = (subject: string, title: string, brief: string): Exten
     nudge: `It is still not fixed, and the owner pressed Fix again. This is how it stands now:\n\n${brief}`,
 });
 
+/** What a source installing from a file is handed beside the request (files/file-installs.ts), and how it says where it is
+ *  before it has a job of its own to answer with. */
+export interface FileInstalling {
+    // The file itself, wherever it is, and what its app is called.
+    readonly file: string;
+    readonly name: string;
+    readonly listing?: string | undefined;
+    readonly say: (step: Pick<AppJob, "phase" | "progress" | "detail">) => void;
+    // Aborted by a cancel that comes before the source answered.
+    readonly signal: AbortSignal;
+}
+
 export interface AppSource {
     readonly id: AppSourceId;
     // How the catalog names what it brings: "Linux apps", "Windows apps", "Your computers".
@@ -58,7 +70,7 @@ export interface AppSource {
     // package ids they carry (the device source installs GIMP on a Windows computer from the Linux catalog's winget id).
     fitsFor?(listings: readonly AppListing[], places: readonly AppPlaceInfo[]): Promise<readonly AppFit[]>;
     install(input: AppInstall): Promise<AppJob>;
-    installFile?(input: AppInstallFile): Promise<AppJob>;
+    installFile?(input: AppInstallFile, installing: FileInstalling): Promise<AppJob>;
     open(input: AppOpen): Promise<AppOpened>;
     // Quits a running app: asks it to close, or with `force` ends it. Absent: the source quits none, and lists none as
     // `stoppable`.

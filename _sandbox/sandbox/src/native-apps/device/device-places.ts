@@ -1,4 +1,5 @@
-import { DEVICE_FEATURE_APPS, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEVICE_INSTALLER_FILES } from "@intentic/sandbox-contract/schemas/device-apps";
+import { DEVICE_FEATURE_APP_FILES, DEVICE_FEATURE_APPS, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { type AppOs, type AppPlaceBlock, type AppPlaceInfo, devicePlace } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { Services } from "../../composition.js";
 
@@ -17,7 +18,12 @@ export interface DeviceSeen {
     // Its agent answers installed_apps: connected, new enough, and either "Run programs" or "Run commands" on, which is
     // what the agent itself asks of a reading.
     readonly readable: boolean;
+    // Its agent runs an installer sent to it.
+    readonly takesFiles: boolean;
 }
+
+/** The kinds of installer a computer runs from a file; none where its agent takes none. */
+export const fileTypesOf = ({ os, takesFiles }: Pick<DeviceSeen, "os" | "takesFiles">): readonly string[] => (takesFiles ? DEVICE_INSTALLER_FILES[os] : []);
 
 // A card's platform as the Apps view names it; a computer whose card says nothing it knows is taken as Linux.
 const osOfPlatform = (platform: string): AppOs => {
@@ -60,6 +66,7 @@ export const devicesSeen = async (services: DevicePlacesServices): Promise<Devic
                     online: state.online,
                     block: blockOf({ online: state.online, apps, programs }),
                     readable: apps && (programs || card.config.shell === "on"),
+                    takesFiles: apps && deviceSupports(state.facts, DEVICE_FEATURE_APP_FILES),
                 },
             ];
         })
@@ -70,6 +77,10 @@ export const placeOf = (seen: DeviceSeen): AppPlaceInfo => {
     const info: AppPlaceInfo = { place: devicePlace(seen.id), label: seen.id, os: seen.os, online: seen.online };
     if (seen.block !== undefined) {
         info.block = seen.block;
+    }
+    const files = fileTypesOf(seen);
+    if (files.length > 0) {
+        info.files = [...files];
     }
     return info;
 };

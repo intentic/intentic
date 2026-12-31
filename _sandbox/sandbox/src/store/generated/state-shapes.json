@@ -381,6 +381,12 @@
       "since": "v1.480.0"
     }
   ],
+  "history:app-installs/after-restart.json": [
+    {
+      "type": "{ installs: { at: number; path: string; place: string }[] }",
+      "since": "unreleased"
+    }
+  ],
   "history:app-installs/installs.json": [
     {
       "type": "{ installs: Record<string, { arch: string; entry?: string; how: { kind: \"deb\"; package: string; version: string } | { kind: \"appimage\" } | { folder: string; kind: \"folder\"; text: string }; keptAt: string; key?: string; listing?: string; mark: { color: string; dark?: boolean; image?: string; slug?: string }; name: string }> }",

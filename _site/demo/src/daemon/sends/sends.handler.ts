@@ -29,7 +29,7 @@ const MB = 1024 * 1024;
 const ARRIVING_MS = 60_000;
 const ARRIVING = { id: `dl-orders`, name: `orders-2026-q3.parquet`, size: 48 * MB, host: `data.acme-shop.test` };
 // The files of a filing state (filing.ts) stand alone.
-const seeded = !deskEdition && !freshEdition && demoState(`downloads`) === undefined;
+const seeded = !deskEdition && !freshEdition && demoState(`downloads`) === undefined && demoState(`installs`) === undefined;
 const cleared = new Set<string>();
 if (seeded) {
     const origin = DEMO_DAEMON_ORIGIN;

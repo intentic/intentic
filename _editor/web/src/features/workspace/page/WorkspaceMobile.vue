@@ -484,6 +484,7 @@ const sheetActions = computed<readonly ActionItem[]>(() => {
         verbs: {
             ask: canDrive.value && canAskAboutFile() ? () => askAboutFile(path) : undefined,
             send: seams.send?.([{ path, type: target.type === `dir` ? `dir` : `file`, size: target.size }], !archived(path) && canWrite.value),
+            install: target.type === `file` && !archived(path) ? seams.install?.(path) : undefined,
             download: () => download(target),
             copyContents: contents === undefined ? undefined : () => copyText(contents, t(`ui.action.copied`)),
             print: inView?.print,

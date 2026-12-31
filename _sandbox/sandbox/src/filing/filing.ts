@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { FILING_TRIED, type FiledDownload, type Filing, type FilingRule, type FilingTrial, type NewFolder } from "@intentic/sandbox-contract/schemas/filing";
-import type { DownloadedFile, DownloadOrigin } from "@intentic/sandbox-contract/schemas/sends";
+import { type DownloadedFile, type DownloadOrigin, isPcFile } from "@intentic/sandbox-contract/schemas/sends";
 import type { Logger } from "pino";
 import type { RoleAsk } from "../engines/role-answer.js";
 import { opt } from "../opt.js";
@@ -30,7 +30,7 @@ import type { FilingStore, StoredFiling, StoredRule } from "./filing-store.js";
 import { askedOf, isPublished, placesIn, type PlaceFolder } from "./folders.js";
 import { filingAsk, filingRequest, type JudgedFile, type Verdict } from "./judge.js";
 import { openingOf } from "./opening.js";
-import { createPcDesk, isPcFile, type PcDesk, type PcFile } from "./pc/pc-desk.js";
+import { createPcDesk, type PcDesk, type PcFile } from "./pc/pc-desk.js";
 import { folderRenamed, learned, ruleFor, ruleKeyOf } from "./rules.js";
 import { linesAsk, newFoldersAsk } from "./words.js";
 

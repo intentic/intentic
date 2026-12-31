@@ -16,6 +16,7 @@ const kept = (id: number, name: string, from: string, minutes: number, size: num
     total: size * MB,
     state: `done`,
     gone: false,
+    installs: size > 0 && /\.(?:exe|msi|deb|AppImage)$/u.test(name) && change.state === undefined,
     isNew: query.has(`downloads`),
     ...change,
 });
@@ -32,6 +33,7 @@ let downloads: readonly LocalBrowserDownload[] =
             ]
           : [
               kept(6, `harbour-survey-2026-raw-footage-part-1.mp4`, `media.example`, 0, 212, { state: `going`, total: 840 * MB }),
+              kept(7, `DiscordSetup.exe`, `discord.example`, 2, 112),
               kept(5, `Quarterly plan.pdf`, `docs.example`, 3, 2.4),
               kept(4, `invoice-0231.xlsx`, `shop.example`, 48, 0.1, { sent: { name: `Bright Harbor`, sent: 0.1 * MB, state: `done`, path: `downloads/invoice-0231.xlsx` } }),
               kept(3, `photos.zip`, `social.example`, 190, 61, { sent: { name: `Bright Harbor`, sent: 8 * MB, state: `failed`, why: `Bright Harbor cannot be reached now.` } }),

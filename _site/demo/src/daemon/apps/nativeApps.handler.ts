@@ -13,6 +13,7 @@ import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 import { DEMO_FITS, DEMO_LISTINGS, DEMO_PLACES, demoSources, WINDOWS_APPS } from "./appsCatalog";
+import { describeInstaller, windowsSupport } from "./installers";
 
 // THE APPS VIEW'S PROGRAMS WITH A WINDOW (GET /apps and its presses), for the demo. The sandbox has Firefox and GIMP
 // (running; GIMP, on this computer's screen, has a picture nobody saved) and LibreOffice; ada-pc has Discord (running), Figma, Notepad++ and 7-Zip. Install really moves: a job downloads
@@ -86,10 +87,11 @@ const jobs: AppJob[] = demoQuiet()
 const state = (): AppsState => ({
     places: [...DEMO_PLACES],
     listings: [...DEMO_LISTINGS],
-    fits: [...DEMO_FITS],
+    // Without Windows support nothing here offers a Windows build at all.
+    fits: DEMO_FITS.filter(({ source }) => source !== WINDOWS_APPS || !windowsSupport.lacking()),
     installed: [...installed],
     jobs: [...jobs],
-    sources: demoSources(!demoQuiet()),
+    sources: demoSources(!demoQuiet()).filter(({ source }) => source !== WINDOWS_APPS || !windowsSupport.lacking()),
 });
 
 // What Ada's laptop has: some of the same, and some this sandbox lacks, which Get apps offers to copy with their sign-ins.
@@ -162,6 +164,40 @@ const download = (moving: AppJob, next: (patch: Partial<AppJob>) => AppJob): App
         : next({ phase: `install`, progress: undefined, detail: undefined });
 };
 
+// An install from a file: a Windows installer has a window of its own, which the reader goes through (for the demo, six seconds of
+// it), after what it lacks here is added; a package installs by itself. Its end stays, for the sheet to say it.
+const SUPPORT = [`Adding Windows support`, `Downloading Windows support`, `Starting Windows support`];
+const stepFile = (moving: AppJob, spent: number, next: (patch: Partial<AppJob>) => AppJob): AppJob => {
+    if (moving.phase === `queued`) {
+        if (moving.place === SANDBOX_PLACE && moving.source === WINDOWS_APPS) {
+            return windowsSupport.lacking() ? next({ phase: `setup`, detail: SUPPORT[0] }) : next({ phase: `setup`, detail: `Preparing Wine for it` });
+        }
+        return moving.source === `device` ? next({ phase: `download`, detail: `Sending it to ${deviceOfPlace(moving.place) ?? ``}`, progress: { done: 0, total: 38 * MB } }) : next({ phase: `install` });
+    }
+    if (moving.phase === `setup`) {
+        const at = SUPPORT.indexOf(moving.detail ?? ``);
+        if (spent < (at === 1 ? 8 : 2)) {
+            return moving;
+        }
+        if (at !== -1 && at < SUPPORT.length - 1) {
+            return next({ detail: SUPPORT[at + 1] });
+        }
+        windowsSupport.added();
+        return next({ phase: `waiting`, detail: `${moving.name}'s installer is waiting for you`, window: `0x2a00007` });
+    }
+    if (moving.phase === `download`) {
+        const total = moving.progress?.total ?? MB;
+        const done = Math.min(total, (moving.progress?.done ?? 0) + total / 6);
+        return done < total ? { ...moving, progress: { done, total } } : next({ phase: `waiting`, progress: undefined, detail: undefined, window: `Its installer is open on this computer's screen` });
+    }
+    if (moving.phase === `waiting` ? spent < 9 : spent < 4) {
+        return moving;
+    }
+    const key = keyOf(moving);
+    land(moving);
+    return next({ phase: `done`, key, detail: undefined, window: undefined });
+};
+
 // One tick of a job: undefined once it has ended.
 const step = (moving: AppJob): AppJob | undefined => {
     const spent = (ticks.get(moving.id) ?? 0) + 1;
@@ -170,6 +206,9 @@ const step = (moving: AppJob): AppJob | undefined => {
         ticks.set(moving.id, 0);
         return { ...moving, ...patch, updatedAt: iso(Date.now()) };
     };
+    if (moving.file !== undefined) {
+        return stepFile(moving, spent, next);
+    }
     if (moving.phase === `queued`) {
         return next({ phase: `download`, progress: { done: 0, total: moving.progress?.total ?? 50 * MB } });
     }
@@ -188,7 +227,7 @@ const step = (moving: AppJob): AppJob | undefined => {
 const advance = (): void => {
     let moved = false;
     for (const [index, moving] of [...jobs.entries()].toReversed()) {
-        if (moving.phase === `waiting` || moving.phase === `failed`) {
+        if ((moving.phase === `waiting` && moving.file === undefined) || moving.phase === `failed` || moving.phase === `done`) {
             continue;
         }
         moved = true;
@@ -243,16 +282,17 @@ export const nativeAppsDoors = {
             }),
         );
     },
-    // The file was uploaded into the workspace first; whichever source takes its kind installs it.
+    file: ({ path }) => describeInstaller(path),
+    // One in the workspace, or on the PC; whichever source takes its kind installs it.
     installFile: ({ place, path }) => {
-        const file = path.split(`/`).at(-1) ?? path;
+        const { file, name, mark, listing } = describeInstaller(path);
         const kind = file.slice(file.lastIndexOf(`.`)).toLowerCase();
-        const source = place === SANDBOX_PLACE ? (kind === `.deb` ? `debian` : WINDOWS_APPS) : `device`;
-        const taken = demoSources(false).find((entry) => entry.source === source)?.files ?? [];
+        const source = place === SANDBOX_PLACE ? (kind === `.deb` || kind === `.appimage` ? `debian` : WINDOWS_APPS) : `device`;
+        const taken = (source === `device` ? DEMO_PLACES.find((one) => one.place === place)?.files : demoSources(false).find((entry) => entry.source === source)?.files) ?? [];
         if (!taken.includes(kind)) {
             return refuse(`Nothing here installs a ${kind} file. Try ${taken.join(`, `)}.`, 400);
         }
-        return begin(fresh({ op: `install`, place, source, name: file.slice(0, file.lastIndexOf(`.`)), mark: { color: `#64748B` }, progress: { done: 0, total: 30 * MB } }));
+        return begin(fresh({ op: `install`, place, source, listing, name, mark, file: path }));
     },
     open: ({ key, where }) => {
         const opened = installedApp(key);

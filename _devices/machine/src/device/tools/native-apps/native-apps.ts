@@ -4,6 +4,7 @@ import type {
     DeviceAppManager,
     DeviceApps,
     InstallAppArgs,
+    InstallAppFileArgs,
 } from "@intentic/sandbox-contract/schemas/device-apps";
 import type { AppOs } from "@intentic/sandbox-contract/schemas/native-apps";
 import { cachedAsync } from "@intentic/base/held";
@@ -23,6 +24,7 @@ import {
     type JobPlan,
     linuxManagers,
     rootRoute,
+    windowsInstaller,
     windowsUninstaller,
     wingetAnswers,
     wingetInstall,
@@ -42,6 +44,8 @@ export interface AppsPlatform {
     readonly launch: (app: PlatformApp) => Promise<void>;
     readonly managers: () => Promise<DeviceAppManager[]>;
     readonly installPlan: (manager: DeviceAppManager, pkg: string) => Promise<JobPlan>;
+    // Runs an installer that is a file here; absent on a platform that takes none (DEVICE_INSTALLER_FILES).
+    readonly filePlan?: (file: string) => JobPlan;
     // How it is taken out, given the managers here; undefined when it cannot be from here.
     readonly removePlan: (app: PlatformApp, managers: readonly DeviceAppManager[]) => JobPlan | undefined;
     // Drop what the platform holds about installed packages, after a job changed them.
@@ -90,6 +94,7 @@ const windowsPlatform = (): AppsPlatform => ({
     },
     managers: held(MANAGERS_MS, async () => ((await wingetAnswers()) ? ["winget"] : [])),
     installPlan: async (_manager, pkg) => wingetInstall(pkg),
+    filePlan: windowsInstaller,
     removePlan: (app, here) => {
         if (app.package?.manager === "winget" && here.includes("winget")) {
             return wingetRemove(app.package.id);
@@ -140,6 +145,8 @@ export interface NativeApps {
     // Its name, once opened.
     readonly launch: (app: string) => Promise<string>;
     readonly install: (args: InstallAppArgs) => Promise<DeviceAppJob>;
+    // From an installer that is a file on this computer.
+    readonly installFile: (args: InstallAppFileArgs) => DeviceAppJob;
     readonly uninstall: (app: string) => Promise<DeviceAppJob>;
     readonly cancel: (id: string) => CancelAnswer;
     readonly idle: () => Promise<void>;
@@ -164,10 +171,13 @@ const heldReading = (platform: AppsPlatform) => {
 
 const isOf = (app: PlatformApp, job: DeviceAppJob): boolean => app.package?.manager === job.package?.manager && app.package?.id === job.package?.id;
 
+const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 // The app an install made: one that was not there before it and has its package, else the first new one, else one
-// that has its package (an install over an app already there).
+// that has its package (an install over an app already there). An installer that was a file has no package to go by, so it
+// is known by the name it was sent under.
 const madeBy = (job: DeviceAppJob, earlier: ReadonlySet<string> | undefined, after: readonly PlatformApp[]): PlatformApp | undefined => {
-    const same = (app: PlatformApp): boolean => isOf(app, job);
+    const same = (app: PlatformApp): boolean => (job.package === undefined ? plain(app.name) === plain(job.name) : isOf(app, job));
     const made = after.filter((app) => earlier !== undefined && !earlier.has(app.id));
     return made.find(same) ?? made[0] ?? after.find(same);
 };
@@ -280,6 +290,23 @@ export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
                     await plan(io);
                 },
                 undo: async (io) => await takeOut(io, job, before.get(job.id)),
+            });
+            return job;
+        },
+        installFile: ({ path, name, listing }) => {
+            const plan = platform.filePlan?.(path);
+            if (plan === undefined) {
+                throw new Error("This computer runs no installers sent to it: it installs with its package manager.");
+            }
+            // No undo: what a wizard did is taken out with the app's own uninstaller, once somebody has looked.
+            const job = jobs.start({
+                op: "install",
+                name,
+                listing,
+                plan: async (io) => {
+                    before.set(job.id, new Set((await read(true)).map((app) => app.id)));
+                    await plan(io);
+                },
             });
             return job;
         },

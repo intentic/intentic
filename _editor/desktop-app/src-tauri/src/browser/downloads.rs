@@ -8,6 +8,7 @@
 //! downloads are in no list but that window's own, which ends with it.
 
 pub mod filed;
+mod install;
 pub mod pass;
 pub mod send;
 #[cfg(any(windows, test))]
@@ -104,6 +105,8 @@ pub struct Shown {
     /// The folder there that it seems to belong in.
     #[serde(skip_serializing_if = "Option::is_none")]
     suggested: Option<String>,
+    /// A press on it installs an app (install.rs).
+    installs: bool,
     is_new: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sent: Option<Sent>,
@@ -124,6 +127,7 @@ impl Download {
             gone: is_away && filed.is_none(),
             filed,
             suggested: said.suggested(self).filter(|_| !is_away),
+            installs: install::by(self).is_some(),
             is_new: self.is_new,
             sent: self.sent.clone(),
         }
@@ -241,6 +245,11 @@ impl Downloads {
         if let Some(one) = self.list.iter_mut().find(|one| one.file == file) {
             one.page = page;
         }
+    }
+
+    /// Who installs the app in the one that went to `file`.
+    fn installs(&self, file: &Path) -> Option<install::By> {
+        install::by(self.list.iter().find(|one| one.file == file)?)
     }
 
     /// Those of the window `of` are listed no more, or only `id`; one on its way stays.
@@ -402,8 +411,11 @@ pub fn heard(app: &AppHandle, file: &Path, received: u64, total: Option<u64>, st
     if state != State::Going {
         save_soon(app);
     }
-    if let Some(args) = words(file).filter(|_| state == State::Done) {
-        crate::notice::show(app, args);
+    if state == State::Done {
+        let installs = app.state::<Browser>().downloads().installs(file);
+        if let Some(args) = words(file, installs.is_some()) {
+            crate::notice::show(app, args);
+        }
     }
     tell(app);
 }
@@ -424,25 +436,36 @@ pub fn forget_all(app: &AppHandle) {
 /* WHAT THE PERSON SEES OF THEM. */
 
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
-fn words(file: &Path) -> Option<NoticeArgs> {
+fn words(file: &Path, installs: bool) -> Option<NoticeArgs> {
     let at = file.to_str()?;
     let folder = name_of(file.parent()?);
+    let body = match installs {
+        true => "Ready to install".to_string(),
+        false => format!("Saved to {folder}"),
+    };
     Some(NoticeArgs {
         key: format!("download:{at}"),
         kind: NoticeKind::Finished,
         title: name_of(file),
-        body: Some(format!("Saved to {folder}")),
+        body: Some(body),
         path: Some(format!("{FILE}{at}")),
         silent: true,
     })
 }
 
-/// The press on that: `file` in a tab of the window used last.
+/// The press on that: `file` in a tab of the window used last, or what installs the app in it.
 pub fn open(app: &AppHandle, file: PathBuf) {
-    if let Some(label) = asking::newest_window(app) {
-        drops::open(app, Onto::Host(label.clone()), vec![file]);
-        moving::raise(app, &label);
+    let Some(label) = asking::newest_window(app) else {
+        return;
+    };
+    let installs = app.state::<Browser>().downloads().installs(&file);
+    match installs.map(|by| install::run(app, &label, &file, &by)) {
+        // What it opened is in front of the browser, and stays there.
+        Some(Ok(())) if !crate::machine::is_intentic_os() => return,
+        Some(Ok(())) => {}
+        Some(Err(_)) | None => drops::open(app, Onto::Host(label.clone()), vec![file]),
     }
+    moving::raise(app, &label);
 }
 
 /// Which list window `label` has: its own where it is private.
@@ -512,11 +535,17 @@ pub async fn browser_download_act(webview: View, id: u32, does: Does) -> Result<
     let app = webview.app_handle();
     let browser = app.state::<Browser>();
     let of = list_of(&browser, webview.label());
-    let (file, state, filed) = browser
+    let (file, state, filed, installs) = browser
         .downloads()
         .get(id, of.as_deref())
-        .map(|one| (one.file.clone(), one.state, filed::said().path(one)))
+        .map(|one| {
+            let filed = filed::said().path(one);
+            (one.file.clone(), one.state, filed, install::by(one))
+        })
         .ok_or("That download is not in the list any more.")?;
+    if let Some(by) = installs.filter(|_| does == Does::Open) {
+        return install::run(app, webview.label(), &file, &by);
+    }
     let shows = match does {
         Does::Stop => {
             if state == State::Going {
@@ -576,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_download_is_said_by_its_name_and_leads_to_its_file() {
-        let said = words(Path::new("/home/a/Downloads/report (1).pdf")).unwrap();
+        let said = words(Path::new("/home/a/Downloads/report (1).pdf"), false).unwrap();
         assert_eq!(said.title, "report (1).pdf");
         assert_eq!(said.body.as_deref(), Some("Saved to Downloads"));
         let path = said.path.unwrap();
@@ -584,6 +613,8 @@ mod tests {
             path.strip_prefix(FILE),
             Some("/home/a/Downloads/report (1).pdf")
         );
+        let said = words(Path::new("/home/a/Downloads/Setup.exe"), true).unwrap();
+        assert_eq!(said.body.as_deref(), Some("Ready to install"));
     }
 
     #[test]

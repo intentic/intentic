@@ -655,7 +655,8 @@
             "name": "Workspace",
             "oneLiner": "Your repositories and files, with their history.",
             "tasks": [
-                "downloads"
+                "downloads",
+                "install-downloaded-app"
             ],
             "packages": [
                 "_sandbox/filesd",

@@ -326,7 +326,13 @@ const wireChildReports = (services: BootPhase["services"], logger: BootPhase["lo
 const startEnvironmentWatches = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
     shutdown.push(() => services.driftSweep.stop());
     if (role.container) {
-        shutdown.push(followLiveEnvironment({ createdHash: services.config.sandbox.environmentHash, logger: services.logger, changed: clearDriftCache }).stop);
+        const changed = (): void => {
+            clearDriftCache();
+            // Their backends are one process, which kept the variables it started with: an extension whose own steps just went
+            // in went on saying they were missing.
+            services.extensionBackend.restart();
+        };
+        shutdown.push(followLiveEnvironment({ createdHash: services.config.sandbox.environmentHash, logger: services.logger, changed }).stop);
         inBackground("drift-sweep", () => services.driftSweep.start());
     }
 };

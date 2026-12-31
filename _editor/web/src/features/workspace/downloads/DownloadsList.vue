@@ -14,6 +14,8 @@ import { saveAddress, saveBlob } from "../../../lib/files/saveBlob";
 import { here, page } from "../../../lib/routes/links";
 import { useDownloads } from "../../../models/downloads/useDownloads";
 import { DOWNLOADS, taughtLine, useFiling } from "../../../models/downloads/useFiling";
+import { askInstall, canInstall } from "../../../models/install/installAsk";
+import { isDownloadedInstaller } from "../../../models/install/installers";
 import { useMessagesApi } from "../../../models/contacts/messagesApi";
 import { askSendTo } from "../../../models/send-to/sendToAsk";
 import { workspaceSend } from "../../../models/send-to/workspaceFiles";
@@ -65,6 +67,13 @@ const open = ({ path, from }: DownloadedFile): void => {
     } else if (from?.kind === `contact`) {
         goTo(here(page.contacts(from.contact)));
     }
+};
+// The sheet stands over the page, and the list under it gives way.
+const installs = ({ state, name, path, onPc }: DownloadedFile): boolean =>
+    canInstall.value && state === `here` && (path !== undefined || onPc === true) && isDownloadedInstaller(name);
+const install = ({ id, name, path = id }: DownloadedFile): void => {
+    emit(`done`);
+    askInstall({ path, name });
 };
 const send = ({ name, path, message, size }: DownloadedFile): void => {
     if (path !== undefined) {
@@ -195,8 +204,10 @@ const remove = ({ path }: DownloadedFile): Promise<void> =>
                     :file="file"
                     :removes="canWrite"
                     :moves="moves"
+                    :installs="installs(file)"
                     :taught="taught !== undefined && taught.path === file.path ? taughtLine(taught.rule) : undefined"
                     @open="open(file)"
+                    @install="install(file)"
                     @send="send(file)"
                     @save="save(file)"
                     @stop="stop(file)"

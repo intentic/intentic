@@ -12,15 +12,15 @@ export const WINDOWS_APPS = `intentic.windows-apps`;
 
 export const DEMO_PLACES: readonly AppPlaceInfo[] = [
     { place: `sandbox`, label: `Sandbox`, os: `linux`, online: true },
-    { place: `device:ada-pc`, label: `ada-pc`, os: `windows`, online: true },
+    { place: `device:ada-pc`, label: `ada-pc`, os: `windows`, online: true, files: [`.exe`, `.msi`] },
     // Asleep (runs.handler.ts's ada-air), and build-box with its "Run programs" switch off: rows say why, presses wait.
     { place: `device:ada-air`, label: `ada-air`, os: `macos`, online: false, block: `offline` },
     { place: `device:build-box`, label: `build-box`, os: `linux`, online: true, block: `switchOff` },
 ];
 
 export const demoSources = (loud: boolean): AppSourceStatus[] => [
-    { source: `debian`, label: `Linux apps`, files: [`.deb`] },
-    { source: `device`, label: `Your computers`, files: [`.exe`, `.msi`] },
+    { source: `debian`, label: `Linux apps`, files: [`.deb`, `.appimage`] },
+    { source: `device`, label: `Your computers`, files: [] },
     { source: WINDOWS_APPS, label: `Windows apps`, files: [`.exe`, `.msi`, `.zip`] },
     // Everything mode: a source whose backend is down is one quiet line over the rest of the catalog.
     ...(loud ? [{ source: `acme.flatpak-apps`, label: `Flathub apps`, files: [], problem: `its backend isn't running.` }] : []),

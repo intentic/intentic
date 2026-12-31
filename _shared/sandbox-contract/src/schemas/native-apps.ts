@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ModelRoleSchema } from "../models/model-roles.js";
 import { AgentRunPickSchema } from "./agent-run-pick.js";
+import { DownloadOriginSchema } from "./sends.js";
 
 // NATIVE APPS (2026-12-21): programs with a window of their own (Discord, GIMP, LibreOffice, a Windows installer's app),
 // installed into a PLACE: this sandbox, or one of the owner's own computers. The Apps view draws each place's installed
@@ -33,6 +34,9 @@ export type AppOs = z.infer<typeof AppOsSchema>;
 export const AppPlaceBlockSchema = z.enum(["offline", "agentTooOld", "switchOff"]);
 export type AppPlaceBlock = z.infer<typeof AppPlaceBlockSchema>;
 
+// The kind of file an installer or a package is, by its ending: ".exe", ".deb".
+export const AppFileTypeSchema = z.string().regex(/^\.[a-z0-9]{1,16}$/);
+
 export const AppPlaceInfoSchema = z.object({
     place: AppPlaceSchema,
     // "Sandbox", or the computer's own name.
@@ -41,6 +45,9 @@ export const AppPlaceInfoSchema = z.object({
     online: z.boolean(),
     // Set while it cannot take a press: asleep, a machine agent without app support, or its "Run programs" switch off.
     block: AppPlaceBlockSchema.optional(),
+    // The kinds of installer this computer runs itself, lowercase with the dot: [".exe", ".msi"] on Windows. Absent for the
+    // sandbox, whose sources say theirs, and for a computer whose agent takes none.
+    files: z.array(AppFileTypeSchema).optional(),
 });
 export type AppPlaceInfo = z.infer<typeof AppPlaceInfoSchema>;
 
@@ -249,6 +256,8 @@ export const AppJobSchema = z.object({
     error: z.string().max(500).optional(),
     // The source can start an agent on a failed job with its log (POST /apps/fix).
     fixable: z.boolean().default(false),
+    // The file it installs from, as the press named it, so wherever that file is shown its install is too.
+    file: z.string().optional(),
     startedAt: z.string(),
     updatedAt: z.string(),
 });
@@ -305,16 +314,46 @@ export const AppInstallSchema = z.object({
 });
 export type AppInstall = z.infer<typeof AppInstallSchema>;
 
+// A file already in the workspace (downloaded, uploaded through the view), relative to the workspace root; or one in the
+// Downloads of the PC this sandbox came with, by the id GET /downloads lists it under (`pc:<when>/<name>`).
+const AppFilePathSchema = z
+    .string()
+    .min(1)
+    .max(1000)
+    .refine((path) => !path.startsWith("/") && !path.split("/").includes(".."), "a path inside the workspace");
+
 export const AppInstallFileSchema = z.object({
     place: AppPlaceSchema,
-    // A file already in the workspace (uploaded through the view), relative to the workspace root.
-    path: z
-        .string()
-        .min(1)
-        .max(1000)
-        .refine((path) => !path.startsWith("/") && !path.split("/").includes(".."), "a path inside the workspace"),
+    path: AppFilePathSchema,
+    // Yes to what GET /apps/file said has to be added to the sandbox first (`support`). Without it such an install is refused.
+    support: z.boolean().optional(),
 });
 export type AppInstallFile = z.infer<typeof AppInstallFileSchema>;
+
+export const AppFileInputSchema = z.object({ path: AppFilePathSchema });
+export type AppFileInput = z.infer<typeof AppFileInputSchema>;
+
+// What a downloaded installer or package is (GET /apps/file), for the sheet a press on it opens. Its name, maker, version
+// and picture are what the file says of itself, which nobody checked; where it came from is what this sandbox wrote down.
+export const AppFileSchema = z.object({
+    // Its own name on disk, and how long it is.
+    file: z.string().min(1),
+    size: z.number().int().nonnegative(),
+    name: z.string().min(1).max(120),
+    publisher: z.string().max(120).optional(),
+    version: z.string().max(60).optional(),
+    mark: AppMarkSchema,
+    build: AppBuildSchema,
+    from: DownloadOriginSchema.optional(),
+    // The catalog's listing of what seems to be the same app: the better version where one runs here.
+    listing: AppListingIdSchema.optional(),
+    // Why no place could install it, in a sentence: it is for other processors, or it is not what its ending says.
+    problem: z.string().max(300).optional(),
+    // What this sandbox lacks for it, and adds first when the install is asked for with `support`: how much that is, where
+    // there is something to fetch, and whether the sandbox restarts for it.
+    support: z.object({ what: z.enum(["windows"]), bytes: z.number().int().positive().optional(), restarts: z.boolean() }).optional(),
+});
+export type AppFile = z.infer<typeof AppFileSchema>;
 
 export const AppKeyInputSchema = z.object({ key: AppKeySchema });
 export type AppKeyInput = z.infer<typeof AppKeyInputSchema>;

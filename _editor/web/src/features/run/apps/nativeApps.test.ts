@@ -69,6 +69,15 @@ const state = (over: Partial<AppsState> = {}): AppsState => ({
     ...over,
 });
 
+it(`draws an app under the name its install gives it, with nothing wrong yet, until the install is over`, () => {
+    const key = `wine:app:7z2409-x64`;
+    const half = installed({ key, place: `sandbox`, name: `7z2409-x64`, problem: `Its installer left nothing to open.` });
+    const docked = (phase: AppJob[`phase`]) => dockOf(state({ installed: [half], jobs: [job({ id: `1`, place: `sandbox`, key, name: `7-Zip`, phase })] }), `sandbox`);
+    expect(docked(`waiting`)).toMatchObject([{ key, name: `7-Zip`, problem: undefined, job: { phase: `waiting` } }]);
+    expect(docked(`failed`)).toMatchObject([{ key, name: `7-Zip`, problem: half.problem, job: undefined }]);
+    expect(docked(`done`)).toMatchObject([{ key, name: `7z2409-x64`, problem: half.problem, job: undefined }]);
+});
+
 it(`offers Windows builds to the sandbox alone, and only until something here has them`, () => {
     const source = (id: string) => ({ source: id, label: id, files: [] });
     expect(lacksWindows(state({ sources: [source(`debian`)] }), `sandbox`)).toBe(true);

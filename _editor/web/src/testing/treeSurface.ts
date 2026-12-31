@@ -200,7 +200,7 @@ export const treeSurface = (
             emptyDirs,
         });
         const verbs = createFileVerbs({
-            seams: unstubbed<FileVerbSeams>(`fileVerbSeams`, { store, uploads, say, sayDeleted, download, askConflict, send: undefined }),
+            seams: unstubbed<FileVerbSeams>(`fileVerbSeams`, { store, uploads, say, sayDeleted, download, askConflict, send: undefined, install: undefined }),
             byPath: rows.byPath,
             order: rows.orderedPaths,
             rootDir: () => rootDir,

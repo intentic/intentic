@@ -78,6 +78,12 @@ export const debField = async (file: string, field: string): Promise<string | un
     return code === 0 && value !== "" ? value : undefined;
 };
 
+/** What `file` says of a file, in one line. */
+export const fileWords = async (file: string): Promise<string | undefined> => {
+    const { code, stdout } = await ran("file", ["-b", "--", file]);
+    return code === 0 ? stdout.trim() : undefined;
+};
+
 /** Whether one Debian version is newer than another, as dpkg orders them. */
 export const newerVersion = async (one: string, other: string): Promise<boolean> =>
     (await ran("dpkg", ["--compare-versions", one, "gt", other])).code === 0;

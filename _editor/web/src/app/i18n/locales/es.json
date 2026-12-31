@@ -18977,7 +18977,8 @@
             "noPreview": "La vista previa no está disponible para este tipo de archivo.",
             "openHere": "Abrir aquí",
             "tooLarge": "Este archivo es demasiado grande para previsualizarlo aquí.",
-            "tooLargeSized": "Este archivo ocupa {size}, demasiado para previsualizarlo aquí."
+            "tooLargeSized": "Este archivo ocupa {size}, demasiado para previsualizarlo aquí.",
+            "installer": "Este archivo instala una aplicación."
         },
         "projectFocus": {
             "showOnly": "Mostrar solo este proyecto"
@@ -19722,6 +19723,44 @@
             "copyHere": "Copiarla aquí",
             "installedInSandbox": "Instaladas en el sandbox",
             "installedOn": "Instaladas en {place}"
+        },
+        "install": {
+            "title": "Instalar {name}",
+            "from": "De {site}",
+            "have": "Abrir el {name} que ya tienes",
+            "haveNote": "Ya instalado en este sandbox",
+            "forLinux": "{name} para Linux",
+            "fromCatalog": "{name} del catálogo",
+            "catalog": "Del catálogo",
+            "here": "Este archivo, en este sandbox",
+            "withWine": "La versión de Windows, ejecutada con Wine",
+            "adds": "Antes añade compatibilidad con Windows",
+            "addsSized": "Antes añade compatibilidad con Windows, {size}",
+            "restarts": "reinicia este sandbox",
+            "on": "Este archivo, en {place}",
+            "onNote": "Su instalador se abre en la pantalla de ese ordenador",
+            "onlyHere": "Se instala en este sandbox",
+            "onlyOn": "Se instala en {place}",
+            "askAgent": "Pedir a un agente",
+            "how": "Cómo obtenerlo",
+            "openOn": "Su instalador está abierto en la pantalla de {place}.",
+            "showInstaller": "Mostrar el instalador",
+            "hide": "Ocultar",
+            "done": "{name} está instalado",
+            "deleteInstaller": "Eliminar el instalador",
+            "deleted": "Instalador eliminado",
+            "showApps": "Mostrar en Apps",
+            "seeWhy": "Ver por qué",
+            "arrived": "{name} se ha descargado",
+            "read": "Leerlo antes",
+            "isRpm": "Un .rpm es un paquete para Fedora y openSUSE, y este sandbox usa Debian.",
+            "isFlatpak": "Este sandbox no instala aplicaciones Flatpak.",
+            "isSnap": "Este sandbox no instala aplicaciones Snap.",
+            "isMac": "Este archivo es para un Mac.",
+            "isStore": "Solo el propio Windows instala este tipo de paquete.",
+            "isScript": "Este instalador es un script. Se ejecuta en un terminal y pregunta allí.",
+            "notTaken": "Nada aquí instala este tipo de archivo.",
+            "agentPrompt": "He descargado {path} para instalar {name}. Haz que {name} funcione en este sandbox: con ese archivo si se puede usar aquí, o con la versión hecha para este sistema, de un sitio de confianza. Lee un script antes de ejecutarlo. Instálalo para que se abra desde la vista Apps y dime qué has hecho."
         }
     },
     "shareLinks": {

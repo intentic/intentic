@@ -76,6 +76,29 @@ export const rebuildUnasked = async (services: Services, hash: string | undefine
     return hosted ? HOSTED_IDLE_REBUILD : IDLE_REBUILD;
 };
 
+/** Whether steps added to this sandbox's image now would go into the running container without a restart. */
+export const addsWithoutRestart = async (services: Services): Promise<boolean> => {
+    const { sandbox } = services.config;
+    const host = sandbox.vm || sandbox.manager !== undefined || knownRebuildWaiter(services) === undefined ? undefined : await hostRunningSelf(services);
+    return (
+        host !== undefined &&
+        deviceSupports(services.hostHub.state(host).facts, DEVICE_FEATURE_LIVE_APPLY) &&
+        (await stagedUpdate(services.config.historyRoot)) === undefined &&
+        // What waits already goes in with them, or keeps them out.
+        (await liveApplyOf(services))?.eligible !== false
+    );
+};
+
+/**
+ * Asks for the restart onto the approved overlay `hash` for the person who pressed (`askedBy`, their email), at the next
+ * quiet moment; false where nothing here can ask for one, and it is theirs to start.
+ */
+export const restartWhenQuiet = async (services: Services, hash: string, askedBy: string | undefined): Promise<boolean> => {
+    const waiter = knownRebuildWaiter(services);
+    const host = waiter === undefined ? undefined : hostedSelfChangeable(services.config) ? HOSTED_MACHINE : await hostRunningSelf(services);
+    return waiter !== undefined && host !== undefined && (await waiter.ask({ host, hash, askedBy })) !== "unnamed";
+};
+
 // Past this the build is left to finish by itself: the Environment card goes on saying where it is.
 const LIVE_WAIT_MS = 30 * 60_000;
 

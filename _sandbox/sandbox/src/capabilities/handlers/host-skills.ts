@@ -31,7 +31,7 @@ Each tool's own description says what it takes and which switch it needs. By job
 | the web | \`browser_open\` and the other \`browser_*\` |
 | the screen | \`screenshot\` \`list_windows\` \`focus_window\` \`open\` \`ui_elements\` \`ui_act\` \`device\` (mouse and keyboard) \`clipboard\` |
 | a program that keeps running | \`app_start\` \`app_status\` \`app_logs\` \`app_stop\` |
-| installed apps | \`installed_apps\` \`launch_app\` \`install_app\` \`uninstall_app\` \`app_job\` \`cancel_app_job\` |
+| installed apps | \`installed_apps\` \`launch_app\` \`install_app\` \`install_app_file\` \`uninstall_app\` \`app_job\` \`cancel_app_job\` |
 | a phone or watch attached to it | \`android_devices\` and the other \`android_*\` |
 | the Intentic sandboxes on it | \`list_sandboxes\` \`sandbox_logs\` \`manage_sandbox\` \`swap_sandbox\` \`reshape_sandbox\` \`remove_sandbox\`; \`inspect_sandbox\` reads another one's conversations and diagnostics, instead of \`docker exec\` |
 | its Docker compose stacks | \`list_stacks\` \`stack_action\` \`stack_logs\`; a workspace repository goes there with the Deployments extension's \`deploy_to_device\`, since \`deploy_stack\` takes only a folder the sandbox staged |

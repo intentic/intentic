@@ -3,9 +3,12 @@
 <script setup lang="ts">
 import { Icon, ProgressRing, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { basename } from "@intentic/ui/path";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasDownloads, useDownloads } from "../../../models/downloads/useDownloads";
+import { tellArrivedInstallers } from "../../../models/install/arrivedInstallers";
+import { askInstall, canInstall } from "../../../models/install/installAsk";
 import { isPage } from "../../../lib/routes/links";
 import DownloadsList from "./DownloadsList.vue";
 import FilingDialog from "./FilingDialog.vue";
@@ -14,23 +17,31 @@ const { size = `md`, round = false, cross = `end` } = defineProps<{ size?: `md` 
 const open = defineModel<boolean>("open", { default: false });
 
 const t = useT();
-const { arriving, ring } = useDownloads();
+const { files, arriving, ring } = useDownloads();
+tellArrivedInstallers(files);
 const label = computed(() =>
     arriving.value.length === 0
         ? t(`browsers.tools.downloads`)
         : t(`browsers.tools.downloading`, { count: arriving.value.length }, arriving.value.length),
 );
 
-// Asked for by the page's address, which the PC's own browser opens here (the desktop app's browser/downloads/filed.rs).
+// Asked for by the page's address, which the PC's own browser opens here (the desktop app's browser/downloads/filed.rs). An
+// installer pressed there is its sheet; to a reader who cannot install, the list with it.
 const route = useRoute();
 const router = useRouter();
+const asks = (key: string): unknown => (isPage(route, `workspace`) ? route.query[key] : undefined);
 watch(
-    () => isPage(route, `workspace`) && route.query[`show`] === `downloads`,
-    (asked) => {
-        if (asked) {
-            open.value = true;
-            void router.replace({ query: { ...route.query, show: undefined } });
+    [() => asks(`show`) === `downloads`, () => asks(`install`), canInstall],
+    ([shows, installer, can]) => {
+        const installs = can && typeof installer === `string`;
+        if (!shows && !installs) {
+            return;
         }
+        open.value = !installs;
+        if (installs) {
+            askInstall({ path: installer, name: basename(installer) });
+        }
+        void router.replace({ query: { ...route.query, show: undefined, ...(installs ? { install: undefined } : {}) } });
     },
     { immediate: true },
 );

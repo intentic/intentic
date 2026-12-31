@@ -1,9 +1,10 @@
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeviceAppManager } from "@intentic/sandbox-contract/schemas/device-apps";
 import { grantWith } from "../../device-testing.js";
 import { ScopeError } from "../../policy.js";
+import { sandboxRunsDir } from "../programs/artifacts.js";
 import type { PlatformApp } from "./app-reading.js";
 import { type AppLedger, fileLedger } from "./app-ledger.js";
 import { appTools } from "./app-tools.js";
@@ -136,10 +137,13 @@ test("the ledger is a file only this account reads, and an unreadable one rememb
     expect((await fileLedger(path).read()).size).toBe(0);
 });
 
-const toolsOver = () => {
-    const { platform, state } = fakePlatform([appOf("gimp", "GIMP")]);
+const SANDBOX_URL = "https://sandbox-0123456789ab.example.com";
+
+const toolsOver = (over: Partial<AppsPlatform> = {}) => {
+    const { platform: fake, state } = fakePlatform([appOf("gimp", "GIMP")]);
+    const platform = { ...fake, ...over };
     const apps = createNativeApps({ platform, ledger: newLedger() });
-    const tools = new Map(appTools(() => apps).map((entry) => [entry.name, entry]));
+    const tools = new Map(appTools(() => SANDBOX_URL, () => apps).map((entry) => [entry.name, entry]));
     const call = async (name: string, args: unknown, scopes = grantWith(["programs"])) => {
         const found = tools.get(name);
         if (found === undefined) {
@@ -173,4 +177,51 @@ test("an install answers its job at once, and app_job follows it to its end", as
     expect(JSON.stringify(await call("app_job", { id }))).toContain('\\"phase\\":\\"done\\"');
     await expect(call("app_job", { id: "job-gone" })).rejects.toThrow('No job "job-gone" on this computer');
     expect(await call("install_app", { manager: "flatpak", package: "bad id; rm -rf /", name: "GIMP" })).toMatchObject({ isError: true });
+});
+
+test("an installer this sandbox sent is run here, and the app it leaves is the one that was not there before", async () => {
+    const opened: string[] = [];
+    const { platform, state } = fakePlatform([appOf("updater", "Updater")]);
+    const apps = createNativeApps({
+        platform: {
+            ...platform,
+            filePlan: (file) => async (io) => {
+                io.set({ phase: "waiting", waiting: "installer" });
+                opened.push(file);
+                // Its helper comes first and is not the app.
+                state.apps.push(appOf("helper", "Tool Uninstaller"), appOf("tool", "Tool"));
+            },
+        },
+        ledger: newLedger(),
+    });
+    const job = apps.installFile({ path: "/runs/setup.exe", name: "tool" });
+    expect(job).toMatchObject({ op: "install", name: "tool", phase: "queued" });
+    await apps.idle();
+    expect(opened).toEqual(["/runs/setup.exe"]);
+    expect(apps.job(job.id)).toMatchObject({ phase: "done", app: "tool" });
+});
+
+test("only a Windows installer out of this sandbox's own folder is run, and only under the programs switch", async () => {
+    const opened: string[] = [];
+    const { call, apps } = toolsOver({ filePlan: (file) => async () => void opened.push(file) });
+    const runs = join(sandboxRunsDir(SANDBOX_URL), "installers", "0123456789ab");
+    await mkdir(runs, { recursive: true });
+    try {
+        const setup = join(runs, "Tool Setup.exe");
+        await writeFile(setup, "MZ");
+        await writeFile(join(runs, "tool.sh"), "");
+        const install = async (path: string, scopes = grantWith(["programs"])) => await call("install_app_file", { path, name: "Tool" }, scopes);
+        await expect(install(setup, grantWith(["shell"]))).rejects.toThrow(ScopeError);
+        await expect(install(join(runs, "..", "..", "..", "sandbox-other", "setup.exe"))).rejects.toThrow("is not a file this sandbox sent");
+        await expect(install(join(runs, "tool.sh"))).rejects.toThrow("Only these are installed from a file here: .exe, .msi.");
+        await expect(install(join(runs, "gone.msi"))).rejects.toThrow("send it again");
+        expect(opened).toEqual([]);
+        expect(await install(setup)).toMatchObject({ isError: false });
+        await apps.idle();
+        expect(opened).toEqual([setup]);
+        // Linux and macOS install with a package manager.
+        await expect(toolsOver().call("install_app_file", { path: setup, name: "Tool" })).rejects.toThrow("runs no installers sent to it");
+    } finally {
+        await rm(sandboxRunsDir(SANDBOX_URL), { recursive: true, force: true });
+    }
 });

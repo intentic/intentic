@@ -7971,6 +7971,11 @@
       "title": "Let an agent create sandboxes"
     },
     {
+      "id": "install-downloaded-app",
+      "oneLiner": "Press an installer in Downloads or in Files and it installs, as it would on any computer.",
+      "title": "Install an app you downloaded"
+    },
+    {
       "id": "install-extension",
       "oneLiner": "Add screens, connection cards, agent tools or background jobs to a sandbox, as one package with one switch.",
       "title": "Install an extension"

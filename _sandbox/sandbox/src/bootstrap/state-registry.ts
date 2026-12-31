@@ -99,6 +99,7 @@ import { contactTasksDocument, contactTasksStep } from "../links/contacts/contac
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { appInstallsDocument } from "../native-apps/debian/kept-installs.js";
+import { waitingInstallsDocument } from "../needs/app-installers/file-installs-here.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { noteUsesDocument } from "../notes/note-uses.js";
 import { orgJoinedDocument } from "../org/org-ownership.js";
@@ -309,14 +310,15 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     loopDesignsDocument,
     loopsDocument,
     appInstallsDocument,
+    waitingInstallsDocument,
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
     hostEnrollmentsDocument,
-    hostPairConsumedDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
     runnerEnrollmentsDocument,
@@ -367,10 +369,10 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
-    secretProgramGuardsDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
     sandboxSecretsDocument,

@@ -3,6 +3,7 @@ import {
     type AppFit,
     type AppKeyInput,
     type AppListing,
+    type AppPlace,
     type AppPlaceInfo,
     type AppsState,
     type AppSourceAnswer,
@@ -12,6 +13,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
+import { linuxCatalog, listingOf } from "./debian/linux-catalog.js";
 import { AppRefusal, type AppSource } from "./source.js";
 import { debianSourceOf } from "./sources/debian-source.js";
 import { createDeviceSource } from "./sources/device-source.js";
@@ -77,12 +79,14 @@ const NOTHING: AppSourceAnswer = { listings: [], fits: [], installed: [], jobs: 
 
 export interface NativeApps {
     state(): Promise<AppsState>;
+    // Every listing the last read had, or before one the daemon's own catalog.
+    listings(): readonly AppListing[];
     // The source a press goes to, by its id; refused when there is none by that id.
     source(id: string): Promise<AppSource>;
     // The source an installed app belongs to, by its key's prefix.
     sourceOfKey(input: AppKeyInput): Promise<AppSource>;
-    // The source that installs this kind of file, by its extension.
-    sourceOfFile(path: string): Promise<AppSource>;
+    // The source that installs this kind of file in `place`: the one that takes its ending here, the computers' own there.
+    sourceOfFile(path: string, place: AppPlace): Promise<AppSource>;
 }
 
 export interface NativeAppsSources {
@@ -92,7 +96,7 @@ export interface NativeAppsSources {
     readonly extensions: () => Promise<AppSource[]>;
 }
 
-export const nativeAppsSources = (services: Services): NativeAppsSources => ({
+const nativeAppsSources = (services: Services): NativeAppsSources => ({
     debian: debianSourceOf(services),
     device: createDeviceSource(services),
     extensions: async () => (await Promise.all([createExtensionSources(services), createViewSources(services)])).flat(),
@@ -133,6 +137,7 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
     // Each source's last good answer and second-pass fits, by its id: what stands when a later read fails.
     const lastAnswers = new Map<string, AppSourceAnswer>();
     const lastFits = new Map<string, readonly AppFit[]>();
+    let lastListings: readonly AppListing[] | undefined;
 
     return {
         state: async () => {
@@ -156,6 +161,7 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
                 }),
             );
             const listings = mergeListings(answers.map(({ answer }) => answer));
+            lastListings = listings;
             const listed = new Set(listings.map((listing) => listing.id));
             const second = await Promise.all(
                 list.map(async (source, index) => {
@@ -182,9 +188,13 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
                 sources: answers.map(({ status }) => status),
             };
         },
+        listings: () => lastListings ?? linuxCatalog().map(listingOf),
         source: find,
         sourceOfKey: async ({ key }) => find(key.slice(0, key.indexOf(":"))),
-        sourceOfFile: async (path) => {
+        sourceOfFile: async (path, place) => {
+            if (place !== SANDBOX_PLACE) {
+                return sources.device;
+            }
             const dot = path.lastIndexOf(".");
             const type = dot === -1 ? "" : path.slice(dot).toLowerCase();
             const list = await all();
@@ -196,4 +206,14 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
             return taker;
         },
     };
+};
+
+// one per composed Services, collected with it.
+const made = new WeakMap<Services, NativeApps>();
+
+/** The daemon's apps, one for its routes and for what goes on with them at boot. */
+export const nativeAppsOf = (services: Services): NativeApps => {
+    const apps = made.get(services) ?? createNativeApps(nativeAppsSources(services));
+    made.set(services, apps);
+    return apps;
 };

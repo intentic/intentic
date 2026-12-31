@@ -46,6 +46,8 @@ export interface TreeMenuHost {
     readonly download?: (paths: readonly string[]) => void;
     // Asks an agent about this file.
     readonly ask?: (path: string) => void;
+    // What installs the app this file is the installer of; undefined for any other file.
+    readonly install?: (path: string) => (() => void) | undefined;
     // Puts these workspace paths on the clipboard as text.
     readonly copyPaths?: (paths: readonly string[]) => void;
     // What an entry is, for one of a selection that is not the row pressed.
@@ -70,14 +72,14 @@ const editsHere = (rules: TreeMenuHost[`rules`], dir: string, named: readonly st
 
 // The verbs that need an entry to act on, each undefined where the surface lacks it or the menu has no target. `selected`
 // is the selection the menu was opened in, when it was opened on one.
-type EntryOnlyVerbs = Pick<EntryVerbs, "extract" | "download" | "ask" | "copyPath" | "send">;
+type EntryOnlyVerbs = Pick<EntryVerbs, "extract" | "download" | "ask" | "install" | "copyPath" | "send">;
 const entryVerbsFor = (
     host: TreeMenuHost,
     target: WorkspaceTreeEntry | undefined,
     selected: readonly string[] | undefined,
     editable: boolean,
 ): EntryOnlyVerbs => {
-    const { extract, download, ask, copyPaths, send } = host;
+    const { extract, download, ask, install, copyPaths, send } = host;
     if (target === undefined) {
         return {};
     }
@@ -90,6 +92,7 @@ const entryVerbsFor = (
         // The selection it was opened in, the private entries left out as every bulk verb leaves them; else the one row.
         download: download === undefined ? undefined : () => download(selected === undefined ? [target.path] : host.rules.unlockedOnly([...selected])),
         ask: ask === undefined ? undefined : () => ask(target.path),
+        install: target.type === `file` ? install?.(target.path) : undefined,
         copyPath: copyPaths === undefined ? undefined : () => copyPaths(selected ?? [target.path]),
         // A link opens the file to whoever holds it, so it is a writer's to make; sending it is a reader's too.
         send: send?.((selected === undefined ? [target.path] : host.rules.unlockedOnly([...selected])).map(fileOf), editable),

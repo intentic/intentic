@@ -2,7 +2,7 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import type { DeviceAppsContext, DeviceSourceServices } from "../device/device-context.js";
 import { type DeviceMachine, deviceMachine } from "../device/device-machine.js";
 import { devicesSeen, placeOf } from "../device/device-places.js";
-import { cancelOn, fixOf, installOn, openOn, removeOn } from "../device/device-presses.js";
+import { cancelOn, fixOf, installFileOn, installOn, openOn, removeOn } from "../device/device-presses.js";
 import { newReadings } from "../device/device-readings.js";
 import { fitsFor, stateOf } from "../device/device-state.js";
 import type { AppSource } from "../source.js";
@@ -43,11 +43,13 @@ export const createDeviceSource = (services: DeviceSourceServices, deps: DeviceS
     return {
         id: "device",
         label: "Your computers",
+        // Said by each computer for itself (`AppPlaceInfo.files`): what the view reads here is what installs in the sandbox.
         files: [],
         places: async () => (await devicesSeen(services)).map(placeOf),
         state: async (places) => await stateOf(context, places),
         fitsFor: async (listings, places) => fitsFor(context, listings, places),
         install: async (input) => await installOn(context, input),
+        installFile: async (input, installing) => await installFileOn(context, input, installing),
         open: async ({ key }) => await openOn(context, key),
         remove: async ({ key }) => await removeOn(context, key),
         cancel: async ({ id }) => await cancelOn(context, id),

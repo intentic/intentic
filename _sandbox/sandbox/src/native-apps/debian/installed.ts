@@ -104,7 +104,7 @@ const listingOfEntry = (catalog: readonly CatalogApp[], id: string): { readonly 
 // A colour for an app the catalog does not know, the same one every time for the same name.
 const PALETTE = ["#4F6D7A", "#6A4C93", "#1982C4", "#8AC926", "#FF595E", "#C05621", "#2B6CB0", "#2F855A", "#B83280", "#4A5568"] as const;
 
-const colorOf = (name: string): string => {
+export const colorOf = (name: string): string => {
     let hash = 0;
     for (const char of name) {
         hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;

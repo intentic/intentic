@@ -183,6 +183,12 @@ export const DEMO_STATES = {
         what: `the files that arrived in the sandbox (Files and the browser, the button with the tray): nothing yet; or (mode desk, whose folders they go to) enough of them for filing to be offered, being looked at, looked at, and filed as they come; pc is the offer in the sandbox an Intentic OS came with, over what that PC downloaded`,
         at: `daemon/sends/filing.ts`,
     },
+    installs: {
+        key: `intentic.demo.installs`,
+        values: [`ready`, `support`, `restarts`, `pc`],
+        what: `apps' installers among the Downloads (Files and the browser), each opening the install sheet (workspace?installs=ready&install=downloads/DiscordSetup.exe): in a sandbox that runs Windows ones, that adds what they need first, that restarts for it, or over what an Intentic OS PC downloaded`,
+        at: `daemon/apps/installers.ts`,
+    },
     copies: {
         key: `intentic.demo.copies`,
         values: [

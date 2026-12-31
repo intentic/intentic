@@ -132,6 +132,23 @@ pub(super) fn said() -> Filed {
         .unwrap_or_default()
 }
 
+/// What that sandbox knows `one` as: its path in the workspace, or in the person's Downloads what its list has it under
+/// (filing/pc/pc-desk.ts there). None where it says nothing of them, and of one it does not have.
+pub(super) fn known_as(one: &Download) -> Option<String> {
+    let held = held();
+    let held = held.as_ref()?;
+    called(one, &held.folder, held.said.as_ref()?, one.file.exists())
+}
+
+/// Pure.
+fn called(one: &Download, folder: &Path, said: &Filed, is_here: bool) -> Option<String> {
+    if !is_here {
+        return said.path(one);
+    }
+    let is_told = one.private.is_none() && one.file.parent() == Some(folder);
+    is_told.then(|| format!("pc:{}/{}", one.at, name_of(&one.file)))
+}
+
 /// The list is `list` now: the sandbox is told what is news to it.
 #[cfg(target_os = "linux")]
 pub(super) fn note(list: &[Download]) {
@@ -210,13 +227,30 @@ fn page_on(sandbox: &str, path: Option<&str>) -> String {
     format!("/s/{sandbox}/workspace/{}", path.join("/"))
 }
 
-/// Shows `path` of the workspace of the sandbox this computer came with, in a tab of window `label`.
-pub fn show(app: &AppHandle, label: &str, path: Option<&str>) -> Result<(), String> {
+/// Where the page that installs the app in `there` is, a file as [`known_as`] has it. Its files with what arrived are what
+/// a sandbox from before 2026-12-31 makes of it. Pure.
+fn install_on(sandbox: &str, there: &str) -> String {
+    let there = super::send::encoded(there);
+    format!("/s/{sandbox}/workspace?show=downloads&install={there}")
+}
+
+/// The page of the sandbox this computer came with that `page` names of it, in a tab of window `label`.
+fn go(app: &AppHandle, label: &str, page: impl Fn(&str) -> String) -> Result<(), String> {
     let own = crate::own_sandbox::own(app)
         .filter(|own| own.making.is_none())
         .ok_or("This PC's own sandbox is not there now.")?;
-    editor::open(app, label, &page_on(&own.id, path), None);
+    editor::open(app, label, &page(&own.id), None);
     Ok(())
+}
+
+/// Shows `path` of the workspace of the sandbox this computer came with, in a tab of window `label`.
+pub fn show(app: &AppHandle, label: &str, path: Option<&str>) -> Result<(), String> {
+    go(app, label, |sandbox| page_on(sandbox, path))
+}
+
+/// Has the app in `there` installed, asked in a tab of window `label`.
+pub(super) fn show_install(app: &AppHandle, label: &str, there: &str) -> Result<(), String> {
+    go(app, label, |sandbox| install_on(sandbox, there))
 }
 
 /// Whether what is downloaded is filed, by the sandbox this computer came with; none where there is no such sandbox to say.
@@ -317,5 +351,31 @@ mod tests {
             "/s/abc/workspace/money/Rent%20%26%20co%20%281%29.pdf"
         );
         assert_eq!(page_on("abc", None), "/s/abc/workspace?show=downloads");
+        assert_eq!(
+            install_on("abc", "pc:7/Kiln & co (1).exe"),
+            "/s/abc/workspace?show=downloads&install=pc%3A7%2FKiln%20%26%20co%20%281%29.exe"
+        );
+    }
+
+    #[test]
+    fn an_installer_is_known_to_the_sandbox_by_where_it_has_it() {
+        let folder = Path::new("/d");
+        let said: Filed = serde_json::from_str(
+            r#"{"filing":"on","files":[{"name":"a.exe","at":7,"path":"tools/a.exe"}]}"#,
+        )
+        .unwrap();
+        let mut downloads = Downloads::load(PathBuf::from("/nowhere/downloads.json"));
+        let mut one = |file: &str, private: Option<&str>| {
+            downloads.begin(file.into(), None, private.map(Into::into), 7);
+            downloads.list[0].clone()
+        };
+        let here = one("/d/a.exe", None);
+        let known = |one: &Download, is_here| called(one, folder, &said, is_here);
+        assert_eq!(known(&here, true).as_deref(), Some("pc:7/a.exe"));
+        assert_eq!(known(&here, false).as_deref(), Some("tools/a.exe"));
+        // Outside the folder, a private window's, and one that is nowhere any more.
+        assert_eq!(known(&one("/other/a.exe", None), true), None);
+        assert_eq!(known(&one("/d/b.exe", Some("browser-4")), true), None);
+        assert_eq!(known(&one("/d/c.exe", None), false), None);
     }
 }

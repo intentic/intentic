@@ -12,6 +12,7 @@ export interface PhoneFileVerbs {
     // Each is left out where it cannot be done from here, and its row with it.
     readonly ask?: (() => void) | undefined;
     readonly send?: WorkspaceSend | undefined;
+    readonly install?: (() => void) | undefined;
     readonly download: () => void;
     // The open file's own: its text on the clipboard, and what the page around it can do with it.
     readonly copyContents?: (() => void) | undefined;
@@ -47,6 +48,7 @@ export const phoneFileActions = ({ entry, locked, changeable, verbs }: PhoneFile
     }
     const { comments } = verbs;
     return [
+        ...row(`install`, t(`run.apps.install`), `apps`, verbs.install),
         ...row(`ask`, t(`local.entryMenu.askAgent`), `robot`, entry.type === `file` ? verbs.ask : undefined),
         ...(verbs.send === undefined ? [] : row(`send`, verbs.send.label, `send`, () => verbs.send?.run())),
         ...row(`download`, entry.type === `dir` ? t(`workspace.entryMenu.downloadZip`) : t(`ui.action.download`), `download`, verbs.download),

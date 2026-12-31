@@ -25,6 +25,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
 import { startAgent, startFix } from "../../../models/fleet/agentActions";
+import { askInstall, canInstall } from "../../../models/install/installAsk";
 import type { RunPress } from "../../../models/fleet/presses/runPress";
 import { showById } from "../../../models/fleet/useAgents-actions";
 import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
@@ -265,12 +266,18 @@ export function useAppPresses(router: Router) {
             });
         },
         ...agentPresses(router, press),
-        // An installer or package from this computer: into the workspace, then to whichever source takes its kind.
+        // An installer or package from this computer: into the workspace, then the sheet that says what it is and where it can go
+        // (install/InstallSheet.vue), or straight to whichever source takes its kind.
+        // A sandbox from before that sheet (2026-12-31) says nothing of a file, and installs it as it always has.
         installFile: (file: File, place: AppPlace): void =>
             press(pressKey.file(place), t(`run.apps.installingFile`, { name: file.name }), t(`run.apps.couldntInstallFile`, { name: file.name }), async () => {
                 const path = uploadPath(file);
                 await sandboxRawUpload(`POST /workspace/upload`, file, { query: { path } });
-                await sandboxRpc.nativeApps.installFile({ place, path });
+                if (canInstall.value) {
+                    askInstall({ path, name: file.name });
+                } else {
+                    await sandboxRpc.nativeApps.installFile({ place, path });
+                }
             }),
     };
 }

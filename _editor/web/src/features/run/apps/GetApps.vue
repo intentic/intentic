@@ -9,6 +9,8 @@ import { type AgentRunChoice, Button, EmptyState, Icon, SearchBar, Section, Segm
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { canInstall } from "../../../models/install/installAsk";
+import { INSTALLER_TYPES } from "../../../models/install/installers";
 import { listingSetUp, WINDOWS_APPS_LISTING } from "../../../workbench/views/listedViews";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
@@ -80,7 +82,8 @@ const forPlace = computed({ get: () => place?.place ?? ``, set: (next: string) =
 const picker = ref<HTMLInputElement>();
 // A phone has no installer to hand over: what it can install from a file is on the computer the file is on.
 const { mobile } = useDevice();
-const accept = computed(() => acceptedFiles(state).join(`,`));
+// With a sheet to say what can be done with one, whichever it is.
+const accept = computed(() => [...new Set([...acceptedFiles(state), ...(canInstall.value ? INSTALLER_TYPES : [])])].join(`,`));
 const askAgent = (run: AgentRunChoice | undefined): void => {
     if (place !== undefined) {
         presses.askInstall(search.value.trim(), place, run);

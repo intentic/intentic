@@ -101,6 +101,20 @@ export const InstallAppArgsSchema = z
     .strict();
 export type InstallAppArgs = z.infer<typeof InstallAppArgsSchema>;
 
+// install_app_file's: an installer this sandbox sent here (schemas/device-artifacts.ts), by the path its staging answered.
+export const InstallAppFileArgsSchema = z
+    .object({
+        path: z.string().min(1).max(4096),
+        name: z.string().min(1).max(200),
+        listing: AppListingIdSchema.optional(),
+    })
+    .strict();
+export type InstallAppFileArgs = z.infer<typeof InstallAppFileArgsSchema>;
+
+// The kinds of installer a computer runs from a file, by its system: those that bring a wizard of their own. A computer
+// says it takes them with the `app-files` feature (hosts.ts).
+export const DEVICE_INSTALLER_FILES = { windows: [".exe", ".msi"], linux: [], macos: [] } as const satisfies Record<z.infer<typeof AppOsSchema>, readonly string[]>;
+
 export const DeviceAppArgsSchema = z.object({ app: DeviceAppIdSchema }).strict();
 export const DeviceAppJobArgsSchema = z.object({ id: DeviceAppJobIdSchema }).strict();
 

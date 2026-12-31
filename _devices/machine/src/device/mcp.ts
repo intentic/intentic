@@ -553,7 +553,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     // The self-hosted CI runners here, for the Pipelines view (tools/ci-runners/ci-runners.ts); off Linux each says so.
     ...ciRunnerTools(),
     // The programs with a window here, for the Apps view's dock and Get apps (tools/native-apps/app-tools.ts).
-    ...appTools(),
+    ...appTools(callerSandbox),
     // os_status, os_update, os_rollback, os_reboot and os_channel, on Intentic OS only (tools/os/os.ts).
     ...osTools(),
     // Its network, sound, screens, keyboard and drives, on Intentic OS only (tools/os/settings.ts).

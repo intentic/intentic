@@ -9,6 +9,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "activity.jsonl", portability: "carry" },
     { path: "agent-envelopes.json", portability: "carry" },
     { path: "app-homes.json", portability: "derived" },
+    { path: "app-installs/after-restart.json", portability: "carry" },
     { path: "app-installs/installs.json", portability: "carry" },
     { path: "approval-decisions.json", portability: "identity", note: "Approve again from Approvals anything that was approved and had not run yet." },
     { path: "audit/checkpoint.json", portability: "carry" },

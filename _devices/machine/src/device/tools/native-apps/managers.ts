@@ -253,6 +253,54 @@ export const windowsUninstaller =
         assertDone("Its uninstaller", outcome);
     };
 
+// How Windows says its administrator prompt was answered no, and Windows Installer that its own wizard was closed, or that
+// all went well but for a restart to come.
+const DECLINED = 1223;
+const MSI = { cancelled: 1602, busy: 1618, restartsNow: 1641, restartLater: 3010 } as const;
+
+// Opened as a double-click opens it, so one that needs an administrator asks for one itself. Waited on alone: an installer
+// that ends by starting its app would otherwise count as running until that app is closed.
+const openAndWait = (program: string, args: string): string =>
+    [
+        "$i = New-Object System.Diagnostics.ProcessStartInfo",
+        `$i.FileName = ${psText(program)}`,
+        `$i.Arguments = ${psText(args)}`,
+        "$i.UseShellExecute = $true",
+        "try { $p = [System.Diagnostics.Process]::Start($i) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; " +
+            `if ($e.NativeErrorCode -eq ${String(DECLINED)}) { exit ${String(DECLINED)} }; [Console]::Error.WriteLine($e.Message); exit 1 }`,
+        "if ($null -eq $p) { exit 0 }",
+        "$p.WaitForExit()",
+        "exit $p.ExitCode",
+    ].join("; ");
+
+/** An installer the sandbox sent, run as the computer's own person would: its wizard on their screen, theirs to answer. */
+export const windowsInstaller =
+    (file: string): JobPlan =>
+    async (io) => {
+        const msi = /\.msi$/iu.test(file);
+        const open = { phase: "waiting", waiting: "installer", detail: "Its installer is open on this computer's screen" } as const;
+        io.set(open);
+        const outcome = await io.run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", msi ? openAndWait("msiexec.exe", `/i "${file}"`) : openAndWait(file, "")], {
+            look: async () => ((await consentShowing()) ? { phase: "waiting", waiting: "elevation" } : open),
+            finishes: true,
+            timeoutMs: STEP_MS,
+        });
+        switch (outcome.exitCode) {
+            case MSI.restartsNow:
+            case MSI.restartLater:
+                io.note("It asks for a restart of Windows to finish.");
+                return;
+            case DECLINED:
+                throw new JobFailure("Windows' administrator prompt was declined on this computer.");
+            case MSI.cancelled:
+                throw new JobFailure("The installer was closed before it finished.");
+            case MSI.busy:
+                throw new JobFailure("Another installation is running on this computer: try again when it ends.");
+            default:
+                assertDone("Its installer", outcome);
+        }
+    };
+
 /* FLATPAK */
 
 const FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo";

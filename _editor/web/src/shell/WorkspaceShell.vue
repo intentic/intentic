@@ -41,7 +41,9 @@ import { removeSandboxNeeded } from "../models/sandbox/removal/removeSandbox";
 import { conversationSettingsAsk } from "../models/fleet/presses/conversationSettings";
 import { undoLandedAsk } from "../models/fleet/presses/undoLanded";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
+import { installAsk } from "../models/install/installAsk";
 import { sendToAsk } from "../models/send-to/sendToAsk";
+import { isInstalling } from "../features/run/apps/install/installing";
 import { shownChanges } from "../models/workspace/changes/shownChanges";
 import { followedSetups, newSandboxBusy, newSandboxGeneration, newSandboxShownBy, setupToTakeUp } from "../features/home/newSandbox/newSandbox";
 import { tellHomeRuns } from "../features/home/homeProcesses";
@@ -71,6 +73,8 @@ const NewSandboxHost = defineAsyncComponent(() => loadChunk(loadNewSandboxHost))
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../features/share-links/ShareLinkHost.vue`)));
 // Its one "Send to…" (models/send-to/sendToAsk.ts), likewise.
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../features/send-to/SendToHost.vue`)));
+// Its one install sheet (models/install/installAsk.ts), and the installs that go on once it is put away.
+const InstallHost = defineAsyncComponent(() => loadChunk(() => import(`../features/run/apps/install/InstallHost.vue`)));
 // Its one set of changed files read over a page (models/workspace/changes/shownChanges.ts), likewise.
 const ShownChangesHost = defineAsyncComponent(() => loadChunk(() => import(`../features/workspace/changes/shown/ShownChangesHost.vue`)));
 // Its one dialog of a conversation's settings (models/fleet/presses/conversationSettings.ts), likewise.
@@ -197,6 +201,7 @@ tellHomeRuns();
     <NewSandboxHost v-if="newSandboxHosted" :key="newSandboxGeneration" />
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
+    <InstallHost v-if="installAsk || isInstalling" />
     <ShownChangesHost v-if="shownChanges" />
     <ConversationSettingsHost v-if="conversationSettingsAsk" />
     <UndoLandedHost v-if="undoLandedAsk" />

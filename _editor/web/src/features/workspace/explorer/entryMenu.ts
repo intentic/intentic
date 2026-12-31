@@ -35,6 +35,8 @@ export interface EntryVerbs {
     readonly download?: () => void;
     // Asks an agent about the one file right-clicked: the desktop app's way from a folder on this computer to an agent.
     readonly ask?: () => void;
+    // Installs the app the one file right-clicked is the installer of.
+    readonly install?: () => void;
     // A copy of each entry beside itself, under a free name.
     readonly duplicate?: () => void;
     // What was copied, moved here instead (a Mac's ⌥⌘V); offered only while the clipboard holds a copy.
@@ -173,6 +175,10 @@ const copyPathRow = ({ target, multi, count, verbs }: EntryMenuInput): MenuItem[
 const askRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
     target?.type === `file` && !multi && verbs.ask !== undefined ? [{ label: t(`local.entryMenu.askAgent`), icon: `robot`, command: verbs.ask }] : [];
 
+// What an installer is for, so it stands before everything that is true of any file.
+const installRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
+    target?.type === `file` && !multi && verbs.install !== undefined ? [{ label: t(`run.apps.install`), icon: `apps`, command: verbs.install }] : [];
+
 // A download changes nothing, so a reader keeps it.
 const readOnlyMenu = (input: EntryMenuInput): MenuItem[] => {
     const { head = [], lead = [], tail = [] } = input;
@@ -261,5 +267,5 @@ export const entryMenuItems = (input: EntryMenuInput): MenuItem[] => {
     }
     const { target, multi, head = [], lead = [], tail = [] } = input;
     const own = multi || target?.type === `file` ? [] : lead;
-    return menuGroups(quickRow(handVerbs(input)), [...head, ...askRow(input)], folderRows(input), own, carryRows(input), tail, input.kept ? [keptNote()] : []);
+    return menuGroups(quickRow(handVerbs(input)), [...head, ...installRow(input), ...askRow(input)], folderRows(input), own, carryRows(input), tail, input.kept ? [keptNote()] : []);
 };

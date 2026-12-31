@@ -51,6 +51,13 @@ jest.doMock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
     }),
 }));
 jest.doMock("../../health/scopeTitle", () => ({ useScopeTitle: () => computed(() => ``) }));
+// What installs a file, for a reader who may: asked for by its path alone here.
+const installed: string[] = [];
+const installAsk = { ...(await import("../../../../models/install/installAsk")) };
+jest.doMock("../../../../models/install/installAsk", () => ({
+    ...installAsk,
+    workspaceInstall: (path: string) => (path.endsWith(`.exe`) ? () => void installed.push(path) : undefined),
+}));
 // Monaco and its grammars are the editor's own business: warmed here, never loaded.
 jest.doMock("../../files/useMonaco", () => ({
     useMonaco: () => ({ ensureMonaco: () => new Promise(() => undefined), ensureLanguage: () => undefined }),
@@ -204,6 +211,18 @@ describe(`a large file`, () => {
         await settle();
         expect(element.querySelector(`.derived-text`)?.textContent).toBe(`text of scan.pdf`);
     });
+});
+
+it(`offers an app's installer to be installed, where another file nothing draws is its text`, async () => {
+    const setup = mount(`ToolSetup.exe`);
+    await settle();
+    expect(setup.element.querySelector(`.derived-text`)).toBeNull();
+    press(setup.element, `Install`);
+    expect(installed).toEqual([`ToolSetup.exe`]);
+
+    const other = mount(`face.woff2`);
+    await settle();
+    expect(other.element.querySelector(`.derived-text`)?.textContent).toBe(`text of face.woff2`);
 });
 
 describe(`a viewer that registers after the tab opened`, () => {

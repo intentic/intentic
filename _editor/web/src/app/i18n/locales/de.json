@@ -18977,7 +18977,8 @@
             "noPreview": "Für diesen Dateityp gibt es keine Vorschau.",
             "openHere": "Hier öffnen",
             "tooLarge": "Diese Datei ist zu groß für eine Vorschau hier.",
-            "tooLargeSized": "Diese Datei ist {size} groß, zu groß für eine Vorschau hier."
+            "tooLargeSized": "Diese Datei ist {size} groß, zu groß für eine Vorschau hier.",
+            "installer": "Diese Datei installiert eine App."
         },
         "projectFocus": {
             "showOnly": "Nur dieses Projekt zeigen"
@@ -19722,6 +19723,44 @@
             "copyHere": "Hierher kopieren",
             "installedInSandbox": "In der Sandbox installiert",
             "installedOn": "Auf {place} installiert"
+        },
+        "install": {
+            "title": "{name} installieren",
+            "from": "Von {site}",
+            "have": "Vorhandenes {name} öffnen",
+            "haveNote": "Schon in dieser Sandbox installiert",
+            "forLinux": "{name} für Linux",
+            "fromCatalog": "{name} aus dem Katalog",
+            "catalog": "Aus dem Katalog",
+            "here": "Diese Datei, in dieser Sandbox",
+            "withWine": "Die Windows-Version, mit Wine ausgeführt",
+            "adds": "Fügt zuerst Windows-Unterstützung hinzu",
+            "addsSized": "Fügt zuerst Windows-Unterstützung hinzu, {size}",
+            "restarts": "startet diese Sandbox neu",
+            "on": "Diese Datei, auf {place}",
+            "onNote": "Ihr Installationsprogramm öffnet sich auf dem Bildschirm dieses Computers",
+            "onlyHere": "Wird in dieser Sandbox installiert",
+            "onlyOn": "Wird auf {place} installiert",
+            "askAgent": "Agenten beauftragen",
+            "how": "So bekommst du es",
+            "openOn": "Das Installationsprogramm ist auf dem Bildschirm von {place} offen.",
+            "showInstaller": "Installationsprogramm zeigen",
+            "hide": "Ausblenden",
+            "done": "{name} ist installiert",
+            "deleteInstaller": "Installationsdatei löschen",
+            "deleted": "Installationsdatei gelöscht",
+            "showApps": "In Apps zeigen",
+            "seeWhy": "Grund ansehen",
+            "arrived": "{name} ist heruntergeladen",
+            "read": "Erst lesen",
+            "isRpm": "Eine .rpm-Datei ist ein Paket für Fedora und openSUSE, und diese Sandbox läuft mit Debian.",
+            "isFlatpak": "Diese Sandbox installiert keine Flatpak-Apps.",
+            "isSnap": "Diese Sandbox installiert keine Snap-Apps.",
+            "isMac": "Diese Datei ist für einen Mac.",
+            "isStore": "Solche Pakete installiert nur Windows selbst.",
+            "isScript": "Dieses Installationsprogramm ist ein Skript. Es läuft in einem Terminal und stellt dort seine Fragen.",
+            "notTaken": "Nichts hier installiert solche Dateien.",
+            "agentPrompt": "Ich habe {path} heruntergeladen, um {name} zu installieren. Bring {name} in dieser Sandbox zum Laufen: mit dieser Datei, wenn sie hier verwendbar ist, sonst mit der Version für dieses System, aus einer vertrauenswürdigen Quelle. Lies ein Skript, bevor du es ausführst. Installiere es so, dass es sich aus der Apps-Ansicht öffnet, und sag mir, was du getan hast."
         }
     },
     "shareLinks": {

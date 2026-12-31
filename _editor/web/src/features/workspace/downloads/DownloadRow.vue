@@ -2,26 +2,29 @@
      done with it stands beside it, or behind a ⋯ on a phone. -->
 <script setup lang="ts">
 import type { DownloadedFile } from "@intentic/sandbox-contract/schemas/sends";
-import { type ActionItem, ActionSheet, explorerColorClass, Icon, iconForEntry, Meter, ui, useDevice } from "@intentic/ui";
+import { type ActionItem, ActionSheet, Button, explorerColorClass, Icon, iconForEntry, Meter, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef } from "vue";
 import { downloadLine } from "../../../models/downloads/useDownloads";
 
-const { file, removes, moves } = defineProps<{
+const { file, removes, moves, installs } = defineProps<{
     file: DownloadedFile;
     /** The reader may stop it, clear it or delete it. */
     removes: boolean;
     /** The reader may put it in another folder. */
     moves: boolean;
+    /** It is an app's installer, and the reader may install it. */
+    installs: boolean;
     /** What the last move of it taught, said under it, with the way to take that back. */
     taught?: string | undefined;
 }>();
-const emit = defineEmits<{ open: []; send: []; save: []; stop: []; remove: []; move: [folder: string]; place: [from: HTMLElement]; forget: [] }>();
+const emit = defineEmits<{ open: []; install: []; send: []; save: []; stop: []; remove: []; move: [folder: string]; place: [from: HTMLElement]; forget: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
 const isHere = computed(() => file.state === `here`);
-// One on the PC is this list's to file and nothing else: the sandbox opens and sends what is in its workspace.
+// One on the PC is this list's to file, and to install where it installs an app: the sandbox opens and sends what is in its
+// workspace.
 const isOpened = computed(() => isHere.value && file.onPc !== true);
 const line = computed(() => downloadLine(file));
 const percent = computed(() => (file.size === undefined || file.size === 0 ? undefined : Math.min(100, ((file.received ?? 0) / file.size) * 100)));
@@ -72,8 +75,8 @@ const place = (pressed?: HTMLElement): void => {
                     class="truncate text-left text-xs before:absolute before:inset-0 enabled:cursor-pointer"
                     :class="file.state === `failed` ? `text-muted` : `text-content`"
                     :title="file.name"
-                    :disabled="!isOpened"
-                    @click="emit(`open`)"
+                    :disabled="!isOpened && !installs"
+                    @click="installs ? emit(`install`) : emit(`open`)"
                 >
                     {{ file.name }}
                 </button>
@@ -112,6 +115,18 @@ const place = (pressed?: HTMLElement): void => {
                 <Meter v-if="file.state === `arriving`" role="progressbar" class="mt-1" :label="file.name" :value="percent === undefined ? undefined : percent / 100" />
             </span>
         </div>
+        <!-- Last where the others wait for the pointer, or it stands beside the room they keep. -->
+        <Button
+            v-if="installs"
+            tier="quiet"
+            size="small"
+            class="relative"
+            :class="mobile ? undefined : `order-last`"
+            :label="t(`run.apps.install`)"
+            :aria-label="`${t(`run.apps.install`)}: ${file.name}`"
+            data-install-file
+            @click="emit(`install`)"
+        />
         <button
             v-if="!isHere && removes"
             type="button"

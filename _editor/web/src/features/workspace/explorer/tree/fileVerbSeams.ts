@@ -6,6 +6,7 @@ import { useUploadQueue } from "../../files/upload/useUploadQueue";
 import { useDeleteUndo } from "../undo/useDeleteUndo";
 import { askMoveConflict } from "../transfer/moveConflicts";
 import { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
+import { workspaceInstall } from "../../../../models/install/installAsk";
 import { workspaceSend } from "../../../../models/send-to/workspaceFiles";
 import { isShared, workspaceScope } from "../../../../app/workspaceScope";
 import type { FileVerbSeams } from "./fileVerbs";
@@ -32,5 +33,6 @@ export const fileVerbSeams = (): FileVerbSeams & { readonly store: SurfaceStore 
         openTerminal: (dir) => terminalPanel.spawnShell(dir),
         download: downloadEntries,
         send: (entries, linked) => workspaceSend(entries, workspaceScope(), linked && isShared(workspaceScope())),
+        install: (path) => workspaceInstall(path, workspaceScope()),
     };
 };

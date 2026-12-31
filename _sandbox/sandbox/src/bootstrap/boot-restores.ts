@@ -9,6 +9,8 @@ import { restoreExits } from "../exit/exit-links.js";
 import { resumeExtensionHealthWatches } from "../extensions/extension-updates.js";
 import { startAllExtensionProcesses } from "../extensions/extension-processes.js";
 import { applyTmuxLogHooks } from "../logs/log-files.js";
+import { fileInstallsOf } from "../needs/app-installers/file-installs-here.js";
+import { nativeAppsOf } from "../native-apps/native-apps.js";
 import { restoreFileApps } from "../native-apps/sources/debian-source.js";
 import { remountNetdisks } from "../netdisk/netdisk-links.js";
 import { restoreExecBits, SANDBOX_INSTALL_DIR } from "../system/boot/exec-bits.js";
@@ -68,6 +70,10 @@ export const startBootRestores = (phase: BootPhase): void => {
     void services.boot.converged
         .then(() => restoreFileApps(services))
         .catch((error: unknown) => logger.warn({ err: error }, "apps: the apps installed from a file could not be put back at boot"));
+    // An installer that waited for this restart goes on, once the extension that runs it can answer.
+    void services.boot.converged
+        .then(() => fileInstallsOf(services, nativeAppsOf(services)).resume())
+        .catch((error: unknown) => logger.warn({ err: error }, "apps: an install that waited for this restart could not go on"));
     const bootCtx = capabilityCtx(services);
     void startDockerdIfEnabled(bootCtx).catch((error: unknown) =>
         logger.warn({ err: error }, "docker: the engine could not be restored at boot, saving the Docker capability starts it"),

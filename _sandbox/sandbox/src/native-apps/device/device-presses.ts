@@ -3,14 +3,16 @@ import {
     type AppFixInput,
     type AppFixStarted,
     type AppInstall,
+    type AppInstallFile,
     type AppJob,
     type AppOpened,
     type AppOs,
     deviceOfPlace,
 } from "@intentic/sandbox-contract/schemas/native-apps";
-import { appFailure, AppRefusal, type FixStarter } from "../source.js";
+import { appFailure, AppRefusal, type FileInstalling, type FixStarter } from "../source.js";
 import { defaultManagers, HOW, jobOf, jobParts, keyParts, packageFor } from "./device-apps-mapping.js";
 import { type DeviceAppsContext, pressable, seenOf } from "./device-context.js";
+import { openInstallerOn } from "./device-files.js";
 import { jobFixPrompt, jobFixTitle, openFixPrompt, openFixTitle } from "./device-fix-prompts.js";
 import { blockWords } from "./device-places.js";
 import { follow, hear, readAfterPress } from "./device-readings.js";
@@ -71,6 +73,15 @@ export const installOn = async (context: DeviceAppsContext, input: AppInstall): 
     }
     const job = await context.machine.install(device, { manager: found.manager, package: found.id, name: listing.name, listing: listing.id });
     return started(context, device, job);
+};
+
+/** Installs from a file of this sandbox's, sent there and opened on its screen. */
+export const installFileOn = async (context: DeviceAppsContext, { place, path }: AppInstallFile, installing: FileInstalling): Promise<AppJob> => {
+    const device = deviceOfPlace(place);
+    if (device === undefined) {
+        throw new AppRefusal("invalid", "Your computers install on a computer, not in the sandbox.");
+    }
+    return started(context, device, await openInstallerOn(context, device, path, installing));
 };
 
 export const openOn = async (context: DeviceAppsContext, key: string): Promise<AppOpened> => {

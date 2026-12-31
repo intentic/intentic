@@ -57,6 +57,7 @@ import { printRendered } from "../../../parts/workspace/printRendered";
 import { MAX_FILE_BYTES } from "../../../models/workspace/viewers/htmlDocument";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../models/workspace/viewers/htmlPreviewed";
 import { openWorkspaceRef } from "../../../models/workspace/files/openFileRef";
+import { workspaceInstall } from "../../../models/install/installAsk";
 import { workspaceSend } from "../../../models/send-to/workspaceFiles";
 import type { RegisteredViewer } from "../../../workbench/views/viewerRegistry";
 import { useT } from "@intentic/ui/i18n";
@@ -551,11 +552,17 @@ const download = async (): Promise<void> => {
     }
 };
 
+// Inside an archive: what is open is a member of a copy the daemon keeps out of sight, and nothing repacks a zip.
+const inArchive = computed(() => isArchiveContent(path, entryAt));
+// The app this file is the installer of, installed: what its press is for, where there is nothing to read.
+const install = computed(() => (inArchive.value ? undefined : workspaceInstall(path, viewScope.value)));
+
 // Derived text (fileq's shadow of a document, picture, recording or archive). Offered only in the shared tree: a
 // conversation's checkout is never shadowed, and the shared file's text under a scoped tab would describe another file.
 // For a format with no surface at all (an archive, a font) it IS the view, since the alternative is a download button
-// and nothing else; everywhere else it's a second reading the chip switches to.
-const derivedOnly = computed(() => viewAgent.value === undefined && derivedIsOnlyView(path, open.value.kind));
+// and nothing else; everywhere else it's a second reading the chip switches to. An app's installer is there to be
+// installed, so what a reader of formats makes of it is that second reading too.
+const derivedOnly = computed(() => viewAgent.value === undefined && install.value === undefined && derivedIsOnlyView(path, open.value.kind));
 const derivedOffered = computed(() => viewAgent.value === undefined && !derivedOnly.value && mayHaveDerivedText(path, open.value.kind));
 const showDerived = computed(() => derivedOnly.value || (textWanted.value && derivedOffered.value));
 
@@ -591,8 +598,6 @@ const derivedDownloadable = computed(() => downloadOffered && open.value.kind !=
 // Inline editing (text only): direct editing in Monaco or Markdown, seeded from the live
 // buffer or disk text. Ctrl+S/Save persists via upload; the tree refetch then refreshes size and the read view.
 const { hideFileComments } = useLayout();
-// Inside an archive: what is open is a member of a copy the daemon keeps out of sight, and nothing repacks a zip.
-const inArchive = computed(() => isArchiveContent(path, entryAt));
 // Editable CodeView instance; toolbar Save calls its exposed save(), so toolbar and Ctrl+S share one path.
 const editorView = ref<InstanceType<typeof CodeView>>();
 // Markdown surface, same reason: its Save must fold the open paragraph back in first, so only it can do that.
@@ -944,12 +949,20 @@ const onEditorSave = (value: string): void =>
                 </component>
                 <!-- A file the viewer would hold whole, past the size a click should commit a tab to: opened on the reader's word. -->
                 <FileUnsupported v-else-if="open.kind === 'large'" mode="large" :size="meta?.size" :downloadable="downloadOffered" @open="openAnyway(path)" @download="download" />
-                <FileUnsupported v-else-if="open.kind === 'too-large'" mode="too-large" :size="meta?.size" :downloadable="downloadOffered" @download="download" />
+                <FileUnsupported
+                    v-else-if="open.kind === 'too-large'"
+                    mode="too-large"
+                    :size="meta?.size"
+                    :installable="install !== undefined"
+                    :downloadable="downloadOffered"
+                    @install="install?.()"
+                    @download="download"
+                />
                 <FileUnsupported v-else-if="open.kind === 'empty'" mode="empty" />
                 <!-- Sandbox keeps this one to itself; resolveOpenFile knows from the path alone, no fetch needed. -->
                 <FileLocked v-else-if="open.kind === 'locked'" :path="path" />
                 <!-- Everything left: a known binary, or the unreachable case of a viewer that resolved with no component; both just hand over bytes. -->
-                <FileUnsupported v-else mode="binary" :downloadable="downloadOffered" @download="download" />
+                <FileUnsupported v-else mode="binary" :installable="install !== undefined" :downloadable="downloadOffered" @install="install?.()" @download="download" />
             </Await>
         </div>
     </div>

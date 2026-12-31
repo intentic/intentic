@@ -337,6 +337,7 @@ export const DEVICE_TOOLS = {
     app_job: { effect: "read", provenance: "outside", shows: ["id"] },
     launch_app: { effect: "write", provenance: "outside", shows: ["app"] },
     install_app: { effect: "write", provenance: "outside", shows: ["manager", "package", "name", "listing"] },
+    install_app_file: { effect: "write", provenance: "outside", shows: ["path", "name", "listing"] },
     uninstall_app: {
         effect: "destructive",
         provenance: "outside",

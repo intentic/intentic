@@ -392,6 +392,9 @@ export const DeviceFeatureSchema = z.enum([
     // package manager (schemas/device-apps.ts), for the Apps view's dock and Get apps. Advertised where the agent reads
     // them: Windows, Linux and macOS.
     "apps",
+    // (2026-12-31) `install_app_file`: an installer the sandbox sent run on this computer as its own person would open it, its
+    // window on their screen. Advertised by Windows (schemas/device-apps.ts DEVICE_INSTALLER_FILES).
+    "app-files",
     // (2026-12-21) The ic the agent drives says what it does as events (`INTENTIC_EVENTS`, _hosts/ic/ic-client), so a
     // flow's lines carry an `event` beside their text. Nothing waits on it: an older ic's lines are read as text.
     "events",
@@ -445,6 +448,7 @@ export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
 export const DEVICE_FEATURE_LIVE_APPLY_PACKAGES: DeviceFeature = "live-apply-packages";
 export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
+export const DEVICE_FEATURE_APP_FILES: DeviceFeature = "app-files";
 export const DEVICE_FEATURE_ROOM_LEDGER: DeviceFeature = "room-ledger";
 export const DEVICE_FEATURE_PHONE_LEASE: DeviceFeature = "phone-lease";
 export const DEVICE_FEATURE_FILE_BROWSE: DeviceFeature = "file-browse";

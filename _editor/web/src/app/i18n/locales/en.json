@@ -18977,7 +18977,8 @@
             "noPreview": "Preview isn't available for this file type.",
             "openHere": "Open here",
             "tooLarge": "This file is too large to preview here.",
-            "tooLargeSized": "This file is {size}, too large to preview here."
+            "tooLargeSized": "This file is {size}, too large to preview here.",
+            "installer": "This file installs an app."
         },
         "projectFocus": {
             "showOnly": "Show only this project"
@@ -19722,6 +19723,44 @@
             "copyHere": "Copy it here",
             "installedInSandbox": "Installed in the sandbox",
             "installedOn": "Installed on {place}"
+        },
+        "install": {
+            "title": "Install {name}",
+            "from": "From {site}",
+            "have": "Open the {name} you have",
+            "haveNote": "Already installed in this sandbox",
+            "forLinux": "{name} for Linux",
+            "fromCatalog": "{name} from the catalog",
+            "catalog": "From the catalog",
+            "here": "This file, in this sandbox",
+            "withWine": "The Windows version, run with Wine",
+            "adds": "Adds Windows support first",
+            "addsSized": "Adds Windows support first, {size}",
+            "restarts": "restarts this sandbox",
+            "on": "This file, on {place}",
+            "onNote": "Its installer opens on that computer's screen",
+            "onlyHere": "Installs in this sandbox",
+            "onlyOn": "Installs on {place}",
+            "askAgent": "Ask an agent",
+            "how": "How to get it",
+            "openOn": "Its installer is open on {place}'s screen.",
+            "showInstaller": "Show the installer",
+            "hide": "Hide",
+            "done": "{name} is installed",
+            "deleteInstaller": "Delete the installer",
+            "deleted": "Installer deleted",
+            "showApps": "Show in Apps",
+            "seeWhy": "See why",
+            "arrived": "{name} is downloaded",
+            "read": "Read it first",
+            "isRpm": "An .rpm is a package for Fedora and openSUSE, and this sandbox runs Debian.",
+            "isFlatpak": "This sandbox does not install Flatpak apps.",
+            "isSnap": "This sandbox does not install Snap apps.",
+            "isMac": "This file is for a Mac.",
+            "isStore": "Only Windows itself installs this kind of package.",
+            "isScript": "This installer is a script. It runs in a terminal and asks its questions there.",
+            "notTaken": "Nothing here installs this kind of file.",
+            "agentPrompt": "I downloaded {path} to install {name}. Get {name} working in this sandbox: with that file if it can be used here, else with the version made for this system, from a trustworthy place. Read a script before you run it. Install it so it opens from the Apps view, and tell me what you did."
         }
     },
     "shareLinks": {

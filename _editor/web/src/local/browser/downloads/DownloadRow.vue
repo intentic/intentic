@@ -1,7 +1,7 @@
 <!-- One download in the list: its name opens the file, and what else can be done with it stands beside it. The sandboxes it can
      be sent to open under it; one is connected from there only by a reader with none. -->
 <script setup lang="ts">
-import { Icon, iconForEntry, Meter, SandboxLogo, ui } from "@intentic/ui";
+import { Button, Icon, iconForEntry, Meter, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalBrowserDownload } from "../../../app/environments/localHost";
@@ -121,6 +121,17 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                         <Icon name="box" class="text-2xs" />
                     </button>
                 </template>
+                <!-- Last, or it stands beside the room the others keep for the pointer. -->
+                <Button
+                    v-if="download.installs"
+                    tier="quiet"
+                    size="small"
+                    class="relative"
+                    :label="t(`run.apps.install`)"
+                    :aria-label="`${t(`run.apps.install`)}: ${download.name}`"
+                    data-install-file
+                    @click="emit(`act`, `open`)"
+                />
             </template>
         </div>
         <div v-if="picking && isHere" class="flex flex-col" role="group" :aria-label="t(`local.browser.downloads.send`)">

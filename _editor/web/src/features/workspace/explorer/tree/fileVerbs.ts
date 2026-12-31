@@ -55,6 +55,8 @@ export interface FileVerbSeams {
     readonly askConflict?: TreeTransferHost["askConflict"];
     // What sends these entries elsewhere (models/send-to), as a link too where `linked`; undefined where nothing can.
     readonly send?: TreeMenuHost[`send`];
+    // What installs an app from this file (models/install); undefined where nothing does.
+    readonly install?: TreeMenuHost[`install`];
 }
 
 export interface FileVerbsOptions {
@@ -152,7 +154,7 @@ export const createFileVerbs = (options: FileVerbsOptions) => {
         askConflict: seams.askConflict,
     });
     const createIn = options.createIn;
-    const { openTerminal, download, send } = seams;
+    const { openTerminal, download, send, install } = seams;
     const menu = useTreeMenu({
         rootDir: options.rootDir,
         rowActions: options.rowActions,
@@ -191,6 +193,7 @@ export const createFileVerbs = (options: FileVerbsOptions) => {
                   },
         ask: options.ask,
         send,
+        install,
         // Through the surface's own window, so a popped-out tree writes to the clipboard of the window it is in.
         copyPaths: (paths) =>
             void writeClipboard(paths.join(`\n`), options.el.value).then((landed) => {

@@ -735,6 +735,8 @@ export interface LocalBrowserDownload {
     readonly filed?: string;
     /** The folder there that it seems to belong in. */
     readonly suggested?: string;
+    /** Opening it installs an app: its press says so. */
+    readonly installs: boolean;
     /** Begun since the app was. */
     readonly isNew: boolean;
     /** Its way to a sandbox, the last one asked for. */

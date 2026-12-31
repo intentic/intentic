@@ -61,18 +61,15 @@ export const dockOf = (state: AppsState, place: AppPlace): DockItem[] => {
     const jobs = state.jobs.filter((job) => job.place === place);
     const installed = state.installed
         .filter((app) => app.place === place)
-        .map(
-            (app): DockItem => ({
-                key: app.key,
-                name: app.name,
-                mark: app.mark,
-                listing: app.listing,
-                app,
-                job: jobs.find((job) => job.key === app.key && jobLive(job)),
-                running: app.running,
-                problem: app.problem,
-            }),
-        );
+        .map((app): DockItem => {
+            const job = jobs.find((one) => one.key === app.key && jobLive(one));
+            // An app whose installer is still open can be listed already, and one whose installer was closed still is: by its
+            // folder's name, with nothing to open. It goes by what was being installed, and nothing is wrong until that is over.
+            const install = jobs.find((one) => one.key === app.key && one.op === `install` && (jobLive(one) || one.phase === `failed`));
+            const { name, mark } = install ?? app;
+            const problem = install !== undefined && install === job ? undefined : (install?.error ?? app.problem);
+            return { key: app.key, name, mark, listing: app.listing, app, job, running: app.running, problem };
+        });
     const there = new Set(installed.map((item) => item.key));
     const coming = jobs
         .filter((job) => job.op === `install` && (jobLive(job) || job.phase === `failed`) && (job.key === undefined || !there.has(job.key)))

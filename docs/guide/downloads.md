@@ -33,7 +33,7 @@ Those two presses send your AI folder names, file names and their sites, never w
 ## What it never moves by itself
 
 - A file already in Downloads: it moves on arrival, or when you say so.
-- Installers and programs.
+- Installers. A press on one [installs the app](install-downloaded-app.md).
 - A file a contact sent you.
 - Anything into a public folder.
 - Anything into a project that is backed up to a Git remote, until you set that folder to **Files go in**.
@@ -42,4 +42,4 @@ Those two presses send your AI folder names, file names and their sites, never w
 
 The PC's own sandbox files what you download in Intentic Browser, while nobody else is invited to it. The browser's list shows where each file went.
 
-A filed file lives in that sandbox, not on the PC: whoever you invite later can see it, and it goes with the sandbox.
+A filed file lives in that sandbox, not on the PC: whoever you invite later can see it.

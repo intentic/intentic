@@ -2,6 +2,7 @@ import { arch, hostname, platform, release, type } from "node:os";
 import { execBounded } from "@intentic/base/process";
 import { homeDir } from "@intentic/local-agent";
 import {
+    DEVICE_FEATURE_APP_FILES,
     DEVICE_FEATURE_APPS,
     DEVICE_FEATURE_FILE_BROWSE,
     DEVICE_FEATURE_FILE_COPY,
@@ -152,10 +153,12 @@ const adminRunsFor = async (sandboxUrl: string | undefined, log: (message: strin
 const APPS_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["win32", "linux", "darwin"]);
 
 // The tool sets this platform has: the CI runner tools on Linux alone (a WSL distro included), where runners are
-// systemd units (tools/ci-runners/); the apps tools wherever they read the installed apps (tools/native-apps/).
+// systemd units (tools/ci-runners/); the apps tools wherever they read the installed apps (tools/native-apps/), and an
+// installer run from a file where one brings its own wizard, on Windows.
 const platformToolFeatures = (): DeviceFeature[] => [
     ...(platform() === "linux" ? [DEVICE_FEATURE_CI_RUNNERS] : []),
     ...(APPS_PLATFORMS.has(platform()) ? [DEVICE_FEATURE_APPS] : []),
+    ...(platform() === "win32" ? [DEVICE_FEATURE_APP_FILES] : []),
 ];
 
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts). `sandboxUrl` is the

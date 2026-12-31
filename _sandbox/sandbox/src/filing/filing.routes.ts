@@ -2,6 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { STATE_DIR } from "@intentic/constants";
 import { downloadsContract } from "@intentic/sandbox-contract/contracts/downloads.contract";
 import type { Filing } from "@intentic/sandbox-contract/schemas/filing";
+import { isPcFile } from "@intentic/sandbox-contract/schemas/sends";
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { callerEditFence, callerFence } from "../auth/caller-fence.js";
@@ -13,7 +14,6 @@ import { DOWNLOADS_FOLDER, folderOfPath } from "../workspace/downloads/landing.j
 import { resolveWorkspacePath } from "../workspace/files/workspace-files-paths.js";
 import { fenceOpens } from "../workspace/layout/workspace-fence.js";
 import { withFilingPlaced } from "./filing-jobs.js";
-import { isPcFile } from "./pc/pc-desk.js";
 
 // `downloads.*` past the list itself (sends/downloads.routes.ts): where files that arrive go. Each caller is told of the
 // folders they may see, and moves files between those they may change.

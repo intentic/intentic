@@ -3,7 +3,7 @@ import { access, constants, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keyedLock } from "@intentic/base/async";
-import type { DownloadOrigin } from "@intentic/sandbox-contract/schemas/sends";
+import { type DownloadOrigin, PC_FILE } from "@intentic/sandbox-contract/schemas/sends";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
@@ -33,10 +33,7 @@ const FRESH_MS = 10 * 60_000;
 /** Enough of them for a try-out to show something. */
 const OFFERED_FROM = 5;
 
-const ID = "pc:";
-const idOf = ({ name, at }: Pick<PcArrival, "name" | "at">): string => `${ID}${String(at)}/${name}`;
-/** Whether what names a file means one in the PC's Downloads, which has no path in the workspace. */
-export const isPcFile = (id: string): boolean => id.startsWith(ID);
+const idOf = ({ name, at }: Pick<PcArrival, "name" | "at">): string => `${PC_FILE}${String(at)}/${name}`;
 
 /** One in the PC's Downloads still. */
 export interface PcFile {

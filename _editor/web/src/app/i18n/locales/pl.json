@@ -17821,7 +17821,8 @@
             "noPreview": "Podgląd nie jest dostępny dla tego typu pliku.",
             "openHere": "Otwórz tutaj",
             "tooLarge": "Ten plik jest za duży na podgląd tutaj.",
-            "tooLargeSized": "Ten plik ma {size}, to za dużo na podgląd tutaj."
+            "tooLargeSized": "Ten plik ma {size}, to za dużo na podgląd tutaj.",
+            "installer": "Ten plik instaluje aplikację."
         },
         "projectFocus": {
             "showOnly": "Pokaż tylko ten projekt"
@@ -19722,6 +19723,44 @@
             "copyHere": "Skopiuj tutaj",
             "installedInSandbox": "Zainstalowane w sandboxie",
             "installedOn": "Zainstalowane na {place}"
+        },
+        "install": {
+            "title": "Zainstaluj {name}",
+            "from": "Z {site}",
+            "have": "Otwórz {name}, które już masz",
+            "haveNote": "Już zainstalowane w tym sandboksie",
+            "forLinux": "{name} dla Linuksa",
+            "fromCatalog": "{name} z katalogu",
+            "catalog": "Z katalogu",
+            "here": "Ten plik, w tym sandboksie",
+            "withWine": "Wersja dla Windows, uruchamiana w Wine",
+            "adds": "Najpierw dodaje obsługę Windows",
+            "addsSized": "Najpierw dodaje obsługę Windows, {size}",
+            "restarts": "uruchamia ten sandbox ponownie",
+            "on": "Ten plik, na {place}",
+            "onNote": "Instalator otworzy się na ekranie tego komputera",
+            "onlyHere": "Zainstaluje się w tym sandboksie",
+            "onlyOn": "Zainstaluje się na {place}",
+            "askAgent": "Poproś agenta",
+            "how": "Skąd go wziąć",
+            "openOn": "Instalator jest otwarty na ekranie {place}.",
+            "showInstaller": "Pokaż instalator",
+            "hide": "Ukryj",
+            "done": "Zainstalowano {name}",
+            "deleteInstaller": "Usuń instalator",
+            "deleted": "Instalator usunięty",
+            "showApps": "Pokaż w Aplikacjach",
+            "seeWhy": "Zobacz dlaczego",
+            "arrived": "Pobrano {name}",
+            "read": "Najpierw przeczytaj",
+            "isRpm": "Plik .rpm to pakiet dla Fedory i openSUSE, a ten sandbox działa na Debianie.",
+            "isFlatpak": "Ten sandbox nie instaluje aplikacji Flatpak.",
+            "isSnap": "Ten sandbox nie instaluje aplikacji Snap.",
+            "isMac": "Ten plik jest dla Maca.",
+            "isStore": "Ten rodzaj pakietu instaluje tylko sam Windows.",
+            "isScript": "Ten instalator to skrypt. Działa w terminalu i tam zadaje pytania.",
+            "notTaken": "Nic tutaj nie instaluje takich plików.",
+            "agentPrompt": "Pobrałem {path}, żeby zainstalować {name}. Spraw, żeby {name} działało w tym sandboksie: z tego pliku, jeśli da się go tu użyć, a jeśli nie, z wersji dla tego systemu, z zaufanego źródła. Przeczytaj skrypt, zanim go uruchomisz. Zainstaluj tak, żeby otwierało się z widoku Aplikacje, i powiedz mi, co zrobiłeś."
         }
     },
     "shareLinks": {

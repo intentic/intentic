@@ -18977,7 +18977,8 @@
             "noPreview": "L'aperçu n'est pas disponible pour ce type de fichier.",
             "openHere": "Ouvrir ici",
             "tooLarge": "Ce fichier est trop volumineux pour être prévisualisé ici.",
-            "tooLargeSized": "Ce fichier fait {size}, trop pour être prévisualisé ici."
+            "tooLargeSized": "Ce fichier fait {size}, trop pour être prévisualisé ici.",
+            "installer": "Ce fichier installe une application."
         },
         "projectFocus": {
             "showOnly": "Afficher uniquement ce projet"
@@ -19722,6 +19723,44 @@
             "copyHere": "La copier ici",
             "installedInSandbox": "Installées dans le sandbox",
             "installedOn": "Installées sur {place}"
+        },
+        "install": {
+            "title": "Installer {name}",
+            "from": "Depuis {site}",
+            "have": "Ouvrir {name}, déjà là",
+            "haveNote": "Déjà installé dans ce sandbox",
+            "forLinux": "{name} pour Linux",
+            "fromCatalog": "{name} du catalogue",
+            "catalog": "Du catalogue",
+            "here": "Ce fichier, dans ce sandbox",
+            "withWine": "La version Windows, exécutée avec Wine",
+            "adds": "Ajoute d'abord la prise en charge de Windows",
+            "addsSized": "Ajoute d'abord la prise en charge de Windows, {size}",
+            "restarts": "redémarre ce sandbox",
+            "on": "Ce fichier, sur {place}",
+            "onNote": "Son installateur s'ouvre sur l'écran de cet ordinateur",
+            "onlyHere": "S'installe dans ce sandbox",
+            "onlyOn": "S'installe sur {place}",
+            "askAgent": "Demander à un agent",
+            "how": "Comment l'obtenir",
+            "openOn": "Son installateur est ouvert sur l'écran de {place}.",
+            "showInstaller": "Afficher l'installateur",
+            "hide": "Masquer",
+            "done": "{name} est installé",
+            "deleteInstaller": "Supprimer l'installateur",
+            "deleted": "Installateur supprimé",
+            "showApps": "Afficher dans Apps",
+            "seeWhy": "Voir pourquoi",
+            "arrived": "{name} est téléchargé",
+            "read": "Le lire d'abord",
+            "isRpm": "Un .rpm est un paquet pour Fedora et openSUSE, et ce sandbox tourne sous Debian.",
+            "isFlatpak": "Ce sandbox n'installe pas d'applications Flatpak.",
+            "isSnap": "Ce sandbox n'installe pas d'applications Snap.",
+            "isMac": "Ce fichier est pour un Mac.",
+            "isStore": "Seul Windows lui-même installe ce type de paquet.",
+            "isScript": "Cet installateur est un script. Il s'exécute dans un terminal et y pose ses questions.",
+            "notTaken": "Rien ici n'installe ce type de fichier.",
+            "agentPrompt": "J'ai téléchargé {path} pour installer {name}. Fais fonctionner {name} dans ce sandbox : avec ce fichier s'il peut servir ici, sinon avec la version faite pour ce système, depuis une source fiable. Lis un script avant de l'exécuter. Installe-le pour qu'il s'ouvre depuis la vue Apps, et dis-moi ce que tu as fait."
         }
     },
     "shareLinks": {

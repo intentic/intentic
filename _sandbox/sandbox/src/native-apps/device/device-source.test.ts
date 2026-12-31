@@ -1,8 +1,9 @@
+import { readFile } from "node:fs/promises";
 import type { Capability, DeviceSwitch } from "@intentic/sandbox-contract/schemas/capabilities";
 import { deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DeviceApp, DeviceAppJob, DeviceAppJobRead, DeviceApps, InstallAppArgs } from "@intentic/sandbox-contract/schemas/device-apps";
 import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
-import type { AppListing, AppPlaceInfo } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppJob, AppListing, AppPlaceInfo } from "@intentic/sandbox-contract/schemas/native-apps";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { createDeviceSource, type DeviceSourceServices } from "../sources/device-source.js";
@@ -93,6 +94,18 @@ const fixture = (over: Fixture = {}) => {
         install: async (device, args: InstallAppArgs) => {
             calls.push(`install ${device} ${JSON.stringify(args)}`);
             return job();
+        },
+        send: async (device, bundle, chunks) => {
+            const sent: Buffer[] = [];
+            for await (const chunk of chunks) {
+                sent.push(chunk);
+            }
+            calls.push(`send ${device} ${bundle.name}/${bundle.fileName} ${Buffer.concat(sent).toString()}`);
+            return `C:\\runs\\${bundle.fileName}`;
+        },
+        installFile: async (device, args) => {
+            calls.push(`installFile ${device} ${JSON.stringify(args)}`);
+            return { ...job({ name: args.name, phase: "waiting", waiting: "installer" }), listing: undefined, package: undefined };
         },
         uninstall: async (device, id) => {
             calls.push(`uninstall ${device} ${id}`);
@@ -320,6 +333,40 @@ test("an install asks the computer's agent for the listing's package in its mana
     held = undefined;
     await readAll(source);
     expect((await readAll(source)).state.jobs).toEqual([]);
+});
+
+test("an installer is sent to a Windows computer and opened there, and one that takes none refuses it", async () => {
+    const { source, calls } = fixture({
+        cards: [card("rog", "windows", ["programs"]), card("old", "windows", ["programs"]), card("z440", "linux", ["programs"])],
+        computers: { rog: { online: true, features: ["programs", "apps", "app-files"] }, old: READY, z440: { online: true, features: ["programs", "apps", "app-files"] } },
+    });
+    expect((await placesOf(source)).map(({ label, files }) => [label, files])).toEqual([
+        ["old", undefined],
+        ["rog", [".exe", ".msi"]],
+        ["z440", undefined],
+    ]);
+    // Any file with bytes in it: what is one is told by the name it is sent under.
+    const file = import.meta.filename;
+    const bytes = await readFile(file, "utf8");
+    const said: Partial<AppJob>[] = [];
+    const press = async (place: string, path: string, signal = new AbortController().signal) =>
+        await (source.installFile?.({ place, path }, { file, name: "Tool", say: (step) => said.push(step), signal }) ?? Promise.reject(new Error("no installFile")));
+    expect(await press("device:rog", "Downloads/Tööl setup.exe")).toMatchObject({ id: "rog:job-1", place: "device:rog", name: "Tool", phase: "waiting" });
+    expect(calls.filter((call) => !call.startsWith("installed"))).toEqual([
+        `send rog installers/T__l setup.exe ${bytes}`,
+        `installFile rog ${JSON.stringify({ path: String.raw`C:\runs\T__l setup.exe`, name: "Tool" })}`,
+    ]);
+    const total = Buffer.byteLength(bytes);
+    expect([said[0]?.progress, said.at(-1)?.progress]).toEqual([
+        { done: 0, total },
+        { done: total, total },
+    ]);
+    expect((await refusalOf(press("device:rog", "Downloads/tool.deb"))).message).toBe('"rog" installs from .exe and .msi files only.');
+    expect((await refusalOf(press("device:old", "Downloads/setup.exe"))).message).toBe('"old" installs with its package manager, not from a file.');
+    expect((await refusalOf(press("device:z440", "Downloads/setup.exe"))).kind).toBe("invalid");
+    // Stopped while it was on its way: it is not opened there after all.
+    await expect(press("device:rog", "Downloads/setup.exe", AbortSignal.abort())).rejects.toThrow();
+    expect(calls.filter((call) => call.startsWith("installFile"))).toHaveLength(1);
 });
 
 test("an open that fails marks the app until it opens, and Fix hands it to an agent", async () => {
