@@ -710,6 +710,10 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         served: { workspace, files: workspaceSlice.files, capabilities, config },
         declared: capabilitiesParts.manifestHost,
     });
+    const extensionThreads = extensionsSlice.extensionBackend.processes;
+    if (extensionThreads !== undefined) {
+        processesSlice.serviceProcesses.hostOn(extensionThreads);
+    }
     // Hoisted: the drift sweep and the command gate share the ledger the /environment route reads.
     const runtimeInstalls = fileRuntimeInstallsStore(join(workspace.root, runtimeInstallsDocument.path));
     // Hoisted: the CI fixer files into the same log and reads the same settings the routes do.

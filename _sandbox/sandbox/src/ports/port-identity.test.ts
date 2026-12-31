@@ -20,6 +20,7 @@ test.each([
     [{ command: "node --report-on-fatalerror /opt/sandbox/dist/main.js", cwd: "/work" }, ["Sandbox service", "sandbox", "system"]],
     // Must beat the catch-all above it: also a script under the install dir.
     [{ command: "/usr/local/bin/node /opt/sandbox/dist/extensions/backend/backend-host-main.js", cwd: "/work" }, ["Extension services", "sandbox", "system"]],
+    [{ command: "/usr/local/bin/node /opt/sandbox/dist/extensions/backend/threads/backend-threads-main.js", cwd: "/work" }, ["Extension services", "sandbox", "system"]],
     [{ command: "opencode serve --port=4096", cwd: "/work" }, ["Agent engine", "sandbox", "system"]],
     // A user's own checkout outranks the sandbox-binary table.
     [{ command: "opencode serve --port=4096", cwd: "/work/myrepo" }, ["opencode", "unknown", "workspace"]],

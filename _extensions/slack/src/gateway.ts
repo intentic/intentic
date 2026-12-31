@@ -1,4 +1,4 @@
-import { runConnectorGateway } from "@intentic/connector-runtime";
+import { connectorGateway } from "@intentic/connector-runtime";
 import {
     closeSlackConnection,
     FatalSlackError,
@@ -34,7 +34,7 @@ export interface SlackConnectorConfig {
     readonly statusStyle?: string;
 }
 
-void runConnectorGateway<SlackConnectorConfig, string>({
+export const startProcess = connectorGateway<SlackConnectorConfig, string>(import.meta, {
     provider: "slack",
     // The backend finds the loopback here to hand on a call to the Request URL.
     publishGatewayUrl: true,

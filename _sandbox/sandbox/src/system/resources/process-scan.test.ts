@@ -76,6 +76,7 @@ describe("what a process is", () => {
         ["git-fork-broker --socket /run/git.sock", "git"],
         ["cli-proxy-api --port 8317", "translator"],
         ["node extension-backend-host.js", "extension"],
+        ["node /opt/sandbox/dist/extensions/backend/threads/backend-threads-main.js", "extension"],
         ["tmux: server", "terminal"],
         ["cargo /usr/local/cargo/bin/cargo build --release", "toolchain"],
         ["rust-analyzer rust-analyzer", "languageServer"],

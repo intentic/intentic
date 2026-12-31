@@ -53,7 +53,7 @@ const emit = defineEmits<{
     detail: [open: boolean];
 }>();
 
-const { entries, invalid, pending: waiting, unlisted, setEnabled, approve, remove, clearDev, loaded, error } = useExtensionList();
+const { entries, invalid, pending: waiting, unlisted, setEnabled, startAgain, approve, remove, clearDev, loaded, error } = useExtensionList();
 // The list query's own message, in the words of the view that asked for it.
 watch(
     () => error.value,
@@ -162,6 +162,24 @@ const toggle = async (extension: ExtensionSummary, enabled: boolean): Promise<vo
     );
 };
 
+// One the sandbox stopped for failing, told to try again; the tile says how that went by what it says next.
+const start = async (extension: ExtensionSummary): Promise<void> => {
+    if (extensionBusy(extension.id, extensionIdOf(extension.manifest))) {
+        return;
+    }
+    const manifest = nameOf(extension);
+    await verb(
+        extension.id,
+        t(`sandbox.extensionsInstalled.startingAgain`, { manifest }),
+        t(`sandbox.extensionsInstalled.couldntStartAgain`, { manifest }),
+        async () => {
+            await startAgain(extension.id);
+            return undefined;
+        },
+        true,
+    );
+};
+
 // Back from a source checkout to the pinned copy: the daemon moves its processes and backend, the reload swaps the bundle
 // this browser runs. Said afterwards, since the row's dev line simply disappears.
 const leaveDev = async (extension: ExtensionSummary): Promise<void> => {
@@ -259,6 +277,7 @@ const confirmRemove = async (): Promise<void> => {
             :pending="extensionBusy(opened.extension.id, extensionIdOf(opened.extension.manifest))"
             :manage="manage"
             @toggle="toggle"
+            @start-again="start"
             @remove="(extension) => (removing = extension)"
             @dev-clear="leaveDev"
             @back="closeExtension"
@@ -280,6 +299,7 @@ const confirmRemove = async (): Promise<void> => {
                     :manage="manage"
                     @approve="approveExtension"
                     @toggle="flip"
+                    @start-again="(entry) => start(entry.extension)"
                     @open="openExtension"
                 />
 

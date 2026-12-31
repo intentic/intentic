@@ -2,8 +2,8 @@
 
 The versioned API an extension compiles against, for its screens in the editor and its backend in the sandbox.
 
-The editor calls `activate(api, context)`. The sandbox calls `activateServer(api)` in one Node process shared by all
-backends. The package is published to npm.
+The editor calls `activate(api, context)`. The sandbox calls `activateServer(api)` in one Node process beside the daemon,
+shared by all backends. The package is published to npm.
 
 ## Rules
 
@@ -26,7 +26,7 @@ Needed when a member of the two API objects, a runtime export, a UI kit name or 
 
 - [src/api.ts](src/api.ts): the editor half.
 - [src/server.ts](src/server.ts): the backend half.
-- [src/runtime.ts](src/runtime.ts): building and activating a backend.
+- [src/runtime.ts](src/runtime.ts): building and activating a backend, and what a declared process gets.
 - [src/testing.ts](src/testing.ts): `fakeExtensionApi`, for testing a backend.
 - [src/version.ts](src/version.ts): the version and what each one added.
 - [src/surface.json](src/surface.json): when each public member arrived.

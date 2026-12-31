@@ -22,6 +22,7 @@ export const extensionsSliceFake = () =>
             isToolPath: () => false,
             verifyExtensionToken: () => undefined,
             grantFor: (extension) => `extension-token-${extension.id}`,
+            startAgain: async () => false,
         },
         // Read while composing every turn's environment, not just by settings routes, so it's a fake, not unstubbed.
         extensionSecretVault: memorySecretVault(),

@@ -30,6 +30,7 @@ const daemon = (permissions: readonly string[]) => {
                 stop: () => {},
                 status: () => ({ state: "stopped", extensions: [] }),
                 onStateChange: () => () => {},
+                startAgain: async () => false,
                 statusOf: () => undefined,
                 proxyTarget: () => undefined,
                 isToolPath: () => false,

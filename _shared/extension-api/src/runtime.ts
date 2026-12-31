@@ -567,3 +567,19 @@ export const connectExtensionProcess = (env: NodeJS.ProcessEnv = process.env, op
         // Nothing declared when the variable is absent (a daemon from before it).
         declared: givenOr(env, EXTENSION_PROCESS_ENV.declared, ExtensionDeclaredReachSchema, NO_DECLARED_REACH, "the JSON of a declared reach"),
     });
+
+/** What a program the extension host started for an extension answers: how to end it. */
+export interface RunningProcess {
+    // Lets go of everything it holds: connections, timers, its port. It has 2.5 s.
+    readonly stop?: () => Promise<void> | void;
+}
+
+/**
+ * The module a declared process names as its `module` (`contributes.processes[]`): the program its `command` runs, started
+ * by a call. It reads its environment from `env` alone, holds nothing of the thread it runs on (no signal handlers, no
+ * `process.exit`), resolves once it serves and rejects when it cannot. Native code needs a process of its own, so a
+ * program that loads any declares no `module`.
+ */
+export interface ExtensionProcessModule {
+    readonly startProcess: (context: { readonly env: Readonly<Record<string, string>> }) => Promise<RunningProcess | void>;
+}

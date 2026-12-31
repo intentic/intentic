@@ -1,20 +1,8 @@
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { errorMessage } from "@intentic/base/errors";
-import type { ExtensionServerModule, ServerActivation } from "@intentic/extension-api";
-import { activateServerModule, createServerApi, deactivateWithin, healthWithin, type ServerApiSlots } from "@intentic/extension-api/runtime";
-import { PUBLIC_DOOR_HEADER, readPublicDoorVerification } from "@intentic/sandbox-contract/extension-protocol";
+import { healthWithin } from "@intentic/extension-api/runtime";
 import { tokenEquals } from "../../auth/token-equals.js";
-import { answerHostDoor } from "./backend-host-doors.js";
-import {
-    activationKeyOf,
-    BACKEND_HOST_HEADER,
-    type BackendDeviceConfig,
-    type BackendExtensionStatus,
-    type BackendHostExtension,
-    type BackendReload,
-} from "./backend-host-config.js";
+import { answerExtension, json } from "./backend-answers.js";
+import { activationKeyOf, BACKEND_HOST_HEADER, type BackendDeviceConfig, type BackendExtensionStatus, type BackendHostExtension, type BackendReload } from "./backend-host-config.js";
+import { type LoadedExtension, loadOne, unload } from "./backend-load.js";
 
 // The backend host's whole runtime as a pure function of its config; testable without a spawn.
 // Runs in the child process: must not import the daemon's services, store, or logger; only stdout and /health talk
@@ -23,67 +11,6 @@ import {
 // let go of and loaded again in place (POST /reload), so a change to it alone leaves every other backend running; one
 // that does not is only ever replaced by the host's own restart. On SIGTERM every activation is deactivated, under the
 // deadline, before the host exits (drain).
-
-const moduleCache = createRequire(import.meta.url).cache;
-
-interface LoadedExtension {
-    readonly extension: BackendHostExtension;
-    readonly status: BackendExtensionStatus;
-    readonly slots?: ServerApiSlots;
-    readonly activation?: ServerActivation;
-}
-
-const loadOne = async (config: BackendDeviceConfig, extension: BackendHostExtension): Promise<LoadedExtension> => {
-    const slots = createServerApi({
-        id: extension.id,
-        daemonUrl: config.daemonUrl,
-        token: extension.daemonToken,
-        permissions: extension.daemonPermissions,
-        workspaceRoot: config.workspaceRoot,
-        extensionDir: extension.dir,
-        stateDir: extension.stateDir,
-        cacheDir: extension.cacheDir,
-        declared: extension.declared,
-        watchKinds: extension.watchKinds,
-        appSource: extension.appSource === true,
-    });
-    try {
-        // A reload must import the new code, and the two runtimes cache a module differently: Node by its whole URL, so
-        // the digest in the query is a new module; Bun by its path alone, so its entry is dropped first (Node keeps ESM
-        // out of require.cache, where the delete is a no-op).
-        const file = join(extension.dir, extension.server);
-        delete moduleCache[file];
-        const url = `${pathToFileURL(file).href}?v=${encodeURIComponent(extension.bundle)}`;
-        const imported = (await import(url)) as Partial<ExtensionServerModule> & { default?: ExtensionServerModule };
-        const activation = await activateServerModule(imported, slots.api, { extensionId: extension.id });
-        return { extension, slots, activation, status: { id: extension.id, state: "running", ...(activation.deactivate === undefined ? {} : { reloadable: true }) } };
-    } catch (error) {
-        slots.close();
-        // Whatever a failed activation started before it threw has nothing to stop it, so only a restart replaces it.
-        return { extension, status: { id: extension.id, state: "error", detail: errorMessage(error) } };
-    }
-};
-
-// Lets one activation go: its own deactivate under the deadline, then what the runtime held open for it.
-const unload = async (loaded: LoadedExtension): Promise<void> => {
-    if (loaded.activation !== undefined) {
-        await deactivateWithin(loaded.activation, (message) => console.log(`[${loaded.extension.id}] ${message}`));
-    }
-    loaded.slots?.close();
-};
-
-const json = (body: unknown, status: number): Response =>
-    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
-// Splits /x/<id>/<suffix> (or /door/<id>/<suffix>, a public route's) into the extension id and its own path ("" becomes
-// "/"); the query string stays on the suffix.
-const splitNamespace = (pathname: string, prefix: "x" | "door" = "x"): { id: string; suffix: string } | undefined => {
-    const match = new RegExp(`^/${prefix}/([^/]+)(/.*)?$`, "u").exec(pathname);
-    if (match === null || match[1] === undefined) {
-        return undefined;
-    }
-    return { id: decodeURIComponent(match[1]), suffix: match[2] === undefined || match[2] === "" ? "/" : match[2] };
-};
 
 export interface BackendHostApp {
     readonly fetch: (request: Request) => Promise<Response>;
@@ -171,65 +98,6 @@ export const createBackendHostApp = async (config: BackendDeviceConfig): Promise
         return loaded.get(id) ?? json({ error: `no backend for extension "${id}"` }, 404);
     };
 
-    // /x/<id>/<suffix>: the extension's own namespace, rebased onto its own synthetic origin with owner credentials and
-    // the host token already stripped.
-    const answerNamespace = async (target: { readonly id: string; readonly suffix: string }, url: URL, request: Request): Promise<Response> => {
-        const extension = loadedOr(target.id);
-        if (extension instanceof Response) {
-            return extension;
-        }
-        const handler = extension.slots?.handler();
-        if (handler === undefined) {
-            const detail = extension.status.state === "error" ? ` (its activation failed: ${extension.status.detail})` : "";
-            return json({ error: `the "${target.id}" backend serves no routes${detail}` }, 404);
-        }
-        const headers = new Headers(request.headers);
-        headers.delete(BACKEND_HOST_HEADER);
-        const init: RequestInit & { duplex?: "half" } = { method: request.method, headers };
-        if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
-            init.body = request.body;
-            init.duplex = "half";
-        }
-        try {
-            return (await handler(new Request(new URL(`${target.suffix}${url.search}`, "http://extension.internal"), init))) ?? json({ error: "not found" }, 404);
-        } catch (error) {
-            // Contained like an activation failure: a throwing route answers 500; the host stays up.
-            return json({ error: errorMessage(error) }, 500);
-        }
-    };
-
-    // (2026-11-26) /door/<id>/<suffix>: a call through one of the extension's public routes, which the daemon's door
-    // (public-door.routes.ts) let through and says what it checked of (PUBLIC_DOOR_HEADER). Only its public handler hears
-    // it, never the /x one, which answers people signed in; a call without the daemon's verification answers 400.
-    const answerPublic = async (target: { readonly id: string; readonly suffix: string }, url: URL, request: Request): Promise<Response> => {
-        const extension = loadedOr(target.id);
-        if (extension instanceof Response) {
-            return extension;
-        }
-        const handler = extension.slots?.publicHandler();
-        if (handler === undefined) {
-            return json({ error: `the "${target.id}" backend serves no public routes` }, 404);
-        }
-        const verified = readPublicDoorVerification(request.headers.get(PUBLIC_DOOR_HEADER));
-        if (verified === undefined) {
-            return json({ error: "a public route's call carries what the daemon's door checked of it" }, 400);
-        }
-        const headers = new Headers(request.headers);
-        headers.delete(BACKEND_HOST_HEADER);
-        headers.delete(PUBLIC_DOOR_HEADER);
-        const init: RequestInit & { duplex?: "half" } = { method: request.method, headers };
-        if (request.method !== "GET" && request.method !== "HEAD" && request.body !== null) {
-            init.body = request.body;
-            init.duplex = "half";
-        }
-        try {
-            const answer = await handler(new Request(new URL(`${target.suffix}${url.search}`, "http://extension.internal"), init), verified);
-            return answer ?? json({ error: "not found" }, 404);
-        } catch (error) {
-            return json({ error: errorMessage(error) }, 500);
-        }
-    };
-
     return {
         get statuses() {
             return statuses();
@@ -252,17 +120,7 @@ export const createBackendHostApp = async (config: BackendDeviceConfig): Promise
             if (request.method === "POST" && url.pathname === "/reload") {
                 return answerReload(request);
             }
-            // The daemon's own doors into one extension's code (backend-host-doors.ts), never under /x.
-            const door = answerHostDoor(request, url.pathname, loadedOr);
-            if (door !== undefined) {
-                return door;
-            }
-            const publicRoute = splitNamespace(url.pathname, "door");
-            if (publicRoute !== undefined) {
-                return answerPublic(publicRoute, url, request);
-            }
-            const target = splitNamespace(url.pathname);
-            return target === undefined ? json({ error: "not found" }, 404) : answerNamespace(target, url, request);
+            return answerExtension(request, loadedOr);
         },
     };
 };

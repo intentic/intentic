@@ -52,6 +52,7 @@
             {
                 "name": "gateway",
                 "command": "node dist/gateway.js",
+                "module": "dist/gateway.js",
                 "autoStart": true
             }
         ],

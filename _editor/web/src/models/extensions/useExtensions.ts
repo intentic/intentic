@@ -41,6 +41,11 @@ export function useExtensions() {
         await sandboxRpc.extensions.setEnabled({ id, enabled });
         await query.refetch();
     };
+    // The yes to one the sandbox stopped for failing on its own; it answers once it runs or failed again.
+    const startAgain = async (id: string): Promise<void> => {
+        await sandboxRpc.extensions.startAgain({ id });
+        await query.refetch();
+    };
     // The owner's yes for the powers they were shown (`digest`); the daemon refuses one that changed since. The caller's
     // reloadExtensions() then loads what the approval let in.
     const approve = async (id: string, digest: string): Promise<void> => {
@@ -108,6 +113,7 @@ export function useExtensions() {
         pending,
         enabled: enabledExtensions,
         setEnabled,
+        startAgain,
         approve,
         create,
         remove,

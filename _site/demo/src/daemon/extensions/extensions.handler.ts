@@ -1,6 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import { demoExtensions, setExtensionEnabled } from "./extensionList";
 import { pushWorkspaceChanged } from "../broadcast";
+import { startAgain, withFaults } from "./extensionFaults";
 import { processStatus, startProcess, stopAllOf, stopProcess } from "./extensionProcesses";
 import { clearDev, readinessOf, recordUsage, removalPlanOf, removeExtension, saveSettings, settingsOf, withDev } from "./extensionRecords";
 import { applyUpdate, checkUpdates, previewUpdate, revertUpdate, setUpdateDefaults, setUpdatePolicy, updateDefaults, updatesCheckedAt, withUpdates } from "./extensionUpdates";
@@ -13,7 +14,7 @@ import { type Doors, okAfter } from "../doors";
 export const extensionsDoors = {
     // `invalid` and `pending` are required by the contract; omitting either fails the whole list to parse.
     list: () => ({
-        extensions: withDev(withUpdates()),
+        extensions: withFaults(withDev(withUpdates())),
         invalid: [],
         pending: pendingExtensions(),
         updatesCheckedAt: updatesCheckedAt(),
@@ -28,6 +29,7 @@ export const extensionsDoors = {
             }
             pushWorkspaceChanged(`${STATE_DIR}/config/extension-enablement.json`);
         }),
+    startAgain: ({ id }) => startAgain(id),
     // Loaded before an extension's activate(), so `api.settings.get` is synchronous; missing here means the
     // extension never activates.
     settings: ({ id }) => settingsOf(id),

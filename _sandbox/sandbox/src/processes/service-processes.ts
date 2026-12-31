@@ -16,7 +16,8 @@ import { childEnv } from "../workload/child-env.js";
 import { killGroup } from "../workload/process-group.js";
 
 // Daemon-supervised background services (messaging gateways, `contributes.processes` extensions), not terminal panels:
-// exits are events, and a crash respawns on the shared backoff ladder. dockerd and local model servers stay out, since
+// exits are events, and a crash respawns on the shared backoff ladder. (2026-12-31) One whose program is a module as well
+// runs on a thread of the extension host when that is attached (`hostOn`), and here by its command when it is not. dockerd and local model servers stay out, since
 // they must survive a daemon restart and a child cannot outlive its parent.
 
 export const serviceSession = (key: string): string => `${SERVICE_SESSION_PREFIX}${key}`;
@@ -29,6 +30,54 @@ interface ServiceSpec {
     readonly command: string;
     readonly cwd: string;
     readonly env?: Record<string, string>;
+    // (2026-12-31) The same program as a module the extension host can run on a thread, which it does while a ProcessHost is
+    // attached and able. `command` stays what runs everywhere else.
+    readonly hosted?: HostedModule | undefined;
+}
+
+export interface HostedModule {
+    // The extension it belongs to, and whether that one's code came from outside the image.
+    readonly extension: string;
+    readonly outside: boolean;
+    // Relative to the service's `cwd`.
+    readonly module: string;
+}
+
+// One service as the extension host runs it: the program, the environment its process would have had, and where its
+// output goes.
+export interface HostedService extends HostedModule {
+    readonly key: string;
+    readonly dir: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly log: string;
+    // Moves with every start(), so a service stopped and started again starts over.
+    readonly run: number;
+}
+
+export interface Placed {
+    readonly at: number;
+    readonly why: string;
+}
+
+export interface HostedServiceStatus {
+    readonly state: "starting" | "running" | "error";
+    readonly detail?: string | undefined;
+    // `process`: its code may not run on a thread, so its command is run here instead.
+    readonly runsIn: "pool" | "thread" | "process";
+    readonly movedOut?: Placed | undefined;
+    readonly off?: Placed | undefined;
+    readonly restarts: number;
+    readonly since: number;
+}
+
+// The extension host's threads as this supervisor needs them (extensions/backend/threads/threads-supervisor.ts).
+export interface ProcessHost {
+    // The whole set it should run now.
+    readonly run: (services: readonly HostedService[]) => void;
+    readonly statusOf: (key: string) => HostedServiceStatus | undefined;
+    readonly onChange: (listener: () => void) => () => void;
+    // False once it could not start: everything it was given runs by its command from then on.
+    readonly able: () => boolean;
 }
 
 export interface ServiceStatus {
@@ -45,9 +94,13 @@ export interface ServiceStatus {
     // Where it was started, so a caller whose idea of that moved (an extension now run from its source checkout) can
     // tell a process to move from one already in place; start() leaves a running key alone.
     readonly cwd: string;
+    // How the extension host has it, for one that runs there instead of as a process of its own.
+    readonly hosted?: HostedServiceStatus;
 }
 
 export interface ServiceProcesses {
+    // Runs what can run on the extension host's threads there from now on; called once, before anything starts.
+    readonly hostOn: (host: ProcessHost) => void;
     // Assigns a port and supervises until stop(); no-op if already tracked, even mid-backoff.
     readonly start: (key: string, spec: ServiceSpec) => Promise<void>;
     // Untracks, then SIGTERMs the process group, SIGKILL after a grace a wedged SDK can't veto.
@@ -78,6 +131,9 @@ const LOG_ROTATE_BYTES = 4 * 1_048_576;
 
 interface Entry {
     readonly spec: ServiceSpec;
+    // Whether the extension host runs it, rather than a child of this process.
+    hosted: boolean;
+    readonly run: number;
     port: number;
     child: ChildProcess | undefined;
     state: "running" | "backoff";
@@ -91,6 +147,8 @@ interface Entry {
 
 export const createServiceProcesses = (logsDir: string, logger: Logger, timing: ServiceTiming = DEFAULT_TIMING): ServiceProcesses => {
     const current = new Map<string, Entry>();
+    let host: ProcessHost | undefined;
+    let runs = 0;
 
     const logPath = (key: string): string => join(logsDir, `${key}.log`);
 
@@ -107,6 +165,50 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             // no log yet
         }
         return openSync(path, "a");
+    };
+
+    const tellHost = (): void => {
+        host?.run(
+            [...current].flatMap(([key, { hosted, spec, port, run }]) =>
+                hosted && spec.hosted !== undefined
+                    ? [{ ...spec.hosted, key, dir: spec.cwd, env: { ...spec.env, PORT: String(port) }, log: logPath(key), run }]
+                    : [],
+            ),
+        );
+    };
+
+    // The hosted services as they were last said, to say again only what moved.
+    let said = "";
+    const followHost = (attached: ProcessHost): void => {
+        const leaving = [...current].filter(([key, entry]) => entry.hosted && (!attached.able() || attached.statusOf(key)?.runsIn === "process"));
+        for (const [key, entry] of leaving) {
+            entry.hosted = false;
+            logger.info({ service: key }, "service runs as a process of its own: the extension host cannot run it on a thread");
+            spawnChild(key, entry);
+        }
+        if (leaving.length > 0) {
+            tellHost();
+        }
+        for (const [key, entry] of current) {
+            const status = entry.hosted ? attached.statusOf(key) : undefined;
+            if (status?.state === "error" && status.off === undefined && status.detail?.includes("EADDRINUSE") === true) {
+                void movePort(key, entry);
+            }
+        }
+        const now = JSON.stringify([...current].map(([key, entry]) => [key, entry.hosted ? attached.statusOf(key) : null]));
+        if (now !== said) {
+            said = now;
+            publishRuntimeChange("panels", "terminals");
+        }
+    };
+
+    const movePort = async (key: string, entry: Entry): Promise<void> => {
+        const taken = entry.port;
+        const port = await portCandidate();
+        if (current.get(key) === entry && entry.hosted && entry.port === taken) {
+            entry.port = port;
+            tellHost();
+        }
     };
 
     // Keep a service's port across ordinary crashes. A different listener taking it
@@ -176,6 +278,10 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
     };
 
     return {
+        hostOn: (attached) => {
+            host = attached;
+            attached.onChange(() => followHost(attached));
+        },
         start: async (key, spec) => {
             if (current.has(key)) {
                 return;
@@ -185,8 +291,11 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             if (current.has(key)) {
                 return;
             }
+            runs += 1;
             const entry: Entry = {
                 spec,
+                hosted: spec.hosted !== undefined && host?.able() === true,
+                run: runs,
                 port,
                 child: undefined,
                 state: "running",
@@ -198,7 +307,11 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
                 retry: undefined,
             };
             current.set(key, entry);
-            spawnChild(key, entry);
+            if (entry.hosted) {
+                tellHost();
+            } else {
+                spawnChild(key, entry);
+            }
             publishRuntimeChange("panels", "terminals");
         },
         stop: (key) => {
@@ -211,12 +324,22 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             if (entry.child !== undefined) {
                 killGroup(entry.child, timing.termGraceMs);
             }
+            if (entry.hosted) {
+                tellHost();
+            }
             publishRuntimeChange("panels", "terminals");
         },
-        running: (key) => current.get(key)?.state === "running",
+        running: (key) => {
+            const entry = current.get(key);
+            return entry !== undefined && status(key, entry, host).state === "running";
+        },
         portOf: (key) => current.get(key)?.port,
         listeningPortOf: async (key) => {
             const entry = current.get(key);
+            if (entry?.hosted === true) {
+                // Running there, it already said it listens.
+                return host?.statusOf(key)?.state === "running" ? entry.port : undefined;
+            }
             const child = entry?.child;
             if (!entry || child?.pid === undefined || !(await servesChild(entry.port, child.pid))) {
                 return undefined;
@@ -225,9 +348,9 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
         },
         statusOf: (key) => {
             const entry = current.get(key);
-            return entry === undefined ? undefined : status(key, entry);
+            return entry === undefined ? undefined : status(key, entry, host);
         },
-        list: () => [...current.entries()].map(([key, entry]) => status(key, entry)),
+        list: () => [...current.entries()].map(([key, entry]) => status(key, entry, host)),
         logPathOf: (key) => (current.has(key) ? logPath(key) : undefined),
         stopAll: () => {
             for (const entry of current.values()) {
@@ -238,6 +361,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             }
             const stopped = current.size > 0;
             current.clear();
+            tellHost();
             if (stopped) {
                 publishRuntimeChange("panels", "terminals");
             }
@@ -245,16 +369,21 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
     };
 };
 
-const status = (key: string, entry: Entry): ServiceStatus => ({
-    key,
-    state: entry.state,
-    ...opt("leader", entry.child?.pid),
-    port: entry.port,
-    restarts: entry.restarts,
-    since: entry.since,
-    ...opt("lastExitCode", entry.lastExitCode),
-    cwd: entry.spec.cwd,
-});
+const status = (key: string, entry: Entry, host: ProcessHost | undefined): ServiceStatus => {
+    const hosted = entry.hosted ? host?.statusOf(key) : undefined;
+    return {
+        key,
+        // One the host has not placed yet starts as a child does: running until it says otherwise.
+        state: hosted === undefined ? entry.state : hosted.state === "error" ? "backoff" : "running",
+        ...opt("leader", entry.child?.pid),
+        port: entry.port,
+        restarts: entry.restarts + (hosted?.restarts ?? 0),
+        since: hosted?.since ?? entry.since,
+        ...opt("lastExitCode", entry.lastExitCode),
+        cwd: entry.spec.cwd,
+        ...opt("hosted", hosted),
+    };
+};
 
 // Boot backstop for an unclean daemon death: orphans keep holding ports and connections the new daemon knows nothing
 // about. Found via the env stamp in procfs, killed by group; the SIGKILL is unref'd so boot doesn't wait.

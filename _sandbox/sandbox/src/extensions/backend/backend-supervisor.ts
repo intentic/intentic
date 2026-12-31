@@ -1,27 +1,20 @@
-import { join } from "node:path";
-import { readFile } from "node:fs/promises";
 import type { ChildProcess } from "node:child_process";
 import { killGroup } from "../../workload/process-group.js";
 import { childEnv } from "../../workload/child-env.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createBackoff, Delayer, Latest, startPeriodic } from "@intentic/base/async";
+import { createBackoff, Delayer, Latest } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { extensionApiVersion, satisfiesEngines } from "@intentic/extension-api/protocol";
-import { backendToolPathsOf, declaredOfBackend } from "@intentic/extension-manifest";
+import { extensionApiVersion } from "@intentic/extension-api/protocol";
 import type { Logger } from "pino";
-import { tokenEquals } from "../../auth/auth.js";
 import { invalidateContributions } from "../../capabilities/contributions.js";
 import type { ExtensionGrant } from "../../auth/grants.js";
-import { extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../../capabilities/extension-inventory/extension-readiness.js";
-import { enabledExtensions, type ExtensionHost, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
-import { pluginMcpWarning } from "../../capabilities/extension-inventory/plugin-mcp-warning.js";
-import { listenerOwnershipOf } from "../listener/listener-state.js";
-import { prepareExtensionDirs } from "../runtime/extension-state.js";
-import { whilePresent } from "../../system/presence.js";
+import type { ExtensionHost, InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
+import type { ProcessHost } from "../../processes/service-processes.js";
 import { forwardHostOutput, healthOnceListening } from "./backend-proxy.js";
+import { type BackendRoster, type CollectedBackends, createBackendRoster, hostKeyOf, sweepWhileWatched } from "./backend-roster.js";
 import {
     activationKeyOf,
     BACKEND_CONFIG_ENV,
@@ -87,23 +80,12 @@ export interface ExtensionBackend {
     // so a process that dials the daemon before the next converge is not refused. A disabled or removed extension's
     // stops resolving at the converge its toggle or removal triggers.
     grantFor(extension: InstalledExtension): string;
+    // (2026-12-31) The owner's yes to what the rebuilt host switched off for failing on its own: the extension's backend and
+    // the processes of these service keys. False when none of them was off, which on today's host is always.
+    startAgain(id: string, processes: readonly string[]): Promise<boolean>;
+    // Runs extensions' declared processes on threads beside the backends; absent where each is a process of its own.
+    readonly processes?: ProcessHost | undefined;
 }
-
-// An /x path as the backend host routes it: segments decoded and empty ones dropped, so neither `%6Dcp` nor `//mcp`
-// reads as a different path here than it does there.
-const namespacePath = (pathname: string): { readonly extension: string; readonly rest: string } | undefined => {
-    const segments = pathname
-        .split("/")
-        .filter((segment) => segment !== "")
-        .map((segment) => {
-            try {
-                return decodeURIComponent(segment);
-            } catch {
-                return segment;
-            }
-        });
-    return segments[0] !== "x" || segments[1] === undefined ? undefined : { extension: segments[1], rest: segments.slice(2).join("/") };
-};
 
 // Resolves the host entry beside this file so dev and dist take the same code path (.js under node, .ts under bun).
 // Uses an absolute path so the spawn's cwd cannot change which one runs.
@@ -114,18 +96,6 @@ const hostCommand = (): { readonly file: string; readonly args: readonly string[
 };
 
 const HEALTH_TIMEOUT_MS = 15_000;
-// How often every running backend is asked how it is while an editor is connected to read it; the first ask follows the
-// host becoming healthy, and an editor connecting, at once.
-const HEALTH_SWEEP_MS = 30_000;
-
-// Runs `sweep` at once when an editor connects and every HEALTH_SWEEP_MS while one stays; answers the stop.
-const sweepWhileWatched = (sweep: () => Promise<void>): (() => void) =>
-    whilePresent(() => {
-        // allow(product-polling): an extension's own health() is its code's answer, which no backend pushes; asked only while an editor is connected to show it.
-        const sweeping = startPeriodic({ warmupMs: 0, everyMs: HEALTH_SWEEP_MS, run: sweep });
-        return () => sweeping.dispose();
-    });
-
 // What a host's key reads once a reload it was sent went unanswered or refused: no set of backends hashes to it, so the
 // next converge never takes that host for one already running what it wants.
 const UNKNOWN_HOST_KEY = "unknown";
@@ -144,66 +114,19 @@ interface SpawnedHost {
     runnable: readonly BackendHostExtension[];
 }
 
-// A server bundle's content digest: the code the host would load. A bundle it cannot read hashes as absent, which a
-// later converge that can read it tells apart.
-const bundleDigest = async (dir: string, server: string): Promise<string> =>
-    readFile(join(dir, server)).then(
-        (bytes) => createHash("sha256").update(bytes).digest("hex"),
-        () => "unreadable",
-    );
-
-// Everything the host process is handed that it cannot re-read at request time: which backends, from where, their code,
-// and what each is told at activation.
-const hostKeyOf = (workspaceRoot: string, runnable: readonly BackendHostExtension[]): string =>
-    JSON.stringify({
-        workspaceRoot,
-        extensions: runnable.map(activationKeyOf).toSorted(),
-    });
-
 export interface ExtensionBackendOptions {
     // How long a spawned host has to answer /health before it is killed and retried; a test shortens it.
     readonly healthTimeoutMs?: number;
+    // The one the rebuilt host used, when this one takes over from it (threads/threads-supervisor.ts).
+    readonly roster?: BackendRoster;
 }
 
 export const createExtensionBackend = (
     services: () => ExtensionHost,
     daemonPort: number,
     logger: Logger,
-    { healthTimeoutMs = HEALTH_TIMEOUT_MS }: ExtensionBackendOptions = {},
+    { healthTimeoutMs = HEALTH_TIMEOUT_MS, roster = createBackendRoster(services, logger) }: ExtensionBackendOptions = {},
 ): ExtensionBackend => {
-    // Minted once per daemon lifetime so a restart doesn't invalidate an in-flight token; reach resolves separately.
-    const tokens = new Map<string, string>();
-    const tokenFor = (id: string): string => {
-        const existing = tokens.get(id);
-        if (existing !== undefined) {
-            return existing;
-        }
-        const minted = randomBytes(32).toString("hex");
-        tokens.set(id, minted);
-        return minted;
-    };
-    // Token to the grant it was minted for, as of the last converge: every enabled extension, backend or not.
-    let reach = new Map<string, ExtensionGrant>();
-    // Extension id to the MCP endpoint paths its cli contributions declare, as of the last converge.
-    let toolPaths = new Map<string, readonly string[]>();
-    // Listener provider to its owning extension, as of the last converge (listener-state.ts). A declaration another
-    // extension owns is left out of the grant; one the last converge has not seen yet (an install racing its converge) is
-    // granted, and the listener routes resolve the owner again per request.
-    let listenerOwners: ReadonlyMap<string, string> = new Map();
-    const grantOf = (extension: InstalledExtension, owners: ReadonlyMap<string, string> = listenerOwners): ExtensionGrant => {
-        const provider = extension.manifest.contributes?.listener?.provider;
-        const owner = provider === undefined ? undefined : owners.get(provider);
-        return {
-            id: extension.id,
-            permissions: extension.manifest.permissions?.daemon ?? [],
-            ...(provider === undefined || (owner !== undefined && owner !== extension.id) ? {} : { listener: provider }),
-        };
-    };
-    // A refused listener declaration is said once per extension per daemon, at load; the Extensions list says it too.
-    const warnedListener = new Set<string>();
-
-    const warnPluginMcp = pluginMcpWarning(logger);
-
     let desired = false;
     let host: SpawnedHost | undefined;
     let state: ExtensionBackendState = { state: "stopped", extensions: [] };
@@ -238,66 +161,6 @@ export const createExtensionBackend = (
             killGroup(host.child);
             host = undefined;
         }
-    };
-
-    // A backend's reach is enforced on the daemon side, by its token; the host is handed the same list only to refuse a
-    // typed call before sending it.
-    const collect = async (): Promise<{
-        runnable: BackendHostExtension[];
-        reported: BackendStatus[];
-        tokenReach: Map<string, ExtensionGrant>;
-        tools: Map<string, readonly string[]>;
-        owners: ReadonlyMap<string, string>;
-    }> => {
-        const runnable: BackendHostExtension[] = [];
-        const reported: BackendStatus[] = [];
-        const tokenReach = new Map<string, ExtensionGrant>();
-        const tools = new Map<string, readonly string[]>();
-        const enabled = await enabledExtensions(services());
-        const ownership = await listenerOwnershipOf(services(), enabled);
-        for (const [id, problem] of ownership.refused) {
-            if (!warnedListener.has(id)) {
-                warnedListener.add(id);
-                logger.warn({ extension: id }, problem);
-            }
-        }
-        for (const extension of enabled) {
-            // Every enabled extension resolves, not just a backend's: its processes carry the same token.
-            const grant = grantOf(extension, ownership.owners);
-            await warnPluginMcp(extension);
-            tokenReach.set(tokenFor(extension.id), grant);
-            const server = extension.manifest.server;
-            if (server === undefined) {
-                continue;
-            }
-            tools.set(extension.id, backendToolPathsOf(extension.manifest));
-            if (!satisfiesEngines(extension.manifest.engines.intentic, extensionApiVersion)) {
-                reported.push({
-                    id: extension.id,
-                    state: "incompatible",
-                    detail: `needs intentic ${extension.manifest.engines.intentic}; this daemon provides ${extensionApiVersion}`,
-                });
-                continue;
-            }
-            // A core image can bake the manifest without its tree; not loading is the only honest answer here too.
-            if (await extensionRuntimeAbsent(extension)) {
-                reported.push({ id: extension.id, state: "absent", detail: RUNTIME_ABSENT_DETAIL });
-                continue;
-            }
-            // Its own directories exist before its code runs, made here rather than by the host, which reads no daemon state.
-            const dirs = await prepareExtensionDirs(services().workspace.root, extension.manifest);
-            runnable.push({
-                id: extension.id,
-                dir: extension.dir,
-                server,
-                daemonToken: tokenFor(extension.id),
-                daemonPermissions: grant.permissions,
-                ...declaredOfBackend(extension.manifest),
-                bundle: await bundleDigest(extension.dir, server),
-                ...dirs,
-            });
-        }
-        return { runnable, reported, tokenReach, tools, owners: ownership.owners };
     };
 
     // The host's own rows from its last /health, kept so a converge that leaves it running can still report them.
@@ -421,9 +284,9 @@ export const createExtensionBackend = (
     const converge = async (): Promise<void> => {
         const signal = converging.next();
         clearTimeout(retry);
-        let collected: Awaited<ReturnType<typeof collect>>;
+        let collected: CollectedBackends;
         try {
-            collected = await collect();
+            collected = await roster.collect();
         } catch (error) {
             // Nothing learnt, so nothing to change: a host already running keeps running on what it was given. Nor does
             // a converge already superseded or stopped report it, over whatever state came after it.
@@ -442,9 +305,7 @@ export const createExtensionBackend = (
             return;
         }
         // Read at request time, so these land whether or not the host restarts.
-        reach = collected.tokenReach;
-        toolPaths = collected.tools;
-        listenerOwners = collected.owners;
+        roster.adopt(collected);
         lastReported = collected.reported;
         const workspaceRoot = services().workspace.root;
         const key = hostKeyOf(workspaceRoot, collected.runnable);
@@ -578,22 +439,9 @@ export const createExtensionBackend = (
         },
         statusOf: (id) => state.extensions.find((extension) => extension.id === id),
         proxyTarget: () => (host !== undefined && state.state === "running" ? { port: host.port, hostToken: host.hostToken } : undefined),
-        isToolPath: (pathname) => {
-            const at = namespacePath(pathname);
-            return at !== undefined && (toolPaths.get(at.extension) ?? []).some((path) => at.rest === path || at.rest.startsWith(`${path}/`));
-        },
-        verifyExtensionToken: (presented) => {
-            for (const [token, grant] of reach) {
-                if (tokenEquals(presented, token)) {
-                    return grant;
-                }
-            }
-            return undefined;
-        },
-        grantFor: (extension) => {
-            const token = tokenFor(extension.id);
-            reach = new Map(reach).set(token, grantOf(extension));
-            return token;
-        },
+        isToolPath: roster.isToolPath,
+        verifyExtensionToken: roster.verifyExtensionToken,
+        grantFor: roster.grantFor,
+        startAgain: async () => false,
     };
 };

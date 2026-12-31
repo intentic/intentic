@@ -208,6 +208,17 @@ export const extensionsContract = {
         })
         .input(ExtensionUpdateDefaultsInputSchema)
         .output(OkSchema),
+    startAgain: procedure
+        .meta({ agent: "managed" })
+        .route({
+            method: "POST",
+            path: "/extensions/{id}/start-again",
+            summary: "Start an extension that was switched off for failing",
+            description:
+                "Starts what the sandbox switched off for failing on its own: the extension's backend, its background processes, or both. It starts on a place of its own, where a fault reaches no other extension, and is switched off again if it fails the same way. Answers an error when nothing of it is switched off.",
+        })
+        .input(CapabilityIdParamSchema)
+        .output(OkSchema),
     // Declared via `contributes.processes`; the terminals list shows each one's log as `svc-ext-<id>-<name>`.
     processStatus: procedure
         .route({

@@ -20,6 +20,9 @@ export const startExtensionProcess = async (services: Services, extension: Insta
     await services.serviceProcesses.start(key, {
         command: process.command,
         cwd: processCwd(extension, process),
+        // Where the extension host runs threads, a process that is also a module runs on one. Not from another folder than
+        // its extension's: the module is named from there.
+        hosted: process.module === undefined || process.cwd !== undefined ? undefined : { extension: extension.id, outside: extension.source !== "builtin", module: process.module },
         // Everything `connectExtensionProcess` (@intentic/extension-api/runtime) builds the process's api from, the same
         // api its extension's backend is handed. It reaches the daemon over loopback with its extension's own token, so
         // it gets the reach the manifest declared (`permissions.daemon`, plus its listener provider's routes and its own

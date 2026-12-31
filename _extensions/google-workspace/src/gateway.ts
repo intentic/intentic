@@ -1,4 +1,4 @@
-import { mintPlatformAccess, runConnectorGateway } from "@intentic/connector-runtime";
+import { mintPlatformAccess, connectorGateway } from "@intentic/connector-runtime";
 import { type CardConfig, connectionOf } from "./google/accounts.js";
 import { openSession } from "./google/session.js";
 import { type Watcher, startWatcher } from "./watch/poller.js";
@@ -15,7 +15,7 @@ interface GoogleConnectorConfig extends CardConfig {
 // under, so a poller that dies mid-life pauses that credential, not that slot.
 const keyOf = (config: GoogleConnectorConfig): string => [config.mode, config.email, config.refreshToken, config.serviceAccountKey].join(" ");
 
-void runConnectorGateway<GoogleConnectorConfig, Watcher>({
+export const startProcess = connectorGateway<GoogleConnectorConfig, Watcher>(import.meta, {
     provider: "google",
     create: (ctx, control) => ({
         // A card that cannot authenticate is not a connection to want; `gw` says so to the agent.

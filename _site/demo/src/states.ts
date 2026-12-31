@@ -106,6 +106,12 @@ export const DEMO_STATES = {
         what: `a sandbox built from its checkout, and its rebuild`,
         at: `daemon/checkout/rebuild.ts`,
     },
+    faults: {
+        key: `intentic.demo.faults`,
+        values: [`extensions`],
+        what: `an extension the sandbox moved apart from the others for a fault, and one it stopped (mode full)`,
+        at: `daemon/extensions/extensionFaults.ts`,
+    },
     release: {
         key: `intentic.demo.release`,
         values: [`offered`, `downloading`, `staged`],

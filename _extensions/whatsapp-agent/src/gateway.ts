@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { type GatewayHooks, runConnectorGateway } from "@intentic/connector-runtime";
+import { type GatewayHooks, connectorGateway } from "@intentic/connector-runtime";
 import { type AgentConnection, AgentRecordsSchema, FatalAgentError, openAgentConnection } from "./client.js";
 import { createAgentListener } from "./listener.js";
 import { createControlRoutes } from "./routes.js";
@@ -15,7 +15,7 @@ export interface AgentConnectorConfig {
     readonly apiKey: string;
 }
 
-void runConnectorGateway<AgentConnectorConfig, AgentConnection>({
+export const startProcess = connectorGateway<AgentConnectorConfig, AgentConnection>(import.meta, {
     provider: "whatsapp-agent",
     connectWithoutAutomations: true,
     publishGatewayUrl: true,

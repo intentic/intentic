@@ -11,7 +11,7 @@ defineProps<{
     /** Whether this reader may change them; below maintainer the tiles hold nothing to press but themselves. */
     manage: boolean;
 }>();
-const emit = defineEmits<{ toggle: [entry: ExtensionEntry, enabled: boolean]; open: [entry: ExtensionEntry] }>();
+const emit = defineEmits<{ toggle: [entry: ExtensionEntry, enabled: boolean]; startAgain: [entry: ExtensionEntry]; open: [entry: ExtensionEntry] }>();
 </script>
 
 <template>
@@ -26,6 +26,7 @@ const emit = defineEmits<{ toggle: [entry: ExtensionEntry, enabled: boolean]; op
             :pending="extensionBusy(entry.extension.id, extensionIdOf(entry.extension.manifest))"
             :manage="manage"
             @toggle="(enabled) => emit(`toggle`, entry, enabled)"
+            @start-again="emit(`startAgain`, entry)"
             @open="emit(`open`, entry)"
         />
     </CatalogGrid>

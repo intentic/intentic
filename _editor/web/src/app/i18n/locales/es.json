@@ -6976,6 +6976,10 @@
             "switchedOff": "{manifest} está desactivada.",
             "turnBackOnIn": "Vuelve a activarla en Sandbox → Extensiones"
         },
+        "extensionPlacement": {
+            "apart": "Se ejecuta aparte de las demás: {why}",
+            "stopped": "Detenida: {why}"
+        },
         "extensionState": {
             "agentOnly": "solo para agentes",
             "backend": "backend {state}",
@@ -6988,6 +6992,7 @@
             "reloadToLoad": "recarga para cargarla",
             "starting": "iniciando",
             "stopped": "detenido",
+            "stoppedAfterFailing": "detenida tras fallar",
             "versionDrift": "desfase de versión",
             "word": {
                 "active": "activa",
@@ -10136,7 +10141,8 @@
                 "pushes": "Un agente los sube",
                 "commit": "Informa del commit",
                 "sample": "Un commit de ejemplo."
-            }
+            },
+            "startAgain": "Iniciar de nuevo"
         },
         "extensionSettingsForm": {
             "choose": "Elegir…",
@@ -10258,8 +10264,10 @@
             },
             "addedByYou": "Añadidas por ti",
             "builtIn": "Incluidas",
+            "couldntStartAgain": "No se pudo iniciar {manifest} de nuevo.",
             "countOff": "{count} apagadas",
-            "review": "Revisar"
+            "review": "Revisar",
+            "startingAgain": "Iniciando {manifest} de nuevo"
         },
         "folderPicker": {
             "change": "Cambiar",

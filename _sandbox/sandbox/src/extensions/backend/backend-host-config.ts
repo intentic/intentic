@@ -1,5 +1,7 @@
 import type { ExtensionHealth } from "@intentic/extension-api";
 import type { ExtensionDeclaredReach } from "@intentic/extension-manifest";
+import type { Home, Placement, Since } from "./threads/thread-host.js";
+import type { HostedProgram } from "./threads/thread-wire.js";
 
 // The daemon-to-backend-host contract: one JSON value passed via env, not argv (world-readable on /proc).
 
@@ -47,6 +49,36 @@ export interface BackendHostExtension {
 export const activationKeyOf = (extension: BackendHostExtension): string =>
     JSON.stringify({ ...extension, daemonPermissions: [...extension.daemonPermissions].toSorted(), appSource: extension.appSource === true });
 
+// (2026-12-31) What the rebuilt host (threads/) is told besides, and today's never reads: whose code did not come with the
+// image, what is remembered of those that failed the others, and the declared processes it runs as well.
+export interface ThreadsWanted {
+    readonly outside: readonly string[];
+    readonly placed: Readonly<Record<string, Placement>>;
+    readonly processes: readonly HostedProcess[];
+}
+
+export interface HostedProcess {
+    // Its service key (processes/service-processes.ts), and the file its output goes on.
+    readonly key: string;
+    readonly log: string;
+    readonly outside: boolean;
+    // Moves with every start the daemon asked for: the same program again is a new one to start.
+    readonly run: number;
+    readonly program: HostedProgram;
+}
+
+export interface HostedProcessStatus {
+    readonly key: string;
+    readonly state: "starting" | "running" | "error";
+    readonly detail?: string;
+    // `process` is the daemon's to start, from the manifest's command: its code may not run on a thread.
+    readonly runsIn: Home;
+    readonly movedOut?: Since;
+    readonly off?: Since;
+    readonly restarts: number;
+    readonly since: number;
+}
+
 export interface BackendDeviceConfig {
     // Loopback port the host serves on, zero for the OS to choose at bind time.
     readonly port: number;
@@ -57,13 +89,20 @@ export interface BackendDeviceConfig {
     // Host's @intentic/extension-api version, reported as api.apiVersion.
     readonly apiVersion: string;
     readonly extensions: readonly BackendHostExtension[];
+    readonly threads?: ThreadsWanted;
 }
 
 // One extension's activation outcome; reported on the host's /health and folded into GET /extensions rows.
 export interface BackendExtensionStatus {
     readonly id: string;
-    readonly state: "running" | "error";
+    readonly state: "starting" | "running" | "error";
     readonly detail?: string;
+    // (2026-12-31) Where the rebuilt host runs it, why it left the shared thread once it did, why it is switched off after
+    // failing on its own as well, and the errors of its own it never caught.
+    readonly runsIn?: Home;
+    readonly movedOut?: Since;
+    readonly off?: Since;
+    readonly strays?: { readonly count: number; readonly at: number; readonly message: string };
     // Whether a change to it alone can be made in place (its activation handed back a `deactivate`); otherwise only a
     // restart of the whole host replaces its code.
     readonly reloadable?: boolean;
@@ -75,10 +114,19 @@ export interface BackendExtensionStatus {
 export interface BackendHealth {
     readonly ok: true;
     readonly extensions: readonly BackendExtensionStatus[];
+    readonly processes?: readonly HostedProcessStatus[];
+}
+
+// What the rebuilt host sends over its IPC channel at every change, after the port it listens on.
+export interface HostPush {
+    readonly health: BackendHealth;
+    // Whether any of its threads got as far as serving: until then, what goes wrong is the host and no extension.
+    readonly able: boolean;
 }
 
 // The host's in-place reload: the whole set it should run now. It answers the new statuses, or 409 when an extension
 // that would change cannot be let go of in place, which the supervisor answers with a restart.
 export interface BackendReload {
     readonly extensions: readonly BackendHostExtension[];
+    readonly threads?: ThreadsWanted;
 }

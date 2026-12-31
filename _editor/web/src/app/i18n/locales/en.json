@@ -6976,6 +6976,10 @@
             "switchedOff": "{manifest} is switched off.",
             "turnBackOnIn": "Turn it back on in Sandbox → Extensions"
         },
+        "extensionPlacement": {
+            "apart": "Runs apart from the others: {why}",
+            "stopped": "Stopped: {why}"
+        },
         "extensionState": {
             "agentOnly": "agent-only",
             "backend": "backend {state}",
@@ -6988,6 +6992,7 @@
             "reloadToLoad": "reload to load",
             "starting": "starting",
             "stopped": "stopped",
+            "stoppedAfterFailing": "stopped after failing",
             "versionDrift": "version drift",
             "word": {
                 "active": "active",
@@ -10136,7 +10141,8 @@
                 "pushes": "An agent pushes them",
                 "commit": "Reports the commit",
                 "sample": "A sample commit."
-            }
+            },
+            "startAgain": "Start again"
         },
         "extensionSettingsForm": {
             "choose": "Choose…",
@@ -10258,8 +10264,10 @@
             },
             "addedByYou": "Added by you",
             "builtIn": "Built in",
+            "couldntStartAgain": "Could not start {manifest} again.",
             "countOff": "{count} off",
-            "review": "Review"
+            "review": "Review",
+            "startingAgain": "Starting {manifest} again"
         },
         "folderPicker": {
             "change": "Change",

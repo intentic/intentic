@@ -2,8 +2,8 @@
 
 The shared engine of the chat connector gateways: connecting, passing messages to the daemon, and posting answers.
 
-Each connector extension runs its own gateway process. The gateway holds the connections to the chat service. The daemon
-holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edit and react), and gets the rest here.
+Each connector extension runs its own gateway, which holds the connections to the chat service. The daemon holds none. A
+gateway is a process of its own, or a module the extension host runs on a thread beside others. A connector supplies its hooks and a `ChatSurface` (how to post, edit and react), and gets the rest here.
 
 ## Rules
 
@@ -16,11 +16,13 @@ holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edi
 - Duplicate keys, chat history and typing state live in memory and are lost on restart.
 - A hosted sandbox sleeps and its connections with it. A connector that should hear messages then must point the service
   at a wake URL (`ctx.api.sleep`).
-- One process holds every connection, so a stray error in one is logged instead of ending the process.
+- One gateway holds every connection of its provider, so a stray error in one is logged instead of ending it.
+- A gateway reads its environment from what it is handed and ends itself only through `stop`: on a thread it has neighbours.
+- A connector whose library loads native code (Discord's voice) names no `module` in its manifest and stays a process.
 
 ## Key files
 
-- [src/gateway.ts](src/gateway.ts): `runConnectorGateway` and the hooks.
+- [src/gateway.ts](src/gateway.ts): `connectorGateway` (both forms), `runConnectorGateway` (a process alone) and the hooks.
 - [src/daemon.ts](src/daemon.ts): the client for the daemon's listener routes.
 - [src/chat-reply.ts](src/chat-reply.ts): the reply in Slack, Discord and Telegram.
 - [src/reply.ts](src/reply.ts): the answer sent once at the end, as WhatsApp does.

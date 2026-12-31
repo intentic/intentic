@@ -143,6 +143,25 @@ test("past a live answer's patience the message stays kept and is replayed to be
     expect(await spool.kept()).toEqual([]);
 });
 
+test("once closed nothing is tried again, and what is kept waits on disk for the next start", async () => {
+    const { daemon, sent, start } = daemonWith();
+    const dir = spoolDir();
+    const spool = spoolDispatches(daemon, { dir, log: silent, retryFirstMs: 5 });
+    await spool.dispatch(message());
+    await waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(2));
+    spool.close();
+    await Bun.sleep(20);
+    const tried = sent.length;
+    start();
+    await Bun.sleep(40);
+    await spool.replay();
+    expect(sent).toHaveLength(tried);
+    const next = spoolDispatches(daemon, { dir, log: silent, retryFirstMs: 5 });
+    expect(await next.kept()).toHaveLength(1);
+    await next.replay();
+    expect(await next.kept()).toEqual([]);
+});
+
 test("a stream that breaks after the daemon admitted the message is not sent again: the daemon answers for it now", async () => {
     let tries = 0;
     const daemon = unstubbed<DaemonClient<never>>("daemon", {

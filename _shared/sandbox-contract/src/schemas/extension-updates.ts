@@ -187,6 +187,35 @@ export const ExtensionDevSchema = z.object({
         ),
 });
 export type ExtensionDev = z.infer<typeof ExtensionDevSchema>;
+// Where the extension host runs one part of an extension, and what it did about its faults (2026-12-31). Every field is
+// absent from a sandbox whose host runs all of them together.
+const extensionPlacement = {
+    runsIn: z
+        .enum(["pool", "thread", "process"])
+        .optional()
+        .describe(
+            "Where it runs: on the thread the sandbox's own extensions share, on a thread of its own, or as a process of its own. One whose code did not come with the sandbox starts on a thread of its own.",
+        ),
+    movedOut: z
+        .object({ at: z.string().describe("When."), why: z.string().describe("What it did, as the end of a sentence about it.") })
+        .optional()
+        .describe(
+            "Set once it was moved off the shared thread, because it held up or endangered the other extensions there. It keeps working from its own place, and goes back when its code changes.",
+        ),
+    switchedOff: z
+        .object({ at: z.string().describe("When."), why: z.string().describe("What it did, as the end of a sentence about it.") })
+        .optional()
+        .describe("Set while it is switched off because it failed on its own as well. It stays off, across restarts too, until the owner starts it again or its code changes."),
+    uncaught: z
+        .object({
+            count: z.number().int().positive().describe("How many since it started."),
+            at: z.string().describe("When the last one was."),
+            message: z.string().describe("What the last one said."),
+        })
+        .optional()
+        .describe("Errors of its own that nothing caught. It runs on; enough of them in a few minutes move it to a place of its own."),
+};
+
 export const ExtensionSummarySchema = z.object({
     id: extensionId.describe("The extension's id."),
     manifest: ExtensionManifestSchema.describe("What it declares about itself: what it contributes, what it needs, and what it may reach."),
@@ -232,9 +261,21 @@ export const ExtensionSummarySchema = z.object({
                 .string()
                 .optional()
                 .describe("What went wrong, so a backend that failed to start is a sentence rather than an address that answers nothing."),
+            ...extensionPlacement,
         })
         .optional()
         .describe("Present only for an extension that ships a server half."),
+    processes: z
+        .array(
+            z.object({
+                name: z.string().describe("Which of its declared processes."),
+                state: z.enum(["starting", "running", "error"]).describe("How it is doing."),
+                detail: z.string().optional().describe("What went wrong, when it is not running."),
+                ...extensionPlacement,
+            }),
+        )
+        .optional()
+        .describe("The background processes the extension host runs for it beside the others, each as it is now. One that runs as a process of its own is not listed here."),
     problems: z
         .array(z.string())
         .optional()

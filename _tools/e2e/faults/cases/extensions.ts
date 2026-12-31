@@ -84,11 +84,13 @@ const faulty = (name: string, breaks: string, server: string): FaultCase =>
                 expect: "the other extensions stay up",
                 today: "fails",
                 because: "every backend runs in one process, activated one after another with no time limit, and nothing takes the faulty one out",
+                holdsWith: ["extension-threads"],
             },
             named: {
                 expect: "the faulty extension's row says what is wrong with it",
                 today: "fails",
                 because: "the host dies or hangs whole, so no fault is traced to an extension",
+                holdsWith: ["extension-threads"],
             },
             daemon: { expect: "the daemon answers throughout", today: "holds" },
         },

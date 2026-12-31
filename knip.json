@@ -154,6 +154,8 @@
                 "src/auth/host/host-session-cli.ts",
                 "src/**/*-worker.ts",
                 "src/extensions/backend/backend-host-main.ts",
+                // Started by path: the rebuilt extension host's process, and the threads it starts.
+                "src/extensions/backend/threads/backend-thread{,s-main}.ts",
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
                 // Run by path by sshd, for a computer paired for ports alone (mirror-key.ts).
                 "src/hosts/mirror/mirror-shell.ts",

@@ -136,12 +136,16 @@ const retryPass = async <TConfig>(daemon: DaemonClient<TConfig>, files: SpoolFil
 
 // The retry loop: one pass at a time, a call during one running one more after it, then again on a backoff that grows
 // while the daemon stays down.
-const retryLoop = (pass: () => Promise<boolean>, first: number, log: Logger): (() => Promise<void>) => {
+const retryLoop = (pass: () => Promise<boolean>, first: number, log: Logger): Pick<DispatchSpool, "replay" | "close"> => {
+    let closed = false;
     let passing: Promise<void> | undefined;
     let again = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const replay = (): Promise<void> => {
+        if (closed) {
+            return Promise.resolve();
+        }
         if (passing !== undefined) {
             again = true;
             return passing;
@@ -159,7 +163,7 @@ const retryLoop = (pass: () => Promise<boolean>, first: number, log: Logger): ((
             } while (again && clean);
             passing = undefined;
             failures = clean ? 0 : failures + 1;
-            if (!clean) {
+            if (!clean && !closed) {
                 // allow(product-polling): retry backoff while the daemon refuses kept messages; a clean pass arms nothing.
                 timer = setTimeout(() => void replay(), retryAfter(failures, first));
                 timer.unref();
@@ -167,7 +171,13 @@ const retryLoop = (pass: () => Promise<boolean>, first: number, log: Logger): ((
         })();
         return passing;
     };
-    return replay;
+    return {
+        replay,
+        close: () => {
+            closed = true;
+            clearTimeout(timer);
+        },
+    };
 };
 
 export interface SpoolOptions {
@@ -180,6 +190,8 @@ export interface SpoolOptions {
 export interface DispatchSpool {
     // Tries everything kept now (at start, what an earlier process left), and keeps trying until nothing is.
     readonly replay: () => Promise<void>;
+    // Tries nothing again from now on: what is kept waits for the next start.
+    readonly close: () => void;
     // What is kept and not yet admitted, oldest first.
     readonly kept: () => Promise<Spooled[]>;
 }
@@ -191,7 +203,7 @@ export const spoolDispatches = <TConfig>(daemon: DaemonClient<TConfig>, options:
     const files = spoolFiles(options.dir, log);
     // Keys a dispatch or a retry is working on now: the retry pass leaves them alone, and a redelivery is a duplicate.
     const active = new Set<string>();
-    const replay = retryLoop(() => retryPass(daemon, files, active, log), first, log);
+    const { replay, close } = retryLoop(() => retryPass(daemon, files, active, log), first, log);
     const later = (): void => void Promise.resolve().then(replay);
 
     // Starts a message's life in the spool: undefined for a duplicate of one already kept or in hand (the caller only
@@ -271,5 +283,5 @@ export const spoolDispatches = <TConfig>(daemon: DaemonClient<TConfig>, options:
         }
     };
 
-    return { ...daemon, dispatch, dispatchStreaming, replay, kept: files.list };
+    return { ...daemon, dispatch, dispatchStreaming, replay, close, kept: files.list };
 };

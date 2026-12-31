@@ -1,4 +1,4 @@
-import { runConnectorGateway } from "@intentic/connector-runtime";
+import { connectorGateway } from "@intentic/connector-runtime";
 import { closeTelegramConnection, FatalTelegramError, openTelegramConnection, type TelegramConnection, telegramConnection, telegramConnections } from "./client.js";
 import { createTelegramListener } from "./listener.js";
 import { StoredThreadsSchema, threadMemory } from "./threads.js";
@@ -17,7 +17,7 @@ export interface TelegramConnectorConfig {
     readonly progress?: string;
 }
 
-void runConnectorGateway<TelegramConnectorConfig, string>({
+export const startProcess = connectorGateway<TelegramConnectorConfig, string>(import.meta, {
     provider: "telegram",
     create: (ctx, control) => {
         // The connectors as the last reconcile read them; a progress edit takes effect without reconnecting.

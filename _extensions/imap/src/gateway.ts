@@ -1,4 +1,4 @@
-import { runConnectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
+import { connectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
 import {
     FatalConnectionError,
     type ImapConnection,
@@ -13,7 +13,7 @@ import { bindingOf, mintAccessToken } from "./oauth.js";
 // each mailbox over IDLE, and dispatches normalized events. A bad credential is fatal until fixed; a dropped connection
 // heals through watermark catch-up on reconnect.
 
-void runConnectorGateway<ImapConnectorConfig, ImapConnection>({
+export const startProcess = connectorGateway<ImapConnectorConfig, ImapConnection>(import.meta, {
     provider: "imap",
     create: (ctx) => {
         return {

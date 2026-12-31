@@ -1,4 +1,4 @@
-import { runConnectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
+import { connectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
 import { type Account, bindingOf, connectionKey } from "./accounts.js";
 import { tokenSession } from "./auth.js";
 import { Graph } from "./graph.js";
@@ -12,7 +12,7 @@ interface Config extends Omit<Account, "id"> {
     readonly provider: string;
 }
 
-void runConnectorGateway<Config, MailWatcher>({
+export const startProcess = connectorGateway<Config, MailWatcher>(import.meta, {
     provider: "microsoft365",
     create: (ctx, control) => ({
         desired: (connectors) =>

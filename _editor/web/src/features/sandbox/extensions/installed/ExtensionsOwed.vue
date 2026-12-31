@@ -29,6 +29,7 @@ const { waiting, manage } = defineProps<{
 const emit = defineEmits<{
     approve: [extension: PendingWorkspaceExtension];
     toggle: [entry: ExtensionEntry, enabled: boolean];
+    startAgain: [entry: ExtensionEntry];
     open: [entry: ExtensionEntry];
 }>();
 
@@ -51,6 +52,7 @@ const folderOf = (dir: string): string => `.intentic/config/workspace-extensions
             :entries="troubled"
             :manage="manage"
             @toggle="(entry, enabled) => emit(`toggle`, entry, enabled)"
+            @start-again="(entry) => emit(`startAgain`, entry)"
             @open="(entry) => emit(`open`, entry)"
         >
             <ExtensionCard

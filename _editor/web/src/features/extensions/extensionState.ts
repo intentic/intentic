@@ -55,6 +55,14 @@ const unloaded = (): ExtensionState => ({ label: t(`extensions.extensionState.re
 export const extensionState = (status: ExtensionHostStatus | undefined): ExtensionState =>
     status === undefined ? unloaded() : states()[status.state];
 
+// Stopped by the sandbox itself after failing on its own (extensionPlacement.ts), which only a person undoes.
+export const stoppedState = (): ExtensionState => ({
+    label: t(`extensions.extensionState.stoppedAfterFailing`),
+    variant: `danger`,
+    badge: true,
+    attention: true,
+});
+
 // Same silence rule for the backend half: running is unremarkable, mid-restart is muted words, only a backend that
 // can't serve gets colour and the pinned group. Undefined when there's nothing worth saying.
 export const backendState = (backend: { state: string; detail?: string } | undefined): ExtensionState | undefined => {

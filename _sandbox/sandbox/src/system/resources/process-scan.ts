@@ -175,7 +175,7 @@ const LANGUAGE_SERVER =
     /typescript-language-server|tsserver|rust-analyzer|pyright|pylsp|gopls|clangd|jdtls|solargraph|intelephense|language-server|lsp-daemon/u;
 const OWN_LANGUAGE_SERVER = /@intentic[/]lsp|_agent-tools[/]lsp|[/]lsp[/]dist[/]cli|(^|[ /])lsp([ /]|$)|(^|[ /])(?:tsgo|tsc)([ .]|$)/u;
 const TRANSLATOR = /cli-proxy-api|endpoint-translator|translator-proxy/u;
-const EXTENSION = /extension-backend|extension-host|backend-host-main|backend-supervisor/u;
+const EXTENSION = /extension-backend|extension-host|backend-host-main|backend-thread|backend-supervisor/u;
 const GIT = /git.*fork.*broker|(^|[ /])git([ /]|$)/u;
 const AGENT_RUNTIME = /(^|[ /])(claude|codex|opencode|gemini|kimi|devin)([ /]|$)|agent-runtime/u;
 const TERMINAL = /(^|[ /])(tmux|bash|zsh|fish|sshd)([ :/]|$)/u;

@@ -9,11 +9,14 @@ test("every file a manifest names is promised: its bundles, its process, its too
         entry: "dist/extension.js",
         contributes: {
             bin: "dist/bin",
-            processes: [{ name: "gateway", command: "node dist/gateway.js" }],
+            processes: [
+                { name: "gateway", command: "node dist/gateway.js", module: "dist/gateway.js" },
+                { name: "feed", command: "node dist/feed.js", module: "dist/feed-hosted.js" },
+            ],
             capabilities: [{ id: "chat", skill: "skills/chat/SKILL.md" }, { id: "plain" }],
         },
     };
-    assert.deepEqual(promisedBy(manifest), ["dist/extension.js", "dist/bin", "dist/gateway.js", "skills/chat/SKILL.md"]);
+    assert.deepEqual(promisedBy(manifest), ["dist/extension.js", "dist/bin", "dist/gateway.js", "dist/feed.js", "dist/feed-hosted.js", "skills/chat/SKILL.md"]);
     assert.deepEqual(promisedBy({ server: "dist/server.js" }), ["dist/server.js"]);
 });
 

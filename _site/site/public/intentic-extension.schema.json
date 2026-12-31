@@ -616,6 +616,11 @@
                                 "type": "string",
                                 "minLength": 1
                             },
+                            "module": {
+                                "description": "The program's module, relative to the checkout, exporting startProcess({ env }): run by the extension host beside others instead of as a process of its own. `command` stays required and runs wherever that cannot be done.",
+                                "type": "string",
+                                "minLength": 1
+                            },
                             "cwd": {
                                 "description": "Relative to the extension checkout. Absent ⇒ the checkout root.",
                                 "type": "string"

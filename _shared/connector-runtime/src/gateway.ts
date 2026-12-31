@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { sleep } from "@intentic/base/async";
+import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
-import { connectExtensionProcess, type ExtensionRuntime } from "@intentic/extension-api/runtime";
+import { connectExtensionProcess } from "@intentic/extension-api/runtime";
 // The subpath, not the package root: the root loads every schema in the contract, tens of megabytes a gateway never uses.
 import {
     DELIVER_ID_FEATURE,
@@ -23,15 +23,16 @@ import { GatewayRefusal, type PostFailure, postFailureOf } from "./post-failure.
 
 // The connector gateway shell: a baked extension's autoStart process that reconciles a connector's desired connections
 // against the daemon's listener state when something moves (gatewayCadence below), reports status, serves /health and the
-// connector's control routes, and shuts down on SIGTERM/SIGINT/SIGHUP. The daemon holds no provider connection; the
-// gateway does.
+// connector's control routes, and lets go of all of it when told to stop. The daemon holds no provider connection; the
+// gateway does. (2026-12-31) It runs as a process of its own, or beside other gateways on a thread of the extension host
+// (`connectorGateway`): so it reads its environment from what it is handed, and ends nothing but itself.
 
 // How long a fatal connect (revoked token, missing intent, webhook conflict) pauses reconnecting.
 const FATAL_RETRY_MS = 300_000;
 // The status lease: the daemon ages a gateway's status out after 90 s (listener-status.ts), three missed posts.
 const STATUS_MS = 30_000;
-// How long a close may hold up shutdown before it proceeds anyway.
-const SHUTDOWN_TIMEOUT_MS = 3_000;
+// How long a close may hold up shutdown before it proceeds anyway: inside the 2.5 s the extension host gives a stop.
+const SHUTDOWN_TIMEOUT_MS = 2_000;
 
 // WHAT MOVES A GATEWAY, AND THE ONE TIMER IT KEEPS (2026-12-07). The daemon pokes /reconcile when an automation or a
 // capability changes, a connector says `changed` when a connection it holds moved (it ended, a pairing code came), and a
@@ -230,23 +231,28 @@ export const deliverAnswer = async (
     }
 };
 
-export const runConnectorGateway = async <TConfig extends { readonly provider: string }, THandle>(
+export interface OpenGateway {
+    readonly stop: () => Promise<void>;
+}
+
+// A gateway's `startProcess` (ExtensionProcessModule), named here so a connector's own build can name it without a
+// dependency on the extension api.
+export interface StartGateway {
+    (context: { readonly env: Readonly<Record<string, string>> }): Promise<OpenGateway>;
+}
+
+// Serving once it resolves; the connections themselves come after, since a chat service may take its time.
+const openGateway = async <TConfig extends { readonly provider: string }, THandle>(
     spec: GatewaySpec<TConfig, THandle>,
-): Promise<void> => {
-    const log = createLog(spec.provider);
+    env: NodeJS.ProcessEnv,
+    log: Logger,
+): Promise<OpenGateway> => {
     // The process's own extension api, from the environment the daemon started it with (its token, its directories):
     // the same api a `server` bundle is handed, so a gateway reaches the daemon the way a backend does.
-    let runtime: ExtensionRuntime;
-    try {
-        runtime = connectExtensionProcess(process.env, { log: (message) => log.info({}, message) });
-    } catch (error) {
-        log.error({ err: error }, `the gateway can't start: ${errorMessage(error)}`);
-        process.exit(1);
-    }
-    const port = Number(process.env["PORT"] ?? "");
+    const runtime = connectExtensionProcess(env, { log: (message) => log.info({}, message) });
+    const port = Number(env["PORT"] ?? "");
     if (port === 0) {
-        log.error({ name: "PORT" }, "missing required env: the gateway can't start");
-        process.exit(1);
+        throw new Error("missing PORT, which the sandbox daemon sets");
     }
     const workspaceRoot = runtime.api.workspaceRoot;
 
@@ -256,6 +262,9 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
     const receipts = deliveryReceipts(join(runtime.api.stateDir, "delivery-receipts.json"), log);
     const unsent = unsentReplies(daemon);
 
+    // Told to stop: nothing is opened, reconciled or posted from then on. An answer already streaming into a chat ends
+    // by itself.
+    let stopped = false;
     // Which connection each slot holds, and the config key it was built from (to detect a token edit as a change).
     const wired = new Map<string, { key: string; handle: THandle }>();
     const connecting = new Set<string>();
@@ -282,6 +291,9 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         [...desired].some(([slotId, config]) => !wired.has(slotId) && !connecting.has(slotId) && !backingOff(config));
 
     const reconcile = async (): Promise<void> => {
+        if (stopped) {
+            return;
+        }
         const state = await daemon.state().catch((error: unknown) => {
             log.error({ err: error }, "listener state fetch failed");
             return undefined;
@@ -314,6 +326,10 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
             connecting.add(slotId);
             try {
                 const handle = await hooks.open(slotId, config);
+                if (stopped) {
+                    await hooks.close(slotId, handle, "shutdown");
+                    return;
+                }
                 fatalUntil.delete(key);
                 wired.set(slotId, { key, handle });
             } catch (error) {
@@ -342,6 +358,9 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
     };
 
     const postStatus = async (): Promise<void> => {
+        if (stopped) {
+            return;
+        }
         const connections = connectors.map((connector) => {
             const slotId = (hooks.slotIdOf ?? ((entry: ConnectorEntry<TConfig>): string => entry.id))(connector);
             const slot = wired.get(slotId);
@@ -410,35 +429,85 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         await mkdir(dirname(urlFile), { recursive: true });
         await writeFile(urlFile, `http://127.0.0.1:${port}`);
     }
-    server.listen(port, "127.0.0.1", () => log.info({ port }, `${spec.provider} gateway listening`));
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", () => {
+            server.off("error", reject);
+            resolve();
+        });
+    }).catch((error: unknown) => {
+        runtime.close();
+        throw error;
+    });
+    log.info({ port }, `${spec.provider} gateway listening`);
+
+    let endLease = (): void => undefined;
+    const began = (async () => {
+        await cadence.settle();
+        if (!stopped) {
+            // What an earlier process heard and the daemon never took goes to it now, oldest first.
+            void daemon.replay();
+            endLease = cadence.start();
+        }
+    })();
+    began.catch((error: unknown) => log.error({ err: error }, "the gateway's first round failed"));
+
+    return {
+        stop: async () => {
+            stopped = true;
+            endLease();
+            daemon.close();
+            server.close();
+            const wind = async (): Promise<void> => {
+                const held = [...wired];
+                wired.clear();
+                if (hooks.shutdown !== undefined) {
+                    await hooks.shutdown(new Map(held.map(([slotId, slot]) => [slotId, slot.handle])));
+                } else {
+                    await Promise.allSettled(held.map(async ([slotId, slot]) => hooks.close(slotId, slot.handle, "shutdown")));
+                }
+            };
+            await within(wind, SHUTDOWN_TIMEOUT_MS, undefined);
+            runtime.close();
+            server.closeAllConnections();
+        },
+    };
+};
+
+/** The gateway as a process of its own: runs until it is told to end, and exits non-zero when it cannot start. */
+export const runConnectorGateway = async <TConfig extends { readonly provider: string }, THandle>(spec: GatewaySpec<TConfig, THandle>): Promise<void> => {
+    const log = createLog(spec.provider);
+    let gateway: OpenGateway;
+    try {
+        gateway = await openGateway(spec, process.env, log);
+    } catch (error) {
+        log.error({ err: error }, `the gateway can't start: ${errorMessage(error)}`);
+        process.exit(1);
+    }
     // Once serving, one process holds every slot's connection: a stray rejection in one connector callback is logged,
     // not fatal to all. Installed only now, so a gateway that cannot start still exits non-zero for its supervisor.
     process.on("unhandledRejection", (reason) => {
         log.error({ err: reason }, "unhandled rejection in the gateway");
     });
-
     const shutdown = (): void => {
-        const wind = async (): Promise<void> => {
-            if (hooks.shutdown !== undefined) {
-                await hooks.shutdown(new Map([...wired].map(([slotId, slot]) => [slotId, slot.handle])));
-            } else {
-                await Promise.allSettled([...wired].map(([slotId, slot]) => hooks.close(slotId, slot.handle, "shutdown")));
-            }
-            wired.clear();
-        };
-        void Promise.race([wind(), sleep(SHUTDOWN_TIMEOUT_MS)]).finally(() => {
-            runtime.close();
-            server.close();
-            process.exit(0);
-        });
+        void gateway.stop().finally(() => process.exit(0));
     };
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);
     // SIGHUP is also handled for a gateway still run under a pty, whose vanishing delivers this signal.
     process.on("SIGHUP", shutdown);
+};
 
-    await cadence.settle();
-    // What an earlier process heard and the daemon never took goes to it now, oldest first.
-    void daemon.replay();
-    cadence.start();
+/**
+ * What a gateway's module exports as `startProcess`, for the extension host to run it beside other gateways
+ * (`contributes.processes[].module`). Run as a program (`command`), the module starts itself as a process instead.
+ */
+export const connectorGateway = <TConfig extends { readonly provider: string }, THandle>(
+    meta: { readonly main?: boolean },
+    spec: GatewaySpec<TConfig, THandle>,
+): StartGateway => {
+    if (meta.main === true) {
+        void runConnectorGateway(spec);
+    }
+    return ({ env }) => openGateway(spec, env, createLog(spec.provider));
 };

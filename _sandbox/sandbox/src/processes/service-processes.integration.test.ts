@@ -6,12 +6,12 @@ import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Logger } from "pino";
-import { createServiceProcesses, type ServiceProcesses } from "./service-processes.js";
+import { createServiceProcesses, type HostedService, type HostedServiceStatus, type ProcessHost, type ServiceProcesses } from "./service-processes.js";
 
 // Runs against real processes: exit detection, group kills, and respawn are exactly what a mocked child proves nothing
 // about. Timing is injected small so a crash loop costs milliseconds.
 
-const logger = unstubbed<Logger>("logger", { warn: () => {}, error: () => {} });
+const logger = unstubbed<Logger>("logger", { info: () => {}, warn: () => {}, error: () => {} });
 
 const TIMING = { backoffStartMs: 40, backoffCapMs: 160, stableMs: 10_000, termGraceMs: 300 };
 
@@ -99,4 +99,91 @@ test("a service port is usable only while this launch owns the listener", async 
     } finally {
         other.close();
     }
+});
+
+// The extension host as this supervisor sees it, answering whatever a test last put in it.
+const hostStub = () => {
+    const statuses = new Map<string, HostedServiceStatus>();
+    const listeners = new Set<() => void>();
+    let told: readonly HostedService[] = [];
+    let able = true;
+    const host: ProcessHost = {
+        run: (services) => {
+            told = services;
+        },
+        statusOf: (key) => statuses.get(key),
+        onChange: (listener) => {
+            listeners.add(listener);
+            return () => void listeners.delete(listener);
+        },
+        able: () => able,
+    };
+    const says = (key: string, status: Partial<HostedServiceStatus>): void => {
+        statuses.set(key, { state: "running", runsIn: "pool", restarts: 0, since: 1, ...status });
+        for (const listener of listeners) {
+            listener();
+        }
+    };
+    const fails = (): void => {
+        able = false;
+        for (const listener of listeners) {
+            listener();
+        }
+    };
+    return { host, says, fails, told: () => told };
+};
+const MODULE = { extension: "acme.chat", outside: false, module: "gateway.js" };
+
+test("a service with a module is the extension host's to run, on this supervisor's port and log, and only one without starts a process", async () => {
+    const dir = logsDir();
+    const service = (supervisor = createServiceProcesses(dir, logger, TIMING));
+    const { host, says, told } = hostStub();
+    service.hostOn(host);
+    await service.start("chat", { cwd: dir, command: "exit 1", env: { TOKEN: "t" }, hosted: MODULE });
+    await service.start("plain", { cwd: dir, command: "exec sleep 30" });
+    const port = service.portOf("chat");
+    expect(told()).toEqual([{ ...MODULE, key: "chat", dir, env: { TOKEN: "t", PORT: String(port) }, log: join(dir, "chat.log"), run: 1 }]);
+    expect(await service.listeningPortOf("chat")).toBeUndefined();
+    says("chat", { restarts: 2 });
+    expect(await service.listeningPortOf("chat")).toBe(port);
+    expect(service.statusOf("chat")).toMatchObject({ state: "running", restarts: 2, hosted: { runsIn: "pool" } });
+    expect(service.statusOf("chat")?.leader).toBeUndefined();
+    expect(service.statusOf("plain")?.leader).toBeNumber();
+    says("chat", { state: "error", detail: "it ran out of memory", off: { at: 1, why: "it ran out of memory" } });
+    expect(service.statusOf("chat")?.state).toBe("backoff");
+    // Stopped and started again is a new run of the same program.
+    service.stop("chat");
+    expect(told()).toEqual([]);
+    await service.start("chat", { cwd: dir, command: "exit 1", hosted: MODULE });
+    expect(told()[0]?.run).toBe(3);
+});
+
+test("a hosted service whose port was taken is given another, as a respawned process is", async () => {
+    const dir = logsDir();
+    const service = (supervisor = createServiceProcesses(dir, logger, TIMING));
+    const { host, says, told } = hostStub();
+    service.hostOn(host);
+    await service.start("chat", { cwd: dir, command: "exit 1", hosted: MODULE });
+    const taken = service.portOf("chat");
+    says("chat", { state: "error", detail: `listen EADDRINUSE: address already in use 127.0.0.1:${String(taken)}` });
+    await waitFor(() => expect(told()[0]?.env["PORT"]).not.toBe(String(taken)), SETTLES);
+    expect(service.portOf("chat")).toBe(Number(told()[0]?.env["PORT"]));
+});
+
+test("what the extension host cannot run on a thread, or at all, runs by its command here", async () => {
+    const dir = logsDir();
+    const service = (supervisor = createServiceProcesses(dir, logger, TIMING));
+    const { host, says, fails, told } = hostStub();
+    service.hostOn(host);
+    for (const key of ["voice", "chat"]) {
+        await service.start(key, { cwd: dir, command: "exec sleep 30", hosted: MODULE });
+    }
+    says("voice", { state: "starting", runsIn: "process" });
+    expect(service.statusOf("voice")?.leader).toBeNumber();
+    expect(told().map(({ key }) => key)).toEqual(["chat"]);
+    fails();
+    expect(service.statusOf("chat")?.leader).toBeNumber();
+    expect(told()).toEqual([]);
+    await service.start("late", { cwd: dir, command: "exec sleep 30", hosted: MODULE });
+    expect(service.statusOf("late")?.leader).toBeNumber();
 });

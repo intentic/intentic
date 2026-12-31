@@ -15,14 +15,15 @@ import { useT } from "@intentic/ui/i18n";
 // not its pinned copy. A coloured state is a glyph beside the name with its words in a tooltip, as Browse marks its
 // listings. Pressing the tile opens the extension's page in the list's place (ExtensionDetail). The one control it keeps
 // sits outside the press: its switch, because on and off is what people come to this list to do, or Update while a
-// release waits for them, which opens that page too, where the release is read before it is taken.
+// release waits for them, which opens that page too, where the release is read before it is taken. One the sandbox
+// stopped has Start again there: its switch is on, and pressing that would answer nothing.
 
 const t = useT();
 
 // `manage` is whether this reader may switch it: below maintainer the tile is a fact, with no switch to press.
 const { entry, pending, manage } = defineProps<{ entry: ExtensionEntry; pending: boolean; manage: boolean }>();
 
-const emit = defineEmits<{ toggle: [enabled: boolean]; open: [] }>();
+const emit = defineEmits<{ toggle: [enabled: boolean]; startAgain: []; open: [] }>();
 
 const extension = computed(() => entry.extension);
 const manifest = computed(() => entry.extension.manifest);
@@ -47,6 +48,9 @@ const line = computed((): TileLine => {
     const dev = devLineOf(entry.extension);
     if (dev !== undefined) {
         return { text: dev, ink: entry.extension.dev?.held === undefined ? `text-muted` : `text-warning` };
+    }
+    if (entry.placement !== undefined) {
+        return { text: entry.placement.line, ink: `text-muted` };
     }
     // A coloured state with no sentence behind it is said in its own word, so a glyph is never the only place it is.
     if (entry.state.label !== undefined && ranked) {
@@ -115,7 +119,15 @@ const by = computed(() => (entry.extension.source === `installed` ? publisherSho
         </template>
         <template v-if="manage" #control>
             <Button
-                v-if="offer"
+                v-if="entry.placement?.stopped"
+                tier="boring"
+                size="small"
+                :label="t(`sandbox.extensionRow.startAgain`)"
+                :loading="pending"
+                @click="emit(`startAgain`)"
+            />
+            <Button
+                v-else-if="offer"
                 v-tooltip.top="offer.securityFix ? { title: t(`sandbox.extensionUpdateOffer.securityUpdateAvailable`), tone: `danger` } : undefined"
                 tier="boring"
                 size="small"

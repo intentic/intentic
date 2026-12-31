@@ -817,6 +817,12 @@
       "since": "v1.437.0"
     }
   ],
+  "history:extension-homes.json": [
+    {
+      "type": "{ homes: Record<string, { code: string; home: \"thread\" | \"process\"; movedOut?: { at: number; why: string }; off?: { at: number; why: string } }> }",
+      "since": "unreleased"
+    }
+  ],
   "history:first-turn.json": [
     {
       "type": "{ at?: number }",

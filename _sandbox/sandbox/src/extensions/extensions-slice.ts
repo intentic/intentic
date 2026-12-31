@@ -3,7 +3,9 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import type { Logger } from "pino";
 import { extensionSecretsDocument, fileSecretVault, type SecretVault } from "../capabilities/credentials/secret-vault.js";
 import type { Config } from "../env.config.js";
+import { rebuilt } from "../seams/rebuilt-parts.js";
 import { createExtensionBackend, type ExtensionBackend } from "./backend/backend-supervisor.js";
+import { createThreadedBackend } from "./backend/threads/threaded-backend.js";
 import { type SecretKeyResolver, vaultExtensionSettingSecrets } from "./extension-settings.js";
 import { type ExtensionHost, installedExtensions } from "../capabilities/extension-inventory/installed-extensions.js";
 
@@ -45,7 +47,7 @@ export const createExtensionsSlice = ({ config, logger, workspaceRoot, authRoot,
     const onUnvaultableSetting = (id: string, keys: readonly string[]): void =>
         logger.warn(`extension settings: "${id}" declares ${keys.join(", ")} secret but stores a non-string, left in the tracked settings file`);
     return {
-        extensionBackend: createExtensionBackend(() => served, config.sandbox.port, logger),
+        extensionBackend: (rebuilt("extension-threads") ? createThreadedBackend : createExtensionBackend)(() => served, config.sandbox.port, logger),
         extensionSecretVault,
         vaultExtensionSettingSecrets: async () =>
             vaultExtensionSettingSecrets(workspaceRoot, extensionSecretVault, await settingSecretKeys(), onUnvaultableSetting),

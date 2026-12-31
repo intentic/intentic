@@ -27,7 +27,8 @@ export const promisedBy = ({ entry, server, contributes = {} }) =>
         contributes.bin,
         contributes.agent?.path,
         contributes.environment?.fragment,
-        ...(contributes.processes ?? []).map(({ command }) => command.split(" ")[1]),
+        // Its command's program, and the module the extension host runs instead of it where they are two files.
+        ...(contributes.processes ?? []).flatMap(({ command, module }) => [...new Set([command.split(" ")[1], module])]),
         ...(contributes.capabilities ?? []).flatMap(({ skill, fragment }) => [skill, fragment]),
     ].filter((path) => path !== undefined);
 

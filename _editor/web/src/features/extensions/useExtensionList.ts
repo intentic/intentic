@@ -9,7 +9,8 @@ import { codeRevisionOf } from "./codeRevision";
 import { extensionsLoaded, extensionsReconciling, loadedCommits, loadedListAt } from "../../extension-host/loader";
 import { type ExtensionHostStatus, extensionStatuses } from "../../workbench/views/extensionStatuses";
 import { type ExtensionFacet, facetsOf, searchTextOf } from "./extensionFacets";
-import { backendState, type ExtensionState, extensionState } from "./extensionState";
+import { type ExtensionPlacement, placementOf } from "./extensionPlacement";
+import { backendState, type ExtensionState, extensionState, stoppedState } from "./extensionState";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { useRegistry } from "./useRegistry";
@@ -29,6 +30,8 @@ export interface ExtensionEntry {
     readonly state: ExtensionState;
     /** The host's explanation of a non-nominal state: the engines mismatch, the activate() error, the drift. */
     readonly detail: string | undefined;
+    /** Whether the sandbox moved it apart from the others or stopped it, and why. */
+    readonly placement: ExtensionPlacement | undefined;
     /** Configured connections added from this extension's cards: they lose their card if it goes off, and go with it if it is removed. */
     readonly dependents: readonly CapabilitySummary[];
     /** Everything the filter box may match on, pre-lowercased. */
@@ -69,18 +72,23 @@ const refusedStateOf = (problems: readonly string[], uiState: ExtensionState, ba
         ? { label: t(`extensions.extensionState.declarationRefused`), variant: `warning`, badge: true, attention: true }
         : undefined;
 
-// How it runs and why it doesn't, each in words: the registry's verdict first, then a refused declaration, then whichever
-// half is worse, the UI's state escalated to the backend's when the backend failed while the UI still reads fine.
-const standingOf = (extension: ExtensionSummary, status: ExtensionHostStatus | undefined): Pick<ExtensionEntry, "state" | "detail"> => {
+// How it runs and why it doesn't, each in words: the registry's verdict first, then that the sandbox stopped it, then a
+// refused declaration, then whichever half is worse, the UI's state escalated to the backend's when the backend failed
+// while the UI still reads fine.
+const standingOf = (extension: ExtensionSummary, status: ExtensionHostStatus | undefined): Pick<ExtensionEntry, "state" | "detail" | "placement"> => {
+    const placement = placementOf(extension);
+    const stopped = placement?.stopped === true;
     const uiState = extensionState(status);
     const backend = backendState(extension.backend);
     const problems = extension.problems ?? [];
     const refused = refusedStateOf(problems, uiState, backend);
     const escalated = uiState.attention ? undefined : backend;
     return {
-        state: registryStateOf(extension) ?? refused ?? escalated ?? uiState,
+        placement,
+        state: registryStateOf(extension) ?? (stopped ? stoppedState() : undefined) ?? refused ?? escalated ?? uiState,
         detail:
             registryDetailOf(extension) ??
+            (stopped ? placement.line : undefined) ??
             (refused === undefined ? undefined : problems.join(` `)) ??
             (escalated === undefined ? undefined : extension.backend?.detail) ??
             status?.detail ??
@@ -114,8 +122,22 @@ const entryOf = (
 
 export function useExtensionList() {
     const queryClient = useQueryClient();
-    const { extensions, invalid, pending, setEnabled, approve, create, remove, clearDev, checkUpdates, updatesCheckedAt, listedAt, loaded, error } =
-        useExtensions();
+    const {
+        extensions,
+        invalid,
+        pending,
+        setEnabled,
+        startAgain,
+        approve,
+        create,
+        remove,
+        clearDev,
+        checkUpdates,
+        updatesCheckedAt,
+        listedAt,
+        loaded,
+        error,
+    } = useExtensions();
     const { capabilities } = useCapabilities();
     // What the registry says of an extension whose own manifest predates saying it (`title`, `description`): observed, so
     // this list never waits on the registry or clones it.
@@ -183,6 +205,7 @@ export function useExtensionList() {
         pending,
         unlisted,
         setEnabled,
+        startAgain,
         approve,
         create,
         remove: removeExtension,

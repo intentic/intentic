@@ -454,4 +454,9 @@
 // lane, and takes the count off the Inbox's tile: `startsAs` on an `InboxFinding` names the conversation an agent would run
 // in, so the host knows one that waits for the night's agents and draws it once. Additive: an older host ignores it, so it
 // needs no higher `engines.intentic` floor. The recorded surface is unchanged.
-export const extensionApiVersion = "2.109.0";
+// 2.110.0 (2026-12-31) lets a declared process run in the extension host beside others instead of as a process of its own:
+// `contributes.processes[].module` names the module its `command` runs, which exports `startProcess({ env })`
+// (`ExtensionProcessModule` in the runtime). A connector's gateway then costs a few megabytes where a process cost seventy.
+// Additive: `command` stays required, and an older host, or one that cannot run the module, runs it as before, so it needs
+// no higher `engines.intentic` floor. The recorded surface grows the manifest schema.
+export const extensionApiVersion = "2.110.0";

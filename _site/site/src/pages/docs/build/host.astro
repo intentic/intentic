@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.109.0. Feature-detect the optional members.
+            use. The current API is 2.110.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -1302,6 +1302,11 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
             <code>publicRoutes</code>, <code>browser</code>, <code>ownerBrowser</code> and <code>jobs</code>. Since 2.26.0.
         </li>
         <li>
+            A process whose manifest also names a <code>module</code> exports <code>startProcess(&#123; env &#125;)</code> from it: read the
+            environment from <code>env</code>, resolve once you serve, answer a <code>stop()</code> that lets go of everything within 2.5
+            seconds, and leave signals and <code>process.exit</code> alone. Since 2.110.0.
+        </li>
+        <li>
             <code>fakeExtensionApi(&#123; manifest &#125;)</code> in <code>@intentic/<wbr>extension-api/<wbr>testing</code> is the backend API on
             a fake daemon that refuses what the daemon would.
         </li>
@@ -1310,7 +1315,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.109.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.110.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

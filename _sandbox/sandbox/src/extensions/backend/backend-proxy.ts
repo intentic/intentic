@@ -109,7 +109,7 @@ export const forwardHostOutput = (child: ChildProcess, logger: Pick<Logger, "inf
 };
 
 // Only a port reported on the child's IPC channel can receive the host token.
-const untilListening = (host: ListeningHost, signal: AbortSignal, timeoutMs: number): Promise<boolean> =>
+export const untilListening = (host: ListeningHost, signal: AbortSignal, timeoutMs: number): Promise<boolean> =>
     new Promise((resolve) => {
         if (host.child.exitCode !== null || host.child.signalCode !== null || signal.aborted) {
             resolve(false);

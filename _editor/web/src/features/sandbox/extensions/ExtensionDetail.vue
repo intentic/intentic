@@ -37,6 +37,7 @@ const { entry, pending, manage } = defineProps<{ entry: ExtensionEntry; pending:
 // Each verb names the extension it acts on, so the list that owns the verbs needs no handle on which page is open.
 const emit = defineEmits<{
     toggle: [extension: ExtensionSummary, enabled: boolean];
+    startAgain: [extension: ExtensionSummary];
     remove: [extension: ExtensionSummary];
     devClear: [extension: ExtensionSummary];
     back: [];
@@ -56,7 +57,8 @@ const detailTone = computed<NoticeTone>(() => (entry.state.variant === `danger` 
 // A registry advisory or an unhealthy update is the detail's source, and the update alerts state both in full with what
 // to do about them; the plain sentence would only say it twice.
 const registryAlert = computed(() => installed.value && (entry.extension.advisory !== undefined || entry.extension.health?.state === `unhealthy`));
-const detailNotice = computed(() => (registryAlert.value ? undefined : entry.detail));
+// So is what the sandbox did about its faults, which has a notice of its own for its action.
+const detailNotice = computed(() => (registryAlert.value || entry.placement?.stopped === true ? undefined : entry.detail));
 
 // Offered only where removal means something: a baked extension has no files here to delete, and an essential one is
 // the control surface for work that carries on regardless. Both refuse daemon-side too; this is what stops the button
@@ -166,6 +168,18 @@ const facts = computed<ProfileFact[]>(() => {
         <!-- What is wrong, each in its own tone; an ordinary extension has none of them. -->
         <template #alerts>
             <Notice v-if="detailNotice" :tone="detailTone" size="sm">{{ detailNotice }}</Notice>
+            <Notice v-if="entry.placement" :tone="entry.placement.stopped ? `danger` : `info`" size="sm">
+                {{ entry.placement.line }}
+                <template v-if="manage && entry.placement.stopped" #actions>
+                    <Button
+                        size="small"
+                        tier="accent"
+                        :label="t(`sandbox.extensionRow.startAgain`)"
+                        :loading="pending"
+                        @click="emit(`startAgain`, entry.extension)"
+                    />
+                </template>
+            </Notice>
             <!-- Where it runs from, and the way back; the checkout itself is never touched from here. -->
             <Notice v-if="devLine !== undefined" :tone="dev?.held === undefined ? `info` : `warning`" size="sm">
                 {{ devLine }}

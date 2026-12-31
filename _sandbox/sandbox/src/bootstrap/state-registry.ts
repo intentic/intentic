@@ -69,6 +69,7 @@ import { engineStateDocument } from "../engines/engine-store.js";
 import { hardwareNeedsDocument } from "../environment/hardware/hardware-needs.js";
 import { runtimeInstallsDocument } from "../environment/runtime-installs.js";
 import { extensionFiresDocument } from "../extensions/backend/extension-fires.js";
+import { extensionHomesDocument } from "../extensions/backend/threads/extension-homes.js";
 import { extensionSettingsDocument } from "../extensions/extension-settings.js";
 import { extensionUpdatePolicyDocument } from "../extensions/extension-update-policy.js";
 import { extensionUpdatesDocument } from "../extensions/extension-updates.js";
@@ -275,6 +276,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hardwareNeedsDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
+    extensionHomesDocument,
     extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
@@ -308,10 +310,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     needsDocument,
     noteUsesDocument,
     orgJoinedDocument,
-    hostEnrollmentsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    hostEnrollmentsDocument,
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
     phonePairConsumedDocument,
@@ -361,10 +363,10 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
-    secretProgramGuardsDocument,
 ];
 
 const documentsPart4 = (): readonly DocumentSpec[] => [
+    secretProgramGuardsDocument,
     secretMarksDocument,
     secretNotesDocument,
     sandboxSecretsDocument,

@@ -15,6 +15,7 @@ import { approveExtension } from "../capabilities/extension-inventory/extension-
 import { bundleRevisionOf, devSummaryOf } from "../capabilities/extension-inventory/extension-dev.js";
 import { approveAndConverge } from "./extension-approve.js";
 import { createExtensionDevRoutes } from "./extension-dev.routes.js";
+import { placementOf } from "./extension-placement.js";
 import { startExtensionProcess } from "./extension-processes.js";
 import { planExtensionRemoval, removeExtension } from "./extension-removal.js";
 import { switchExtension } from "./extension-switch.js";
@@ -180,6 +181,14 @@ export const createExtensionsRoutes = (services: Services) => {
         approvedBefore: extension.approval.approvedBefore,
         digest: extension.approval.digest,
     });
+    // One row's `processes` field: the declared ones the extension host runs, which say how they are like a backend does.
+    const hostedProcessesOf = (extension: InstalledExtension): Pick<ExtensionSummary, "processes"> => {
+        const hosted = (extension.manifest.contributes?.processes ?? []).flatMap(({ name }) => {
+            const status = services.serviceProcesses.statusOf(extensionProcessKey(extension.id, name))?.hosted;
+            return status === undefined ? [] : [{ name, state: status.state, ...opt("detail", status.detail), ...placementOf(status) }];
+        });
+        return hosted.length === 0 ? {} : { processes: hosted };
+    };
     // One row's `backend` field, only for a manifest with a server; the supervisor's state wins if present.
     // Otherwise the host's own state (starting/restarting/stopped) answers; a disabled extension reports nothing.
     const backendStateOf = (extension: InstalledExtension): Pick<ExtensionSummary, "backend"> => {
@@ -191,11 +200,11 @@ export const createExtensionsRoutes = (services: Services) => {
         // activation, `starting` and `degraded` are their own words, each with the sentence it gave.
         const health = own !== undefined && "health" in own ? own.health : undefined;
         if (own?.state === "running" && health !== undefined && health.state !== "ok") {
-            const backend: NonNullable<ExtensionSummary["backend"]> = { state: health.state === "failed" ? "error" : health.state };
+            const backend: NonNullable<ExtensionSummary["backend"]> = { state: health.state === "failed" ? "error" : health.state, ...placementOf(own) };
             return { backend: health.detail === undefined ? backend : { ...backend, detail: health.detail } };
         }
         if (own !== undefined) {
-            return { backend: { state: own.state, ...(own.detail !== undefined ? { detail: own.detail } : {}) } };
+            return { backend: { state: own.state, ...(own.detail !== undefined ? { detail: own.detail } : {}), ...placementOf(own) } };
         }
         const host = services.extensionBackend.status();
         return {
@@ -255,6 +264,7 @@ export const createExtensionsRoutes = (services: Services) => {
                     // Absent, not empty, when unobserved: the row must tell never-exercised from exercised-but-unused.
                     ...(observed !== undefined && Object.keys(observed).length > 0 ? { usage: observed } : {}),
                     ...backendStateOf(extension),
+                    ...hostedProcessesOf(extension),
                     ...opt("problems", refusal === undefined ? undefined : [refusal]),
                     ...lifecycle,
                     ...opt("dev", dev),
@@ -421,6 +431,14 @@ export const createExtensionsRoutes = (services: Services) => {
                 });
             }
             await switchExtension(services, extension, input.enabled);
+            return { ok: true } as const;
+        }),
+        startAgain: i.startAgain.handler(async ({ input }) => {
+            const extension = await find(input.id);
+            const keys = (extension.manifest.contributes?.processes ?? []).map(({ name }) => extensionProcessKey(extension.id, name));
+            if (!(await services.extensionBackend.startAgain(extension.id, keys))) {
+                throw new ORPCError("CONFLICT", { message: `nothing of ${extension.id} is switched off` });
+            }
             return { ok: true } as const;
         }),
         processStatus: i.processStatus.handler(async ({ input }) => {

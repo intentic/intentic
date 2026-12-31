@@ -782,8 +782,8 @@ test("what an editor's connection starts stops when it leaves", async () => {
     await pass(AFTER_MINUTES * MINUTE_MS);
     // The runtime sampler runs while an /events connection is subscribed, the extensions' health sweep while anyone is
     // present: both ran while the editor was there, and neither after it left.
-    expect([firedFrom("watched", "system/runtime-watch.ts") > 0, firedFrom("watched", "extensions/backend/backend-supervisor.ts") > 0]).toEqual([true, true]);
-    expect([firedFrom("after", "system/runtime-watch.ts"), firedFrom("after", "extensions/backend/backend-supervisor.ts")]).toEqual([0, 0]);
+    expect([firedFrom("watched", "system/runtime-watch.ts") > 0, firedFrom("watched", "extensions/backend/backend-roster.ts") > 0]).toEqual([true, true]);
+    expect([firedFrom("after", "system/runtime-watch.ts"), firedFrom("after", "extensions/backend/backend-roster.ts")]).toEqual([0, 0]);
     // The daemon's own watches (bootstrap/activity/daemon-activity.ts) ran at full rate while somebody was served: the
     // loop watchdog every 500 ms, the thread pool's probe and the memory sampler every 10 s. After, the watchdog is back at
     // its idle pace and the other two rest.

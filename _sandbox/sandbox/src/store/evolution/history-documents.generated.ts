@@ -39,6 +39,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "extension-conversations.json", portability: "carry" },
     { path: "extension-fires-owed.json", portability: "carry" },
     { path: "extension-holds.json", portability: "carry" },
+    { path: "extension-homes.json", portability: "carry" },
     { path: "first-turn.json", portability: "identity" },
     { path: "gpu-pause.json", portability: "derived" },
     { path: "grants.json", portability: "identity", note: "Give what this sandbox was allowed again as it asks: commands, hooks, extensions, secrets for stacks and sites in its browser on your screen." },

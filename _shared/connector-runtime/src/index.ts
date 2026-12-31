@@ -27,10 +27,13 @@ export type { GatewayCtx } from "./context.js";
 export { createDaemonClient, type DaemonClient, type Speech } from "./daemon.js";
 export {
     type ConnectorEntry,
+    connectorGateway,
     defaultPhase,
     type Delivered,
     type GatewayHooks,
+    type OpenGateway,
     runConnectorGateway,
+    type StartGateway,
 } from "./gateway.js";
 export { GatewayRefusal, PartlyPosted } from "./post-failure.js";
 export { type UnsentReplies, unsentReplies } from "./durable/unsent-replies.js";
