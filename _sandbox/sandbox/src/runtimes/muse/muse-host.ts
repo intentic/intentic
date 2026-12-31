@@ -1,13 +1,17 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createRequire } from "node:module";
+import type { Readable, Writable } from "node:stream";
 import type { DuplexTransport } from "@muse-code/sdk";
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { namespaceTargetOf, type NamespaceEntryReference, nsenterArgv } from "../../workload/namespace-entry.js";
-import { spawnAs } from "../../workload/workload-class.js";
+import { spawnAs, type Workload } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import type { z } from "zod";
-import { outputTail } from "../stdio/child-output.js";
+import { opt } from "../../opt.js";
+import { type OutputTail, outputTail } from "../stdio/child-output.js";
+import { pastOf } from "./muse-held.js";
 import { InitializeAnswerSchema, type MuseNotification, type MuseParams } from "./muse-wire.js";
 
 // One `muse serve` process speaking the Muse Session Protocol over its stdio, and the little of it the loop reads. The
@@ -36,6 +40,8 @@ export interface MuseLaunch {
     readonly env: Readonly<Record<string, string>>;
     readonly namespace?: MuseNamespace;
     readonly spawnDepth?: number;
+    // What holds the turn's host outside the daemon, where one does (agent/run/held).
+    readonly held?: HeldRun;
 }
 
 export interface MuseHost {
@@ -71,8 +77,16 @@ const MUSE_CLIENT = {
 const CLOSE_GRACE_MS = 3_000;
 const KILL_GRACE_MS = 2_000;
 
+// One turn's host as a process: a child of the daemon's, or one held outside it.
+interface MuseChild {
+    readonly stdin: Writable;
+    readonly stdout: Readable;
+    once(event: "error", listener: (error: Error) => void): unknown;
+    once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+}
+
 // The child's stdio as the SDK's transport: decoded text in, frames out, and the end of its input as the close.
-const stdioTransport = (child: ChildProcessWithoutNullStreams): DuplexTransport => {
+const stdioTransport = (child: Pick<MuseChild, "stdin" | "stdout">): DuplexTransport => {
     child.stdout.setEncoding("utf8");
     return {
         incoming: {
@@ -92,22 +106,31 @@ const stdioTransport = (child: ChildProcessWithoutNullStreams): DuplexTransport 
     };
 };
 
-export const openMuseHost: MuseHostOpener = async (launch) => {
-    const { checkServedFingerprint, Connection } = museSdk();
+const spawnHost = (launch: MuseLaunch, stderr: OutputTail): { readonly child: MuseChild; readonly stop: () => void } => {
     const args = ["serve", ...launch.args];
     // nsenter execs the host into the turn's anchor, staying a direct child; its cwd is the workspace as the turn sees it.
     const argv =
         launch.namespace === undefined
             ? { command: launch.binary, args }
             : nsenterArgv(namespaceTargetOf(launch.namespace), launch.namespace.cwd, launch.binary, args);
+    const workload: Workload = { class: "agentRuntime", spawnDepth: launch.spawnDepth ?? 0 };
+    const env = { ...launch.env };
     // Detached, so it leads a process group and its stop reaches what it started too.
-    const child = spawnAs({ class: "agentRuntime", spawnDepth: launch.spawnDepth ?? 0 }, argv.command, argv.args, {
-        env: { ...launch.env },
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: true,
-    });
-    const stderr = outputTail(4_096);
+    const started = (): ChildProcessWithoutNullStreams => spawnAs(workload, argv.command, argv.args, { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const held = launch.held?.spawn({ workload, ...argv, env, onStderr: stderr.append, dispose: async () => undefined, tree: true, direct: started });
+    if (held !== undefined) {
+        // SAFETY: a HeldProcess tells its exit as a child process does; its failure to start is one too.
+        return { child: held as MuseChild, stop: () => void held.kill() };
+    }
+    const child = started();
     stderr.follow(child.stderr);
+    return { child, stop: () => stopTree(child, KILL_GRACE_MS) };
+};
+
+export const openMuseHost: MuseHostOpener = async (launch) => {
+    const { checkServedFingerprint, Connection } = museSdk();
+    const stderr = outputTail(4_096);
+    const { child, stop } = spawnHost(launch, stderr);
     let closing = false;
     const exited = new Promise<string | undefined>((resolve) => {
         child.once("error", (error) => {
@@ -137,11 +160,13 @@ export const openMuseHost: MuseHostOpener = async (launch) => {
         await connection.close().catch(() => undefined);
         const gone = await within(exited.then(() => true), CLOSE_GRACE_MS, false);
         // The whole group either way: a host that drained and exited can still leave what it started running.
-        stopTree(child, KILL_GRACE_MS);
+        stop();
         if (!gone) {
             await within(exited, KILL_GRACE_MS, undefined);
         }
     };
+    // A host an earlier daemon started knows what it was told by the ids it was told it under.
+    const againUnder = pastOf(launch.held)?.commandIds();
     try {
         const answer = InitializeAnswerSchema.parse(
             await Promise.race([
@@ -160,7 +185,7 @@ export const openMuseHost: MuseHostOpener = async (launch) => {
         await connection.flush();
         return {
             request: async (method, params, schema) => schema.parse(await connection.request(method, { ...params })),
-            command: async (method, params, schema) => schema.parse(await connection.command(method, { ...params })),
+            command: async (method, params, schema) => schema.parse(await connection.command(method, { ...params }, opt("commandId", againUnder?.(method)))),
             listen: (listener) => void listeners.add(listener),
             exited,
             close,

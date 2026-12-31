@@ -9,6 +9,8 @@ import { withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import type { AgentRequest, MuseCredential } from "../../agent/providers/agent-request.js";
 import { POST_PLAN_MODE } from "../../agent/run/harness/claude-code-runner.js";
 import { vendorShellEnv } from "../../agent/run/vendor-shell-env.js";
+import { type HeldRun, heldProcessOf } from "../../agent/run/held/held-run.js";
+import { endOf } from "../../agent/run/held/said-lines.js";
 import { opt } from "../../opt.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
 import { musePlanGroups } from "../../usage/muse/muse-usage.js";
@@ -28,6 +30,7 @@ import {
 import { vendorTurnGate } from "../decorators/vendor-gate.js";
 import { answerApproval, answerApprovalStage, answerQuestions, type MuseAsks, musePosture } from "./muse-asks.js";
 import { MUSE_CLI_MISSING, museCli } from "./muse-cli.js";
+import { pastOf } from "./muse-held.js";
 import { type MuseHost, type MuseHostOpener, mspErrorKind, openMuseHost } from "./muse-host.js";
 import { museEndpointConfigHome } from "./muse-settings.js";
 import { museFailureFrame, museFrames, museStreamState, type MuseStreamState, museUsageFrame } from "./muse-stream.js";
@@ -92,8 +95,12 @@ const EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "m
 // bearer never reaches a turn on another account or endpoint.
 const DROPPED_ENV = new Set(["META_API_KEY", "XDG_CONFIG_HOME"]);
 
-// One item the loop's queue holds: a frame a card or a daemon tool pushed, a notification, or the host gone.
-type Queued = { readonly kind: "frame"; readonly frame: AgentEvent } | { readonly kind: "event"; readonly event: MuseEvent } | { readonly kind: "exit"; readonly reason: string | undefined };
+// One item the loop's queue holds: a frame a card or a daemon tool pushed, a notification, or the host gone. `at`: where
+// the notification ends in the output of a host held outside the daemon.
+type Queued =
+    | { readonly kind: "frame"; readonly frame: AgentEvent }
+    | { readonly kind: "event"; readonly event: MuseEvent; readonly at?: number }
+    | { readonly kind: "exit"; readonly reason: string | undefined };
 
 interface TurnLine {
     readonly queue: Queued[];
@@ -159,6 +166,8 @@ interface MuseSession {
     readonly efforts?: readonly string[] | undefined;
     // Whether this host opened it fresh, which decides the profile it starts on.
     readonly fresh: boolean;
+    // The profile Muse says it stands on; undefined for none.
+    readonly profile: string | undefined;
 }
 
 // Muse's own list for the key it runs on (model/list): a pick it does not serve falls to its default, which the init
@@ -185,7 +194,7 @@ const openSession = async (host: MuseHost, request: MuseRequest, readOnly: boole
             if (model !== undefined && resumed.session.modelId !== model) {
                 await host.command("session/setModel", { sessionId: resumed.session.sessionId, modelId: model }, AcceptedSchema);
             }
-            return { sessionId: resumed.session.sessionId, model: model ?? resumed.session.modelId ?? undefined, efforts, fresh: false };
+            return { sessionId: resumed.session.sessionId, model: model ?? resumed.session.modelId ?? undefined, efforts, fresh: false, profile: resumed.session.permissionState?.profileId ?? undefined };
         } catch (error) {
             const kind = mspErrorKind(error);
             if (kind !== "sessionNotFound" && kind !== "invalidParams") {
@@ -204,7 +213,7 @@ const openSession = async (host: MuseHost, request: MuseRequest, readOnly: boole
         },
         SessionOpenedSchema,
     );
-    return { sessionId: started.session.sessionId, model: started.session.modelId ?? model, efforts, fresh: true };
+    return { sessionId: started.session.sessionId, model: started.session.modelId ?? model, efforts, fresh: true, profile: started.session.permissionState?.profileId ?? undefined };
 };
 
 interface Phase {
@@ -222,8 +231,39 @@ interface Run {
     readonly asks: Omit<MuseAsks, "posture">;
     readonly channel: (() => SteeringChannel) | undefined;
     // The permission profile the session stands on now, so a phase moves it only when it must.
-    profile: string;
+    profile: string | undefined;
+    // What holds the turn's host outside the daemon, where one does.
+    readonly held: HeldRun | undefined;
+    // Set for a host an earlier daemon started: when what is said into its turn may go to it.
+    readonly heardAgain: HeardAgain | undefined;
 }
+
+interface HeardAgain {
+    /** Its first turn stands as it did, so there is one to steer. */
+    readonly started: () => void;
+    /** Resolves once the next message may be told. */
+    readonly next: () => Promise<void>;
+}
+
+// What an earlier daemon told such a host, and this one has to see through, is told while that daemon's past is played,
+// where it was told then. Everything after it waits until the turn stands where its host does: steered into a turn that is
+// long over there, it would be carried by a prompt that was said without it.
+const heardAgain = (held: HeldRun, again: number): HeardAgain => {
+    let left = again;
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    return {
+        started,
+        next: async () => {
+            await running;
+            if (left > 0) {
+                left -= 1;
+                return;
+            }
+            await held.pastPlayed;
+        },
+    };
+};
 
 const inputOf = (text: string, images: Phase["images"]): MuseJson[] => [
     { type: "text", text },
@@ -237,6 +277,9 @@ const pumpSteering = (run: Run, steering: AsyncIterable<string>, turn: () => str
     let sending = Promise.resolve();
     void (async () => {
         for await (const text of steering) {
+            if (run.heardAgain !== undefined) {
+                await run.heardAgain.next();
+            }
             const running = turn();
             if (running === undefined) {
                 later.push(text);
@@ -265,6 +308,14 @@ const handleAsks = (run: Run, event: MuseEvent, posture: ReturnType<typeof museP
 };
 
 type Pulled = Queued | typeof SETTLED | typeof EXPIRED;
+
+// The same pull, with the run told as the turn is done with each of Muse's notifications (agent/run/held/held-position.ts).
+const followed = (held: HeldRun, pull: () => Promise<Pulled>): typeof pull => {
+    const events = held.follow({ next: async () => ({ done: false, value: await pull() }) }, (next) => ({
+        at: typeof next === "object" && next.kind === "event" ? next.at : undefined,
+    }));
+    return async () => (await events.next()).value;
+};
 
 // Why the loop stopped reading before the turn's own terminal: a deadline, or the host gone. A stop the person asked for
 // says nothing more; everything else says what happened, a silent host coded as an outage so auto-resume re-runs it.
@@ -337,6 +388,7 @@ const startTurn = async (run: Run, text: string, images: Phase["images"]): Promi
 async function* runTurn(run: Run, text: string, images: Phase["images"], state: MuseStreamState, posture: ReturnType<typeof musePosture>): AsyncGenerator<AgentEvent, boolean> {
     const turnId = await startTurn(run, text, images);
     state.turnId = turnId;
+    run.heardAgain?.started();
     const running = new Map<string, () => void>();
     const interrupt = (): void => {
         // an interrupt refused is a turn already over; the deadline or the close ends it regardless.
@@ -344,13 +396,14 @@ async function* runTurn(run: Run, text: string, images: Phase["images"], state: 
     };
     // A stop that came while the turn was being started is delivered now that there is a turn to stop.
     const unwatch = whenAborted(run.request.signal, interrupt);
-    const pull = watchedPull({
+    const watched = watchedPull({
         take: () => run.line.queue.shift(),
         settled: () => run.line.exited && run.line.queue.length === 0,
         clock: run.clock,
         wait: run.line.wait,
         until: () => (run.request.signal.aborted ? Date.now() + ABORT_GRACE_MS : undefined),
     });
+    const pull = run.held === undefined ? watched : followed(run.held, watched);
     try {
         for (let next = await pull(); ; next = await pull()) {
             if (next === EXPIRED || next === SETTLED || next.kind === "exit") {
@@ -397,16 +450,25 @@ const standOn = async (run: Run, profile: string): Promise<void> => {
 // Whether nothing may change while this runs: a planning phase, or a sealed request.
 const readsOnly = (request: MuseRequest, planning: boolean): boolean => planning || request.policy.sealed === true;
 
-// The profile a session stands on as it opens: a helper's host is read-only throughout, a fresh session took the one it asked for.
-const openingProfile = (request: MuseRequest, session: MuseSession, planning: boolean): string =>
-    request.policy.sealed === true || (planning && session.fresh) ? READ_ONLY : ORDINARY;
+// The profile a session stands on as it opens: a helper's host is read-only throughout, a fresh session took the one it
+// asked for. A held host's is the one Muse says. One that was asked for none stands on none, and there Muse has a model of
+// its own approve what it would ask about (Muse Code 1.5.5, 2026-12-31): with no daemon there, a call the owner's rules
+// hold would run on that model's word.
+const openingProfile = (request: MuseRequest, session: MuseSession, planning: boolean, held: HeldRun | undefined): string | undefined => {
+    if (held !== undefined) {
+        return session.profile;
+    }
+    return request.policy.sealed === true || (planning && session.fresh) ? READ_ONLY : ORDINARY;
+};
 
 // One phase: its turn, then a turn for each steer that arrived after the last one ended; returns what a plan needs.
 async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, PlanPhaseResult> {
-    // the profile switch is experimental on the wire; refused, the phase's posture still answers every approval.
-    await standOn(run, readsOnly(run.request, phase.planning) ? READ_ONLY : ORDINARY).catch(() => undefined);
+    const stands = standOn(run, readsOnly(run.request, phase.planning) ? READ_ONLY : ORDINARY);
+    // the profile switch is experimental on the wire; refused, the phase's posture still answers every approval, except
+    // under a host that goes on without the daemon, which would not ask for one (openingProfile): that one is told nothing.
+    await (run.held === undefined ? stands.catch(() => undefined) : stands);
     const posture = musePosture(run.request.policy.permissionMode, readsOnly(run.request, phase.planning));
-    const state = museStreamState({ holdMessages: phase.planning });
+    const state = museStreamState({ holdMessages: phase.planning, outlives: run.held !== undefined });
     const steering = run.channel?.();
     const later: string[] = [];
     const steersSettled = steering === undefined ? undefined : pumpSteering(run, steering.steering, () => state.turnId, later);
@@ -472,7 +534,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
     const open = options.open ?? openMuseHost;
     const binaryOf = options.binary ?? museCli;
     const timeouts = options.timeouts ?? DEFAULT_TURN_TIMEOUTS;
-    return async function* runMuseAgent(request: MuseRequest): AsyncGenerator<AgentEvent> {
+    async function* runMuseAgent(request: MuseRequest): AsyncGenerator<AgentEvent> {
         const binary = await binaryOf();
         if (binary === undefined) {
             yield { kind: "error", message: MUSE_CLI_MISSING, own: true };
@@ -483,8 +545,13 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
         const { gate, taint, release } = vendorTurnGate(request);
         const clock = turnWatchdog(turnTimeoutsFor(timeouts, request.spec));
         const line = turnLine();
-        const pushFrame = (frame: AgentEvent): void => line.push({ kind: "frame", frame });
-        const detach = request.hooks.relay?.attach({ push: pushFrame, hold: clock.hold, guard: { gate, taint } });
+        const held = heldProcessOf(request.spec);
+        const before = pastOf(held);
+        const pushFrame = (frame: AgentEvent): void => {
+            held?.aside(frame);
+            line.push({ kind: "frame", frame });
+        };
+        const detach = request.hooks.relay?.attach({ push: pushFrame, hold: clock.hold, guard: { gate, taint }, ...opt("written", held === undefined ? undefined : () => held.written()) });
         const anchor = request.spec.isolation?.anchor;
         let host: MuseHost | undefined;
         try {
@@ -494,12 +561,14 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                 env: await museEnv(request),
                 ...opt("namespace", anchor === undefined ? undefined : { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace) }),
                 ...opt("spawnDepth", request.spec.spawnDepth),
+                ...opt("held", held),
             });
             const live = host;
             live.listen((notification) => {
                 const event = readMuseEvent(notification);
-                if (event !== undefined) {
-                    line.push({ kind: "event", event });
+                // Where a model call begins matters to a held host's stream alone (muse-stream.ts takenBack).
+                if (event !== undefined && (held !== undefined || event.method !== "turn/modelAttemptStarted")) {
+                    line.push({ kind: "event", event, ...opt("at", endOf(notification)) });
                 }
             });
             void live.exited.then((reason) => line.push({ kind: "exit", reason }));
@@ -515,7 +584,9 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                 line,
                 clock,
                 channel: request.spec.steering === undefined ? undefined : steeringRelay(request.spec.steering),
-                profile: openingProfile(request, session, planning),
+                profile: openingProfile(request, session, planning, held),
+                held,
+                heardAgain: held === undefined || before === undefined ? undefined : heardAgain(held, before.again.length),
                 asks: {
                     host: live,
                     sessionId: session.sessionId,
@@ -523,7 +594,8 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                     person: personOfTurn(request),
                     push: pushFrame,
                     hold: clock.hold,
-                    verdicts: new Map(),
+                    verdicts: new Map(before?.verdicts),
+                    decided: held === undefined ? undefined : new Set(before?.decided),
                 },
             };
             yield* turnPhases(run);
@@ -544,6 +616,10 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
             }
         }
         yield { kind: "done" };
+    }
+    return (request: MuseRequest): AsyncGenerator<AgentEvent> => {
+        const frames = runMuseAgent(request);
+        return heldProcessOf(request.spec)?.pulled(frames, request.signal) ?? frames;
     };
 };
 

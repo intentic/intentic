@@ -16,6 +16,7 @@ import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { createMuseAgent } from "./muse-agent.js";
 import { ensureMuseCli, MUSE_CLI_MISSING, museCli } from "./muse-cli.js";
+import { MUSE_HELD } from "./muse-held.js";
 
 // Muse Code as a runtime any provider can be served on (agent-catalog.ts `providerLoops`): Meta's own loop for a key
 // minted from a Muse Code sign-in, and a host for an `endpoint/<id>` the user configured, reached through the daemon's
@@ -151,6 +152,7 @@ export const MUSE_ADAPTER: AgentAdapter<"muse", MuseAdapterDeps> = {
     // Serves helpers too (a commit subject, a title): the Muse loop reads `policy.sealed`.
     sealed: true,
     preflight: planMuseTurn,
+    held: MUSE_HELD,
     health: async (services) => {
         const readiness = await attemptProbe(() => museReadiness(services));
         if (readiness === undefined) {

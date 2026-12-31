@@ -49,9 +49,15 @@ export interface MuseAsks {
     readonly hold: () => () => void;
     // Each approval's verdict, so a later stage of the same compound command is answered the same way.
     readonly verdicts: Map<string, Verdict>;
+    // The stages answered so far (stageOf), kept for an agent that outlives the daemon: Muse names the last stage of an
+    // approval once more as it settles, and answered twice that one says it already was, which would be a notice of nothing.
+    readonly decided?: Set<string> | undefined;
 }
 
-type Verdict = { readonly allow: true } | { readonly allow: false; readonly reason: string };
+export type Verdict = { readonly allow: true } | { readonly allow: false; readonly reason: string };
+
+/** One stage of one approval, as a key. */
+export const stageOf = ({ approvalId, sourceIndex }: MuseApprovalStage["currentRequirementId"]): string => `${approvalId} ${String(sourceIndex)}`;
 
 export const PLANNING_REFUSAL =
     "This turn is planning, and planning is read-only: nothing that changes the workspace runs now.";
@@ -69,6 +75,7 @@ const decide = async (asks: MuseAsks, approval: MuseApprovalStage, verdict: Verd
         // Nothing offered says what the verdict means: leave it unanswered rather than pick a rule Muse would keep.
         return;
     }
+    asks.decided?.add(stageOf(approval.currentRequirementId));
     await asks.host.command(
         "approval/decide",
         {
@@ -124,7 +131,7 @@ export const answerApproval = async (asks: MuseAsks, request: MuseApprovalReques
 /** A later stage of an approval already judged (a compound command's next program), answered as the first one was. */
 export const answerApprovalStage = async (asks: MuseAsks, update: MuseApprovalStage): Promise<void> => {
     const verdict = asks.verdicts.get(update.approvalId);
-    if (verdict === undefined) {
+    if (verdict === undefined || asks.decided?.has(stageOf(update.currentRequirementId)) === true) {
         return;
     }
     try {
@@ -161,7 +168,7 @@ const answerOf = (question: MuseQuestion, picked: readonly string[]) => {
 const QUESTIONS_DISMISSED = "The user dismissed the questions without answering.";
 
 /** The question card the `ask` tool raises, answered back to Muse; a dismissal declines the prompt. */
-export const answerQuestions = async (asks: Omit<MuseAsks, "posture" | "gate" | "verdicts">, request: MuseUserInputRequest): Promise<void> => {
+export const answerQuestions = async (asks: Omit<MuseAsks, "posture" | "gate" | "verdicts" | "decided">, request: MuseUserInputRequest): Promise<void> => {
     const reply = await asks.person.ask({ questions: request.questions.map(askQuestion) }, asks);
     try {
         const answers = reply.cancelled === true ? undefined : reply.answers;

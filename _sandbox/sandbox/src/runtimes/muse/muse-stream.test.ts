@@ -28,6 +28,43 @@ test("prose streams as deltas and its completion adds only what the deltas misse
     ).toEqual([{ kind: "delta", text: "Hello" }, { kind: "delta", text: " there" }, { kind: "text_end" }]);
 });
 
+// Muse Code 1.5.5: the retry is scheduled, then the broken message completes as failed, and the next attempt says it whole.
+test("an answer that broke off and is said again takes back all it had said, for a held agent alone", () => {
+    const attempt: MuseNotification = { method: "turn/modelAttemptStarted", params: { sessionId: "s1", turnId: "t1" } };
+    const retry: MuseNotification = { method: "turn/retryScheduled", params: { sessionId: "s1", turnId: "t1", attempt: 1, nextAttempt: 2, maxAttempts: 10, retryDelayMs: 1_000 } };
+    const says = (itemId: string, field: string, delta: string): MuseNotification => ({ method: "item/delta", params: { sessionId: "s1", viewCursor: "v", itemId, field, delta } });
+    const message = (itemId: string, status: string, text: string): MuseNotification[] => [
+        item("item/started", { itemId, kind: "agentMessage", status: "inProgress", text: "" }),
+        says(itemId, "text", text),
+        item("item/completed", { itemId, kind: "agentMessage", status, text }),
+    ];
+    const events = [
+        attempt,
+        ...message("m1", "completed", "Looking."),
+        attempt,
+        item("item/started", { itemId: "r1", kind: "reasoning", status: "inProgress" }),
+        says("r1", "summary.0", "Hm"),
+        item("item/completed", { itemId: "r1", kind: "reasoning", status: "completed" }),
+        ...message("m2", "completed", "First. "),
+        ...message("m3", "inProgress", "Hal").slice(0, 2),
+        retry,
+        item("item/completed", { itemId: "m3", kind: "agentMessage", status: "failed", text: "Hal" }),
+        attempt,
+        ...message("m4", "completed", "First. Half and half."),
+    ];
+    const back = (state: MuseStreamState): AgentEvent[] => framesOf(events, state).filter(({ kind }) => kind === "unsaid");
+    expect(back(museStreamState({ outlives: true }))).toEqual([{ kind: "unsaid", text: "First. Hal".length, thinking: 2 }]);
+    expect(back(museStreamState())).toEqual([]);
+    // A plan is held back until the next message, so what broke off was drawn only where one came after it.
+    const planning = museStreamState({ holdMessages: true, outlives: true });
+    expect(framesOf(events, planning).filter(({ kind }) => kind === "delta" || kind === "unsaid")).toEqual([
+        { kind: "delta", text: "Looking." },
+        { kind: "delta", text: "First. " },
+        { kind: "unsaid", text: "First. ".length, thinking: 2 },
+    ]);
+    expect(planning.planText).toBe("First. Half and half.");
+});
+
 test("a reasoning summary streams as thinking, a new part starting a new paragraph", () => {
     expect(
         framesOf([

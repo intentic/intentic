@@ -48,7 +48,12 @@ const ItemSchema = z.object({
 });
 export type MuseItem = z.infer<typeof ItemSchema>;
 
-const SessionSchema = z.object({ sessionId: z.string(), modelId: z.string().nullish() });
+const SessionSchema = z.object({
+    sessionId: z.string(),
+    modelId: z.string().nullish(),
+    // The permission profile it stands on; null where Muse was asked for none.
+    permissionState: z.object({ profileId: z.string().nullish() }).nullish(),
+});
 
 // What session/start and session/resume both answer, as far as the loop reads it.
 export const SessionOpenedSchema = z.object({ session: SessionSchema });
@@ -172,6 +177,7 @@ const MuseEventSchema = z.discriminatedUnion("method", [
             httpStatus: z.number().optional(),
         }),
     ),
+    event("turn/modelAttemptStarted", z.object({ turnId: z.string() })),
     event("session/tokenUsage", z.object({ turnId: z.string(), promptTokens: z.number(), usage: TokenUsageSchema })),
     event("session/contextUsage", z.object({ usedTokens: z.number(), windowTokens: z.number().optional() })),
     event("session/modelChanged", z.object({ modelId: z.string() })),

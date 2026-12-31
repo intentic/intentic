@@ -14,12 +14,23 @@ export const FAULTS_DIR = "/faults";
 /** What lets the commands and answers of a case go on, once it is there. */
 export const goOf = (name: string): string => `${FAULTS_DIR}/go-${name}`;
 
-// A tool of the daemon's as the request offers it, for a harness that names it by its conversation: OpenCode's
-// `intentic_<key>_ui_ask` for `mcp__ui__ask` (runtimes/opencode/opencode-mcp.ts).
+const MUSE_SHELL = "muse__bash";
+
+// A tool of the daemon's as the harness knows it, where that is not `mcp__ui__ask`: OpenCode's names its conversation too,
+// `intentic_<key>_ui_ask` (runtimes/opencode/opencode-mcp.ts). Muse's is `mcp__ui.ask`, offered through the translator as
+// `mcp__ui__ask`: called by that, the translator parts it into a name and a namespace, and Muse reads the name alone.
+// Its shell answers for a command after ten seconds unless told to wait for it, and a daemon can take longer to come back.
 const asOffered = (step: ScriptedStep | undefined, tools: string): ScriptedStep | undefined => {
+    const muse = tools.includes(`"${MUSE_SHELL}"`);
+    if (muse && step?.shell !== undefined) {
+        return { call: { name: MUSE_SHELL, args: { command: step.shell, yield_time_ms: 300_000 } } };
+    }
     const [, server, tool] = /^mcp__(\w+?)__(\w+)$/u.exec(step?.call?.name ?? "") ?? [];
-    const name = server === undefined ? undefined : new RegExp(`intentic_[0-9a-f]+_${server}_${tool}\\b`, "u").exec(tools)?.[0];
-    return step?.call === undefined || name === undefined ? step : { ...step, call: { ...step.call, name } };
+    if (step?.call === undefined || server === undefined) {
+        return step;
+    }
+    const name = muse ? `mcp__${server}.${tool}` : new RegExp(`intentic_[0-9a-f]+_${server}_${tool}\\b`, "u").exec(tools)?.[0];
+    return name === undefined ? step : { ...step, call: { ...step.call, name } };
 };
 
 const STILL_RUNS = /Process running with session ID (\d+)/u;
@@ -49,6 +60,11 @@ if (import.meta.main) {
             // A title, a summary: asked with no tools, and no part of the turn.
             if (name === undefined || script === undefined || ((request["tools"] ?? []) as readonly unknown[]).length === 0) {
                 return { text: "A title" };
+            }
+            // Muse has a model look over a turn that ends, which answers by a call of its own: no step of the turn either.
+            const decides = JSON.stringify(request["tools"]).match(/"name":"([^"]*submit_reminder_decision)"/u)?.[1];
+            if (decides !== undefined) {
+                return { call: { name: decides, args: { decision: "none", next_step: null, reason: null } } };
             }
             // An answered call is an item of its own on the Responses surface, and a `tool` message in a chat.
             const answers = (request.input as readonly { readonly type?: string; readonly role?: string }[]).filter(({ type, role }) => type === "function_call" || role === "tool").map((item) => JSON.stringify(item));

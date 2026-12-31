@@ -37,9 +37,21 @@ export interface MuseStreamState {
     turnId: string | undefined;
     // Whether Muse scheduled a retry of a failing model call in this turn: a failure after that is one it outlasted.
     retried: boolean;
+    // What the model's answer under way drew so far; kept for an agent that outlives the daemon (agent/run/held) alone.
+    readonly answer: AnswerSoFar | undefined;
 }
 
-export const museStreamState = (options: { readonly holdMessages?: boolean } = {}): MuseStreamState => ({
+// `planned`: the message held as the plan is this answer's. `broken`: it broke off, and is asked for again whole.
+interface AnswerSoFar {
+    text: number;
+    thinking: number;
+    planned: boolean;
+    broken: boolean;
+}
+
+const nothingSaid = (): AnswerSoFar => ({ text: 0, thinking: 0, planned: false, broken: false });
+
+export const museStreamState = (options: { readonly holdMessages?: boolean; readonly outlives?: boolean } = {}): MuseStreamState => ({
     streamed: new Map(),
     parts: new Map(),
     opened: new Set(),
@@ -49,6 +61,7 @@ export const museStreamState = (options: { readonly holdMessages?: boolean } = {
     planText: undefined,
     turnId: undefined,
     retried: false,
+    answer: options.outlives === true ? nothingSaid() : undefined,
 });
 
 interface MuseStreamContext {
@@ -203,14 +216,45 @@ function* messageFrames(item: MuseItem, state: MuseStreamState): Generator<Agent
             yield { kind: "delta", text: state.planText };
             yield { kind: "text_end" };
         }
+        if (state.answer !== undefined) {
+            state.answer.text += state.answer.planned ? (state.planText?.length ?? 0) : 0;
+            state.answer.planned = true;
+        }
         state.planText = whole;
         return;
     }
     const rest = unsaid(state, item.itemId, whole);
     if (rest !== "") {
+        drew(state, "text", rest);
         yield { kind: "delta", text: rest };
     }
     yield { kind: "text_end" };
+}
+
+const drew = ({ answer }: MuseStreamState, what: "text" | "thinking", said: string): void => {
+    if (answer !== undefined) {
+        answer[what] += said.length;
+    }
+};
+
+// What an answer of the model's opens with, its reasoning or its first call where it says nothing before them.
+const ANSWERS: ReadonlySet<string> = new Set(["agentMessage", "reasoning", "toolCallArguments", "toolCall"]);
+
+// An answer that broke off is asked for again whole, and what it had said is taken back as the next one opens. A held
+// agent's breaks off with every daemon that goes, where the way to its model runs through the daemon's own translator.
+function* takenBack(item: MuseItem, state: MuseStreamState): Generator<AgentEvent> {
+    const { answer } = state;
+    if (answer?.broken !== true || !ANSWERS.has(item.kind)) {
+        return;
+    }
+    const { text, thinking, planned } = answer;
+    Object.assign(answer, nothingSaid());
+    if (planned) {
+        state.planText = undefined;
+    }
+    if (text > 0 || thinking > 0) {
+        yield { kind: "unsaid", text, thinking };
+    }
 }
 
 // A subagent Muse started: a card under its objective, settled with what it reported back.
@@ -280,13 +324,16 @@ function* deltaFrames(event: Extract<MuseEvent, { method: "item/delta" }>, conte
         // A reasoning summary streams part by part (`summary.0`, `summary.1`); a new part starts a new paragraph.
         const part = state.parts.get(itemId);
         state.parts.set(itemId, field);
-        yield { kind: "thinking", text: part !== undefined && part !== field ? `\n${delta}` : delta };
+        const text = part !== undefined && part !== field ? `\n${delta}` : delta;
+        drew(state, "thinking", text);
+        yield { kind: "thinking", text };
         return;
     }
     if (field !== "text" || state.holdMessages) {
         return;
     }
     state.streamed.set(itemId, (state.streamed.get(itemId) ?? "") + delta);
+    drew(state, "text", delta);
     yield { kind: "delta", text: delta };
 }
 
@@ -353,6 +400,9 @@ export function* museFrames(event: MuseEvent, context: MuseStreamContext, state:
         case "item/updated":
         case "item/completed":
             if (state.turnId === undefined || event.params.item.turnId === undefined || event.params.item.turnId === null || event.params.item.turnId === state.turnId) {
+                if (event.method === "item/started") {
+                    yield* takenBack(event.params.item, state);
+                }
                 yield* itemFrames(event.method, event.params.item, context, state);
             }
             return;
@@ -361,6 +411,9 @@ export function* museFrames(event: MuseEvent, context: MuseStreamContext, state:
             return;
         case "turn/retryScheduled":
             state.retried = true;
+            if (state.answer !== undefined) {
+                state.answer.broken = true;
+            }
             yield {
                 kind: "provider_retry",
                 attempt: event.params.nextAttempt,
@@ -368,6 +421,12 @@ export function* museFrames(event: MuseEvent, context: MuseStreamContext, state:
                 nextAttemptAt: (context.now ?? Date.now)() + event.params.retryDelayMs,
                 ...opt("status", event.params.httpStatus),
             };
+            return;
+        case "turn/modelAttemptStarted":
+            // The answer before it is whole, unless it is that one Muse asks for again.
+            if (state.answer?.broken === false) {
+                Object.assign(state.answer, nothingSaid());
+            }
             return;
         case "session/tokenUsage":
             if (state.turnId === undefined || event.params.turnId === state.turnId) {

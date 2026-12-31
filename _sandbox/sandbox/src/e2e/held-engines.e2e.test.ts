@@ -90,6 +90,16 @@ const ENGINES: readonly Engine[] = [
         streamsThrough: true,
         printsThrough: true,
     },
+    {
+        harness: "muse",
+        cases: {
+            // Its shell stops waiting for a command, ten seconds in, once something was said: a card holds the turn up instead.
+            steered: { script: [{ shell: "echo heard" }, { text: "Heard both." }], at: 0, turn: { permissionMode: "default" }, before: "steer:before please", after: "steer:after please", answer: ONCE },
+            dialog: { script: [{ call: { name: "request_user_input", args: { questions: [{ id: "which", question: "Which one?", header: "Pick", options: OPTIONS }] } } }, { text: "Thanks." }], at: 0, answer: PICK },
+            approval: { script: [{ shell: "echo allowed" }, { text: "Ran it." }], at: 0, turn: { permissionMode: "default" }, answer: ONCE },
+        },
+        streamsThrough: true,
+    },
 ];
 
 const LATE = ["command", "ended", "gated", "steered", "streaming"];

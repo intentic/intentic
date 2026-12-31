@@ -31,6 +31,8 @@ export interface FakeMuseOptions {
     readonly usage?: MuseParams;
     // Refuses every steer, once this settles.
     readonly steerRefused?: Promise<void>;
+    // Refuses to move the session onto another permission profile.
+    readonly profileRefused?: true;
     // Fails the host's start, as a missing binary or a handshake the host never answered does.
     readonly refuse?: string;
 }
@@ -124,6 +126,9 @@ export const fakeMuse = (options: FakeMuseOptions): FakeMuse => {
                 if (method === "turn/steer" && options.steerRefused !== undefined) {
                     await options.steerRefused;
                     throw new MspError({ code: -32030, message: "no turn is running", data: { kind: "commandRejected" } });
+                }
+                if (method === "session/setPermissionProfile" && options.profileRefused === true) {
+                    throw new MspError({ code: -32601, message: "no such method", data: { kind: "methodNotFound" } });
                 }
                 return schema.parse(answer(method, params));
             },
