@@ -120,15 +120,18 @@ interface PresetSeat {
    last on both, having mostly missed the 20s deadline of the helper jobs that reached it; High keeps it behind Claude and
    Codex, since 12 of its 33 turns there stopped on a spent allowance, 8 of them half way through.
 
-   Meta, Z.ai and Grok have no seat on High (the scores are at model-order.ts MAKERS_A_RUNG_DOWN) and close Medium in the
-   order they score, behind Kimi. Meta's Ember leads the subscriptions on Low: it scores over Haiku and Luna, answers
-   soonest and costs least of them, $0.09 a task on that index against $2.28 and $0.27. Grok has no seat on Low: 4.7 is
-   xAI's one current line, at $14.89 a task. */
+   Meta and Z.ai have no seat on High (the scores are at model-order.ts MAKERS_A_RUNG_DOWN) and close Medium behind
+   Kimi, in the order they score. Meta's Ember leads the subscriptions on Low: it scores over Haiku and Luna, answers
+   soonest and costs least of them, $0.09 a task on that index against $2.28 and $0.27. Since 2026-12-31 Grok is the
+   owner's pick on both cheap lanes, and stays off High: X-High on Medium, right after SWE-2 Flash, and Low, right
+   before Luna. 4.7 is xAI's one current line. */
 const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     low: [
         { provider: "devin", line: "swe-flash-medium" },
         { provider: "gemini", line: "gemini-flash-lite", effort: "minimal" },
         { provider: "meta", line: "muse-ember", effort: "low" },
+        // The owner's pick, ahead of Luna.
+        { provider: "grok", line: "grok", effort: "low" },
         { provider: "codex", line: "gpt-luna", effort: "low" },
         { provider: "claude", line: "claude-haiku", effort: "low" },
         // The owner's pick over K3, which needs a paid plan and is what the plain line would follow to.
@@ -139,14 +142,14 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "gemini", line: "gemini-helium", effort: "max" },
         // The level is in the id: Medium is the most Devin's free plan includes, and High and Max need a paid one.
         { provider: "devin", line: "swe-flash-medium", effort: "max" },
+        // Named, since xAI also lists Grok 4.20 Multi-Agent and Grok Build, lines of their own. X-High is the most it offers.
+        { provider: "grok", line: "grok", effort: "xhigh" },
         { provider: "codex", line: "gpt-terra", effort: "high" },
         { provider: "claude", line: "claude-sonnet", effort: "high" },
         // Its strongest model thinking little, rather than plain K3 thinking hard.
         { provider: "kimi", line: "kimi-pro", effort: "low" },
         { provider: "meta", line: "muse-wonder", effort: "high" },
         { provider: "zai", line: "glm", effort: "high" },
-        // Named, since xAI also lists Grok 4.20 Multi-Agent and Grok Build, lines of their own.
-        { provider: "grok", line: "grok", effort: "high" },
     ],
     high: [
         // Named, since Fable shares its rung and costs more.
@@ -157,9 +160,9 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     ],
 };
 
-// Enough for every seat down to Kimi's on Medium: with the free ones first, a list cut shorter would drop the
-// subscriptions behind them.
-const PRESET_LENGTH = 5;
+// Enough for every seat down to Kimi's on Medium, Grok's included: with the free ones first, a list cut shorter would
+// drop the subscriptions behind them.
+const PRESET_LENGTH = 6;
 
 // The rungs a preset turns to when nothing connected has a model on its own, nearest first. Low never
 // climbs to the frontier: a title is not worth an Opus call, and its jobs do without a model where there is none.

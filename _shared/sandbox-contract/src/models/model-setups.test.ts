@@ -43,11 +43,11 @@ const suggested = (preset: PresetSetup, sources: readonly ModelSource[]): string
 describe(`a preset worked out from what is connected`, () => {
     test.each<[string, readonly ModelSource[], Record<PresetSetup, string[]>]>([
         [
-            `everything: free sign-ins first on the cheap rungs, the strongest subscriptions first on High, five at most`,
+            `everything: free sign-ins first on the cheap rungs, the strongest subscriptions first on High, six at most`,
             [...EVERYTHING, GROK],
             {
-                low: [`swe-2-flash-medium`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`],
-                medium: [`gemini-helium`, `swe-2-flash-medium`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.1-pro`],
+                low: [`swe-2-flash-medium`, `gemini-3.1-flash-lite`, `grok-4.7`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`],
+                medium: [`gemini-helium`, `swe-2-flash-medium`, `grok-4.7`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.1-pro`],
                 high: [`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.1-pro`, `gemini-4-neon-xhigh`],
             },
         ],
@@ -62,8 +62,8 @@ describe(`a preset worked out from what is connected`, () => {
             `makers behind the frontier: off High beside a frontier subscription`,
             [GROK, ZAI, META, CLAUDE],
             {
-                low: [`muse-ember-1.1`, `claude-haiku-5-5`, `glm-5.3-flash`],
-                medium: [`claude-sonnet-5-6`, `muse-wonder-1.0`, `glm-5.4`, `grok-4.7`],
+                low: [`muse-ember-1.1`, `grok-4.7`, `claude-haiku-5-5`, `glm-5.3-flash`],
+                medium: [`grok-4.7`, `claude-sonnet-5-6`, `muse-wonder-1.0`, `glm-5.4`],
                 high: [`claude-opus-5-6`],
             },
         ],
@@ -89,6 +89,14 @@ describe(`a preset worked out from what is connected`, () => {
         // K3 needs a paid plan, so K2.6 is not followed while it is listed.
         expect(presetPins(`low`, [KIMI])).toEqual([{ provider: `kimi`, model: `kimi-k2.6` }]);
         expect(presetPins(`low`, [source(`kimi`, `kimi-k3.1-pro`, `kimi-k3`)])).toEqual([{ provider: `kimi`, model: `kimi-k3`, latest: true }]);
+    });
+
+    test(`Grok runs at xhigh on Medium, after SWE-2 Flash, and at low on Low, before Luna`, () => {
+        const grok = { ...GROK, efforts: { "grok-4.7": [`low`, `medium`, `high`, `xhigh`] } };
+        const medium = presetPins(`medium`, [GEMINI, DEVIN, grok, CODEX]);
+        const low = presetPins(`low`, [DEVIN, GEMINI, grok, CODEX]);
+        expect(medium.map((pin) => `${pin.model}:${pin.effort ?? ``}`)).toEqual([`gemini-helium:`, `swe-2-flash-medium:`, `grok-4.7:xhigh`, `gpt-6.1-terra:`]);
+        expect(low.map((pin) => `${pin.model}:${pin.effort ?? ``}`)).toEqual([`swe-2-flash-medium:`, `gemini-3.1-flash-lite:`, `grok-4.7:low`, `gpt-6-luna:`]);
     });
 });
 
