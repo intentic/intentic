@@ -170,10 +170,7 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/privacy/privacy-policy.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/privacy/privacy-shield.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_sandbox/sandbox/src/privacy/privacy-shield.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/privacy-vault.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/token-glyphs.ts": {
         "count": 2,
