@@ -2,6 +2,7 @@ import { z } from "zod";
 import { KeyringShareModeSchema } from "./keyring.js";
 import { NeedKindSchema } from "./need-kinds.js";
 import { AutomationSchema, WatchKindSchema } from "./automations.js";
+import { AccessFoldersSchema } from "./members.js";
 import { DeployNeedAskSchema, DeployNeedSchema } from "./stack-grants.js";
 import { HostPowerFindingSchema } from "./host-power.js";
 import { WslMemoryNeedSchema } from "./wsl-memory.js";
@@ -201,6 +202,11 @@ export const AutomationNeedSchema = z.object({
     // (2026-11-26) The declaration of the kind its source names, when an extension declares it, so the card says what the
     // watch looks at in that kind's own words. Absent for a page, a guard, and from a daemon before contributed kinds.
     watchKind: WatchKindSchema.optional(),
+    // (2026-12-31) Named only while no access holds the Visitor chat's role yet, whose access is made with these folders:
+    // narrower than the whole workspace it would read otherwise. One that stands is a person's to change.
+    visitorFolders: AccessFoldersSchema.optional().describe(
+        "For a Visitor chat: the only folders its agent may read, each workspace-relative and ending in `/`. Absent means the whole workspace, or what its role already may.",
+    ),
 });
 export type AutomationNeed = z.infer<typeof AutomationNeedSchema>;
 
@@ -325,7 +331,7 @@ export const NeedAskSchema = z.discriminatedUnion("kind", [
     }),
     // Everything the agent proposes, switched on; the daemon checks it as the Automations page would save it, runs a
     // source's check once for the card, and saves it only on a person's approval.
-    z.object({ kind: z.literal("automation"), automation: AutomationSchema }),
+    z.object({ kind: z.literal("automation"), automation: AutomationSchema, visitorFolders: AccessFoldersSchema.min(1).optional() }),
     // The file and the words; the daemon checks the file is an AGENTS.md in the workspace and draws the diff itself.
     z.object({
         kind: z.literal("instruction"),

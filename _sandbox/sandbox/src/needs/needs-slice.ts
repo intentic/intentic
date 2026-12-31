@@ -68,6 +68,7 @@ import { type GuardStart, secretNeed } from "./kinds/secret-need.js";
 import { startGuard } from "../secrets/guards/host-guards.js";
 import { noteStored } from "../secrets/notes/note-stored.js";
 import { needChannelOf, needChannelText } from "./need-channel.js";
+import { ensureVisitorChatRole, visitorRoleHeld } from "../roles/visitor-chat.js";
 import { strangersOf } from "../automations/fire/wake-source.js";
 import type { NeedKinds } from "./need-kinds.js";
 import { createNeeds, type Needs, type NeedsDeps } from "./needs.js";
@@ -444,10 +445,15 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             automation: automationNeed({
                 refuse: (automation) => refuseInvalidAutomation(whole(), automation),
                 // Made by the conversation that proposed it: its people hear what the automation finds.
-                save: async (automation, conversationId) => {
+                save: async (automation, conversationId, visitorFolders) => {
+                    if (visitorFolders !== undefined) {
+                        // Before the save, which makes the role with the whole workspace to read where nothing holds it.
+                        await ensureVisitorChatRole(whole().roles, whole().accessProfiles, visitorFolders);
+                    }
                     await saveAutomation(whole(), automation, childActor(conversationId));
                 },
                 stored: async (id) => whole().automations.get(id),
+                visitorRoleHeld: () => visitorRoleHeld(whole().accessProfiles),
                 firstCheck: async (automation) => {
                     if (automation.source === undefined) {
                         return undefined;

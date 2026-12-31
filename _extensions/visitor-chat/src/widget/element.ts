@@ -1,5 +1,5 @@
 import type { WebchatMessage, WebchatPending, WebchatPublicConfig } from "@intentic/sandbox-contract/schemas/automations";
-import { type EmbedEndpoint, EmbedError, escapeHtml, solveProofOfWork } from "@intentic/sandbox-contract/embed";
+import { type EmbedEndpoint, EmbedError, escapeHtml, type PowChallenge, solveProofOfWork } from "@intentic/sandbox-contract/embed";
 import { solveTurnstile } from "./challenge.js";
 import {
     renderGoogleSignIn,
@@ -14,7 +14,7 @@ import {
     visitorKey,
 } from "./identity.js";
 import { styles } from "./styles.js";
-import { fetchChallenge, fetchPending, sendMessage } from "./transport.js";
+import { fetchChallenge, fetchConfig, fetchPending, isUnreachable, sendMessage } from "./transport.js";
 
 // <intentic-visitor-chat>: a launcher and a panel, rendered into a shadow root so host and widget CSS can't cross. The
 // gate area (Google sign-in, Turnstile) is the one exception, created in the light DOM and projected via <slot>.
@@ -40,6 +40,8 @@ const QUICK_FOR_MS = 5 * 60_000;
 // widget must get quiet rather than hammer an address that is not answering.
 const POLL_CEILING_MS = 10 * 60_000;
 const POLL_BACKOFF_MAX = 5;
+// The longest wait of a panel standing open while the sandbox is off: it said it would come back by itself.
+const POLL_OFFLINE_OPEN_MS = 60_000;
 
 // Target of the "powered by" link; often the only Intentic surface a visitor sees.
 const INTENTIC_URL = "https://intentic.dev";
@@ -51,6 +53,7 @@ interface Words {
     readonly either: string;
     readonly byAi: string;
     readonly byPerson: string;
+    readonly offline: string;
 }
 
 const WORDS = {
@@ -59,30 +62,35 @@ const WORDS = {
         either: "A person or an AI assistant answers here. AI replies are marked and may contain mistakes.",
         byAi: "AI assistant",
         byPerson: "Our team",
+        offline: "This chat is offline right now. It will reconnect by itself.",
     },
     pl: {
         agent: "Odpowiedzi pisze asystent AI. Mogą zawierać błędy.",
         either: "Odpowiada tu człowiek albo asystent AI. Odpowiedzi AI są oznaczone i mogą zawierać błędy.",
         byAi: "Asystent AI",
         byPerson: "Nasz zespół",
+        offline: "Czat jest teraz offline. Połączy się ponownie sam.",
     },
     de: {
         agent: "Die Antworten stammen von einem KI-Assistenten und können Fehler enthalten.",
         either: "Hier antwortet ein Mensch oder ein KI-Assistent. KI-Antworten sind gekennzeichnet und können Fehler enthalten.",
         byAi: "KI-Assistent",
         byPerson: "Unser Team",
+        offline: "Dieser Chat ist gerade offline. Er verbindet sich von selbst wieder.",
     },
     fr: {
         agent: "Les réponses sont rédigées par un assistant IA et peuvent contenir des erreurs.",
         either: "Une personne ou un assistant IA vous répond ici. Les réponses de l'IA sont signalées et peuvent contenir des erreurs.",
         byAi: "Assistant IA",
         byPerson: "Notre équipe",
+        offline: "Ce chat est hors ligne pour le moment. Il se reconnectera tout seul.",
     },
     es: {
         agent: "Las respuestas las escribe un asistente de IA y pueden contener errores.",
         either: "Aquí responde una persona o un asistente de IA. Las respuestas de la IA están marcadas y pueden contener errores.",
         byAi: "Asistente de IA",
         byPerson: "Nuestro equipo",
+        offline: "Este chat está sin conexión en este momento. Se volverá a conectar solo.",
     },
 } satisfies Record<string, Words>;
 
@@ -128,6 +136,7 @@ export class VisitorChatElement extends HTMLElement {
     // Light-DOM host for third-party frames, slotted into `gate`.
     private gateSlotTarget!: HTMLElement;
     private unreadDot!: HTMLElement;
+    private offlineNote!: HTMLElement;
 
     // The last thing in the log: what the visitor's message waits on, or why it went unanswered. One line, replaced.
     private status!: HTMLElement;
@@ -160,6 +169,10 @@ export class VisitorChatElement extends HTMLElement {
     private antiBotSpent = false;
     private open = false;
     private sending = false;
+    // The sandbox did not answer the last call: no bubble is shown, a panel already open says so, and nothing is sent. The
+    // bot check it could not hand out is asked for once it is back.
+    private offline = false;
+    private gatesOwed = false;
 
     configure(config: WebchatPublicConfig, endpoint: EmbedEndpoint): void {
         this.config = config;
@@ -181,8 +194,10 @@ export class VisitorChatElement extends HTMLElement {
         }
         this.matchPage();
         // Before anything is opened: the conversation so far is drawn, and a reply written while this visitor was away is
-        // what the dot is for.
-        void this.collect();
+        // what the dot is for. A thread that never spoke asks nothing: the page's boot just heard from the sandbox.
+        if (this.spoke) {
+            void this.collect();
+        }
         document.addEventListener("visibilitychange", this.onSeen);
         window.addEventListener("online", this.onSeen);
     }
@@ -224,6 +239,7 @@ export class VisitorChatElement extends HTMLElement {
         <p class="gate-note"></p>
         <slot name="gate"></slot>
     </div>
+    <p class="offline" role="status" hidden>${escapeHtml(wordsFor(navigator.language).offline)}</p>
     <div class="composer">
         <!-- The shell is what takes focus and draws the edge, so the textarea inside it is bare (see .composer-shell). -->
         <div class="composer-shell">
@@ -246,6 +262,7 @@ export class VisitorChatElement extends HTMLElement {
         this.gate = query<HTMLElement>(".gate");
         this.gateNote = query<HTMLParagraphElement>(".gate-note");
         this.unreadDot = query<HTMLElement>(".unread");
+        this.offlineNote = query<HTMLElement>(".offline");
 
         this.gateSlotTarget = document.createElement("div");
         this.gateSlotTarget.slot = "gate";
@@ -288,6 +305,7 @@ export class VisitorChatElement extends HTMLElement {
         this.open = next;
         this.panel.hidden = !next;
         this.launcher.setAttribute("aria-expanded", String(next));
+        this.launcher.hidden = this.offline && !next;
         this.matchPage();
         if (!next) {
             // Back to the idle cadence; nobody is watching the log for the next one to land.
@@ -310,28 +328,57 @@ export class VisitorChatElement extends HTMLElement {
         }
     }
 
-    // Collects what was written past the cursor, then schedules the next pass. Never throws: an unreachable sandbox is this
-    // widget's ordinary weather, not something to tell a visitor about unless it owes them the end of an answer.
+    // Collects what was written past the cursor, then schedules the next pass. Never throws. It is also how the widget
+    // learns that the sandbox went off or came back, so a thread that never spoke, with nothing to collect, asks for the
+    // chat's settings, the lightest answer there is.
     private async collect(): Promise<void> {
         // A live reply owns the log while it streams; splicing another in would cut its bubble in half.
-        if (this.spoke && !this.sending) {
+        if (!this.sending) {
             const { conversationId, key, cursor } = this;
             try {
-                const pending = await fetchPending(this.endpoint, { conversationId, key }, cursor);
+                const pending = this.spoke ? await fetchPending(this.endpoint, { conversationId, key }, cursor) : undefined;
+                if (pending === undefined) {
+                    await fetchConfig(this.endpoint);
+                }
                 this.pollFailures = 0;
+                this.setOffline(false);
                 // Another pass already took these, or the visitor wrote or started a new chat meanwhile: what is still owed
                 // comes with the next pass, from the cursor as it now stands.
-                if (!this.sending && this.conversationId === conversationId && this.cursor === cursor) {
+                if (pending !== undefined && !this.sending && this.conversationId === conversationId && this.cursor === cursor) {
                     this.take(pending);
                 }
-            } catch {
+            } catch (error) {
                 this.pollFailures = Math.min(this.pollFailures + 1, POLL_BACKOFF_MAX);
-                if (this.cut && this.conversationId === conversationId) {
+                const off = isUnreachable(error instanceof EmbedError ? error : undefined);
+                if (off && !this.sending) {
+                    this.setOffline(true);
+                } else if (!off && this.cut && this.conversationId === conversationId) {
                     this.showStatus("failed", CUT_SHORT);
                 }
             }
         }
         this.schedulePoll();
+    }
+
+    // The sandbox stopped answering, or answers again. While it is off a page offers no chat, and one already open keeps
+    // what it shows and what the visitor typed.
+    private setOffline(next: boolean): void {
+        if (this.offline === next) {
+            return;
+        }
+        this.offline = next;
+        this.launcher.hidden = next && !this.open;
+        this.offlineNote.hidden = !next;
+        if (next && this.status.classList.contains("agent")) {
+            // Nobody is writing. The next pass that is answered says who is.
+            this.showStatus(undefined);
+        }
+        this.refreshSendState();
+        this.scrollToEnd();
+        this.schedulePoll();
+        if (!next && this.open && this.gatesOwed) {
+            void this.openGates();
+        }
     }
 
     // What the sandbox handed over, drawn, and what the visitor's last message waits on now.
@@ -384,16 +431,18 @@ export class VisitorChatElement extends HTMLElement {
 
     private schedulePoll(): void {
         window.clearTimeout(this.pollTimer);
-        // Nothing can be written in a thread that never spoke, so a visitor who is only reading the page never polls, nor
-        // one whose tab is hidden. Nor a widget the page has taken out, whose last answer may land after it went.
-        if (!this.spoke || !this.isConnected || document.visibilityState === "hidden") {
+        // Nothing can be written in a thread that never spoke, so a visitor who is only reading the page never polls, unless
+        // the sandbox went off and its bubble is to come back. Nor one whose tab is hidden, nor a widget the page has taken
+        // out, whose last answer may land after it went.
+        if (!(this.spoke || this.offline) || !this.isConnected || document.visibilityState === "hidden") {
             return;
         }
         const watched = this.cut || Date.now() < this.quickUntil;
         const base = this.open ? (watched ? POLL_WAITING_MS : POLL_OPEN_MS) : watched ? POLL_OPEN_MS : POLL_CLOSED_MS;
+        const ceiling = this.offline && this.open ? POLL_OFFLINE_OPEN_MS : POLL_CEILING_MS;
         // allow(product-polling): a reply written after the stream closed (an approval, a person) has no push the
         // visitor's page can hold: an open stream per visitor would keep the sandbox's tunnel busy and the sandbox awake.
-        this.pollTimer = window.setTimeout(() => void this.collect(), Math.min(base * 2 ** this.pollFailures, POLL_CEILING_MS));
+        this.pollTimer = window.setTimeout(() => void this.collect(), Math.min(base * 2 ** this.pollFailures, ceiling));
     }
 
     private markRead(): void {
@@ -410,6 +459,7 @@ export class VisitorChatElement extends HTMLElement {
     // Sign-in, then the bot check, in that order; each renders into the slotted light-DOM container and hands back a
     // token the first message spends.
     private async openGates(): Promise<void> {
+        this.gatesOwed = false;
         if (this.config.access === "google" && this.idToken === undefined) {
             if (this.config.googleClientId === undefined) {
                 this.showGate("This chat requires sign-in, but the site hasn't finished setting it up.");
@@ -430,13 +480,22 @@ export class VisitorChatElement extends HTMLElement {
             try {
                 await this.solveAntiBot();
             } catch (error) {
-                this.showGate(messageOf(error));
+                if (this.gatesOwed) {
+                    this.hideGate();
+                    this.setOffline(true);
+                } else {
+                    this.showGate(messageOf(error));
+                }
                 return;
             }
         }
         this.hideGate();
         this.refreshSendState();
-        this.composer.focus();
+        // A check passed later than the visitor's press (the sandbox was off) takes the focus from nothing on the page.
+        const held = document.activeElement;
+        if (held === null || held === document.body || this.contains(held)) {
+            this.composer.focus();
+        }
     }
 
     private async solveAntiBot(): Promise<void> {
@@ -450,7 +509,13 @@ export class VisitorChatElement extends HTMLElement {
             return;
         }
         this.showGate("Checking your browser…");
-        const challenge = await fetchChallenge(this.endpoint, this.conversationId);
+        let challenge: PowChallenge;
+        try {
+            challenge = await fetchChallenge(this.endpoint, this.conversationId);
+        } catch (error) {
+            this.gatesOwed = isUnreachable(error instanceof EmbedError ? error : undefined);
+            throw error;
+        }
         this.antiBotToken = { kind: "pow", value: await solveProofOfWork(challenge, "This page must be served over HTTPS to start a chat.") };
         this.antiBotSpent = false;
     }
@@ -505,7 +570,7 @@ export class VisitorChatElement extends HTMLElement {
     private refreshSendState(): void {
         const ready = this.gatesSatisfied() && !this.sending;
         this.composer.disabled = !ready;
-        this.sendButton.disabled = !ready || this.composer.value.trim() === "";
+        this.sendButton.disabled = !ready || this.offline || this.composer.value.trim() === "";
     }
 
     // One bubble. Who wrote it is drawn over it from `data-who` (styles.ts), where a chat has more than one who answers.
@@ -572,7 +637,7 @@ export class VisitorChatElement extends HTMLElement {
 
     private async submit(): Promise<void> {
         const content = this.composer.value.trim();
-        if (content === "" || this.sending || !this.gatesSatisfied()) {
+        if (content === "" || this.sending || this.offline || !this.gatesSatisfied()) {
             return;
         }
         this.captureName();
@@ -659,13 +724,22 @@ export class VisitorChatElement extends HTMLElement {
                 this.markRead();
             }
         } catch (error) {
+            const refusal = error instanceof EmbedError ? error : undefined;
+            const off = isUnreachable(refusal);
+            if (off) {
+                this.setOffline(true);
+            }
             if (left()) {
                 return;
             }
-            this.showStatus("failed", messageOf(error));
+            // Not taken, so it is still the visitor's to send: back in the composer, never lost.
+            mine.remove();
+            this.composer.value = content;
+            this.autoGrow();
+            this.showStatus(off ? undefined : "failed", off ? "" : messageOf(error));
             // A spent challenge can't be replayed; the visitor must re-clear the gate rather than retry the same
             // failure.
-            if (error instanceof EmbedError && error.status === 403) {
+            if (refusal?.status === 403) {
                 this.antiBotToken = undefined;
                 void this.openGates();
             }

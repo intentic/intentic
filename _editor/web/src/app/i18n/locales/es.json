@@ -8083,7 +8083,17 @@
             "conversationHere": "Retoma esta conversación",
             "firstPass": "La primera vez que la comprobación se supera",
             "yourAssistant": "Se lo dice a tu asistente",
-            "assistantOf": "Se lo dice al asistente de {person}"
+            "assistantOf": "Se lo dice al asistente de {person}",
+            "visitorChat": {
+                "sites": "En el sitio",
+                "answers": "Quién responde",
+                "agentAnswers": "El agente, al momento",
+                "youThenAgent": "Tú primero. El agente, si nadie ha respondido tras {wait}",
+                "youAnswer": "Tú, en Contactos. No se inicia ningún agente",
+                "visitorsRead": "Su agente puede leer",
+                "waitSeconds": "{count} s",
+                "waitMinutes": "{count} min"
+            }
         },
         "hostPower": {
             "lead": "{device} detendría el trabajo programado para {when}.",

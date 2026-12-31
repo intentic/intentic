@@ -24,13 +24,15 @@ One script tag gives your visitors a chat bubble. An agent answers them, you do,
 
 8. Reload your site. **Has it loaded?** lists the sites that asked. A refused one has **Allow** beside it.
 
+Or ask an agent: "Add a chat to https://example.com that only I answer. Its agent may read docs/guide."
+
 ## Answer visitors
 
 Every chat is on the **Contacts** page, under **Visitors**, whoever answers it. Open one to read it, write back, take it over or hand it to the agent. Once you write in a chat it is yours until you press **Let the agent answer**.
 
 ## Before a public site
 
-The agent can only read and search, with no commands, web, connections or secrets. It can still read every file that is not hidden, and quote it. Under **Sandbox ▸ Roles ▸ Visitor chat ▸ Access ▸ What it may reach**, limit it to the folders visitors may hear about, such as your docs.
+The agent can only read and search, but it can quote every file that is not hidden. Under **Sandbox ▸ Roles ▸ Visitor chat ▸ Access ▸ What it may reach**, limit it to folders visitors may hear about, such as your docs.
 
 ## Good to know
 
@@ -39,4 +41,4 @@ The agent can only read and search, with no commands, web, connections or secret
 - Only the sandbox's owner and maintainers read visitors' chats. A chat is kept for 90 days after its last message.
 - Visitors see which answers came from an AI and which from your team.
 - With **Before it runs** set to **Asks you first**, every message waits in **Attention** on the Agents board.
-- While the sandbox is off, the bubble does not load.
+- While the sandbox is off, there is no bubble. An open chat says it is offline and reconnects by itself.

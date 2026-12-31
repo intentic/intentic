@@ -89,6 +89,7 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
                 done.push(`save ${automation.id} for ${conversationId}`);
             },
             stored: async () => undefined,
+            visitorRoleHeld: async () => false,
             firstCheck: async () => undefined,
         }),
         instruction: instructionNeed({

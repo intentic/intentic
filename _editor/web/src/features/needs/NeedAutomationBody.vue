@@ -174,6 +174,33 @@ const fromFact = (it: Automation): readonly { key: string; label: string; value:
     return from === undefined ? [] : [{ key: `from`, label: t(`needs.automation.from`), value: from }];
 };
 
+// A Visitor chat (2026-12-31): the sites that show it, who answers there, and what its agent may read, the three things
+// that make a public chat safe to say yes to. The folders are named only where approving is what makes its role.
+const chatFacts = (it: Automation): readonly { key: string; label: string; value: string }[] => {
+    if (it.webchat === undefined || it.trigger.kind !== `listener`) {
+        return [];
+    }
+    const { answeredBy, agentAfterSeconds } = it.webchat;
+    const wait = agentAfterSeconds ?? 0;
+    const answers =
+        answeredBy !== `person`
+            ? t(`needs.automation.visitorChat.agentAnswers`)
+            : agentAfterSeconds === undefined
+              ? t(`needs.automation.visitorChat.youAnswer`)
+              : t(`needs.automation.visitorChat.youThenAgent`, {
+                    wait:
+                        wait % 60 === 0
+                            ? t(`needs.automation.visitorChat.waitMinutes`, { count: wait / 60 })
+                            : t(`needs.automation.visitorChat.waitSeconds`, { count: wait }),
+                });
+    const folders = props.subject.visitorFolders;
+    return [
+        { key: `sites`, label: t(`needs.automation.visitorChat.sites`), value: (it.trigger.allowedOrigins ?? []).join(`, `) },
+        { key: `answers`, label: t(`needs.automation.visitorChat.answers`), value: answers },
+        ...(folders === undefined ? [] : [{ key: `reads`, label: t(`needs.automation.visitorChat.visitorsRead`), value: folders.join(`, `) }]),
+    ];
+};
+
 // Labelled facts, one per question a person asks before letting something run unattended; a fact with nothing to say is
 // left out rather than drawn as "none".
 const facts = computed<readonly { key: string; label: string; value: string; mono?: boolean }[]>(() => {
@@ -196,6 +223,7 @@ const facts = computed<readonly { key: string; label: string; value: string; mon
         ...(it.trigger.kind === `listener` && it.trigger.maxDelayMinutes !== undefined
             ? [{ key: `reacts`, label: t(`needs.automation.reacts`), value: t(`needs.automation.reactsWithin`, { count: it.trigger.maxDelayMinutes }) }]
             : []),
+        ...chatFacts(it),
         ...fromFact(it),
         {
             key: `if`,

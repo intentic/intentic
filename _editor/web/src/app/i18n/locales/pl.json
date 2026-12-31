@@ -18220,7 +18220,17 @@
             "conversationHere": "Wraca do tej rozmowy",
             "firstPass": "Za pierwszym razem, gdy sprawdzenie przejdzie",
             "yourAssistant": "Mówi twojemu asystentowi",
-            "assistantOf": "Mówi asystentowi osoby {person}"
+            "assistantOf": "Mówi asystentowi osoby {person}",
+            "visitorChat": {
+                "sites": "Na stronie",
+                "answers": "Kto odpowiada",
+                "agentAnswers": "Agent, od razu",
+                "youThenAgent": "Najpierw Ty. Agent, jeśli nikt nie odpowie przez {wait}",
+                "youAnswer": "Ty, w Kontaktach. Żaden agent się nie uruchamia",
+                "visitorsRead": "Jego agent może czytać",
+                "waitSeconds": "{count} s",
+                "waitMinutes": "{count} min"
+            }
         },
         "hostPower": {
             "lead": "{device} przerwie pracę zaplanowaną na {when}.",

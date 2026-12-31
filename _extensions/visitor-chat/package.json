@@ -1,6 +1,6 @@
 {
     "name": "@intentic/ext-visitor-chat",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Visitor chat, the chat widget a website embeds to talk to a sandbox agent: the install panel, the public door's backend, the reply gateway and the widget itself",
     "license": "MIT",
     "private": true,

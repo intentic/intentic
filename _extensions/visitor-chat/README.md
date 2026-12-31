@@ -18,8 +18,9 @@ gateway process takes replies the agent writes later. People answer on the Conta
 - A browser reads a conversation only with the secret it started it with. The conversation id also stands in logs.
 - A visitor's words are a stranger's. Every message goes through the daemon's stranger rules, and a typed name is only
   display.
-- The widget runs on someone else's page: it lives in a shadow root and shows nothing if the sandbox is asleep or the site
-  is not allowed.
+- The widget runs on someone else's page: it lives in a shadow root and shows nothing if the site is not allowed.
+- A sandbox that is off is ordinary. The bubble hides until it answers again, and an open panel says it is offline and
+  loses nothing. Only a chat with something to collect asks on a timer.
 
 ## Key files
 

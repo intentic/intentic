@@ -245,6 +245,7 @@ button {
 
 .gate { display: flex; flex-direction: column; gap: 0.625rem; padding: 0 0.875rem 0.875rem; }
 .gate p { margin: 0; color: var(--muted); font-size: 0.8125rem; }
+.offline { margin: 0; padding: 0 0.875rem 0.625rem; color: var(--muted); font-size: 0.8125rem; text-align: center; }
 /* Google's button and Turnstile's iframe are slotted from the light DOM, they are third-party frames. */
 ::slotted(*) { display: block; }
 

@@ -2,16 +2,18 @@
 // Our own Visitor chat: the chat bubble on intentic.dev, answered from whichever sandbox these two values point at. The
 // snippet is the same one the docs tell customers to paste, because it is the same feature.
 //
-// Both values are read at build time, so moving the visitor chat to a different sandbox is an environment change on the
-// Cloudflare project and a redeploy, never an edit here. Either one unset emits nothing at all, which is what keeps a
+// Both values are read at build time, so moving the visitor chat to a different sandbox is an environment change and a
+// redeploy, never an edit here. Two builders publish the site, so they stand in two places: Cloudflare's build variables
+// (of the default branch's trigger) and this repository's Actions variables (site-publish.yml). Either one unset emits nothing at all, which is what keeps a
 // dev server and a preview build from carrying a tag pointed at a machine that is not theirs.
 //
-// While that sandbox is off the script 404s and no bubble appears — deliberate, and the reason the tag names the
-// sandbox directly rather than a CDN copy that would outlive it.
+// While that sandbox is off the script does not load and no bubble appears — deliberate, and the reason the tag names the
+// sandbox directly rather than a CDN copy that would outlive it. `async`, since a deferred script holds the page's own
+// `DOMContentLoaded` until it loads or fails, and a sandbox that is off can take its time to fail.
 
 const origin = import.meta.env.PUBLIC_VISITOR_CHAT_ORIGIN?.replace(/\/$/, "");
 const automation = import.meta.env.PUBLIC_VISITOR_CHAT_AUTOMATION;
 const configured = typeof origin === "string" && origin !== "" && typeof automation === "string" && automation !== "";
 ---
 
-{configured && <script is:inline defer src={`${origin}/webchat/widget.js`} data-automation={automation} />}
+{configured && <script is:inline async src={`${origin}/door/intentic.visitor-chat/widget.js`} data-automation={automation} />}

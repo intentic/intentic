@@ -51,6 +51,18 @@ source is one nobody waits on for an answer (ci, phone)
                                   may sleep and wake to look. Absent, it stays awake and hears each one at once. Only
                                   for the events \`automations sources\` marks as able to wait (new mail)
 
+A chat on a website (--on webchat): a bubble visitors write in, answered on Contacts or by an agent
+  --site <https://…>              a site that may show it, as the browser names it; repeat for several (www is another site)
+  --answered-by <agent|person>    who answers a visitor (default agent). With person no agent starts: the message waits on
+                                  the Contacts page and the owner is told
+  --agent-after <1m>              with a person answering: the agent answers a visitor nobody has answered for this long
+  --visitors-read <folder>        the only folder its agent may read, like docs/guide; repeat for several. Only while the
+                                  Visitor chat role does not exist: once it does, a person changes what it may read
+  --title "…" --greeting "…"      what the panel is called, and its first line
+  --position <bottom-right>       or bottom-left, top-right, top-left
+  --bot-check                     a puzzle each new visitor's browser solves first
+  It acts as visitor-chat, which only reads and searches, unless --as says otherwise.
+
 A webhook instead (--webhook): woken when something POSTs to /automations/<id>/fire with its token
   --webhook                       an event automation; its URL and token are on the Automations view once approved
   --signed <scheme>:<SECRET_NAME> also require the sender's signature: scheme is github, linear, sentry, stripe or
@@ -485,6 +497,11 @@ const targetOf = (raw) => {
 };
 
 const LISTENER_FLAGS = ["on", "event", "channel", "max-delay"];
+const CHAT_VALUES = ["answered-by", "agent-after", "title", "greeting", "position"];
+const CHAT_REPEATED = ["site", "visitors-read"];
+const CORNERS = ["top-right", "top-left", "bottom-right", "bottom-left"];
+// The role a Visitor chat answers through (the contract's VISITOR_CHAT_ROLE), which saving one brings into being.
+const VISITOR_ROLE = "visitor-chat";
 
 const delayOf = (raw) => {
     const match = /^(\d+)\s*(m|h)$/.exec(raw.trim());
@@ -508,6 +525,51 @@ const listenerOf = (flags) => {
     const senders =
         from.length === 0 ? undefined : { rules: [{ ids: from, ...(flags.as === undefined ? {} : { actsAs: flags.as }) }], others: "ignore" };
     return { trigger, senders };
+};
+
+// A site as a browser names it: its origin, which is what the chat's door compares.
+const siteOf = (raw) => {
+    const origin = URL.canParse(raw) ? new URL(raw).origin : "null";
+    return origin === "null" ? die(COMMAND, `--site takes a site's address, like https://example.com, not ${raw}`) : origin;
+};
+
+const waitOf = (raw) => {
+    const match = /^(\d+)\s*(s|m|h)$/.exec(raw.trim());
+    const seconds = match === null ? Number.NaN : Number(match[1]) * { s: 1, m: 60, h: 3600 }[match[2]];
+    return seconds >= 10 && seconds <= 86_400 ? seconds : die(COMMAND, "--agent-after takes 10s to 24h, like 1m");
+};
+
+// A Visitor chat's own settings, undefined for any other listener, which takes none of them.
+const chatOf = (flags) => {
+    const given = [...CHAT_VALUES, ...CHAT_REPEATED].filter((flag) => (flags[flag] ?? []).length > 0);
+    if (flags.on !== "webchat") {
+        const [stray] = [...given, ...(flags["bot-check"] === true ? ["bot-check"] : [])];
+        return stray === undefined ? undefined : die(COMMAND, `--${stray} is for a chat on a website: give --on webchat with it`);
+    }
+    const answers = flags["answered-by"] ?? "agent";
+    if ((flags.site ?? []).length === 0) {
+        return die(COMMAND, "--on webchat needs each site that may show the chat: --site https://example.com");
+    }
+    if (!["agent", "person"].includes(answers)) {
+        return die(COMMAND, "--answered-by is agent or person");
+    }
+    if (flags["agent-after"] !== undefined && answers !== "person") {
+        return die(COMMAND, "--agent-after is how long a person has first: give --answered-by person with it");
+    }
+    if (flags.position !== undefined && !CORNERS.includes(flags.position)) {
+        return die(COMMAND, `--position is one of ${CORNERS.join(", ")}`);
+    }
+    return {
+        allowedOrigins: [...new Set(flags.site.map(siteOf))],
+        webchat: {
+            ...(answers === "person" ? { answeredBy: "person" } : {}),
+            ...(flags["agent-after"] === undefined ? {} : { agentAfterSeconds: waitOf(flags["agent-after"]) }),
+            ...(flags["bot-check"] === true ? { antiBot: "pow" } : {}),
+            ...(flags.title === undefined ? {} : { title: flags.title }),
+            ...(flags.greeting === undefined ? {} : { greeting: flags.greeting }),
+            ...(flags.position === undefined ? {} : { position: flags.position }),
+        },
+    };
 };
 
 const SIGNATURE_SCHEMES = ["github", "linear", "sentry", "stripe", "standard-webhooks"];
@@ -536,6 +598,7 @@ const propose = async (args) => {
         values: [
             ...SOURCE_FLAGS,
             ...LISTENER_FLAGS,
+            ...CHAT_VALUES,
             "guard",
             "every",
             "cron",
@@ -553,8 +616,8 @@ const propose = async (args) => {
             "sender",
             "rung",
         ],
-        switches: ["mentioned", "webhook", "keep-separate"],
-        repeated: ["model", "from", "with"],
+        switches: ["mentioned", "webhook", "keep-separate", "bot-check"],
+        repeated: ["model", "from", "with", ...CHAT_REPEATED],
     });
     const [id] = rest;
     if (id === undefined || !/^[a-z0-9][a-z0-9-]{0,59}$/.test(id)) {
@@ -614,6 +677,9 @@ const propose = async (args) => {
     if (flags.rung !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(flags.rung)) {
         return die(COMMAND, "--rung takes low, medium, high, or the id of a rung the owner made (like setup-1)");
     }
+    const chat = chatOf(flags);
+    const actsAs = flags.as ?? (chat === undefined ? undefined : VISITOR_ROLE);
+    const folders = flags["visitors-read"] ?? [];
     const { trigger, senders } = listens
         ? listenerOf(flags)
         : flags.webhook === true
@@ -622,7 +688,7 @@ const propose = async (args) => {
     const automation = {
         id,
         enabled: true,
-        trigger,
+        trigger: chat === undefined ? trigger : { ...trigger, allowedOrigins: chat.allowedOrigins },
         ...(source !== undefined ? { source } : flags.guard !== undefined ? { guard: flags.guard } : {}),
         ...(flags["fire-on"] === undefined ? {} : { fireOn: flags["fire-on"] }),
         ...(flags.until === undefined ? {} : { until: flags.until }),
@@ -631,12 +697,13 @@ const propose = async (args) => {
         ...(flags.rung === undefined ? {} : { setup: flags.rung }),
         ...(models.length === 0 ? {} : { models }),
         ...(flags["keep-separate"] === true ? { keepSeparate: true } : {}),
-        ...(flags.as === undefined ? {} : { actsAs: flags.as }),
+        ...(actsAs === undefined ? {} : { actsAs }),
+        ...(chat === undefined ? {} : { webchat: chat.webchat }),
         ...(senders === undefined ? {} : { senders }),
         ...(flags.note === undefined ? {} : { note: flags.note }),
         prompt: flags.prompt,
     };
-    await raise(COMMAND, { kind: "automation", automation }, flags);
+    await raise(COMMAND, { kind: "automation", automation, ...(folders.length === 0 ? {} : { visitorFolders: folders }) }, flags);
 };
 
 const main = async () => {

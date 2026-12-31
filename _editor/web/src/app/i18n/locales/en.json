@@ -8083,7 +8083,17 @@
             "conversationHere": "Picks this conversation back up",
             "firstPass": "The first time the check passes",
             "yourAssistant": "Tells your assistant",
-            "assistantOf": "Tells {person}’s assistant"
+            "assistantOf": "Tells {person}’s assistant",
+            "visitorChat": {
+                "sites": "On the site",
+                "answers": "Who answers",
+                "agentAnswers": "The agent, at once",
+                "youThenAgent": "You first. The agent, if nobody has after {wait}",
+                "youAnswer": "You, on Contacts. No agent starts",
+                "visitorsRead": "Its agent may read",
+                "waitSeconds": "{count} s",
+                "waitMinutes": "{count} min"
+            }
         },
         "hostPower": {
             "lead": "{device} would stop the work booked for {when}.",

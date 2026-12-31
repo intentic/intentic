@@ -63,9 +63,13 @@ jobs:
       # Only what the site and the demo are built from: `wrangler deploy` builds those two itself (wrangler.jsonc).
       - name: Build what the site is made from
         run: pnpm turbo run build --filter='@intentic/site^...' --filter='@intentic/demo^...' --output-logs=errors-only
+      # The two PUBLIC_ values are the site's own chat (VisitorChat.astro), the same two Cloudflare's builds are given: a
+      # build without them publishes the site with no chat on it.
       - name: Build and publish the site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PUBLIC_VISITOR_CHAT_ORIGIN: ${{ vars.PUBLIC_VISITOR_CHAT_ORIGIN }}
+          PUBLIC_VISITOR_CHAT_AUTOMATION: ${{ vars.PUBLIC_VISITOR_CHAT_AUTOMATION }}
         run: pnpm --filter=@intentic/site run deploy
       # The nightly's own checks of the live site: every install link, and the demo the home page opens.
       - name: The install links answer

@@ -19,23 +19,26 @@ const PROPOSAL: Automation = {
 
 const harness = () => {
     const saved: Automation[] = [];
-    const state = { problem: undefined as string | undefined, existing: new Map<string, Automation>() };
+    const folders: (readonly string[] | undefined)[] = [];
+    const state = { problem: undefined as string | undefined, existing: new Map<string, Automation>(), visitorRole: false };
     const kind = automationNeed({
         refuse: async () => {
             if (state.problem !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: state.problem });
             }
         },
-        save: async (automation) => {
+        save: async (automation, _conversationId, visitorFolders) => {
             saved.push(automation);
+            folders.push(visitorFolders);
         },
+        visitorRoleHeld: async () => state.visitorRole,
         stored: async (id) => state.existing.get(id),
         firstCheck: async (automation) =>
             automation.source === undefined
                 ? undefined
                 : { pass: false, saw: "no published version of bun satisfies >=1.4.3 yet (latest is 1.4.2)", at: 5 },
     });
-    return { kind, saved, state };
+    return { kind, saved, folders, state };
 };
 
 const context = { conversationId: "rapid-ridge", standing: undefined };
@@ -116,4 +119,30 @@ describe("automation need", () => {
         expect(saved).toHaveLength(1);
     });
 
+    const CHAT: Automation = {
+        id: "site-chat",
+        enabled: true,
+        trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://example.com"] },
+        webchat: { answeredBy: "person" },
+        actsAs: "visitor-chat",
+        prompt: "Answer the visitor.",
+    };
+
+    it("names the folders a Visitor chat's agent may read on the card, and makes its role with them", async () => {
+        const { kind, folders } = harness();
+        const resolved = await kind.resolve({ kind: "automation", automation: CHAT, visitorFolders: ["docs//guide/"] }, context);
+        expect(resolved).toMatchObject({ kind: "raise", subject: { automation: CHAT, visitorFolders: ["docs/guide/"] } });
+        await kind.answer(needOf({ kind: "automation", automation: CHAT, visitorFolders: ["docs/guide/"] }), { kind: "approve" }, { email: undefined });
+        expect(folders).toEqual([["docs/guide/"]]);
+    });
+
+    it("never changes what a Visitor chat's role that stands may read, nor names folders for another role or the sandbox's own", async () => {
+        const { kind, state } = harness();
+        const ask = (automation: Automation, folder: string) => kind.resolve({ kind: "automation", automation, visitorFolders: [folder] }, context);
+        expect(await ask({ ...CHAT, actsAs: "full-access" }, "docs/")).toMatchObject({ kind: "refused", code: "invalid_folders" });
+        expect(await ask(CHAT, ".intentic/config/")).toMatchObject({ kind: "refused", code: "invalid_folders" });
+        expect(await ask(CHAT, "../etc/")).toMatchObject({ kind: "refused", code: "invalid_folders" });
+        state.visitorRole = true;
+        expect(await ask(CHAT, "docs/")).toMatchObject({ kind: "refused", message: expect.stringContaining("a person's to change") });
+    });
 });

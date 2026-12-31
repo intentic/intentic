@@ -1,5 +1,5 @@
 import type { WebchatMessage, WebchatPending, WebchatPublicConfig } from "@intentic/sandbox-contract/schemas/automations";
-import { embedFailure, type EmbedEndpoint, embedUrl, fetchEmbedJson, type PowChallenge, WEBCHAT_EVENT } from "@intentic/sandbox-contract/embed";
+import { embedFailure, type EmbedEndpoint, type EmbedError, embedUrl, fetchEmbedJson, type PowChallenge, WEBCHAT_EVENT } from "@intentic/sandbox-contract/embed";
 import { createSseParser, type SseEvent } from "@intentic/sandbox-contract/sse";
 
 // Widget's half of the wire: its calls against the Visitor chat's public door, every one subject to the chat's allowed
@@ -13,6 +13,11 @@ export const DOOR = "door/intentic.visitor-chat";
 // PUBLIC_DOOR_POW_CALLER_HEADER, spelled here since this bundle imports nothing that would drag zod in).
 const POW_HEADER = "x-intentic-pow";
 const POW_CALLER_HEADER = "x-intentic-pow-caller";
+
+// Whether a failed call means nobody was there: no refusal at all, or a tunnel's word (502 to 504, Cloudflare's 520 to 530)
+// that the sandbox behind it is off. Any other refusal is the sandbox's own and says why.
+export const isUnreachable = (refusal: EmbedError | undefined): boolean =>
+    refusal === undefined || (refusal.status >= 502 && refusal.status <= 504) || (refusal.status >= 520 && refusal.status <= 530);
 
 export const fetchConfig = (endpoint: EmbedEndpoint): Promise<WebchatPublicConfig> => fetchEmbedJson<WebchatPublicConfig>(embedUrl(endpoint, DOOR, "config"));
 

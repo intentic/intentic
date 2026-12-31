@@ -1,6 +1,7 @@
 import { VISITOR_CHAT_ROLE, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AccessProfiles } from "../auth/principals/access-profiles-store.js";
+import { opt } from "../opt.js";
 import type { RolesStore } from "./roles-store.js";
 
 // The one role the daemon writes itself: a read-only role a public web chat answers through, created only when a
@@ -30,24 +31,29 @@ const VISITOR_CHAT_PROFILE: AccessProfile = {
     roles: [VISITOR_CHAT_ROLE],
 };
 
+// Whether an access holds the role already, whoever wrote it.
+export const visitorRoleHeld = async (profiles: { readonly list: () => Promise<readonly Pick<AccessProfile, "roles">[]> }): Promise<boolean> =>
+    (await profiles.list()).some((profile) => profile.roles?.includes(VISITOR_CHAT_ROLE) === true);
+
 // Writes only what is absent: repairs a missing card or a card no profile holds, without resetting an owner's widened
 // role or the profile they gave it. A profile of the same id the owner pointed elsewhere is left alone too, and a new
-// one is written under a free id beside it.
+// one is written under a free id beside it. `folders` is what a new one may read; absent, the whole workspace.
 export const ensureVisitorChatRole = async (
     roles: RolesStore,
     profiles: { readonly list: () => Promise<readonly Pick<AccessProfile, "id" | "roles">[]>; readonly upsert: AccessProfiles["upsert"] },
+    folders?: readonly string[],
 ): Promise<void> => {
     if ((await roles.get(VISITOR_CHAT_ROLE)) === undefined) {
         await roles.upsert(VISITOR_CHAT_CARD);
     }
-    const standing = await profiles.list();
-    if (standing.some((profile) => profile.roles?.includes(VISITOR_CHAT_ROLE) === true)) {
+    if (await visitorRoleHeld(profiles)) {
         return;
     }
+    const standing = await profiles.list();
     const taken = new Set(standing.map((profile) => profile.id));
     let id = VISITOR_CHAT_PROFILE.id;
     for (let n = 2; taken.has(id); n += 1) {
         id = `${VISITOR_CHAT_PROFILE.id}-${n}`;
     }
-    await profiles.upsert({ ...VISITOR_CHAT_PROFILE, id });
+    await profiles.upsert({ ...VISITOR_CHAT_PROFILE, id, ...opt("areas", folders === undefined ? undefined : [...folders]) });
 };

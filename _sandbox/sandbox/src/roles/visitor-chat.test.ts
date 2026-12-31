@@ -31,6 +31,16 @@ test("writes the visitor chat and the profile that holds it into a workspace tha
     expect(held?.credentials).toEqual({ capabilities: [], secrets: [] });
 });
 
+test("a new one reads only the folders it is made with, and one that stands keeps its own", async () => {
+    const roles = memoryRolesStore();
+    const profiles = memoryProfiles();
+    await ensureVisitorChatRole(roles, profiles, ["docs/guide/"]);
+    expect((await profiles.list()).map((profile) => profile.areas)).toEqual([["docs/guide/"]]);
+    await ensureVisitorChatRole(roles, profiles, ["src/"]);
+    await ensureVisitorChatRole(roles, profiles);
+    expect((await profiles.list()).map((profile) => profile.areas)).toEqual([["docs/guide/"]]);
+});
+
 /* THE OWNER'S EDITS SURVIVE. */
 test("leaves a visitor chat the owner has widened alone", async () => {
     const roles = memoryRolesStore([{ id: VISITOR_CHAT_ROLE, label: "Visitor chat", capabilities: ["reddit-work"] }]);

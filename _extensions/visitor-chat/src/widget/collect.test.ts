@@ -18,6 +18,10 @@ const setVisibility = (next: DocumentVisibilityState): void => {
 let asked: string[] = [];
 let waiting: WebchatPending["replies"] = [];
 let state: WebchatPending["state"];
+// How the sandbox is off, when it is: nothing answers, or its tunnel does.
+let off: "silent" | number | undefined;
+// What it says to a message it does not take.
+let refusal: { status: number; error: string } | undefined;
 // What the sandbox streams back on a message, as SSE; the stream closes after it.
 let streamed = "";
 let sent: unknown[] = [];
@@ -29,6 +33,8 @@ beforeEach(() => {
     waiting = [];
     state = undefined;
     streamed = "";
+    off = undefined;
+    refusal = undefined;
     sent = [];
     visibility = "visible";
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
@@ -36,6 +42,16 @@ beforeEach(() => {
     storeSpoke("collect-test");
     // SAFETY: the widget calls fetch with one URL and reads only the body; the stand-in answers exactly that.
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (off !== undefined) {
+            asked.push(String(input));
+            if (off === "silent") {
+                throw new TypeError("Failed to fetch");
+            }
+            return new Response("<h1>Bad gateway</h1>", { status: off });
+        }
+        if (init?.method === "POST" && refusal !== undefined) {
+            return Response.json({ error: refusal.error }, { status: refusal.status });
+        }
         if (init?.method === "POST") {
             sent.push(JSON.parse(String(init.body)));
             return new Response(streamed);
@@ -252,4 +268,113 @@ test.each([
     open(element);
     expect(element.dataset["scheme"]).toBe("dark");
     document.documentElement.style.colorScheme = "";
+});
+
+const part = (element: VisitorChatElement, selector: string): HTMLElement => {
+    const found = element.shadowRoot?.querySelector<HTMLElement>(selector);
+    if (found == null) {
+        throw new Error(`the widget has no ${selector}`);
+    }
+    return found;
+};
+// What the visitor sees of a sandbox that may be off: the bubble, the panel, the panel's line about it.
+const shown = (element: VisitorChatElement): boolean[] => [".launcher", ".panel", ".offline"].map((selector) => !part(element, selector).hidden);
+const typed = (element: VisitorChatElement): string | undefined => element.shadowRoot?.querySelector("textarea")?.value;
+
+test.each([["silent" as const], [502], [530]])("the bubble goes while the sandbox is off (%p) and comes back with it", async (how) => {
+    const element = mount();
+    await settle();
+    expect(shown(element)).toEqual([true, false, false]);
+    off = how;
+    jest.advanceTimersByTime(90_000);
+    await settle();
+    expect(shown(element)[0]).toBe(false);
+    off = undefined;
+    jest.advanceTimersByTime(3 * 60_000);
+    await settle();
+    expect(shown(element)).toEqual([true, false, false]);
+});
+
+test("a visitor who never wrote is asked nothing for until the page is seen again, and then until the sandbox is back", async () => {
+    localStorage.clear();
+    const element = mount();
+    jest.advanceTimersByTime(60 * 60_000);
+    await settle();
+    expect(asked).toHaveLength(0);
+    off = "silent";
+    setVisibility("visible");
+    await settle();
+    expect([asked.at(-1)?.endsWith("/config"), shown(element)[0]]).toEqual([true, false]);
+    off = undefined;
+    jest.advanceTimersByTime(10 * 60_000);
+    await settle();
+    expect(shown(element)[0]).toBe(true);
+    const back = asked.length;
+    jest.advanceTimersByTime(60 * 60_000);
+    await settle();
+    expect(asked).toHaveLength(back);
+});
+
+test("an open panel says the chat is offline, keeps what is typed, sends nothing, and goes on by itself", async () => {
+    localStorage.clear();
+    const element = mount({ answeredBy: "person" });
+    off = "silent";
+    open(element);
+    await settle();
+    expect(shown(element)).toEqual([true, true, true]);
+    const before = asked.length;
+    await write(element, "Is anyone there?");
+    expect([asked.length - before, typed(element), said(element)]).toEqual([0, "Is anyone there?", []]);
+    // Minutes into it the panel still asks about once a minute.
+    for (let minute = 0; minute < 10; minute += 1) {
+        jest.advanceTimersByTime(60_000);
+        await settle();
+    }
+    off = undefined;
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(shown(element)).toEqual([true, true, false]);
+    streamed = event("seq", 1) + event("pending", "Someone will answer you here.") + event("done", "");
+    part(element, ".send").click();
+    await settle();
+    expect([sent.length, typed(element), said(element)]).toEqual([1, "", ["Is anyone there?", "Someone will answer you here."]]);
+});
+
+test("a panel shut while the sandbox is off leaves no bubble behind", async () => {
+    const element = mount();
+    open(element);
+    await settle();
+    off = "silent";
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    part(element, ".close").click();
+    expect(shown(element).slice(0, 2)).toEqual([false, false]);
+});
+
+test("a message that met a sandbox gone off, or was refused, goes back to the composer; only a refusal is explained", async () => {
+    const element = mount();
+    open(element);
+    await settle();
+    off = "silent";
+    await write(element, "Do you ship?");
+    expect([typed(element), said(element), shown(element)[2]]).toEqual(["Do you ship?", [], true]);
+    off = undefined;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    refusal = { status: 429, error: "this chat has reached today's limit, try again tomorrow" };
+    await write(element, "Do you ship?");
+    expect([typed(element), said(element), shown(element)[2]]).toEqual(["Do you ship?", ["this chat has reached today's limit, try again tomorrow"], false]);
+});
+
+test("a bot check the sandbox was not there to hand out is taken once it is back", async () => {
+    localStorage.clear();
+    const element = mount({ antiBot: "pow" });
+    off = "silent";
+    open(element);
+    await settle();
+    expect([part(element, ".gate").hidden, shown(element)[2]]).toEqual([true, true]);
+    off = undefined;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    expect(asked.filter((url) => url.includes("~challenge"))).toHaveLength(2);
 });
