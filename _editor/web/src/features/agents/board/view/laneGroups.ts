@@ -99,11 +99,20 @@ export interface LaneGroup {
 
 // WHICH GROUPS ARE FOLDED: the account's setting (@intentic/ui/storage), and the same on every visit, as a folded tray
 // stays folded. One set for every board in the window.
+// ROUTINES START FOLDED (2026-12-31, the owner): they ask nothing, and the corner cuts Finished's own cards to make room for
+// their rows (cornerCut.ts), so a long list of them hid the results the lane is read for. What is kept is that the reader
+// opened them, so folds kept from before, which never named them open, start folded too.
+const ROUTINES_OPEN = `routines:open`;
 const KEY = settingKey(`intentic.board.activeFolds`);
 
 const isFoldKey = (value: string): value is FoldKey => value === `routines` || ACTIVE_PHASES.some((phase) => phase === value);
 
-const readFolds = (stored: string | undefined): ReadonlySet<FoldKey> => new Set((stored ?? ``).split(`,`).filter(isFoldKey));
+export const readFolds = (stored: string | undefined): ReadonlySet<FoldKey> => {
+    const kept = (stored ?? ``).split(`,`);
+    return new Set<FoldKey>([...kept.filter(isFoldKey), ...(kept.includes(ROUTINES_OPEN) ? [] : [`routines` as const])]);
+};
+
+export const writeFolds = (folded: ReadonlySet<FoldKey>): string => [...folded, ...(folded.has(`routines`) ? [] : [ROUTINES_OPEN])].join(`,`);
 
 const folds = shallowRef<ReadonlySet<FoldKey>>(readFolds(storedValue(KEY)));
 
@@ -117,7 +126,7 @@ export const toggleFold = (key: LaneGroup["key"]): void => {
         next.add(key);
     }
     folds.value = next;
-    storeValue(KEY, [...next].join(`,`));
+    storeValue(KEY, writeFolds(next));
 };
 
 export interface LaneGroupsHost {

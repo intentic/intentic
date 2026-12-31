@@ -8,8 +8,8 @@ import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
 // The head of a lane's group (LaneGroupBlock): up next, drafts (activePhase.ts) or Finished's routines
-// (laneGroups.isRoutine). Its name, how many it holds, and a press that folds it; folded, Up next also says when the first
-// of them goes, which is the one fact the folded rows' ends would have answered. Working has none (laneGroups.ts): it is
+// (laneGroups.isRoutine). Its name and a press that folds it; folded, how many it holds, and Up next also says when the
+// first of them goes: what the rows in sight would have answered. Working has none (laneGroups.ts): it is
 // always first, right under the lane's own header.
 
 const props = defineProps<{
@@ -61,8 +61,8 @@ const when = computed(() => {
         @click="toggleFold(group.key)"
     >
         <span class="font-semibold" :class="panel ? `shrink-0` : `min-w-0 truncate`">{{ label }}</span>
-        <!-- Over a column of rings, only what the cards in sight do not say themselves. -->
-        <span v-if="panel || group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length + group.beside }}</span>
+        <!-- Only what the cards in sight do not say themselves. -->
+        <span v-if="group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length + group.beside }}</span>
         <span v-if="when !== undefined" class="min-w-0 truncate text-subtle">· {{ when }}</span>
         <!-- Rotation, not an icon swap, as every disclosure in the app turns (DisclosureRow). -->
         <Icon

@@ -3,7 +3,7 @@ import { type FleetLane, NO_ATTENTION } from "../../../../../models/agent-status
 import { ANY_MOMENT } from "../../../../../models/fleet/board/activePhase";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { fleetAgent, idsOf } from "../../../../../testing/fleetAgent";
-import { type BesideCards, draftsUnderAttention, type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
+import { type BesideCards, draftsUnderAttention, type FoldKey, isRoutine, readFolds, useLaneGroups, writeFolds } from "../laneGroups";
 
 const card = (id: string): FleetAgent => fleetAgent(id, { status: `running`, startedAt: 1 });
 const booked = (id: string, at: number): FleetAgent => fleetAgent(id, { status: `idle`, next: { kind: `send`, at, count: 1 } });
@@ -124,6 +124,13 @@ describe(`Finished's routines`, () => {
         board.filtering.value = false;
         board.archive.value = true;
         expect(board.drawn(`finished`)).toEqual(whole);
+    });
+
+    it(`start folded, for a reader who folded other groups before too, and stay open once opened`, () => {
+        expect([...readFolds(undefined)]).toEqual([`routines`]);
+        expect([...readFolds(`draft`)]).toEqual([`draft`, `routines`]);
+        expect([...readFolds(writeFolds(new Set([`draft`])))]).toEqual([`draft`]);
+        expect([...readFolds(writeFolds(new Set([`routines`])))]).toEqual([`routines`]);
     });
 
     it(`keep their alphabetical places when another run changes Finished's activity order`, () => {
