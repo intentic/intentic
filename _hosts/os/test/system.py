@@ -78,6 +78,14 @@ def test_stick():
         vm.until("! test -e /run/os/installing", 60)
         note("install to a stick that can come out", time.time() - began)
         assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
+        # Not even root writes past the file system to a disk that is mounted, which is how a program would damage it or change
+        # what the kernel reads of it. The disks are opened to append, and nothing is written.
+        vm.run("mkdir /run/a-boot; mount -t vfat -o ro /dev/sda1 /run/a-boot")
+        for at in ("/data", "/run/a-boot"):
+            device = vm.run(f"awk '$2 == \"{at}\" {{ print $1 }}' /proc/mounts")
+            said = vm.run(f": >> {device}", check=False)
+            assert "Resource busy" in said, f"{device} can be written to under {at}: {said}"
+        vm.run("umount /run/a-boot; rmdir /run/a-boot; : >> /dev/sda1")
         assert status(vm)["guard"] == "chip", status(vm)
         assert vm.os("recovery-key")["RecoveryKey"]["key"] == (folder / "recovery").read_text()
         vm.qmp("device_del", id="dev-stick")
@@ -891,6 +899,8 @@ def test_programs():
         vm.until("ps -o user,args | grep -q '^intentic .*[s]leep 4711'", 10)
         first = vm.run("pgrep -f '[s]leep 4711'")
         assert vm.run(f"cat /proc/{first}/cgroup") == "0::/os/programs/note"
+        # Nothing of the base's own that is open goes along, like its watch over that folder.
+        assert vm.run(f"ls /proc/{first}/fd").split() == ["0", "1", "2"], vm.run(f"ls -l /proc/{first}/fd")
         vm.run("pkill -9 -f '[s]leep 4711'")
         vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {first} ]", 20)
         # One that ended badly waits a while, and not when its file is written again: that is how an updated agent is started.

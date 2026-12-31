@@ -17,8 +17,7 @@ pub fn programs_service() needs { Kernel } {
     for d in ["$OWNER_HOME/.config", folder.clone()] {
         if !exists(d) { let _ = try mkdir(d, 0o700); let _ = try chown(d, OWNER, OWNER) }
     }
-    let made = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
-    let watch = made.to_i32()
+    let watch = folder_watch() catch { std.os.Errno { .. } => return () }
     // Written whole, moved in, moved out, removed.
     let _ = Kernel.w2p3(254, watch.to_u64(), z(folder.clone()), 0x3c8) catch { std.os.Errno { code } => { warn("programs", errno_text(code)); 0i64 } }
     let ep = epoll() catch { std.os.Errno { .. } => return () }

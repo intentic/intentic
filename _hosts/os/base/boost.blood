@@ -14,13 +14,13 @@ pub fn boost_service() needs { Kernel } {
     while !exists("/run/os/devices") { sleep_ms(100) }
     if !can_boost(is_portable(chassis()), a_card_takes_it(), exists("$NVIDIA/bin/nvidia-powerd")) { return () }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
-    let watch = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    let watch = folder_watch() catch { std.os.Errno { .. } => return () }
     let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
     let ready: Result<(), std.os.Errno> = try {
         mkdir(BOOST, 0o755)?
         // A file made in it or taken away.
         let _ = Kernel.w2p3(254, watch.to_u64(), z(BOOST), 0x3c0)?
-        epoll_add(ep, watch.to_i32(), TAG_SWITCH)?
+        epoll_add(ep, watch, TAG_SWITCH)?
         epoll_add(ep, signals, TAG_SIGNAL)?
     }
     if ready is .Err(e) { warn("boost", errno_text(e.code)); return () }
@@ -35,7 +35,7 @@ pub fn boost_service() needs { Kernel } {
         if on && !done && boost.pid == 0 { done = !start_boost(ep, mut bus, mut boost) }
         if !on { stop_kept(mut boost, 2000); stop_kept(mut bus, 1000) }
         for tag in epoll_wait(ep, -1) {
-            if tag == TAG_SWITCH { let _ = read(watch.to_i32(), mut buf) catch { std.os.Errno { .. } => 0 } }
+            if tag == TAG_SWITCH { let _ = read(watch, mut buf) catch { std.os.Errno { .. } => 0 } }
             if tag == TAG_SIGNAL { stop_kept(mut boost, 900); stop_kept(mut bus, 500); exit(0) }
         }
         while reap() is .Some((pid, status)) {

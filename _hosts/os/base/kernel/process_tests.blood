@@ -26,3 +26,13 @@ test "a process is held by the number of any of its threads" {
         }
     }
 }
+
+test "a watch over folders stays with the program that made it" {
+    if std.os.target() is .Windows { return }
+    provide { Kernel } {
+        let watch = folder_watch()?
+        defer close(watch)
+        // F_GETFD, and FD_CLOEXEC in its answer.
+        assert Kernel.w6(72, watch.to_u64(), 1, 0, 0, 0, 0)? & 1 == 1
+    }
+}

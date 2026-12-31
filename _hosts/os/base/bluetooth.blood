@@ -69,8 +69,7 @@ pub fn bluetooth_service() needs { Kernel } {
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     let events = uevent_socket() catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); return () } }
     // The switch is a file; whoever turned it says so by making it or taking it away.
-    let made = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
-    let switch = made.to_i32()
+    let switch = folder_watch() catch { std.os.Errno { .. } => return () }
     let _ = Kernel.w2p3(254, switch.to_u64(), z("/var/lib/os"), 0x3c0) catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); 0i64 } }
     let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
     for pair in [(events, TAG_EVENT), (switch, TAG_SWITCH), (signals, TAG_SIGNAL)] {

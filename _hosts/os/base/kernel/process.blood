@@ -213,6 +213,10 @@ pub fn pipe() -> (i32, i32) needs { Kernel } fails { std.os.Errno } {
     (le32(p, 0).to_i32(), le32(p, 4).to_i32())
 }
 
+/// Hears of what changes in the folders it is told to watch, without waiting for it. No program started from here gets it: one
+/// that did could read what was meant for us, or end the watch.
+pub fn folder_watch() -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.w6(294, O_CLOEXEC | O_NONBLOCK, 0, 0, 0, 0, 0)?.to_i32() }
+
 /// A file with no name that lives while it is held.
 pub fn memfd(name: str) -> i32 needs { Kernel } fails { std.os.Errno } { Kernel.p1(319, z(name), 1, 0, 0)?.to_i32() }
 
