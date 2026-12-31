@@ -27,6 +27,10 @@
             "types": "./src/requires.ts",
             "default": "./src/requires.ts"
         },
+        "./sandbox-box": {
+            "types": "./src/sandbox-box/index.ts",
+            "default": "./src/sandbox-box/index.ts"
+        },
         "./owned-dir": {
             "types": "./src/suites/run-tmp.ts",
             "default": "./src/suites/run-tmp.ts"

@@ -1,6 +1,6 @@
 # RE-RECORDS THE PERF BASELINES, AND IS THE ONLY THING THAT DOES.
 #
-# ci.yml's perf-instr and perf-browser jobs report every count that moved from _tools/perf/baselines/ in their job
+# nightly.yml's perf jobs report every count that moved from _tools/perf/baselines/ in their job
 # summary and fail only on a declared budget (_tools/perf/README.md). A baseline is therefore re-recorded when someone
 # decides its numbers should describe the code again, never because a run failed, and always here: on the runner
 # class and image the CI jobs judge on, so the recorded host (CPU, Chromium, Node) is the one the report compares
@@ -16,9 +16,9 @@ on:
       track:
         description: Which baseline to re-record.
         required: true
-        default: both
+        default: all
         type: choice
-        options: [both, instr, browser]
+        options: [all, instr, browser, sandbox]
 
 permissions:
   contents: read
@@ -27,11 +27,13 @@ permissions:
 jobs:
   record:
     runs-on: [self-hosted, intentic]
-    timeout-minutes: 45
+    timeout-minutes: 75
     container:
       image: ghcr.io/intentic/ci-base:latest
       volumes:
         - /ci-cache:/ci-cache
+        # The sandbox track's throwaway containers.
+        - /var/run/docker.sock:/var/run/docker.sock
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -50,7 +52,7 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
       # Retried with --error-on=any for the reason nightly.yml's perf-instr gives: a plain apt-get update succeeds
       # with every index unfetched.
-      - if: ${{ inputs.track != 'browser' }}
+      - if: ${{ inputs.track == 'all' || inputs.track == 'instr' }}
         run: |
           for delay in 15 45 -; do
             apt-get update --error-on=any && break
@@ -58,13 +60,26 @@ jobs:
             sleep "$delay"
           done
           apt-get install -y --no-install-recommends valgrind
-      - if: ${{ inputs.track != 'browser' }}
+      - if: ${{ inputs.track == 'all' || inputs.track == 'instr' }}
         run: pnpm perf:instr --jobs 4 --update
-      - if: ${{ inputs.track != 'instr' }}
+      - if: ${{ inputs.track == 'all' || inputs.track == 'browser' }}
         uses: ./.github/actions/chromium
       # Three fresh contexts that must agree, so a nondeterministic count is refused rather than recorded.
-      - if: ${{ inputs.track != 'instr' }}
+      - if: ${{ inputs.track == 'all' || inputs.track == 'browser' }}
         run: pnpm perf:browser --runs 3 --update
+      # The released image, unlike the two above: this baseline says what owners run, and the nightly's is held against it.
+      - if: ${{ inputs.track == 'all' || inputs.track == 'sandbox' }}
+        uses: ./.github/actions/ghcr-login
+        with:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: ${{ inputs.track == 'all' || inputs.track == 'sandbox' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          . _tools/scripts/lib/image-pull.sh
+          image_pull ghcr.io/intentic/sandbox:stable
+          pnpm perf:sandbox --update
       - name: The baseline diff, as a patch
         run: |
           git diff -- _tools/perf/baselines > perf-baselines.patch

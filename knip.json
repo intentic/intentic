@@ -352,7 +352,8 @@
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_tools/testing": {
-            "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"],
+            // The sandbox-box programs are read as text and run inside a container (hand.ts, slow-disk.ts).
+            "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "src/sandbox-box/*.{mjs,cjs}"],
             // jsdom is reached through require (src/jsdom.ts), and `suites` is this package's own bin.
             "ignoreDependencies": ["jsdom"],
             "ignoreBinaries": ["suites"]
@@ -376,7 +377,7 @@
                 "src/browser/perf-browser.ts",
                 "src/instr/counted-process.ts",
                 "src/instr/scenarios/*.ts",
-                "src/{chat,mobile}/perf-*.ts",
+                "src/{chat,mobile,sandbox}/perf-*.ts",
                 "src/*/*-scenarios.ts",
                 "src/**/*.test.{ts,mts,mjs}"
             ],
@@ -397,6 +398,7 @@
                 "local-face/*.ts",
                 "compat/compat-boot.ts",
                 "copies/copies-boot.ts",
+                "faults/run.ts",
                 "window-sync/fixture.js",
                 // The window-sync page is served by its own vite config from _editor/web, which no import reaches.
                 "window-sync/vite.config.ts",

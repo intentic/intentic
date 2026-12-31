@@ -1,7 +1,7 @@
 {
     "name": "@intentic/perf",
     "version": "0.0.0",
-    "description": "Deterministic performance counts checked against a baseline in the repo: Valgrind instruction counts for pure-JS hot paths, and render, layout, call and mutation counts for the editor in a real browser; plus a timed phone lab for finding what a phone pays",
+    "description": "Deterministic performance counts checked against a baseline in the repo: Valgrind instruction counts for pure-JS hot paths, and render, layout, call and mutation counts for the editor in a real browser; what a whole sandbox costs; plus a timed phone lab for finding what a phone pays",
     "license": "MIT",
     "private": true,
     "type": "module",
@@ -11,6 +11,7 @@
         "test": "suites",
         "perf:instr": "node dist/instr/perf-instr.js",
         "perf:browser": "node dist/browser/perf-browser.js",
+        "perf:sandbox": "bun src/sandbox/perf-sandbox.ts",
         "perf:mobile": "node dist/mobile/perf-mobile.js",
         "perf:chat": "node dist/chat/perf-chat.js"
     },

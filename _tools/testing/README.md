@@ -23,6 +23,7 @@ Test support every package shares: the `suites` runner behind each `test` script
 - [src/requires.ts](src/requires.ts): machine requirements.
 - [src/e2e.ts](src/e2e.ts): gated suites.
 - [src/bun.ts](src/bun.ts): `waitFor`, timers, env stubs.
+- [src/sandbox-box/box.ts](src/sandbox-box/box.ts): a throwaway sandbox to break and to measure, on any Docker engine.
 - [src/fly-fake.ts](src/fly-fake.ts): a fake Fly Machines API.
 
 ## Commands

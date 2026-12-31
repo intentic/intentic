@@ -1,0 +1,24 @@
+{
+    "host": {
+        "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+        "platform": "linux-x64",
+        "sandbox": "1.497.0"
+    },
+    "scenarios": {
+        "daemon-kill": {
+            "daemon.readyMs": 4584,
+            "files.gapMs": 4631
+        },
+        "download": {
+            "cpu.msPerGb": 6260
+        },
+        "idle": {
+            "memory.allKb": 493975,
+            "memory.extensionHostKb": 117136
+        },
+        "slow-disk": {
+            "loop.pausesPast100Ms": 8,
+            "loop.worstPauseMs": 1204
+        }
+    }
+}

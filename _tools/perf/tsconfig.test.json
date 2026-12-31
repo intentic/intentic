@@ -9,5 +9,6 @@
         "declarationMap": false,
         "tsBuildInfoFile": "./.cache/tsbuildinfo-typecheck"
     },
-    "include": ["./src/**/*"]
+    "include": ["./src/**/*"],
+    "exclude": []
 }

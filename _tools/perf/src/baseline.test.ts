@@ -1,6 +1,8 @@
 import { type Baseline, type Budget, decide, recordingRefusal } from "./baseline.js";
 import { BROWSER_BUDGETS } from "./browser/browser-budgets.js";
 import { SCENARIOS } from "./browser/scenarios.js";
+import { SANDBOX_BUDGETS } from "./sandbox/sandbox-budgets.js";
+import { SANDBOX_SCENARIOS } from "./sandbox/sandbox-scenarios.js";
 
 const baseline: Baseline = { host: { node: "v24", cpu: "a" }, scenarios: { idle: { renders: 0 }, walk: { instructions: 1000, layouts: 4 } } };
 const budget = (max: number, over: Partial<Budget> = {}): Budget => ({ name: "layouts per walk", claim: "a walk lays out little", reads: ["walk"], value: (measured) => measured["walk"]!["layouts"]!, max, ...over });
@@ -59,9 +61,23 @@ describe("a budget", () => {
         expect(decided(baseline.scenarios, { budgets: [one], host: { node: "v25" } }).ok).toBe(ok);
     });
 
-    it("names scenarios that exist, or it would never be judged", () => {
-        const names = new Set(SCENARIOS.map((scenario) => scenario.name));
-        expect(BROWSER_BUDGETS.flatMap((one) => one.reads).filter((name) => !names.has(name))).toEqual([]);
+    it.each<[what: string, max: number, today: number, trial: boolean, ok: boolean, says: string]>([
+        ["not reached yet passes while it is no worse than it was", 3, 5, false, true, "~ layouts per walk: 4, not yet 3 (may be 5 until then)"],
+        ["not reached yet fails once it is worse than it was", 1, 3, false, false, "✗ layouts per walk: 4 > 3"],
+        ["reached fails until its budget says so", 4, 9, false, false, "take `unmet` off it"],
+        ["reached with switched-off code on is no budget to change", 4, 9, true, true, "✓ layouts per walk: 4 ≤ 4"],
+    ])("whose goal is %s", (_what, max, today, trial, ok, says) => {
+        const decision = decided(baseline.scenarios, { budgets: [budget(max, { unmet: { today, because: "slow" } })], trial });
+        expect(decision.ok).toBe(ok);
+        expect(decision.text).toContain(says);
+    });
+
+    it.each<[track: string, scenarios: readonly { readonly name: string }[], budgets: readonly Budget[]]>([
+        ["browser", SCENARIOS, BROWSER_BUDGETS],
+        ["sandbox", SANDBOX_SCENARIOS, SANDBOX_BUDGETS],
+    ])("of the %s names scenarios that exist, or it would never be judged", (_track, scenarios, budgets) => {
+        const names = new Set(scenarios.map((scenario) => scenario.name));
+        expect(budgets.flatMap((one) => one.reads).filter((name) => !names.has(name))).toEqual([]);
     });
 });
 

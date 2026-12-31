@@ -7,7 +7,8 @@
         "skipLibCheck": true
     },
     "include": ["./src/**/*"],
-    "exclude": ["./src/**/*.test.ts"],
+    /* `sandbox/` runs from source with bun: it takes the throwaway sandboxes from @intentic/testing, which is never built. */
+    "exclude": ["./src/**/*.test.ts", "./src/sandbox/**"],
     "references": [
         { "path": "../base" },
         { "path": "../code-read" },

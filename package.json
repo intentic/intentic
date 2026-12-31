@@ -32,6 +32,7 @@
         "e2e:signin": "turbo run e2e:signin --filter=@intentic/e2e --ui=stream",
         "e2e:compat": "turbo run e2e:compat --filter=@intentic/e2e --ui=stream",
         "e2e:copies": "turbo run e2e:copies --filter=@intentic/e2e --ui=stream",
+        "e2e:faults": "turbo run build --filter=@intentic/constants --output-logs=errors-only && pnpm --filter @intentic/e2e e2e:faults",
         "e2e:providers": "turbo run e2e:providers --filter=@intentic/sandbox --ui=stream",
         "e2e:capabilities": "turbo run e2e:capabilities --filter=@intentic/sandbox --ui=stream",
         "eval:automations": "turbo run eval:automations --filter=@intentic/sandbox --ui=stream",
@@ -57,6 +58,7 @@
         "cache:clear": "node _tools/scripts/build/clean-outputs.mjs --sweep .cache dist .turbo",
         "perf:instr": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:instr",
         "perf:browser": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:browser",
+        "perf:sandbox": "turbo run build --filter=@intentic/constants --output-logs=errors-only && pnpm --filter @intentic/perf perf:sandbox",
         "perf:mobile": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:mobile",
         "perf:chat": "turbo run build --filter=@intentic/perf... --output-logs=errors-only && pnpm --filter @intentic/perf perf:chat"
     },

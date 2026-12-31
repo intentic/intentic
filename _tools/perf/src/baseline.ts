@@ -44,32 +44,53 @@ export interface Budget {
     readonly value: (measured: Readonly<Record<string, Reading>>) => number;
     /** The value may not exceed this. */
     readonly max: number;
+    /**
+     * Set while `max` is a goal the code does not reach yet. Until it does the value may not exceed `today` instead, and the
+     * first run that reaches `max` fails, so whoever got it there takes this off and the limit holds from then on.
+     */
+    readonly unmet?: { readonly today: number; readonly because: string };
 }
+
+/** `reached`: a goal the budget still calls unmet, met. `broken` and `reached` are what fail a run. */
+type Standing = "held" | "broken" | "unmet" | "reached" | "unjudged";
 
 interface BudgetResult {
     readonly budget: Budget;
     /** Undefined when a scenario it reads was not measured this run. */
     readonly value: number | undefined;
-    readonly held: boolean;
+    readonly standing: Standing;
 }
 
-/** Each budget against this run: held, broken, or unjudged when a scenario it reads was filtered out. */
-const judgeBudgets = (budgets: readonly Budget[], measured: Readonly<Record<string, Reading>>): readonly BudgetResult[] =>
+const standingOf = ({ max, unmet }: Budget, value: number, trial: boolean): Standing => {
+    if (value <= max) {
+        return unmet === undefined || trial ? "held" : "reached";
+    }
+    return unmet !== undefined && value <= unmet.today ? "unmet" : "broken";
+};
+
+/** Each budget against this run; unjudged when a scenario it reads was filtered out. */
+const judgeBudgets = (budgets: readonly Budget[], measured: Readonly<Record<string, Reading>>, trial: boolean): readonly BudgetResult[] =>
     budgets.map((budget) => {
         if (!budget.reads.every((scenario) => measured[scenario] !== undefined)) {
-            return { budget, value: undefined, held: true };
+            return { budget, value: undefined, standing: "unjudged" };
         }
         const value = budget.value(measured);
-        return { budget, value, held: Number.isFinite(value) && value <= budget.max };
+        return { budget, value, standing: standingOf(budget, value, trial) };
     });
 
 const figure = (value: number): string => (Number.isInteger(value) ? value.toLocaleString("en-US") : value.toFixed(3));
 
-const budgetLine = ({ budget, value, held }: BudgetResult): string => {
+const budgetLine = ({ budget: { name, claim, reads, max, unmet }, value, standing }: BudgetResult): string => {
     if (value === undefined) {
-        return `  – ${budget.name}: not judged, needs ${budget.reads.join(", ")}`;
+        return `  – ${name}: not judged, needs ${reads.join(", ")}`;
     }
-    return `  ${held ? "✓" : "✗"} ${budget.name}: ${figure(value)} ${held ? "≤" : ">"} ${figure(budget.max)}${held ? "" : `\n      ${budget.claim}`}`;
+    const lines: Record<Exclude<Standing, "unjudged">, string> = {
+        held: `✓ ${name}: ${figure(value)} ≤ ${figure(max)}`,
+        broken: `✗ ${name}: ${figure(value)} > ${figure(unmet?.today ?? max)}\n      ${claim}`,
+        unmet: `~ ${name}: ${figure(value)}, not yet ${figure(max)} (may be ${figure(unmet?.today ?? max)} until then)\n      ${unmet?.because ?? ""}`,
+        reached: `! ${name}: ${figure(value)} ≤ ${figure(max)}, which its budget calls unmet: take \`unmet\` off it, so that it holds from now on`,
+    };
+    return `  ${standing === "unjudged" ? "" : lines[standing]}`;
 };
 
 const deltaOf = (before: number, after: number): number => {
@@ -175,6 +196,8 @@ interface Run {
     readonly host: Baseline["host"];
     readonly tolerance: Tolerance;
     readonly budgets: readonly Budget[];
+    /** Measured with code on that a release has off, so a goal it reaches is news and no budget is out of date for it. */
+    readonly trial?: boolean;
     readonly update: boolean;
     /** Every scenario was measured, so one missing from `measured` is gone rather than filtered out. */
     readonly complete: boolean;
@@ -185,7 +208,7 @@ interface Run {
 }
 
 interface Decision {
-    /** False only when a declared budget is broken; a count that moved from the baseline is a report. */
+    /** False only for a declared budget, broken or out of date; a count that moved from the baseline is a report. */
     readonly ok: boolean;
     readonly text: string;
     /** The baseline to write, on `update`. */
@@ -196,13 +219,18 @@ interface Decision {
 export const decide = (baseline: Baseline, run: Run): Decision => {
     const drift = hostDrift(baseline.host, run.host);
     const driftLines = drift.map((key) => `  ${key}: ${baseline.host[key] ?? "—"} → ${run.host[key] ?? "—"}`);
-    const budgets = judgeBudgets(run.budgets, run.measured);
-    const broken = budgets.filter((result) => !result.held);
+    const budgets = judgeBudgets(run.budgets, run.measured, run.trial === true);
+    const broken = budgets.filter(({ standing }) => standing === "broken");
+    const reached = budgets.filter(({ standing }) => standing === "reached");
+    const named = (results: readonly BudgetResult[]): string => results.map(({ budget }) => budget.name).join(", ");
     const budgetText = budgets.length === 0 ? "" : `\n\nbudgets:\n${budgets.map(budgetLine).join("\n")}`;
-    const verdict = broken.length === 0 ? "" : `\n\n${broken.length} budget(s) broken: ${broken.map((result) => result.budget.name).join(", ")}`;
+    const verdict = [
+        ...(broken.length === 0 ? [] : [`\n\n${broken.length} budget(s) broken: ${named(broken)}`]),
+        ...(reached.length === 0 ? [] : [`\n\n${reached.length} budget(s) reached and still called unmet: ${named(reached)}`]),
+    ].join("");
     const finish = (diff: string, note: string, record?: Baseline): Decision => {
         const text = `${diff}${note}${budgetText}${verdict}`;
-        return { ok: broken.length === 0, text, ...(record === undefined ? {} : { record }) };
+        return { ok: broken.length + reached.length === 0, text, ...(record === undefined ? {} : { record }) };
     };
     if (run.update) {
         const rows = judge(baseline, run.measured, () => 0, run.complete);
@@ -239,7 +267,7 @@ export const decide = (baseline: Baseline, run: Run): Decision => {
 const RECORD_WORKFLOW = ".github/workflows/perf-record.yml";
 
 /** How a track's baseline is re-recorded. */
-export const rerecordOf = (track: "instr" | "browser"): string =>
+export const rerecordOf = (track: "instr" | "browser" | "sandbox"): string =>
     `run the Perf record workflow (${RECORD_WORKFLOW}, track ${track}) and apply the patch it uploads`;
 
 /**
