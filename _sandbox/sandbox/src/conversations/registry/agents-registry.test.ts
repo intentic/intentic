@@ -1220,9 +1220,11 @@ describe("agents registry", () => {
         const { store, registry, conversations } = await begunFleet();
         const frames: (string | undefined)[] = [];
         const unsubscribe = registry.subscribe((agents) => frames.push(agents[0]?.title));
-        expect(await registry.setTitle("c1", "Fleet board broadcast", "model", "wire")).toMatchObject({
+        const short = { subject: "Fleet board", detail: "broadcast" };
+        expect(await registry.setTitle("c1", "Fleet board broadcast", "model", { action: "wire", short })).toMatchObject({
             title: "Fleet board broadcast",
             titleAction: "wire",
+            titleShort: short,
         });
         // A plan's heading rides its own frame, and reaches the record with the next write.
         frame(conversations, { kind: "plan", requestId: "r0", text: "No heading, so nothing to name the job by." });
@@ -1230,6 +1232,7 @@ describe("agents registry", () => {
         frame(conversations, { kind: "plan", requestId: "r1", text: "## Fix the login submit handler\n\nFirst, read the form." });
         expect(frames.at(-1)).toBe("Fix the login submit handler");
         expect(registry.get("c1")).not.toHaveProperty("titleAction");
+        expect(registry.get("c1")).not.toHaveProperty("titleShort");
         await waitFor(() => expect(store.entry("c1")?.social.title?.text).toBe("Fix the login submit handler"));
 
         const before = registry.get("c1")?.updatedAt;

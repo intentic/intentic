@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { inheritedSeal } from "../seal/seal-birth.js";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
 import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
@@ -45,7 +46,7 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, type ConversationState, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeavingRunner, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type TitleReading } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
 import { landingComes, landsItself } from "../land/lands-itself.js";
@@ -55,7 +56,7 @@ import type { LandedPresence, LandedPresences } from "../land/landed-presence.js
 import type { LandStanding, LandStandings } from "../land/standing.js";
 import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange, standAfterLand } from "../land/standing-probe.js";
 import { subagentCountsOf } from "../actor/subagent-roster.js";
-import { sanitizeTitle, withHomeTitle, automaticMayWrite, openingTitle } from "./naming/title-policy.js";
+import { sanitizeTitle, titleOver, withHomeTitle, automaticMayWrite, openingTitle } from "./naming/title-policy.js";
 import { postures, reportedOpenWork, leftOpenFlag, queueClause, describedBy, spentBy, liveReadings } from "./projection/agent-summary.js";
 
 // The persisted half of the fleet: the in-memory entry list (loaded once, written through on persisted mutations), the
@@ -412,10 +413,9 @@ export interface AgentsRegistry {
     // decides the rest.
     readonly dropRepos: (repos: readonly string[]) => Promise<string[]>;
     // Sets the title per the source ranking (AgentTitleSource): a rename always lands, an automatic source only moves
-    // it up, or adds the action its own words lacked. A rejected promotion still returns the entry's current summary,
-    // not `undefined`. `action` is the naming pass's one work word, stored beside the title and never shown; any other
-    // source clears it.
-    readonly setTitle: (id: string, title: string, source: AgentTitleSource, action?: string) => Promise<AgentSummary | undefined>;
+    // it up, or adds a reading its own words lacked. A rejected promotion still returns the entry's current summary,
+    // not `undefined`. `reading` is what the naming pass read in the title; new words from any other source clear it.
+    readonly setTitle: (id: string, title: string, source: AgentTitleSource, reading?: TitleReading) => Promise<AgentSummary | undefined>;
     // Records what the landed work did, as a commit subject; no ranking, the newest land simply describes the most
     // current claim. Broadcast so the Changes panel picks it up immediately.
     readonly setLandedSubject: (
@@ -845,8 +845,8 @@ export const createFleet = (
     };
 
     // The one place the title-rank comparison is applied, so every caller agrees on who may rename what. A rename
-    // always lands, even a second one; anything else must strictly outrank what's there, or only add its action.
-    const promoteTitle = (id: string, title: string | undefined, source: AgentTitleSource, action?: string): boolean => {
+    // always lands, even a second one; anything else must strictly outrank what's there, or only add its reading.
+    const promoteTitle = (id: string, title: string | undefined, source: AgentTitleSource, reading: TitleReading = {}): boolean => {
         const entry = entryOf(id);
         const clean = title === undefined ? undefined : sanitizeTitle(title);
         if (entry === undefined || clean === undefined) {
@@ -856,14 +856,14 @@ export const createFleet = (
             return false;
         }
         const held = entry.social.title;
-        if (source !== "user" && !automaticMayWrite(held, clean, source, action)) {
+        if (source !== "user" && !automaticMayWrite(held, clean, source, reading)) {
             return false;
         }
-        if (held?.text === clean && held.source === source && held.action === action) {
+        const next = titleOver(held, clean, source, reading);
+        if (isDeepStrictEqual(held, next)) {
             return false;
         }
-        // A title from a source that names no action loses the previous one's category.
-        replace({ ...entry, social: { ...entry.social, title: { text: clean, source, ...opt("action", action) } } });
+        replace({ ...entry, social: { ...entry.social, title: next } });
         return true;
     };
 
@@ -1352,11 +1352,11 @@ export const createFleet = (
             broadcast();
             return touched.map((entry) => entry.id);
         },
-        setTitle: async (id, title, source, action) => {
+        setTitle: async (id, title, source, reading) => {
             if (entryOf(id) === undefined || sanitizeTitle(title) === undefined) {
                 return undefined;
             }
-            if (promoteTitle(id, title, source, action)) {
+            if (promoteTitle(id, title, source, reading)) {
                 await persist();
                 broadcast();
             }

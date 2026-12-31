@@ -2,8 +2,9 @@ import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { oneLine } from "@intentic/base/one-line";
 import { isFailureSentence, isSelfIdentityAnswer, isToolCallStandIn } from "../../../engines/failure-sentences.js";
 import { isBareConversationTitle } from "../../../seams/conversation-title.js";
+import { opt } from "../../../opt.js";
 import type { BeginTurn } from "../../actor/conversation-decide.js";
-import type { AgentTitleSource, PersistedAgent, Social } from "../agents-store.js";
+import type { AgentTitleSource, PersistedAgent, Social, TitleReading } from "../agents-store.js";
 
 // Automatic title quality, precedence and opening names; fleet mutations stay in agents-registry.ts.
 
@@ -33,18 +34,27 @@ export const withHomeTitle = (entry: PersistedAgent): PersistedAgent => {
 export const cannotBeAName = (title: string): boolean =>
     isBareConversationTitle(title) || isFailureSentence(title) || isToolCallStandIn(title) || isSelfIdentityAnswer(title);
 
+const sameName = (title: Social["title"], text: string, source: AgentTitleSource): boolean => title?.text === text && title.source === source;
+
 // Whether an automatic source may write `clean` over what is stored. A person's rename stands whatever it says, and what
 // cannot be a name is never written. Otherwise the new title must strictly outrank the stored one, whose
 // rank is forfeit when it cannot be a name, or be the one automatic write that is not a rename: the same words from the
-// same source, adding the work word they lacked (a parent's description of its child opens as a `model` name, and the
-// naming pass gives it only the board's category).
-export const automaticMayWrite = (title: Social["title"], clean: string, source: AgentTitleSource, action: string | undefined): boolean => {
+// same source, adding what the naming pass reads in them and they lacked (a parent's description of its child, a plan's
+// heading).
+export const automaticMayWrite = (title: Social["title"], clean: string, source: AgentTitleSource, reading: TitleReading): boolean => {
     if (title?.source === "user" || cannotBeAName(clean)) {
         return false;
     }
     const currentRank = title === undefined ? TITLE_RANK.derived : cannotBeAName(title.text) ? -1 : TITLE_RANK[title.source];
-    const addsAction = title !== undefined && title.text === clean && title.source === source && title.action === undefined && action !== undefined;
-    return TITLE_RANK[source] > currentRank || addsAction;
+    const lacks = (part: keyof TitleReading): boolean => title?.[part] === undefined && reading[part] !== undefined;
+    return TITLE_RANK[source] > currentRank || (sameName(title, clean, source) && (lacks("action") || lacks("short")));
+};
+
+// The title as written over the held one. The same name keeps what was already read in it; any other loses the reading
+// along with the words it described.
+export const titleOver = (held: Social["title"], text: string, source: AgentTitleSource, reading: TitleReading): NonNullable<Social["title"]> => {
+    const kept: TitleReading = sameName(held, text, source) ? (held ?? {}) : {};
+    return { text, source, ...opt("action", kept.action ?? reading.action), ...opt("short", kept.short ?? reading.short) };
 };
 
 // The title a conversation opens with: the turn's own, else its prompt cut to a line the way the browser would. Either

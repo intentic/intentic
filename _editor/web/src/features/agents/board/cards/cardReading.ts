@@ -8,6 +8,7 @@ import { activityLine, agentDisplayTitle, agentStandingMeta, agentStatusMeta } f
 import { conflictIsYours, turnWorking } from "../../../../models/agent-status/agentStatus-standing";
 import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
 import { parentOf } from "../../../../models/agent-status/ownership";
+import { titleWords } from "../../../../models/agent-status/titleWords";
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
 import { settingsPagesOf } from "../../../../models/conversations/review/conflictResolution";
 import { settingsChip, useOwnerHold, useWorkspaceRefusal } from "../../../../models/conversations/review/settingsRefusal";
@@ -101,8 +102,9 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     // Let the pencil read its own words. Only an untitled card needs them when drawing the title.
     const unsentWords = (): string | undefined => previewOf(agentOf().id);
     const title = computed(() => stack.value ?? agentDisplayTitle(agentOf(), agentOf().title === undefined ? unsentWords() : undefined));
+    const words = computed(() => titleWords(agentOf(), title.value));
     return {
         parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, activityText,
-        family, away, stamps, reach, couldDo, stack, unsentWords, title,
+        family, away, stamps, reach, couldDo, stack, unsentWords, title, words,
     };
 };

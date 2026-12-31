@@ -16,6 +16,8 @@ import { twinTitles } from "./tabs";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useT } from "@intentic/ui/i18n";
 import { useDriveRefusal } from "../session/driveRefusal";
+import SessionTitle from "../../../parts/fleet/SessionTitle.vue";
+import { titleWords } from "../../../models/agent-status/titleWords";
 
 // The phone's chat switcher: the open chats, a new one, and the stored sessions behind a search box. One sheet with
 // two hosts (ChatTabsMobile's header, the agent screen's title), so where a past chat can be reached from cannot
@@ -60,6 +62,8 @@ watch(open, (showing) => {
     }
 });
 
+const titleOf = (c: Conversation): string => c.title.value ?? (c.isolated.value ? vocabulary.value.newAgent : t(`chat.words.newChat`));
+
 const pick = (id: string): void => {
     open.value = false;
     emit(`select`, id);
@@ -99,9 +103,9 @@ const startNew = (): void => {
             >
                 <!-- What it is doing, as its card says it (statusLook.ts): the rail's reading, its window's only without a card. -->
                 <Icon v-bind="headerGlyph(statusLookOf(c, agentById(c.conversationId)))" />
-                <span data-select-title class="min-w-0 flex-1 truncate text-sm text-content">{{
-                    c.title.value ?? (c.isolated.value ? vocabulary.newAgent : t(`chat.words.newChat`))
-                }}</span>
+                <span data-select-title class="-mb-0.5 min-w-0 flex-1 truncate pb-0.5 text-sm text-content">
+                    <SessionTitle :title="titleOf(c)" :words="titleWords(agentById(c.conversationId), titleOf(c))">{{ titleOf(c) }}</SessionTitle>
+                </span>
                 <span v-if="twinFact(c) !== undefined" class="max-w-32 shrink-0 truncate text-2xs text-subtle">{{ twinFact(c) }}</span>
                 <!-- Archived: off the agents board, but the conversation is still open right here. -->
                 <Icon v-if="isArchived(c.conversationId)" name="archive" class="shrink-0 text-2xs text-subtle" />

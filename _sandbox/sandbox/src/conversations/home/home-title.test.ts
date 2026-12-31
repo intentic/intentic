@@ -45,7 +45,7 @@ test("a home's name survives model titles, plan headings, later topics and a res
         owner: OWNER,
     };
     await beginTurn(conversations, opening, 100);
-    await agents.setTitle(ADA, "Presence", "model", "inquire");
+    await agents.setTitle(ADA, "Presence", "model", { action: "inquire" });
     await conversations.send(ADA, { kind: "frame", frame: { kind: "plan", requestId: "plan-parser", text: "# Ship the parser\n1. Start" } }).settled;
     expect(agents.get(ADA)?.title).toBe("Home · Ada Lovelace");
     expect(agents.get(ADA)?.titleAction).toBeUndefined();
@@ -53,7 +53,7 @@ test("a home's name survives model titles, plan headings, later topics and a res
     await beginTurn(conversations, { ...opening, prompt: "Fix the deployment", title: "Deployment" }, 300);
     expect(agents.get(ADA)?.title).toBe("Home · Ada Lovelace");
     await agents.setTitle(ADA, "My workshop", "user");
-    await agents.setTitle(ADA, "Deployment", "model", "fix");
+    await agents.setTitle(ADA, "Deployment", "model", { action: "fix" });
     await conversations.send(ADA, { kind: "frame", frame: { kind: "plan", requestId: "plan-deploy", text: "# Deploy\n1. Start" } }).settled;
     expect(agents.get(ADA)?.title).toBe("My workshop");
     await conversations.send(ADA, { kind: "settle" }, 400).settled;

@@ -297,6 +297,15 @@ export const AgentSummarySchema = z.object({
         .describe(
             "One word for the kind of work the naming pass read in it (fix, audit, redesign). Never part of the displayed name. Absent for a title nothing named an action for.",
         ),
+    // Two pieces rather than a shorter sentence: a list draws the subject strong and the detail quiet, and marks the detail
+    // by `titleAction` (what a fix found broken, what a removal takes out).
+    titleShort: z
+        .object({
+            subject: z.string().describe("What it works on, in a few words and no verb: what a reader looks for to find it again."),
+            detail: z.string().optional().describe("What about it, in a few words: for a fix what is wrong, for a removal what goes."),
+        })
+        .optional()
+        .describe("The title as a list draws it, the naming pass's shortening of `title`, which stays the whole sentence. Absent for a title a person wrote, and until the pass has read it."),
     status: AgentStatusSchema.describe(
         "What it is doing. Stopping and stopped are the two halves of somebody pressing stop, because a cancel is not instant; dismissing is the same window for a question waved away, which ends the turn too but owes the user nothing; resuming means the sandbox is already putting right whatever killed the turn; landing means its work is being carried into the workspace right now, and nothing may act on its branch until that settles.",
     ),

@@ -10,12 +10,16 @@ import { markSegments } from "../../../lib/markSegments";
 import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import CardLead from "../../../parts/fleet/CardLead.vue";
 import AgentCardDate from "../../../parts/fleet/AgentCardDate.vue";
+import SessionTitle from "../../../parts/fleet/SessionTitle.vue";
+import type { TitleWords } from "../../../models/agent-status/titleWords";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
 const props = defineProps<{
     title: string;
+    // The title's short form, drawn instead of it while nothing is searched for.
+    words?: TitleWords;
     // Filter term, already in lower case: where the title holds it, case aside, is marked.
     needle?: string;
     // How a session's row stands, the mark it starts with, decided as its board card's is (cardLead.ts).
@@ -85,10 +89,12 @@ const chipHint = computed((): Tip | undefined =>
                 <Icon :name="icon" class="text-base text-link" />
             </span>
             <!-- One line; the whole title is in the row's hover card. -->
-            <span class="min-w-0 flex-1 truncate text-xs font-semibold leading-4 text-content">
-                <span v-for="(run, index) in titleRuns" :key="index" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{
-                    run.text
-                }}</span>
+            <span class="-mb-0.5 min-w-0 flex-1 truncate pb-0.5 text-xs font-semibold leading-4 text-content">
+                <SessionTitle :title="title" :words="(needle ?? ``) === `` ? words : undefined">
+                    <span v-for="(run, index) in titleRuns" :key="index" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{
+                        run.text
+                    }}</span>
+                </SessionTitle>
                 <!-- The dashed edge is invisible to screen readers; stated in text since this element's role doesn't accept aria-label. -->
                 <span v-if="peek" class="sr-only">{{ t(`common.railCard.temporary`) }}</span>
             </span>

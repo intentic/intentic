@@ -11,6 +11,7 @@ import { vastFleet } from "../../fixture/vast";
 import { demoNeeds } from "../../fixture/needs";
 import { accessWallCard, repeatedFailureCard, runnerUnfitCard, specimenCard, workspaceBrokenCard } from "../../fixture/specimen";
 import { contactTaskCard } from "../../fixture/specimens/contactTask";
+import { withTitleReading } from "../../fixture/titleReadings";
 import { handedOnCards } from "../../fixture/home/handedOn";
 import { homeAgent } from "../../fixture/home/recording";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
@@ -76,7 +77,7 @@ const attentionClear = demoState(`attention`) === `clear`;
 export const boardAgents = (sandbox: HomeSandbox = `shop`): AgentSummary[] => {
     // What the personal assistant handed to this sandbox, in the home recording (fixture/home/handedOn.ts).
     const handed = homeRecording ? handedOnCards(sandbox, STARTED_AT) : [];
-    const cards = [...roster.agents, ...handed].map((agent) => framedForCaller(withChat(withNeeds(homeCardOf(agent, sandbox)))));
+    const cards = [...roster.agents, ...handed].map((agent) => framedForCaller(withTitleReading(withChat(withNeeds(homeCardOf(agent, sandbox))))));
     const places = placesOf(cards);
     const placed = cards.map((card) => ({ ...card, board: places.get(card.id) }));
     return attentionClear ? placed.filter(({ board }) => (board?.rides?.asks ?? board?.lane) !== `attention`) : placed;

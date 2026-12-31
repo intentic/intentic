@@ -149,7 +149,7 @@ const emit = defineEmits<{
 const { mobile, coarse } = useDevice();
 // What it says of its agent, in the readings the board's peek reads too (cardReading.ts).
 const { parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, ...reading } = useCardReading(() => props.agent, () => props.call);
-const { activityText, family: tally, away, stamps, reach, couldDo, stack, unsentWords, title: displayTitle } = reading;
+const { activityText, family: tally, away, stamps, reach, couldDo, stack, unsentWords, title: displayTitle, words: shortTitle } = reading;
 // What its face leaves out is the board's one peek (v-peek), raised from the mark it starts with, so nothing else on the card raises a hover.
 const peeked = (): PeekSubject => ({ kind: `card`, agent: props.agent, call: props.call });
 const lane = computed(() => props.placed ?? laneOf(props.agent));
@@ -598,7 +598,7 @@ const grab = (event: PointerEvent): void => {
                 <CardLead :lead="lead" data-peek-at="facts" class="h-5.5" />
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
                     <div class="flex min-h-5.5 items-center gap-x-2.5">
-                        <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="2" :quiet="found === `kin`" @open="openCard" @enter="openPage" />
+                        <CardTitle :edit="edit" :title="displayTitle" :words="shortTitle" :needle="needle" :match-case="matchCase === true" :lines="2" :quiet="found === `kin`" @open="openCard" @enter="openPage" />
                         <span class="flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
                             <!-- The card's own presses, where no pointer hovers to raise the bar. -->
                             <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
@@ -619,7 +619,7 @@ const grab = (event: PointerEvent): void => {
             <div class="flex items-center gap-x-2.5">
                 <CardLead :lead="lead" data-peek-at="facts" class="h-5.5 self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
-                <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
+                <CardTitle :edit="edit" :title="displayTitle" :words="shortTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
                 <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
                     <!-- The card's own presses, where no pointer hovers to raise the bar. -->
@@ -816,6 +816,7 @@ const grab = (event: PointerEvent): void => {
                 <CardTitle
                     :edit="edit"
                     :title="displayTitle"
+                    :words="shortTitle"
                     :needle="needle"
                     :match-case="matchCase === true"
                     :lines="3"
@@ -896,6 +897,7 @@ const grab = (event: PointerEvent): void => {
                 <CardTitle
                     :edit="edit"
                     :title="displayTitle"
+                    :words="shortTitle"
                     :needle="needle"
                     :match-case="matchCase === true"
                     :lines="3"

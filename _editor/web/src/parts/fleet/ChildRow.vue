@@ -11,6 +11,8 @@ import type { ChildFind } from "../../models/fleet/board/childRows";
 import { childSubject, vPeek } from "../../models/fleet/board/peek";
 import { formatElapsed, StatusBadge, toneInk } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
+import SessionTitle from "./SessionTitle.vue";
+import { titleWords } from "../../models/agent-status/titleWords";
 import { useT } from "@intentic/ui/i18n";
 import { accountName } from "../../models/providers/accountName";
 import { unreadBadge } from "../../models/agent-status/agentStatus-chips";
@@ -85,6 +87,16 @@ const titleRuns = computed(() => {
     const own = props.found === undefined || props.found.idMatch !== undefined || props.found.snippet !== undefined ? undefined : spawned.value;
     return own === undefined || runs.some((run) => run.hit) ? runs : marked(agentDisplayTitle(own));
 });
+// Its title's short form, unless the row is a result, which shows the words it was found by.
+const shortTitle = computed(() => (props.found === undefined && props.needle === `` ? titleWords(spawned.value, look.value.title) : undefined));
+// Where no peek speaks for the row, a title drawn short is said whole on its hover, over what the hover says anyway.
+const titleHint = computed(() =>
+    shortTitle.value === undefined
+        ? look.value.titleHint
+        : { title: look.value.title, ...(look.value.titleHint === undefined ? {} : { note: look.value.titleHint.title }) },
+);
+// A row steps back once it settles, unless its ending is news.
+const quiet = computed(() => look.value.quiet && unread.value === undefined);
 // A fresh session's word: the reader's own ask, what its review found, or both.
 const freshWords = computed(() => {
     const fresh = look.value.fresh;
@@ -131,8 +143,10 @@ const menu = (event: MouseEvent): void => {
             <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <!-- A result's title takes a second line, as its card's does: the word it was found by may stand past the cut. -->
-                <span class="min-w-0 text-xs" :class="[look.quiet && unread === undefined ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title>
-                    <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
+                <span class="min-w-0 text-xs" :class="[quiet ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1', shortTitle && '-mb-0.5 pb-0.5 font-medium']" v-tooltip.top="titleHint" data-select-title>
+                    <SessionTitle :title="look.title" :words="shortTitle" :quiet="quiet">
+                        <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
+                    </SessionTitle>
                 </span>
                 <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->
                 <span

@@ -8,16 +8,16 @@ import { rootExecutionService } from "../../workload/agent-execution.testing.js"
 import { type RoleAsk, readRoleAnswer, UnusableAnswerError } from "../../engines/role-answer.js";
 
 const ask = jest.fn<() => Promise<{ value: string }>>();
-const requests: RoleAsk<string>[] = [];
+const requests: RoleAsk<unknown>[] = [];
 jest.doMock("./role-model.js", () => ({
-    askRoleModel: async (_services: Services, execution: AgentExecutionContext, _role: string, request: RoleAsk<string>) => {
+    askRoleModel: async (_services: Services, execution: AgentExecutionContext, _role: string, request: RoleAsk<unknown>) => {
         assertAgentExecutionContext(execution);
         requests.push(request);
         return { value: readRoleAnswer(request.answer, (await ask()).value) };
     },
     roleModelIsSet: async () => true,
 }));
-const { cleanSessionTitle, nameAgentTitle, splitTitleAction } = await import("./title-namer.js");
+const { cleanSessionTitle, nameAgentTitle, readTitleShort, splitTitleAction } = await import("./title-namer.js");
 
 // An answer's wrapper is stripped rather than refusing a good name over stray formatting, and the separator is
 // normalised, since splitTitleAction cuts on it.
@@ -50,6 +50,20 @@ test("splits the action word off the displayed name", () => {
     expect(splitTitleAction("Auth · session · refresh")).toEqual({ title: "Auth · session", action: "refresh" });
 });
 
+// The line a list draws. Whatever is wrong with it costs only itself, so each of these leaves the title standing.
+test.each<[string, string, ReturnType<typeof readTitleShort>]>([
+    ["both sides", "Menu | descriptions, mode picker", { subject: "Menu", detail: "descriptions, mode picker" }],
+    ["wrappers and a repeated category", '- "Boot timing test" | flaky. · fix', { subject: "Boot timing test", detail: "flaky" }],
+    ["a subject that says enough alone", "Agent model choice |", { subject: "Agent model choice" }],
+    ["a subject that says nothing alone", "Intentic |", undefined],
+    ["no separator", "This names the work because it is a fix", undefined],
+    ["a subject as long as a title", `${"Sandbox freezes ".repeat(3)}| slow`, undefined],
+    ["a detail as long as a sentence", `Sandbox freezes | ${"while turns run ".repeat(4)}`, undefined],
+    ["no subject", "| flaky", undefined],
+])("the short line with %s is read", (_name, line, short) => {
+    expect(readTitleShort(`Fix flaky boot timing test · fix\n\n${line}`)).toEqual(short);
+});
+
 // Titles a broken guard once let through; a card still wearing one heals.
 const STOLEN = ["You've hit your session limit · resets 11:50pm (UTC)", "[tool_call: glob for pattern '**']", "claude-haiku-4-5"];
 
@@ -63,6 +77,7 @@ interface Held {
 }
 const FLAKY = "fix the flaky auth tests in CI";
 const DERIVED: Held = { title: { text: "Fix the auth tests", source: "derived" } };
+const READ = { subject: "Test audit reviewer", detail: "batch 24" };
 
 // What one pass wrote over the title held, the model answering `reply`.
 const named = async (held: Held, prompt: string, reply?: string): Promise<unknown[][]> => {
@@ -104,6 +119,8 @@ test.each<[string, Held, string, string, readonly [string, string]]>([
         "testaudit picks · audit",
         ["Test audit reviewer, batch 24", "audit"],
     ],
+    // Chosen before the pass read short forms, or since its last turn: asked about once more, for that alone.
+    ["a name an earlier turn left unread", { title: { text: "Test audit reviewer, batch 24", source: "model", action: "audit" }, turns: 3 }, "Continue", "testaudit picks · audit", ["Test audit reviewer, batch 24", "audit"]],
     ...STOLEN.map((text): [string, Held, string, string, readonly [string, string]] => [
         `a stored title reading ${text}`,
         { title: { text, source: "model" } },
@@ -112,7 +129,25 @@ test.each<[string, Held, string, string, readonly [string, string]]>([
         ["Auth test flakiness", "fix"],
     ]),
 ])("%s is named", async (_name, held, prompt, reply, [title, action]) => {
-    expect(await named(held, prompt, reply)).toEqual([["c1", title, "model", action]]);
+    expect(await named(held, prompt, reply)).toEqual([["c1", title, "model", { action, short: { subject: title } }]]);
+    const short = { subject: "Auth tests", detail: "flaky" };
+    expect(await named(held, prompt, `${reply}\nAuth tests | flaky`)).toEqual([["c1", title, "model", { action, short }]]);
+});
+
+test("a plan's heading keeps its words and its rank, and the model shortens the heading itself", async () => {
+    const heading = "Soft-delete the users table";
+    const held: Held = { title: { text: heading, source: "plan" }, turns: 2, opening: "hi" };
+    const reply = `Users table deletion · add\nUsers table | soft delete`;
+    expect(await named(held, "Continue", reply)).toEqual([["c1", heading, "plan", { action: "add", short: { subject: "Users table", detail: "soft delete" } }]]);
+    expect(requests[0]?.prompt).toContain(`shorten that name on the second line:\n${heading}\n`);
+});
+
+test("a name longer than the pass may write itself is still shortened, not refused", async () => {
+    const long = "UX: keep a PC's recovery key in the Intentic phone app, by scanning it";
+    const held: Held = { title: { text: long, source: "model" } };
+    expect(await named(held, "Design it", `${long} · add\nPC recovery key | scanned into the phone app`)).toEqual([
+        ["c1", long, "model", { action: "add", short: { subject: "PC recovery key", detail: "scanned into the phone app" } }],
+    ]);
 });
 
 test("a bare title is repaired from the original request on a later turn, not from its Continue", async () => {
@@ -133,8 +168,8 @@ test.each<[string, Held, string]>([
     ["a home", { ...DERIVED, identity: { home: true } }, FLAKY],
     ["a runner's mirror, which its parent names", { ...DERIVED, mirror: true }, FLAKY],
     ["a person's rename, even one reading like a stolen title", { title: { text: "claude-haiku-4-5", source: "user" }, turns: 2 }, "Continue"],
-    ["a model name past the opening turn", { title: { text: "Test audit reviewer, batch 24", source: "model" }, turns: 1 }, "and the next batch"],
-    ["a model name that has its action", { title: { text: "Test audit reviewer", source: "model", action: "audit" } }, "review it"],
+    ["a name read already", { title: { text: "Test audit reviewer, batch 24", source: "model", action: "audit", short: READ }, turns: 1 }, "and the next batch"],
+    ["a name read without a category", { title: { text: "Test audit reviewer, batch 24", source: "plan", short: READ } }, "review it"],
     // Under five words, or a greeting alone: a model could not improve on the words themselves.
     ...["hi", "fix the auth tests", "Hello there, how are you doing today?", "cześć, jak się masz?", "修复错误"].map((opening): [string, Held, string] => [
         `an opener reading ${opening}`,

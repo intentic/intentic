@@ -25,6 +25,7 @@ import { isArchived, originOf, tabLabel, twinTitles } from "./tabs";
 import { useTier } from "../../../client/sandbox/useTier";
 import { landFromMenu } from "../../../models/fleet/presses/landPress";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
+import { titleWords } from "../../../models/agent-status/titleWords";
 
 // One open chat as the rail draws it. A component rather than a block of ChatTabList's template because the card is
 // named by its own composer while nothing else has named it (tabLabel → draftPreview): read from the list, that one
@@ -55,6 +56,9 @@ const props = defineProps<{
     // Whether the × is offered at all; the last open chat keeps no close affordance.
     closable: boolean;
 }>();
+
+// Held, so a render of this row that moves neither its title nor its card leaves RailCard alone.
+const shortTitle = computed(() => titleWords(props.agent, tabLabel(props.conversation)));
 
 // Another open chat has this one's title (the same prompt, sent again on another provider): the facts line then names
 // the model or at least the provider, which a chat with no model recorded would otherwise leave out.
@@ -119,6 +123,7 @@ const closeRow = (event: Event): void => {
     <RailCard
         :data-chat-tab="props.conversation.conversationId"
         :title="tabLabel(props.conversation)"
+        :words="shortTitle"
         :needle="props.needle"
         :lead="props.view.lead"
         :chip="chip"

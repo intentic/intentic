@@ -35,7 +35,8 @@ export const rename = async (id: string, title: string): Promise<void> => {
         return;
     }
     try {
-        await optimistic(id, { title: trimmed }, post);
+        // A person's own words stand whole: what the naming pass read in the old ones goes with them.
+        await optimistic(id, { title: trimmed, titleShort: undefined, titleAction: undefined }, post);
     } catch (error) {
         if (conversation !== undefined) {
             conversation.title.value = previousTitle;

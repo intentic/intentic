@@ -51,6 +51,25 @@ const offers = (el: HTMLElement, ...names: string[]): string[] =>
     });
 const face = (el: HTMLElement): HTMLElement => el.querySelector<HTMLElement>(`.session-card`)!;
 
+// The board draws a title's subject and what about it; the sentence is still what a screen reader is told and a search marks.
+describe(`a title with a short form`, () => {
+    const titled = card({ title: `Fix smudge artifact during chat panel resize`, titleAction: `fix`, titleShort: { subject: `Chat panel`, detail: `smudge on resize` } });
+    const drawn = (el: HTMLElement): string | undefined => el.querySelector(`[data-title-short]`)?.textContent?.replace(/\s+/gu, ` `);
+
+    test(`is drawn as its subject and its detail, the detail marked as what a fix found broken`, () => {
+        const el = mount(titled);
+        expect(drawn(el)).toBe(`Chat panel smudge on resize`);
+        expect(el.querySelector(`[data-title-mark=broken]`)?.textContent).toBe(`smudge on resize`);
+        expect(pressNamed(el, t(`agents.agentCard.focusAgent`, { displayTitle: titled.title! }))).toEqual(expect.any(HTMLButtonElement));
+    });
+
+    test(`is drawn whole while the board is searched, so the word it was found by is there to mark`, () => {
+        const el = mount(titled, { query: `artifact` });
+        expect(drawn(el)).toBeUndefined();
+        expect(face(el).textContent).toContain(titled.title!);
+    });
+});
+
 // A row is a card's title row: what the card says under it that a row must not lose is when it goes.
 describe(`a row on its group's panel`, () => {
     const at = Date.now() + 47 * 60_000;

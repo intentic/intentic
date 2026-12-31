@@ -51,6 +51,12 @@ import { opt } from "../../opt.js";
 const AgentTitleSourceSchema = z.enum(["derived", "model", "plan", "user"]);
 export type AgentTitleSource = z.infer<typeof AgentTitleSourceSchema>;
 
+// What the naming pass reads in a title beside its words: one work word, and the title as a list draws it, its subject
+// and what about it. `short` is on every title that pass has read, the whole title as its subject where the model gave no
+// usable one, so a title without it is one still to read.
+const TitleReadingSchema = z.object({ action: z.string().optional(), short: z.object({ subject: z.string(), detail: z.string().optional() }).optional() });
+export type TitleReading = z.infer<typeof TitleReadingSchema>;
+
 // One repo of a worktree conversation's checkout: `base` is the main-line sha the branch stands on, moved by the pre-turn
 // rebase; `landedTip`/`landedHead`/`landedAt` are the last land's provenance; `absorbed` marks it fully committed.
 // `landedFrom` is where that land's files are counted from, once what the branch holds before it reached the main line
@@ -262,11 +268,11 @@ const LandingSchema = z.object({
     delivery: LandingDeliverySchema.optional(),
 });
 
-// What people left on it rather than anything it did: its name (with the source that ranks it, and the naming pass's one
-// work word, never displayed), who answers for it, a standing ask to land, every mark in press order, and when each person
+// What people left on it rather than anything it did: its name (with the source that ranks it, and what the naming pass
+// read in it), who answers for it, a standing ask to land, every mark in press order, and when each person
 // last opened it, the unread badge's reference point, kept here so it holds across devices.
 const SocialSchema = z.object({
-    title: z.object({ text: z.string(), source: AgentTitleSourceSchema, action: z.string().optional() }).optional(),
+    title: TitleReadingSchema.extend({ text: z.string(), source: AgentTitleSourceSchema }).optional(),
     owner: SessionOwnerSchema.optional(),
     landRequested: z.object({ email: z.string(), name: z.string().optional(), at: z.number() }).optional(),
     reactions: z.array(z.object({ emoji: z.string(), email: z.string(), name: z.string().optional(), at: z.number() })),
