@@ -45,6 +45,13 @@ pub fn list(v: std.json.Value, path: str) -> Vec<std.json.Value> {
     out
 }
 
+/// The strings of the list at `path`, what else is in it left out.
+pub fn texts(v: std.json.Value, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in list(v, path) { if one.as_str() is .Some(text) { out.push(text) } }
+    out
+}
+
 /// The members of the object at `path`, in the order of the alphabet: none when there is no object.
 pub fn members(v: std.json.Value, path: str) -> Vec<(str, std.json.Value)> {
     let out: Vec<(str, std.json.Value)> = []

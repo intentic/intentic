@@ -1,0 +1,133 @@
+/// THE NEW LAYERS' BLOBS AND NO OTHERS, from an engine that keeps its images in the containerd store.
+///
+/// There every layer is a blob of its own, named by its digest, and Docker's build tool reaches them two ways that its
+/// image commands lack:
+///
+/// - `docker buildx history inspect attachment` prints one blob by its digest. The image's manifest and config are read
+///   so, which says what the blob of each layer is called. Its reads are small and each a round trip: a 460 MB layer
+///   took 90 s (measured 2026-12-31), so the layers themselves are not read by it;
+/// - a build whose `--output` is an OCI image in a folder writes the blobs that the folder does not have yet. So the
+///   folder is given an empty file under the name of every layer the sandbox already runs, and the build that made the
+///   image is run once more, each step of it cached, with the folder as its output. Docker checks what it writes against
+///   the digest.
+///
+/// Two small layers on an image of 97 took 11 s so, and three with 400 MB in them 45 s with their unpacking, on an
+/// engine where `docker save` read the whole image twice in 215 to 300 s (2026-12-31).
+///
+/// What this cannot do fails, and [[ic.sandbox.live_apply.export]] reads `docker save` instead: Docker's older image
+/// store keeps no layer as a blob, and buildx before 0.20 has no such command (it prints its help and exits with zero,
+/// which is no JSON).
+namespace ic.sandbox.live_apply.blobs
+
+/// The longest one read of a manifest or a config may take.
+const READ_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// For the export, which takes as long as the layers are big.
+const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+
+const DIGEST: str = "sha256:"
+
+/// A layer as the image's manifest names it.
+@derive(Eq, Show)
+struct Blob {
+    /// The digest's hexadecimal: its file's name.
+    hex: str
+    size: u64
+}
+
+/// The files with the blobs of `image`'s layers from position `from` on, in layer order, in a folder made in `dir`.
+/// `built` is the build that made the image, `diff_ids` the image's whole chain as `docker image inspect` gave it.
+pub fn new_layers(
+    image: str, built: ic.sandbox.recreate.Built, diff_ids: [str], from: u64, dir: str, log: ic.logfile.Log,
+) -> Vec<str> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let layers = layers_of(image, diff_ids)?
+    let new = layers[std.num.min(from, layers.len())..]
+    let folder = ic.files.join(ic.files.join(dir, "blobs"), "sha256")
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        // A layer can be there twice (a step that changed nothing leaves the same empty one each time).
+        for layer in layers[..layers.len() - new.len()] {
+            if !new.any({ one => one.hex == layer.hex }) { ic.files.write(ic.files.join(folder, layer.hex), [])? }
+        }
+    } catch { e => fail ic.Fail { said: bounded.words(e.kind) } }
+
+    let args = built.args.clone()
+    // An attestation would be one more thing to make and to write.
+    args.append_move(["--provenance=false", "--output", ic.docker.local_layers_output(dir), "-"])
+    log.line(ic.logfile.command_for_log("docker", args))
+    let cmd = ic.docker.command(args).with("DOCKER_BUILDKIT", "1").with_input(std.bytes.of_str(built.dockerfile))
+    let ran = ic.docker.bounded_run(cmd, TO_ITS_END)?
+    log.line(ran.stderr)
+    if !ran.success() {
+        let why = ic.sandbox.target_probe.last_line(ran.stderr) ?? "it did not say why"
+        fail ic.Fail { said: "docker build could not write the layers: $why" }
+    }
+
+    let files: Vec<str> = []
+    for layer in new {
+        let file = ic.files.join(folder, layer.hex)
+        let size = if ic.files.stat(file) is .Some(there) { there.len } else { 0 }
+        if size != layer.size {
+            fail ic.Fail { said: "docker build wrote $size of the ${layer.size} bytes of the layer $DIGEST${layer.hex}" }
+        }
+        files.push(file)
+    }
+    files
+}
+
+/// Every layer of `image`, from its manifest and in its order, once its config has said that they are those of
+/// `diff_ids`.
+priv fn layers_of(image: str, diff_ids: [str]) -> Vec<Blob> needs { ic.docker.Cli } fails { ic.Fail } {
+    // The builder `docker build` uses, which is the engine's own. Another one may be the current one, and buildx would
+    // start it to ask it for blobs it does not have.
+    let builder = ic.docker.capture(["context", "show"])?
+    let .Some(id) = ic.docker.image_id(image) else { fail ic.Fail { said: "docker did not say what $image is" } }
+    let top = metadata(builder, id)?
+    let manifest = if image_manifest(top) is .Some(digest) { metadata(builder, digest)? } else { top }
+    let .Some(config) = ic.json.text(manifest, "/config/digest") else {
+        fail ic.Fail { said: "the image's manifest names no config" }
+    }
+    if ic.json.texts(metadata(builder, config)?, "/rootfs/diff_ids").view_of() != diff_ids {
+        fail ic.Fail { said: "the image's config lists other layers than docker inspected" }
+    }
+    let layers: Vec<Blob> = []
+    for layer in ic.json.list(manifest, "/layers") {
+        let hex = hex_of(ic.json.text(layer, "/digest") ?? "")
+        let size = ic.json.count(layer, "/size")
+        if hex is .Some(hex) && size is .Some(size) { layers.push(Blob { hex, size }) }
+    }
+    if layers.len() != diff_ids.len() {
+        fail ic.Fail { said: "the image's manifest names ${layers.len()} layer blobs for ${diff_ids.len()} layers" }
+    }
+    layers
+}
+
+/// Which manifest of an index is the image's own: a build puts what it attests about itself beside it. `.None` when
+/// `top` is no index but the manifest itself.
+fn image_manifest(top: std.json.Value) -> Option<str> {
+    for one in ic.json.list(top, "/manifests") {
+        if !ic.json.has(one, "/annotations/vnd.docker.reference.type") { return ic.json.text(one, "/digest") }
+    }
+    .None
+}
+
+/// The hexadecimal of a digest, which names a file here and so has to be just that.
+fn hex_of(digest: str) -> Option<str> {
+    let hex: Option<str> = try digest.strip_prefix(DIGEST)
+    let named = hex?
+    if named.len() == 64 && std.bytes.of_str(named).all({ b => std.text.is_ascii_hexdigit(b) }) { .Some(named.clone()) } else { .None }
+}
+
+/// Reads one JSON blob of the image store by its digest. The command wants a build record before the digest and takes
+/// the last one for an empty name; which one it is makes no difference to the blob.
+priv fn metadata(builder: str, digest: str) -> std.json.Value needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(
+        ["buildx", "--builder", "$builder", "history", "inspect", "attachment", "", "$digest"], READ_LIMIT,
+    )?
+    if ran.timed_out { fail ic.Fail { said: "docker buildx did not answer about $digest" } }
+    if !ran.success() { fail ic.Fail { said: "docker buildx could not read $digest: ${ran.stderr}" } }
+    let .Some(value) = ic.json.parse(ran.stdout) else {
+        fail ic.Fail { said: "docker buildx printed no JSON for $digest (one before 0.20 cannot read a blob)" }
+    }
+    value
+}

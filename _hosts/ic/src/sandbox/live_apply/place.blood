@@ -20,12 +20,13 @@ struct Placed {
     skipped_examples: Vec<str> = []
 }
 
-/// Puts the layers of `new` (the image `target` names) from position `from` on into the running `container`, then writes
-/// `marker` where the daemon reads it: the mounts read, the layers read out of Docker, unpacked beside the sandbox, and
-/// switched in. Every check that needs no change comes first.
+/// Puts the layers of `new` (the image `target` names, which the build `built` made) from position `from` on into the
+/// running `container`, then writes `marker` where the daemon reads it: the mounts read, the layers read out of Docker,
+/// unpacked beside the sandbox, and switched in. Every check that needs no change comes first.
 fn put_in_place(
     container: str,
     target: str,
+    built: ic.sandbox.recreate.Built,
     new: ic.sandbox.live_apply.decide.Image,
     from: u64,
     marker: str,
@@ -44,7 +45,7 @@ fn put_in_place(
         ic.sandbox.live_apply.spool.Spool.make(home)?
     } catch { e => fail .Untouched { why: bounded.words(e.kind) } }
     let stage = "${ic.sandbox.live_apply.commit.STAGE_PREFIX}${ic.util.now_ms()}"
-    let staged = try staged_layers(container, target, new, from, spool.dir, stage, protected, log)
+    let staged = try staged_layers(container, target, built, new, from, spool.dir, stage, protected, log)
     // The layers are inside the container now, or are not going there.
     spool.close()
     let (done, deletions) = match move staged { .Ok(both) => both, .Err(e) => fail e }
@@ -73,6 +74,7 @@ fn put_in_place(
 priv fn staged_layers(
     container: str,
     target: str,
+    built: ic.sandbox.recreate.Built,
     new: ic.sandbox.live_apply.decide.Image,
     from: u64,
     dir: str,
@@ -86,7 +88,7 @@ priv fn staged_layers(
     let blobs: Vec<str> = []
     if count > 0 {
         ic.ui.Screen.note("reading the $count new layer${if count == 1 { "" } else { "s" }} out of $target…")
-        blobs = try { ic.sandbox.live_apply.export.new_layers(target, new.layers, from, dir, log)? } catch {
+        blobs = try { ic.sandbox.live_apply.export.new_layers(target, built, new.layers, from, dir, log)? } catch {
             e => fail .Untouched { why: e.said },
         }
     }

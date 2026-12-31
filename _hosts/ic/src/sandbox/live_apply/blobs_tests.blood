@@ -1,0 +1,101 @@
+namespace ic.sandbox.live_apply.blobs
+
+/// A digest's hexadecimal of one digit.
+priv fn hex(digit: str) -> str { std.text.repeat(digit, 64) }
+
+priv const READ: str = "docker buildx --builder desktop-linux history inspect attachment "
+
+priv const BUILD: str = "docker build --label a=b --provenance=false --output type=oci,tar=false,dest=/spool/image,oci-mediatypes=true,compression=zstd,compression-level=1 -"
+
+/// An image of four layers on the containerd store: `1` and `2`, which the sandbox runs, and then `2` once more and `3`.
+priv const DIFF_IDS: [str; 4] = ["sha256:a", "sha256:b", "sha256:b", "sha256:c"]
+
+priv fn index() -> str {
+    // What the build attests of itself is put beside the image, here before it.
+    "{'manifests':[{'digest':'sha256:${hex("e")}','annotations':{'vnd.docker.reference.type':'attestation-manifest'}},{'digest':'sha256:${hex("d")}'}]}"
+}
+
+priv fn manifest() -> str {
+    let sizes: Vec<(str, u64)> = [("1", 10), ("2", 4), ("2", 4), ("3", 5)]
+    let layers: Vec<str> = ["{'digest':'sha256:${hex(digit)}','size':$size}" for (digit, size) in sizes]
+    "{'config':{'digest':'sha256:${hex("c")}'},'layers':[${std.text.join(layers, ",")}]}"
+}
+
+priv const CONFIG: str = "{'rootfs':{'diff_ids':['sha256:a','sha256:b','sha256:b','sha256:c']}}"
+
+/// A docker that has the image, and answers `over` where the test wants it otherwise.
+priv fn docker(over: [(str, bounded.Captured)]) needs { bounded.Script } {
+    ic.fake.script(
+        [
+            ("docker context show", bounded.said("desktop-linux\n")),
+            ("docker image inspect --format {{.Id}} img", bounded.said("sha256:${hex("f")}\n")),
+            ("$READ sha256:${hex("f")}", bounded.said(index().replace("'", "\""))),
+            ("$READ sha256:${hex("d")}", bounded.said(manifest().replace("'", "\""))),
+            ("$READ sha256:${hex("c")}", bounded.said(CONFIG.replace("'", "\""))),
+            (BUILD, bounded.said("")),
+        ],
+        over,
+    )
+}
+
+/// The files of the layers from position 2 on, or why there are none. The build that is said to be asked for them
+/// writes nothing, so `wrote` is there before it.
+priv fn asked(wrote: [(str, str)]) -> Result<Vec<str>, ic.Fail> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    for (digit, text) in wrote { ic.fake.file("/spool/image/blobs/sha256/${hex(digit)}", text) }
+    let log = ic.fake.log()?
+    defer log.close()
+    let built = ic.sandbox.recreate.Built { args: ["build", "--label", "a=b"], dockerfile: "FROM base\n" }
+    try new_layers("img", built, DIFF_IDS, 2, "/spool/image", log)
+}
+
+test "only the new layers are asked for and each is named by its digest" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        docker([])
+        let files = asked([("2", "same"), ("3", "third")])?.ok().get()?
+        let folder = "/spool/image/blobs/sha256"
+        assert files == ["$folder/${hex("2")}", "$folder/${hex("3")}"]
+        // The layer the sandbox runs is there by name for docker to pass over. The one it runs that is new as well is
+        // not: an empty file in its place would be taken for the layer.
+        assert ic.files.text("$folder/${hex("1")}") == .Some("")
+        assert ic.files.text(files[0]) == .Some("same")
+        let ran = bounded.Script.ran()
+        let last = ran[ran.len() - 1]
+        assert last.cmd.line() == BUILD
+        assert last.cmd.input == std.bytes.of_str("FROM base\n")
+    }
+}
+
+test "what docker cannot be asked for this way is said and no layer is named" {
+    let other = "{\"rootfs\":{\"diff_ids\":[\"sha256:z\"]}}"
+    for (over, words) in [
+        // buildx before 0.20 prints its help, and the older image store has no blob of the name.
+        (("$READ sha256:${hex("f")}", bounded.said("Usage:  docker buildx")), "printed no JSON"),
+        (("$READ sha256:${hex("f")}", bounded.refused(1, "ERROR: NotFound: content digest")), "NotFound"),
+        (("$READ sha256:${hex("f")}", bounded.hung()), "did not answer"),
+        (("$READ sha256:${hex("f")}", bounded.said("{}")), "names no config"),
+        (("$READ sha256:${hex("c")}", bounded.said(other)), "other layers than docker inspected"),
+        ((BUILD, bounded.refused(1, "#1 DONE\nERROR: permission denied\n")), "could not write the layers: ERROR: permission denied"),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            docker([over.clone()])
+            let failed = asked([("2", "same"), ("3", "third")])?.err().get()?
+            assert ic.fake.part_of(failed.said, words) == words
+        }
+    }
+}
+
+test "a layer written short is none" {
+    // Nothing is what a file that was never written holds.
+    for third in ["", "thi"] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            docker([])
+            let failed = asked([("2", "same"), ("3", third.clone())])?.err().get()?
+            assert ic.fake.part_of(failed.said, "of the 5 bytes of the layer") == "of the 5 bytes of the layer"
+        }
+    }
+}
+
+test "a digest names a file only when it is one" {
+    assert hex_of("sha256:${hex("a")}") == .Some(hex("a"))
+    for other in ["", hex("a"), "sha256:", "sha256:../../${hex("a")[6..]}", "sha512:${hex("a")}"] { assert hex_of(other) is .None }
+}

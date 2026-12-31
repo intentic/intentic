@@ -217,8 +217,18 @@ pub fn containerd_image_store() -> bool needs { Cli } {
 /// layers exported in 49 to 62 s as gzip and 8 to 27 s as zstd level 1, the same size on disk (measured 2026-11-19). No
 /// force-compression, so the base's layers keep the blobs they have. Docker unpacks zstd from Engine 23, which ic
 /// already requires to pull the published image.
-pub fn local_image_output(tag: str) -> str {
-    "type=image,name=$tag,oci-mediatypes=true,compression=zstd,compression-level=1"
+pub fn local_image_output(tag: str) -> str { "type=image,name=$tag,$NEW_LAYERS_AS" }
+
+const NEW_LAYERS_AS: str = "oci-mediatypes=true,compression=zstd,compression-level=1"
+
+/// The `--output` that writes the image of a build already exported by [[local_image_output]] into the folder `dir`, as
+/// an OCI layout: the same layers, so the same blobs, and those `dir` holds already are left out. The containerd store
+/// only, as Docker's builder has no such output on the older one.
+pub fn local_layers_output(dir: str) -> str {
+    // docker reads the whole of it as one line of CSV.
+    let dest = "dest=$dir"
+    if dest.contains(",") || dest.contains("\"") { dest = "\"${dest.replace("\"", "\"\"")}\"" }
+    "type=oci,tar=false,$dest,$NEW_LAYERS_AS"
 }
 
 pub fn inspect(target: str, format: str) -> Option<str> needs { Cli } {

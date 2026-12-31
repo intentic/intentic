@@ -9,8 +9,8 @@
 /// 1. what the change is, is decided from the two image configurations ([[ic.sandbox.live_apply.decide]]): the running
 ///    build's layers must be the new build's first layers, and nothing a container only takes when it starts (its user,
 ///    entrypoint, ports, runtime flags) may differ. Otherwise nothing is touched and the answer says why;
-/// 2. the new layers are read out of `docker save` ([[ic.sandbox.live_apply.export]]), and each is unpacked by GNU tar
-///    inside the container into a staging directory of its own, whiteouts taken out and kept aside
+/// 2. the new layers, and no others, are read out of Docker ([[ic.sandbox.live_apply.export]]), and each is unpacked by
+///    GNU tar inside the container into a staging directory of its own, whiteouts taken out and kept aside
 ///    ([[ic.sandbox.live_apply.whiteout]]). No live path changes yet, so a full disk or a broken layer stops here with
 ///    the sandbox as it was;
 /// 3. one short script inside the container deletes what the layers removed and hard-links each staged layer over the
@@ -143,7 +143,7 @@ priv fn apply_from(dir: str, slug: str, hash: str, container: str, log: ic.logfi
     let target = "intentic-sandbox-env-$slug:${hash[..12]}"
     let layout = ic.sandbox.layered.running_layout(overlay, base, running_id, log)
     ic.ui.Screen.stage(.Download, "building $target from the approved overlay…")
-    ic.sandbox.recreate.build_overlay_laid_out(target, slug, overlay_path, false, base, log, layout)?
+    let built = ic.sandbox.recreate.build_overlay_laid_out(target, slug, overlay_path, false, base, log, layout)?
 
     let .Some(running) = inspect_image(running_id) else {
         fail refuse(slug, hash, "the build this sandbox runs is no longer on this machine to compare with")
@@ -163,7 +163,7 @@ priv fn apply_from(dir: str, slug: str, hash: str, container: str, log: ic.logfi
     let from_hash = ic.docker.container_env_value(container, "SANDBOX_ENVIRONMENT_HASH")
 
     let marker = applied_json(hash, from_hash, target, new.id, layers.len(), env)
-    let done = match (try put_in_place(container, target, new, running.layers.len(), marker, log)) {
+    let done = match (try put_in_place(container, target, built, new, running.layers.len(), marker, log)) {
         .Ok(done) => done,
         .Err(.Refused { why }) => fail refuse(slug, hash, why),
         .Err(.Untouched { why }) => fail ic.Fail {

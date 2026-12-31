@@ -1,13 +1,14 @@
-/// THE NEW LAYERS' OWN BYTES, out of `docker save`.
+/// THE NEW LAYERS' OWN BYTES: their blobs alone where Docker can be asked for them ([[ic.sandbox.live_apply.blobs]]),
+/// and out of `docker save` where it cannot (its older image store, an old buildx, a folder its CLI may not write to).
 ///
-/// Docker hands an image's layers out only whole, as `docker save`'s archive of every blob the image is made of, so the
-/// archive is read as it streams and only the new layers' blobs are kept, on disk beside ic's home rather than in a
-/// /tmp that may be memory. Which blob is which layer is said by the archive's `manifest.json` (the image's layers, in
-/// order) and the image config it names (their content digests, Docker's diff ids), and both come after the blobs:
-/// Docker's containerd image store writes the blobs in digest order, compressed, then the metadata. So the archive is
-/// read twice there, once for the metadata and once for the blobs it names; it costs reading the image twice through
-/// Docker, minutes on a large sandbox image, during which nothing in the sandbox stops. Docker's older image store
-/// writes each layer uncompressed under its own diff id, and those are kept the first time round.
+/// `docker save` hands an image out only whole, as an archive of every blob the image is made of, so the archive is read
+/// as it streams and only the new layers' blobs are kept, on disk beside ic's home rather than in a /tmp that may be
+/// memory. Which blob is which layer is said by the archive's `manifest.json` (the image's layers, in order) and the
+/// image config it names (their content digests, Docker's diff ids), and both come after the blobs: Docker's containerd
+/// image store writes the blobs in digest order, compressed, then the metadata. So the archive is read twice there, once
+/// for the metadata and once for the blobs it names, which costs minutes on a large sandbox image, during which nothing
+/// in the sandbox stops. Docker's older image store writes each layer uncompressed under its own diff id, and those are
+/// kept the first time round.
 namespace ic.sandbox.live_apply.export
 
 /// The longest metadata blob held in memory, and all of them together: the image config and the manifests.
@@ -148,7 +149,7 @@ fn layer_paths(small: [(str, Vec<u8>)], diff_ids: [str], from: u64) -> Vec<str> 
     if !(ic.json.find(manifest, "/0/Layers") is .Some(.List { .. })) {
         fail ic.Fail { said: "the archive's manifest names no layers" }
     }
-    let layers = [ic.sandbox.live_apply.whiteout.normalize(layer) for layer in texts(manifest, "/0/Layers")]
+    let layers = [ic.sandbox.live_apply.whiteout.normalize(layer) for layer in ic.json.texts(manifest, "/0/Layers")]
     let .Some(named) = ic.json.text(manifest, "/0/Config") else {
         fail ic.Fail { said: "the archive's manifest names no config" }
     }
@@ -158,7 +159,7 @@ fn layer_paths(small: [(str, Vec<u8>)], diff_ids: [str], from: u64) -> Vec<str> 
     if !(ic.json.find(config, "/rootfs/diff_ids") is .Some(.List { .. })) {
         fail ic.Fail { said: "the archive's image config lists no layers" }
     }
-    if texts(config, "/rootfs/diff_ids").view_of() != diff_ids {
+    if ic.json.texts(config, "/rootfs/diff_ids").view_of() != diff_ids {
         fail ic.Fail { said: "the archive is not of the image that was inspected (its layers differ)" }
     }
     if layers.len() != diff_ids.len() {
@@ -174,15 +175,24 @@ priv fn json_of(small: [(str, Vec<u8>)], path: str) -> Option<std.json.Value> {
     ic.json.parse(std.text.from_utf8_lossy(small[at].1))
 }
 
-priv fn texts(value: std.json.Value, path: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for one in ic.json.list(value, path) { if one.as_str() is .Some(text) { out.push(text) } }
-    out
+/// The blobs of `image`'s layers from position `from` on, written under `dir`, in layer order. `built` is the build that
+/// made the image, `diff_ids` its whole chain as `docker image inspect` gave it.
+pub fn new_layers(
+    image: str, built: ic.sandbox.recreate.Built, diff_ids: [str], from: u64, dir: str, log: ic.logfile.Log,
+) -> Vec<str> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    log.section("the new layers of $image")
+    let apart = ic.files.join(dir, "image")
+    match (try ic.sandbox.live_apply.blobs.new_layers(image, built, diff_ids, from, apart, log)) {
+        .Ok(files) => return files,
+        .Err(e) => log.line("reading the whole image instead: ${e.said}"),
+    }
+    // What it got to may be most of the new layers.
+    let _ = (try ic.files.remove_tree(apart)).is_ok()
+    saved_layers(image, diff_ids, from, dir, log)?
 }
 
-/// The blobs of `image`'s layers from position `from` on, written under `dir`, in layer order. `diff_ids` is the image's
-/// whole chain as `docker image inspect` gave it.
-pub fn new_layers(image: str, diff_ids: [str], from: u64, dir: str, log: ic.logfile.Log) -> Vec<str>
+/// [[new_layers]] by reading the whole image.
+priv fn saved_layers(image: str, diff_ids: [str], from: u64, dir: str, log: ic.logfile.Log) -> Vec<str>
     needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
 {
     let first = read_save(image, dir, [], diff_ids[std.num.min(from, diff_ids.len())..], log)?

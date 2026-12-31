@@ -417,7 +417,7 @@ priv fn built(
         .Rebuild { hash } => {
             target.image = env_tag("intentic-sandbox-env", slug, hash)
             ic.ui.Screen.stage(.Download, "building ${target.image} from the approved overlay…")
-            build_recipe(target.image, slug, chosen.overlay, false, base_image, log, .Decide)?
+            let _ = build_recipe(target.image, slug, chosen.overlay, false, base_image, log, .Decide)?
         },
         // One arm, because a rollback IS an update pointed at the pinned image: the same rebuild, the same base, the
         // same health gate.
@@ -439,7 +439,7 @@ priv fn built(
                     "rebuilding your environment overlay on the ${if fresh { "new" } else { "rollback" }} base…",
                 )
                 let _ = news.send(.Entered { phase: .Build })
-                build_recipe(target.image, slug, chosen.overlay, fresh, target.base_image, log, .Decide)?
+                let _ = build_recipe(target.image, slug, chosen.overlay, fresh, target.base_image, log, .Decide)?
             }
         },
         .Dev { .. } => {
@@ -451,7 +451,7 @@ priv fn built(
                     .Download,
                     "building ${target.image} — the overlay's tooling on top of $DEV_TAG…",
                 )
-                build_recipe(target.image, slug, chosen.overlay, false, DEV_TAG, log, .Decide)?
+                let _ = build_recipe(target.image, slug, chosen.overlay, false, DEV_TAG, log, .Decide)?
             }
         },
         .Reshape { .. } => {

@@ -116,14 +116,23 @@ pub fn base_refusal(whose: str, base: str, current: Option<str>) -> str {
 pub fn build_overlay(tag: str, slug: str, overlay: str, pull: bool, base: str, log: ic.logfile.Log)
     needs { ic.Device } fails { ic.Fail }
 {
-    build_overlay_laid_out(tag, slug, overlay, pull, base, log, .Decide)?
+    let _ = build_overlay_laid_out(tag, slug, overlay, pull, base, log, .Decide)?
+}
+
+/// A build that was made, as docker was asked for it, to ask for its image again in another shape: every step of it is
+/// cached by then.
+@derive(Eq, Show)
+pub struct Built {
+    /// `build` and its flags, all but where the image goes and the `-` that reads the recipe.
+    args: Vec<str>
+    dockerfile: str
 }
 
 /// [[build_overlay]] with the layout decided by the caller: a live apply builds the way the build the sandbox runs was
 /// built, so the new one only adds layers on top of it ([[ic.sandbox.layered.running_layout]]).
 pub fn build_overlay_laid_out(
     tag: str, slug: str, overlay: str, pull: bool, base: str, log: ic.logfile.Log, layout: ic.sandbox.layered.Layout,
-) needs { ic.Device } fails { ic.Fail } {
+) -> Built needs { ic.Device } fails { ic.Fail } {
     let .Some(recipe) = ic.files.text(overlay) else {
         fail ic.Fail { said: "the environment recipe at $overlay could not be read, so nothing was built." }
     }
@@ -140,7 +149,7 @@ pub fn build_overlay_laid_out(
 /// unchanged recipe's tag still names the RUNNING build.
 fn build_recipe(
     tag: str, slug: str, recipe: str, pull: bool, base: str, log: ic.logfile.Log, layout: ic.sandbox.layered.Layout,
-) needs { ic.Device } fails { ic.Fail } {
+) -> Built needs { ic.Device } fails { ic.Fail } {
     if pull { let _ = try { ic.docker.pull(base, log)? } catch { stop => fail stop.fail() } }
     if (try ic.engine.ensure_build_tools()) is .Err(problem) {
         fail ic.Fail {
@@ -180,6 +189,7 @@ fn build_recipe(
         args.append_move(["--label", "${ic.sandbox.identity.BASE_ID_LABEL}=$id"])
     }
     args.append_move(ic.sandbox.labels.here(slug, .Environment))
+    let made = Built { args: args.clone(), dockerfile }
     // zstd for its new layers where the build compresses them.
     if ic.docker.containerd_image_store() {
         args.append_move(["--output", ic.docker.local_image_output(tag), "-"])
@@ -191,7 +201,7 @@ fn build_recipe(
     let built = ic.sandbox.build_retry.retrying<ic.Fail>({ =>
         if runs > 0 { log.section("docker build $tag, again after a network failure") }
         runs += 1
-        ic.docker.stream(ic.docker.command(args), std.bytes.of_str(dockerfile), .Bytes, log, { _ => () })?
+        ic.docker.stream(ic.docker.command(args), std.bytes.of_str(made.dockerfile), .Bytes, log, { _ => () })?
     })?
     if !built.ok {
         fail ic.Fail {
@@ -202,6 +212,7 @@ fn build_recipe(
             ),
         }
     }
+    made
 }
 
 /// A BUILD MUST NOT TAKE THE RUNNING BUILD WITH IT. The overlay's tag is keyed on the recipe alone, so a `prepare` onto

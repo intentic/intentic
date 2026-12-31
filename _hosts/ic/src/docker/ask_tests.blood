@@ -16,6 +16,13 @@ test "the containerd store is read off the driver status and its builds export z
     }
 }
 
+test "an image goes into a folder whatever is in the folder's name" {
+    let rest = "oci-mediatypes=true,compression=zstd,compression-level=1"
+    assert local_layers_output("/home/a/.intentic/x") == "type=oci,tar=false,dest=/home/a/.intentic/x,$rest"
+    assert local_layers_output(r"C:\Users\Doe, Jo\x") == "type=oci,tar=false,\"dest=C:\\Users\\Doe, Jo\\x\",$rest"
+    assert local_layers_output("/a\"b") == "type=oci,tar=false,\"dest=/a\"\"b\",$rest"
+}
+
 test "a container is absent only when docker says so and an engine that did not answer is unknown" {
     assert presence_of(bounded.said("")) == .Exists
     assert presence_of(
