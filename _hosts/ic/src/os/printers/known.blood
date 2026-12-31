@@ -1,0 +1,126 @@
+/// The printers added here, as this machine remembers them. CUPS has a queue for each and knows where it is; whose it is,
+/// what it is called and how to find it again is kept beside, so that nothing has to be asked of a printer that is away.
+namespace ic.os.printers
+
+fn file(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/printers.json") }
+
+@derive(Eq, Show)
+struct Known {
+    id: str
+    name: str
+    /// Where CUPS sends what is printed: `ipp://…`, `socket://…`, `usb://…`.
+    address: str
+    /// What a printer on a network says it is, whatever its address.
+    uuid: str = ""
+    /// Which one on a cable, [[Cable.key]]. Empty for one on a network.
+    cable: str = ""
+}
+
+@derive(Eq, Show)
+struct Book {
+    printers: Vec<Known> = []
+    /// Where a page goes when nobody says.
+    preferred: str = ""
+    /// Printers on a cable that nothing here can print on, so that they are not tried again and again.
+    strange: Vec<str> = []
+}
+
+fn Known.is_on_a_cable(k: Known) -> bool { !k.cable.is_empty() }
+
+priv fn word(one: std.json.Value, at: str) -> str { ic.json.text(one, at) ?? "" }
+
+fn read_book(paths: ic.os.Paths) -> Book needs { std.sys.Fs } {
+    let held = ic.os.read_json(file(paths)) ?? .Null
+    let book = Book { preferred: word(held, "/preferred"), strange: ic.json.texts(held, "/strange") }
+    for one in ic.json.list(held, "/printers") {
+        let k = Known { id: word(one, "/id"), name: word(one, "/name"), address: word(one, "/address"), uuid: word(one, "/uuid"), cable: word(one, "/cable") }
+        if is_id(k.id) && !k.address.is_empty() { book.printers.push(k) }
+    }
+    if !book.printers.any({ k => k.id == book.preferred }) { book.preferred = if book.printers.is_empty() { "" } else { book.printers[0].id.clone() } }
+    book
+}
+
+fn Book.keep(b: Book, paths: ic.os.Paths) needs { std.sys.Fs } fails { ic.Fail } {
+    let all = [ic.json.object([
+        ("id", ic.json.str(k.id)), ("name", ic.json.str(k.name)), ("address", ic.json.str(k.address)), ("uuid", ic.json.str(k.uuid)), ("cable", ic.json.str(k.cable)),
+    ]) for k in b.printers]
+    let text = jsonx.encode(ic.json.object([("preferred", ic.json.str(b.preferred)), ("printers", ic.json.items(all)), ("strange", ic.json.strings(b.strange))]))
+    try { ic.files.replace(file(paths), std.bytes.of_str(text), 0o644)? } catch { e => fail ic.Fail { said: "The printers could not be written down: ${ic.Fail.io(e).said}." } }
+}
+
+fn Book.find(b: Book, id: str) -> Option<Known> {
+    for k in b.printers { if k.id == id { return .Some(k.clone()) } }
+    .None
+}
+
+/// Takes the place of the one with this id, or comes last.
+fn Book.put(mut b: Book, move k: Known) {
+    for i in 0..b.printers.len() { if b.printers[i].id == k.id { b.printers[i] = move k; return } }
+    if b.printers.is_empty() { b.preferred = k.id.clone() }
+    b.printers.push(move k)
+}
+
+/// The contract's word for one (`IntenticOsPrinterIdSchema`), and a name CUPS takes for a queue.
+fn is_id(text: str) -> bool {
+    if text.is_empty() || text.len() > 63 || text.starts_with("-") { return false }
+    std.bytes.of_str(text).all({ c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' })
+}
+
+/// What a printer is called by: its name in small letters, and a number when that is another's.
+fn id_for(name: str, taken: Vec<str>) -> str {
+    let id = ""
+    for c in std.bytes.of_str(name.ascii_lower_str()) {
+        if id.len() == 56 { break }
+        if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { id.push_byte(c) } else if !id.is_empty() && !id.ends_with("-") { id.push("-") }
+    }
+    id = id.strip_suffix("-") ?? id
+    if id.is_empty() { id = "printer" }
+    if !taken.contains(id) { return id }
+    let n: u64 = 2
+    while taken.contains("$id-$n") { n += 1 }
+    "$id-$n"
+}
+
+// The ones on a cable, as the base lists them (`/run/os/printing/usb.json`).
+
+@derive(Eq, Show)
+struct Cable {
+    name: str
+    vendor: str
+    product: str
+    serial: str
+    /// It needs no driver: `ipp-usb` has it on a port of this machine.
+    itself: bool
+}
+
+/// Which printer it is, whichever port it is plugged into.
+fn Cable.key(c: Cable) -> str { "${c.vendor}:${c.product}:${c.serial}" }
+
+fn read_cables(paths: ic.os.Paths) -> Vec<Cable> needs { std.sys.Fs } {
+    let held = ic.os.read_json(paths.at("/run/os/printing/usb.json")) ?? .Null
+    [Cable {
+        name: ic.os.printers.cups.named(word(one, "/model"), word(one, "/maker")), vendor: word(one, "/vendor"), product: word(one, "/product")
+        serial: word(one, "/serial"), itself: ic.json.flag(one, "/itself") == .Some(true)
+    } for one in ic.json.list(held, "/printers")]
+}
+
+/// Where `ipp-usb` has it: the port it gave this printer, which stays the same. `.None` while it is still starting.
+fn port_of(paths: ic.os.Paths, c: Cable) -> Option<u64> needs { std.sys.Fs } {
+    let dir = paths.at("/var/lib/os/printing/usb/dev")
+    let wanted = safe("${c.vendor}-${c.product}${if c.serial.is_empty() { "" } else { "-${c.serial}" }}-")
+    for one in ic.files.list(dir) {
+        if !one.name.starts_with(wanted) || !one.name.ends_with(".state") { continue }
+        for line in (ic.files.text(ic.files.join(dir, one.name)) ?? "").lines() {
+            let .Ok(two) = try line.split_once("=") else { continue }
+            if two.before.trim() == "http-port" { return ic.util.number(two.after.trim()) }
+        }
+    }
+    .None
+}
+
+/// A file's name as `ipp-usb` writes one: everything else becomes a dash.
+priv fn safe(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if c < 0x80 && (std.text.is_ascii_alnum(c.to_u8()) || c == '-' || c == '_') { out.push_scalar(c) } else { out.push("-") } }
+    out
+}

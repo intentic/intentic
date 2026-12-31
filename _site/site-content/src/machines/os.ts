@@ -260,7 +260,7 @@ export const osCompare: readonly { what: string; cells: readonly [is: Is, words:
     {
         what: "Printers",
         cells: [
-            ["no", "Not yet"],
+            ["yes", "Most, without a driver"],
             ["yes", "Yes"],
             ["yes", "Yes"],
             ["yes", "Yes"],
@@ -296,7 +296,7 @@ export const osNeeds = [
     { glyph: "disk", title: "A disk to erase", line: "Installing takes all of it." },
     { glyph: "download", title: "A USB stick", line: "4 GB or more, only for installing." },
 ] as const;
-export const osNotYet = ["Printers", "ARM machines", "Kernel anti-cheat"] as const;
+export const osNotYet = ["ARM machines", "Kernel anti-cheat"] as const;
 
 const faq: FaqItem[] = [
     {
@@ -338,6 +338,14 @@ const faq: FaqItem[] = [
             "Linux games do. Windows games start through Proton, the same layer the Steam Deck uses, so ProtonDB is the place to look yours up. Some online games do not, for their anti-cheat: Valorant, Destiny 2 and PUBG shut Linux out, and Fortnite's Linux beta takes only the systems on Epic's list, which Intentic OS is not on. An NVIDIA card has to be a GTX 16, an RTX 20 or newer.",
         ],
         more: { label: "Games on Intentic OS", href: docsHref("intentic-os-games") },
+    },
+    {
+        id: "my-printer",
+        question: "Will my printer work?",
+        answer: [
+            "Most made since 2012 do, on your network or on a USB cable, without a driver: what works with AirPrint works here. Many older ones from Brother, Canon, Epson, HP and Samsung have a driver on board. A few small HP lasers, such as the LaserJet P1102, need a program only HP hands out, and do not.",
+        ],
+        more: { label: "Printing, step by step", href: docsHref("intentic-os-printers") },
     },
     {
         id: "what-it-costs",

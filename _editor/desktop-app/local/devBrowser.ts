@@ -36,6 +36,7 @@ import { foldSaid, placeWith, turnFold } from "./devFold";
 import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
+import { beginPrint, printingSaid, printsAtOnce, printVerbs } from "./devPrint";
 import { devRoom } from "./devRoom";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
 import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
@@ -51,6 +52,7 @@ import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
    `?playing` has something play in the first site's tab (devPlaying.ts), `?moves` takes the page in front on without loading,
    again and again, and `?dialog` a dialog over a program's window
    (devDialog.ts);
+   `?print` has the sheet up of a page that is printed (devPrint.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
    and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. With `?translate` they are in German
    (devTranslate.ts). */
@@ -63,6 +65,7 @@ let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
 let restartPlays = false;
+let printsNow = true;
 let h264: LocalBrowserH264 = { on: true, comes: false, restart: false };
 let sharing: readonly LocalBrowserSharing[] = [];
 let extensions: LocalBrowserExtension[] = [];
@@ -297,6 +300,7 @@ const said = (): LocalBrowserState => ({
     h264,
     sharing,
     ...accountsSaid(isPrivate),
+    ...printingSaid(),
     ...translated(),
     ...(isPrivate ? {} : room.said()),
 });
@@ -802,6 +806,9 @@ const act = (asked: LocalBrowserAct): void => {
             }
             return;
         }
+        case `print`:
+            beginPrint(tell);
+            return;
         case `resetZoom`:
             put(asked.id, { zoom: undefined });
             break;
@@ -1157,6 +1164,10 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
         }
         beginMoving();
         beginPlaying((state.tabs.find((tab) => tab.sandbox === undefined && tab.program === undefined) ?? state.tabs[0])?.id ?? 1);
+        if (printsAtOnce && printsNow) {
+            printsNow = false;
+            setTimeout(() => beginPrint(tell), 900);
+        }
         return said();
     },
     browser_act: () => act(given.act),
@@ -1188,6 +1199,7 @@ export const browserVerb = (command: string, args: InvokeArgs | undefined): (() 
         ...historyVerbs(args),
         ...lookVerbs(given),
         ...playingVerbs(args),
+        ...printVerbs(args, tell),
         ...translateVerbs(args, state.active, tell),
         ...downloadVerbs(
             given,

@@ -1,0 +1,234 @@
+namespace ic.os.printers
+
+/// The contract's examples, off this computer's own disk.
+fn golden(of: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)
+}
+
+const URL: str = "http://192.168.1.40:631/ipp/print"
+const HP: str = "hp-officejet-pro-9010"
+const BROTHER: str = "brother-hl-2030"
+
+/// A desktop with a printer on its network and one on a cable that is not plugged in.
+priv fn desk() needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"name":"Intentic OS","edition":"desktop","version":"1.2.3","channel":"stable","repository":"x"}"#)
+    ic.fake.file("/var/lib/intentic-os/printers.json", r##"{"preferred":"hp-officejet-pro-9010","strange":[],"printers":[
+        {"id":"brother-hl-2030","name":"Brother HL-2030","address":"usb://Brother/HL-2030%20series?serial=J5J123456","uuid":"","cable":"04f9:0027:J5J123456"},
+        {"id":"hp-officejet-pro-9010","name":"HP OfficeJet Pro 9010","address":"ipp://192.168.1.40:631/ipp/print","uuid":"564e4333-4e30-3336-3434-c8d9d2e0f1a2","cable":""}]}"##)
+}
+
+priv fn queue(id: str, color: bool, sides: [str], papers: [str]) -> ipp.Group {
+    ipp.Group { tag: ipp.PRINTER, attributes: [
+        ipp.is("printer-name", ipp.name(id)), ipp.is("printer-state", ipp.named(3)), ipp.words("printer-state-reasons", ["none"]), ipp.is("color-supported", .Yes { yes: color }),
+        ipp.words("sides-supported", sides), ipp.words("media-supported", papers), ipp.words("media-default", ["iso_a4_210x297mm"]),
+    ] }
+}
+
+priv fn answer(code: u16, move groups: Vec<ipp.Group>) -> ipp.Message {
+    let m = ipp.asking(code, [])
+    for g in move groups { m.groups.push(g) }
+    m
+}
+
+priv fn job(id: i64, name: str, state: i64, at: i64) -> ipp.Group {
+    ipp.Group { tag: ipp.JOB, attributes: [
+        ipp.is("job-id", ipp.number(id)), ipp.is("job-name", ipp.name(name)), ipp.is("job-state", ipp.named(state)), ipp.is("job-printer-uri", ipp.uri("ipp://localhost/printers/$HP")),
+        ipp.is("time-at-creation", ipp.number(at)),
+    ] }
+}
+
+/// The printer on the network, as it says itself: printing, and low on cyan.
+priv fn office_jet() -> ipp.Message {
+    answer(0, [ipp.Group { tag: ipp.PRINTER, attributes: [
+        ipp.is("printer-make-and-model", ipp.text("HP OfficeJet Pro 9010 series")), ipp.is("printer-uuid", ipp.uri("urn:uuid:564E4333-4E30-3336-3434-C8D9D2E0F1A2")),
+        ipp.is("printer-state", ipp.named(4)), ipp.words("printer-state-reasons", ["marker-supply-low-warning", "wifi-not-configured-report"]),
+        ipp.are("document-format-supported", [ipp.format("application/PCLm"), ipp.format("image/urf"), ipp.format("image/pwg-raster")]),
+        ipp.are("marker-names", [ipp.name("Black ink"), ipp.name("Cyan ink"), ipp.name("Waste box")]), ipp.words("marker-types", ["ink-cartridge", "ink-cartridge", "waste-ink"]),
+        ipp.are("marker-levels", [ipp.number(70), ipp.number(4), ipp.number(20)]), ipp.are("marker-colors", [ipp.name("#000000"), ipp.name("#00FFFF"), ipp.name("none")]),
+    ] }])
+}
+
+priv fn on_the_web(m: ipp.Message) -> fetch.Canned { fetch.Canned { headers: [("content-type", "application/ipp")], body: m.bytes().into_vec() } }
+
+test "the printers read as the contract shows them" {
+    let wanted = provide { std.sys.Host } { golden("/printers") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        fetch.Http.Stub.on(.Post, URL, on_the_web(office_jet()))
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_PRINTERS, answer(0, [
+            queue(BROTHER, false, ["one-sided"], ["iso_a4_210x297mm", "custom_min_76x127mm"]),
+            queue(HP, true, ["one-sided", "two-sided-long-edge"], ["na_letter_8.5x11in", "iso_a4_210x297mm"]),
+        ]))
+        let locked = job(14, "Lease.pdf", 6, 1_798_750_005)
+        locked.attributes.push(ipp.is("job-printer-state-message", ipp.text("cfFilterPDFToPDF: load_file failed: temp file: invalid password")))
+        ic.os.printers.cups.Queues.answers(ipp.GET_JOBS, answer(0, [job(12, "Invoice.pdf", 5, 1_798_750_000), job(13, "Boarding pass", 3, 1_798_750_004), locked]))
+        let shown = read(ic.os.Paths.here())?
+        // The one that is away says nothing of its toner: that is known only from the printer itself.
+        assert ic.fake.part(shown, "/printers/0") == ic.fake.part(wanted[0], "/printers/0")
+        assert ic.json.text(shown, "/printers/1/state") == .Some("away") && ic.json.text(shown, "/printers/1/connection") == .Some("usb")
+        assert ic.fake.part(shown, "/printers/1/papers") == ic.fake.part(wanted[0], "/printers/1/papers")
+        assert in_words(ic.fake.part(shown, "/printers/0")) == "HP OfficeJet Pro 9010, printing, ink is low, 2 waiting, 1 could not be printed (preferred)"
+        ic.files.write("/var/lib/intentic-os/printers.json", [])?
+        assert read(ic.os.Paths.here())? == wanted[1]
+    }
+}
+
+test "one that is out of paper stands still until somebody looks after it, and one that is silent is away" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_PRINTERS, answer(0, [queue(HP, true, [], [])]))
+        ic.os.printers.cups.Queues.answers(ipp.GET_JOBS, answer(0, [job(12, "Invoice.pdf", 5, 1)]))
+        assert ic.json.text(read(ic.os.Paths.here())?, "/printers/0/state") == .Some("away")
+        let empty = answer(0, [ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("printer-state", ipp.named(4)), ipp.words("printer-state-reasons", ["media-empty-error", "media-needed"])] }])
+        fetch.Http.Stub.on(.Post, URL, on_the_web(empty))
+        let shown = read(ic.os.Paths.here())?
+        assert ic.json.text(shown, "/printers/0/state") == .Some("stopped") && ic.json.texts(shown, "/printers/0/problems") == ["no-paper"]
+        // Paper of no name is still paper.
+        assert ic.json.text(shown, "/printers/0/papers/0/name") == .Some("A4")
+    }
+}
+
+test "a printer that is plugged in is added by itself, once, and never where nothing can print on it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths.here()
+        ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"desktop","version":"1.2.3"}"#)
+        ic.fake.file("/var/lib/intentic-os/printers.json", "")
+        ic.fake.file("/run/os/printing/usb.json", r#"{"printers":[
+            {"maker":"HP","model":"HP ENVY 5530 series","serial":"CN 1","vendor":"03f0","product":"c311","itself":true},
+            {"maker":"Brother","model":"HL-2030 series","serial":"J5J123456","vendor":"04f9","product":"0027","itself":false},
+            {"maker":"Hewlett-Packard","model":"HP LaserJet 1020","serial":"FN0","vendor":"03f0","product":"2b17","itself":false}]}"#)
+        ic.fake.file("/var/lib/os/printing/usb/dev/03f0-c311-CN-1-HP-ENVY-5530-series.state", "[device]\nhttp-port = 60000\ndns-sd-name = \"x\"\n")
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_DEVICES, answer(0, [
+            usb("usb://HP/LaserJet%201020?serial=FN0", "MFG:Hewlett-Packard;MDL:HP LaserJet 1020;CMD:ACL;", "HP LaserJet 1020"),
+            usb("usb://Brother/HL-2030%20series?serial=J5J123456", "MFG:Brother;CMD:PJL,HBP;MDL:HL-2030 series;", "Brother HL-2030 series"),
+        ]))
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_DRIVERS, answer(0, [ipp.Group { tag: ipp.PRINTER, attributes: [
+            ipp.is("ppd-name", ipp.name("drv:///brlaser.drv/br2030.ppd")), ipp.is("ppd-make-and-model", ipp.text("Brother HL-2030 series, using Owl-Maintain/brlaser v6.2.8")),
+            ipp.is("ppd-device-id", ipp.text("MFG:Brother;CMD:PJL,HBP;MDL:HL-2030 series;CLS:PRINTER;")),
+        ] }]))
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_DRIVERS, answer(ipp.NOT_FOUND, []))
+        let book = with_plugged_in(paths, read_cables(paths))?
+        assert [k.id.clone() for k in book.printers] == ["hp-envy-5530", BROTHER] && book.preferred == "hp-envy-5530"
+        assert book.printers[0].address == "ipp://localhost:60000/ipp/print" && book.strange == ["03f0:2b17:FN0 1.2.3"]
+        let set_up = [h.0.first(ipp.PRINTER).text("ppd-name") for h in ic.os.printers.cups.Queues.heard() if h.0.code == ipp.CUPS_ADD_PRINTER]
+        assert set_up == ["everywhere", "drv:///brlaser.drv/br2030.ppd"]
+        let asked = ic.os.printers.cups.Queues.heard().len()
+        assert with_plugged_in(paths, read_cables(paths))? == book && ic.os.printers.cups.Queues.heard().len() == asked
+        let refused = try remove(BROTHER)
+        assert refused is .Err(e) && e.said.contains("is plugged in")
+    }
+}
+
+/// A printer on a cable as CUPS lists it.
+priv fn usb(uri: str, id: str, model: str) -> ipp.Group {
+    ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("device-uri", ipp.uri(uri)), ipp.is("device-id", ipp.text(id)), ipp.is("device-make-and-model", ipp.text(model))] }
+}
+
+/// One printer, by one way.
+priv fn offered(called: str, service: str, ip: [u8; 4], port: u16, words: [str]) -> Vec<u8> {
+    ic.os.printers.mdns.offered(called, service, "${called.replace(" ", "-")}.local", ip, port, words)
+}
+
+test "the network's printers are listed once each, by the best way to print on them" {
+    let wanted = provide { std.sys.Host } { golden("/nearbyPrinters") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/run/os/printing/usb.json", r#"{"printers":[{"maker":"Brother","model":"HL-2030 series","serial":"J5J123456","vendor":"04f9","product":"0027","itself":false}]}"#)
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_DEVICES, answer(0, [ipp.Group { tag: ipp.PRINTER, attributes: [
+            ipp.is("device-uri", ipp.uri("usb://Brother/HL-2030%20series?serial=J5J123456")), ipp.is("device-id", ipp.text("MFG:Brother;CMD:PCL;MDL:HL-2030 series;")),
+        ] }]))
+        for said in [
+            offered("HP OfficeJet Pro 9010 [E0F1A2]", "_printer._tcp.local", [192, 168, 1, 40], 515, ["ty=HP OfficeJet Pro 9010 series"]),
+            offered("HP OfficeJet Pro 9010 [E0F1A2]", "_ipp._tcp.local", [192, 168, 1, 40], 631, ["rp=ipp/print", "ty=HP OfficeJet Pro 9010 series", "URF=W8", "UUID=564e4333-4e30-3336-3434-c8d9d2e0f1a2"]),
+            offered("Kyocera", "_ipp._tcp.local", [192, 168, 1, 41], 631, ["rp=ipp/lp", "ty=Kyocera FS-1040", "pdl=application/octet-stream"]),
+            offered("Kyocera", "_pdl-datastream._tcp.local", [192, 168, 1, 41], 9100, ["ty=Kyocera FS-1040"]),
+        ] { ic.os.printers.mdns.Voices.says(said) }
+        let paths = ic.os.Paths.here()
+        let found = search(paths, std.time.seconds(5), |all| true)?
+        let book = read_book(paths)
+        assert ic.json.object([("printers", ic.json.items([n.value(book) for n in found]))]) == wanted[0]
+    }
+}
+
+test "a printer that moved is printed on where it is now" {
+    let wanted = provide { std.sys.Host } { golden("/printed") }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/tmp/Boarding pass.pdf", "%PDF-1.7")
+        ic.os.printers.mdns.Voices.says(offered("HP", "_ipp._tcp.local", [192, 168, 1, 77], 631, ["rp=ipp/print", "URF=W8", "UUID=564E4333-4e30-3336-3434-c8d9d2e0f1a2"]))
+        ic.os.printers.cups.Queues.answers(ipp.PRINT_JOB, answer(0, [ipp.Group { tag: ipp.JOB, attributes: [ipp.is("job-id", ipp.number(14))] }]))
+        let how = ic.commands.OsPrint { copies: .Some(2), pages: .Some("5,1-2,2-3"), color: .Some(false), sides: .Some("long"), paper: .Some("iso_a4_210x297mm") }
+        print("/tmp/Boarding pass.pdf", how, true)?
+        assert ic.json.parse(std.sys.Stdio.Capture.stdout_text()?) == .Some(wanted[0].clone())
+        assert read_book(ic.os.Paths.here()).printers[1].address == "ipp://192.168.1.77:631/ipp/print"
+        let sent = [(h.0.clone(), h.1.clone()) for h in ic.os.printers.cups.Queues.heard() if h.0.code == ipp.PRINT_JOB]
+        assert sent.len() == 1 && sent[0].1 == "/tmp/Boarding pass.pdf"
+        let wanted: Vec<ipp.Attribute> = [
+            ipp.is("copies", ipp.number(2)), ipp.are("page-ranges", [.Span { from: 1, to: 3 }, .Span { from: 5, to: 5 }]), ipp.is("print-color-mode", ipp.word("monochrome")),
+            ipp.is("sides", ipp.word("two-sided-long-edge")), ipp.is("media", ipp.word("iso_a4_210x297mm")),
+        ]
+        assert sent[0].0.first(ipp.JOB).attributes == wanted && sent[0].0.first(ipp.OPERATION).text("job-name") == "Boarding pass.pdf"
+    }
+}
+
+test "a picture fills the page, and a printer in colour prints in colour unless somebody says otherwise" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/tmp/a.pdf", "%PDF-1.7")
+        ic.files.write("/tmp/cat.jpg", [0xff, 0xd8, 0xff, 0xe0])?
+        fetch.Http.Stub.on(.Post, URL, on_the_web(office_jet()))
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_GET_PRINTERS, answer(0, [queue(BROTHER, false, [], []), queue(HP, true, [], [])]))
+        ic.os.printers.cups.Queues.answers(ipp.PRINT_JOB, answer(0, [ipp.Group { tag: ipp.JOB, attributes: [ipp.is("job-id", ipp.number(14))] }]))
+        for (file, how) in [("/tmp/cat.jpg", ic.commands.OsPrint {}), ("/tmp/a.pdf", ic.commands.OsPrint {}), ("/tmp/a.pdf", ic.commands.OsPrint { printer: .Some(BROTHER) })] { print(file, how, false)? }
+        let sent = [h.0.first(ipp.JOB) for h in ic.os.printers.cups.Queues.heard() if h.0.code == ipp.PRINT_JOB]
+        assert [(j.text("print-color-mode"), j.text("print-scaling")) for j in sent] == [("color", "fit"), ("color", ""), ("", "")]
+        assert !starts_a_picture([]) && !starts_a_picture([0x25, 0x50, 0x44, 0x46]) && starts_a_picture([0x89, 0x50, 0x4e, 0x47, 0x0d])
+    }
+}
+
+test "what cannot be printed is said in a sentence, and no printer has a code of its own" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()?
+        ic.fake.file("/tmp/a.docx", "PK")
+        fetch.Http.Stub.on(.Post, URL, on_the_web(office_jet()))
+        ic.os.printers.cups.Queues.answers(ipp.PRINT_JOB, answer(ipp.NO_SUCH_FORMAT, []))
+        for (how, said, code) in [
+            (ic.commands.OsPrint {}, "This kind of file cannot be printed.", 1u8), (ic.commands.OsPrint { pages: .Some("3-1") }, "Say pages like 1-3,5.", 1u8),
+            (ic.commands.OsPrint { printer: .Some("other") }, "There is no printer called", NO_PRINTER),
+        ] {
+            let refused = try print("/tmp/a.docx", how, false)
+            assert refused is .Err(e) && e.said.starts_with(said) && e.code == code
+        }
+        assert (try print("/tmp/none.pdf", ic.commands.OsPrint {}, false)) is .Err(e) && e.said.starts_with("There is no file")
+        ic.files.write("/var/lib/intentic-os/printers.json", [])?
+        assert (try print("/tmp/a.docx", ic.commands.OsPrint {}, false)) is .Err(e) && e.code == NO_PRINTER
+        ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"server"}"#)
+        assert (try status(true)) is .Err(e) && e.code == ic.os.sway.NO_SCREEN
+    }
+}
+
+test "a host somebody types is asked, and a printer that says no to it is not added" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+        ic.fake.file("/var/lib/intentic-os/printers.json", "")
+        fetch.Http.Stub.on(.Post, "http://192.168.1.40:631/ipp/print", on_the_web(office_jet()))
+        add("192.168.1.40", false)?
+        let book = read_book(ic.os.Paths.here())
+        assert book.preferred == HP && book.printers[0].uuid == "564e4333-4e30-3336-3434-c8d9d2e0f1a2"
+        add("ipp://192.168.1.40:631/ipp/print", false)?
+        assert read_book(ic.os.Paths.here()) == book
+        for bad in ["http://x", "a b", "-x", "../x"] { assert (try add(bad, false)) is .Err(_) }
+        let refused = answer(0x0500, [])
+        refused.groups[0].attributes.push(ipp.is("status-message", ipp.text("Unable to do that.")))
+        ic.os.printers.cups.Queues.answers(ipp.CUPS_ADD_PRINTER, refused)
+        assert (try add("192.168.1.40", false)) is .Err(e) && e.said == "HP OfficeJet Pro 9010 could not be set up: Unable to do that."
+        remove(HP)?
+        assert read_book(ic.os.Paths.here()) == Book {}
+    }
+}
+
+test "an id is made of the name and is nobody else's" {
+    assert id_for("HP OfficeJet Pro 9010", []) == HP && id_for("Zażółć (gęślą)", []) == "za-g-l" && id_for("„”", []) == "printer"
+    assert id_for("Desk", ["desk", "desk-2"]) == "desk-3" && is_id(id_for("a".repeat(300), []))
+    for bad in ["", "-a", "A", "a b", "a/b", "../a"] { assert !is_id(bad) }
+}

@@ -16,6 +16,8 @@ pub bundle Machine = {
     ic.os.hands.session.Session,
     ic.os.kernel.Kernel,
     ic.os.pair.desk.Desk,
+    ic.os.printers.cups.Spooler,
+    ic.os.printers.mdns.Air,
     ic.os.rest.idle.Idling,
     ic.os.screen.pipes.Pipes,
     ic.os.screen.wayland.Display,

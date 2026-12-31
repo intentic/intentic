@@ -523,6 +523,9 @@ fn carry_out(order: Order, bytes: &[u8]) {
             }
         }),
         Order::StopFetch { path } => fetches::stop(&path),
+        Order::Print { page } => windows::with_page(page, prints::print),
+        Order::LayOut { print, path, sheet } => prints::lay(print, path, sheet),
+        Order::PrintEnds { print } => prints::ends(print),
         Order::Inspect { page, x, y } => {
             windows::with_page(page, move |browser| {
                 client::inspect(browser, Some(Point { x, y }))

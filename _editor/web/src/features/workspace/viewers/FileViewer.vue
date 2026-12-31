@@ -5,7 +5,7 @@ import { useLoaded } from "@intentic/extension-api";
 import { Await, Button, CopyButton, EmptyState, Meter, Notice, ui, useDevice } from "@intentic/ui";
 import { messageOr, useLatest } from "@intentic/ui/async";
 import { basename } from "@intentic/ui/path";
-import { computed, ref, shallowRef, watch, type Component } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch, type Component } from "vue";
 import { inBrowserTab, localFace } from "../../../app/environments/local";
 import { embedded } from "../../../app/environments/nativeApp";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -21,7 +21,7 @@ import { setExternalDirty } from "../files/externalDirty";
 import { readFileWindow } from "../../../models/workspace/files/fileWindow";
 import { useEditBuffers } from "../../../models/workspace/files/useEditBuffers";
 import { useLayout } from "../../../workbench/window/useLayout";
-import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
+import { formatChord, isApplePlatform, matchesChord } from "../../../workbench/commands/keybindings";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import { useMonaco } from "../files/useMonaco";
@@ -53,7 +53,7 @@ import HtmlPreview from "../../../parts/workspace/HtmlPreview.vue";
 import SheetGrid from "@intentic/ext-viewers/sheet-grid";
 import { extensionOf } from "@intentic/ui/file-format";
 import { sheetOfDelimited } from "../../../models/workspace/viewers/delimitedSheet";
-import { printRendered } from "../../../parts/workspace/printRendered";
+import { printRendered, printText } from "../../../parts/workspace/printRendered";
 import { MAX_FILE_BYTES } from "../../../models/workspace/viewers/htmlDocument";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../models/workspace/viewers/htmlPreviewed";
 import { openWorkspaceRef } from "../../../models/workspace/files/openFileRef";
@@ -567,13 +567,14 @@ const derivedOffered = computed(() => viewAgent.value === undefined && !derivedO
 const showDerived = computed(() => derivedOnly.value || (textWanted.value && derivedOffered.value));
 
 // Print is offered over a surface that reads as pages: a rendered web page, markdown, or a viewer's document or picture.
-// Source in the code editor is left out, since it draws only the lines in view and would print cut short, and so is a
-// played file (audio, video: a viewer handed a stream's address rather than the bytes), which has no page to print. Never in
-// the Android app, whose WebView prints nothing.
+// Source in the code editor is left out but in a browser's tab, where a file is there to be read and prints as its words;
+// and so is a played file (audio, video: a viewer handed a stream's address rather than the bytes), which has no page to
+// print. Never in the Android app, whose WebView prints nothing.
 const printHost = ref<HTMLElement>();
 const pagedViewer = computed(() => viewerComponent.value !== undefined && !(viewerContent.value !== undefined && `src` in viewerContent.value));
+const wordsPrinted = computed(() => browserTab && open.value.kind === `code` && text.value !== null && !previewing.value);
 const printOffered = computed(
-    () => !embedded() && !loading.value && error.value === null && !showDerived.value && (previewing.value || open.value.kind === `markdown` || pagedViewer.value),
+    () => !embedded() && !loading.value && error.value === null && !showDerived.value && (previewing.value || open.value.kind === `markdown` || pagedViewer.value || wordsPrinted.value),
 );
 // Download and Print are glyphs alone in the pane's tab bar, which tabs and a document's own toolbar already crowd;
 // their names stay in the tooltip and for a screen reader. A phone's viewer bar keeps the words while it has room.
@@ -585,11 +586,22 @@ const printFile = async (): Promise<void> => {
         return;
     }
     try {
-        await printRendered(printHost.value);
+        await (wordsPrinted.value ? printText(shownSeed.value, basename(path)) : printRendered(printHost.value, basename(path)));
     } catch {
         useNotifications().warn(t(`workspace.results.printFailed`));
     }
 };
+// In a browser's tab the keys for it print the file too, and not the page it is drawn in; in the editor they go to anything.
+if (browserTab) {
+    const onKeys = (event: KeyboardEvent): void => {
+        if (printOffered.value && !event.defaultPrevented && matchesChord(`Mod+P`, event, isApplePlatform())) {
+            event.preventDefault();
+            void printFile();
+        }
+    };
+    window.addEventListener(`keydown`, onKeys);
+    onScopeDispose(() => window.removeEventListener(`keydown`, onKeys));
+}
 // Nothing here makes a link of an archive's insides, or of a copy that is not the workspace's own.
 const send = computed(() => workspaceSend([{ path, type: `file`, size: entryAt(path)?.size }], viewScope.value, viewAgent.value === undefined && !inArchive.value));
 // The file's own bytes are worth offering beside its text wherever they aren't already on screen as text.

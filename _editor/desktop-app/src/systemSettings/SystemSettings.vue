@@ -21,6 +21,7 @@ import InputPane from "./InputPane.vue";
 import LockPane from "./LockPane.vue";
 import NetworkPane from "./NetworkPane.vue";
 import PowerPane from "./PowerPane.vue";
+import PrintersPane from "./PrintersPane.vue";
 import SandboxesPane from "./SandboxesPane.vue";
 import SettingsIndex from "./SettingsIndex.vue";
 import SoundPane from "./SoundPane.vue";
@@ -41,6 +42,7 @@ const PANES: Readonly<Record<SettingsSection, Component>> = {
     sound: SoundPane,
     displays: DisplaysPane,
     input: InputPane,
+    printers: PrintersPane,
     power: PowerPane,
     clock: ClockPane,
     lock: LockPane,

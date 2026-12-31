@@ -47,6 +47,7 @@ pub mod pinned;
 pub mod pinned_apps;
 mod pinned_site;
 pub mod playing;
+pub mod printing;
 pub mod programs;
 mod reading;
 mod rest;
@@ -293,6 +294,8 @@ pub struct Browser {
     asks: Mutex<Asks>,
     /// Names and passwords sites ask for (logins.rs). Taken after the hosts, never before.
     logins: Mutex<logins::Logins>,
+    /// What is being printed (printing.rs). Taken after the hosts, never before.
+    printing: Mutex<printing::Printing>,
     /// What plays in its tabs (playing.rs). Taken after the hosts, never before.
     playing: Mutex<playing::Playing>,
     /// Films that go on in a small window (small.rs). Taken after the hosts, never before.
@@ -346,6 +349,7 @@ impl Browser {
         let (folder, kept, state) = engine::vault::settle(app, folder);
         #[cfg(not(target_os = "linux"))]
         let kept = folder.clone();
+        printing::begin(&folder);
         let base = app.state::<crate::state::AppState>().app_url();
         let profile = kept.join("profile");
         let mut session = Session::load(kept.join("session.json"), |sandbox| {
@@ -379,6 +383,7 @@ impl Browser {
             permissions: Mutex::new(Permissions::load(kept.join("permissions.json"))),
             asks: Mutex::default(),
             logins: Mutex::default(),
+            printing: Mutex::default(),
             playing: Mutex::default(),
             small: Mutex::new(small::Small::load(kept.join("small.json"))),
             busy: Mutex::default(),
@@ -489,6 +494,10 @@ impl Browser {
         self.asks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn printing(&self) -> MutexGuard<'_, printing::Printing> {
+        self.printing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn logins(&self) -> MutexGuard<'_, logins::Logins> {
         self.logins.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -554,6 +563,11 @@ pub struct State {
     asking: Option<Asking>,
     /// The site it is from, or the way to it, wants a name and a password.
     login: Option<logins::Login>,
+    /// The sheet over the page in front, which is to be printed (printing.rs), and whether a page can have one here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    printing: Option<printing::Shown>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    prints: bool,
     /// The site in front has a video that plays once the browser was started again (engine/protected.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     restart_plays: bool,
@@ -647,6 +661,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     let login = state
         .active
         .and_then(|tab| browser.logins().of(tab).cloned());
+    let printing = state.active.and_then(|tab| browser.printing().shown(tab));
     #[cfg(target_os = "linux")]
     let restart_plays = state
         .active
@@ -676,6 +691,8 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         takes_accounts: !state.private && accounts::offered(app, label),
         asking,
         login,
+        printing,
+        prints: printing::is_here(app),
         restart_plays,
         #[cfg(target_os = "linux")]
         h264: engine::openh264::of(&browser),
@@ -930,6 +947,7 @@ fn view_of(app: &AppHandle, id: u32) -> Option<View> {
 fn forget(app: &AppHandle, id: u32) {
     permissions::moved(app, id, None);
     logins::moved(app, id, None);
+    printing::page_gone(app, id);
     looks::page_gone(app, id);
     blocker::page_gone(app, id);
     app.state::<Browser>().hidden().page_gone(id);
@@ -1704,6 +1722,10 @@ pub enum Act {
     ResetZoom {
         id: u32,
     },
+    /// Its page is to be printed, as by the keys for it (printing.rs).
+    Print {
+        id: u32,
+    },
     /// Whether films go on in a small window as their tab is left (small.rs).
     Small {
         on: bool,
@@ -1859,6 +1881,7 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
                 pages::reset_zoom(&page);
             }
         }
+        Act::Print { id } if is_own(app, label, id) => printing::press(app, id),
         Act::Small { on } => small::turn(app, on),
         Act::Busy { id, rests } if is_own(app, label, id) => busy::answered(app, id, rests),
         Act::Hide { id, how } if is_own(app, label, id) => {
@@ -2234,6 +2257,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::FindStep { .. }
             | Act::FindEnd { .. }
             | Act::ResetZoom { .. }
+            | Act::Print { .. }
             | Act::Hide { .. }
             | Act::Busy { .. }
             | Act::Small { .. }

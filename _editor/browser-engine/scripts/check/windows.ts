@@ -95,6 +95,10 @@ interface Word {
     readonly host?: string;
     readonly proxy?: boolean;
     readonly popup?: boolean;
+    readonly print?: number;
+    readonly title?: string;
+    readonly pdf?: string | null;
+    readonly byHand?: boolean;
     readonly profile?: Profile;
     readonly wants?: readonly string[];
     readonly on?: boolean;
@@ -120,6 +124,9 @@ class App {
     readonly called: string[] = [];
     readonly ended: Promise<number | null>;
     isOver = false;
+    /** What is said of a page to be printed: what makes a download of it, or, where it waits for more, the file it goes to. */
+    prints = (word: Word): object =>
+        typeof word.pdf === "string" ? { yes: true } : { text: join(home, "saved", `${word.title?.replaceAll("/", "-")}.pdf`) };
     private readonly program: ChildProcess;
     private readonly wire: Duplex;
     private readonly waits = new Set<(word: Word) => void>();
@@ -183,6 +190,8 @@ class App {
             this.send({ do: "answer", ask: word.ask, status: 200, mime: "application/json" }, "null");
         } else if (word.about === "download") {
             this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
+        } else if (word.about === "print") {
+            this.send({ do: "answer", ask: word.ask, ...this.prints(word) });
         } else if (word.about === "files") {
             this.send({ do: "answer", ask: word.ask, files: [join(home, "Downloads", GIVEN)] });
         } else if (word.about === "request" && word.url?.includes(WARNED) === true) {
@@ -1399,6 +1408,15 @@ const ticks = (): ReadonlyMap<number, number> => {
     return all;
 };
 
+/** Waits until it `is`, as long as an answer may take. */
+const goes = async (what: string, is: () => boolean | Promise<boolean>): Promise<void> => {
+    for (const until = Date.now() + ANSWER_MS; !(await is()); await pause(100)) {
+        if (Date.now() > until) {
+            throw new Error(`waited for ${what}`);
+        }
+    }
+};
+
 /** The person signed in to one site three times over: as they are everywhere, and with two other accounts. */
 const accounts = async (begins: () => App, at: string): Promise<void> => {
     const [one, two] = [{ account: 1 }, { account: 2 }];
@@ -1406,14 +1424,6 @@ const accounts = async (begins: () => App, at: string): Promise<void> => {
     const SIGNED = "[document.cookie, localStorage.getItem('who')].join()";
     const signIn = async (app: App, page: number, who: string): Promise<unknown> =>
         await app.run(page, `document.cookie = "who=${who}; max-age=9999"; localStorage.setItem("who", "${who}")`);
-    const goes = async (what: string, is: () => boolean): Promise<void> => {
-        for (const until = Date.now() + ANSWER_MS; !is(); await pause(100)) {
-            if (Date.now() > until) {
-                throw new Error(`waited for ${what}`);
-            }
-        }
-    };
-
     const before = begins();
     await comesUp(before);
     before.send({ do: "others", profile: one, open: [] });
@@ -1491,6 +1501,139 @@ const accounts = async (begins: () => App, at: string): Promise<void> => {
     });
 };
 
+/** How large each page of `pdf` is, in millimetres. */
+const sheetsOf = (pdf: string): readonly string[] =>
+    [...pdf.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/gu)].map(([, ...size]) =>
+        size.map((points) => Math.round((Number(points) * 25.4) / 72)).join("x"),
+    );
+
+/** Pages printed as on Intentic OS, where the app says what becomes of each. */
+const printing = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
+    const isAsk = ({ about }: Word): boolean => about === "print";
+    /** The next word there `is` after what `then` did. */
+    const next = (what: string, is: (word: Word) => boolean, then: () => unknown): Promise<Word> => {
+        const from = app.words.length;
+        void then();
+        return app.until(what, (word) => is(word) && app.words.indexOf(word) >= from);
+    };
+    const made = (file: string, then: () => unknown): Promise<Word> =>
+        next(`${file} to be laid out`, ({ say, path, state }) => say === "fetched" && path === file && state !== "going", then);
+    const keep = app.prints;
+    await check("a page printed is a PDF among the downloads", async () => {
+        await app.run(1, "document.title = 'A page, 1/2'; setTimeout(print)");
+        const { path = "" } = await app.until("the page's PDF", ({ say, state }) => say === "fetched" && state === "done");
+        const { title, popup, pdf, byHand } = app.words.findLast(isAsk) ?? {};
+        printed = readFileSync(path);
+        const isAsked = title === "A page, 1/2" && popup === false && pdf === null && byHand === false;
+        return isAsked && path.endsWith("/A page, 1-2.pdf") && sheetsOf(printed.toString("latin1")).every((sheet) => sheet === "210x297");
+    });
+    const file = (name: string): string => join(home, "saved", name);
+    // A sheet of the app's is up: it is laid out once at once, and again as the person says.
+    const sheet = { width: 100, height: 150, across: false, ground: false };
+    app.prints = (word) => ({ yes: true, text: file(`${word.print}.pdf`), sheet });
+    await check("one that waits on the person is laid out on the paper they say, as often as they do, until it has gone on", async () => {
+        // Its own paper holds until they say another.
+        await app.run(1, "document.head.insertAdjacentHTML('beforeend', '<style>@page { size: 120mm 80mm }</style>')");
+        const asked = await next("it to be asked", isAsk, () => app.send({ do: "print", page: 1 }));
+        const { print = 0, byHand } = asked;
+        await app.until("the first", ({ path, state }) => path === file(`${print}.pdf`) && state === "done");
+        const first = sheetsOf(readFileSync(file(`${print}.pdf`), "latin1"));
+        const lay = (name: string, more: object): Promise<Word> =>
+            made(file(name), () => app.send({ do: "layOut", print, path: file(name), sheet: { ...sheet, ...more } }));
+        await lay("across.pdf", { width: 215.9, height: 279.4, across: true });
+        const second = sheetsOf(readFileSync(file("across.pdf"), "latin1"));
+        app.send({ do: "go", page: 1, url: `${at}/?printed` });
+        await app.until("it to go on", ({ say, page, url }) => say === "address" && page === 1 && url?.endsWith("/?printed") === true);
+        const gone = await lay("gone.pdf", {});
+        app.send({ do: "printEnds", print });
+        const over = await lay("over.pdf", {});
+        const said = JSON.stringify([byHand, first[0], second[0], gone.state, over.state, existsSync(file("gone.pdf"))]);
+        if (said !== '[true,"120x80","279x216","failed","failed",false]') {
+            throw new Error(said);
+        }
+        return true;
+    });
+    await check("a window that prints itself and closes in one breath is there until it was printed", async () => {
+        const writes = `(() => {
+            const own = open("", "", "width=500,height=500");
+            own.document.write("<title>Receipt</title><h1>Paid</h1>");
+            own.document.close();
+            own.onpagehide = () => (globalThis.isGone = true);
+            own.print();
+            own.close();
+            return own.closed;
+        })()`;
+        let isClosed: unknown;
+        const { print = 0, title, popup } = await next("it to be asked", isAsk, async () => (isClosed = await app.run(1, writes)));
+        await app.until("its PDF", ({ path, state }) => path === file(`${print}.pdf`) && state === "done");
+        await made(file("again.pdf"), () => app.send({ do: "layOut", print, path: file("again.pdf"), sheet }));
+        const before = await app.run(1, "globalThis.isGone === true");
+        app.send({ do: "printEnds", print });
+        await goes("the window to go", async () => (await app.run(1, "globalThis.isGone === true")) === true);
+        const said = JSON.stringify([title, popup, before, readFileSync(file("again.pdf")).length > 1000]);
+        if (said !== '["Receipt",true,false,true]') {
+            throw new Error(`${said}, closed: ${String(isClosed)}`);
+        }
+        return true;
+    });
+    await check("a sandbox's page has a window printed that nobody sees", async () => {
+        app.send({ do: "page", window: WINDOW, page: 4, profile: "workspace", ground: 0xffffffff, keeps: at });
+        app.send({ do: "go", page: 4, url: `${at}/beside` });
+        await app.until("it to be there", ({ say, page, loading }) => say === "loading" && page === 4 && loading === false);
+        const writes = `(() => {
+            const own = open("about:blank#intentic-print", "", "popup");
+            own.document.write("<title>notes.md</title><h1>Notes</h1>");
+            own.document.close();
+            own.print();
+            own.close();
+        })()`;
+        const seen = (): string =>
+            screen === "x11"
+                ? spawnSync("xdotool", ["search", "--onlyvisible", "--name", "."], { env: { ...process.env, ...env } }).stdout.toString()
+                : "";
+        const before = seen();
+        const { print = 0, title, page } = await next("it to be asked", isAsk, () => app.run(4, writes));
+        const { state } = await app.until("its PDF", ({ path }) => path === file(`${print}.pdf`));
+        const isUnseen = seen() === before;
+        app.send({ do: "printEnds", print });
+        app.send({ do: "closePage", page: 4 });
+        const said = JSON.stringify([title, page, state, isUnseen]);
+        if (said !== '["notes.md",4,"done",true]') {
+            throw new Error(said);
+        }
+        return true;
+    });
+    app.prints = keep;
+    // Pressed as a person does, by the viewer's own button and by the keyboard, which only X11 lets a test do.
+    if (screen !== "x11") {
+        return;
+    }
+    const viewer = { print: { x: 932, y: 28 }, page: { x: 600, y: 400 } };
+    await app.open(2, `${at}/words.pdf`);
+    app.lay(2, true);
+    for (const [name, press] of [
+        ["button", [viewer.print]],
+        ["keyboard", [viewer.page, "ctrl+p"]],
+    ] as const) {
+        await check(`a PDF printed by the ${name} is that PDF, and no picture of what shows it`, async () => {
+            await pause(2500);
+            const from = app.words.length;
+            const isKept = (word: Word): boolean => word.say === "fetched" && word.state === "done" && app.words.indexOf(word) >= from;
+            for (const one of press) {
+                const said =
+                    typeof one === "string"
+                        ? ["key", one]
+                        : ["mousemove", `${AREA.x + PLACE.x + one.x}`, `${AREA.y + PLACE.y + one.y}`, "click", "1"];
+                spawnSync("xdotool", said, { env: { ...process.env, ...env } });
+                await pause(500);
+            }
+            const { path = "" } = await app.until("the PDF", isKept);
+            const { pdf, byHand } = app.words.findLast(isAsk) ?? {};
+            return path.endsWith("/words.pdf") && readFileSync(path).equals(printed) && pdf === `${at}/words.pdf` && byHand === (name === "keyboard");
+        });
+    }
+};
+
 /** The program as it is on Intentic OS, where it sees none of the person's files and no printer. */
 const apart = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
     writeFileSync(join(home, "Downloads", GIVEN), "of the person's");
@@ -1564,38 +1707,7 @@ const apart = async (app: App, at: string, env: Record<string, string>): Promise
         return names === "undefined" && heard.filter((one) => one === true).length === 10 && new Set(links).size === 10;
     });
     await check("a page is told that it cannot write into files", async () => (await app.run(1, "typeof showSaveFilePicker")) === "undefined");
-    await check("a page printed is a PDF among the downloads", async () => {
-        await app.run(1, "document.title = 'A page, 1/2'; setTimeout(print)");
-        const { path = "" } = await app.until("the page's PDF", ({ say, state }) => say === "fetched" && state === "done");
-        printed = readFileSync(path);
-        return path.endsWith("/A page, 1-2.pdf") && printed.subarray(0, 5).toString() === "%PDF-";
-    });
-    // Pressed as a person does, by the viewer's own button and by the keyboard, which only X11 lets a test do.
-    if (screen === "x11") {
-        const viewer = { print: { x: 932, y: 28 }, page: { x: 600, y: 400 } };
-        await app.open(2, `${at}/words.pdf`);
-        app.lay(2, true);
-        for (const [name, press] of [
-            ["button", [viewer.print]],
-            ["keyboard", [viewer.page, "ctrl+p"]],
-        ] as const) {
-            await check(`a PDF printed by the ${name} is that PDF, and no picture of what shows it`, async () => {
-                await pause(2500);
-                const from = app.words.length;
-                const isKept = (word: Word): boolean => word.say === "fetched" && word.state === "done" && app.words.indexOf(word) >= from;
-                for (const one of press) {
-                    const said =
-                        typeof one === "string"
-                            ? ["key", one]
-                            : ["mousemove", `${AREA.x + PLACE.x + one.x}`, `${AREA.y + PLACE.y + one.y}`, "click", "1"];
-                    spawnSync("xdotool", said, { env: { ...process.env, ...env } });
-                    await pause(500);
-                }
-                const { path = "" } = await app.until("the PDF", isKept);
-                return path.endsWith("/words.pdf") && readFileSync(path).equals(printed);
-            });
-        }
-    }
+    await printing(app, at, env);
     app.send({ do: "quit" });
     await app.ended;
 };

@@ -203,6 +203,25 @@ test "os settings verbs parse as their callers spell them" {
             ),
             ("display brightness --json", .Display(.Brightness { level: .None, json: true })),
             ("display brightness 40", .Display(.Brightness { level: .Some("40"), json: false })),
+            ("printers status --json", .Printers(.Status { json: true })),
+            ("printers look --json", .Printers(.Look { seconds: 5, follow: false, json: true })),
+            ("printers look --seconds 12 --follow", .Printers(.Look { seconds: 12, follow: true, json: false })),
+            ("printers add ipp://192.168.1.40:631/ipp/print --json", .Printers(.Add { address: "ipp://192.168.1.40:631/ipp/print", json: true })),
+            ("printers remove hp-envy-5530", .Printers(.Remove { id: "hp-envy-5530" })),
+            ("printers prefer hp-envy-5530", .Printers(.Prefer { id: "hp-envy-5530" })),
+            ("printers cancel 14", .Printers(.Cancel { job: 14 })),
+            ("printers print a.pdf", .Printers(.Print { file: "a.pdf", how: OsPrint {}, json: false })),
+            (
+                "printers print --json --printer desk --copies 2 --pages 1-3,5 --color off --sides long --paper iso_a4_210x297mm --title=-Invoice -- -a.pdf",
+                .Printers(.Print {
+                    file: "-a.pdf"
+                    how: OsPrint {
+                        printer: .Some("desk"), copies: .Some(2), pages: .Some("1-3,5"), color: .Some(false), sides: .Some("long")
+                        paper: .Some("iso_a4_210x297mm"), title: .Some("-Invoice")
+                    }
+                    json: true
+                }),
+            ),
             ("bluetooth status --json", .Bluetooth(.Status { json: true })),
             ("bluetooth on", .Bluetooth(.On)),
             ("bluetooth off", .Bluetooth(.Off)),
@@ -262,6 +281,10 @@ test "os settings verbs parse as their callers spell them" {
             "os display set",
             "os keyboard set",
             "os bluetooth scan --seconds 0",
+            "os printers print",
+            "os printers print a.pdf --copies 0",
+            "os printers print a.pdf --sides both",
+            "os printers cancel x",
             "os bluetooth pair",
             "os bluetooth forget",
         ]) == ""

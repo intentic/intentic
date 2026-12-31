@@ -161,9 +161,9 @@ export const icOsRebootArgs = (): string[] => ["os", "reboot"];
 export const icOsChannelArgs = (channel: IntenticOsChannel): string[] => ["os", "channel", IntenticOsChannelSchema.parse(channel)];
 
 // THE MACHINE'S OWN SETTINGS (2026-10-16): the network, the sound, the screen, the keyboard and the drives a person plugs
-// in, each a verb of `ic os`. The pointer, the clock, the screen's rest, Bluetooth, the brightness and what a game gets are
-// in files beside this one (intentic-os-pointer.ts, intentic-os-clock.ts, intentic-os-power.ts, intentic-os-bluetooth.ts,
-// intentic-os-brightness.ts, intentic-os-games.ts). The desktop app's System settings, its status bar and the machine agent's tools all read
+// in, each a verb of `ic os`. The pointer, the clock, the screen's rest, Bluetooth, the printers, the brightness and what
+// a game gets are in files beside this one (intentic-os-pointer.ts, intentic-os-clock.ts, intentic-os-power.ts,
+// intentic-os-bluetooth.ts, intentic-os-printers.ts, intentic-os-brightness.ts, intentic-os-games.ts). The desktop app's System settings, its status bar and the machine agent's tools all read
 // these shapes, so a person and the agent in the machine's own sandbox change the same things the same way ("connect to
 // the guest Wi-Fi"). ic asks the system itself, WirePlumber and sway for them: nothing that calls ic speaks to those.
 
@@ -343,6 +343,7 @@ export const IntenticOsSettingsSectionSchema = z.enum([
     "sound",
     "displays",
     "input",
+    "printers",
     "clock",
     "power",
     "games",

@@ -8,7 +8,7 @@ namespace base
 
 const NOTES: str = "/run/udev/data"
 /// The kinds of device somebody here asks about.
-const TOLD: [str; 5] = ["input", "drm", "sound", "video4linux", "backlight"]
+const TOLD: [str; 6] = ["input", "drm", "sound", "video4linux", "backlight", "usb"]
 
 /// Notes on everything there is, before a program can ask.
 pub fn note_devices() needs { Kernel } {

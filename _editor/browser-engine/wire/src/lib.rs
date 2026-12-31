@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 16;
+pub const SPEAKS: u32 = 17;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -127,6 +127,18 @@ pub struct Runs {
     pub processes: Vec<u32>,
 }
 
+/// What a printed page is laid out on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Sheet {
+    /// In millimetres, as the paper stands upright.
+    pub width: f64,
+    pub height: f64,
+    /// The page lies on its side on it.
+    pub across: bool,
+    /// The colours and pictures behind its words come along, which a page is printed without otherwise.
+    pub ground: bool,
+}
+
 /// What an ask is answered with. Each kind reads what it asked for and nothing else.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,6 +155,8 @@ pub struct Reply {
     pub password: Option<String>,
     /// What the person picked for a page.
     pub files: Vec<String>,
+    /// What a printed page is laid out on; none said, A4.
+    pub sheet: Option<Sheet>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +257,22 @@ pub enum Order {
     /// The download that goes to this file is not wanted any more, and nothing of it is left there.
     StopFetch {
         path: String,
+    },
+    /// The page is printed, as by the keys for it: an [`About::Print`].
+    Print {
+        page: u32,
+    },
+    /// What `print` asked to have printed is laid out once more, on this `sheet` and into this file, whatever sheet the page
+    /// says for itself. Not once the page has gone on to another address: it is said to have failed, and what there was of
+    /// it stays.
+    LayOut {
+        print: u64,
+        path: String,
+        sheet: Sheet,
+    },
+    /// Nothing more is laid out of `print`, printed or not.
+    PrintEnds {
+        print: u64,
     },
     /// The page's developer tools, on what is at this point of it.
     Inspect {
@@ -376,11 +406,27 @@ pub enum About {
         origin: String,
         wants: Vec<Cow<'static, str>>,
     },
-    /// Something a page hands over to keep; of no address where the engine made it, a page printed.
+    /// Something a page hands over to keep; of no address where the engine made it, a form of a PDF filled in.
     Download {
         page: u32,
         url: String,
         name: String,
+    },
+    /// The page is to be printed, by the person or by its own script. Only where the program was started with `--picks`;
+    /// elsewhere the engine asks by itself. Answered with a file, it is laid out into that ([`Word::Fetched`] says when),
+    /// and with a yes besides it is kept as it is for [`Order::LayOut`] until [`Order::PrintEnds`]. Of a `pdf` nothing is
+    /// laid out: a yes fetches it as it is, a download like any other. Answered with neither, it was not asked for.
+    Print {
+        page: u32,
+        /// Counted by the engine, so that one page's are told apart.
+        print: u64,
+        /// It is the window's that page opened, and not the page's own.
+        popup: bool,
+        title: String,
+        /// The address of the PDF that is all of it.
+        pdf: Option<String>,
+        /// The person pressed the keys for it.
+        by_hand: bool,
     },
     /// Files a page asks the person for: one, `many`, or all in a `folder`. Only where the program was started with
     /// `--picks`; elsewhere the engine asks by itself.
@@ -633,7 +679,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (16, "20db9af03a522664")
+            (17, "3c59284b1ddd947e")
         );
     }
 

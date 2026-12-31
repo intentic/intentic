@@ -25,11 +25,17 @@ import type {
     IntenticOsPointerDevice,
     IntenticOsPointerStatus,
 } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import type {
+    IntenticOsNearbyPrinters,
+    IntenticOsPrinted,
+    IntenticOsPrinters,
+    IntenticOsPrintOptions,
+} from "@intentic/sandbox-contract/schemas/intentic-os-printers";
 import type { IntenticOsTelemetry, IntenticOsUsage } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, sound, screens, keyboard,
+/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, printers, sound, screens, keyboard,
    pointer, power, clock, usage, games and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
    them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
@@ -111,6 +117,19 @@ export const osBluetoothPairStop = (): Promise<void> => invoke(`os_bluetooth_pai
 export const osBluetoothConnect = (address: string): Promise<void> => invoke(`os_bluetooth_connect`, { address });
 export const osBluetoothDisconnect = (address: string): Promise<void> => invoke(`os_bluetooth_disconnect`, { address });
 export const osBluetoothForget = (address: string): Promise<void> => invoke(`os_bluetooth_forget`, { address });
+
+export const osPrintersStatus = async (): Promise<IntenticOsPrinters | null> =>
+    (await invoke<IntenticOsPrinters | null>(`os_printers_status`)) ?? null;
+/** Answered after `seconds` (1 to 60) with what is on the network and plugged in. */
+export const osPrintersLook = (seconds: number): Promise<IntenticOsNearbyPrinters> => invoke(`os_printers_look`, { seconds });
+/** `address` is one from a look, or a host or an IP address. */
+export const osPrintersAdd = (address: string): Promise<void> => invoke(`os_printers_add`, { address });
+export const osPrintersRemove = (id: string): Promise<void> => invoke(`os_printers_remove`, { id });
+export const osPrintersPrefer = (id: string): Promise<void> => invoke(`os_printers_prefer`, { id });
+export const osPrintersCancel = (job: number): Promise<void> => invoke(`os_printers_cancel`, { job });
+/** `page` is a PNG in base64: the app prints pictures a page drew, never a file it names. */
+export const osPrintersTestPage = (page: string, options: IntenticOsPrintOptions): Promise<IntenticOsPrinted> =>
+    invoke(`os_printers_test_page`, { page, options });
 
 export const osSoundStatus = async (): Promise<IntenticOsSoundStatus | null> =>
     (await invoke<IntenticOsSoundStatus | null>(`os_sound_status`)) ?? null;

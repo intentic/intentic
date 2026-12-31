@@ -20,6 +20,10 @@
             "types": "./src/load/liveSwap.ts",
             "default": "./src/load/liveSwap.ts"
         },
+        "./pdfjs": {
+            "types": "./src/pdfjs/pdfjs.ts",
+            "default": "./src/pdfjs/pdfjs.ts"
+        },
         "./sheet-grid": {
             "types": "./src/SheetGrid.vue",
             "default": "./src/SheetGrid.vue"

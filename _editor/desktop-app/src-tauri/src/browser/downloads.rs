@@ -424,6 +424,7 @@ pub fn heard(app: &AppHandle, file: &Path, received: u64, total: Option<u64>, st
 #[cfg(target_os = "linux")]
 pub fn broke(app: &AppHandle) {
     app.state::<Browser>().downloads().broke();
+    super::printing::broke(app);
     tell(app);
 }
 

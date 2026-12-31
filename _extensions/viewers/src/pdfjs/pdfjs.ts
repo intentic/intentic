@@ -18,6 +18,7 @@
 
 type PdfjsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 type PdfjsViewer = typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
+export type PdfDocument = import("pdfjs-dist/legacy/build/pdf.mjs").PDFDocumentProxy;
 
 export interface Pdfjs {
     readonly lib: PdfjsLib;
@@ -62,20 +63,42 @@ class BundledData {
 // The options every document opens with: the bundled data above, and nothing that runs the PDF's own scripts.
 export const DOCUMENT_OPTIONS = { BinaryDataFactory: BundledData, useWorkerFetch: false, enableXfa: false } as const;
 
-// one load of a 2 MB library for the window, shared by every PDF pane; cleared when it fails.
-let loaded: Promise<Pdfjs> | undefined;
+// One load for the window, shared by all who ask. A failed one (a chunk gone after a redeploy, a dropped connection) is not
+// kept, so the next PDF tries again.
+const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
+    let loaded: Promise<T> | undefined;
+    return () => {
+        if (loaded === undefined) {
+            const attempt = load();
+            loaded = attempt;
+            attempt.then(undefined, () => {
+                if (loaded === attempt) {
+                    loaded = undefined;
+                }
+            });
+            return attempt;
+        }
+        return loaded;
+    };
+};
 
 // The workers and the stylesheet come in as addresses and text, imported here rather than at the top so none of it is
 // in the chunk that only registers the viewer.
-const load = async (): Promise<Pdfjs> => {
-    const [lib, { default: workerUrl }, { default: rendererUrl }, { default: viewerCss }] = await Promise.all([
+
+/** The 2 MB library alone, for who draws the pages themselves. */
+export const loadPdfjsLib = once(async (): Promise<PdfjsLib> => {
+    const [lib, { default: workerUrl }, { default: rendererUrl }] = await Promise.all([
         import(`pdfjs-dist/legacy/build/pdf.mjs`),
         import(`pdfjs-dist/legacy/build/pdf.worker.min.mjs?url`),
         import(`pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url`),
-        import(`pdfjs-dist/legacy/web/pdf_viewer.css?inline`),
     ]);
     lib.GlobalWorkerOptions.workerSrc = workerUrl;
     lib.GlobalWorkerOptions.rendererSrc = rendererUrl;
+    return lib;
+});
+
+export const loadPdfjs = once(async (): Promise<Pdfjs> => {
+    const [lib, { default: viewerCss }] = await Promise.all([loadPdfjsLib(), import(`pdfjs-dist/legacy/web/pdf_viewer.css?inline`)]);
     Object.assign(globalThis, { pdfjsLib: lib });
     const viewer = await import(`pdfjs-dist/legacy/web/pdf_viewer.mjs`);
     const style = document.createElement(`style`);
@@ -86,19 +109,4 @@ const load = async (): Promise<Pdfjs> => {
     style.textContent = viewerCss.replaceAll(`:root`, `.pdf-reader`).replaceAll(/color-scheme:\s*light dark;/g, ``);
     document.head.append(style);
     return { lib, viewer };
-};
-
-// A failed load (a chunk gone after a redeploy, a dropped connection) is not kept, so the next PDF tries again.
-export const loadPdfjs = (): Promise<Pdfjs> => {
-    if (loaded === undefined) {
-        const attempt = load();
-        loaded = attempt;
-        attempt.then(undefined, () => {
-            if (loaded === attempt) {
-                loaded = undefined;
-            }
-        });
-        return attempt;
-    }
-    return loaded;
-};
+});

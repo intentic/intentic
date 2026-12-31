@@ -1,0 +1,55 @@
+namespace ipp
+
+/// A message with a value of every kind there is.
+priv fn full() -> Message {
+    let m = asking(GET_PRINTER, [is("printer-uri", uri("ipp://localhost/printers/desk")), words("requested-attributes", ["all", "media-col-database"])])
+    m.groups.push(Group {
+        tag: PRINTER
+        attributes: [
+            is("printer-state", named(3)), are("marker-levels", [number(70), number(-3), number(100)]), is("color-supported", .Yes { yes: true }),
+            is("copies-supported", .Span { from: 1, to: 99 }), is("printer-name", name("Zażółć")),
+            is("media-col-default", .Members { all: [
+                is("media-size", .Members { all: [is("x-dimension", number(21000)), is("y-dimension", number(29700))] }), words("media-source", ["main", "tray-2"]),
+            ] }),
+            is("printer-more-info", .Other { tag: 0x13 }),
+        ]
+    })
+    m
+}
+
+test "a message comes back as it was" {
+    let m = full()
+    let back = parse(m.bytes().view_of())?
+    assert back == m && back.worked()
+    let printer = back.first(PRINTER)
+    assert printer.numbers("marker-levels") == [70, -3, 100] && printer.number("printer-state") == .Some(3)
+    assert printer.yes("color-supported") && printer.text("printer-name") == "Zażółć" && printer.text("nothing") == ""
+    assert back.first(OPERATION).texts("requested-attributes") == ["all", "media-col-database"] && back.all(JOB).is_empty()
+}
+
+test "a message cut short anywhere is refused, and a changed byte never reads past the end" {
+    let whole = full().bytes()
+    for n in 0..whole.len() { assert (try parse(whole.view_of()[..n])) is .Err(_) }
+    for i in 0..whole.len() {
+        for b in [0u8, 1u8, 0x34u8, 0x37u8, 0x4au8, 0xffu8] {
+            let changed = std.bytes.Bytes.new()
+            changed.push_bytes(whole.view_of())
+            changed.set(i, b)
+            let _ = try parse(changed.view_of())
+        }
+    }
+}
+
+test "values in values end somewhere" {
+    let deep: Value = number(1)
+    for _ in 0..DEEPEST + 1 { deep = .Members { all: [is("a", deep.clone())] } }
+    let m = asking(GET_JOBS, [is("nest", deep)])
+    assert (try parse(m.bytes().view_of())) is .Err(_)
+}
+
+test "a name with its language in front is the name" {
+    // 1.1, ok, one group, one attribute: nameWithLanguage "en" "Desk".
+    let b: Vec<u8> = [1, 1, 0, 0, 0, 0, 0, 1, 4, 0x36, 0, 1, 'n', 0, 10, 0, 2, 'e', 'n', 0, 4, 'D', 'e', 's', 'k', 3]
+    let m = parse(b)?
+    assert m.version == 11 && m.first(PRINTER).text("n") == "Desk"
+}

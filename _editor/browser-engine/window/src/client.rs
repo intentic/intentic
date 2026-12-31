@@ -5,6 +5,7 @@ use crate::asks::{ask, ask_now};
 use crate::assets::{Answers, Given, is_own};
 use crate::fetches::{self, Downloads};
 use crate::menu;
+use crate::popup;
 use crate::prints;
 use crate::profiles;
 use crate::strays::Tools;
@@ -111,8 +112,9 @@ wrap_browser_view_delegate! {
                 return 0;
             }
             match popup {
-                Some(popup) => {
-                    crate::popup::open(popup);
+                Some(view) => {
+                    let is_seen = !matches!(self.whose, Who::Page(page) if !popup::are_seen(page));
+                    popup::open(view, is_seen);
                     1
                 }
                 None => 0,
@@ -325,8 +327,9 @@ wrap_life_span_handler! {
         }
 
         // The engine closes a whole window with a page that closes itself, which is only right for a window of its own.
-        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
-            i32::from(!matches!(self.whose, Who::Popup(_)))
+        // And one that is being printed stays, out of sight, until that is over.
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            i32::from(!matches!(self.whose, Who::Popup(_)) || browser.is_some_and(|browser| prints::holds(browser)))
         }
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
@@ -420,7 +423,7 @@ wrap_display_handler! {
                         say(Word::Title { page, title });
                     }
                 }
-                Some(Who::Popup(_)) => crate::popup::titled(browser, title),
+                Some(Who::Popup(_)) => popup::titled(browser, title),
                 _ => {}
             }
         }
@@ -1103,7 +1106,7 @@ wrap_keyboard_handler! {
                 (code, true, _, false) if SMALLER.contains(&code) => host.zoom(ZoomCommand::OUT),
                 (code, true, false, false) if AS_MADE.contains(&code) => host.zoom(ZoomCommand::RESET),
                 (F12, false, false, false) | (0x49, true, true, false) => inspect(browser, None),
-                (0x50, true, false, false) => host.print(),
+                (0x50, true, false, false) => prints::print(browser),
                 _ => return 0,
             }
             1

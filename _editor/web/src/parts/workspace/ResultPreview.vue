@@ -36,7 +36,7 @@ const print = async (): Promise<void> => {
     actionError.value = undefined;
     try {
         if (host.value !== undefined) {
-            await printRendered(host.value);
+            await printRendered(host.value, basename(props.path));
         }
     } catch {
         actionError.value = t(`workspace.results.printFailed`);

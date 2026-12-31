@@ -451,6 +451,7 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
             :src="src"
             alt=""
             draggable="false"
+            data-print-picture
             class="absolute left-0 top-0 max-w-none origin-top-left"
             :class="{ 'image-checker': coarse }"
             :style="imageStyle"

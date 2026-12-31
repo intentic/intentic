@@ -438,6 +438,7 @@
                 "sound": "Sound",
                 "displays": "Displays",
                 "input": "Keyboard and pointer",
+                "printers": "Printers",
                 "power": "Power",
                 "clock": "Date and time",
                 "lock": "Screen lock",
@@ -461,6 +462,9 @@
                 "bluetoothOn": "On",
                 "connected": "{count} device connected | {count} devices connected",
                 "noBluetooth": "No adapter",
+                "printing": "Printing {name}",
+                "notPrinted": "Couldn't print {name}",
+                "noPrinter": "None added",
                 "lock": "On",
                 "darkAfter": "Screen off after {count} minute | Screen off after {count} minutes",
                 "neverDark": "Screen stays on",
@@ -739,6 +743,57 @@
                 "computer": "Computer",
                 "screen": "Screen",
                 "other": "Device"
+            }
+        },
+        "printers": {
+            "ready": "Ready",
+            "printing": "Printing",
+            "away": "Off or out of reach. What you print waits for it.",
+            "unplugged": "Off or unplugged. What you print waits for it.",
+            "problem": {
+                "no-paper": "Out of paper",
+                "jam": "Paper jam",
+                "ink-low": "Ink or toner is low",
+                "ink-out": "Out of ink or toner",
+                "open": "A cover is open",
+                "other": "The printer needs a look"
+            },
+            "usb": "USB",
+            "network": "Network",
+            "preferred": "Default",
+            "some": "Some left",
+            "moreOf": "More for {name}",
+            "testPage": "Print a test page",
+            "prefer": "Make default",
+            "remove": "Remove",
+            "removeTitle": "Remove {name}?",
+            "removeWaiting": "{count} document still waits for it and won't be printed. | {count} documents still wait for it and won't be printed.",
+            "cancelOf": "Cancel {name}",
+            "removeOf": "Remove {name}",
+            "failed": {
+                "password": "Couldn't be printed: the file needs a password. Save a copy without one and print that.",
+                "other": "Couldn't be printed: the file is damaged, or of a kind this system can't read."
+            },
+            "add": "Add a printer",
+            "addIt": "Add",
+            "addOf": "Add {name}",
+            "looking": "Looking…",
+            "lookAgain": "Look again",
+            "help": "Switch the printer on and connect it to this network, or plug it in. It then shows up here.",
+            "noDriver": "Can't be used here: it needs a driver this system doesn't have.",
+            "typed": "Not listed? Type its address.",
+            "couldNot": {
+                "read": "The printers couldn't be read",
+                "look": "Couldn't look for printers",
+                "add": "Couldn't add {name}",
+                "remove": "Couldn't remove {name}",
+                "prefer": "Couldn't make {name} the default",
+                "cancel": "Couldn't cancel {name}",
+                "test": "Couldn't print a test page on {name}"
+            },
+            "test": {
+                "title": "Test page",
+                "reads": "If you can read this line, the printer works."
             }
         },
         "sound": {
@@ -1115,6 +1170,7 @@
                 "network": "Network",
                 "ended": "Services that ended",
                 "power": "Battery and power",
+                "printing": "Printing",
                 "another": "Another program",
                 "machineAgent": "Machine agent",
                 "askingDocker": "Requests to Docker",

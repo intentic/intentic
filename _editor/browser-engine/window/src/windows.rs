@@ -7,6 +7,7 @@
 
 use crate::client::{self, Shut};
 use crate::fetches;
+use crate::prints;
 use crate::profiles;
 use crate::shades;
 use crate::ui::{later, on_ui};
@@ -1086,6 +1087,7 @@ pub fn close_page(id: u32) {
     if let Some(was) = &was {
         self::gone(was.identifier());
         client::unheard(was.identifier());
+        prints::left(was.identifier());
     }
     // The page ends with what holds it, once nothing else does: asked to close, it would close its whole window.
     if let (Some(holds), Some(all)) = (gone.and_then(|gone| gone.holds), all) {
@@ -1137,6 +1139,7 @@ pub fn end() {
         std::mem::take(&mut shell.fetching)
     });
     drop(fetching);
+    prints::end();
     let windows: Vec<Window> = shell(|shell| {
         let held = shell.windows.values();
         held.map(|held| held.window.clone()).collect()

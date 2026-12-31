@@ -569,6 +569,7 @@ export type {
     LocalBrowserUnnamed,
     LocalBrowserWanted,
 } from "./localHost/localBrowserHost";
+export type { LocalPrinting, LocalPrints, LocalPrintSheet } from "./localHost/localPrinting";
 // Repair, the agent that runs on this computer outside every sandbox (localHost/localRepairHost.ts).
 export type { LocalRepairContext, LocalRepairHost, LocalRepairMessage, LocalRepairSession, LocalRepairTool } from "./localHost/localRepairHost";
 // This computer's own shells (localHost/localTerminalsHost.ts).

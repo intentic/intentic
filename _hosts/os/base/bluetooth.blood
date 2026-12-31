@@ -220,7 +220,7 @@ priv fn stop_radio(mut k: Kept, patience: u64) needs { Kernel } {
 }
 
 /// Has a program end, and ends it when it takes longer than `patience` milliseconds.
-priv fn stop_kept(mut k: Kept, patience: u64) needs { Kernel } {
+fn stop_kept(mut k: Kept, patience: u64) needs { Kernel } {
     if k.pid == 0 { return () }
     pidfd_kill(k.pidfd, SIGTERM)
     let until = now_ms() + patience
@@ -233,7 +233,7 @@ priv fn stop_kept(mut k: Kept, patience: u64) needs { Kernel } {
     gone(mut k)
 }
 
-priv fn gone(mut k: Kept) needs { Kernel } {
+fn gone(mut k: Kept) needs { Kernel } {
     close(k.pidfd)
     k.pid = 0
     k.pidfd = -1

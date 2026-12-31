@@ -3,6 +3,7 @@ import type { BrowsingForget, BrowsingHistory } from "@intentic/sandbox-contract
 import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { Component } from "vue";
 import type { SandboxPresence } from "../../../client/sandbox/wake/sandboxPresence";
+import type { LocalPrinting, LocalPrints } from "./localPrinting";
 
 /* INTENTIC BROWSER, AS THE APP KEEPS IT (2026-12-22, its src-tauri/src/browser.rs): the tabs
    whose pages run on this computer, each in a webview the app lays over the rectangle this page leaves for it. The page
@@ -517,6 +518,9 @@ export interface LocalBrowserState {
     readonly translation?: LocalBrowserTranslation;
     readonly asking?: LocalBrowserAsking | null;
     readonly login?: LocalBrowserLogin | null;
+    readonly printing?: LocalPrinting;
+    /** A page can be printed so here; elsewhere its engine has a dialog of its own, by the keys for it. */
+    readonly prints?: boolean;
     /** The site in front has a video, protected or H.264, and what plays such a one came only after this browser started
      *  (its browser/engine/protected.rs). */
     readonly restartPlays?: boolean;
@@ -586,6 +590,8 @@ export type LocalBrowserAct =
     | { readonly do: `findEnd`; readonly id: number }
     /** Its page as large as it was made. */
     | { readonly do: `resetZoom`; readonly id: number }
+    /** Its page is to be printed (`LocalBrowserState.printing`). */
+    | { readonly do: `print`; readonly id: number }
     | { readonly do: `small`; readonly on: boolean }
     /** Of a tab that keeps the computer at work: put it to sleep, or say no more of it. */
     | { readonly do: `busy`; readonly id: number; readonly rests: boolean }
@@ -925,6 +931,8 @@ export interface LocalBrowserHost {
     stopSharing(id: number): Promise<void>;
     /** The name and the password `login` wants; with neither, the site says itself what it does without them. */
     logIn(id: number, given?: { readonly name: string; readonly password: string }): Promise<void>;
+    /** What `LocalBrowserState.printing` is answered with. */
+    readonly prints: LocalPrints;
     /** The answer to `restartPlays`: this browser starts again with its windows and their tabs, `now` or when it next does. */
     restart(now: boolean): Promise<void>;
     /** Plays H.264, or not, from the browser's next start on. */

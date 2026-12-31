@@ -26,7 +26,7 @@ pub fn control_service() needs { Kernel, std.sys.Env } {
 }
 
 /// A socket that listens, for root and for whoever is in `group`.
-priv fn door(path: str, mode: u64, group: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
+fn door(path: str, mode: u64, group: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
     let _ = try unlink(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
     bind(fd, unix_address(path))?

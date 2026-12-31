@@ -162,6 +162,10 @@
             "work": 0.0067,
             "memory": 0.2
         },
+        "printing": {
+            "work": 0.0,
+            "memory": 0.1
+        },
         "programs/keeper": {
             "work": 0.0,
             "memory": 0.0

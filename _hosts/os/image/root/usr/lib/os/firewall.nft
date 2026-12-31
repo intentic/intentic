@@ -4,6 +4,13 @@
 table inet os
 delete table inet os
 table inet os {
+    # Who prints on this network is asked of everybody at once, and each printer answers for itself (`ic os printers`). So an
+    # answer comes from where nothing was sent, and is let in to the port that asked, for as long as that takes.
+    set asked { type inet_service; flags dynamic, timeout; size 64; timeout 10s; }
+    chain output {
+        type filter hook output priority filter; policy accept;
+        ip daddr 224.0.0.251 udp dport 5353 update @asked { udp sport }
+    }
     chain input {
         type filter hook input priority filter; policy drop;
         ct state established,related accept
@@ -12,6 +19,7 @@ table inet os {
         # Containers reach the host only for name resolution and time.
         iifname { "docker0", "br-*" } udp dport 53 accept
         iifname { "docker0", "br-*" } tcp dport 53 accept
+        udp sport 5353 udp dport @asked accept
         meta l4proto ipv6-icmp accept
         icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 20/second accept
     }

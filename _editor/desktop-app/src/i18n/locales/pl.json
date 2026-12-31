@@ -438,6 +438,7 @@
                 "sound": "Dźwięk",
                 "displays": "Ekrany",
                 "input": "Klawiatura i wskaźnik",
+                "printers": "Drukarki",
                 "power": "Zasilanie",
                 "clock": "Data i godzina",
                 "lock": "Blokada ekranu",
@@ -461,6 +462,9 @@
                 "bluetoothOn": "Włączony",
                 "connected": "{count} urządzenie połączone | {count} urządzenia połączone | {count} urządzeń połączonych",
                 "noBluetooth": "Brak adaptera",
+                "printing": "Drukuje {name}",
+                "notPrinted": "Nie wydrukowano {name}",
+                "noPrinter": "Brak dodanych",
                 "lock": "Włączona",
                 "darkAfter": "Ekran gaśnie po {count} minucie | Ekran gaśnie po {count} minutach | Ekran gaśnie po {count} minutach",
                 "neverDark": "Ekran nie gaśnie",
@@ -739,6 +743,57 @@
                 "computer": "Komputer",
                 "screen": "Ekran",
                 "other": "Urządzenie"
+            }
+        },
+        "printers": {
+            "ready": "Gotowa",
+            "printing": "Drukuje",
+            "away": "Wyłączona lub poza zasięgiem. Wydruki na nią czekają.",
+            "unplugged": "Wyłączona lub odłączona. Wydruki na nią czekają.",
+            "problem": {
+                "no-paper": "Brak papieru",
+                "jam": "Zacięty papier",
+                "ink-low": "Kończy się tusz lub toner",
+                "ink-out": "Brak tuszu lub tonera",
+                "open": "Otwarta pokrywa",
+                "other": "Sprawdź drukarkę"
+            },
+            "usb": "USB",
+            "network": "Sieć",
+            "preferred": "Domyślna",
+            "some": "Jeszcze jest",
+            "moreOf": "Więcej o {name}",
+            "testPage": "Wydrukuj stronę testową",
+            "prefer": "Ustaw jako domyślną",
+            "remove": "Usuń",
+            "removeTitle": "Usunąć {name}?",
+            "removeWaiting": "{count} dokument wciąż na nią czeka i nie zostanie wydrukowany. | {count} dokumenty wciąż na nią czekają i nie zostaną wydrukowane. | {count} dokumentów wciąż na nią czeka i nie zostanie wydrukowanych.",
+            "cancelOf": "Anuluj {name}",
+            "removeOf": "Usuń {name}",
+            "failed": {
+                "password": "Nie udało się wydrukować: plik wymaga hasła. Zapisz kopię bez hasła i wydrukuj ją.",
+                "other": "Nie udało się wydrukować: plik jest uszkodzony albo w formacie, którego ten system nie odczyta."
+            },
+            "add": "Dodaj drukarkę",
+            "addIt": "Dodaj",
+            "addOf": "Dodaj {name}",
+            "looking": "Szukanie…",
+            "lookAgain": "Szukaj ponownie",
+            "help": "Włącz drukarkę i połącz ją z tą siecią albo podłącz ją kablem. Pojawi się tutaj.",
+            "noDriver": "Nie zadziała tutaj: wymaga sterownika, którego ten system nie ma.",
+            "typed": "Nie ma jej na liście? Wpisz jej adres.",
+            "couldNot": {
+                "read": "Nie udało się odczytać drukarek",
+                "look": "Nie udało się wyszukać drukarek",
+                "add": "Nie udało się dodać {name}",
+                "remove": "Nie udało się usunąć {name}",
+                "prefer": "Nie udało się ustawić {name} jako domyślnej",
+                "cancel": "Nie udało się anulować {name}",
+                "test": "Nie udało się wydrukować strony testowej na {name}"
+            },
+            "test": {
+                "title": "Strona testowa",
+                "reads": "Jeśli widzisz ten wiersz wyraźnie, drukarka działa."
             }
         },
         "sound": {
@@ -1115,6 +1170,7 @@
                 "network": "Sieć",
                 "ended": "Zakończone usługi",
                 "power": "Bateria i zasilanie",
+                "printing": "Drukowanie",
                 "another": "Inny program",
                 "machineAgent": "Agent komputera",
                 "askingDocker": "Zapytania do Dockera",

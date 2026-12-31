@@ -438,6 +438,7 @@
                 "sound": "Son",
                 "displays": "Écrans",
                 "input": "Clavier et pointeur",
+                "printers": "Imprimantes",
                 "power": "Énergie",
                 "clock": "Date et heure",
                 "lock": "Verrouillage de l’écran",
@@ -461,6 +462,9 @@
                 "bluetoothOn": "Activé",
                 "connected": "{count} appareil connecté | {count} appareils connectés",
                 "noBluetooth": "Aucun adaptateur",
+                "printing": "Impression de {name}",
+                "notPrinted": "Impossible d'imprimer {name}",
+                "noPrinter": "Aucune ajoutée",
                 "lock": "Activé",
                 "darkAfter": "Écran éteint après {count} minute | Écran éteint après {count} minutes",
                 "neverDark": "L’écran reste allumé",
@@ -739,6 +743,57 @@
                 "computer": "Ordinateur",
                 "screen": "Écran",
                 "other": "Appareil"
+            }
+        },
+        "printers": {
+            "ready": "Prête",
+            "printing": "Impression en cours",
+            "away": "Éteinte ou hors de portée. Ce que vous imprimez l'attend.",
+            "unplugged": "Éteinte ou débranchée. Ce que vous imprimez l'attend.",
+            "problem": {
+                "no-paper": "Plus de papier",
+                "jam": "Bourrage papier",
+                "ink-low": "Il reste peu d'encre ou de toner",
+                "ink-out": "Plus d'encre ou de toner",
+                "open": "Un capot est ouvert",
+                "other": "Regardez l'imprimante"
+            },
+            "usb": "USB",
+            "network": "Réseau",
+            "preferred": "Par défaut",
+            "some": "Il en reste",
+            "moreOf": "Plus pour {name}",
+            "testPage": "Imprimer une page de test",
+            "prefer": "Utiliser par défaut",
+            "remove": "Retirer",
+            "removeTitle": "Retirer {name} ?",
+            "removeWaiting": "{count} document l'attend encore et ne sera pas imprimé. | {count} documents l'attendent encore et ne seront pas imprimés.",
+            "cancelOf": "Annuler {name}",
+            "removeOf": "Retirer {name}",
+            "failed": {
+                "password": "Impression impossible : le fichier demande un mot de passe. Enregistrez une copie sans mot de passe et imprimez-la.",
+                "other": "Impression impossible : le fichier est endommagé, ou d'un type que ce système ne sait pas lire."
+            },
+            "add": "Ajouter une imprimante",
+            "addIt": "Ajouter",
+            "addOf": "Ajouter {name}",
+            "looking": "Recherche…",
+            "lookAgain": "Chercher à nouveau",
+            "help": "Allumez l'imprimante et connectez-la à ce réseau, ou branchez-la. Elle apparaît alors ici.",
+            "noDriver": "Inutilisable ici : il lui faut un pilote que ce système n'a pas.",
+            "typed": "Pas dans la liste ? Saisissez son adresse.",
+            "couldNot": {
+                "read": "Impossible de lire les imprimantes",
+                "look": "Impossible de chercher des imprimantes",
+                "add": "Impossible d'ajouter {name}",
+                "remove": "Impossible de retirer {name}",
+                "prefer": "Impossible d'utiliser {name} par défaut",
+                "cancel": "Impossible d'annuler {name}",
+                "test": "Impossible d'imprimer une page de test sur {name}"
+            },
+            "test": {
+                "title": "Page de test",
+                "reads": "Si vous pouvez lire cette ligne, l'imprimante fonctionne."
             }
         },
         "sound": {
@@ -1115,6 +1170,7 @@
                 "network": "Réseau",
                 "ended": "Services terminés",
                 "power": "Batterie et alimentation",
+                "printing": "Impression",
                 "another": "Un autre programme",
                 "machineAgent": "Agent de la machine",
                 "askingDocker": "Demandes à Docker",

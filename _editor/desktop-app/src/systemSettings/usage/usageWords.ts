@@ -131,6 +131,7 @@ const PARTS = {
     network: `network`,
     os: `ended`,
     power: `power`,
+    printing: `printing`,
     "programs/another": `another`,
     "programs/intentic-machine": `machineAgent`,
     "programs/keeper": `another`,

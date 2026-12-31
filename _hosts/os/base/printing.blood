@@ -1,0 +1,177 @@
+/// PRINTING. CUPS puts what is printed on paper, one page after another, and keeps it while a printer is off or out of paper.
+///
+/// It runs only while it is asked something or has something to print: this holds the socket it is asked on, starts it when
+/// somebody connects, and takes the socket back when it ends. A page that was still waiting when the machine went off has it
+/// started at the next start. The owner's programs ask it themselves over that socket (`ic os printers`), and nothing else
+/// can: it listens on no network, and no container has the socket.
+///
+/// A printer made since about 2012 says itself what it can do, over its cable as well: `ipp-usb` stands in for the network
+/// there, and runs while one is plugged in. Both programs are in an account of their own, which is given the printers' files
+/// under /dev and has no power beyond it: what is printed comes from anywhere, and a filter reads all of it.
+namespace base
+
+/// The account (../image/root/etc/passwd).
+const PRINTING: u64 = 85
+const PRINTING_SOCKET: str = "/run/os/printing/cups.sock"
+/// The printers that are plugged in, for `ic os printers`.
+const PLUGGED_IN: str = "/run/os/printing/usb.json"
+const PRINTING_PARTS: str = "$PROGRAMS/printing"
+const PRINTING_WAYS: str = "/usr/lib/os/printing"
+/// Theirs: CUPS' queues and pages, and what `ipp-usb` keeps of each printer, its port among it.
+const CUPS_HOME: str = "/var/lib/os/printing/cups"
+const USB_HOME: str = "/var/lib/os/printing/usb"
+/// CUPS keeps this file while there is something to print. Where it is was decided when it was built.
+const CUPS_CACHE: str = "/var/cache/cups"
+const STILL_WAITING: str = "$CUPS_CACHE/org.cups.cupsd"
+
+/// A printer on a cable. `itself`: it needs no driver.
+@derive(std.Json, std.Eq) pub struct UsbPrinter { pub maker: str, pub model: str, pub serial: str, pub vendor: str, pub product: str, pub itself: bool }
+@derive(std.Json, std.Eq) struct PluggedIn { pub printers: Vec<UsbPrinter> }
+
+@derive(Copy, std.Eq) pub enum Prints { No, ByDriver, Itself }
+
+/// Beside bluetooth.blood's, which it has as well.
+const TAG_ASKED: u64 = 5
+
+pub fn printing_service() needs { Kernel } {
+    let made: Result<i32, std.os.Errno> = try {
+        for d in ["/run/os/printing", "/var/lib/os/printing", "/var/cache"] { mkdir(d, 0o755)? }
+        // CUPS makes its folders itself, except the last here, without which it does not start.
+        for d in ["/run/os/printing/state", CUPS_HOME, "$CUPS_HOME/spool", "$CUPS_HOME/spool/tmp", CUPS_CACHE, USB_HOME] { mkdir(d, 0o750)?; chown(d, PRINTING, PRINTING)? }
+        // Each printer's port is in there, which `ic os printers` asks it on.
+        chmod(USB_HOME, 0o755)?
+        door(PRINTING_SOCKET, 0o660, OWNER)?
+    }
+    let asked = match made { .Ok(fd) => fd, .Err(e) => { warn("printing", errno_text(e.code)); return () } }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    let events = uevent_socket() catch { std.os.Errno { code } => { warn("printing", errno_text(code)); return () } }
+    let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
+    for pair in [(events, TAG_EVENT), (signals, TAG_SIGNAL)] { epoll_add(ep, pair.0, pair.1) catch { std.os.Errno { .. } => return () } }
+    let cups = Kept {}
+    let cable = Kept {}
+    // CUPS is wanted: somebody connected, or it left pages.
+    let wanted = exists(STILL_WAITING)
+    let listening = false
+    let on_cables: Vec<UsbPrinter> = []
+    let look = true
+    let buf = zeros(16384)
+    while true {
+        if look { on_cables = give_printers(); look = false }
+        let now = now_ms()
+        let wait: i64 = -1
+        if cups.pid == 0 && wanted {
+            if cups.not_before <= now { if listening { epoll_drop(ep, asked); listening = false }; start_cups(ep, mut cups, asked) } else { wait = (cups.not_before - now).to_i64() }
+        }
+        if cups.pid == 0 && !wanted && !listening { listening = (try epoll_add(ep, asked, TAG_ASKED)).is_ok() }
+        if cable.pid == 0 && on_cables.any({ p => p.itself }) {
+            if cable.not_before <= now { start_cable(ep, mut cable) } else {
+                let left = (cable.not_before - now).to_i64()
+                if wait < 0 || left < wait { wait = left }
+            }
+        }
+        for tag in epoll_wait(ep, wait) {
+            if tag == TAG_EVENT {
+                let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+                // One that is plugged in is several devices, and each is told of.
+                if n == 0 || uevent(buf[0..n]).subsystem == "usb" { look = true }
+            }
+            if tag == TAG_ASKED { wanted = true; epoll_drop(ep, asked); listening = false }
+            if tag == TAG_SIGNAL { stop_kept(mut cups, 900); stop_kept(mut cable, 400); exit(0) }
+        }
+        while reap() is .Some((pid, status)) {
+            if pid == cups.pid { ended_by_itself("CUPS", mut cups, status); wanted = exit_code(status) != 0 || exists(STILL_WAITING) }
+            // It ends when the last one is unplugged.
+            if pid == cable.pid { ended_by_itself("ipp-usb", mut cable, status); look = true }
+        }
+    }
+}
+
+priv fn ended_by_itself(what: str, mut k: Kept, status: u32) needs { Kernel } {
+    let code = exit_code(status)
+    let lived = now_ms() - k.started
+    gone(mut k)
+    k.crashes = if code == 0 || lived > 60_000 { 0 } else { k.crashes + 1 }
+    // Not at once in any case: one that ends each time it is started would be all this machine does.
+    k.not_before = if code == 0 { now_ms() + 100 } else { now_ms() + 250 + backoff_ms(k.crashes) }
+    if code != 0 { warn("printing", "$what ended with $code") }
+}
+
+/// It is handed the socket the way systemd does it.
+priv fn start_cups(ep: i32, mut k: Kept, asked: i32) needs { Kernel } {
+    k.started = now_ms()
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { k.not_before = now_ms() + 5000; return () } }
+    if f.pid == 0 {
+        unblock_signals()
+        let ready: Result<(), std.os.Errno> = try { step_down(PRINTING, 0)?; dup_to(asked, 3)? }
+        if ready is .Err(e) { warn("printing", "CUPS: ${errno_text(e.code)}"); exit(1) }
+        let env = foreign_environment()
+        // A page may name a font and not bring it (../nix/printing.nix has what is drawn then).
+        for v in ["LISTEN_FDS=1", "LISTEN_PID=${getpid()}", "FONTCONFIG_FILE=$PRINTING_PARTS/share/fonts.conf", "XDG_CACHE_HOME=$CUPS_CACHE"] { env.push(v.clone()) }
+        let _ = try exec("$PRINTING_PARTS/bin/cupsd", ["cupsd", "-l", "-c", "$PRINTING_WAYS/cupsd.conf", "-s", "$PRINTING_WAYS/cups-files.conf"], env)
+        exit(127)
+    }
+    hold_on_to(ep, mut k, f)
+}
+
+priv fn start_cable(ep: i32, mut k: Kept) needs { Kernel } {
+    k.started = now_ms()
+    let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { k.not_before = now_ms() + 5000; return () } }
+    if f.pid == 0 {
+        unblock_signals()
+        step_down(PRINTING, 0) catch { std.os.Errno { code } => { warn("printing", "ipp-usb: ${errno_text(code)}"); exit(1) } }
+        let _ = try exec("$PRINTING_PARTS/bin/ipp-usb", [
+            "ipp-usb", "udev", "-path-conf-files-srch", PRINTING_WAYS, "-path-quirks-files-srch", "$PRINTING_PARTS/share/ipp-usb-quirks"
+            "-path-dev-state-dir", "$USB_HOME/dev", "-path-log-dir", "$USB_HOME/log", "-path-lock-file", "$USB_HOME/lock", "-path-ctrl-sock", "$USB_HOME/ctrl"
+        ], foreign_environment())
+        exit(127)
+    }
+    hold_on_to(ep, mut k, f)
+}
+
+priv fn hold_on_to(ep: i32, mut k: Kept, f: Forked) needs { Kernel } {
+    k.pid = f.pid
+    k.pidfd = f.pidfd
+    let _ = try epoll_add(ep, f.pidfd, TAG_CHILD)
+}
+
+/// Gives the account every printer that is plugged in, and writes down which those are.
+priv fn give_printers() -> Vec<UsbPrinter> needs { Kernel } {
+    let out: Vec<UsbPrinter> = []
+    for name in move list_dir("/sys/bus/usb/devices") {
+        // `1-2` is a device; `1-2:1.0` one part of it, and `usb1` the computer's own end.
+        if name.contains(":") || name.starts_with("usb") { continue }
+        let at = "/sys/bus/usb/devices/$name"
+        let about = read_file("$at/descriptors") catch { std.os.Errno { .. } => continue }
+        let how = prints(about.view_of())
+        if how == .No { continue }
+        let given: Result<(), std.os.Errno> = try { chown("/dev/bus/usb/${three(of_device(at, "busnum"))}/${three(of_device(at, "devnum"))}", PRINTING, 0)? }
+        if given is .Err(e) { warn("printing", "$name: ${errno_text(e.code)}") }
+        out.push(UsbPrinter { maker: of_device(at, "manufacturer"), model: of_device(at, "product"), serial: of_device(at, "serial"), vendor: of_device(at, "idVendor"), product: of_device(at, "idProduct"), itself: how == .Itself })
+    }
+    let text = std.json.encode(PluggedIn { printers: out.clone() })
+    if (read_text(PLUGGED_IN) ?? "") != text { let _ = try save_file(PLUGGED_IN, text, 0o644) }
+    out
+}
+
+priv fn of_device(at: str, what: str) -> str needs { Kernel } { read_text("$at/$what") ?? "" }
+
+fn three(number: str) -> str { if number.len() >= 3 { number.clone() } else { three("0$number") } }
+
+/// What a device's descriptors say of printing. Class 7 is a printer; one that speaks the network's language over its cable
+/// has two interfaces or more for that, 7/1/4, and often a plain one beside them for older systems.
+pub fn prints(d: [u8]) -> Prints {
+    let some = false
+    let ways: Vec<u8> = []
+    let at: u64 = 0
+    while at + 1 < d.len {
+        let size = d[at].to_u64()
+        if size < 2 || at + size > d.len { break }
+        if d[at + 1] == 4 && size >= 9 && d[at + 5] == 7 {
+            some = true
+            let number = d[at + 2]
+            if d[at + 6] == 1 && d[at + 7] == 4 && !ways.any({ w => w == number }) { ways.push(number) }
+        }
+        at += size
+    }
+    if ways.len() > 1 { .Itself } else { if some { .ByDriver } else { .No } }
+}

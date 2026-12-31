@@ -31,6 +31,7 @@ pub enum Os {
     Language(OsLanguage),
     Telemetry(OsTelemetry),
     Bluetooth(OsBluetooth),
+    Printers(OsPrinters),
     Drives(OsDrives),
     Recovery(OsRecovery),
 }
@@ -76,6 +77,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "language" => .Language(OsLanguage.read(m, at + 1)?),
         "telemetry" => .Telemetry(OsTelemetry.read(m, at + 1)?),
         "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
+        "printers" => .Printers(OsPrinters.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
@@ -327,6 +329,50 @@ pub fn OsBluetooth.read(m: ic.cli.Matches, at: u64) -> OsBluetooth fails { Unrea
         "disconnect" => .Disconnect { address: m.must("address") },
         "forget" => .Forget { address: m.must("address") },
         "reconnect" => .Reconnect,
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsPrinters {
+    Status { json: bool },
+    Look { seconds: u64, follow: bool, json: bool },
+    Add { address: str, json: bool },
+    Remove { id: str },
+    Prefer { id: str },
+    Cancel { job: u64 },
+    Print { file: str, how: OsPrint, json: bool },
+}
+
+/// How a file goes on paper: what is left out is the printer's own way.
+@derive(Eq, Show)
+pub struct OsPrint {
+    printer: Option<str> = .None
+    copies: Option<u64> = .None
+    pages: Option<str> = .None
+    color: Option<bool> = .None
+    /// `one`, `long` or `short`.
+    sides: Option<str> = .None
+    paper: Option<str> = .None
+    title: Option<str> = .None
+}
+
+pub fn OsPrinters.read(m: ic.cli.Matches, at: u64) -> OsPrinters fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "look" => .Look { seconds: m.count("seconds") ?? 0, follow: m.on("follow"), json: m.on("json") },
+        "add" => .Add { address: m.must("address"), json: m.on("json") },
+        "remove" => .Remove { id: m.must("printer") },
+        "prefer" => .Prefer { id: m.must("printer") },
+        "cancel" => .Cancel { job: m.count("job") ?? 0 },
+        "print" => .Print {
+            file: m.must("file")
+            how: OsPrint {
+                printer: m.text("printer"), copies: m.count("copies"), pages: m.text("pages"), color: m.switch("color")
+                sides: m.text("sides"), paper: m.text("paper"), title: m.text("title")
+            }
+            json: m.on("json")
+        },
         word => fail Unread { word: word.clone() }
     }
 }

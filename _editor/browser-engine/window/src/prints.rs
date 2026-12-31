@@ -1,21 +1,28 @@
 //! A PAGE PRINTED where the app picks the files (picks.rs), Intentic OS: no printer is seen from there and no folder of the
-//! person's, so the engine's own dialog could only print into what no one else ever sees. A page is a PDF there instead,
-//! handed over as any download is, however it came to be printed: by the person, or by its own script. Elsewhere the
+//! person's, so the engine's own dialog could only print into what no one else ever sees. The app is asked instead
+//! ([`About::Print`]) and the page is laid out as a PDF into the file it names, however it came to be printed: by the
+//! person, or by its own script. What becomes of that PDF is the app's: a printer's, on a sheet of its own the person
+//! answers, or a download. While that sheet is up the page is kept as it was and laid out anew as they say. Elsewhere the
 //! engine asks by itself.
 //!
 //! A page that is a PDF already is fetched once more as it is: printed, it would be a picture of the viewer around it.
 //!
 //! The engine is told that nobody prints, and then asked for the PDF. Handing it the answer of a dialog instead, for the
-//! job it makes of that, ended the whole program as the page was laid out (2026-12-28, 156.0.8078.159).
+//! job it makes of that, ended the whole program as the page was laid out (2026-12-28, 156.0.8078.159). It says which page
+//! prints and not which frame of it, and lays out the page alone: a frame that prints itself has the page around it printed.
 
 use crate::asks::ask;
 use crate::client::of_page;
 use crate::picks;
+use crate::popup;
 use crate::ui::{lent, on_ui, text};
-use crate::wire::{About, Fetch, Word, say};
+use crate::windows::{self, Who};
+use crate::wire::{About, Fetch, Reply, Sheet, Word, say};
 use cef::*;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 pub fn handler() -> Option<PrintHandler> {
     picks::are_by_the_app().then(Prints::new)
@@ -37,82 +44,246 @@ pub fn came(browser: i32, url: &str, kind: &str) {
     }
 }
 
-/// `browser` is gone.
-pub fn left(browser: i32) {
-    pdfs().remove(&browser);
-}
-
 /// An address without where on the page it leads.
 fn without_place(url: &str) -> &str {
     url.split_once('#').map_or(url, |(page, _)| page)
 }
 
-/// A4, in inches.
-const PAPER: (f64, f64) = (210.0 / 25.4, 297.0 / 25.4);
+/// What `browser` shows, but for where on it.
+fn shown(browser: &Browser) -> String {
+    let url = browser.main_frame().map(|frame| text(&frame.url()));
+    without_place(&url.unwrap_or_default()).to_string()
+}
+
+/// A4.
+const SHEET: Sheet = Sheet {
+    width: 210.0,
+    height: 297.0,
+    across: false,
+    ground: false,
+};
+
+/// Millimetres in an inch.
+const INCH: f64 = 25.4;
 
 /// Dots an inch, as fine as a printer in a home.
 const DOTS: i32 = 300;
 
 fn paper(dots: i32) -> Size {
-    let of = |inches: f64| (inches * f64::from(dots)) as i32;
+    let of = |length: f64| (length / INCH * f64::from(dots)) as i32;
     Size {
-        width: of(PAPER.0),
-        height: of(PAPER.1),
+        width: of(SHEET.width),
+        height: of(SHEET.height),
     }
 }
 
-/// The file a printed page is kept in, by the page's title: a `/` in it is no folder.
-fn named(title: &str) -> String {
-    let title = title.replace('/', "-");
-    let title = title.trim();
-    let bare = title.strip_suffix(".pdf").unwrap_or(title);
-    format!("{}.pdf", if bare.is_empty() { "page" } else { bare })
+/// A page the app was asked to have printed.
+struct Held {
+    browser: Browser,
+    /// What it showed then: gone on to another address, it is not laid out as what was asked for.
+    shown: String,
+    pdf: Option<String>,
+    is_popup: bool,
+    /// Only the one it was asked for is made.
+    is_once: bool,
 }
 
-/// Asks the app where the PDF of `browser` goes, and has it made there.
-fn keep(browser: &mut Browser) {
+thread_local! {
+    static HELD: RefCell<HashMap<u64, Held>> = RefCell::default();
+    static NEXT: Cell<u64> = const { Cell::new(1) };
+    /// The browsers the person asked to print by hand, whose answer the engine takes its time to ask for.
+    static BY_HAND: RefCell<HashMap<i32, Instant>> = RefCell::default();
+    /// The windows a page opened that are to be gone once they are printed: most ask for both in one breath.
+    static CLOSING: RefCell<Vec<i32>> = RefCell::default();
+}
+
+/// How long after the person asked for it a page may take to be printed.
+const HEEDED: Duration = Duration::from_secs(20);
+
+/// The person asked for `browser` to be printed, and no script of its.
+pub fn by_hand(browser: &Browser) {
+    BY_HAND.with_borrow_mut(|them| them.insert(browser.identifier(), Instant::now()));
+}
+
+/// Prints `browser` as the person asked.
+pub fn print(browser: &Browser) {
+    if let Some(host) = browser.host() {
+        by_hand(browser);
+        host.print();
+    }
+}
+
+/// Asks the app what becomes of `browser`, which is to be printed.
+fn asked(browser: &mut Browser) {
     let Some(page) = of_page(Some(browser)) else {
         return;
     };
-    let shown = browser.main_frame().map(|frame| text(&frame.url()));
-    let pdf = pdfs().get(&browser.identifier()).cloned();
-    if let (Some(pdf), Some(shown)) = (pdf, shown)
-        && without_place(&shown) == pdf
-        && let Some(host) = browser.host()
-    {
-        return host.start_download(Some(&CefString::from(pdf.as_str())));
-    }
+    let number = browser.identifier();
+    let is_popup = matches!(windows::who(number), Some(Who::Popup(_)));
+    let hand = BY_HAND.with_borrow_mut(|them| them.remove(&number));
+    let shown = shown(browser);
+    let pdf = pdfs().get(&number).filter(|pdf| **pdf == shown).cloned();
     let entry = browser
         .host()
         .and_then(|host| host.visible_navigation_entry());
-    let title = entry.map_or_else(String::new, |entry| text(&entry.title()));
-    let about = About::Download {
+    let print = NEXT.get();
+    NEXT.set(print + 1);
+    let about = About::Print {
         page,
-        url: String::new(),
-        name: named(&title),
+        print,
+        popup: is_popup,
+        title: entry.map_or_else(String::new, |entry| text(&entry.title())),
+        pdf: pdf.clone(),
+        by_hand: hand.is_some_and(|since| since.elapsed() < HEEDED),
     };
-    let browser = browser.clone();
+    let held = Held {
+        browser: browser.clone(),
+        shown,
+        pdf,
+        is_popup,
+        is_once: true,
+    };
+    HELD.with_borrow_mut(|all| all.insert(print, held));
     ask(about, Vec::new(), move |reply, _| {
-        let Some(path) = reply.text else {
-            return;
-        };
-        on_ui(move || {
-            let Some(host) = browser.host() else {
-                return say_kept(path, false);
-            };
-            let settings = PdfPrintSettings {
-                paper_width: PAPER.0,
-                paper_height: PAPER.1,
-                prefer_css_page_size: 1,
-                ..Default::default()
-            };
-            let to = CefString::from(path.as_str());
-            host.print_to_pdf(Some(&to), Some(&settings), Some(&mut Kept::new()));
-        });
+        on_ui(move || answered(print, reply));
     });
 }
 
-fn say_kept(path: String, is_made: bool) {
+fn answered(print: u64, reply: Reply) {
+    let of = |held: &Held| (held.browser.clone(), held.pdf.clone(), held.is_popup);
+    let Some((browser, pdf, is_popup)) = HELD.with_borrow(|all| all.get(&print).map(of)) else {
+        if let Some(path) = reply.text {
+            // It went before it was answered.
+            say_made(path, false);
+        }
+        return;
+    };
+    if let Some(pdf) = pdf {
+        if let (true, Some(host)) = (reply.yes, browser.host()) {
+            host.start_download(Some(&CefString::from(pdf.as_str())));
+        }
+        return ends(print);
+    }
+    let Some(path) = reply.text else {
+        return ends(print);
+    };
+    if reply.yes {
+        HELD.with_borrow_mut(|all| {
+            if let Some(held) = all.get_mut(&print) {
+                held.is_once = false;
+            }
+        });
+        // The sheet the person answers is over the page that opened it, which this would hide.
+        if is_popup {
+            on_screen(&browser, false);
+        }
+    }
+    laid(print, path, reply.sheet.unwrap_or(SHEET), true);
+}
+
+/// Lays out what `print` asked for into `path`, on this `sheet`, which the person said.
+pub fn lay(print: u64, path: String, sheet: Sheet) {
+    laid(print, path, sheet, false);
+}
+
+/// The same; `is_theirs`, on the sheet the page says in its own style, where it says any.
+fn laid(print: u64, path: String, sheet: Sheet, is_theirs: bool) {
+    let of = |held: &Held| (shown(&held.browser) == held.shown).then(|| held.browser.host());
+    let host = HELD
+        .with_borrow(|all| all.get(&print).and_then(of))
+        .flatten();
+    let Some(host) = host else {
+        say_made(path, false);
+        return once(print);
+    };
+    let settings = PdfPrintSettings {
+        landscape: i32::from(sheet.across),
+        print_background: i32::from(sheet.ground),
+        paper_width: sheet.width / INCH,
+        paper_height: sheet.height / INCH,
+        prefer_css_page_size: i32::from(is_theirs),
+        ..Default::default()
+    };
+    let to = CefString::from(path.as_str());
+    host.print_to_pdf(Some(&to), Some(&settings), Some(&mut Made::new(print)));
+}
+
+/// `print` was laid out, or could not be, and is over where that was all of it.
+fn once(print: u64) {
+    if HELD.with_borrow(|all| all.get(&print).is_some_and(|held| held.is_once)) {
+        ends(print);
+    }
+}
+
+/// Nothing more is laid out of `print`. A window that wanted to close goes now, and any other is on screen again.
+pub fn ends(print: u64) {
+    let (gone, is_held) = HELD.with_borrow_mut(|all| {
+        let gone = all.remove(&print);
+        let number = gone.as_ref().map(|gone| gone.browser.identifier());
+        let is_held = all
+            .values()
+            .any(|held| Some(held.browser.identifier()) == number);
+        (gone, is_held)
+    });
+    let Some(gone) = gone.filter(|gone| gone.is_popup && !is_held) else {
+        return;
+    };
+    let number = gone.browser.identifier();
+    if CLOSING.with_borrow(|closing| closing.contains(&number)) {
+        if let Some(host) = gone.browser.host() {
+            on_ui(move || host.close_browser(1));
+        }
+    } else if !gone.is_once {
+        on_screen(&gone.browser, true);
+    }
+}
+
+/// Whether `browser`, a window a page opened, waits with closing until it is printed. It is out of sight meanwhile.
+pub fn holds(browser: &Browser) -> bool {
+    let number = browser.identifier();
+    let is_held = HELD.with_borrow(|all| {
+        all.values()
+            .any(|held| held.is_popup && held.browser.identifier() == number)
+    });
+    if is_held {
+        CLOSING.with_borrow_mut(|closing| closing.push(number));
+        on_screen(browser, false);
+    }
+    is_held
+}
+
+fn on_screen(browser: &Browser, on: bool) {
+    let mut browser = browser.clone();
+    let is_seen = of_page(Some(&mut browser)).is_some_and(popup::are_seen);
+    let view = browser_view_get_for_browser(Some(&mut browser));
+    if let Some(window) = view.and_then(|view| view.window()).filter(|_| is_seen) {
+        if on {
+            window.show();
+        } else {
+            window.hide();
+        }
+    }
+}
+
+/// `browser` is gone, and what of it was to be printed.
+pub fn left(browser: i32) {
+    pdfs().remove(&browser);
+    BY_HAND.with_borrow_mut(|them| them.remove(&browser));
+    CLOSING.with_borrow_mut(|closing| closing.retain(|one| *one != browser));
+    let gone: Vec<Held> = HELD.with_borrow_mut(|all| {
+        let its = all.extract_if(|_, held| held.browser.identifier() == browser);
+        its.map(|(_, held)| held).collect()
+    });
+    drop(gone);
+}
+
+/// The engine ends, and waits for nothing that is printed.
+pub fn end() {
+    let gone = HELD.take();
+    drop(gone);
+}
+
+fn say_made(path: String, is_made: bool) {
     let received = std::fs::metadata(&path).map_or(0, |file| file.len());
     let state = if is_made && received > 0 {
         Fetch::Done
@@ -129,11 +300,14 @@ fn say_kept(path: String, is_made: bool) {
 }
 
 wrap_pdf_print_callback! {
-    struct Kept;
+    struct Made {
+        print: u64,
+    }
 
     impl PdfPrintCallback {
         fn on_pdf_print_finished(&self, path: Option<&CefString>, ok: i32) {
-            say_kept(lent(path), ok == 1);
+            say_made(lent(path), ok == 1);
+            once(self.print);
         }
     }
 }
@@ -159,7 +333,7 @@ wrap_print_handler! {
             _callback: Option<&mut PrintDialogCallback>,
         ) -> i32 {
             if let Some(browser) = browser {
-                keep(browser);
+                asked(browser);
             }
             0
         }
@@ -175,10 +349,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_printed_page_is_kept_by_its_title() {
-        assert_eq!(named("Your order, 12/3"), "Your order, 12-3.pdf");
-        assert_eq!(named(" form.pdf "), "form.pdf");
-        assert_eq!(named(""), "page.pdf");
+    fn a_sheet_is_as_large_as_a4_in_the_dots_of_a_printer() {
+        let Size { width, height } = paper(DOTS);
+        assert_eq!((width, height), (2480, 3507));
     }
 
     #[test]

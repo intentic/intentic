@@ -1,0 +1,6 @@
+/// IPP messages as bytes: what CUPS and printers are asked in. See README.md.
+Package {
+    name: "ipp"
+    src: "src"
+    caps: []
+}

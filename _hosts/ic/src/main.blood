@@ -36,6 +36,8 @@ pub fn main() -> u8 {
             ic.os.events.Events.Live,
             ic.os.hands.session.Session.Live,
             ic.os.kernel.Kernel.Live,
+            ic.os.printers.cups.Spooler.Live,
+            ic.os.printers.mdns.Air.Live,
             ic.os.screen.pipes.Pipes.Live,
             ic.os.rest.idle.Idling.Live,
             ic.os.screen.wayland.Display.Live,

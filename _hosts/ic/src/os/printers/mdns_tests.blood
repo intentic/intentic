@@ -1,0 +1,87 @@
+namespace ic.os.printers.mdns
+
+/// An answer as a printer sends it, its names whole where a real one points back.
+fn answer(records: Vec<(str, u16, Vec<u8>)>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for n in [0u16, 0x8400u16, 0u16, records.len().to_u16(), 0u16, 0u16] { out.push_u16_be(n) }
+    for (name, kind, data) in records {
+        out.push_bytes(wired(name))
+        out.push_u16_be(kind)
+        out.push_u16_be(0x8001)
+        out.push_u32_be(120)
+        out.push_u16_be(data.len().to_u16())
+        out.push_bytes(data)
+    }
+    out.into_vec()
+}
+
+fn wired(name: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for part in parts_of(name) { out.push_byte(part.len().to_u8()); out.push_str(part) }
+    out.push_byte(0)
+    out.into_vec()
+}
+
+fn srv(host: str, port: u16) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for n in [0u16, 0u16, port] { out.push_u16_be(n) }
+    out.push_bytes(wired(host))
+    out.into_vec()
+}
+
+fn txt(words: [str]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for w in words { out.push_byte(w.len().to_u8()); out.push_str(w) }
+    out.into_vec()
+}
+
+/// All of one printer in one answer, by one way.
+fn offered(called: str, service: str, host: str, ip: [u8; 4], port: u16, words: [str]) -> Vec<u8> {
+    let name = "${called.replace(".", "\\.")}.$service"
+    answer([(service.clone(), PTR, wired(name)), (name.clone(), SRV, srv(host, port)), (name.clone(), TXT, txt(words)), (host.clone(), A, [ip[0], ip[1], ip[2], ip[3]])])
+}
+
+test "a printer is known by its name, address and words, and its best way comes first" {
+    let heard = records(offered("HP OfficeJet 9010 v1.2", "_printer._tcp.local", "HP9010.local", [192, 168, 1, 40], 515, ["rp=auto"]))
+    for r in move records(offered("HP OfficeJet 9010 v1.2", "_ipp._tcp.local", "hp9010.local", [192, 168, 1, 40], 631, ["rp=ipp/print", "UUID=abc", "empty=", "flag"])) { heard.push(r) }
+    let found = offers(heard)
+    assert [o.way.clone() for o in found] == ["ipp", "lpd"]
+    assert found[0].called == "HP OfficeJet 9010 v1.2" && found[0].host == "192.168.1.40" && found[0].port == 631
+    assert found[0].word("uuid") == "abc" && found[0].word("RP") == "ipp/print" && found[0].word("flag") == ""
+    assert more(heard) is .None
+}
+
+test "one that says only its name is asked for the rest, and one without a port is none" {
+    let named = records(answer([("_ipp._tcp.local", PTR, wired("Desk\\.1._ipp._tcp.local"))]))
+    assert offers(named).is_empty()
+    let .Some(next) = more(named) else { assert false; return }
+    let at: u64 = 12
+    assert name_at(next.view_of(), mut at) == .Some("Desk\\.1._ipp._tcp.local")
+    assert offers(records(offered("Off", "_printer._tcp.local", "off.local", [10, 0, 0, 9], 0, []))).is_empty()
+}
+
+test "names that point back are followed, and never in a circle" {
+    // One answer whose names point at the question's own, as printers send it.
+    let out = std.bytes.Bytes.new()
+    for n in [0u16, 0x8400u16, 1u16, 1u16, 0u16, 0u16] { out.push_u16_be(n) }
+    out.push_bytes(wired("_ipp._tcp.local"))
+    for n in [PTR, 1u16, 0xc00cu16, PTR, 1u16, 0u16, 120u16, 7u16] { out.push_u16_be(n) }
+    out.push_byte(4)
+    out.push_str("Desk")
+    out.push_u16_be(0xc00c)
+    assert records(out.view_of()) == [Record { of: "_ipp._tcp.local", says: .Named { name: "Desk._ipp._tcp.local" } }]
+    let circle: Vec<u8> = [0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12, 0, 12, 0, 1, 0, 0, 0, 0, 0, 0]
+    assert records(circle).is_empty()
+}
+
+test "an answer cut short or changed anywhere is read as far as it goes" {
+    let whole = offered("Desk", "_ipp._tcp.local", "desk.local", [192, 168, 1, 9], 631, ["rp=ipp/print", "pdl=image/pwg-raster"])
+    for n in 0..whole.len() { assert offers(records(whole[..n])).is_empty() }
+    for i in 0..whole.len() {
+        for b in [0u8, 63u8, 64u8, 0xc0u8, 0xffu8] {
+            let changed = whole.clone()
+            changed[i] = b
+            let _ = offers(records(changed))
+        }
+    }
+}

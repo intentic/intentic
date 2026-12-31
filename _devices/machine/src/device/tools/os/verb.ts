@@ -5,7 +5,7 @@ import { assertReadable } from "../../policy.js";
 import { type IcRun, runIc } from "../ic-run.js";
 
 // ONE `ic os` VERB, CALLED: what the OS tools (os.ts), the settings tools (settings.ts, pointer.ts, clock.ts,
-// bluetooth.ts, brightness.ts) and the drive tools (drives.ts) share. Its exit codes
+// bluetooth.ts, printers.ts, brightness.ts) and the drive tools (drives.ts) share. Its exit codes
 // said in words, what went to its stdin cut out of what comes back, and a read held to the contract's schema.
 
 /** One `ic os` run: a bounded read when `deadlineMs` is set, else a flow left to finish (a download, a reboot).

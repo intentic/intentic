@@ -4,6 +4,7 @@
 use crate::client::asked_area;
 use crate::shades;
 use crate::ui::{lent, text};
+use crate::windows;
 use crate::wire::Area;
 use cef::*;
 use std::cell::RefCell;
@@ -18,6 +19,7 @@ wrap_window_delegate! {
     struct Popup {
         view: RefCell<Option<BrowserView>>,
         area: Area,
+        is_shown: bool,
     }
 
     impl ViewDelegate {
@@ -37,8 +39,10 @@ wrap_window_delegate! {
             window.set_to_fill_layout();
             window.add_child_view(Some(&mut View::from(&view)));
             window.center_window(Some(&size(&self.area)));
-            window.show();
-            view.request_focus();
+            if self.is_shown {
+                window.show();
+                view.request_focus();
+            }
         }
 
         fn on_window_destroyed(&self, window: Option<&mut Window>) {
@@ -81,12 +85,19 @@ fn size(area: &Area) -> Size {
     }
 }
 
-/// A window of `view`'s own, as large as the page asked for.
-pub fn open(view: &BrowserView) {
+/// Whether the windows page `page` opens are anybody's to see: one of the app's own pages opens none but to be printed (the
+/// web's printRendered.ts).
+pub fn are_seen(page: u32) -> bool {
+    !windows::is_workspace(page) && !windows::is_file(page)
+}
+
+/// A window of `view`'s own, as large as the page asked for; or one nobody sees.
+pub fn open(view: &BrowserView, is_shown: bool) {
     let area = asked_area().unwrap_or_default();
     window_create_top_level(Some(&mut Popup::new(
         RefCell::new(Some(view.clone())),
         area,
+        is_shown,
     )));
 }
 

@@ -1,0 +1,216 @@
+/// A PRINTER, ASKED ITSELF. Whether it is there, what keeps it from printing and how much ink it has are its own to say: CUPS
+/// asks it only while it prints. Each question goes straight to the printer, on the machine's own network or over its cable
+/// (`ipp-usb`), and one that does not answer in a moment is away.
+namespace ic.os.printers.device
+
+/// For a list a person is looking at.
+pub const GLANCE: std.time.Duration = std.time.millis(1500)
+/// For one a person just named, which may have to wake up.
+pub const PATIENCE: std.time.Duration = std.time.seconds(8)
+
+const LONGEST: u64 = 2 << 20
+
+const WANTED: [str; 18] = [
+    "printer-make-and-model", "printer-uuid", "printer-device-id", "printer-state", "printer-state-reasons", "document-format-supported"
+    "marker-names", "marker-types", "marker-levels", "marker-colors", "color-supported", "sides-supported"
+    "media-supported", "media-ready", "media-default", "printer-info", "printer-supply", "printer-supply-description"
+]
+
+/// Where to ask it over HTTP: `ipp://desk:631/ipp/print` is `http://desk:631/ipp/print`. `.None` for an address of
+/// another kind.
+fn web_address(address: str) -> Option<str> {
+    let parts = (try std.url.parse(address)).ok()?
+    let scheme = match parts.scheme.ascii_lower_str() { "ipp" => "http", "ipps" => "https", _ => return .None }
+    let host = if parts.host.contains(":") && !parts.host.starts_with("[") { "[${parts.host}]" } else { parts.host.clone() }
+    .Some("$scheme://$host:${parts.port ?? 631}${if parts.path.is_empty() { "/" } else { parts.path.clone() }}")
+}
+
+/// What it says of itself. `.None` when it does not answer, or not in IPP.
+pub fn ask(address: str, limit: std.time.Duration) -> Option<ipp.Group> needs { fetch.Http, std.sys.Clock } {
+    let url = web_address(address)?
+    let end = std.sys.Clock.now() + limit.ns.to_u64()
+    let (version, all) = (20u8, false)
+    // An old one knows only 1.1, and some refuse to be asked for things by name.
+    for _ in 0..3 {
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { return .None }
+        let wanted: Vec<ipp.Attribute> = [ipp.is("printer-uri", ipp.uri(address))]
+        if !all { wanted.push(ipp.words("requested-attributes", WANTED)) }
+        let m = ipp.asking(ipp.GET_PRINTER, move wanted)
+        m.version = version
+        let request = fetch.Request {
+            url: url.clone()
+            method: .Post
+            headers: [("content-type", "application/ipp")]
+            body: .Bytes(m.bytes().into_vec())
+            limits: fetch.Limits { total: .Some(left) }
+            direct: true
+            // A printer signs its own certificate. Whoever is at its address gets what is printed either way.
+            verify: .Anyone
+            redirects: 0
+            gzip: false
+        }
+        let answer = (try fetch.call(request, LONGEST)).ok()?
+        if !answer.head.is_success() { return .None }
+        let said = (try ipp.parse(answer.body)).ok()?
+        if said.worked() { return .Some(said.first(ipp.PRINTER)) }
+        if said.code == ipp.VERSION_NOT_SUPPORTED && version == 20 { version = 11 } else if said.code == ipp.BAD_REQUEST && !all { all = true } else { return .None }
+    }
+    .None
+}
+
+/// Whether it prints what every system can send: then it needs no driver.
+pub fn prints_itself(said: ipp.Group) -> bool {
+    said.texts("document-format-supported").any({ f => f == "image/pwg-raster" || f == "image/urf" || f == "application/pdf" })
+}
+
+/// `urn:uuid:4509A320-…` and `4509a320-…` are one.
+pub fn uuid_of(text: str) -> str {
+    let small = text.trim().ascii_lower_str()
+    small.strip_prefix("urn:uuid:") ?? small
+}
+
+/// What keeps a printer from printing, or soon will, by the reasons it gives (RFC 8011 5.4.12, PWG 5100.9): once each, the
+/// worst first.
+pub fn problems(reasons: [str], stopped: bool) -> Vec<str> {
+    let found: Vec<str> = []
+    for reason in reasons {
+        let (what, how) = cut(reason)
+        let is = match what {
+            "media-empty" | "media-needed" | "input-tray-missing" => "no-paper",
+            "media-jam" | "input-media-jam" | "output-media-jam" => "jam",
+            "cover-open" | "door-open" | "interlock-open" => "open",
+            "marker-supply-empty" | "toner-empty" | "ink-empty" => "ink-out",
+            "marker-supply-low" | "toner-low" | "ink-low" => "ink-low",
+            // Something it stands still for. The rest is news to nobody: that it sleeps, or has no Wi-Fi.
+            _ => if stopped && how == "error" { "other" } else { continue },
+        }
+        if !found.any({ f => f == is }) { found.push(is) }
+    }
+    let ordered: Vec<str> = []
+    for kind in ["jam", "open", "no-paper", "ink-out", "other", "ink-low"] { if found.any({ f => f == kind }) { ordered.push(kind.clone()) } }
+    ordered
+}
+
+/// `media-empty-warning`: what it is, and how bad.
+priv fn cut(reason: str) -> (str, str) {
+    for how in ["error", "warning", "report"] { if (try reason.strip_suffix("-$how")) is .Ok(what) { return (what, how.clone()) } }
+    (reason.clone(), "")
+}
+
+/// Its ink or toner: each one's name, colour (`#rrggbb`, none for one that holds several) and how much is left (none when it
+/// does not say).
+pub fn supplies(said: ipp.Group) -> std.json.Value {
+    let (names, kinds, levels, colors) = (said.texts("marker-names"), said.texts("marker-types"), said.numbers("marker-levels"), said.texts("marker-colors"))
+    // The newer way (PWG 5100.13), and the only one some printers have.
+    if names.is_empty() { return supplies_in_a_line(said.texts("printer-supply"), said.texts("printer-supply-description")) }
+    let found: Vec<std.json.Value> = []
+    for i in 0..names.len() {
+        let kind = if i < kinds.len() { kinds[i].ascii_lower_str() } else { "ink" }
+        if !is_ink(kind) { continue }
+        let color = if i < colors.len() { colors[i].trim().ascii_lower_str() } else { "" }
+        let level = if i < levels.len() && levels[i] >= 0 && levels[i] <= 100 { ic.json.num(levels[i].to_u64()) } else { std.json.Value.Null }
+        found.push(supply(names[i], color, level))
+    }
+    ic.json.items(found)
+}
+
+priv fn supply(name: str, color: str, move percent: std.json.Value) -> std.json.Value {
+    ic.json.object([("name", ic.json.str(ic.util.visible(name).trim())), ("color", if is_color(color) { ic.json.str(color) } else { std.json.Value.Null }), ("percent", percent)])
+}
+
+/// A drum, a fuser or a waste box is not what a person means by ink.
+priv fn is_ink(kind: str) -> bool { !kind.contains("waste") && (kind.contains("ink") || kind.contains("toner")) }
+
+/// `index=2;class=supplyThatIsConsumed;type=ink;unit=percent;maxcapacity=100;level=75;colorantname=black;`, one for each.
+priv fn supplies_in_a_line(lines: [str], names: [str]) -> std.json.Value {
+    let found: Vec<std.json.Value> = []
+    for i in 0..lines.len() {
+        let parts = [part.trim().ascii_lower_str() for part in lines[i].split(";")]
+        if !is_ink(part_of(parts, "type")) { continue }
+        let colorant = part_of(parts, "colorantname")
+        let color = match colorant { "black" => "#000000", "cyan" => "#00ffff", "magenta" => "#ff00ff", "yellow" => "#ffff00", _ => "" }
+        let percent = std.json.Value.Null
+        if ic.util.number(part_of(parts, "level")) is .Some(level) && ic.util.number(part_of(parts, "maxcapacity")) is .Some(most) && most > 0 && level <= most && most < 1_000_000_000 {
+            percent = ic.json.num(level * 100 / most)
+        }
+        found.push(supply(if i < names.len() { names[i].clone() } else { colorant }, color, percent))
+    }
+    ic.json.items(found)
+}
+
+priv fn part_of(parts: [str], what: str) -> str {
+    for part in parts { if part.starts_with("$what=") { return part[what.len() + 1..].clone() } }
+    ""
+}
+
+priv fn is_color(text: str) -> bool { text.len() == 7 && text.starts_with("#") && (try std.text.from_hex(text[1..])).is_ok() }
+
+// Paper.
+
+/// The sizes people have names for, in the order a list shows them when nothing else says.
+const NAMED: [(str, str); 22] = [
+    ("iso_a4", "A4"), ("na_letter", "Letter"), ("iso_a5", "A5"), ("iso_a3", "A3"), ("na_legal", "Legal"), ("na_ledger", "Tabloid")
+    ("iso_a6", "A6"), ("iso_a2", "A2"), ("iso_b5", "B5"), ("iso_b4", "B4"), ("jis_b5", "B5 (JIS)"), ("jis_b4", "B4 (JIS)")
+    ("na_executive", "Executive"), ("na_oficio", "Oficio"), ("na_index-4x6", "4 × 6 in"), ("na_5x7", "5 × 7 in"), ("om_small-photo", "10 × 15 cm")
+    ("jpn_hagaki", "Hagaki"), ("iso_dl", "DL envelope"), ("iso_c5", "C5 envelope"), ("iso_c6", "C6 envelope"), ("na_number-10", "No. 10 envelope")
+]
+
+/// The most a list of paper is worth: a photo printer knows some hundred.
+const MOST_PAPERS: u64 = 40
+
+/// The paper it takes: what it has by itself, what is in it, and then the rest, each as `{id, name, width, height}`.
+pub fn papers(said: ipp.Group) -> std.json.Value {
+    let ids: Vec<str> = said.texts("media-default")
+    for id in said.texts("media-ready") { ids.push(id.clone()) }
+    let rest = said.texts("media-supported")
+    for (known, _) in NAMED { for id in rest { if id.starts_with("${known}_") { ids.push(id.clone()) } } }
+    for id in rest { ids.push(id.clone()) }
+    let shown: Vec<str> = []
+    let found: Vec<std.json.Value> = []
+    for id in ids {
+        if found.len() == MOST_PAPERS || shown.contains(id) || id.starts_with("custom") { continue }
+        let .Some(paper) = paper_of(id) else { continue }
+        shown.push(id.clone())
+        found.push(paper)
+    }
+    // A printer that names none takes what everybody has.
+    if found.is_empty() { if paper_of("iso_a4_210x297mm") is .Some(a4) { found.push(a4) } }
+    ic.json.items(found)
+}
+
+/// A paper's name says how large it is: `na_letter_8.5x11in`, `iso_a4_210x297mm`.
+fn paper_of(id: str) -> Option<std.json.Value> {
+    if id.len() > 127 || id.is_empty() || !(id.byte(0) >= 'a' && id.byte(0) <= 'z') { return .None }
+    for c in std.bytes.of_str(id) { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') { return .None } }
+    let last = id.rfind("_") ?? return .None
+    let size = id[last + 1..].clone()
+    let inches = size.ends_with("in")
+    if !inches && !size.ends_with("mm") { return .None }
+    let bare = size[..size.len() - 2].clone()
+    let sides = bare.split("x")
+    if sides.len() != 2 { return .None }
+    let (wide, high) = (tenths(sides[0], inches)?, tenths(sides[1], inches)?)
+    if wide == 0 || high == 0 { return .None }
+    let name = "${shown(wide)} × ${shown(high)} mm"
+    for (known, called) in NAMED { if id[..last] == known { name = called.clone() } }
+    .Some(ic.json.object([
+        ("id", ic.json.str(id)), ("name", ic.json.str(name)), ("width", ic.json.parse(shown(wide))?), ("height", ic.json.parse(shown(high))?),
+    ]))
+}
+
+/// A length in tenths of a millimetre.
+priv fn tenths(text: str, inches: bool) -> Option<u64> {
+    let parts = text.split(".")
+    if parts.len() > 2 || parts[0].len() > 5 { return .None }
+    let whole = ic.util.number(parts[0])?
+    let rest: u64 = 0
+    if parts.len() == 2 {
+        let digits = "${parts[1]}000"
+        rest = ic.util.number(digits[..3])?
+    }
+    let thousandths = whole * 1000 + rest
+    .Some(if inches { (thousandths * 254 + 500) / 1000 } else { (thousandths + 50) / 100 })
+}
+
+priv fn shown(tenth: u64) -> str { if tenth % 10 == 0 { "${tenth / 10}" } else { "${tenth / 10}.${tenth % 10}" } }

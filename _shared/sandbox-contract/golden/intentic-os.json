@@ -266,6 +266,44 @@
     { "enabled": true, "connected": [{ "name": "WH-1000XM5", "kind": "headphones", "battery": 80 }] },
     { "enabled": false, "connected": [] }
   ],
+  "printers": [
+    {
+      "printers": [
+        {
+          "id": "hp-officejet-pro-9010", "name": "HP OfficeJet Pro 9010", "connection": "network", "state": "printing", "problems": ["ink-low"],
+          "preferred": true, "color": true, "twoSided": true,
+          "papers": [
+            { "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 },
+            { "id": "na_letter_8.5x11in", "name": "Letter", "width": 215.9, "height": 279.4 }
+          ],
+          "supplies": [{ "name": "Black ink", "color": "#000000", "percent": 70 }, { "name": "Cyan ink", "color": "#00ffff", "percent": 4 }],
+          "jobs": [
+            { "id": 12, "name": "Invoice.pdf", "printing": true, "failed": null, "at": 1798750000000 },
+            { "id": 13, "name": "Boarding pass", "printing": false, "failed": null, "at": 1798750004000 },
+            { "id": 14, "name": "Lease.pdf", "printing": false, "failed": "password", "at": 1798750005000 }
+          ]
+        },
+        {
+          "id": "brother-hl-2030", "name": "Brother HL-2030", "connection": "usb", "state": "away", "problems": [],
+          "preferred": false, "color": false, "twoSided": false,
+          "papers": [{ "id": "iso_a4_210x297mm", "name": "A4", "width": 210, "height": 297 }],
+          "supplies": [{ "name": "Toner", "color": null, "percent": null }],
+          "jobs": []
+        }
+      ]
+    },
+    { "printers": [] }
+  ],
+  "nearbyPrinters": [
+    {
+      "printers": [
+        { "address": "usb://Brother/HL-2030%20series?serial=J5J123456", "name": "Brother HL-2030", "connection": "usb", "works": "driver", "added": true },
+        { "address": "ipp://192.168.1.40:631/ipp/print", "name": "HP OfficeJet Pro 9010", "connection": "network", "works": "itself", "added": true },
+        { "address": "socket://192.168.1.41:9100", "name": "Kyocera FS-1040", "connection": "network", "works": "no", "added": false }
+      ]
+    }
+  ],
+  "printed": [{ "job": 14, "printer": "hp-officejet-pro-9010" }],
   "clockStatus": [
     { "timezone": "Europe/Warsaw", "synced": true },
     { "timezone": "UTC", "synced": false }

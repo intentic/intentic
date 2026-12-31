@@ -20,6 +20,7 @@ mod programs;
 
 use tauri::Manager;
 
+use crate::os_settings::printers;
 use crate::setup_link::ShellTarget;
 use crate::windows::link_card::{self, Door};
 
@@ -236,6 +237,32 @@ impl crate::seams::Screen for Answers {
 
     fn drives(&self) -> Vec<(String, std::path::PathBuf)> {
         crate::os_settings::mounted_drives()
+    }
+
+    fn printers(&self) -> crate::seams::Later<Result<Option<serde_json::Value>, String>> {
+        Box::pin(async {
+            let printers = printers::os_printers_status().await?;
+            let said = printers.map(serde_json::to_value).transpose();
+            said.map_err(|error| error.to_string())
+        })
+    }
+
+    fn print(
+        &self,
+        file: std::path::PathBuf,
+        options: serde_json::Value,
+    ) -> crate::seams::Later<Result<serde_json::Value, String>> {
+        Box::pin(async move {
+            let options =
+                serde_json::from_value(options).map_err(|error| format!("options: {error}"))?;
+            let file = file.to_string_lossy().into_owned();
+            let printed = printers::os_printers_print(file, options).await?;
+            serde_json::to_value(printed).map_err(|error| error.to_string())
+        })
+    }
+
+    fn unprint(&self, job: u32) -> crate::seams::Later<Result<(), String>> {
+        Box::pin(printers::os_printers_cancel(job))
     }
 
     #[cfg(target_os = "linux")]

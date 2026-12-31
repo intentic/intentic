@@ -1,0 +1,282 @@
+/// PRINTERS THAT SAY THEY ARE THERE (mDNS and DNS-SD, RFC 6762 and 6763). One question goes to every computer on the
+/// network, "who prints?", and each printer answers with its name, its port and a few words on what it can do. Nothing here
+/// answers anybody, and nothing listens but for as long as someone looks.
+///
+/// The question leaves from a port of its own, so each answer comes straight back to it (6.7, a "legacy" question): the
+/// machine's firewall lets those in and nothing else (`_hosts/os/image/root/usr/lib/os/firewall.nft`).
+namespace ic.os.printers.mdns
+
+/// How a printer can be printed on, the best first. Its name in DNS, and in an address.
+const WAYS: [(str, str); 4] = [("_ipp._tcp.local", "ipp"), ("_ipps._tcp.local", "ipps"), ("_pdl-datastream._tcp.local", "socket"), ("_printer._tcp.local", "lpd")]
+
+const A: u16 = 1
+const PTR: u16 = 12
+const TXT: u16 = 16
+const SRV: u16 = 33
+const ANY: u16 = 255
+
+/// The longest name there can be, and the most times one may point elsewhere.
+const LONGEST: u64 = 255
+const JUMPS: u64 = 32
+
+@derive(Eq, Show)
+pub enum Says {
+    /// This is at that address.
+    Address { ip: std.sys.Ipv4Addr },
+    /// One of these is called that.
+    Named { name: str },
+    /// It is at that host and port.
+    At { host: str, port: u16 },
+    /// Words on it: `key=value`.
+    Words { all: Vec<(str, str)> },
+}
+
+/// Names are in small letters, their parts divided by dots, and a dot inside a part has a `\` before it.
+@derive(Eq, Show)
+pub struct Record { pub of: str, pub says: Says }
+
+/// One way to print on one printer.
+@derive(Eq, Show)
+pub struct Offer {
+    /// The printer's name for itself, unique on its network.
+    pub called: str
+    /// `ipp`, `ipps`, `socket` or `lpd`.
+    pub way: str
+    pub host: str
+    pub port: u16
+    pub words: Vec<(str, str)> = []
+}
+
+pub fn Offer.word(o: Offer, key: str) -> str {
+    for (name, value) in o.words { if std.text.eq_ignore_ascii_case(name, key) { return value.clone() } }
+    ""
+}
+
+/// Who prints here, in every way there is.
+pub fn question() -> std.bytes.Bytes { asked([(way.0.clone(), PTR) for way in WAYS]) }
+
+/// What is still missing about the ones that said their names: not every printer says all of it at once.
+pub fn more(heard: [Record]) -> Option<std.bytes.Bytes> {
+    let missing: Vec<(str, u16)> = []
+    for one in heard {
+        let .Named { name } = one.says else { continue }
+        let of = name.ascii_lower_str()
+        let known = heard.any({ r => r.of == of && r.says is .At { .. } }) && heard.any({ r => r.of == of && r.says is .Words { .. } })
+        if !known && !missing.any({ m => m.0 == name }) && missing.len() < 16 { missing.push((name.clone(), ANY)) }
+    }
+    if missing.is_empty() { .None } else { .Some(asked(missing)) }
+}
+
+priv fn asked(all: Vec<(str, u16)>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for n in [0u16, 0u16, all.len().to_u16(), 0u16, 0u16, 0u16] { out.push_u16_be(n) }
+    for (name, kind) in all {
+        for part in parts_of(name) {
+            let bytes = std.bytes.of_str(part)
+            let long = std.num.min(bytes.len(), 63)
+            out.push_byte(long.to_u8())
+            out.push_bytes(bytes[..long])
+        }
+        out.push_byte(0)
+        out.push_u16_be(kind)
+        out.push_u16_be(1)
+    }
+    out
+}
+
+/// A name's parts, without the marks before the dots in them.
+priv fn parts_of(name: str) -> Vec<str> {
+    let parts: Vec<str> = [""]
+    let marked = false
+    let from: u64 = 0
+    let last: u64 = 0
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if marked { marked = false; continue }
+        if c == '\\' { parts[last].push(name[from..i]); from = i + 1; marked = true }
+        if c == '.' { parts[last].push(name[from..i]); from = i + 1; parts.push(""); last += 1 }
+    }
+    parts[last].push(name[from..])
+    parts
+}
+
+/// What one answer says, as far as it can be read. Anybody on the network can send one.
+pub fn records(b: [u8]) -> Vec<Record> {
+    let found: Vec<Record> = []
+    if b.len() < 12 || b[2] & 0x80 == 0 { return found }
+    let at: u64 = 12
+    for _ in 0..wide(b, 4) {
+        if name_at(b, mut at) is .None { return found }
+        at += 4
+    }
+    let count = wide(b, 6).to_u64() + wide(b, 8).to_u64() + wide(b, 10).to_u64()
+    for _ in 0..count {
+        let .Some(of) = name_at(b, mut at) else { return found }
+        if at + 10 > b.len() { return found }
+        let kind = wide(b, at)
+        let from = at + 10
+        let to = from + wide(b, at + 8).to_u64()
+        if to > b.len() { return found }
+        if says(b, kind, from, to) is .Some(what) { found.push(Record { of: of.ascii_lower_str(), says: move what }) }
+        at = to
+    }
+    found
+}
+
+priv fn says(b: [u8], kind: u16, from: u64, to: u64) -> Option<Says> {
+    let at = from
+    if kind == A && to - from == 4 { return .Some(.Address { ip: std.sys.Ipv4Addr.from_octets([b[from], b[from + 1], b[from + 2], b[from + 3]]) }) }
+    if kind == PTR { return .Some(.Named { name: name_at(b, mut at)? }) }
+    if kind == SRV && to - from > 6 {
+        at = from + 6
+        return .Some(.At { host: name_at(b, mut at)?.ascii_lower_str(), port: wide(b, from + 4) })
+    }
+    if kind != TXT { return .None }
+    let all: Vec<(str, str)> = []
+    while at < to {
+        let end = at + 1 + b[at].to_u64()
+        if end > to { break }
+        let said = std.text.from_utf8_lossy(b[at + 1..end])
+        if (try said.split_once("=")) is .Ok(two) { all.push((two.before, two.after)) }
+        at = end
+    }
+    .Some(.Words { all })
+}
+
+/// A name, which may go on elsewhere in the message. Afterwards `at` is behind it.
+priv fn name_at(b: [u8], mut at: u64) -> Option<str> {
+    let name = ""
+    let here = at
+    let jumps: u64 = 0
+    while here < b.len() {
+        let long = b[here].to_u64()
+        if long == 0 {
+            if jumps == 0 { at = here + 1 }
+            return .Some(name)
+        }
+        if long >= 0xc0 {
+            if here + 1 >= b.len() || jumps == JUMPS { return .None }
+            if jumps == 0 { at = here + 2 }
+            jumps += 1
+            here = (long & 0x3f) << 8 | b[here + 1].to_u64()
+            continue
+        }
+        if long > 63 || here + 1 + long > b.len() || name.len() + long > LONGEST { return .None }
+        if !name.is_empty() { name.push(".") }
+        name.push(std.text.from_utf8_lossy(b[here + 1..here + 1 + long]).replace("\\", "\\\\").replace(".", "\\."))
+        here += 1 + long
+    }
+    .None
+}
+
+priv fn wide(b: [u8], at: u64) -> u16 { (b[at].to_u64() << 8 | b[at + 1].to_u64()).to_u16() }
+
+/// Every way to print that is known in full, out of everything heard so far: by the printers' names, and each one's best
+/// way first.
+pub fn offers(heard: [Record]) -> Vec<Offer> {
+    let found: Vec<Offer> = []
+    for (service, way) in WAYS {
+        for one in heard {
+            if one.of != service { continue }
+            let .Named { name } = one.says else { continue }
+            let of = name.ascii_lower_str()
+            let words: Option<Vec<(str, str)>> = .None
+            let at: Option<(str, u16)> = .None
+            for r in heard {
+                if r.of != of { continue }
+                if r.says is .Words { all } { words = .Some(all.clone()) }
+                if r.says is .At { host, port } { at = .Some((host.clone(), port)) }
+            }
+            let .Some((host, port)) = at else { continue }
+            let .Some(said) = words else { continue }
+            for r in heard {
+                let .Address { ip } = r.says else { continue }
+                if r.of != host { continue }
+                let offer = Offer { called: parts_of(name)[0].clone(), way: way.clone(), host: ip.text(), port, words: said.clone() }
+                // Port 0 is how a printer says that it does not do this one.
+                if port != 0 && !found.any({ f => f.called == offer.called && f.way == offer.way }) { found.push(move offer) }
+                break
+            }
+        }
+    }
+    found.sort_by_key(|o| o.called.ascii_lower_str())
+    found
+}
+
+/// Listening for answers, on every network this machine is in.
+pub linear struct Ears { priv fds: Vec<std.os.Fd> = [] }
+
+pub service Air default Air.Live {
+    fn open() -> Ears fails { ic.Fail };
+    fn ask(ears: Ears, question: [u8]);
+    /// The next answer, waiting at most `within`.
+    fn hear(ears: Ears, within: std.time.Duration) -> Option<Vec<u8>>;
+    fn close(move ears: Ears);
+}
+
+pub layer Air.Live: Air needs { bounded.Programs, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    fn open() -> Ears fails { ic.Fail } {
+        let ears = Ears {}
+        // From an address of its own on each network, which is also how the kernel knows where the question goes.
+        for ip in ic.sandbox.lan_addresses.lan_ipv4s() {
+            if (try std.sys.bind_udp(std.sys.SocketAddr.v4(ip, 0))) is .Ok(fd) { ears.fds.push(move fd) }
+        }
+        if ears.fds.is_empty() {
+            hang_up(move ears)
+            fail ic.Fail { said: "This machine is on no network right now." }
+        }
+        ears
+    }
+
+    fn ask(ears: Ears, question: [u8]) {
+        let everybody = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([224, 0, 0, 251]), 5353)
+        for i in 0..ears.fds.len() { let _ = try std.sys.Net.send_to(ears.fds[i], everybody, question) }
+    }
+
+    fn hear(ears: Ears, within: std.time.Duration) -> Option<Vec<u8>> {
+        let .Ok(poller) = try std.sys.Poll.open() else { return .None }
+        defer { let _ = try std.sys.Poll.close(mut poller) }
+        for i in 0..ears.fds.len() {
+            let _ = try std.sys.Poll.register(mut poller, ears.fds[i].borrow().raw_fd(), std.sys.Token { raw: i }, std.sys.Interest.of(.Readable))
+        }
+        let ready: Vec<std.sys.PollEvent> = []
+        let _ = try std.sys.Poll.wait(mut poller, mut ready, .Some(within.ns.to_u64()))
+        for i in 0..ears.fds.len() {
+            if !ready.any({ e => e.token.raw == i }) { continue }
+            let got = std.bytes.Bytes.new()
+            if (try std.sys.Net.recv_from(ears.fds[i], mut got, 9000)) is .Ok(_) { return .Some(got.into_vec()) }
+        }
+        .None
+    }
+
+    fn close(move ears: Ears) { hang_up(move ears) }
+}
+
+priv fn hang_up(move ears: Ears) needs { std.sys.Net } {
+    let Ears { fds } = move ears
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+/// How a test says what printers answer: in the order given, one answer each time somebody listens.
+pub shareable service Voices {
+    fn says(answer: Vec<u8>);
+}
+
+pub layer Air.Scripted: Air, Voices needs { std.os.Libc, std.sys.Clock } {
+    let waiting: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> = std.sync.Shared.new_mutex<Vec<Vec<u8>>>([])
+
+    fn says(answer: Vec<u8>) { waiting.with_mutex { mut w => w.push(answer.clone()) } }
+
+    fn open() -> Ears fails { ic.Fail } { Ears {} }
+    fn ask(ears: Ears, question: [u8]) {}
+    fn hear(ears: Ears, within: std.time.Duration) -> Option<Vec<u8>> {
+        let next: Option<Vec<u8>> = waiting.with_mutex { mut w => if w.is_empty() { .None } else { (try w.remove(0)).ok() } }
+        // Nobody else spoke for as long as this waited.
+        if next is .None { std.sys.Clock.sleep(within) }
+        next
+    }
+    fn close(move ears: Ears) {
+        let Ears { fds } = move ears
+        for fd in move fds { std.os.close_quiet(move fd) }
+    }
+}

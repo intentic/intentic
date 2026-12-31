@@ -28,7 +28,7 @@ If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (
 
 The first sign-in creates this PC's sandbox. Write to it on the desktop or by **Super+Space**; **Super+0** opens it. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-With two screens, drag a tab past the edge or press **Super+Shift+←** or **→** to move it.
+With two screens, drag a tab past the edge or press **Super+Shift+←** or **→** to move it. **Ctrl+P** [prints](intentic-os-printers.md).
 
 **Passwords** saves your sign-ins, fills them in, and lends them to your sandboxes. **Secure**, in its settings, asks first.
 

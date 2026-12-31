@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { BrowserPermission } from "@intentic/sandbox-contract/schemas/browser-tools";
+import { IntenticOsPrintedSchema, IntenticOsPrintersSchema } from "@intentic/sandbox-contract/schemas/intentic-os-printers";
 import type {
     LocalBrowserAgents,
     LocalBrowserDownload,
@@ -122,6 +123,19 @@ export const browserHost = (): LocalBrowserHost => ({
     h264: (on) => invoke(`browser_h264`, { on }),
     h264Licence: () => invoke<string>(`browser_h264_licence`),
     logIn: (id, given) => invoke(`browser_log_in`, { id, given: given ?? null }),
+    prints: {
+        printers: async () => {
+            const said = await invoke<unknown>(`browser_printers`);
+            return said === null ? undefined : IntenticOsPrintersSchema.parse(said);
+        },
+        settings: () => invoke(`browser_printers_settings`),
+        lay: (id, sheet) => invoke(`browser_print_lay`, { id, sheet }),
+        pages: (id) => invoke<ArrayBuffer>(`browser_print_pages`, { id }),
+        print: async (id, options) => IntenticOsPrintedSchema.parse(await invoke<unknown>(`browser_print`, { id, options })),
+        save: (id) => invoke(`browser_print_save`, { id }),
+        end: (id) => invoke(`browser_print_end`, { id }),
+        cancel: (job) => invoke(`browser_print_cancel`, { job }),
+    },
     dark: (when) => invoke(`browser_dark`, { when }),
     darkSite: (on) => invoke(`browser_dark_site`, { on: on ?? null }),
     translation: (language) => invoke(`browser_translation`, { language }),

@@ -318,6 +318,28 @@ pub trait Screen: Sync {
     fn drives(&self) -> Vec<(String, PathBuf)> {
         Vec::new()
     }
+
+    /* ITS PRINTERS (browser/printing.rs), each answer as the contract's intentic-os-printers.ts has it. */
+
+    /// Those added to this computer; none where it has no such setting.
+    fn printers(&self) -> Later<Result<Option<serde_json::Value>, String>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+    /// Puts `file`, a PDF, on paper as `options` say: what it became there.
+    fn print(
+        &self,
+        _file: PathBuf,
+        _options: serde_json::Value,
+    ) -> Later<Result<serde_json::Value, String>> {
+        Box::pin(std::future::ready(Err(
+            "There is no printer here.".to_string()
+        )))
+    }
+    /// Takes back what a `print` became, unless it is on paper already.
+    fn unprint(&self, _job: u32) -> Later<Result<(), String>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Answers `command` of the system's, called by a page of the browser's engine with `given`; none where the system has
     /// no such command.
     #[cfg(target_os = "linux")]

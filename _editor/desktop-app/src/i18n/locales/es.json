@@ -438,6 +438,7 @@
                 "sound": "Sonido",
                 "displays": "Pantallas",
                 "input": "Teclado y puntero",
+                "printers": "Impresoras",
                 "power": "Energía",
                 "clock": "Fecha y hora",
                 "lock": "Bloqueo de pantalla",
@@ -461,6 +462,9 @@
                 "bluetoothOn": "Activado",
                 "connected": "{count} dispositivo conectado | {count} dispositivos conectados",
                 "noBluetooth": "Sin adaptador",
+                "printing": "Imprimiendo {name}",
+                "notPrinted": "No se pudo imprimir {name}",
+                "noPrinter": "Ninguna añadida",
                 "lock": "Activado",
                 "darkAfter": "Pantalla apagada tras {count} minuto | Pantalla apagada tras {count} minutos",
                 "neverDark": "La pantalla sigue encendida",
@@ -739,6 +743,57 @@
                 "computer": "Ordenador",
                 "screen": "Pantalla",
                 "other": "Dispositivo"
+            }
+        },
+        "printers": {
+            "ready": "Lista",
+            "printing": "Imprimiendo",
+            "away": "Apagada o fuera de alcance. Lo que imprimas la espera.",
+            "unplugged": "Apagada o desconectada. Lo que imprimas la espera.",
+            "problem": {
+                "no-paper": "Sin papel",
+                "jam": "Atasco de papel",
+                "ink-low": "Queda poca tinta o tóner",
+                "ink-out": "Sin tinta o tóner",
+                "open": "Hay una tapa abierta",
+                "other": "Hay que revisar la impresora"
+            },
+            "usb": "USB",
+            "network": "Red",
+            "preferred": "Predeterminada",
+            "some": "Aún queda",
+            "moreOf": "Más de {name}",
+            "testPage": "Imprimir una página de prueba",
+            "prefer": "Usar como predeterminada",
+            "remove": "Quitar",
+            "removeTitle": "¿Quitar {name}?",
+            "removeWaiting": "{count} documento todavía la espera y no se imprimirá. | {count} documentos todavía la esperan y no se imprimirán.",
+            "cancelOf": "Cancelar {name}",
+            "removeOf": "Quitar {name}",
+            "failed": {
+                "password": "No se pudo imprimir: el archivo necesita una contraseña. Guarda una copia sin contraseña e imprime esa.",
+                "other": "No se pudo imprimir: el archivo está dañado o es de un tipo que este sistema no puede leer."
+            },
+            "add": "Añadir una impresora",
+            "addIt": "Añadir",
+            "addOf": "Añadir {name}",
+            "looking": "Buscando…",
+            "lookAgain": "Buscar de nuevo",
+            "help": "Enciende la impresora y conéctala a esta red, o enchúfala al ordenador. Entonces aparece aquí.",
+            "noDriver": "No se puede usar aquí: necesita un controlador que este sistema no tiene.",
+            "typed": "¿No aparece? Escribe su dirección.",
+            "couldNot": {
+                "read": "No se pudieron leer las impresoras",
+                "look": "No se pudieron buscar impresoras",
+                "add": "No se pudo añadir {name}",
+                "remove": "No se pudo quitar {name}",
+                "prefer": "No se pudo usar {name} como predeterminada",
+                "cancel": "No se pudo cancelar {name}",
+                "test": "No se pudo imprimir una página de prueba en {name}"
+            },
+            "test": {
+                "title": "Página de prueba",
+                "reads": "Si puedes leer esta línea, la impresora funciona."
             }
         },
         "sound": {
@@ -1115,6 +1170,7 @@
                 "network": "Red",
                 "ended": "Servicios que terminaron",
                 "power": "Batería y energía",
+                "printing": "Impresión",
                 "another": "Otro programa",
                 "machineAgent": "Agente de la máquina",
                 "askingDocker": "Peticiones a Docker",

@@ -49,6 +49,16 @@ import {
     IntenticOsBluetoothPairingSchema,
     IntenticOsBluetoothSchema,
 } from "./intentic-os-bluetooth.js";
+import {
+    icOsPrintersAddArgs,
+    icOsPrintersCancelArgs,
+    icOsPrintersLookArgs,
+    icOsPrintersPreferArgs,
+    icOsPrintersPrintArgs,
+    IntenticOsNearbyPrintersSchema,
+    IntenticOsPrintedSchema,
+    IntenticOsPrintersSchema,
+} from "./intentic-os-printers.js";
 import { icOsBrightnessArgs, IntenticOsBrightnessSchema } from "./intentic-os-brightness.js";
 import { icOsGamesSetArgs, IntenticOsGamesSchema } from "./intentic-os-games.js";
 import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
@@ -128,6 +138,9 @@ test("every settings answer in the golden reads back field for field", () => {
         bluetooth: IntenticOsBluetoothSchema,
         bluetoothPairing: IntenticOsBluetoothPairingSchema,
         barBluetooth: IntenticOsBarBluetoothSchema,
+        printers: IntenticOsPrintersSchema,
+        nearbyPrinters: IntenticOsNearbyPrintersSchema,
+        printed: IntenticOsPrintedSchema,
         clockStatus: IntenticOsClockStatusSchema,
         timeZones: IntenticOsTimeZonesSchema,
         drives: IntenticOsDrivesSchema,
@@ -191,6 +204,16 @@ test("a typed name or a negative number never reads as a flag, and a password ne
         "--path",
         "Zdjęcia 2026/wakacje: Hel",
         "--json",
+    ]);
+});
+
+test("a file to print keeps its own name past the flags, and only what was chosen is said", () => {
+    expect(icOsPrintersPrintArgs("-draft.pdf", {})).toEqual(["os", "printers", "print", "--json", "--", "-draft.pdf"]);
+    expect(
+        icOsPrintersPrintArgs("/tmp/a.pdf", { printer: "brother-hl-2030", copies: 2, pages: "1-3,5", color: false, sides: "long", paper: "iso_a4_210x297mm", title: "-A" }),
+    ).toEqual([
+        ...["os", "printers", "print", "--json", "--printer", "brother-hl-2030", "--copies", "2", "--pages", "1-3,5", "--color", "off"],
+        ...["--sides", "long", "--paper", "iso_a4_210x297mm", "--title=-A", "--", "/tmp/a.pdf"],
     ]);
 });
 
@@ -276,6 +299,15 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsBluetoothPairArgs("--json"),
         () => icOsBluetoothPairArgs("ac:de:48:00:11:22"),
         () => icOsBluetoothScanArgs(0),
+        () => icOsPrintersLookArgs(0),
+        () => icOsPrintersAddArgs("--json"),
+        () => icOsPrintersAddArgs("my printer"),
+        () => icOsPrintersPreferArgs("../spool"),
+        () => icOsPrintersCancelArgs(0),
+        () => icOsPrintersPrintArgs("", {}),
+        () => icOsPrintersPrintArgs("/a.pdf", { pages: "3-" }),
+        () => icOsPrintersPrintArgs("/a.pdf", { copies: 0 }),
+        () => icOsPrintersPrintArgs("/a.pdf", { paper: "--all" }),
         () => icOsGamesSetArgs({}),
         () => icOsGamesSetArgs({ tearing: true }),
         () => icOsGamesSetArgs({ screen: "DP-1", first: "off" }),

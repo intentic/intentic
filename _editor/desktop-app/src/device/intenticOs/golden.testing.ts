@@ -20,6 +20,11 @@ import { IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/in
 import { IntenticOsGamesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-games";
 import { IntenticOsPowerStateSchema } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import { IntenticOsPointerStatusSchema } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import {
+    IntenticOsNearbyPrintersSchema,
+    IntenticOsPrintedSchema,
+    IntenticOsPrintersSchema,
+} from "@intentic/sandbox-contract/schemas/intentic-os-printers";
 import { IntenticOsUsageSchema } from "@intentic/sandbox-contract/schemas/intentic-os-usage";
 import type { ZodType } from "zod";
 
@@ -47,6 +52,9 @@ export const GOLDEN = {
     keyboardLayouts: read(`keyboardLayouts`, IntenticOsKeyboardLayoutsSchema),
     pointerStatus: read(`pointerStatus`, IntenticOsPointerStatusSchema),
     gamesStatus: read(`gamesStatus`, IntenticOsGamesSchema),
+    printers: read(`printers`, IntenticOsPrintersSchema),
+    nearbyPrinters: read(`nearbyPrinters`, IntenticOsNearbyPrintersSchema),
+    printed: read(`printed`, IntenticOsPrintedSchema),
     powerState: read(`powerState`, IntenticOsPowerStateSchema),
     timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
     usage: read(`usage`, IntenticOsUsageSchema),

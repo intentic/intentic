@@ -9,6 +9,8 @@ import { games } from "../device/intenticOs/games";
 import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
 import { onlineOf } from "../device/intenticOs/networkCard";
 import { power } from "../device/intenticOs/power";
+import { nowOf } from "../device/intenticOs/printers/printerCard";
+import { printers } from "../device/intenticOs/printers/printers";
 import { screenStatus } from "../device/intenticOs/screen/sandboxWindows";
 import { lock } from "../device/intenticOs/screen/security";
 import { displays, keyboard, network, sound } from "../device/intenticOs/settings";
@@ -94,6 +96,13 @@ const displaysNow = computed<Standing>(() => {
         now: size === undefined || size === null ? undefined : t(`desktop.os.display.size`, { width: size.width, height: size.height }),
     };
 });
+const printersNow = computed<Standing>(() => {
+    if (printers.value === undefined) {
+        return { icon: `print` };
+    }
+    const { now, warn } = nowOf(printers.value.printers);
+    return warn ? { icon: `print`, now, tone: `warning` } : { icon: `print`, now };
+});
 const powerNow = computed(() => {
     const minutes = power.value?.darkAfterMinutes;
     return minutes === undefined
@@ -169,6 +178,7 @@ const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
     sound: soundNow.value,
     displays: displaysNow.value,
     input: { icon: `pointer`, now: keyboard.value === undefined ? undefined : keyboardNameOf(keyboard.value, undefined) },
+    printers: printersNow.value,
     power: { icon: `battery`, now: powerNow.value },
     clock: { icon: `clock`, now: clock.value === undefined ? undefined : cityOf(clock.value.timezone) },
     lock: {

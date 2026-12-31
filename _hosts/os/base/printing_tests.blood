@@ -1,0 +1,30 @@
+namespace base
+
+/// An interface as a device describes it: its number, which of its ways this is, and its class.
+priv fn interface(number: u8, way: u8, class: u8, sub: u8, protocol: u8) -> Vec<u8> { [9u8, 4u8, number, way, 2u8, class, sub, protocol, 0u8, 7u8, 5u8, 1u8, 2u8, 0u8, 2u8, 0u8] }
+
+priv fn described(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let out: Vec<u8> = [18u8, 1u8, 0u8, 2u8, 0u8, 0u8, 0u8, 64u8, 0xf0u8, 3u8, 1u8, 0u8, 0u8, 1u8, 1u8, 2u8, 3u8, 1u8, 9u8, 2u8, 0u8, 0u8, 1u8, 1u8, 0u8, 0xc0u8, 0u8]
+    for p in parts { for b in p { out.push(b) } }
+    out
+}
+
+test "a printer is told from other devices, and one that needs no driver from one that does" {
+    assert prints(described([interface(0, 0, 3, 1, 1)])) == .No
+    assert prints(described([interface(0, 0, 7, 1, 2)])) == .ByDriver
+    assert prints(described([interface(0, 0, 8, 6, 80), interface(1, 0, 7, 1, 2)])) == .ByDriver
+    // Twice the same interface, the second time in its other way: one is not enough to be asked and to print.
+    assert prints(described([interface(0, 0, 7, 1, 2), interface(0, 1, 7, 1, 4)])) == .ByDriver
+    assert prints(described([interface(0, 0, 7, 1, 2), interface(0, 1, 7, 1, 4), interface(1, 0, 255, 4, 1), interface(1, 1, 7, 1, 4)])) == .Itself
+}
+
+test "a device that lies about its descriptors' sizes is read to where it makes sense" {
+    let whole = described([interface(0, 0, 7, 1, 2)])
+    assert prints([]) == .No && prints([9u8]) == .No && prints([0u8, 4u8, 7u8, 7u8]) == .No
+    assert prints(whole[0..30].to_vec()) == .No
+    assert prints([200u8, 4u8, 0u8, 0u8, 0u8, 7u8, 1u8, 2u8, 0u8]) == .No
+}
+
+test "a device's file has three digits for its bus and three for itself" {
+    assert three("1") == "001" && three("12") == "012" && three("127") == "127"
+}

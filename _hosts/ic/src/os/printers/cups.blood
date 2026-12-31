@@ -1,0 +1,261 @@
+/// CUPS, AS ic ASKS IT: over the socket the base holds for it (`_hosts/os/base/printing.blood`), which starts it when somebody
+/// connects. It has a queue for each printer, called by the id ic gave it, and does not know who printed what for whom.
+/// [[Spooler]] is the socket; a test says what is answered ([[Spooler.Scripted]]).
+namespace ic.os.printers.cups
+
+const SOCKET: str = "/run/os/printing/cups.sock"
+
+/// A question. It has to be started first, and reads its drivers' lists at the first one that needs them.
+const QUESTION_LIMIT: std.time.Duration = std.time.seconds(20)
+/// Setting up a printer that needs no driver: CUPS asks it everything it can do.
+const SETUP_LIMIT: std.time.Duration = std.time.seconds(45)
+/// A file on its way in. CUPS takes all of it before it answers.
+pub const FILE_LIMIT: std.time.Duration = std.time.seconds(300)
+/// CUPS' answers are some KiB for a printer, and its lists of drivers are asked for a few at a time.
+const LONGEST: u64 = 8 << 20
+
+@derive(Eq, Show)
+pub enum Silent {
+    /// Nobody holds the socket: a server, an older system, or it is being started.
+    Absent,
+    Late,
+    Broken { why: str },
+}
+
+pub service Spooler default Spooler.Live {
+    /// Sends a message to the socket at `path`, with the file `with` behind it when there is one, and answers the message
+    /// that comes back.
+    fn asked(path: str, message: [u8], with: str, limit: std.time.Duration) -> Vec<u8> fails { Silent };
+}
+
+pub layer Spooler.Live: Spooler needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix } {
+    fn asked(path: str, message: [u8], with: str, limit: std.time.Duration) -> Vec<u8> fails { Silent } {
+        let end = std.sys.Clock.now() + limit.ns.to_u64()
+        let files: Vec<std.os.Fd> = []
+        defer { for one in move files { std.sys.Fs.close_quiet(move one) } }
+        if !with.is_empty() {
+            files.push(try { std.sys.Fs.open(with, .Read)? } catch { e => fail Silent.Broken { why: bounded.words(e.kind) } })
+        }
+        let long: u64 = if files.is_empty() { 0 } else { std.sys.Fs.size(files[0]) ?? 0 }
+        let fd = try { std.sys.Unix.connect(path)? } catch { _ => fail Silent.Absent }
+        defer std.sys.Net.close_quiet(move fd)
+        // 1.0: the answer ends where the connection does, and is in one piece.
+        let head = "POST / HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: ${message.len() + long}\r\n\r\n"
+        // One that says no to the first bytes does not wait for the rest, and what it says is worth more than that.
+        let _sent = try sent(fd, std.bytes.of_str(head), message, files)
+        let said = std.bytes.Bytes.new()
+        while true {
+            let got = try { std.sys.read_fd_within(fd.borrow().raw_fd(), "CUPS", mut said, end.saturating_sub(std.sys.Clock.now()), false)? } catch {
+                std.sys.IoError { kind: .TimedOut, .. } => fail Silent.Late,
+                e => fail Silent.Broken { why: bounded.words(e.kind) },
+            }
+            if got == 0 { break }
+            if said.len() > LONGEST { fail Silent.Broken { why: "its answer is too long" } }
+        }
+        body_of(said.view_of())?
+    }
+}
+
+priv fn sent(fd: std.os.Fd, head: [u8], message: [u8], files: Vec<std.os.Fd>) needs { std.sys.Fs, std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.send(fd, head)?
+    std.sys.Net.send(fd, message)?
+    if files.is_empty() { return }
+    let piece = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(files[0], mut piece)? > 0 {
+        std.sys.Net.send(fd, piece.view_of())?
+        piece.clear()
+    }
+}
+
+/// What is behind the head of an answer that went well.
+fn body_of(said: [u8]) -> Vec<u8> fails { Silent } {
+    let at: u64 = 0
+    while at + 4 <= said.len() && said[at..at + 4] != [13u8, 10u8, 13u8, 10u8] { at += 1 }
+    if at + 4 > said.len() { fail Silent.Absent }
+    let first = std.text.from_utf8_lossy(said[..at]).lines()[0].clone()
+    if !first.contains(" 200") { fail Silent.Broken { why: first } }
+    said[at + 4..].to_vec()
+}
+
+/// What it answers, whether it went well or not.
+pub fn ask(m: ipp.Message, with: str = "", limit: std.time.Duration = QUESTION_LIMIT) -> ipp.Message
+    needs { Spooler, std.sys.Env } fails { ic.Fail }
+{
+    let said = try { Spooler.asked(ic.os.Paths.here().at(SOCKET), m.bytes().view_of(), with, limit)? } catch {
+        Silent.Absent => fail ic.Fail { said: "Printing is not running on this machine right now; see `os services`." },
+        Silent.Late => fail ic.Fail { said: "Printing did not answer in time. Try again in a moment." },
+        Silent.Broken { why } => fail ic.Fail { said: "Printing did not answer: $why." },
+    }
+    ipp.parse(said) catch { _ => fail ic.Fail { said: "Printing gave an answer that makes no sense." } }
+}
+
+/// The address CUPS knows a queue by.
+pub fn queue_uri(id: str) -> str { "ipp://localhost/printers/$id" }
+
+/// Why CUPS said no, in its own words: they are for people.
+pub fn refusal(m: ipp.Message) -> str {
+    let said = m.first(ipp.OPERATION).text("status-message")
+    if said.is_empty() { return "it said no (${m.code})" }
+    let words = ic.util.visible(said).trim()
+    words.strip_suffix(".") ?? words
+}
+
+/// Every queue, with what its printer can do.
+pub fn queues() -> Vec<ipp.Group> needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    let wanted = ["printer-name", "printer-state", "printer-state-reasons", "color-supported", "sides-supported", "media-supported", "media-ready", "media-default"]
+    let said = ask(ipp.asking(ipp.CUPS_GET_PRINTERS, [ipp.words("requested-attributes", wanted)]))?
+    // "None here" is an error to CUPS.
+    if said.worked() { said.all(ipp.PRINTER) } else { [] }
+}
+
+/// Everything sent and not on paper yet, the oldest first.
+pub fn waiting() -> Vec<ipp.Group> needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    // Without the last CUPS leaves the names of stopped ones out: it reads those from their file only when asked for more.
+    let wanted = ["job-id", "job-name", "job-state", "job-printer-uri", "time-at-creation", "job-printer-state-message"]
+    ask(ipp.asking(ipp.GET_JOBS, [
+        ipp.is("printer-uri", ipp.uri("ipp://localhost/")), ipp.is("which-jobs", ipp.word("not-completed")), ipp.words("requested-attributes", wanted),
+    ]))?.all(ipp.JOB)
+}
+
+/// Makes a queue, or changes the one that is there. `driver` is one from [[driver_for]]; empty has CUPS ask the printer.
+pub fn set_up(id: str, name: str, address: str, driver: str) needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    let m = ipp.asking(ipp.CUPS_ADD_PRINTER, [ipp.is("printer-uri", ipp.uri(queue_uri(id))), ipp.is("requesting-user-name", ipp.name("intentic"))])
+    m.groups.push(ipp.Group {
+        tag: ipp.PRINTER
+        attributes: [
+            ipp.is("device-uri", ipp.uri(address)), ipp.is("ppd-name", ipp.name(if driver.is_empty() { "everywhere" } else { driver.clone() })),
+            ipp.is("printer-info", ipp.text(name)), ipp.is("printer-state", ipp.named(3)), ipp.is("printer-is-accepting-jobs", .Yes { yes: true }),
+            ipp.is("printer-is-shared", .Yes { yes: false }),
+        ]
+    })
+    let said = ask(m, "", SETUP_LIMIT)?
+    if !said.worked() { fail ic.Fail { said: "$name could not be set up: ${refusal(said)}." } }
+}
+
+/// The same printer at another address.
+pub fn move_to(id: str, address: str) needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    let m = ipp.asking(ipp.CUPS_ADD_PRINTER, [ipp.is("printer-uri", ipp.uri(queue_uri(id))), ipp.is("requesting-user-name", ipp.name("intentic"))])
+    m.groups.push(ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("device-uri", ipp.uri(address))] })
+    let _ = ask(m)?
+}
+
+/// Something about one queue: that it goes on, or is no more.
+pub fn tell(code: u16, id: str) -> ipp.Message needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    ask(ipp.asking(code, [ipp.is("printer-uri", ipp.uri(queue_uri(id))), ipp.is("requesting-user-name", ipp.name("intentic"))]))?
+}
+
+/// A printer on a cable that needs a driver, as CUPS' own part for those sees it.
+@derive(Eq, Show)
+pub struct Plugged { pub address: str, pub says: str, pub model: str }
+
+pub fn plugged() -> Vec<Plugged> needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    let said = ask(ipp.asking(ipp.CUPS_GET_DEVICES, [ipp.words("include-schemes", ["usb"]), ipp.is("timeout", ipp.number(5))]))?
+    let found: Vec<Plugged> = []
+    for one in said.all(ipp.PRINTER) {
+        let address = one.text("device-uri")
+        if address.starts_with("usb://") { found.push(Plugged { address, says: one.text("device-id"), model: one.text("device-make-and-model") }) }
+    }
+    found
+}
+
+/// The one thing a printer's IEEE 1284 id says under one of these names: `MFG:HP;MDL:LaserJet 1320;CMD:PCL,PJL;`.
+pub fn said_in(id: str, keys: [str]) -> str {
+    for part in id.split(";") {
+        let .Ok(two) = try part.split_once(":") else { continue }
+        if keys.any({ key => std.text.eq_ignore_ascii_case(key, two.before.trim()) }) { return two.after.trim() }
+    }
+    ""
+}
+
+/// The driver for a printer that says this of itself; none when there is none for just this one. CUPS finds those that look
+/// alike, and a page sent through the wrong one is a stack of paper with signs on it.
+pub fn driver_for(says: str, model: str) -> Option<str> needs { Spooler, std.sys.Env } fails { ic.Fail } {
+    let maker = said_in(says, ["MFG", "MANUFACTURER"])
+    let mdl = said_in(says, ["MDL", "MODEL"])
+    let full = named(if mdl.is_empty() { model } else { mdl }, maker)
+    if full.is_empty() { return .None }
+    let asked: Vec<ipp.Attribute> = []
+    if !mdl.is_empty() { asked.push(ipp.is("ppd-device-id", ipp.text("MFG:$maker;MDL:$mdl;"))) }
+    asked.push(ipp.is("ppd-make-and-model", ipp.text(full)))
+    let found: Vec<(u64, str)> = []
+    for one in asked {
+        let wanted = ["ppd-name", "ppd-make-and-model", "ppd-device-id"]
+        let said = ask(ipp.asking(ipp.CUPS_GET_DRIVERS, [one.clone(), ipp.is("limit", ipp.number(20)), ipp.words("requested-attributes", wanted)]))?
+        for driver in said.all(ipp.PRINTER) {
+            if !fits(full, driver) { continue }
+            let name = driver.text("ppd-name")
+            // A maker's own knows its printer best, and the one for a thousand printers least.
+            found.push((if name.starts_with("gutenprint") { 1 } else { 0 }, name))
+        }
+        if !found.is_empty() { break }
+    }
+    for i in 0..2u64 { for one in found { if one.0 == i { return .Some(one.1.clone()) } } }
+    // Older office printers speak one of two languages that everybody knows.
+    let speaks = said_in(says, ["CMD", "COMMAND SET"]).ascii_upper_str().split(",")
+    if speaks.any({ s => s.trim() == "PCL" || s.trim().starts_with("PCL5") }) { return .Some("drv:///sample.drv/generpcl.ppd") }
+    if speaks.any({ s => s.trim() == "PS" || s.trim().starts_with("POSTSCRIPT") }) { return .Some("drv:///sample.drv/generic.ppd") }
+    .None
+}
+
+/// Whether a driver is for exactly this printer, whoever writes its name how.
+fn fits(full: str, driver: ipp.Group) -> bool {
+    let id = driver.text("ppd-device-id")
+    let wanted = plain(full)
+    if plain(named(said_in(id, ["MDL", "MODEL"]), said_in(id, ["MFG", "MANUFACTURER"]))) == wanted { return true }
+    // `Samsung ML-2010, 2.0.0`, `HP LaserJet 1320 - CUPS+Gutenprint v5.3.5`
+    let said = driver.text("ppd-make-and-model")
+    let name = said.split(",")[0].split(" - ")[0].clone()
+    plain(name) == wanted
+}
+
+/// A name without what makers add to it or leave out.
+priv fn plain(name: str) -> str {
+    let out = ""
+    for c in name.ascii_lower_str().replace("hewlett-packard", "hp").chars() { if c > 0x20 && c != '-' && c != '_' { out.push_scalar(c) } }
+    out.strip_suffix("series") ?? out
+}
+
+/// A printer's name as people say it: its maker's once, and no "series".
+pub fn named(model: str, maker: str = "") -> str {
+    let name = ic.util.visible(model).replace("_", " ").trim()
+    let by = ic.util.visible(maker).trim()
+    if std.text.eq_ignore_ascii_case(by, "Hewlett-Packard") { by = "HP" }
+    if name.ascii_lower_str().starts_with("hewlett-packard ") {
+        name = name[16..].trim()
+        by = "HP"
+    }
+    if name.ascii_lower_str().ends_with(" series") { name = name[..name.len() - 7].trim() }
+    if by.is_empty() || name.is_empty() || name.ascii_lower_str().starts_with(by.ascii_lower_str()) { name } else { "$by $name" }
+}
+
+/// How a test says what CUPS answers, and reads back what it was asked.
+pub shareable service Queues {
+    /// Answers this request from now on. Several for the same are given one after another, and the last one stays. What
+    /// nobody said an answer for goes well and says nothing.
+    fn answers(code: u16, reply: ipp.Message);
+    /// Every request so far, with the file behind it.
+    fn heard() -> Vec<(ipp.Message, str)>;
+}
+
+priv struct Table { replies: Vec<(u16, ipp.Message)> = [], heard: Vec<(ipp.Message, str)> = [] }
+
+pub layer Spooler.Scripted: Spooler, Queues needs {} {
+    let table: std.sync.Shared<std.sync.Mutex<Table>> = std.sync.Shared.new_mutex<Table>(Table {})
+
+    fn answers(code: u16, reply: ipp.Message) { table.with_mutex { mut t => t.replies.push((code, reply.clone())) } }
+    fn heard() -> Vec<(ipp.Message, str)> { table.with_mutex { t => t.heard.clone() } }
+
+    fn asked(path: str, message: [u8], with: str, limit: std.time.Duration) -> Vec<u8> fails { Silent } {
+        let request = ipp.parse(message) catch { _ => fail Silent.Broken { why: "no IPP" } }
+        let reply = table.with_mutex { mut t =>
+            t.heard.push((request.clone(), with.clone()))
+            let mine: Vec<u64> = [i for i in 0..t.replies.len() if t.replies[i].0 == request.code]
+            if mine.is_empty() { ipp.asking(0, []) } else {
+                let said = t.replies[mine[0]].1.clone()
+                if mine.len() > 1 { let _used = try t.replies.remove(mine[0]) }
+                said
+            }
+        }
+        reply.bytes().into_vec()
+    }
+}

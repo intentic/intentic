@@ -1,7 +1,7 @@
 import type { TypedT } from "@intentic/ui/i18n";
 import type { LocalBrowserAct, LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
 import type { CommandCandidate } from "../../features/browsers/omnibox/rank";
-import { desktopOf, hasWords } from "./localTabs";
+import { desktopOf, fileIconOf, hasWords } from "./localTabs";
 
 /* WHAT THE BROWSER DOES (2026-12-29): the rows of its menu, and more that is found by its name in the address bar and under the
    +. One list, so a thing goes by one name and is offered in both under the same terms. What has a sign of its own on the bar is
@@ -73,6 +73,18 @@ export const browserCommands = (t: TypedT, state: LocalBrowserState | undefined,
                 name: t(`local.browser.findInPage`),
                 listed: true,
                 run: () => hands.act({ do: `find`, id: front.id }),
+            },
+        // What is no website's prints what it shows by a button of its own.
+        state?.prints === true &&
+            isPage &&
+            front.drawn === undefined &&
+            front.program === undefined &&
+            fileIconOf(front) === undefined && {
+                id: `print`,
+                icon: `print`,
+                name: t(`local.browser.print.menu`),
+                listed: true,
+                run: () => hands.act({ do: `print`, id: front.id }),
             },
         // Where the tab in front has an arrow for it, that is the way.
         front !== undefined &&

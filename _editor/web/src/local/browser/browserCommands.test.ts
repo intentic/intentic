@@ -72,3 +72,14 @@ it(`folds the bar where it can be, in the word for what is in front`, () => {
     expect(at({}, true)).toEqual({ name: t(`local.browser.fold.show`), listed: undefined, said: [{ do: `fold`, id: 3, on: false }] });
     expect(at({}, false, true)).toEqual({ name: t(`local.browser.fold.site`), listed: undefined, said: [{ do: `fold`, id: 3, on: true }] });
 });
+
+it(`prints a website's page, where the browser has printers to ask`, () => {
+    const { said, run } = made({}, { prints: true });
+    run(`print`);
+    expect(said).toEqual([{ do: `print`, id: 3 }]);
+    expect(made().ids).not.toContain(`print`);
+    // A file prints itself by its viewer's own button, and a new tab has nothing on it.
+    for (const tab of [{ url: `` }, { url: `file:///home/me/Bill.pdf` }]) {
+        expect(made(tab, { prints: true }).ids).not.toContain(`print`);
+    }
+});

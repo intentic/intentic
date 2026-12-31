@@ -132,6 +132,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_language_spec(),
         os_telemetry_spec(),
         os_bluetooth_spec(),
+        os_printers_spec(),
         os_drives_spec(),
         os_recovery_spec(),
         os_own_sandbox_spec(),
@@ -414,6 +415,52 @@ priv fn os_games_spec() -> ic.cli.Spec {
                 Whether a picture is shown the moment it is ready, even half over the one before
                 """).one_of(["on", "off"]),
             ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
+        ]),
+    ])
+}
+
+/// `ic os printers`: its commands and arguments, and what the help says of them.
+priv fn os_printers_spec() -> ic.cli.Spec {
+    let json = "One line of JSON; every human line goes to stderr"
+    let which = "The printer, by its id from `ic os printers status`"
+    ic.cli.family("printers", """
+        Printers (desktop edition; exit 4 on the server edition, 8 where the printer that is needed is not added here)
+        """, [
+        ic.cli.command("status", """
+            The printers added here, the preferred one first: {"printers":[{"id","name","connection","state","problems",
+            "preferred","color","twoSided","papers","supplies","jobs"}]}. One that is plugged in is added by itself
+            """, [ic.cli.flag("json", json)]),
+        ic.cli.command("look", """
+            Look for printers, plugged in and on the network: {"printers":[{"address","name","connection","works","added"}]}
+            """, [
+            ic.cli.option("seconds", "How long to look").called("SECONDS").of(.Unsigned { lo: 1, hi: 60 }).or("5"),
+            ic.cli.flag("follow", """
+                List them at once and again at every change, until standard input ends (five minutes at most)
+                """),
+            ic.cli.flag("json", json),
+        ]),
+        ic.cli.command("add", "Print on this printer too; the first one becomes the preferred one", [
+            ic.cli.operand("address", "Its address from `look`, or its host name or IP address").must(),
+            ic.cli.flag("json", "One line of JSON, as `status` says it"),
+        ]),
+        ic.cli.command("remove", "Take a printer away, with whatever still waits for it", [ic.cli.operand("printer", which).must()]),
+        ic.cli.command("prefer", "Send pages to this printer when none is named", [ic.cli.operand("printer", which).must()]),
+        ic.cli.command("cancel", "Stop something that is printing or waits to be", [
+            ic.cli.operand("job", "Its number, from `status` or `print`").of(.Unsigned { lo: 1, hi: 0x7fff_ffff }).must(),
+        ]),
+        ic.cli.command("print", """
+            Print a PDF, a picture or a plain text file: {"job","printer"}. A printer that is off, or out of paper, gets it
+            when it is back
+            """, [
+            ic.cli.operand("file", "The file").must(),
+            ic.cli.option("printer", "Which printer, by its id; otherwise the preferred one").called("PRINTER"),
+            ic.cli.option("copies", "How many").called("N").of(.Unsigned { lo: 1, hi: 999 }),
+            ic.cli.option("pages", "Which pages, like 1-3,5; otherwise all").called("PAGES"),
+            ic.cli.option("color", "In colour, or in black and white").one_of(["on", "off"]),
+            ic.cli.option("sides", "One side of the paper, or both, turned on its long edge or its short one").one_of(["one", "long", "short"]),
+            ic.cli.option("paper", "The paper, by its id from `status`").called("PAPER"),
+            ic.cli.option("title", "What it is called while it waits; otherwise the file's name").called("TITLE"),
+            ic.cli.flag("json", json),
         ]),
     ])
 }

@@ -1,7 +1,7 @@
 //! THE FILES A PAGE ASKS FOR, picked by the person in the app's own picker, where this program sees too little of the
 //! computer to show them any (the app's browser/engine/container.rs). It is started with `--picks` there. What would be
-//! saved to a place of the person's choice, a PDF's form once it is filled in, is a download like any other there, and so
-//! is a page printed (prints.rs). Elsewhere the engine asks by itself.
+//! saved to a place of the person's choice, a PDF's form once it is filled in, is a download like any other there, and
+//! where a page printed goes is the app's to say too (prints.rs). Elsewhere the engine asks by itself.
 
 use crate::asks::ask;
 use crate::client::of_page;

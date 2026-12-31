@@ -14,6 +14,7 @@
 //! - window.rs: a window of the browser's own, and the app's page that fills it.
 //! - page.rs: a tab's page, or a sandbox's.
 //! - picks.rs, fetches.rs: the files a page is given and what it hands over, where the engine sees none of the person's.
+//! - prints.rs: a page printed there, as a PDF for the sheet over it (printing.rs).
 //! - playing.rs: what plays in a page, and its site's answer to the keys for that.
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
@@ -31,6 +32,7 @@ pub mod openh264;
 mod page;
 mod picks;
 mod playing;
+mod prints;
 mod process;
 pub mod protected;
 mod protocol;
@@ -44,6 +46,7 @@ pub mod window;
 
 pub use page::{stop_fetch, Kind, FILES};
 pub use playing::act as act_on_playing;
+pub use prints::{lay_out, print, print_ends};
 pub use process::beside;
 pub use supply::renew;
 
@@ -551,6 +554,23 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
         } => page::may(app, ask, page, origin, &wants),
         About::Files { page, many, folder } => picks::asked(app, ask, page, many, folder),
         About::Download { page, url, name } => page::downloads(app, ask, page, &url, &name),
+        About::Print {
+            page: id,
+            print,
+            title,
+            pdf,
+            by_hand,
+            popup: _,
+        } => {
+            let asked = prints::Asked {
+                id,
+                print,
+                title,
+                pdf,
+                by_hand,
+            };
+            prints::asked(app, ask, asked);
+        }
         About::Login {
             page, host, proxy, ..
         } => {

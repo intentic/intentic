@@ -11,6 +11,7 @@ import type {
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { type Printing, printerVerbs } from "./devPrinters";
 import { type Computer, type UsageGiven, usageVerbs } from "./devUsage";
 
 /* INTENTIC OS'S SCREEN STOOD IN FOR ON A DEV SERVER: what the app says of itself there (src-tauri/src/os.rs `kiosk`), and of
@@ -18,7 +19,7 @@ import { type Computer, type UsageGiven, usageVerbs } from "./devUsage";
    (os_settings.rs) read and changed. A link for the app is dropped here, where a browser would stop at asking what to open
    it with. `?os=wired` is a computer with a cable and no Wi-Fi or Bluetooth, `?os=update` one with an update staged and a battery nearly
    empty, whose shutdown fails. `?sleep=no` is one that cannot sleep. A restart says it began and nothing comes back. `?usage=` is what
-   uses it (devUsage.ts). */
+   uses it (devUsage.ts), `?printers=` what it prints on (devPrinters.ts). */
 
 const search = new URLSearchParams(location.search);
 const asked = search.get(`os`);
@@ -265,6 +266,8 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
     },
     // SAFETY: a developer's own address; anything else than the five fails where it is looked up.
     ...usageVerbs((search.get(`usage`) ?? (isWired ? `server` : `busy`)) as Computer),
+    // SAFETY: the same; any other word is the computer with one.
+    ...printerVerbs((search.get(`printers`) ?? `one`) as Printing),
     os_status: () => null,
     os_power_state: () => power,
     os_power_rest: () => null,

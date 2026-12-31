@@ -65,6 +65,7 @@ import PageLine from "./PageLine.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
 import PageSharing from "./PageSharing.vue";
+import PagePrinting from "./print/PagePrinting.vue";
 import { isWritingHere, underOf } from "./bar/barKeys";
 import { roomAfter } from "./bar/barLayout";
 import { useHeldBar } from "./bar/heldBar";
@@ -758,6 +759,7 @@ onBeforeUnmount(() => {
         >
             <!-- What is dropped here opens; over a page in front, which is above it, the page's own say. -->
             <DropZone v-if="dragging || filesOver" />
+            <PagePrinting :host="host" :printing="state?.printing" />
             <RoomOver v-if="isRoomOver" :roster="roster" @leave="desk.leave" />
         </BrowserStage>
     </div>

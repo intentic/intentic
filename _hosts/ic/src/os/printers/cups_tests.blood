@@ -1,0 +1,55 @@
+namespace ic.os.printers.cups
+
+priv fn driver(name: str, model: str, id: str) -> ipp.Group {
+    ipp.Group { tag: ipp.PRINTER, attributes: [ipp.is("ppd-name", ipp.name(name)), ipp.is("ppd-make-and-model", ipp.text(model)), ipp.is("ppd-device-id", ipp.text(id))] }
+}
+
+priv fn drivers(move all: Vec<ipp.Group>) -> ipp.Message {
+    let m = ipp.asking(if all.is_empty() { ipp.NOT_FOUND } else { 0 }, [])
+    for one in move all { m.groups.push(one) }
+    m
+}
+
+/// What is taken for a printer that says this, when CUPS finds these by its id and then these by its name.
+priv fn taken(says: str, move by_id: Vec<ipp.Group>, move by_name: Vec<ipp.Group>) -> Option<str> needs { std.sys.Env } fails { ic.Fail } {
+    provide { Spooler.Scripted } {
+        Queues.answers(ipp.CUPS_GET_DRIVERS, drivers(move by_id))
+        Queues.answers(ipp.CUPS_GET_DRIVERS, drivers(move by_name))
+        driver_for(says, "")?
+    }
+}
+
+test "only a driver for exactly this printer is taken, and its maker's before one for all" {
+    provide { std.sys.Env.Test } {
+        // As CUPS 2.4.21 answers with the image's drivers.
+        let two: Vec<ipp.Group> = [
+            driver("gutenprint.5.3://hp-lj_1320/expert", "HP LaserJet 1320 - CUPS+Gutenprint v5.3.5", "MFG:Hewlett-Packard;MDL:hp LaserJet 1320 series;"),
+            driver("HP/hp-laserjet_1320_series-pcl3.ppd.gz", "HP LaserJet 1320 Series pcl3, hpcups 3.26.6", "MFG:Hewlett-Packard;MDL:hp laserjet 1320 series;"),
+        ]
+        assert taken("MFG:Hewlett-Packard;CMD:PJL,MLC,PCL,POSTSCRIPT,PCLXL;MDL:HP LaserJet 1320 series;CLS:PRINTER;", move two, [])? == .Some("HP/hp-laserjet_1320_series-pcl3.ppd.gz")
+        let another: Vec<ipp.Group> = [driver("escpr/r3000.ppd", "Epson Stylus Photo R3000, Epson Inkjet Printer Driver", "MFG:EPSON;MDL:Stylus Photo R3000;")]
+        assert taken("MFG:EPSON;CMD:ESCPL2,BDC;MDL:Stylus Photo R300;", move another, [])? is .None
+        assert taken("MFG:Samsung;CMD:GDI;MDL:ML-2010;CLS:PRINTER;", [], [driver("samsung/ml2010.ppd", "Samsung ML-2010, 2.0.0", "")])? == .Some("samsung/ml2010.ppd")
+    }
+}
+
+test "an office printer without one is spoken to in the language everybody knows" {
+    provide { std.sys.Env.Test } {
+        assert taken("MFG:Kyocera;CMD:PCLXL,PCL5E;MDL:FS-1040;", [], [])? == .Some("drv:///sample.drv/generpcl.ppd")
+        assert taken("MFG:X;CMD:POSTSCRIPT Level 3;MDL:Y;", [], [])? == .Some("drv:///sample.drv/generic.ppd")
+        assert taken("MFG:Kyocera;CMD:PCLXL;MDL:FS-1041;", [], [])? is .None && taken("", [], [])? is .None
+    }
+}
+
+test "a printer's name has its maker once and no series" {
+    for (model, maker, name) in [
+        ("HP LaserJet 1020", "Hewlett-Packard", "HP LaserJet 1020"), ("HL-2030 series", "Brother", "Brother HL-2030"), ("Hewlett-Packard HP LaserJet 4", "", "HP LaserJet 4"),
+        ("L3110 Series", "EPSON", "EPSON L3110"), ("EPSON ET-2850 Series", "", "EPSON ET-2850"), ("", "HP", ""), ("DCP\u{1b}[31m", "", "DCP[31m"),
+    ] { assert named(model, maker) == name }
+}
+
+test "an answer that is no answer says so" {
+    assert body_of(std.bytes.of_str("HTTP/1.0 200 OK\r\nContent-Type: application/ipp\r\n\r\nabc"))? == std.bytes.of_str("abc")
+    assert (try body_of(std.bytes.of_str("HTTP/1.0 403 Forbidden\r\n\r\n"))) == .Err(Silent.Broken { why: "HTTP/1.0 403 Forbidden" })
+    assert (try body_of([])) == .Err(Silent.Absent)
+}

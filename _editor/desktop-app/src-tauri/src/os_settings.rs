@@ -1,6 +1,6 @@
 //! THIS COMPUTER'S OWN SETTINGS, ON INTENTIC OS (2026-10-16): the network, the sound, the screens, the keyboard, the
 //! pointer, the power (power.rs) and the time zone, as the system settings show and change them (src/systemSettings/;
-//! Bluetooth, the brightness and what uses the computer in files of their own beside this too), and the drives a person
+//! Bluetooth, the brightness, the printers and what uses the computer in files of their own beside this too), and the drives a person
 //! plugs in, on This device (src/device/intenticOs/drives/). Each is
 //! a verb of the OS's own `ic os`, read as the JSON the contract pins
 //! (_shared/sandbox-contract/src/schemas/intentic-os.ts, "THE MACHINE'S OWN SETTINGS"). This app never speaks to
@@ -29,6 +29,7 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod games;
 pub mod language;
+pub mod printers;
 pub mod usage;
 
 use crate::os::{self, Image};

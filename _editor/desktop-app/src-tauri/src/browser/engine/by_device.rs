@@ -165,6 +165,11 @@ pub(super) fn heard(app: &AppHandle, id: u32, session: &str, method: &str, given
     }
 }
 
+/// When an agent last asked something of the page of tab `id`; none once it was let be.
+pub(super) fn worked_at(app: &AppHandle, id: u32) -> Option<Instant> {
+    app.try_state::<ByDevice>()?.held().works.get(&id).copied()
+}
+
 pub(super) fn gone(app: &AppHandle, id: u32) {
     if let Some(by) = app.try_state::<ByDevice>() {
         by.held().gone(id);

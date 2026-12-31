@@ -1,10 +1,26 @@
 import { z } from "zod";
+import { saveBlob } from "../../lib/files/saveBlob";
 
 // Prints what a reading surface shows (a document's pages, a picture, rendered markdown, a web page, a PDF) from a
 // document of its own in a hidden frame, so the app around it never reaches the paper and nothing the file carries
 // runs: the copy keeps no script, no handler, no frame, and its frame is sandboxed without scripts, under a policy
 // that loads nothing from outside this app but a web page's own pictures, styles and fonts, which it names at their
 // addresses. A PDF goes to the browser's own PDF printing instead.
+//
+// ON INTENTIC OS the browser asks for a printer over the page, and lays a page out as a whole, never one frame of it (the
+// app's browser/engine/prints.rs). It says so in `intenticPrints`, and the document is printed from a window of its own that
+// nobody sees; a PDF is handed over as it is.
+declare global {
+    interface Window {
+        readonly intenticPrints?: true;
+    }
+}
+
+// What the app knows the two by, each in prints.rs too: a PDF by how its name begins, the window by its address, which
+// ends in the second where the document lies on its side.
+const HANDED = `intentic-print~`;
+const UNSEEN = `about:blank#intentic-print`;
+const ACROSS = `-across`;
 
 // Out of sight but laid out, so the browser has a page to print.
 const HIDDEN = `position:fixed;width:1px;height:1px;left:-10000px;top:0;border:0`;
@@ -68,6 +84,9 @@ const pageSnapshot = (host: HTMLElement): Promise<string> =>
         ask();
     });
 
+// The picture a viewer shows (@intentic/ui's ImageView), which is printed as it is and not as it is zoomed there.
+const PICTURE = `img[data-print-picture]`;
+
 // The source as a document fit for paper: everything that could act stripped, the policy first in its head, and pages
 // laid one per sheet where the surface drew a document's pages.
 export const printableDocument = (source: string, webPage = false): string => {
@@ -87,33 +106,66 @@ export const printableDocument = (source: string, webPage = false): string => {
     const policy = parsed.createElement(`meta`);
     policy.setAttribute(`http-equiv`, `Content-Security-Policy`);
     policy.setAttribute(`content`, webPage ? WEB_PAGE_PRINT_POLICY : PRINT_POLICY);
-    const paper = parsed.querySelector(`.docx-wrapper, .odf-page`) !== null;
+    // A document's pages have margins of their own, and a picture has only what a printer cannot reach.
+    const margin = parsed.querySelector(`.docx-wrapper, .odf-page`) !== null ? `0` : parsed.querySelector(PICTURE) === null ? `15mm` : `5mm`;
     const style = parsed.createElement(`style`);
     style.textContent = `html,body{height:auto!important;overflow:visible!important;background:white!important;color:black}
         *{max-height:none!important;overflow:visible!important}
         .docx-wrapper{padding:0!important;background:white!important;zoom:1!important}
         section.docx,.odf-page{transform:none!important;zoom:1!important;margin:0!important;box-shadow:none!important;break-after:page}
         section.docx:last-child,.odf-page:last-child{break-after:auto}
-        img{max-width:100%} @page{margin:${paper ? `0` : `15mm`}}`;
+        img{max-width:100%} ${PICTURE}{display:block;max-height:99vh!important;margin:auto} @page{margin:${margin}}`;
     parsed.head.prepend(policy);
     parsed.head.append(style);
     return `<!doctype html>${parsed.documentElement.outerHTML}`;
 };
 
-const printDocument = async (source: string, webPage = false): Promise<void> => {
+// Laid out as it will be printed, and not before its letters and pictures are there.
+const isDrawn = async (inside: Document): Promise<void> => {
+    await inside.fonts.ready;
+    // a picture that cannot decode prints as the browser draws it; waiting on it was only for timing.
+    await Promise.all([...inside.images].map((image) => image.decode().catch(() => undefined)));
+};
+
+const printInWindow = async (page: string, name: string, across: boolean): Promise<void> => {
+    const own = window.open(`${UNSEEN}${across ? ACROSS : ``}`, ``, `popup`);
+    if (own === null) {
+        throw new Error(`there is no window to print from`);
+    }
+    try {
+        own.document.write(page);
+        own.document.close();
+        // What the job is called: a web page by its own title, and anything else by the file's name.
+        own.document.title ||= name;
+        if (own.document.readyState !== `complete`) {
+            await new Promise<void>((resolve) => own.addEventListener(`load`, () => resolve(), { once: true }));
+        }
+        await isDrawn(own.document);
+        own.print();
+    } finally {
+        // The app keeps it for as long as its pages are asked for.
+        own.close();
+    }
+};
+
+const printDocument = async (source: string, name: string, { webPage = false, across = false } = {}): Promise<void> => {
+    const page = printableDocument(source, webPage);
+    if (window.intenticPrints === true) {
+        await printInWindow(page, name, across);
+        return;
+    }
     const frame = document.createElement(`iframe`);
     // Same origin without scripts: this window can call print() on it, and nothing inside it can run.
     frame.setAttribute(`sandbox`, `allow-same-origin allow-modals`);
     frame.setAttribute(`aria-hidden`, `true`);
     frame.style.cssText = HIDDEN;
-    frame.srcdoc = printableDocument(source, webPage);
+    frame.srcdoc = page;
     const loaded = new Promise<void>((resolve) => frame.addEventListener(`load`, () => resolve(), { once: true }));
     document.body.append(frame);
     await loaded;
-    const inside = frame.contentDocument;
-    await inside?.fonts.ready;
-    // a picture that cannot decode prints as the browser draws it; waiting on it was only for timing.
-    await Promise.all([...(inside?.images ?? [])].map((image) => image.decode().catch(() => undefined)));
+    if (frame.contentDocument !== null) {
+        await isDrawn(frame.contentDocument);
+    }
     const remove = (): void => frame.remove();
     frame.contentWindow?.addEventListener(`afterprint`, remove, { once: true });
     setTimeout(remove, LEFT_MS);
@@ -122,9 +174,13 @@ const printDocument = async (source: string, webPage = false): Promise<void> => 
 };
 
 // The PDF's own bytes, retyped so the frame can only ever draw them as a PDF, in the browser's PDF viewer.
-const printPdf = async (source: string): Promise<void> => {
-    const bytes = await (await fetch(source)).blob();
-    const url = URL.createObjectURL(new Blob([bytes], { type: `application/pdf` }));
+const printPdf = async (source: string, name: string): Promise<void> => {
+    const pdf = new Blob([await (await fetch(source)).blob()], { type: `application/pdf` });
+    if (window.intenticPrints === true) {
+        saveBlob(pdf, `${HANDED}${name}`);
+        return;
+    }
+    const url = URL.createObjectURL(pdf);
     const frame = document.createElement(`iframe`);
     frame.setAttribute(`aria-hidden`, `true`);
     frame.style.cssText = HIDDEN;
@@ -145,18 +201,34 @@ const printPdf = async (source: string): Promise<void> => {
     setTimeout(remove, LEFT_MS);
 };
 
-// Prints the surface mounted in `host`, whichever it is.
-export const printRendered = async (host: HTMLElement): Promise<void> => {
+// Prints a file's words, whose editor draws only the lines in view.
+export const printText = (text: string, name: string): Promise<void> => {
+    const words = document.createElement(`pre`);
+    words.style.cssText = `margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:9pt/1.45 monospace`;
+    words.textContent = text;
+    return printDocument(words.outerHTML, name);
+};
+
+// Prints the surface mounted in `host`, whichever it is, of the file called `name`.
+export const printRendered = async (host: HTMLElement, name: string): Promise<void> => {
     if (host.querySelector(PAGE_FRAME) !== null) {
-        await printDocument(await pageSnapshot(host), true);
+        await printDocument(await pageSnapshot(host), name, { webPage: true });
+        return;
+    }
+    const picture = host.querySelector<HTMLImageElement>(PICTURE);
+    if (picture !== null) {
+        const alone = document.createElement(`img`);
+        alone.src = picture.src;
+        alone.dataset[`printPicture`] = `true`;
+        await printDocument(alone.outerHTML, name, { across: picture.naturalWidth > picture.naturalHeight });
         return;
     }
     // The PDF reader (the viewers extension's PdfViewer) names its document's own bytes on its root once it has opened.
     const pdf = host.querySelector<HTMLElement>(`[data-print-pdf]`)?.dataset[`printPdf`];
     if (pdf !== undefined && pdf !== ``) {
-        await printPdf(pdf);
+        await printPdf(pdf, name);
         return;
     }
     const styles = [...document.querySelectorAll(`style,link[rel="stylesheet"]`)].map((node) => node.outerHTML).join(``);
-    await printDocument(`<html><head>${styles}</head><body>${host.innerHTML}</body></html>`);
+    await printDocument(`<html><head>${styles}</head><body>${host.innerHTML}</body></html>`, name);
 };

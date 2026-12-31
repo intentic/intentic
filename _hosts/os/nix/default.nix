@@ -289,6 +289,7 @@ rec {
   stuckRouter = static.runCommandCC "intentic-os-stuck-router" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/router.c}";
   testPad = static.runCommandCC "intentic-os-test-pad" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/pad.c}";
   testCard = static.runCommandCC "intentic-os-test-card" { } "$CC -static -Wall -Werror -O2 -o $out ${../test/card.c}";
+  room = import ./room.nix { inherit pkgs; };
 
   # What a virtual machine starts with. KVM drops the signal that wakes a processor which is in system management mode just
   # then, and 202611 waits for that processor for ever: on a busy host some starts end at "BdsDxe: starting". These three send
@@ -321,8 +322,8 @@ rec {
   # Sourced after `env` for the desktop edition alone, which is three gigabytes to fetch.
   desktopEnv = pkgs.writeText "intentic-os-desktop-env" ''
     export DESKTOP=${desktop} DESKTOP_PATHS=${desktopPaths}
-    # For the tests: the Bluetooth devices near the machine.
-    export ROOM=${import ./room.nix { inherit pkgs; }}
+    # For the tests: the Bluetooth devices and printers near the machine.
+    export ROOM=${room} TEST_PRINTER=${room.printer}/bin/ippeveprinter
   '';
 
   nvidia = import ./nvidia.nix { inherit pkgs; };

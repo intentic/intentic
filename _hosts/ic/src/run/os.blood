@@ -118,6 +118,15 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
                 json,
             )?,
         },
+        .Printers(printers) => match printers {
+            .Status { json } => ic.os.printers.status(json)?,
+            .Look { seconds, follow, json } => ic.os.printers.look(seconds, follow, json)?,
+            .Add { address, json } => ic.os.printers.add(address, json)?,
+            .Remove { id } => ic.os.printers.remove(id)?,
+            .Prefer { id } => ic.os.printers.prefer(id)?,
+            .Cancel { job } => ic.os.printers.cancel(job)?,
+            .Print { file, how, json } => ic.os.printers.print(file, how, json)?,
+        },
         .Bluetooth(bluetooth) => match bluetooth {
             .Status { json } => ic.os.bluetooth.status(json)?,
             .On => ic.os.bluetooth.turn(true)?,

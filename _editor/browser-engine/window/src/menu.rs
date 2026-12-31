@@ -3,6 +3,7 @@
 
 use crate::asks::ask_now;
 use crate::client::inspect;
+use crate::prints;
 use crate::ui::{some, text};
 use crate::windows::Who;
 use crate::wire::{About, Row, Theirs, Under, Word, say};
@@ -234,6 +235,10 @@ wrap_context_menu_handler! {
             let Some(browser) = browser else {
                 return 0;
             };
+            if command_id == ids::MENU_ID_PRINT as i32 {
+                // The engine does it by itself.
+                prints::by_hand(browser);
+            }
             let Some(extra) = (command_id >= OWN).then(|| command_id - EXTRA) else {
                 return 0;
             };

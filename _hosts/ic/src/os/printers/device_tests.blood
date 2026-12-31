@@ -1,0 +1,51 @@
+namespace ic.os.printers.device
+
+test "a printer is asked where its address says" {
+    for (address, web) in [
+        ("ipp://192.168.1.40:631/ipp/print", Option.Some("http://192.168.1.40:631/ipp/print")), ("ipps://desk.local/ipp/print", Option.Some("https://desk.local:631/ipp/print")),
+        ("ipp://localhost:60000/ipp/print", Option.Some("http://localhost:60000/ipp/print")), ("socket://192.168.1.41:9100", Option<str>.None), ("usb://HP/x", Option<str>.None),
+    ] { assert web_address(address) == web }
+}
+
+priv fn no(code: u16) -> fetch.Canned { fetch.Canned { body: ipp.asking(code, []).bytes().into_vec() } }
+
+test "an old printer is asked again in the words it knows" {
+    provide { ic.fake.Device } {
+        fetch.Http.Stub.on(.Post, "http://old:631/", no(ipp.VERSION_NOT_SUPPORTED))
+        assert ask("ipp://old/", PATIENCE) is .None
+        let asked = [(ipp.parse(s.body) catch { _ => ipp.asking(0, []) }).version for s in fetch.Http.Stub.seen()]
+        assert asked == [20, 11]
+        fetch.Http.Stub.on(.Post, "http://picky:631/", no(ipp.BAD_REQUEST))
+        assert ask("ipp://picky/", PATIENCE) is .None && fetch.Http.Stub.seen().len() == 4
+    }
+}
+
+test "what a printer complains of is said in the words a person knows, the worst first" {
+    assert problems(["none"], false).is_empty() && problems(["paused", "wifi-not-configured-report"], true).is_empty()
+    assert problems(["toner-low", "media-empty-warning", "media-needed-error", "cover-open"], false) == ["open", "no-paper", "ink-low"]
+    assert problems(["fuser-over-temp-error"], true) == ["other"] && problems(["fuser-over-temp-error"], false).is_empty()
+}
+
+priv fn shown_as(id: str) -> str { if paper_of(id) is .Some(p) { "${ic.json.text(p, "/name") ?? ""} ${jsonx.encode(p)}" } else { "none" } }
+
+test "paper is called what people call it, and one without a size is none" {
+    assert shown_as("na_letter_8.5x11in") == r#"Letter {"height":279.4,"id":"na_letter_8.5x11in","name":"Letter","width":215.9}"#
+    assert shown_as("om_100x150mm_100x150mm").starts_with("100 × 150 mm") && shown_as("na_number-10_4.125x9.5in").starts_with("No. 10 envelope")
+    for bad in ["", "iso_a4", "A4", "iso_a4_210x297", "iso_a4_210mm", "x_0x5mm", "custom", "a_1.2.3x4mm", "iso_a4_210x297mm;rm"] { assert shown_as(bad) == "none" }
+    let one = ipp.Group { tag: ipp.PRINTER, attributes: [
+        ipp.words("media-supported", ["custom_max_300x300mm", "om_odd_90x90mm", "na_letter_8.5x11in", "iso_a4_210x297mm", "iso_a5_148x210mm"]), ipp.words("media-default", ["iso_a5_148x210mm"]),
+    ] }
+    assert [ic.json.text(p, "/name") ?? "" for p in ic.json.list(papers(one), "")] == ["A5", "A4", "Letter", "90 × 90 mm"]
+}
+
+priv fn line(kind: str, level: str, color: str) -> str {
+    "index=1;class=supplyThatIsConsumed;type=$kind;unit=percent;maxcapacity=200;level=$level;colorantname=$color;"
+}
+
+test "ink is read in the newer way too, and what only fills up is not ink" {
+    let said = ipp.Group { tag: ipp.PRINTER, attributes: [
+        ipp.words("printer-supply", [line("wasteInk", "50", "unknown"), line("inkCartridge", "150", "black"), line("tonerCartridge", "-3", "cyan"), line("ink", "9", "photo gray"), "nonsense"]),
+        ipp.words("printer-supply-description", ["Waste tank", "Black Ink", "Cyan"]),
+    ] }
+    assert jsonx.encode(supplies(said)) == r##"[{"color":"#000000","name":"Black Ink","percent":75},{"color":"#00ffff","name":"Cyan","percent":null},{"color":null,"name":"photo gray","percent":4}]"##
+}

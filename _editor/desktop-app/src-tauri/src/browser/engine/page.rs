@@ -8,12 +8,12 @@ use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
 use super::super::{
     accounts, address, blocker, documents, downloads, editor, find, keys, looks, pages, passwords,
-    room, scripts,
+    printing, room, scripts,
 };
 use super::super::{act_on, Act, Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
-    answer, answer_with, by_device, dangers, fetches, moved, notified, playing, protected,
+    answer, answer_with, by_device, dangers, fetches, moved, notified, playing, prints, protected,
     protocol, send, sharing, sheets, tells, window, with_page,
 };
 use crate::setup_link::Source;
@@ -95,11 +95,18 @@ pub struct Page {
     began: Option<Hears>,
     /// What the menu that is up does, row by row, and what it was asked as.
     menu: Option<(u64, Vec<Does>)>,
+    /// The window it has printed next lies on its side on the paper (prints.rs).
+    pub prints_across: bool,
 }
 
 impl Page {
     pub fn is_editor(&self) -> bool {
         self.kind == Kind::Editor
+    }
+
+    /// Whether it is the app's own, and none of the web's.
+    pub fn is_own(&self) -> bool {
+        !matches!(self.kind, Kind::Web { .. })
     }
 }
 
@@ -156,6 +163,7 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
             hears: HashMap::new(),
             began: None,
             menu: None,
+            prints_across: false,
         },
     );
     let state = app.state::<AppState>();
@@ -227,11 +235,15 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
             begin_own(
                 app,
                 id,
-                scripts.into_iter().chain([NEVER_RESTS.to_string()]),
+                scripts
+                    .into_iter()
+                    .chain([NEVER_RESTS.to_string()])
+                    .chain(prints::script()),
             );
         }
         Kind::File { .. } => {
             begin_own(app, id, local_pages::init_scripts(app, PageIn::Browser));
+            begin_own(app, id, prints::script());
             // What the tab was lent, and what is all it may read.
             begin_own(
                 app,
@@ -818,7 +830,9 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
                 wire::Fetch::Stopped => downloads::State::Stopped,
             };
             if let Some((file, state)) = fetches::heard(app, path.into(), state) {
-                downloads::heard(app, &file, received, total, state);
+                if !printing::heard(app, &file, state) {
+                    downloads::heard(app, &file, received, total, state);
+                }
             }
         }
         // A page is spoken to before it is ready, which the other side keeps for it. The rest is said of a window (engine.rs `heard`).
@@ -1155,11 +1169,14 @@ fn opens(app: &AppHandle, id: u32, url: &str, front: bool) {
 
 /// Whether page `id` may have a window on `url`, one that asked for a `size`. Only a web page has one of the engine's: what
 /// a sandbox opens is a tab, or a window with a strip's way back (windows/hosted.rs `new_window`), and what a file does, a
-/// tab.
+/// tab. One it only has printed is the engine's too, and nobody sees it (prints.rs).
 pub fn may_pop(app: &AppHandle, id: u32, url: &str, size: Option<(f64, f64)>) -> bool {
     let Some((label, kind)) = with_page(app, id, |page| (page.label.clone(), page.kind)) else {
         return false;
     };
+    if prints::is_window(app, id, url) {
+        return true;
+    }
     let Ok(to) = Url::parse(url) else {
         return false;
     };
@@ -1416,7 +1433,10 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
 pub fn downloads(app: &AppHandle, ask: u64, id: u32, url: &str, name: &str) {
     // It is that page's to the engine, and may end with it.
     app.state::<Browser>().stands().busy(id);
-    let to = downloads::begin(app, Some(id), url, name.as_ref());
+    let to = prints::file(app, id, url, name).or_else(|| {
+        let name = prints::own_name(app, id, name).unwrap_or(name);
+        downloads::begin(app, Some(id), url, name.as_ref())
+    });
     let reply = Reply {
         text: to.map(|file| fetches::to(app, file).to_string_lossy().into_owned()),
         ..Reply::default()

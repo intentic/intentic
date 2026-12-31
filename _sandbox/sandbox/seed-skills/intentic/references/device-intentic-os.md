@@ -35,6 +35,12 @@ These are the same things a person changes in System settings on its own screen:
 | `mcp__devices__os_bluetooth_pair` | Pair with one of those, by its `address`. A keyboard answers with a code the person types on it. |
 | `mcp__devices__os_bluetooth_connect` | Connect a paired one; `os_bluetooth_disconnect` lets it go, `os_bluetooth_forget` undoes the pairing. |
 | `mcp__devices__os_bluetooth_switch` | Turn Bluetooth on or off. |
+| `mcp__devices__os_printers_status` | Its printers, the preferred one first: how each stands, what is wrong with it, its paper sizes, its ink or toner, what waits to be printed and what could not be. |
+| `mcp__devices__os_printers_look` | The printers on its network and plugged in, and whether each would work there. |
+| `mcp__devices__os_printers_add` | Add one of those, by its `address`, or by a host name or IP address. |
+| `mcp__devices__os_printers_prefer` | Print on that one when none is named; `os_printers_remove` takes one off. |
+| `mcp__devices__os_printers_print` | Print a PDF, a picture or a text file that is on that computer; answers with a `job`. |
+| `mcp__devices__os_printers_cancel` | Cancel a job that is not on paper yet. |
 | `mcp__devices__os_power_state` | Its screen (on, dark, locked), its lid, whether it runs on battery, whether it was told to sleep, when it wakes itself. |
 | `mcp__devices__os_screen_rest` | Turn its screen dark (it locks where the owner has a PIN) or back on. Nothing else stops. |
 | `mcp__devices__os_sleep` | Put the whole machine to sleep once its agents are done. Every sandbox on it stops until it wakes. |
@@ -51,7 +57,7 @@ These are the same things a person changes in System settings on its own screen:
    `os_display_list` before a mode, `os_keyboard_layouts` before a layout, `os_drives_list` before an import or an
    eject. Use these rather than `wpctl`, `swaymsg` or `os` through `run_command`.
 2. **Reading takes "Run commands" or "Manage sandboxes on this device"; every change takes "Manage sandboxes on this
-   device"**: Wi-Fi, sound, screens, the keyboard, the pointer, Bluetooth, the screen's rest, sleep, the time zone, and importing or ejecting a drive.
+   device"**: Wi-Fi, sound, screens, the keyboard, the pointer, Bluetooth, the printers and printing, the screen's rest, sleep, the time zone, and importing or ejecting a drive.
 3. **Never ask for a Wi-Fi password in chat**: it would stay in the transcript. When a network needs one, ask the owner
    to join it in System settings on the machine's own screen, or to give it to you some way that does not leave it in
    the transcript.

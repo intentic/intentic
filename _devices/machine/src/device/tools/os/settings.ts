@@ -48,6 +48,7 @@ import { driveTools } from "./drives.js";
 import { gamesTools } from "./games.js";
 import { pointerTools } from "./pointer.js";
 import { powerTools } from "./power.js";
+import { printersTools } from "./printers.js";
 import { soundEffectsTools } from "./soundEffects.js";
 import {
     answerJson,
@@ -65,7 +66,7 @@ import {
 } from "./verb.js";
 
 // THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard, its pointer,
-// its Bluetooth, when its screen rests and it sleeps, its clock and the drives a person plugs into it. Every setting a
+// its Bluetooth, its printers, when its screen rests and it sleeps, its clock and the drives a person plugs into it. Every setting a
 // person can change at the machine (System settings, on its own screen) is a tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest
 // Wi-Fi", "turn it down", "copy the USB stick into my sandbox". Not its PIN, nor what a sandbox may do on its screen: those
 // are the owner's (../shell.ts). Nor turning it off, which nothing on this side could take back. Thin callers of `ic os …`, like the OS tools beside them (os.ts): argv
@@ -464,6 +465,7 @@ const SETTINGS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     ...gamesTools(deps),
     ...soundEffectsTools(deps),
     ...bluetoothTools(deps),
+    ...printersTools(deps),
     ...powerTools(deps),
     ...clockTools(deps),
     ...driveTools(deps),

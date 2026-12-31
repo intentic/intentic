@@ -438,6 +438,7 @@
                 "sound": "Ton",
                 "displays": "Bildschirme",
                 "input": "Tastatur und Zeiger",
+                "printers": "Drucker",
                 "power": "Energie",
                 "clock": "Datum und Uhrzeit",
                 "lock": "Bildschirmsperre",
@@ -461,6 +462,9 @@
                 "bluetoothOn": "An",
                 "connected": "{count} Gerät verbunden | {count} Geräte verbunden",
                 "noBluetooth": "Kein Adapter",
+                "printing": "Druckt {name}",
+                "notPrinted": "{name} nicht gedruckt",
+                "noPrinter": "Keiner hinzugefügt",
                 "lock": "Ein",
                 "darkAfter": "Bildschirm aus nach {count} Minute | Bildschirm aus nach {count} Minuten",
                 "neverDark": "Bildschirm bleibt an",
@@ -739,6 +743,57 @@
                 "computer": "Computer",
                 "screen": "Bildschirm",
                 "other": "Gerät"
+            }
+        },
+        "printers": {
+            "ready": "Bereit",
+            "printing": "Druckt",
+            "away": "Aus oder nicht erreichbar. Was Sie drucken, wartet auf ihn.",
+            "unplugged": "Aus oder nicht angeschlossen. Was Sie drucken, wartet auf ihn.",
+            "problem": {
+                "no-paper": "Kein Papier",
+                "jam": "Papierstau",
+                "ink-low": "Tinte oder Toner wird knapp",
+                "ink-out": "Tinte oder Toner ist leer",
+                "open": "Eine Abdeckung ist offen",
+                "other": "Bitte am Drucker nachsehen"
+            },
+            "usb": "USB",
+            "network": "Netzwerk",
+            "preferred": "Standard",
+            "some": "Noch etwas da",
+            "moreOf": "Mehr zu {name}",
+            "testPage": "Testseite drucken",
+            "prefer": "Als Standard festlegen",
+            "remove": "Entfernen",
+            "removeTitle": "{name} entfernen?",
+            "removeWaiting": "{count} Dokument wartet noch auf ihn und wird nicht gedruckt. | {count} Dokumente warten noch auf ihn und werden nicht gedruckt.",
+            "cancelOf": "{name} abbrechen",
+            "removeOf": "{name} entfernen",
+            "failed": {
+                "password": "Konnte nicht gedruckt werden: Die Datei braucht ein Passwort. Speichern Sie eine Kopie ohne Passwort und drucken Sie diese.",
+                "other": "Konnte nicht gedruckt werden: Die Datei ist beschädigt oder von einer Art, die dieses System nicht lesen kann."
+            },
+            "add": "Drucker hinzufügen",
+            "addIt": "Hinzufügen",
+            "addOf": "{name} hinzufügen",
+            "looking": "Suche läuft…",
+            "lookAgain": "Erneut suchen",
+            "help": "Schalten Sie den Drucker ein und verbinden Sie ihn mit diesem Netzwerk, oder schließen Sie ihn an. Dann erscheint er hier.",
+            "noDriver": "Hier nicht nutzbar: Er braucht einen Treiber, den dieses System nicht hat.",
+            "typed": "Nicht dabei? Geben Sie die Adresse ein.",
+            "couldNot": {
+                "read": "Die Drucker konnten nicht gelesen werden",
+                "look": "Drucker konnten nicht gesucht werden",
+                "add": "{name} konnte nicht hinzugefügt werden",
+                "remove": "{name} konnte nicht entfernt werden",
+                "prefer": "{name} konnte nicht als Standard festgelegt werden",
+                "cancel": "{name} konnte nicht abgebrochen werden",
+                "test": "Auf {name} konnte keine Testseite gedruckt werden"
+            },
+            "test": {
+                "title": "Testseite",
+                "reads": "Wenn Sie diese Zeile lesen können, funktioniert der Drucker."
             }
         },
         "sound": {
@@ -1115,6 +1170,7 @@
                 "network": "Netzwerk",
                 "ended": "Beendete Dienste",
                 "power": "Akku und Energie",
+                "printing": "Drucken",
                 "another": "Anderes Programm",
                 "machineAgent": "Maschinen-Agent",
                 "askingDocker": "Anfragen an Docker",

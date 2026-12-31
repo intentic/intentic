@@ -5,10 +5,10 @@
 still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
 signatures except `one`. See make-images.sh.
 """
-import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback, urllib.parse
+import base64, concurrent.futures, functools, gzip, http.server, json, os, pathlib, re, shutil, struct, subprocess, sys, threading, time, traceback, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import person
+import person, printers
 from door import CODE, KEY, ORGANISATION_KEY, Door
 from vm import VM, WRAP, blank, inside
 
@@ -423,6 +423,209 @@ def test_bluetooth():
         assert ic(vm, "status")["devices"] == [] and "Room" not in vm.run("ls -R /var/lib/bluetooth; cat /var/lib/bluetooth/*/*/info 2> /dev/null || true")
         vm.os("off")
         vm.ended()
+
+
+def a_page(pages=1):
+    """A PDF of A4 with a word and two boxes on each page."""
+    parts = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count %d>>" % (b" ".join(b"%d 0 R" % (4 + 2 * i) for i in range(pages)), pages), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    for i in range(pages):
+        drawn = b"BT /F1 36 Tf 80 700 Td (Page %d) Tj ET 1 0 0 rg 80 500 200 100 re f 0 0 1 rg 300 500 200 100 re f" % (i + 1)
+        parts += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<</Font<</F1 3 0 R>>>>>>" % (5 + 2 * i), b"<</Length %d>>\nstream\n%s\nendstream" % (len(drawn), drawn)]
+    out, at = b"%PDF-1.4\n", []
+    for i, part in enumerate(parts, 1):
+        at.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, part)
+    lines = b"".join(b"%010d 00000 n \n" % each for each in at)
+    return out + b"xref\n0 %d\n0000000000 65535 f \n%strailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(at) + 1, lines, len(at) + 1, len(out))
+
+
+def test_printers():
+    """Nothing of printing runs until somebody prints. An old printer on a cable, a new one on a cable and one on the network
+    are found, get their pages, and keep them waiting while they are off or out of paper."""
+    folder, at = work / "desktop", "/var/home/intentic"
+    disks = [("main", folder / "disk.img", "nvme"), ("~room", pathlib.Path(os.environ["ROOM"]), "nvme")]
+    cables = [word for i in range(2) for word in ("-chardev", f"socket,id=cable{i},path={inside(folder)}/cable{i},server=on,wait=off", "-device", f"usb-redir,chardev=cable{i}")]
+    running = "ps -o user,args | grep -v grep | grep -E 'cupsd|ipp-usb|/filter/|/backend/' || true"
+    paper = folder / "paper"
+    shutil.rmtree(paper, ignore_errors=True)
+    paper.mkdir()
+
+    def ic(vm, words, timeout=60):
+        return json.loads(vm.run(session(f"ic os printers {words} --json 2> /tmp/printers-said"), timeout).split("\n")[-1])
+
+    def one(vm, name):
+        return next((p for p in ic(vm, "status")["printers"] if p["name"] == name), None)
+
+    def becomes(vm, name, right, patience=30):
+        until = time.time() + patience
+        while not (p := one(vm, name)) or not right(p):
+            if time.time() > until:
+                raise TimeoutError(f"{name}: {p}; {vm.run('tail -c 2000 /tmp/printers-said; ' + running + '; dmesg | tail -5')}")
+            time.sleep(0.3)
+        return p
+
+    def ended(p):
+        return not p["jobs"]
+
+    def laser():
+        return printers.Cable(folder / "cable0", "Brother", "HL-2030 series", "K7J123456", "PJL,HBP", (0x04F9, 0x0027))
+
+    with VM(folder, disks, args=cables) as vm:
+        started(vm)
+        vm.until("test -S /run/user/1000/pipewire-0", 60)
+        for name, what in ("page.pdf", a_page()), ("three.pdf", a_page(3)), ("broken.pdf", b"%PDF-1.4\nnothing"), ("note.txt", b"....................\n" * 40):
+            vm.run(f"echo {base64.b64encode(what).decode()} | base64 -d > {at}/{name}; chown intentic: {at}/{name}")
+        for p in ic(vm, "status")["printers"]:
+            # Of an earlier run, on the same disk.
+            vm.run(session(f"ic os printers remove {p['id']}"))
+        vm.until(f"! ({running}) | grep -q cupsd", 100, 0.5)
+        assert ic(vm, "status") == {"printers": []}, ic(vm, "status")
+        assert not vm.run(running)
+        # Nobody but the owner and the system asks CUPS anything.
+        assert vm.run("stat -c '%a %U %G' /run/os/printing/cups.sock") == "660 root intentic", vm.run("stat -c '%a %U %G' /run/os/printing/cups.sock")
+
+        # An old one on a cable is added by itself, with its driver.
+        began, old = time.time(), laser()
+        hl = becomes(vm, "Brother HL-2030", lambda p: True)
+        note("printers, an old one plugged in to ready", time.time() - began)
+        assert hl["connection"] == "usb" and hl["state"] == "ready" and hl["preferred"] and not hl["color"] and hl["papers"], hl
+        began = time.time()
+        assert ic(vm, f"print {at}/page.pdf")["printer"] == hl["id"]
+        said = vm.run(running)
+        becomes(vm, "Brother HL-2030", ended)
+        note("printers, a page to an old one on a cable", time.time() - began)
+        assert "cupsd" in said and not re.search("^root", said, re.M), said
+        assert b"@PJL ENTER" in old.got and len(old.got) > 2000, old.got[:600]
+        # Away, it keeps its page, and gets it when it is back.
+        old.unplug()
+        becomes(vm, "Brother HL-2030", lambda p: p["state"] == "away")
+        ic(vm, f"print {at}/page.pdf")
+        assert len(one(vm, "Brother HL-2030")["jobs"]) == 1
+        time.sleep(3)
+        began, old = time.time(), laser()
+        becomes(vm, "Brother HL-2030", ended, 60)
+        note("printers, a page that waited for its printer", time.time() - began)
+        assert b"@PJL ENTER" in old.got, old.got[:600]
+
+        # A new one says itself what it can do, over its cable too.
+        behind = subprocess.Popen([*WRAP, os.environ["TEST_PRINTER"], "-n", "localhost", "-p", "18631", "-d", inside(paper), "-k", "-f", "image/pwg-raster,image/jpeg", "-M", "HP", "-m", "OfficeJet Pro 9010 series", "-2", "-s", "60,60", "tester"], stdout=open(folder / "printer.log", "wb"), stderr=subprocess.STDOUT)
+        try:
+            began = time.time()
+            new = printers.Cable(folder / "cable1", "HP", "OfficeJet Pro 9010 series", "TH0123", "PCL,PJL", (0x03F0, 0x6E12), behind=18631)
+            pro = becomes(vm, "HP OfficeJet Pro 9010", lambda p: p["state"] == "ready", 60)
+            note("printers, a new one plugged in to ready", time.time() - began)
+            assert pro["connection"] == "usb" and pro["color"] and pro["twoSided"] and pro["supplies"] and not pro["preferred"], pro
+            began = time.time()
+            ic(vm, f"print {at}/three.pdf --printer {pro['id']} --pages 2-3 --sides long --paper iso_a4_210x297mm")
+            becomes(vm, "HP OfficeJet Pro 9010", ended, 60)
+            note("printers, two pages to a new one on a cable", time.time() - began)
+            [raster] = paper.glob("*.pwg")
+            assert raster.read_bytes()[:4] == b"RaS2" and [p[:2] for p in pages_of(raster.read_bytes())] == [(4961, 7016)] * 2, (raster, pages_of(raster.read_bytes()))
+            new.unplug()
+            becomes(vm, "HP OfficeJet Pro 9010", lambda p: p["state"] == "away")
+            vm.until("! pgrep -x ipp-usb", 20)
+            vm.run(session(f"ic os printers remove {pro['id']}"))
+        finally:
+            behind.kill()
+        vm.run(session(f"ic os printers prefer {hl['id']}"))
+
+        # One on the network, which answers a question that was asked of everybody.
+        there = "10.77.0.2"
+        vm.run("mkdir -p /tmp/away /var/lib/room/paper; n=$(grep -l room /sys/class/nvme/*/serial | cut -d/ -f5); mount -t erofs -o ro /dev/${n}n1 /tmp/away; "
+               "for d in dev proc sys; do mount --bind /$d /tmp/away/$d; done; mount --bind /var/lib/room /tmp/away/room; mount -t tmpfs none /tmp/away/tmp")
+        code = (pathlib.Path(__file__).parent / "printers.py").read_bytes()
+        vm.run(f"echo {base64.b64encode(code).decode()} | base64 -d > /var/lib/room/printers.py")
+        vm.run("unshare -n sleep 900 & echo $! > /tmp/apart; sleep 0.3; ip link add cable0 type veth; ip link set veth0 netns $(cat /tmp/apart); "
+               f"ip addr add 10.77.0.1/24 dev cable0; ip link set cable0 up; nsenter -t $(cat /tmp/apart) -n sh -c 'ip link set lo up; ip addr add {there}/24 dev veth0; ip link set veth0 up'")
+        away = lambda command: vm.run(f"(nsenter -t $(cat /tmp/apart) -n chroot /tmp/away {command} &)")
+        away(f"/bin/ippeveprinter -n {there} -p 8631 -d /room/paper -k -f image/pwg-raster,image/jpeg -M Canon -m TS5300 -s 60,60 tester > /var/lib/room/printer.log 2>&1")
+        away(f"/bin/python3 -u /room/printers.py {there} \"Canon in the hall\" _ipp 8631 rp=ipp/print ty=Canon\\ TS5300 pdl=image/pwg-raster,image/jpeg URF=W8 > /var/lib/room/says.log 2>&1")
+        vm.until("grep -q here /var/lib/room/says.log", 20)
+        began = time.time()
+        near = ic(vm, "look --seconds 5")["printers"]
+        [hall] = [p for p in near if p["name"] == "Canon TS5300"]
+        assert hall["connection"] == "network" and hall["works"] == "itself" and not hall["added"] and there in hall["address"], near
+        began = time.time()
+        assert [p for p in ic(vm, f"add {hall['address']}")["printers"] if p["name"] == "Canon TS5300"]
+        note("printers, adding one on the network", time.time() - began)
+        [hall] = [p for p in ic(vm, "status")["printers"] if p["name"] == "Canon TS5300"]
+        for each in "page.pdf", "note.txt":
+            began = time.time()
+            ic(vm, f"print {at}/{each} --printer {hall['id']}")
+            becomes(vm, "Canon TS5300", ended, 60)
+            note(f"printers, {each} over the network", time.time() - began)
+        # Both have their letters: the word is above the boxes, and full stops are not the frames of letters no font has.
+        [page, stops] = [pages_of(gzip.decompress(base64.b64decode(vm.run(f"gzip -c /var/lib/room/paper/*{each}.pwg | base64 -w0"))))[0] for each in ("page_pdf", "note_txt")]
+        assert page[2] < 20 and 0 < stops[3] < 10, (page, stops)
+        # Out of paper: it says so, and goes on when there is some.
+        tray = lambda sheets: vm.run(f"curl -fsS -o /dev/null 'http://{there}:8631/media?level0={sheets}&level1={sheets}&level2={sheets}&size1=iso_a4_210x297mm&size2=iso_a4_210x297mm'")
+        tray(0)
+        ic(vm, f"print {at}/page.pdf --printer {hall['id']} --title Lease")
+        p = becomes(vm, "Canon TS5300", lambda p: p["state"] == "stopped" and "no-paper" in p["problems"])
+        assert [j["name"] for j in p["jobs"]] == ["Lease"], p
+        tray(200)
+        becomes(vm, "Canon TS5300", ended, 60)
+        # A page nobody wants any more, and one that is none.
+        tray(0)
+        job = ic(vm, f"print {at}/page.pdf --printer {hall['id']}")["job"]
+        vm.run(session(f"ic os printers cancel {job}"))
+        becomes(vm, "Canon TS5300", ended)
+        tray(200)
+        broken = ic(vm, f"print {at}/broken.pdf --printer {hall['id']}")["job"]
+        becomes(vm, "Canon TS5300", lambda p: [j["failed"] for j in p["jobs"]] == ["other"], 60)
+        vm.run(session(f"ic os printers cancel {broken}"))
+        becomes(vm, "Canon TS5300", ended)
+        # That one's file has the four letters every raster begins with, and no page.
+        assert int(vm.run("find /var/lib/room/paper -type f -size +1k | wc -l")) == 3, vm.run("ls -l /var/lib/room/paper; cat /var/lib/room/printer.log | tail -20")
+
+        # With nothing to print, nothing runs.
+        began = time.time()
+        vm.until(f"! ({running}) | grep -q cupsd", 100, 0.5)
+        note("printers, nothing left running after", time.time() - began)
+        assert not vm.run(f"ls -A /var/lib/os/printing/cups/ | grep -E '^[cd][0-9]' || true"), vm.run("ls -lA /var/lib/os/printing/cups")
+        ic(vm, f"print {at}/page.pdf --printer {hall['id']}")
+        becomes(vm, "Canon TS5300", ended, 60)
+        old.unplug()
+        ic(vm, f"print {at}/page.pdf")
+        vm.os("off")
+        vm.ended()
+    # The next day. What still waited is printed without anybody asking.
+    with VM(folder, disks, args=cables) as vm:
+        began = started(vm) and time.time()
+        old, until = laser(), time.time() + 90
+        while b"@PJL ENTER" not in old.got:
+            assert time.time() < until, vm.run(running)
+            time.sleep(0.2)
+        note("printers, a page from the day before", time.time() - began)
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        becomes(vm, "Brother HL-2030", ended, 60)
+        old.unplug()
+        becomes(vm, "Brother HL-2030", lambda p: p["state"] == "away")
+        for p in ic(vm, "status")["printers"]:
+            vm.run(session(f"ic os printers remove {p['id']}"))
+        assert ic(vm, "status") == {"printers": []}
+        vm.os("off")
+        vm.ended()
+
+
+def pages_of(data):
+    """Of each page of a PWG raster: how wide and high it is in dots, and in hundredths of it how far down the first ink is
+    and how many lines have any."""
+    at, pages = 4, []
+    while at + 1796 <= len(data):
+        head = lambda i: struct.unpack_from(">I", data, at + i)[0]
+        wide, high, bits, line = head(372), head(376), head(388), head(392)
+        at, lines, step, inked = at + 1796, 0, bits // 8, []
+        while lines < high:
+            here, lines, at, dots, seen = lines, lines + data[at] + 1, at + 1, 0, set()
+            while dots < line:
+                n = data[at]
+                seen.add(data[at + 1:at + 1 + step])
+                dots, at = (dots + (n + 1) * step, at + 1 + step) if n < 128 else (dots + (257 - n) * step, at + 1 + (257 - n) * step)
+            if len(seen) > 1:
+                inked += range(here, lines)
+        pages.append((wide, high, inked[0] * 100 // high if inked else 100, len(inked) * 100 / high))
+    return pages
 
 
 def types(vm):

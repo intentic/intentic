@@ -1,0 +1,292 @@
+/// IPP AS IT GOES OVER THE WIRE (RFC 8010): the one language CUPS and a printer of today are asked in. A message is a
+/// number that says what is asked or how it went, and groups of attributes, each a name with one value or more.
+///
+/// What a printer answers is read as from a stranger: a length that does not fit ends the reading, and what is inside of
+/// something else goes only so deep.
+namespace ipp
+
+/// What can be asked (`operations-supported`).
+pub const PRINT_JOB: u16 = 0x0002
+pub const CANCEL_JOB: u16 = 0x0008
+pub const GET_JOBS: u16 = 0x000a
+pub const GET_PRINTER: u16 = 0x000b
+pub const RESUME_PRINTER: u16 = 0x0011
+pub const CUPS_GET_PRINTERS: u16 = 0x4002
+pub const CUPS_ADD_PRINTER: u16 = 0x4003
+pub const CUPS_DELETE_PRINTER: u16 = 0x4004
+pub const CUPS_GET_DEVICES: u16 = 0x400b
+pub const CUPS_GET_DRIVERS: u16 = 0x400c
+
+/// How it went. Anything below the first is an answer.
+pub const FIRST_ERROR: u16 = 0x0100
+pub const BAD_REQUEST: u16 = 0x0400
+pub const NOT_POSSIBLE: u16 = 0x0404
+pub const NOT_FOUND: u16 = 0x0406
+pub const NO_SUCH_FORMAT: u16 = 0x040a
+pub const VERSION_NOT_SUPPORTED: u16 = 0x0503
+
+/// The groups.
+pub const OPERATION: u8 = 1
+pub const JOB: u8 = 2
+pub const PRINTER: u8 = 4
+const END: u8 = 3
+
+const NUMBER: u8 = 0x21
+const YES_OR_NO: u8 = 0x22
+const NAMED_NUMBER: u8 = 0x23
+const SPAN: u8 = 0x33
+const COLLECTION: u8 = 0x34
+const COLLECTION_END: u8 = 0x37
+const MEMBER: u8 = 0x4a
+
+/// How deep one value may be in others: paper in its database is two.
+const DEEPEST: u64 = 8
+
+@derive(Eq, Show)
+pub enum Value {
+    /// A whole number, or a named one (`enum`).
+    Number { tag: u8, value: i64 },
+    Yes { yes: bool },
+    Span { from: i64, to: i64 },
+    /// Every kind of text: a name, a keyword, an address.
+    Text { tag: u8, text: str },
+    Members { all: Vec<Attribute> },
+    /// One nothing here reads: a date, a resolution, or that there is none.
+    Other { tag: u8 },
+}
+
+@derive(Eq, Show)
+pub struct Attribute { pub name: str, pub values: Vec<Value> = [] }
+
+@derive(Eq, Show)
+pub struct Group { pub tag: u8, pub attributes: Vec<Attribute> = [] }
+
+@derive(Eq, Show)
+pub struct Message {
+    /// 20 for IPP/2.0; an old printer may insist on 11.
+    pub version: u8 = 20
+    /// What is asked, or how it went.
+    pub code: u16
+    pub groups: Vec<Group> = []
+}
+
+pub fn number(n: i64) -> Value { .Number { tag: NUMBER, value: n } }
+pub fn named(n: i64) -> Value { .Number { tag: NAMED_NUMBER, value: n } }
+pub fn text(t: str) -> Value { .Text { tag: 0x41, text: t.clone() } }
+pub fn name(t: str) -> Value { .Text { tag: 0x42, text: t.clone() } }
+pub fn word(t: str) -> Value { .Text { tag: 0x44, text: t.clone() } }
+pub fn uri(t: str) -> Value { .Text { tag: 0x45, text: t.clone() } }
+pub fn format(t: str) -> Value { .Text { tag: 0x49, text: t.clone() } }
+
+pub fn is(name: str, move value: Value) -> Attribute { Attribute { name: name.clone(), values: [move value] } }
+pub fn are(name: str, move values: Vec<Value>) -> Attribute { Attribute { name: name.clone(), values } }
+pub fn words(name: str, all: [str]) -> Attribute { Attribute { name: name.clone(), values: [word(one) for one in all] } }
+
+/// A request, with the two attributes every one begins with.
+pub fn asking(code: u16, move operation: Vec<Attribute>) -> Message {
+    let first: Vec<Attribute> = [
+        is("attributes-charset", .Text { tag: 0x47, text: "utf-8" }), is("attributes-natural-language", .Text { tag: 0x48, text: "en" }),
+    ]
+    for one in move operation { first.push(one) }
+    Message { code, groups: [Group { tag: OPERATION, attributes: first }] }
+}
+
+pub fn Message.bytes(m: Message) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(m.version / 10)
+    out.push_byte(m.version % 10)
+    out.push_u16_be(m.code)
+    out.push_u32_be(1)
+    for group in m.groups {
+        out.push_byte(group.tag)
+        for one in group.attributes {
+            let named = one.name.clone()
+            for value in one.values { put(mut out, named, value); named = "" }
+        }
+    }
+    out.push_byte(END)
+    out
+}
+
+priv fn put(mut out: std.bytes.Bytes, name: str, value: Value) {
+    let tag = match value {
+        .Number { tag, .. } | .Text { tag, .. } | .Other { tag } => tag,
+        .Yes { .. } => YES_OR_NO,
+        .Span { .. } => SPAN,
+        .Members { .. } => COLLECTION,
+    }
+    out.push_byte(tag)
+    sized(mut out, std.bytes.of_str(name))
+    match value {
+        .Number { value, .. } => { out.push_u16_be(4); out.push_u32_be(low(value)) },
+        .Yes { yes } => { out.push_u16_be(1); out.push_byte(if yes { 1 } else { 0 }) },
+        .Span { from, to } => { out.push_u16_be(8); out.push_u32_be(low(from)); out.push_u32_be(low(to)) },
+        .Text { text, .. } => sized(mut out, std.bytes.of_str(text)),
+        .Other { .. } => out.push_u16_be(0),
+        .Members { all } => {
+            out.push_u16_be(0)
+            for member in all {
+                out.push_byte(MEMBER)
+                out.push_u16_be(0)
+                sized(mut out, std.bytes.of_str(member.name))
+                for one in member.values { put(mut out, "", one) }
+            }
+            out.push_byte(COLLECTION_END)
+            out.push_u32_be(0)
+        },
+    }
+}
+
+/// Longer than a name or a text can be is cut: nothing ic says is.
+priv fn sized(mut out: std.bytes.Bytes, bytes: [u8]) {
+    let most = std.num.min(bytes.len(), 0x7fff)
+    out.push_u16_be(most.to_u16())
+    out.push_bytes(bytes[..most])
+}
+
+priv fn low(n: i64) -> u32 { (n.to_u64() & 0xffff_ffff).to_u32() }
+
+/// Bytes that are not IPP, or end in the middle of it.
+@derive(Eq, Show)
+pub struct Garbled {}
+
+/// The message in front of `b`.
+pub fn parse(b: [u8]) -> Message fails { Garbled } {
+    if b.len() < 9 || b[0] == 0 || b[0] > 9 || b[1] > 9 { fail Garbled {} }
+    let m = Message { version: b[0] * 10 + b[1], code: wide(b, 2) }
+    let at: u64 = 8
+    while true {
+        if at >= b.len() { fail Garbled {} }
+        let tag = b[at]
+        if tag == END { return m }
+        if tag < 0x10 {
+            m.groups.push(Group { tag })
+            at += 1
+            continue
+        }
+        if m.groups.is_empty() { fail Garbled {} }
+        let part = part_at(b, mut at)?
+        let value = value_of(b, part, mut at, 0)?
+        let last = m.groups.len() - 1
+        keep(mut m.groups[last].attributes, part.name, move value)?
+    }
+    m
+}
+
+/// A value without a name is one more of the attribute before it.
+priv fn keep(mut into: Vec<Attribute>, name: str, move value: Value) fails { Garbled } {
+    if !name.is_empty() { into.push(Attribute { name: name.clone(), values: [move value] }); return }
+    if into.is_empty() { fail Garbled {} }
+    let last = into.len() - 1
+    into[last].values.push(move value)
+}
+
+/// A tag, a name and the bytes of a value, `from` to `to`.
+priv struct Part { tag: u8, name: str, from: u64, to: u64 }
+
+priv fn part_at(b: [u8], mut at: u64) -> Part fails { Garbled } {
+    if at + 3 > b.len() { fail Garbled {} }
+    let tag = b[at]
+    let named = at + 3
+    let value = named + wide(b, at + 1).to_u64()
+    if value + 2 > b.len() { fail Garbled {} }
+    let from = value + 2
+    let to = from + wide(b, value).to_u64()
+    if to > b.len() { fail Garbled {} }
+    at = to
+    Part { tag, name: std.text.from_utf8_lossy(b[named..value]), from, to }
+}
+
+priv fn value_of(b: [u8], part: Part, mut at: u64, depth: u64) -> Value fails { Garbled } {
+    let long = part.to - part.from
+    if part.tag == COLLECTION { return .Members { all: members(b, mut at, depth + 1)? } }
+    if part.tag == NUMBER || part.tag == NAMED_NUMBER {
+        if long != 4 { fail Garbled {} }
+        return .Number { tag: part.tag, value: signed(b, part.from) }
+    }
+    if part.tag == YES_OR_NO {
+        if long != 1 { fail Garbled {} }
+        return .Yes { yes: b[part.from] != 0 }
+    }
+    if part.tag == SPAN {
+        if long != 8 { fail Garbled {} }
+        return .Span { from: signed(b, part.from), to: signed(b, part.from + 4) }
+    }
+    // Text with its language in front of it: both have their lengths.
+    if part.tag == 0x35 || part.tag == 0x36 {
+        if long < 4 { fail Garbled {} }
+        let said = part.from + 2 + wide(b, part.from).to_u64()
+        if said + 2 > part.to || said + 2 + wide(b, said).to_u64() > part.to { fail Garbled {} }
+        return .Text { tag: part.tag + 0x0c, text: std.text.from_utf8_lossy(b[said + 2..said + 2 + wide(b, said).to_u64()]) }
+    }
+    // Bytes of any kind, which printers write lines of text in (`printer-supply`).
+    let is_line = part.tag == 0x30
+    if is_line || part.tag >= 0x40 && part.tag < 0x60 { return .Text { tag: part.tag, text: std.text.from_utf8_lossy(b[part.from..part.to]) } }
+    .Other { tag: part.tag }
+}
+
+priv fn members(b: [u8], mut at: u64, depth: u64) -> Vec<Attribute> fails { Garbled } {
+    if depth > DEEPEST { fail Garbled {} }
+    let all: Vec<Attribute> = []
+    while true {
+        let part = part_at(b, mut at)?
+        if part.tag == COLLECTION_END { return all }
+        if part.tag == MEMBER { all.push(Attribute { name: std.text.from_utf8_lossy(b[part.from..part.to]) }); continue }
+        if all.is_empty() { fail Garbled {} }
+        let value = value_of(b, part, mut at, depth)?
+        let last = all.len() - 1
+        all[last].values.push(move value)
+    }
+    all
+}
+
+priv fn wide(b: [u8], at: u64) -> u16 { (b[at].to_u64() << 8 | b[at + 1].to_u64()).to_u16() }
+
+priv fn signed(b: [u8], at: u64) -> i64 {
+    let n = b[at].to_u64() << 24 | b[at + 1].to_u64() << 16 | b[at + 2].to_u64() << 8 | b[at + 3].to_u64()
+    if n >= 1 << 31 { n.to_i64() - (1 << 32) } else { n.to_i64() }
+}
+
+// Reading one.
+
+pub fn Message.worked(m: Message) -> bool { m.code < FIRST_ERROR }
+
+/// The groups of one kind: one for each printer, or each job.
+pub fn Message.all(m: Message, tag: u8) -> Vec<Group> { [g.clone() for g in m.groups if g.tag == tag] }
+
+/// The first group of a kind; an empty one where there is none.
+pub fn Message.first(m: Message, tag: u8) -> Group {
+    for g in m.groups { if g.tag == tag { return g.clone() } }
+    Group { tag }
+}
+
+pub fn Group.at(g: Group, name: str) -> Vec<Value> {
+    for one in g.attributes { if one.name == name { return one.values.clone() } }
+    []
+}
+
+/// The texts of an attribute, what else is in it left out.
+pub fn Group.texts(g: Group, name: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for value in g.at(name) { if value is .Text { text, .. } { found.push(text.clone()) } }
+    found
+}
+
+/// Its first text; empty where there is none.
+pub fn Group.text(g: Group, name: str) -> str {
+    let all = g.texts(name)
+    if all.is_empty() { "" } else { all[0].clone() }
+}
+
+pub fn Group.numbers(g: Group, name: str) -> Vec<i64> {
+    let found: Vec<i64> = []
+    for value in g.at(name) { if value is .Number { value: n, .. } { found.push(n) } }
+    found
+}
+
+pub fn Group.number(g: Group, name: str) -> Option<i64> {
+    let all = g.numbers(name)
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+pub fn Group.yes(g: Group, name: str) -> bool { g.at(name) == [Value.Yes { yes: true }] }

@@ -4,7 +4,7 @@
 use super::super::{
     accounts, asking,
     downloads::{self, filed},
-    editor, playing, sandboxes, send, translate,
+    editor, playing, printing, sandboxes, send, translate,
     view::View,
 };
 use crate::browser as own;
@@ -113,6 +113,14 @@ commands! {
     own::browser_permit(permission, setting)
     own::browser_answer(id, reply)
     own::browser_log_in(id, given)
+    printing::browser_printers()
+    printing::browser_printers_settings()
+    printing::browser_print(id, options)
+    printing::browser_print_lay(id, sheet)
+    printing::browser_print_pages(id)
+    printing::browser_print_save(id)
+    printing::browser_print_end(id)
+    printing::browser_print_cancel(job)
     own::browser_restart(now)
     own::browser_h264(on)
     own::browser_h264_licence()
