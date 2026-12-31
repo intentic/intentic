@@ -1,7 +1,7 @@
 <!-- TALKING TO THE AGENT, DRAWN: one surface from the first word caught to the last one sent, which changes in place rather
      than being swapped for the next. Four things on it, always in this order, each only while it has something to say:
      - a quiet line: who hears, and what is happening or what may be said now;
-     - the words, large (WakeSpoken.vue), or in their place what to say;
+     - the words, large (WakeSpoken.vue), or in their place what to say, or what the agent asks and what may be picked;
      - the string (WakeString.vue): the voice, the time left, the wait;
      - where the words are bound and what sends them, once they are written down. The buttons are named with the words that
        press them by voice, and light while one is said.
@@ -14,10 +14,10 @@ import { Button, Icon, SegmentedControl } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { CALLED_MS, FOLLOWING_MS, type MissedWake, type WakeReadiness } from "../../../models/voice/useWakeListener";
+import type { MissedWake, WakeReadiness } from "../../../models/voice/useWakeListener";
 import ModelRun from "../../../parts/providers/ModelRun.vue";
 import { useVoiceFrames } from "./useVoiceFrames";
-import { GLANCE_MS, type PendingWake, type SentWake } from "./wakeDelivery";
+import type { PendingWake, SentWake } from "./wakeDelivery";
 import type { WakeMoment } from "./wakeMoment";
 import WakeSpoken from "./WakeSpoken.vue";
 import WakeString from "./WakeString.vue";
@@ -39,15 +39,14 @@ const { moment, word, voice, readiness, pending, sent, missed, trouble, enterSen
     /** It stands in a text area rather than on a card of its own. */
     seated?: boolean;
 }>();
-const emit = defineEmits<{ send: []; cancel: []; switch: []; edit: [text: string]; editing: [on: boolean]; open: [id: string]; putBack: [] }>();
+const emit = defineEmits<{ send: []; cancel: []; switch: []; edit: [text: string]; editing: [on: boolean]; open: [id: string]; putBack: []; hush: [] }>();
 
 const t = useT();
 
-const SPAN: Partial<Record<WakeMoment[`kind`], number>> = { called: CALLED_MS, following: FOLLOWING_MS, going: GLANCE_MS };
 // Ticks only while a moment runs out: the listener is mounted for the window's whole life.
 const now = useNow(() => moment.until !== undefined, 100);
 const remaining = computed(() => (moment.until === undefined ? undefined : Math.max(0, moment.until - now.value)));
-const left = computed(() => (remaining.value === undefined ? undefined : Math.min(1, remaining.value / (SPAN[moment.kind] ?? GLANCE_MS))));
+const left = computed(() => (remaining.value === undefined || moment.span === undefined ? undefined : Math.min(1, remaining.value / moment.span)));
 
 const says = computed(() => ({ word, readiness, missed: missed?.why, sent: sent?.to, trouble, seconds: Math.ceil((remaining.value ?? 0) / 1000) }));
 const line = computed(() => wakeLine(moment, says.value));
@@ -57,8 +56,11 @@ const NOTES: ReadonlySet<WakeMoment[`kind`]> = new Set([`blocked`, `stopped`, `w
 // A note about listening itself is small; words said to the agent take the room they need.
 const small = computed(() => NOTES.has(moment.kind) || (moment.kind === `missed` && moment.written === ``));
 const over = computed(() => [`sent`, `missed`, `cancelled`].includes(moment.kind));
+// The agent's words rather than the reader's.
+const asks = computed(() => (moment.kind === `speaking` || moment.kind === `following`) && moment.written !== ``);
+const worded = computed(() => moment.written !== `` || moment.guess !== `` || prompt.value !== undefined);
 
-const working = computed(() => moment.kind === `writing` || (moment.kind === `warming` && readiness.state !== `failed` && done.value === undefined));
+const working = computed(() => moment.kind === `writing` || moment.kind === `speaking` || (moment.kind === `warming` && readiness.state !== `failed` && done.value === undefined));
 const done = computed(() => (moment.kind === `warming` && readiness.state === `downloading` ? readiness.share : undefined));
 
 // Where the words may go, the conversation first and a new session after it, whichever is picked: a press or a word moves
@@ -83,7 +85,7 @@ const sendsItself = computed(() => moment.kind === `going`);
 const SAID = `ring-2 ring-primary-500 ring-offset-2 ring-offset-card`;
 
 // A line with nothing to say is not drawn: it parts the words from the buttons, or it moves.
-const strung = computed(() => (!seated && (pending !== undefined || moment.lit)) || working.value || left.value !== undefined || done.value !== undefined);
+const strung = computed(() => (!seated && (pending !== undefined || moment.open)) || working.value || left.value !== undefined || done.value !== undefined);
 
 // It grows and shrinks to what it holds rather than jumping there: a request's next line, the buttons once it is written down.
 const inner = ref<HTMLElement>();
@@ -141,24 +143,31 @@ useVoiceFrames(
                     <Button v-else-if="moment.kind === `cancelled`" size="small" tier="quiet" class="-mr-2 ml-auto shrink-0" @click="emit(`putBack`)">{{
                         t(`chat.wake.putBack`)
                     }}</Button>
+                    <Button v-else-if="moment.kind === `speaking`" size="small" tier="quiet" class="pointer-events-auto -mr-2 ml-auto shrink-0" @click="emit(`hush`)">{{
+                        t(`chat.wake.stop`)
+                    }}</Button>
                 </p>
                 <WakeSpoken
+                    v-if="worded"
                     :written="moment.written"
                     :guess="moment.guess"
                     :prompt="prompt"
-                    :caret="moment.open"
+                    :caret="moment.open && !asks"
                     :editable="pending !== undefined"
                     :quiet="over"
-                    :small="small || seated"
+                    :small="small || seated || asks"
                     @edit="(text) => emit(`edit`, text)"
                     @editing="(on) => emit(`editing`, on)"
                     @send="emit(`send`)"
                 />
+                <ol v-if="moment.options.length > 0" class="flex flex-wrap gap-x-5 gap-y-1 pt-1.5 text-sm text-muted">
+                    <li v-for="(option, index) in moment.options" :key="option" class="min-w-0"><span class="text-subtle tabular-nums">{{ index + 1 }}</span> {{ option }}</li>
+                </ol>
                 <WakeString
                     v-if="strung"
                     :class="seated ? `-mx-4` : `-mx-5`"
                     :voice="voice"
-                    :live="moment.lit && !seated"
+                    :live="moment.open && !seated"
                     :working="working"
                     :lit="moment.lit"
                     :left="left"

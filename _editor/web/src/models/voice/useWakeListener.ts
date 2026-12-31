@@ -40,10 +40,16 @@ export type { Addressed, HeardVerdict, WakeMode, WakeRequest } from "./phraseGat
 export const CALLED_MS = 8000;
 /** How long after an answer the person may answer back without the name. */
 export const FOLLOWING_MS = 8000;
+/** How long after a question put to them: they have to make up their mind first. */
+export const ANSWERING_MS = 20_000;
 /** How long the card's last word stays when what was said went nowhere (`missed`). */
 export const MISSED_SHOWN_MS = 5000;
 /** Someone still speaking as a window closes keeps it open by this much at a time. */
 const STILL_SPEAKING_MS = 1000;
+/** And a sound with no word in it by this much at the most: a song would keep it open for good. */
+const STRETCH_MAX_MS = 6000;
+/** How long someone may have spoken to a sandbox that cannot hear yet before they are told so: one that lost its wire for a moment is back sooner. */
+const HELD_AFTER_MS = 2000;
 /** A sandbox that could not be reached at all is asked again after this. */
 const REDIAL_MS = 15_000;
 /** A running microphone hands over frames many times a second; none for this long is one that died without saying so. */
@@ -152,8 +158,9 @@ class Listener {
     readonly names = shallowRef<readonly string[]>();
     readonly phase = ref<WakePhase>(`off`);
     readonly mode = ref<WakeMode>(`wake`);
-    /** Until when the mode holds (epoch ms), for a `called` or `following` window. */
+    /** Until when the mode holds (epoch ms), for a `called` or `following` window, and how long that was in all. */
     readonly modeUntil = ref<number>();
+    readonly modeSpan = ref<number>();
     readonly pausedUntil = ref<number>();
     readonly error = ref<WakeError>();
     /** The microphone's level, 0…1, while it hears. */
@@ -164,9 +171,15 @@ class Listener {
     readonly hearing = ref(0);
     /** The person is speaking to the agent now, and what they have said to it so far (phraseGate.ts). */
     readonly addressed = shallowRef<Addressed>();
+    /** A sound while something is expected of them, with no word heard in it yet: they may be about to speak. */
+    readonly stirring = ref(false);
     readonly readiness = shallowRef<WakeReadiness>({ state: `connecting` });
     /** Someone spoke while the sandbox could not hear yet: their words are held, and written down once it can. */
-    readonly held: ComputedRef<boolean> = computed(() => this.readiness.value.state !== `ready` && (this.speaking.value || this.hearing.value > 0));
+    readonly held: ComputedRef<boolean> = computed(() => this.unheard.value && this.late.value);
+    private readonly unheard: ComputedRef<boolean> = computed(() => this.readiness.value.state !== `ready` && (this.speaking.value || this.hearing.value > 0));
+    // `unheard` for long enough to say so.
+    private readonly late = ref(false);
+    private unheardSince: number | undefined;
     /** The last words said to the agent that went nowhere, for a moment. */
     readonly missed = shallowRef<MissedWake>();
     // The name last called.
@@ -227,6 +240,8 @@ class Listener {
             names: () => this.names.value ?? [],
             name: () => this.lastCalled.value,
             now: deps.now,
+            after: this.after,
+            ready: () => this.readiness.value.state === `ready`,
             wire: this.wire,
             claim: () => deps.claim(this.device, WAKE_HOLD_MS),
             request: (request) => {
@@ -248,6 +263,7 @@ class Listener {
             speaking: this.speaking,
             hearing: this.hearing,
             addressed: this.addressed,
+            stirring: this.stirring,
         });
     }
 
@@ -442,14 +458,16 @@ class Listener {
     private setMode(next: WakeMode, ms?: number): void {
         this.stopMode();
         this.mode.value = next;
+        this.modeSpan.value = ms;
         this.modeUntil.value = ms === undefined ? undefined : this.deps.now() + ms;
-        this.stopMode = ms === undefined ? () => {} : this.timers.after(ms, () => this.modeEnded(next));
+        this.stopMode = ms === undefined ? () => {} : this.timers.after(ms, () => this.modeEnded(next, 0));
     }
 
-    private modeEnded(ended: WakeMode): void {
+    private modeEnded(ended: WakeMode, stretched: number): void {
         // Someone is speaking, or was a moment ago: their phrase was begun inside the window and keeps it open.
-        if (this.speaking.value || this.addressed.value !== undefined) {
-            this.setMode(ended, STILL_SPEAKING_MS);
+        const spokenTo = this.addressed.value !== undefined;
+        if (spokenTo || ((this.speaking.value || this.stirring.value) && stretched < STRETCH_MAX_MS)) {
+            this.stopMode = this.timers.after(STILL_SPEAKING_MS, () => this.modeEnded(ended, spokenTo ? stretched : stretched + STILL_SPEAKING_MS));
             return;
         }
         this.setMode(`wake`);
@@ -474,6 +492,8 @@ class Listener {
     private readonly heardFrame = (samples: Float32Array): void => {
         this.frameAt = this.deps.now();
         this.timers.tick();
+        this.unheardSince = this.unheard.value ? (this.unheardSince ?? this.frameAt) : undefined;
+        this.late.value = this.unheardSince !== undefined && this.frameAt - this.unheardSince >= HELD_AFTER_MS;
         if (this.phase.value !== `listening` || this.segmenter === undefined) {
             return;
         }
@@ -671,12 +691,14 @@ export type WakeListener = Pick<
     | `phase`
     | `mode`
     | `modeUntil`
+    | `modeSpan`
     | `pausedUntil`
     | `error`
     | `level`
     | `speaking`
     | `hearing`
     | `addressed`
+    | `stirring`
     | `readiness`
     | `held`
     | `missed`

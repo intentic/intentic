@@ -6,6 +6,7 @@ const REST: WakeSnapshot = {
     phase: `listening`,
     mode: `wake`,
     modeUntil: undefined,
+    modeSpan: undefined,
     readiness: { state: `ready` },
     held: false,
     addressed: undefined,
@@ -13,6 +14,8 @@ const REST: WakeSnapshot = {
     pending: undefined,
     sent: undefined,
     cancelled: undefined,
+    talking: false,
+    asks: undefined,
     waitsForSend: false,
     news: undefined,
 };
@@ -67,8 +70,20 @@ test(`words that went nowhere, a reply that needs no name, and a microphone that
     expect(at({ phase: `failed` })).toBeUndefined();
 });
 
+test(`the agent's turn and the person's are one moment: what it asks stands from the voice to the answer`, () => {
+    const asks = { question: `Which store?`, options: [`Redis`, `Postgres`] };
+    expect(at({ talking: true, asks })).toMatchObject({ kind: `speaking`, written: `Which store?`, options: [`Redis`, `Postgres`], lit: false });
+    expect(at({ mode: `following`, modeUntil: 9, modeSpan: 20, asks })).toMatchObject({ kind: `following`, written: `Which store?`, options: [`Redis`, `Postgres`], open: true, until: 9, span: 20 });
+    // The person's own words take its place, and where they went gives way to what is asked next.
+    expect(at({ mode: `following`, asks, addressed: { words: `redis`, settled: false, name: undefined } })).toMatchObject({ kind: `hearing`, written: ``, guess: `redis`, options: [] });
+    expect(at({ talking: true, asks, sent: { text: `Redis`, to: NEW, id: `a`, at: 0 } })?.kind).toBe(`speaking`);
+    expect(at({ talking: true })).toMatchObject({ kind: `speaking`, written: `` });
+});
+
 test(`words a spoken "cancel" dropped are shown until something else is said`, () => {
     expect(at({ cancelled: card() })).toMatchObject({ kind: `cancelled`, written: `Fix the build.` });
+    // A question still open takes the next try without the name, which hides no way back.
+    expect(at({ cancelled: card(), mode: `following`, modeUntil: 9 })).toMatchObject({ kind: `cancelled` });
     expect(at({ cancelled: card(), addressed: { words: `run`, settled: false, name: undefined } })).toMatchObject({ kind: `hearing` });
 });
 

@@ -1,16 +1,22 @@
 import type { Addressed, MissedWake, WakeMode, WakePhase, WakeReadiness } from "../../../models/voice/useWakeListener";
 import { type CardWord, cardWord } from "../../../models/voice/wakeWord";
+import type { Asks } from "../voice/voiceCards";
 import type { PendingWake, SentWake } from "./wakeDelivery";
 
 // WHICH MOMENT OF THE EXCHANGE IT IS, as one answer for everything that draws it (WakeSurface.vue, WakeGlow.vue): what the
 // listener and the delivery say, read in the order a person needs it. Words on the card come first, then what is being
 // said now, then what became of the last words, then where listening stands. Pure, so the order is pinned by a test rather
 // than by a chain of v-ifs.
+//
+// THE AGENT'S TURN AND THE PERSON'S ARE ONE MOMENT (2026-12-31). The surface came up only once the agent had finished
+// speaking, for eight seconds, and went. It is there from the first word of the voice, with what is asked where something is,
+// and says whose turn it is in place.
 
 /**
  * - `blocked`: deaf until the page is clicked; `stopped`: it was listening and the microphone went.
  * - `warming`: the sandbox cannot hear yet, and someone spoke or just switched listening on; `ready`: switched on, hearing.
- * - `called`: the name was said, the request has not begun; `following`: the agent spoke, and no name is needed to answer.
+ * - `called`: the name was said, the request has not begun; `speaking`: the agent's voice is heard; `following`: it has
+ *   spoken, and no name is needed to answer.
  * - `hearing`: words are being said to it; `writing`: they stopped, the last words are being written down.
  * - `going`: written down, and off by itself in a moment; `held`: the reader has the card in hand, so it stays;
  *   `waiting`: it goes when the reader sends it.
@@ -22,6 +28,7 @@ export type WakeMomentKind =
     | `warming`
     | `ready`
     | `called`
+    | `speaking`
     | `following`
     | `hearing`
     | `writing`
@@ -32,11 +39,15 @@ export type WakeMomentKind =
     | `missed`
     | `cancelled`;
 
+/** How long words wait on the card before they go: long enough to read where, short enough not to wait on. */
+export const GLANCE_MS = 2000;
+
 /** What the surface knows, as plain values. */
 export interface WakeSnapshot {
     readonly phase: WakePhase;
     readonly mode: WakeMode;
     readonly modeUntil: number | undefined;
+    readonly modeSpan: number | undefined;
     readonly readiness: WakeReadiness;
     /** Someone spoke before the sandbox could hear: their words are kept. */
     readonly held: boolean;
@@ -46,6 +57,10 @@ export interface WakeSnapshot {
     readonly sent: SentWake | undefined;
     /** Words a spoken "cancel" just took off the card. */
     readonly cancelled: PendingWake | undefined;
+    /** The agent's voice is heard, in the exchange under way. */
+    readonly talking: boolean;
+    /** What it is asking, while it does and while the answer needs no name. */
+    readonly asks: Asks | undefined;
     /** The reader sends spoken words themselves. */
     readonly waitsForSend: boolean;
     /** Listening was switched on here (`on`), or died here (`stopped`), a moment ago. */
@@ -58,6 +73,8 @@ export interface WakeMoment {
     readonly written: string;
     /** The words still being guessed at, said after those. */
     readonly guess: string;
+    /** What may be picked, under a question that offers it. */
+    readonly options: readonly string[];
     /** What is being said is a word to the card ("send it"), so it presses that button rather than joining the words. */
     readonly presses: CardWord | undefined;
     /** Another role was called over the card, and its request comes after these words. */
@@ -66,8 +83,9 @@ export interface WakeMoment {
     readonly open: boolean;
     /** The agent hears the reader now: the surface wears the accent and the window's edge lights. */
     readonly lit: boolean;
-    /** When this moment ends by itself (epoch ms). */
+    /** When this moment ends by itself (epoch ms), and how long it lasts in all. */
     readonly until: number | undefined;
+    readonly span: number | undefined;
 }
 
 /**
@@ -79,7 +97,7 @@ export const saidToCard = ({ to, instead }: Pick<PendingWake, `to` | `instead`>,
     return word === `instead` && instead === undefined && to.route.kind !== `new` ? undefined : word;
 };
 
-const QUIET = { written: ``, guess: ``, presses: undefined, next: undefined, open: false, lit: false, until: undefined } as const;
+const QUIET = { written: ``, guess: ``, options: [], presses: undefined, next: undefined, open: false, lit: false, until: undefined, span: undefined } as const;
 
 // Words on the card: what is said over them joins them, presses one of its buttons, or calls somebody else, whose words are
 // not this card's to show.
@@ -99,26 +117,30 @@ const overCard = (pending: PendingWake, { addressed, mode, waitsForSend }: WakeS
         };
     }
     if (pending.until !== undefined) {
-        return { ...card, kind: `going`, until: pending.until };
+        return { ...card, kind: `going`, until: pending.until, span: GLANCE_MS };
     }
     return { ...card, kind: waitsForSend || pending.unsure ? `waiting` : `held` };
 };
 
-const listening = ({ mode, modeUntil, readiness, held, addressed, missed, sent, cancelled, news }: WakeSnapshot): WakeMoment | undefined => {
+const listening = ({ mode, modeUntil, modeSpan, readiness, held, addressed, missed, sent, cancelled, talking, asks, news }: WakeSnapshot): WakeMoment | undefined => {
     if (addressed !== undefined) {
         return { ...QUIET, kind: addressed.settled ? `writing` : `hearing`, guess: addressed.words, open: true, lit: true };
     }
     if (mode === `called`) {
-        return { ...QUIET, kind: `called`, open: true, lit: true, until: modeUntil };
+        return { ...QUIET, kind: `called`, open: true, lit: true, until: modeUntil, span: modeSpan };
+    }
+    const asked = asks === undefined ? undefined : { written: asks.question, options: asks.options };
+    if (talking) {
+        return { ...QUIET, ...asked, kind: `speaking` };
     }
     if (missed !== undefined) {
         return { ...QUIET, kind: `missed`, written: missed.words };
     }
-    if (mode === `following`) {
-        return { ...QUIET, kind: `following`, open: true, until: modeUntil };
-    }
     if (cancelled !== undefined) {
         return { ...QUIET, kind: `cancelled`, written: cancelled.text };
+    }
+    if (mode === `following`) {
+        return { ...QUIET, ...asked, kind: `following`, open: true, until: modeUntil, span: modeSpan };
     }
     if (sent !== undefined) {
         return { ...QUIET, kind: `sent`, written: sent.text };

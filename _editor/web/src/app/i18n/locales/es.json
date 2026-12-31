@@ -5940,11 +5940,11 @@
         },
         "voiceCards": {
             "question": "¿{question} {options}?",
-            "questions": "Tiene {count} preguntas para ti en pantalla.",
+            "questions": "{count} pregunta. {first} | {count} preguntas. {first}",
             "permission": "Quiere {action}. ¿Lo permites?",
             "plan": "Tiene un plan listo: {title}. ¿Sigue adelante?",
             "or": "o",
-            "notUnderstood": "No entendí ninguna respuesta. Puedes responder en pantalla."
+            "notUnderstood": "No entendí ninguna respuesta. Dilo otra vez."
         },
         "voiceReply": {
             "speaking": "Hablando…",
@@ -5961,6 +5961,7 @@
             "cancel": "Cancelar",
             "open": "Abrir",
             "putBack": "Recuperar",
+            "stop": "Detener",
             "notifyTitle": "{word} → {destination}",
             "label": "Hablando con {word}",
             "toLabel": "Adónde va",

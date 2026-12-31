@@ -21,9 +21,8 @@ import { homeConversation } from "../../../models/home/homeChat";
 import { active, conversations } from "../../../models/conversations/tabs/useChat-tabs";
 import { chosenMic, MIC_KEY, rereadMic } from "../../../models/voice/micChoice";
 import { useSpeechPlayer } from "../../../models/voice/speechPlayer";
-import { cardWords } from "../voice/useVoiceTalk";
-import { spokenCardOf } from "../voice/voiceCards";
-import { useWakeListener, WAKE_HOLD_MS } from "../../../models/voice/useWakeListener";
+import { answerAloud, cardAloud } from "../voice/answerAloud";
+import { ANSWERING_MS, useWakeListener, WAKE_HOLD_MS } from "../../../models/voice/useWakeListener";
 import { useWakeNames, wornBy } from "../../../models/voice/wakeNames";
 import WakeCard from "./WakeCard.vue";
 import WakeGlow from "./WakeGlow.vue";
@@ -57,9 +56,10 @@ watch(
 );
 const roleCalled = (name: string | undefined) => names.value?.find(({ word }) => word === name)?.role;
 
-// Deaf while this page speaks (unless talking over it is how it is stopped), and while a composer has the microphone.
+// Deaf while a voice comes out of this page (unless talking over it is how it is stopped), and while a composer has the
+// microphone. Not while one is still being made ready: that is seconds of a person talking to nobody.
 watch(
-    () => player.speaking.value !== undefined && settings.value?.voice.interrupt !== true,
+    () => player.state.value === `speaking` && settings.value?.voice.interrupt !== true,
     (speaking) => listener.rest(`voice`, speaking),
     { immediate: true },
 );
@@ -90,7 +90,13 @@ const asWake = (conversation: Conversation): WakeConversation => ({
     lastSaidAt: lastSaidAt(conversation.transcript.messages.value),
 });
 
-const delivery = new WakeDelivery({
+// The card put to the person last, by voice or by the window opened for its answer. For a while after it, words said to the
+// agent by name are its answer too.
+const ASKED_MS = 2 * 60_000;
+let asked: { readonly id: string; readonly at: number } | undefined;
+const askedOf = (id: string): boolean => asked?.id === id && Date.now() - asked.at < ASKED_MS;
+
+const delivery: WakeDelivery = new WakeDelivery({
     now: Date.now,
     waitsForSend: () => !sendsOnPause(),
     lookup: (id) => {
@@ -121,22 +127,18 @@ const delivery = new WakeDelivery({
     },
     answer: (id, text) => {
         const conversation = boundFor(id);
-        const card = conversation === undefined ? undefined : spokenCardOf(conversation.transcript.messages.value, cardWords());
-        const answer = card?.answer(text);
-        if (conversation === undefined || card === undefined || answer === undefined) {
-            return false;
-        }
-        void conversation.requests.reply(card.requestId, answer);
-        return true;
+        return conversation !== undefined && answerAloud(conversation, text) !== undefined;
     },
     reads: (id, text) => {
         const conversation = boundFor(id);
-        const card = conversation === undefined ? undefined : spokenCardOf(conversation.transcript.messages.value, cardWords());
+        const card = conversation === undefined ? undefined : cardAloud(conversation);
         return card?.answer(text) === undefined ? undefined : card.picks(text) ? `choice` : `own`;
     },
+    asked: askedOf,
+    // Said as part of the exchange (WakeTalk.vue), so the person may try again without the name.
     unclear: (id) =>
         void player.say(t(`chat.voiceCards.notUnderstood`), {
-            key: `wake:unclear:${Date.now()}`,
+            key: `talk:${id}:unclear:${Date.now()}`,
             as: `plain`,
             lang: navigator.language,
             conversationId: id,
@@ -150,9 +152,17 @@ const delivery = new WakeDelivery({
         }
     },
     after: listener.after,
+    stirring: () => listener.stirring.value,
     hold: () => listener.hold(WAKE_HOLD_MS),
     sent: () => listener.sound(`sent`),
-    dropped: () => listener.sound(`dropped`),
+    dropped: () => {
+        listener.sound(`dropped`);
+        // An answer taken back leaves its question open, and the next try needs no name either.
+        const id = delivery.thread.value?.id;
+        if (id !== undefined && askedOf(id) && boundFor(id)?.transcript.awaitingDecision.value === true) {
+            listener.follow(ANSWERING_MS);
+        }
+    },
     notify: (what, to, text) => {
         if (onScreen.value) {
             return;
@@ -203,6 +213,19 @@ const threadConversation = computed(() => {
     return id === undefined ? undefined : open(id);
 });
 
+// The agent's own side of the exchange, for the surface: its voice as it is heard, and the question it is asking while it
+// asks it and while the person may answer without the name.
+const talking = computed(() => threadConversation.value !== undefined && player.state.value === `speaking` && player.speaking.value?.startsWith(`talk:${threadConversation.value.conversationId}:`) === true);
+const asks = computed(() => {
+    const conversation = threadConversation.value;
+    const answerable = talking.value || listener.mode.value === `following`;
+    return conversation !== undefined && answerable && conversation.transcript.awaitingDecision.value ? cardAloud(conversation)?.asks : undefined;
+});
+const wasAsked = (): void => {
+    const id = threadConversation.value?.conversationId;
+    asked = id === undefined ? undefined : { id, at: Date.now() };
+};
+
 const reveal = (id: string): void => {
     const conversation = open(id);
     if (conversation === undefined || conversation === assistant.value) {
@@ -216,11 +239,18 @@ const reveal = (id: string): void => {
 </script>
 
 <template>
-    <WakeTalk v-if="threadConversation !== undefined" :key="threadConversation.conversationId" :conversation="threadConversation" :listener="listener" />
+    <WakeTalk
+        v-if="threadConversation !== undefined"
+        :key="threadConversation.conversationId"
+        :conversation="threadConversation"
+        :listener="listener"
+        :busy="delivery.pending.value !== undefined"
+        @asked="wasAsked"
+    />
     <Teleport to="body">
         <WakeGlow :listener="listener" />
     </Teleport>
     <Teleport :to="wakeSeat ?? `body`">
-        <WakeCard :listener="listener" :delivery="delivery" :seated="wakeSeat !== undefined" @open="reveal" />
+        <WakeCard :listener="listener" :delivery="delivery" :talking="talking" :asks="asks" :seated="wakeSeat !== undefined" @open="reveal" @hush="player.stop" />
     </Teleport>
 </template>

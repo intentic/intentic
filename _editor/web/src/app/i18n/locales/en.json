@@ -5940,11 +5940,11 @@
         },
         "voiceCards": {
             "question": "{question} {options}?",
-            "questions": "It has {count} questions for you on screen.",
+            "questions": "{count} question. {first} | {count} questions. {first}",
             "permission": "It wants to {action}. Allow it?",
             "plan": "It has a plan ready: {title}. Should it go ahead?",
             "or": "or",
-            "notUnderstood": "I didn't catch an answer to that. You can answer on screen."
+            "notUnderstood": "I didn't catch an answer to that. Say it again."
         },
         "voiceReply": {
             "speaking": "Speaking…",
@@ -5961,6 +5961,7 @@
             "cancel": "Cancel",
             "open": "Open",
             "putBack": "Put back",
+            "stop": "Stop",
             "notifyTitle": "{word} → {destination}",
             "label": "Talking to {word}",
             "toLabel": "Where it goes",

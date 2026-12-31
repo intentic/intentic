@@ -32,7 +32,12 @@ export interface SayOptions {
     readonly conversationId?: string | undefined;
     /** The words the sandbox chose to say, before they are heard: what a `reply` became. */
     readonly onSpoken?: (text: string) => void;
+    /** Somebody speaks as the first word is ready, maybe to the agent: it waits YIELD_MS to find out, and may be stopped unheard. */
+    readonly yields?: () => boolean;
 }
+
+/** How long the first word gives way: what it takes to hear a name in what somebody has just begun to say. */
+const YIELD_MS = 1200;
 
 export interface SpeechPlayer {
     readonly state: Ref<SpeechPlayerState>;
@@ -145,6 +150,7 @@ interface Current {
     readonly id: number;
     readonly key: string;
     readonly onSpoken?: ((text: string) => void) | undefined;
+    readonly yields?: (() => boolean) | undefined;
     readonly settle: (end: SpeechEnd) => void;
     // The audio header waiting for its binary frame.
     header?: { readonly sampleRate: number; readonly opus: boolean } | undefined;
@@ -156,6 +162,8 @@ interface Current {
     sources: PlayerSource[];
     // The daemon said `done`: settle once the last sample has played.
     finished: boolean;
+    // Its first word is held back for somebody speaking: nothing is heard until this runs.
+    yielding?: ReturnType<typeof setTimeout> | undefined;
     endTimer?: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -181,6 +189,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
         }
         current = undefined;
         clearTimeout(ending.endTimer);
+        clearTimeout(ending.yielding);
         ending.decoder?.close();
         for (const source of ending.sources) {
             try {
@@ -221,7 +230,8 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
         const source = audio.createBufferSource();
         source.buffer = buffer;
         source.connect(audio.destination);
-        const at = Math.max(audio.currentTime + LEAD_S, playing.playUntil);
+        const yields = playing.playUntil === 0 && playing.yields?.() === true;
+        const at = Math.max(audio.currentTime + LEAD_S + (yields ? YIELD_MS / 1000 : 0), playing.playUntil);
         source.start(at);
         playing.playUntil = at + buffer.duration;
         playing.sources.push(source);
@@ -232,8 +242,15 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
             },
             { once: true },
         );
-        state.value = `speaking`;
         progress.value = undefined;
+        if (yields) {
+            playing.yielding = setTimeout(() => {
+                playing.yielding = undefined;
+                state.value = `speaking`;
+            }, YIELD_MS);
+        } else if (playing.yielding === undefined) {
+            state.value = `speaking`;
+        }
         settleWhenPlayed(playing);
     };
 
@@ -353,7 +370,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
         void audio.resume().catch(() => undefined);
         const id = nextId++;
         return new Promise<SpeechEnd>((settle) => {
-            const playing: Current = { id, key: options.key, onSpoken: options.onSpoken, settle, playUntil: 0, sources: [], finished: false };
+            const playing: Current = { id, key: options.key, onSpoken: options.onSpoken, yields: options.yields, settle, playUntil: 0, sources: [], finished: false };
             current = playing;
             state.value = `preparing`;
             speaking.value = options.key;

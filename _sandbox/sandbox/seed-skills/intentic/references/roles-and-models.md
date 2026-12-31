@@ -52,6 +52,8 @@ through. The name said decides where the words go:
 - A conversation answers to the name of the role it wears, else to the first named role in the list. Home's assistant
   answers like that too. Calling another role there starts a conversation on it.
 - Replies said back need no name, and go on in the same conversation.
+- A question it stops on is asked aloud, several one after another, and answered by voice: an option by its name or number,
+  or any other words. A pick on screen counts too.
 - What it says back is in the role's voice, else in that of the role that answers for it.
 
 A name that sounds like another role's is refused on Roles. Written into `roles.json` by hand, the first one answers.

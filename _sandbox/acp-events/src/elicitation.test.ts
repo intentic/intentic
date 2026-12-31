@@ -104,3 +104,34 @@ test("a text named like a box but beside no choice, or required, is still asked"
     expect(elicitationForm(form({ name_custom: { type: "string" } }))?.questions).toHaveLength(1);
     expect(elicitationForm(form({ question_0: sandboxes, question_0_custom: ownWordsBox }, ["question_0_custom"]))?.questions).toHaveLength(2);
 });
+
+// Devin's own question tool, as its CLI sends it (3000.14): own words are allowed for the form as a whole, each question's
+// words are its property's description, and the first is the form's message again.
+const devins = (meta: Record<string, unknown> | undefined): CreateElicitationRequest => ({
+    ...form(
+        {
+            q0: { type: "string", title: "Co puścić", description: "Co mam puścić?", oneOf: [{ const: "Film z YouTube", title: "Film z YouTube" }, { const: "Plik lokalny", title: "Plik lokalny" }] },
+            q1: { type: "array", title: "Gdzie", description: "Na czym?", minItems: 1, items: { anyOf: [{ const: "Jurek", title: "Jurek" }, { const: "Marta", title: "Marta" }] } },
+        },
+        ["q0", "q1"],
+        "Co mam puścić?",
+    ),
+    ...(meta === undefined ? {} : { _meta: meta }),
+});
+
+test("a form that takes own words in a choice's place gets them there, and its questions read as they were written", () => {
+    const asked = elicitationForm(devins({ "cognition.ai/allowOther": true, "cognition.ai/toolCallId": "call_1" }));
+    expect(asked?.questions.map((question) => [question.header, question.question])).toEqual([
+        ["Co puścić", "Co mam puścić?"],
+        ["Gdzie", "Na czym?"],
+    ]);
+    const answered = (first: string[], second: string[]) => asked?.answer(reply({ "Co mam puścić?": first, "Na czym?": second }));
+    expect(answered(["Na YouTube Music"], ["Jurek", "i na telewizorze"])).toEqual({ action: "accept", content: { q0: "Na YouTube Music", q1: ["Jurek", "i na telewizorze"] } });
+    expect(answered(["Plik lokalny"], ["Marta"])).toEqual({ action: "accept", content: { q0: "Plik lokalny", q1: ["Marta"] } });
+    expect(answered(["Plik lokalny", "ten z wczoraj"], ["Marta"])).toEqual({ action: "accept", content: { q0: "Plik lokalny\nten z wczoraj", q1: ["Marta"] } });
+    expect(answered([], ["Marta"])).toEqual({ action: "decline" });
+});
+
+test("a form that does not say so still takes only what it lists", () => {
+    expect(elicitationForm(devins(undefined))?.answer(reply({ "Co mam puścić?\n\nCo puścić: Co mam puścić?": ["Na YouTube Music"], "Gdzie: Na czym?": ["Jurek"] }))).toEqual({ action: "decline" });
+});

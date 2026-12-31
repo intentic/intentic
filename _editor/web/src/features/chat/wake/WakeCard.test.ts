@@ -16,6 +16,7 @@ const listener = {
     phase: ref<WakePhase>(`listening`),
     mode: ref<WakeMode>(`wake`),
     modeUntil: ref<number>(),
+    modeSpan: ref<number>(),
     pausedUntil: ref<number>(),
     error: ref<undefined>(),
     names: ref([`Teni`]),

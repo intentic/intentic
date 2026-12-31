@@ -2,7 +2,8 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { DeliveryHost, WakeConversation } from "./wakeDelivery";
 
 jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
-const { GLANCE_MS, MORE_MS, WakeDelivery } = await import(`./wakeDelivery`);
+const { MORE_MS, WakeDelivery } = await import(`./wakeDelivery`);
+const { GLANCE_MS } = await import(`./wakeMoment`);
 
 // The moment between words said to the agent and their going: they wait on a card bound where the rule says, and then go,
 // go elsewhere, or go nowhere; what they went to is where the next words go on.
@@ -16,7 +17,8 @@ const listening = ({
     assistant,
     waits = false,
     reads = () => `choice`,
-}: { focused?: WakeConversation; assistant?: WakeConversation; waits?: boolean; reads?: DeliveryHost[`reads`] } = {}) => {
+    asked = false,
+}: { focused?: WakeConversation; assistant?: WakeConversation; waits?: boolean; reads?: DeliveryHost[`reads`]; asked?: boolean } = {}) => {
     const open = [focused, assistant].filter((conversation) => conversation !== undefined);
     // What was done with the words, in order.
     const done: string[] = [];
@@ -25,6 +27,8 @@ const listening = ({
     // What a reader looking elsewhere was told.
     const told: string[] = [];
     const answer = jest.fn<DeliveryHost[`answer`]>(() => true);
+    // A sound that may be more of what was said.
+    let stirring = false;
     const host: DeliveryHost = {
         now: () => NOW,
         waitsForSend: () => waits,
@@ -48,6 +52,8 @@ const listening = ({
         continueIn: (id, text) => done.push(`${id}: ${text}`),
         answer,
         reads,
+        asked: () => asked,
+        stirring: () => stirring,
         unclear: () => done.push(`unclear`),
         expectRequest: () => done.push(`expects a request`),
         expectMore: (ms) => more.push(ms),
@@ -60,7 +66,7 @@ const listening = ({
         notify: (what, _to, text) => told.push(`${what}: ${text}`),
         dropped: () => done.push(`dropped`),
     };
-    return { delivery: new WakeDelivery(host), done, answer, more, told };
+    return { delivery: new WakeDelivery(host), done, answer, more, told, stir: (on: boolean) => (stirring = on) };
 };
 
 beforeEach(() => jest.useFakeTimers());
@@ -134,6 +140,25 @@ test.each<[string, ReturnType<DeliveryHost[`reads`]>, `wake` | `following`, stri
     expect(delivery.pending.value).toMatchObject({ to: { route: { kind } }, unsure });
     await advanceTimersByTimeAsync(GLANCE_MS * 5);
     expect(delivery.pending.value === undefined).toBe(!unsure);
+});
+
+// 2026-12-31: a question just asked out loud was answered by name, and the answer sat waiting for a hand to send it.
+test(`own words said by name to a question just asked aloud are its answer, and go by themselves`, async () => {
+    const { delivery, answer } = listening({ focused: { ...RECENT, asking: true }, reads: () => `own`, asked: true });
+    delivery.heard({ text: `on YouTube Music`, via: `wake`, name: `Teni` });
+    expect(delivery.pending.value).toMatchObject({ to: { route: { kind: `answer` } }, unsure: false });
+    await advanceTimersByTimeAsync(GLANCE_MS);
+    expect(answer.mock.calls).toEqual([[`a`, `on YouTube Music`]]);
+});
+
+test(`words about to go wait a little on a sound that may be more of them, and no longer on one that never says a word`, async () => {
+    const { delivery, done, stir } = listening({ focused: RECENT });
+    delivery.heard({ text: `fix the build`, via: `wake`, name: `Teni` });
+    stir(true);
+    await advanceTimersByTimeAsync(GLANCE_MS + 1000);
+    expect([delivery.pending.value?.until !== undefined, done]).toEqual([true, []]);
+    await advanceTimersByTimeAsync(2000);
+    expect(done).toEqual([`a: fix the build`]);
 });
 
 test(`words waiting to be told whether they are an answer go by themselves once the reader sends them elsewhere`, async () => {

@@ -89,6 +89,8 @@ export const wakeLine = (moment: WakeMoment, says: WakeSays): string => {
             return readiness.state === `failed` ? t(`chat.wake.line.failed`) : t(`chat.wake.line.kept`);
         case `ready`:
             return t(`chat.wake.line.ready`);
+        case `speaking`:
+            return t(`chat.voiceReply.speaking`);
         case `following`:
             return t(`chat.wake.line.following`, { word });
         case `called`:
@@ -149,6 +151,7 @@ export const wakePrompt = (moment: WakeMoment, { word, readiness, trouble }: Wak
             return t(`chat.wake.prompt.called`);
         case `missed`:
             return t(`chat.wake.prompt.nothing`);
+        case `speaking`:
         case `going`:
         case `held`:
         case `waiting`:

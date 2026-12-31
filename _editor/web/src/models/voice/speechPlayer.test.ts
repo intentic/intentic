@@ -1,3 +1,4 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createSpeechPlayer, type PlayerAudio, type PlayerBuffer, type PlayerSource, type SpeechPlayerDeps } from "./speechPlayer";
 
 // Pins the page's one voice: an utterance asked over the socket, its audio scheduled back to back on the audio clock
@@ -95,6 +96,45 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // `count` samples of mono s16le.
 const pcm = (count: number): ArrayBuffer => new ArrayBuffer(count * 2);
+
+// Somebody begins to speak as the voice is about to: a second to find out whether it is to the agent, which stops it unheard.
+it(`gives way to somebody speaking as its first word is ready, and then says all of it`, async () => {
+    const { player, socket, audio } = standing();
+    let talks = true;
+    const saying = async (key: string, id: number): Promise<void> => {
+        void player.say(`One. Two.`, { key, yields: () => talks });
+        await settled();
+        socket.open();
+        await settled();
+        socket.answer({ type: `audio`, id, sampleRate: 24_000, samples: 24_000 });
+        socket.answer(pcm(24_000));
+        talks = false;
+        socket.answer({ type: `audio`, id, sampleRate: 24_000, samples: 24_000 });
+        socket.answer(pcm(24_000));
+    };
+    jest.useFakeTimers({ toFake: [`setTimeout`, `clearTimeout`] } as never);
+    try {
+        const said = saying(`a`, 1);
+        await advanceTimersByTimeAsync(1);
+        await advanceTimersByTimeAsync(1);
+        await said;
+        expect([player.state.value, player.speaking.value]).toEqual([`preparing`, `a`]);
+        expect(audio.scheduled.map(({ at }) => Number(at.toFixed(2)))).toEqual([1.26, 2.26]);
+        await advanceTimersByTimeAsync(1300);
+        expect(player.state.value).toBe(`speaking`);
+        player.stop();
+        talks = true;
+        const next = saying(`b`, 2);
+        await advanceTimersByTimeAsync(1);
+        await advanceTimersByTimeAsync(1);
+        await next;
+        player.stop();
+        await advanceTimersByTimeAsync(2000);
+        expect([player.state.value, audio.scheduled.every(({ stopped }) => stopped)]).toEqual([`idle`, true]);
+    } finally {
+        jest.useRealTimers();
+    }
+});
 
 // Both ends speak Opus: the socket asks for it, each Opus chunk is decoded in the order it came (a later one decoding
 // faster still plays later), and the utterance settles only after its last chunk has been decoded and played.

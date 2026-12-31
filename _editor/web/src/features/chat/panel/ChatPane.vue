@@ -18,6 +18,7 @@ import { offerWords } from "../../../models/conversations/drafts/offeredWords";
 import AttachFiles from "../../computer-files/AttachFiles.vue";
 import { useChatAttachments } from "../drafts/useChatAttachments";
 import { useComposerVoice, voiceOffered } from "../composer/voice/useComposerVoice";
+import { cardsAloud } from "../voice/answerAloud";
 import { useVoiceTalk } from "../voice/useVoiceTalk";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useEditorContextChip } from "../composer/useEditorContextChip";
@@ -510,7 +511,7 @@ const talk = useVoiceTalk({
     streaming,
     awaitingDecision: paneView.awaitingDecision,
     conversationId: () => props.conversation.conversationId,
-    reply: (requestId, answer) => props.conversation.requests.reply(requestId, answer),
+    cards: cardsAloud(() => props.conversation),
     settings: computed(() => voiceSettings.value?.voice),
 });
 const {

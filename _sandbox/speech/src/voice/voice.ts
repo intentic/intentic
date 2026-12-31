@@ -22,7 +22,7 @@ import { guessLanguage } from "./voice-language.js";
 import { createVoiceModelStore, type VoiceModelStore } from "./voice-model-store.js";
 import { LOCAL_DEFAULTS, LOCAL_VOICES, type LocalVoice, type LocalVoiceModel, localDefault, localVoice, voiceInfo } from "./voice-models.js";
 import { createVoiceProcess, type VoiceProcess } from "./voice-process.js";
-import { sentencesOf, speakableMarkdown, spokenFallback } from "./voice-text.js";
+import { sentencesOf, speakableMarkdown, spokenAsWritten, spokenFallback } from "./voice-text.js";
 
 // The sandbox's voice: text in, audio out, a sentence at a time. Which voice speaks is decided per utterance from the
 // text's own language, the role of the conversation it is said for and the owner's settings (schemas/voice.ts): the voice
@@ -202,8 +202,8 @@ export const createVoice = (deps: VoiceDeps): Voice => {
     let present: boolean | undefined;
     const isProvisioned = (): boolean => (present ??= deps.provisioned === undefined ? runtimePresent(log) : deps.provisioned());
 
-    // The words to say and the language they are in. A reply is made short by the job when a model is set for it, by
-    // its own opening lines otherwise; in the language the person asked in, so a question asked in Polish is answered
+    // The words to say and the language they are in. A reply short enough already is said as it is; a longer one is made
+    // short by the job when a model is set for it, by its own opening lines otherwise; in the language the person asked in, so a question asked in Polish is answered
     // in Polish whatever the reply was written in.
     const wordsOf = async (request: SpeakRequest, preview: LocalVoice | undefined): Promise<{ readonly text: string; readonly language: string }> => {
         if (preview !== undefined) {
@@ -214,6 +214,10 @@ export const createVoice = (deps: VoiceDeps): Voice => {
             return { text: speakableMarkdown(request.text, written), language: written };
         }
         const language = request.asked === undefined ? written : guessLanguage(request.asked, written);
+        const short = language === written ? spokenAsWritten(request.text, written) : undefined;
+        if (short !== undefined) {
+            return { text: short, language };
+        }
         const composed = await deps
             .spokenReply?.({ reply: request.text, asked: request.asked, conversationId: request.conversationId, language })
             .catch((error: Error) => {

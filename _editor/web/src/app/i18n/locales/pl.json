@@ -5940,11 +5940,11 @@
         },
         "voiceCards": {
             "question": "{question} {options}?",
-            "questions": "Na ekranie czekają na ciebie pytania: {count}.",
+            "questions": "{count} pytanie. {first} | {count} pytania. {first} | {count} pytań. {first}",
             "permission": "Chce {action}. Pozwolić?",
             "plan": "Ma gotowy plan: {title}. Ma go wykonać?",
             "or": "czy",
-            "notUnderstood": "Nie udało mi się zrozumieć odpowiedzi. Możesz odpowiedzieć na ekranie."
+            "notUnderstood": "Nie udało mi się zrozumieć odpowiedzi. Powiedz jeszcze raz."
         },
         "voiceReply": {
             "speaking": "Mówi…",
@@ -5961,6 +5961,7 @@
             "cancel": "Anuluj",
             "open": "Otwórz",
             "putBack": "Przywróć",
+            "stop": "Przerwij",
             "notifyTitle": "{word} → {destination}",
             "label": "Rozmowa: {word}",
             "toLabel": "Dokąd trafi",

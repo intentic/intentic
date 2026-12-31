@@ -2,6 +2,7 @@
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { WakeListener } from "../../../models/voice/useWakeListener";
+import type { Asks } from "../voice/voiceCards";
 import { voiceSend } from "../../../models/voice/voiceSend";
 import { wakeStatus } from "../../../models/voice/wakeStatus";
 import { voiceOf } from "./useVoiceFrames";
@@ -20,13 +21,14 @@ import { destinationLabel, wakeLine, wakePrompt } from "./wakeWords";
 
 const t = useT();
 
-const { listener, delivery, seated = false } = defineProps<{
+const { listener, delivery, talking = false, asks, seated = false } = defineProps<{
     listener: Pick<
         WakeListener,
         | `enabled`
         | `phase`
         | `mode`
         | `modeUntil`
+        | `modeSpan`
         | `pausedUntil`
         | `error`
         | `names`
@@ -43,9 +45,12 @@ const { listener, delivery, seated = false } = defineProps<{
         | `micLabel`
     >;
     delivery: Pick<WakeDelivery, `pending` | `sent` | `cancelled` | `putBack` | `sendNow` | `cancel` | `switchRoute` | `edit` | `keep`>;
+    /** The agent's voice is heard, and what it is asking. */
+    talking?: boolean;
+    asks?: Asks | undefined;
     seated?: boolean;
 }>();
-const emit = defineEmits<{ open: [id: string] }>();
+const emit = defineEmits<{ open: [id: string]; hush: [] }>();
 
 const pending = computed(() => delivery.pending.value);
 // Whom the words on the card were said to; without any, whom the reader is speaking to.
@@ -100,6 +105,7 @@ const moment = computed(() =>
         phase: listener.phase.value,
         mode: listener.mode.value,
         modeUntil: listener.modeUntil.value,
+        modeSpan: listener.modeSpan.value,
         readiness: listener.readiness.value,
         held: listener.held.value,
         addressed: listener.addressed.value,
@@ -107,6 +113,9 @@ const moment = computed(() =>
         pending: delivery.pending.value,
         sent: delivery.sent.value,
         cancelled: delivery.cancelled.value,
+        // Home's own list has the question, and its foot says the agent speaks.
+        talking: talking && !seated,
+        asks: seated ? undefined : asks,
         waitsForSend: voiceSend.value === `confirm`,
         news: seated ? undefined : news.value,
     }),
@@ -240,7 +249,8 @@ const announce = (now: WakeMoment | undefined): void => {
         announced.value = t(`chat.wake.announced`, { text: stopped(text), destination: destinationLabel(waiting.to) });
         return;
     }
-    if (now.kind === `hearing` || now.kind === `writing`) {
+    // Said aloud already, by the reader or to them.
+    if (now.kind === `hearing` || now.kind === `writing` || now.kind === `speaking`) {
         return;
     }
     told = ``;
@@ -277,6 +287,7 @@ watch(moment, announce);
                 @edit="delivery.edit"
                 @editing="(on) => (editing = on)"
                 @open="(id) => emit(`open`, id)"
+                @hush="emit(`hush`)"
                 @pointermove="pointed"
                 @pointerleave="left"
             />

@@ -4,7 +4,7 @@ import { track } from "../../../app/analytics";
 import type { WakeRequest } from "../../../models/voice/phraseGate";
 import { alternativeOf, routeWake, type WakeRoute, type WakeSituation, type WakeTarget } from "./wakeRoute";
 import { askedForNew } from "../../../models/voice/wakeWord";
-import { saidToCard } from "./wakeMoment";
+import { GLANCE_MS, saidToCard } from "./wakeMoment";
 
 // Where a request said to a role by name goes, and the moment before it goes. The rule is wakeRoute.ts's; this is the
 // doing: the words wait GLANCE_MS on a card that says where they are bound, which the reader may send at once, send to
@@ -19,7 +19,8 @@ import { saidToCard } from "./wakeMoment";
 // A CALL MAY NOT BE AN ANSWER (2026-12-26). With a question open, "Leon, fix the build" was bound for it as its answer, two
 // seconds from being sent as one. Words that pick one of the card's own choices, and words said back to the agent without
 // its name, answer it as before; any others wait for the reader's Send, whatever they set (`unsure`), and words the card
-// could not read at all go on to where they would without it.
+// could not read at all go on to where they would without it. Unless the question was just put to them aloud (`asked`,
+// 2026-12-31): then it is what they are answering, name or no name, and the card's own moment is there to stop it.
 //
 // SOMEONE ELSE CALLED (2026-12-30). "Leon, fix the build … Max, review it" is two requests to two roles. A card about to go
 // by itself goes then; one that waits for the reader's Send stays, and the other request stands behind it (`nextUp`) until
@@ -27,8 +28,9 @@ import { saidToCard } from "./wakeMoment";
 // Free of the chat's own modules, which the shell wires in (WakeListener.vue), so
 // the doing can be pinned without a chat.
 
-/** How long words wait on the card before they go: long enough to read where, short enough not to wait on. */
-export const GLANCE_MS = 2000;
+/** How long words whose moment has passed wait on a sound that may be more of them, looking this often. */
+const STIR_WAIT_MS = 2500;
+const STIR_LOOK_MS = 250;
 /** How long after its last words a card waiting for the reader's Send takes more without the name. */
 export const MORE_MS = 10_000;
 /** How long the card stays after the words went, saying where. */
@@ -61,10 +63,12 @@ export interface DeliveryHost {
     readonly runsOn: (name: string | undefined) => ModelPin | undefined;
     /** Sends the words on in a conversation (shown, its turn started or the words queued). */
     readonly continueIn: (id: string, text: string) => void;
-    /** Answers the card waiting in a conversation with the words; false when they cannot be read as an answer. */
+    /** Answers the card waiting in a conversation, or the question of it asked now, with the words; false when they cannot be read as an answer. */
     readonly answer: (id: string, text: string) => boolean;
     /** How the card waiting in a conversation reads the words: a choice of its own, the person's own answer, or none at all. */
     readonly reads: (id: string, text: string) => `choice` | `own` | undefined;
+    /** The card waiting in a conversation was put to the person out loud a moment ago. */
+    readonly asked: (id: string) => boolean;
     /** Says that the words were no answer to the card of that conversation. */
     readonly unclear: (id: string) => void;
     /** The next phrase is the request (for a new session opened with nothing in it yet). */
@@ -73,6 +77,8 @@ export interface DeliveryHost {
     readonly expectMore: (ms: number | boolean) => void;
     /** Calls `run` in `ms`, however far in the background the page is; returns the way to call it off. */
     readonly after: (ms: number, run: () => void) => () => void;
+    /** The person may be about to say more: a sound with no word heard in it yet. */
+    readonly stirring: () => boolean;
     /** Holds the person's other devices off the exchange this device is now in. */
     readonly hold: () => void;
     readonly sent: () => void;
@@ -354,7 +360,16 @@ export class WakeDelivery {
             return;
         }
         this.pending.value = { ...waiting, unsure, until: this.host.now() + GLANCE_MS };
-        this.stopClock = this.host.after(GLANCE_MS, this.sendNow);
+        this.stopClock = this.host.after(GLANCE_MS, () => this.due(STIR_WAIT_MS));
+    }
+
+    // Their moment is over: they go, once nobody seems about to add to them.
+    private due(patience: number): void {
+        if (patience > 0 && this.host.stirring()) {
+            this.stopClock = this.host.after(STIR_LOOK_MS, () => this.due(patience - STIR_LOOK_MS));
+            return;
+        }
+        this.sendNow();
     }
 
     // Words are on the card, or more of them came: what is said next is more still. With no clock to end it, the person has a
@@ -365,7 +380,7 @@ export class WakeDelivery {
     }
 
     private unsure({ text, to }: PendingWake): boolean {
-        return this.byName && to.route.kind === `answer` && this.host.reads(to.route.id, text) !== `choice`;
+        return this.byName && to.route.kind === `answer` && !this.host.asked(to.route.id) && this.host.reads(to.route.id, text) !== `choice`;
     }
 
     // The words on the card go when the reader sends them, and not before.

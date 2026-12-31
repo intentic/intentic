@@ -53,8 +53,9 @@ const spokenWords = (reply: string): string =>
 
 const SPOKEN_ANSWER = sentenceAnswer("a spoken reply", spokenWords, 90);
 
-// A listener waits on this before the first word; past it, the reply's own opening is said instead.
-const DEADLINE_MS = 12_000;
+// A listener waits on this in silence before the first word; past it, the reply's own opening is said instead. At twelve
+// seconds a slow model cost all twelve and then was not used (2026-12-31).
+const DEADLINE_MS = 6_000;
 
 export const composeSpokenReply = async (services: Services, ask: SpokenReplyAsk): Promise<string | undefined> => {
     if (!(await roleModelIsSet(services, "spoken-reply"))) {

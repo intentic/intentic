@@ -503,6 +503,57 @@ test(`a phrase begun while a request is expected is spoken to the agent from its
     expect(wake.listener.addressed.value).toBeUndefined();
 });
 
+// 2026-12-31: on a sandbox that hears at once, a sound with no word in it is a sound. Taken for the person, it lit the window
+// and brought the surface up for every key pressed after an answer.
+test(`where the sandbox hears at once, a sound begun while a request is expected is nobody's until a word is heard in it`, async () => {
+    const { listener, ops, requests, speak, quiet, final, partial, status } = harness();
+    listener.setEnabled(true);
+    await settle();
+    status({ provisioned: true, model: `ready`, loaded: true });
+    listener.follow(8000);
+    speak(400);
+    expect([listener.stirring.value, listener.addressed.value]).toEqual([true, undefined]);
+    quiet();
+    final(ops.at(-1)!.id, ``);
+    expect([listener.stirring.value, listener.addressed.value, listener.mode.value]).toEqual([false, undefined, `following`]);
+    speak(1000);
+    partial(ops.at(-1)!.id, `Hmm`);
+    expect(listener.addressed.value).toBeUndefined();
+    partial(ops.at(-1)!.id, `Hmm, the second`);
+    expect([listener.stirring.value, listener.addressed.value?.words]).toEqual([false, `Hmm, the second`]);
+    quiet();
+    final(ops.at(-1)!.id, `Hmm, the second one.`);
+    expect(requests.map(({ text }) => text)).toEqual([`Hmm, the second one.`]);
+});
+
+test(`words a busy sandbox is slow to hear back are shown as being written down all the same`, async () => {
+    const { listener, ops, speak, quiet, final, status } = harness();
+    listener.setEnabled(true);
+    await settle();
+    status({ provisioned: true, model: `ready`, loaded: true });
+    listener.follow(8000);
+    speak(1000);
+    quiet(4000);
+    expect(listener.addressed.value).toMatchObject({ words: ``, settled: true });
+    final(ops.at(-1)!.id, ``);
+    expect(listener.addressed.value).toBeUndefined();
+});
+
+test(`a wire that drops for a moment says nothing of it to somebody speaking, and one that stays away does`, async () => {
+    const { listener, speak, quiet, status, dropped } = harness();
+    listener.setEnabled(true);
+    await settle();
+    status({ provisioned: true, model: `ready`, loaded: true });
+    dropped();
+    speak(500);
+    quiet(500);
+    expect(listener.held.value).toBe(false);
+    quiet(1500);
+    expect(listener.held.value).toBe(true);
+    status({ provisioned: true, model: `ready`, loaded: true });
+    expect(listener.held.value).toBe(false);
+});
+
 test(`the sandbox is dialled with the name as listening starts, and says where it stands before anyone speaks`, async () => {
     const wake = harness();
     wake.listener.setEnabled(true);

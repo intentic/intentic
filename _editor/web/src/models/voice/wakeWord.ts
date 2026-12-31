@@ -362,6 +362,12 @@ export const wakeKept = (text: string, guessed: string): WakeAsked | undefined =
     return undefined;
 };
 
+// The sounds of somebody thinking, as the model writes them down.
+const HESITATIONS = listed(`um|uh|uhm|hm|hmm|mm|mmm|mhm|er|erm|eh|ehm|ah|ahm|euh|e|ee|eee|y|yy|yyy`);
+
+/** Whether a phrase has nothing in it but somebody thinking, or nobody at all. */
+export const hesitates = (text: string): boolean => wordsOf(text).every((word) => HESITATIONS.has(word.folded));
+
 /** What a few words said over the card ask of it, rather than add to it. */
 export type CardWord = `send` | `cancel` | `instead`;
 

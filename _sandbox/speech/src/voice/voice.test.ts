@@ -159,6 +159,24 @@ describe("createVoice", () => {
         expect(said.map(({ ask }) => ask.text).join(" ")).toBe("Formularz już odrzuca puste hasło. Czy zablokowane konto ma mieć osobny komunikat?");
     });
 
+    test("a reply short and plain enough already is said as it is, with nobody asked to shorten it", async () => {
+        const asked: string[] = [];
+        const saying = async (text: string, question: string): Promise<string> => {
+            const { said, process } = fakeProcess();
+            const spokenReply = async ({ reply }: SpokenReplyAsk): Promise<undefined> => {
+                asked.push(reply);
+            };
+            await listen(voiceWith({ process, spokenReply }), { text, as: "reply", asked: question });
+            return said.map(({ ask }) => ask.text).join(" ");
+        };
+        expect(await saying("Co chcesz doprecyzować w tym pytaniu?", "Puść na Jurku VannDę, to jest artysta")).toBe("Co chcesz doprecyzować w tym pytaniu?");
+        expect(asked).toEqual([]);
+        // Anything a voice cannot say as it stands, and anything in another language than was asked in, still goes to it.
+        await saying("Fixed in `LoginForm.vue`.", "Fix the login form for me please");
+        await saying("The song is playing on the other computer now.", "Puść na Jurku VannDę, to jest artysta");
+        expect(asked).toHaveLength(2);
+    });
+
     test("with no model for the job, or one that fails, a reply is its own opening words", async () => {
         for (const spokenReply of [async () => undefined, async () => { throw new Error("spent"); }]) {
             const { said, process } = fakeProcess();

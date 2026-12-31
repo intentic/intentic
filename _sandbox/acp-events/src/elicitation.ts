@@ -11,6 +11,9 @@ import { z } from "zod";
 // - a plain string, a number or an integer: the card's own free-text answer, a number read back as one.
 // - a plain string that is a choice's own-words box (`<key>_custom` beside `<key>`, as Claude Code's adapter sends its
 //   questions): no question of its own, since every question on the card already takes own words. They answer that box.
+// - Devin names no box: it says of the whole form that own words may stand where a choice would (`cognition.ai/allowOther`
+//   in the request's `_meta`), and reads them there. Unread, every such answer went back as a decline, and Devin told its
+//   model that nobody had answered (2026-12-31).
 // A property no question fits (a future type) is left out when optional; a required one declines the whole form, since
 // no answer the card could collect would satisfy it. URL elicitation is never asked on a card. Where the card parks and
 // who answers it is each caller's own: the daemon's parked cards (its runtimes/acp/acp-elicitation.ts), a computer's turn.
@@ -40,6 +43,8 @@ interface Field {
     readonly read: (picks: readonly string[]) => ElicitationContentValue | undefined;
     // The property a choice's own words go to, and what of an answer they are; absent where the form has none.
     readonly own?: { readonly key: string; readonly read: (picks: readonly string[]) => string | undefined };
+    // Written by its agent as a question to a person, rather than as a value it wants filled in.
+    readonly asked?: boolean;
 }
 
 // A text the agent may or may not fill: blank or another type reads as absent rather than failing the form.
@@ -89,10 +94,14 @@ const FormSchema = z.object({
 const valueOf = (choices: readonly Choice[], pick: string): string | undefined =>
     choices.find((choice) => choice.label === pick || choice.value === pick)?.value;
 
+// What of an answer is none of the choices.
+const ownWordsIn = (choices: readonly Choice[], picks: readonly string[]): string[] => picks.filter((pick) => pick.trim() !== "" && valueOf(choices, pick) === undefined);
+
 const shown = (choices: readonly Choice[]): AskQuestion["options"] => choices.map(({ label, description }) => ({ label, description }));
 
-const fieldOf = (key: string, property: Property, required: boolean): Field | undefined => {
-    const base = { key, required, label: property.title ?? key, description: property.description };
+// `open`: the form takes own words in a choice's place.
+const fieldOf = (key: string, property: Property, required: boolean, open: boolean): Field | undefined => {
+    const base = { key, required, label: property.title ?? key, description: property.description, asked: open };
     switch (property.type) {
         case "string": {
             const choices = property.oneOf ?? property.enum;
@@ -100,7 +109,11 @@ const fieldOf = (key: string, property: Property, required: boolean): Field | un
                 return {
                     ...base,
                     question: { multiSelect: false, options: shown(choices) },
-                    read: (picks) => (picks[0] === undefined ? undefined : valueOf(choices, picks[0])),
+                    read: (picks) => {
+                        const listed = picks[0] === undefined ? undefined : valueOf(choices, picks[0]);
+                        // One value is all it takes, so words said beside a pick go with it.
+                        return open && ownWordsIn(choices, picks).length > 0 ? picks.filter((pick) => pick.trim() !== "").join("\n") : listed;
+                    },
                 };
             }
             return { ...base, question: { multiSelect: false, options: [] }, read: (picks) => picks[0] };
@@ -114,7 +127,7 @@ const fieldOf = (key: string, property: Property, required: boolean): Field | un
                 ...base,
                 question: { multiSelect: true, options: shown(choices) },
                 read: (picks) => {
-                    const values = picks.flatMap((pick) => valueOf(choices, pick) ?? []);
+                    const values = [...picks.flatMap((pick) => valueOf(choices, pick) ?? []), ...(open ? ownWordsIn(choices, picks) : [])];
                     return values.length === 0 ? undefined : values;
                 },
             };
@@ -171,7 +184,7 @@ const withOwnWords = (field: Field, box: string): Field => ({
 });
 
 // The form's fields in its own order, or undefined when a required property fits no question.
-const fieldsOf = (schema: z.infer<typeof FormSchema>): readonly Field[] | undefined => {
+const fieldsOf = (schema: z.infer<typeof FormSchema>, open: boolean): readonly Field[] | undefined => {
     const required = new Set(schema.required ?? []);
     const properties = new Map(
         Object.entries(schema.properties ?? {}).flatMap(([key, raw]): [string, Property][] => {
@@ -190,7 +203,7 @@ const fieldsOf = (schema: z.infer<typeof FormSchema>): readonly Field[] | undefi
             continue;
         }
         const property = properties.get(key);
-        const field = property === undefined ? undefined : fieldOf(key, property, required.has(key));
+        const field = property === undefined ? undefined : fieldOf(key, property, required.has(key), open);
         const box = boxes.get(key);
         if (field !== undefined) {
             fields.push(box === undefined ? field : withOwnWords(field, box));
@@ -201,16 +214,18 @@ const fieldsOf = (schema: z.infer<typeof FormSchema>): readonly Field[] | undefi
     return fields;
 };
 
-// How one field reads on the card. A choice with an own-words box is a question its agent wrote as one: its words are the
+// How one field reads on the card. A choice that takes own words is a question its agent wrote as one: its words are the
 // property's description, or the form's message when it asks nothing else, and its title is the short name for it. Any
 // other property is named by its title, and the form's message opens the first.
 const wordedOf = (field: Field, index: number, message: string): { readonly question: string; readonly header: string } => {
-    if (field.own !== undefined) {
+    if (field.own !== undefined || field.asked === true) {
         return { question: field.description ?? (message === "" ? field.label : message), header: field.label };
     }
     const own = field.description === undefined || field.description === field.label ? field.label : `${field.label}: ${field.description}`;
     return { question: index === 0 && message !== "" ? `${message}\n\n${own}` : own, header: HEADER };
 };
+
+const OwnWordsSchema = z.object({ "cognition.ai/allowOther": z.literal(true) });
 
 // The card for one form, and how its reply becomes the agent's content; undefined when the card cannot ask it.
 export const elicitationForm = (
@@ -227,7 +242,8 @@ export const elicitationForm = (
     if (request.mode !== "form" || !("requestedSchema" in request)) {
         return undefined;
     }
-    const fields = fieldsOf(FormSchema.parse(request.requestedSchema));
+    const { _meta: meta, requestedSchema } = request;
+    const fields = fieldsOf(FormSchema.parse(requestedSchema), OwnWordsSchema.safeParse(meta).success);
     if (fields === undefined) {
         return undefined;
     }

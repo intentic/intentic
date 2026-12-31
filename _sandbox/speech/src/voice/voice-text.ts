@@ -227,6 +227,16 @@ const WORDS_KEPT = 45;
 
 const wordCount = (text: string): number => text.split(/\s+/u).filter((word) => word !== "").length;
 
+/**
+ * The reply as it would be said whole, where it is short and plain enough that nobody has to make it so: a few sentences with
+ * no code, list or name in them that a voice cannot say. Undefined for any other. Asked of a model, "Which song do you mean?"
+ * took fourteen seconds to come back as itself (2026-12-31).
+ */
+export const spokenAsWritten = (markdown: string, language: string): string | undefined => {
+    const whole = speakableMarkdown(markdown, language);
+    return whole !== "" && !markdown.includes("`") && markdown.search(PATH) === -1 && markdown.search(URL) === -1 && wordCount(whole) <= WORDS_KEPT && spokenFallback(markdown, language) === whole ? whole : undefined;
+};
+
 /** A reply as a few spoken sentences, without a model: how it opens, and what it asks. */
 export const spokenFallback = (markdown: string, language: string): string => {
     const sentences = sentencesOf(spokenText(markdown, language, true));

@@ -4,9 +4,9 @@
 import { SectionHeader } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
-import { CALLED_MS, FOLLOWING_MS, type WakeReadiness } from "../../../models/voice/useWakeListener";
-import { type Destination, GLANCE_MS, type PendingWake } from "./wakeDelivery";
-import { type WakeMoment, wakeMoment, type WakeSnapshot } from "./wakeMoment";
+import { ANSWERING_MS, CALLED_MS, FOLLOWING_MS, type WakeReadiness } from "../../../models/voice/useWakeListener";
+import type { Destination, PendingWake } from "./wakeDelivery";
+import { GLANCE_MS, type WakeMoment, wakeMoment, type WakeSnapshot } from "./wakeMoment";
 import WakeSurface from "./WakeSurface.vue";
 
 const HEADING = `Talking to the agent`;
@@ -34,6 +34,7 @@ const card = (text: string, more: Partial<PendingWake> = {}): PendingWake => ({
     ...more,
 });
 const saying = (words: string, settled = false, name: string | undefined = undefined): Partial<WakeSnapshot> => ({ addressed: { words, settled, name } });
+const ASKS = { question: `Which store should the sessions live in?`, options: [`Redis`, `Postgres`, `In memory, on this machine alone`] };
 const LONG = `Go through the checkout tests one by one and write down which of them fail on a slow machine. For each one say whether it waits on a timer or on the network, then fix the ones that wait on a timer and leave the rest alone. When that is done, run the whole suite three times in a row and tell me what is still not steady.`;
 const missed = (why: NonNullable<WakeSnapshot[`missed`]>[`why`], words = ``): Partial<WakeSnapshot> => ({ missed: { why, words } });
 const readying = (readiness: WakeReadiness): Partial<WakeSnapshot> => ({ readiness, held: true });
@@ -42,6 +43,7 @@ const REST: WakeSnapshot = {
     phase: `listening`,
     mode: `wake`,
     modeUntil: undefined,
+    modeSpan: undefined,
     readiness: { state: `ready` },
     held: false,
     addressed: undefined,
@@ -49,6 +51,8 @@ const REST: WakeSnapshot = {
     pending: undefined,
     sent: undefined,
     cancelled: undefined,
+    talking: false,
+    asks: undefined,
     waitsForSend: false,
     news: undefined,
 };
@@ -58,7 +62,7 @@ const now = useNow(true, 200);
 const runsOut = (span: number): number => (Math.floor(now.value / span) + 1) * span;
 
 const shown = computed((): { readonly name: string; readonly now: Partial<WakeSnapshot> }[] => [
-    { name: `called`, now: { mode: `called`, modeUntil: runsOut(CALLED_MS) } },
+    { name: `called`, now: { mode: `called`, modeUntil: runsOut(CALLED_MS), modeSpan: CALLED_MS } },
     { name: `hearing`, now: saying(`fix the build and run the tests`) },
     { name: `writing`, now: saying(`fix the build and run the tests again`, true) },
     { name: `waiting`, now: { waitsForSend: true, mode: `adding`, pending: card(`Fix the build and run the tests again.`) } },
@@ -74,7 +78,10 @@ const shown = computed((): { readonly name: string; readonly now: Partial<WakeSn
     { name: `sent`, now: { sent: { text: `Fix the build and run the tests again.`, to: chat, id: `a`, at: 0 } } },
     { name: `sent-new`, now: { sent: { text: `Fix the build and run the tests again.`, to: fresh, id: `a`, at: 0 } } },
     { name: `cancelled`, now: { cancelled: card(`Fix the build and run the tests again.`) } },
-    { name: `following`, now: { mode: `following`, modeUntil: runsOut(FOLLOWING_MS) } },
+    { name: `speaking`, now: { talking: true } },
+    { name: `following`, now: { mode: `following`, modeUntil: runsOut(FOLLOWING_MS), modeSpan: FOLLOWING_MS } },
+    { name: `asking`, now: { talking: true, asks: ASKS } },
+    { name: `asked`, now: { mode: `following`, modeUntil: runsOut(ANSWERING_MS), modeSpan: ANSWERING_MS, asks: ASKS } },
     { name: `misheard`, now: missed(`misheard`, `the onions are in the fridge`) },
     { name: `lost`, now: missed(`lost`, `fix the build and`) },
     { name: `elsewhere`, now: missed(`elsewhere`, `fix the build and run the tests`) },
