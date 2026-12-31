@@ -13,6 +13,7 @@ import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { capabilityJobSession } from "../terminal/terminal-session.js";
+import { liveApplyOf } from "../environment/live/live-apply.js";
 import { composeEnvironment, rebuildNeeded } from "../environment/overlay.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { mintsEndpointProvider } from "../endpoints/local-model.js";
@@ -330,7 +331,9 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
                     yield {
                         kind: "log",
                         message:
-                            "This capability extends the sandbox image: a one-time rebuild is needed. Open the Sandbox page's Environment entry to rebuild.",
+                            (await liveApplyOf(services))?.eligible === true
+                                ? "This capability adds tools to the sandbox image. Open the Sandbox page's Environment entry to put them in: without a restart where it offers Apply now, else with a one-time rebuild."
+                                : "This capability extends the sandbox image: a one-time rebuild is needed. Open the Sandbox page's Environment entry to rebuild.",
                     };
                 }
                 yield { kind: "result", ok: true };

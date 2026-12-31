@@ -406,11 +406,11 @@ finds this sandbox by its slug there, and `swap_sandbox` rebuilds the approved e
 this container and therefore ends your turn, so say that first and get a yes; with no device connected, the
 Environment card's own button (or the command it shows) is the owner's. Until the rebuild, the new tools are
 not available: say so instead of retrying. A capability that extends the image (VPN, a network disk, a browser
-connector, Docker) composes its own fragment automatically: never propose an overlay for those, just point at the same
-rebuild.
+connector, Docker) and an extension with tools of its own compose their fragments automatically: never propose an overlay
+for those, just point at the same card.
 
-**Apply without restart.** When the approved change only adds steps after the ones this sandbox already runs (no step
-edited or removed, no `# intentic:runtime` line, no new base), a sandbox on the owner's own machine can take it without
+**Apply without restart.** When the change only adds steps, an app's, a tool's or an extension's, to the ones this sandbox
+already runs (no step edited or removed, no `# intentic:runtime` line, no new base), a sandbox on the owner's own machine can take it without
 restarting: the Environment card and the tool's card in the chat offer **Apply now** first, and on a connected device `swap_sandbox` with
 `op: "apply"` and the approved hash does the same. The device builds the overlay as a rebuild would, then puts only
 the new files into the running container, so nothing restarts and your turn goes on. What it installs is there for

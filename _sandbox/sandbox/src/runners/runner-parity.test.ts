@@ -33,6 +33,8 @@ const summaryServices = (input: {
             sandbox: { image: "", baseImage: input.parentBase ?? "", baseDigest: input.parentDigest ?? "", channel: "", environmentHash: input.parentOverlayHash ?? "" },
         },
         sandboxSettings: { get: async () => ({ ...input.parentSettings }) },
+        // The overlay `built-in-turn` has its steps in another order than the listed one, which hashes to `h1`.
+        runtimeInstalls: { read: async () => ({ installs: [], compositions: [{ hash: "built-in-turn", at: 0, blocks: [], listedHash: "h1" }] }) },
         runners: { list: async () => [{ id: "rig" }] },
         runnerHub: {
             // Never connected announces nothing; a connected runner carries its hello's claim beside the socket state.
@@ -70,6 +72,17 @@ test("agreement is an EMPTY drift list, distinct from the absent one a silent ru
 
     const silent = await runnerSummaries(summaryServices({ state: {} }));
     expect(silent[0]?.drift).toBeUndefined();
+});
+
+test("a runner with this sandbox's steps in the listed order is level with it, whatever order they were added in here", async () => {
+    const [summary] = await runnerSummaries(
+        summaryServices({
+            parentOverlayHash: "built-in-turn",
+            parentBase: "ghcr.io/intentic/sandbox:stable",
+            state: { image: "img", baseImage: "ghcr.io/intentic/sandbox:stable", overlayHash: "h1" },
+        }),
+    );
+    expect(summary).toMatchObject({ parity: "current", drift: [] });
 });
 
 test("a differing overlay hash and a differing setting each earn their line", async () => {

@@ -13,7 +13,7 @@ import { buildParity, type SandboxBuild } from "@intentic/sandbox-contract/state
 import type { ContractRouterClient } from "@orpc/contract";
 import { z } from "zod";
 import type { Services } from "../composition.js";
-import { runningBuild } from "../environment/overlay.js";
+import { comparableBuild } from "../environment/overlay.js";
 import { opt } from "../opt.js";
 import type { PeerDoor } from "../peers/peer.js";
 import type { PeerHub } from "../peers/peer-hub.js";
@@ -155,8 +155,12 @@ export const runnerSummaries = async (services: Services): Promise<RunnerSummary
         return [];
     }
     // Read once for the whole list, so every row's badge and drift lines are measured against the same build.
-    const parentBuild = runningBuild(services.config.sandbox);
-    const [parent, parentNix, hardware] = await Promise.all([settingsDefinition(services), parentNixPackages(), readHardwareNeeds(services.workspace.root)]);
+    const [parentBuild, parent, parentNix, hardware] = await Promise.all([
+        comparableBuild(services),
+        settingsDefinition(services),
+        parentNixPackages(),
+        readHardwareNeeds(services.workspace.root),
+    ]);
     return runners.map((runner) => {
         const state = services.runnerHub.state(runner.id);
         const drift = runnerDriftLines(parentBuild, parent, parentNix, hardware, state.announced, state.facts);

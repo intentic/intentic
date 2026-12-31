@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { rebuildPending } from "@intentic/sandbox-contract/state/sandbox-build";
-import { hasOfficialBase } from "@intentic/sandbox-contract/policy/overlay-lint";
+import { hasOfficialBase, lintOverlay } from "@intentic/sandbox-contract/policy/overlay-lint";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
+import { OVERLAY_RUNTIME_ENV } from "@intentic/sandbox-run";
+import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import type { Services } from "../composition.js";
 import { readPack } from "../image/packs.js";
 import { environmentSourcesFake } from "../seams/environment-sources.testing.js";
@@ -22,7 +24,18 @@ import {
     rejectEnvironment,
     removeFromEnvironment,
 } from "./environment.js";
-import { approvedPath, baseImageOf, composedOverlay, composeEnvironment, customPath, pinnedBase } from "./overlay.js";
+import {
+    approvedPath,
+    baseImageOf,
+    comparableBuild,
+    composedOverlay,
+    composeEnvironment,
+    customPath,
+    pinnedBase,
+    rebuildNeeded,
+    runnerOverlay,
+} from "./overlay.js";
+import { liveApplyOf } from "./live/live-apply.js";
 
 // A proposal is custom-section content only: the daemon owns the FROM.
 const CUSTOM = "RUN apt-get update && apt-get install -y cowsay\n";
@@ -126,6 +139,93 @@ describe("the overlay composed from its inputs", () => {
         } finally {
             process.env["INTENTIC_PACK_STAMPS_DIR"] = stamps;
         }
+    });
+
+    describe("steps added to a build", () => {
+        // The privileges of the container a suite happens to run in are not this sandbox's.
+        beforeEach(() => stubEnv(OVERLAY_RUNTIME_ENV, undefined));
+        afterEach(() => unstubAllEnvs());
+        const HTOP = "# ---- htop ----\nRUN apt-get install -y htop\n";
+        const WINE = "# Runs Windows programs.\nRUN apt-get install -y wine";
+        const FONTS = "# Fonts.\nRUN apt-get install -y fonts-noto";
+        // One sandbox over time: what its container was built from, what its extensions contribute, the base it is on.
+        const world = () => {
+            const files = environmentServices();
+            const at = (environmentHash: string, fragments: readonly string[], baseImage = RELEASE): Services => ({
+                ...environmentServices({ environmentHash, baseImage }),
+                workspace: files.workspace,
+                runtimeInstalls: files.runtimeInstalls,
+                environmentSources: environmentSourcesFake({ workspaceExtensionFragments: async () => [...fragments] }),
+            });
+            return { at, custom: (content: string) => files.files.write(customPath(files), content) };
+        };
+        const orderOf = (content: string): string[] => [...content.matchAll(/apt-get install -y (\S+)/g)].map((match) => match[1]!);
+
+        test("an extension's come after the app the container has, and go in without a restart", async () => {
+            const { at, custom } = world();
+            await custom(HTOP);
+            const first = (await composeEnvironment(at("", [])))!;
+            const wanted = (await composeEnvironment(at(first.hash, [WINE])))!;
+            expect(orderOf(wanted.content)).toEqual(["htop", "wine"]);
+            expect(wanted.content.startsWith(first.content.trimEnd())).toBe(true);
+            expect(await liveApplyOf(at(first.hash, [WINE]))).toEqual({ eligible: true });
+            // Once it runs that build nothing waits, and the next app follows in turn.
+            expect(await rebuildNeeded(at(wanted.hash, [WINE]))).toBe(false);
+            await custom(`${HTOP}\n# ---- jq ----\nRUN apt-get install -y jq\n`);
+            const next = (await composeEnvironment(at(wanted.hash, [WINE])))!;
+            expect(orderOf(next.content)).toEqual(["htop", "wine", "jq"]);
+            expect(lintOverlay(next.content)).toBeUndefined();
+            expect(await liveApplyOf(at(wanted.hash, [WINE]))).toEqual({ eligible: true });
+            expect(await rebuildNeeded(at(next.hash, [WINE]))).toBe(false);
+        });
+
+        test("an addition taken back before it was built leaves nothing waiting, and a step taken out puts the order back", async () => {
+            const { at, custom } = world();
+            await custom(HTOP);
+            const first = (await composeEnvironment(at("", [])))!;
+            const wine = (await composeEnvironment(at(first.hash, [WINE])))!;
+            await composeEnvironment(at(wine.hash, [FONTS, WINE]));
+            expect(await composeEnvironment(at(wine.hash, [WINE]))).toEqual(wine);
+
+            await custom("# ---- jq ----\nRUN apt-get install -y jq\n");
+            const without = (await composeEnvironment(at(wine.hash, [WINE])))!;
+            expect(orderOf(without.content)).toEqual(["wine", "jq"]);
+            expect((await liveApplyOf(at(wine.hash, [WINE])))?.eligible).toBe(false);
+        });
+
+        // An image asked before a swap sees the hash the container was created with, never what was applied to it since,
+        // and the daemon that boots on the build finds no record of it: both go by the overlay last written.
+        test("a swap onto another base keeps the order the container has, and its daemon asks for no rebuild", async () => {
+            const { at, custom } = world();
+            await custom(HTOP);
+            const first = (await composeEnvironment(at("", [])))!;
+            const wine = (await composeEnvironment(at(first.hash, [WINE])))!;
+            const fonts = (await composeEnvironment(at(wine.hash, [FONTS, WINE])))!;
+            expect(orderOf(fonts.content)).toEqual(["htop", "wine", "fonts-noto"]);
+            const next = "ghcr.io/intentic/sandbox:1.500.0";
+            const built = (await composedOverlay(at(first.hash, [FONTS, WINE], next), "written"))!;
+            expect(built.content).toBe(fonts.content.replace(RELEASE, next));
+            expect(await rebuildNeeded(at(sha256Hex(built.content), [FONTS, WINE], next))).toBe(false);
+
+            // An image whose own steps changed builds them all again: the listed order, there and once it has booted.
+            const newer = `${FONTS} fonts-inter`;
+            const changed = (await composedOverlay(at(first.hash, [newer, WINE], next), "written"))!;
+            expect(orderOf(changed.content)).toEqual(["fonts-noto", "wine", "htop"]);
+            expect(await rebuildNeeded(at(sha256Hex(changed.content), [newer, WINE], next))).toBe(false);
+        });
+
+        test("a runner is built in the listed order, and is level with a sandbox that has the same steps in another", async () => {
+            const { at, custom } = world();
+            await custom(HTOP);
+            const first = (await composeEnvironment(at("", [])))!;
+            const wine = (await composeEnvironment(at(first.hash, [WINE])))!;
+            const parent = at(wine.hash, [WINE]);
+            const runner = (await runnerOverlay(parent))!;
+            expect(orderOf(runner.content)).toEqual(["wine", "htop"]);
+            expect((await comparableBuild(parent)).overlay).toBe(runner.hash);
+            // One whose steps already stand as listed is compared by the hash it runs.
+            expect((await comparableBuild(at(first.hash, []))).overlay).toBe(first.hash);
+        });
     });
 
     test("capability fragments ride it once each, runtime directives included, whatever order the capabilities are in", async () => {

@@ -16,7 +16,7 @@ import { WebSocket } from "ws";
 import type { Services } from "../composition.js";
 import { PEER_DEFLATE } from "../http/peer-deflate.js";
 import { emitDefinitionToml, settingsDefinition } from "../definition/definition.js";
-import { runningBuild } from "../environment/overlay.js";
+import { comparableBuild } from "../environment/overlay.js";
 import { opt } from "../opt.js";
 import { version } from "../version.js";
 import type { RunnerIdentity } from "./runner-identity.js";
@@ -72,7 +72,7 @@ export const startRunnerLink = (
             const definitionToml = await settingsDefinition(services)
                 .then((definition) => emitDefinitionToml(definition))
                 .catch(() => undefined);
-            const build = runningBuild(services.config.sandbox);
+            const build = await comparableBuild(services);
             return {
                 type: "runner-hello",
                 token: identity.token,

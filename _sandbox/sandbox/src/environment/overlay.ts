@@ -1,13 +1,14 @@
 import { queueOnFile } from "@intentic/base/fs";
 import { isOfficialSandboxImage } from "@intentic/sandbox-contract/policy/overlay-lint";
-import type { Environment, LiveEnvironment } from "@intentic/sandbox-contract/schemas/environment";
+import type { Environment, EnvironmentComposition, LiveEnvironment } from "@intentic/sandbox-contract/schemas/environment";
 import { builtFromCheckout, rebuildPending, type SandboxBuild } from "@intentic/sandbox-contract/state/sandbox-build";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import type { Config } from "../env.config.js";
 import { opt } from "../opt.js";
 import { customPathOf } from "./auto-drafts.js";
-import { splitBlocks, uniqueBlocks, withoutRepeats } from "./overlay-blocks.js";
+import { type OverlayStep, orderAfter } from "./block-order.js";
+import { renderBlocks, splitBlocks, uniqueBlocks, withoutRepeats } from "./overlay-blocks.js";
 import { liveEnvironmentNow } from "./live/live-environment.js";
 import { privacyPackFragments } from "./privacy-pack.js";
 import { rustCachePackFragments } from "./packs/rust-cache-pack.js";
@@ -62,6 +63,8 @@ const HEADER =
     "# Composed by the intentic sandbox daemon: do not edit by hand.\n" +
     "# Capability fragments are daemon-owned; the custom section mirrors .intentic/config/environment.custom.Dockerfile.";
 const CUSTOM_MARKER = "# ---- custom (owner-approved) ----";
+// Over fragments built after some of the owner's steps (block-order.ts), so none reads as part of the block above it.
+const ADDED_MARKER = "# ---- added since, by an extension or a connection ----";
 
 // Writes a derived file only when its content actually changed; on a read-triggered recompose, an unconditional write
 // would retrigger the workspace watcher into refetching the same query forever.
@@ -85,35 +88,77 @@ const withoutRuntimeDirectives = (fragments: readonly string[]): string[] =>
         )
         .filter((fragment) => fragment.split("\n").some((line) => line.trim() !== "" && !line.trim().startsWith("#")));
 
-// The sections a composed overlay carries, each by the hash of its trimmed steps: every capability fragment (unnamed) and
-// every custom-section block (by its tool's name). What a composition record keeps, so "does the running build carry
-// this block" is answered by content (carriedBy) rather than by which overlay was newest when something was approved.
-const compositionBlocksOf = (fragments: readonly string[], content: string): { readonly name: string; readonly hash: string }[] => {
-    const at = content.indexOf(CUSTOM_MARKER);
-    const custom = at === -1 ? [] : uniqueBlocks(splitBlocks(content.slice(at + CUSTOM_MARKER.length).trim()));
-    return [
-        ...fragments.map((fragment) => ({ name: "", hash: sha256Hex(fragment.trim()) })),
-        ...custom.map((block) => ({ name: block.name, hash: sha256Hex(block.body.trim()) })),
-    ];
-};
+// The steps of an overlay in the listed order (block-order.ts), each by the hash of its trimmed steps: every capability
+// fragment, unnamed, then every custom-section block by its tool's name.
+const listedSteps = (fragments: readonly string[], custom: string): OverlayStep[] => [
+    ...fragments.map((body): OverlayStep => ({ custom: false, name: "", body, hash: sha256Hex(body.trim()) })),
+    ...uniqueBlocks(splitBlocks(custom)).map(({ name, body }): OverlayStep => ({ custom: true, name, body, hash: sha256Hex(body.trim()) })),
+];
+
+// Steps in another order than the listed one, each run of the owner's or of contributed ones under its marker.
+const renderSteps = (steps: readonly OverlayStep[]): string[] =>
+    steps.flatMap((step, index) => {
+        const body = step.custom ? renderBlocks([step]) : step.body;
+        const opens = step.custom !== (steps[index - 1]?.custom ?? false);
+        return opens ? [step.custom ? CUSTOM_MARKER : ADDED_MARKER, body] : [body];
+    });
 
 export interface ComposedOverlay {
     readonly content: string;
     readonly hash: string;
 }
 
-// Writes the composed overlay where `ic` copies it from (recreate.blood APPROVED_FILE) and keeps its composition record.
-const materialize = async (services: Services, content: string, fragments: readonly string[]): Promise<ComposedOverlay> => {
-    await writeComposed(services, approvedPath(services), content);
+interface OverlayRecipe {
+    readonly content: string;
+    // What the same steps read in the listed order, where `content` has them in another.
+    readonly listed?: string | undefined;
+    readonly fragments: readonly string[];
+    readonly steps: readonly OverlayStep[];
+}
+
+// Keeps the overlay's composition record and writes it where `ic` copies it from (recreate.blood APPROVED_FILE). The record
+// first: the file is read back by it (writtenBlocks). What the record keeps is each step's hash, in the order built, so
+// "does the running build carry this block" is answered by content (carriedBy) rather than by which overlay was newest
+// when something was approved.
+const materialize = async (services: Services, { content, listed, steps }: OverlayRecipe): Promise<ComposedOverlay> => {
     const hash = sha256Hex(content);
-    await services.runtimeInstalls.recordComposition({ hash, at: Date.now(), blocks: compositionBlocksOf(fragments, content) });
+    await services.runtimeInstalls.recordComposition({
+        hash,
+        at: Date.now(),
+        blocks: steps.map((step) => ({ name: step.name, hash: step.hash })),
+        ...opt("listedHash", listed === undefined ? undefined : sha256Hex(listed)),
+    });
+    await writeComposed(services, approvedPath(services), content);
     return { content, hash };
 };
+
+const compositionOf = async (services: Pick<Services, "runtimeInstalls">, hash: string): Promise<EnvironmentComposition | undefined> =>
+    (await services.runtimeInstalls.read()).compositions?.find((entry) => entry.hash === hash);
+
+// The blocks of the overlay last written, in its order; none when nobody wrote one or its record is gone.
+const writtenBlocks = async (services: Services): Promise<EnvironmentComposition["blocks"]> => {
+    const written = await services.files.read(approvedPath(services));
+    return written === undefined ? [] : ((await compositionOf(services, sha256Hex(written)))?.blocks ?? []);
+};
+
+// The blocks of the build this container runs, in its order. A build made by an update is on no record here until its
+// daemon composes it: it was laid out after the overlay last written (compose-overlay.ts), so this reads the same one.
+const runningBlocks = async (services: Services): Promise<EnvironmentComposition["blocks"]> => {
+    const running = runningBuild(services.config.sandbox).overlay;
+    return running === undefined ? [] : ((await compositionOf(services, running))?.blocks ?? (await writtenBlocks(services)));
+};
+
+/**
+ * What an overlay's steps are laid out after (block-order.ts): the build this container runs; the overlay last written,
+ * for an image asked before a swap onto it, which cannot see what a live apply put into the container; or nothing, for a
+ * container that is new.
+ */
+export type LaidAfter = "running" | "written" | "nothing";
 
 // The overlay these inputs compose, read and never written: its content and the capability fragments in it, or
 // undefined when this sandbox wants none. What composeNow materializes, and what the image's own composer prints for
 // `ic` before a swap onto it (compose-overlay.ts), so the two can never compose differently.
-export const composedOverlay = async (services: Services): Promise<{ readonly content: string; readonly fragments: readonly string[] } | undefined> => {
+export const composedOverlay = async (services: Services, after: LaidAfter = "running"): Promise<OverlayRecipe | undefined> => {
     const capabilities = await services.capabilities.list();
     // Once per tool: a section an older release appended a repeat to builds that tool once, not once per copy.
     const custom = withoutRepeats(((await services.files.read(customPath(services))) ?? "").trim());
@@ -135,10 +180,19 @@ export const composedOverlay = async (services: Services): Promise<{ readonly co
     const base = baseImageOf(services.config.sandbox.baseImage, services.config.sandbox.image);
     if (fragments.length === 0 && custom === "") {
         // Built from an overlay now empty; keep a bare one so the owner has a hash-pinned path back to stock.
-        return runningBuild(services.config.sandbox).overlay === undefined ? undefined : { content: `${HEADER}\n\nFROM ${base}\n`, fragments: [] };
+        return runningBuild(services.config.sandbox).overlay === undefined
+            ? undefined
+            : { content: `${HEADER}\n\nFROM ${base}\n`, fragments: [], steps: [] };
     }
-    const sections = [HEADER, `FROM ${base}`, ...fragments, ...(custom === "" ? [] : [CUSTOM_MARKER, custom])];
-    return { content: `${sections.join("\n\n")}\n`, fragments };
+    const contentOf = (sections: readonly string[]): string => `${[HEADER, `FROM ${base}`, ...sections].join("\n\n")}\n`;
+    // The owner's section byte for byte as written.
+    const listed = contentOf([...fragments, ...(custom === "" ? [] : [CUSTOM_MARKER, custom])]);
+    const inOrder = listedSteps(fragments, custom);
+    const built = after === "nothing" ? [] : await (after === "running" ? runningBlocks : writtenBlocks)(services);
+    const steps = orderAfter(built, inOrder);
+    return steps.every((step, index) => step === inOrder[index])
+        ? { content: listed, fragments, steps }
+        : { content: contentOf(renderSteps(steps)), listed, fragments, steps };
 };
 
 const composeNow = async (services: Services): Promise<ComposedOverlay | undefined> => {
@@ -147,7 +201,7 @@ const composeNow = async (services: Services): Promise<ComposedOverlay | undefin
         await services.files.remove(approvedPath(services));
         return undefined;
     }
-    return await materialize(services, composed.content, composed.fragments);
+    return await materialize(services, composed);
 };
 
 // THE OVERLAY THIS SANDBOX WANTS, composed from its inputs now: the base it runs, every capability's fragment and the
@@ -159,17 +213,25 @@ const composeNow = async (services: Services): Promise<ComposedOverlay | undefin
 export const composeEnvironment = async (services: Services): Promise<ComposedOverlay | undefined> =>
     await queueOnFile(approvedPath(services), () => composeNow(services));
 
-// The overlay a new runner is built from: this sandbox's, extending the published image where this one was built from a
-// checkout. That image is a local tag of the computer that built it, so on any other the runner failed before it started
-// (2026-12-28, radarsu-worker), and a runner follows the published release anyway (ic recreate.blood update_leaves_checkout).
+// The overlay a new runner is built from: this sandbox's in the listed order, which is the one the runner's own daemon
+// composes, extending the published image where this one was built from a checkout. That image is a local tag of the
+// computer that built it, so on any other the runner failed before it started (2026-12-28, radarsu-worker), and a runner
+// follows the published release anyway (ic recreate.blood update_leaves_checkout).
 export const runnerOverlay = async (services: Services): Promise<ComposedOverlay | undefined> => {
-    const own = await composeEnvironment(services);
-    const { base } = runningBuild(services.config.sandbox);
-    if (own === undefined || !builtFromCheckout({ base })) {
-        return own;
+    const own = await composedOverlay(services, "nothing");
+    if (own === undefined) {
+        return undefined;
     }
-    const content = own.content.replace(`\nFROM ${base}\n`, `\nFROM ${RELEASE_IMAGE}\n`);
+    const { base } = runningBuild(services.config.sandbox);
+    const content = builtFromCheckout({ base }) ? own.content.replace(`\nFROM ${base}\n`, `\nFROM ${RELEASE_IMAGE}\n`) : own.content;
     return { content, hash: sha256Hex(content) };
+};
+
+// The build this container runs, as another sandbox's is compared with it (runner parity): two that installed the same
+// steps in another order are level, so its overlay goes by the hash the listed order has.
+export const comparableBuild = async (services: Services): Promise<SandboxBuild> => {
+    const build = runningBuild(services.config.sandbox);
+    return build.overlay === undefined ? build : { ...build, overlay: (await compositionOf(services, build.overlay))?.listedHash ?? build.overlay };
 };
 
 // The overlay this sandbox wants now, where it is one it does not run.
@@ -196,13 +258,13 @@ export const containerFacts = (sandbox: Config["sandbox"]): Pick<Environment, "a
     };
 };
 
-// The blocks the running build carries, by the hash of their steps (compositionBlocksOf), read from the record of the
+// The blocks the running build carries, by the hash of their steps (listedSteps), read from the record of the
 // overlay it was built from: none on a stock image, unknown when that overlay's record is no longer kept.
 export const carriedBy = async (services: Services): Promise<ReadonlySet<string> | undefined> => {
     const running = runningBuild(services.config.sandbox).overlay;
     if (running === undefined) {
         return new Set();
     }
-    const built = (await services.runtimeInstalls.read()).compositions?.find((entry) => entry.hash === running);
+    const built = await compositionOf(services, running);
     return built === undefined ? undefined : new Set(built.blocks.map((block) => block.hash));
 };

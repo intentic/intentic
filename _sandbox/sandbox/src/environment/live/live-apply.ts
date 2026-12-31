@@ -10,9 +10,10 @@ alone can tell. The Environment card (and an approved tool's card in the chat) o
 a yes the owner's guardrails gave applies it live too (needs/rebuild-unasked.ts).
 
 A live apply puts the layers the new build adds into the running container, so the new overlay must only ADD to the one
-running: every block the running build carries (its composition record, overlay.ts compositionBlocksOf), in the same
-order, then the new ones. A block taken out, edited, or a capability's fragment arriving between two the container already
-has, builds a different chain from that point, and only a new container takes that. Nor can a running container be given
+running: every block the running build carries (its composition record, overlay.ts listedSteps), in the same
+order, then the new ones, which is how a wanted overlay that only adds is laid out (block-order.ts), an extension's steps
+no less than an app's. A block taken out or edited builds a different chain from that point, and only a new container
+takes that. Nor can a running container be given
 a privilege (`# intentic:runtime`), which docker grants only when it creates one. A hosted machine rebuilds as it always
 has (`SANDBOX_VM=1`), and so does a container Docker Compose owns, or one no device runs by name.
 

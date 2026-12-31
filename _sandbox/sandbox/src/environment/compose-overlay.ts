@@ -12,7 +12,8 @@ import { opt } from "../opt.js";
 // read-only mounts of the running sandbox's volumes (`node /opt/sandbox/dist/environment/compose-overlay.js --base <image>`, ic's
 // composition.rs), with the container's own runner-set environment replayed, it prints the overlay the target's daemon
 // will compose on its first boot: its own capability fragments, its own feature packs left out where its own base bakes
-// them. `ic` builds exactly that, so a swap that changes the daemon's pack steps no longer leaves one more rebuild
+// them, in the order the running daemon last wrote them (the new one finds that file too, and no record of this build). `ic`
+// builds exactly that, so a swap that changes the daemon's pack steps no longer leaves one more rebuild
 // pending behind it (the old daemon used to compose the overlay for the new image). One JSON line on stdout.
 
 const { values } = parseArgs({ options: { base: { type: "string" } } });
@@ -26,7 +27,7 @@ if (values.base !== undefined && values.base.trim() !== "") {
 // database of the sandbox's: opening one takes this image's schema steps, so a release that added one could not answer, and
 // the sandbox was built from its old recipe with one more rebuild asked for after (rog, 2026-12-24). No recipe reads either.
 const logger = pino({ level: "warn" }, destination(2));
-const composed = await composedOverlay(createServices(loadConfig(), logger, NO_LOG_FILES, "memory"));
+const composed = await composedOverlay(createServices(loadConfig(), logger, NO_LOG_FILES, "memory"), "written");
 const line: ComposedOverlayLine = {
     compose: COMPOSE_OVERLAY_FORMAT,
     overlay: composed?.content ?? null,

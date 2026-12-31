@@ -87,7 +87,11 @@ export type SettledDraft = z.infer<typeof SettledDraftSchema>;
 export const EnvironmentCompositionSchema = z.object({
     hash: z.string(),
     at: z.number(),
+    // In the order the build has them, which steps added later follow (environment/block-order.ts).
     blocks: z.array(z.object({ name: z.string(), hash: z.string() })),
+    // The hash these steps have in the listed order, where this overlay has them in another: what two sandboxes that
+    // installed the same steps in another order are compared by.
+    listedHash: z.string().optional(),
 });
 export type EnvironmentComposition = z.infer<typeof EnvironmentCompositionSchema>;
 // A draft the daemon wrote on its own (a recurring runtime install, a cache-rule revision of an approved block), by the
