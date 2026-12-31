@@ -67,7 +67,6 @@
     "_editor/web/src/models/conversations/run/useChat-connect.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/fleet/useAgents-fleet.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/providers/pickerRunSettings.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/voice/useWakeListener.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/workspace/viewers/htmlDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/browser-tab/tabSignal.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/operations/operations.ts": "standing when the check arrived (2026-10-16)",
