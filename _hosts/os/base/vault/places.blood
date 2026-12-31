@@ -61,6 +61,10 @@ priv fn still_asks(app: i32) needs { Kernel } fails { std.os.Errno } {
 }
 
 /// Before the app reads what it keeps, and the browser starts: what is to be its folder from now on becomes it.
+///
+/// The app waits 20 s for this, and on a slow disk that others write to every sync takes seconds of it (up to 7 s at 12 MB/s,
+/// 2026-12-31). So there are two: what `now` says before that has its name, and all names at the end. In between none is needed:
+/// XFS writes names down in the order they changed, so after a power cut there is never a later one without those before it.
 pub fn settle_vault(app: i32) -> Settled needs { Kernel } fails { std.os.Errno } {
     let places = open_lock("places", true)?
     defer close(places)
@@ -78,15 +82,12 @@ pub fn settle_vault(app: i32) -> Settled needs { Kernel } fails { std.os.Errno }
             for old in all_named("before")? { put_aside("before-$old")? }
             for name in STAYS { if is_there("$profile/$name")? && !is_there("$VAULT/next-$next/$name")? { rename("$profile/$name", "$VAULT/next-$next/$name")? } }
             if next.starts_with(EMPTY_STATE) { put_aside("profile")? } else {
-                save_file(BEFORE_SINCE, std.json.encode(since_now()), 0o600)?
+                week_begins()?
                 changes_places("profile", "before-${left_as(was)}")?
             }
-            // Never the name of the new one while the old one is there still.
-            sync_names_in(VAULT)?
         }
+        // In this order: never the name of the new one while the old one is there still, nor the new one under the name of the old.
         save_file("$VAULT/now", next, 0o600)?
-        // And never the new one under the name of the old.
-        sync_names_in(VAULT)?
         changes_places("next-$next", "profile")?
     }
     let (is, before) = (state_now()?, before_now()?)
@@ -197,6 +198,15 @@ pub fn before_now() -> str needs { Kernel } fails { std.os.Errno } {
         .Over => { put_aside("before-$before") catch { std.os.Errno { code } => { warn("browser", "what was before is there still: ${errno_text(code)}"); return before } }; "" }
         .Anew => { let _ = try save_file(BEFORE_SINCE, std.json.encode(now), 0o600); before }
     }
+}
+
+/// Written without waiting for the disk. A power cut may leave it empty, and then the week begins again ([[week_of]]).
+priv fn week_begins() needs { Kernel } fails { std.os.Errno } {
+    let fd = open("$BEFORE_SINCE.new", O_WRONLY | O_CREAT | O_TRUNC, 0o600)?
+    let wrote: Result<(), std.os.Errno> = try write_all(fd, std.json.encode(since_now()))
+    close(fd)
+    if wrote is .Err(e) { fail e }
+    rename("$BEFORE_SINCE.new", BEFORE_SINCE)?
 }
 
 priv fn since_now() -> Since needs { Kernel } {

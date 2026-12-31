@@ -31,7 +31,14 @@ async fn refresh(app: &AppHandle) {
 /// Keep the row current. First probe straight away: the menu can be opened within seconds of login. Then again whenever the reader is about to look at it
 /// ([`about_to_look`]); only where the tray never says so, on a timer. (2026-12-07) It was a spawn every minute
 /// everywhere, for the life of the process, menu open or not.
+///
+/// Not where the app is the screen, which has no tray to look at (Intentic OS, whose sway.conf says `tray_output none`).
+/// There every read also asked what keeps the passwords for its state, which ends once nobody asked for two minutes: so it
+/// never ended (2026-12-31).
 pub fn start(app: &AppHandle) {
+    if crate::machine::kiosk() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         refresh(&app).await;
