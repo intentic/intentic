@@ -118,6 +118,12 @@ const RAW_JSON_WRITERS = [
     // machine agent's keeper to read through `docker exec`: a reading for another program, never a file kept across
     // versions, with its shape fixed in sandbox-contract (RunnerLinkReadingSchema).
     "runners/runner-link.ts",
+    // Where the OpenCode server that outlives the daemon answers (server.json in /run/intentic/held/opencode), owner-only for
+    // the credential in it and gone with the container, its shape fixed in the module (ServerRecordSchema, `v: 1`).
+    "runtimes/opencode/held/server-record.ts",
+    // What a held OpenCode turn sent its session (turn.json), owner-only among the logs of the run's holder and removed with
+    // them, its shape fixed in the module (TurnFileSchema, `v: 1`). One that cannot be read is a turn not gone on with.
+    "runtimes/opencode/held/turn-file.ts",
     // This daemon's word that its program may be switched (switch.json in /run/intentic, gone with the container), read by
     // `ic` and netd: programs that are not this build, so its shape is fixed in the module, with its own `format`.
     "seams/restart/switch-in-place.ts",
