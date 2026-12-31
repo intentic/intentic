@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Markdown, MarkdownParts, ui, useDevice } from "@intentic/ui";
-import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
 import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
@@ -12,6 +11,7 @@ import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, co
 import { pinPrompt, type PromptStand } from "./promptPins";
 import { pressProse } from "./prosePress";
 import { watchClamp } from "./clampWatch";
+import { saidAtOf, stepsSpanOf } from "../../../models/conversations/transcript/rowTimes";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
 import { useMarkdown } from "../../../lib/markdown/useMarkdown";
 import { prosePicture } from "../../../models/workspace/home/thumbnails";
@@ -32,6 +32,7 @@ import { useAskDock } from "../panel/asks/askDock";
 import ChatJobRow from "./ChatJobRow.vue";
 import { jobOfRow, newsOnRow } from "./jobPhase";
 import ChatAsideLane from "./asides/ChatAsideLane.vue";
+import ChatClock from "./asides/ChatClock.vue";
 import ChatNotes from "./asides/ChatNotes.vue";
 import ChatTodoList from "./ChatTodoList.vue";
 import ChatTurnAsides from "./asides/ChatTurnAsides.vue";
@@ -75,6 +76,8 @@ const props = defineProps<{
     // The rows drawn as one here (noticeLayout.ts ArrivalGroup): the reports, or news about subagents, that arrived back to
     // back with this one, or what was said of the background job this row is about.
     arrivals?: readonly ChatMessage[] | undefined;
+    // The row's band says its time at rest (rowTimes.ts timeMarksOf).
+    marked?: boolean;
 }>();
 
 // A fresh start's divider opens the notes it holds from its own Context glyph (NoticeFreshStart), except for a reader of
@@ -343,15 +346,17 @@ const attachmentsAside = computed(
     () => props.message.text.length > 0 && attachmentThumbs.value.length === 1 && attachmentThumbs.value[0]?.previewUrl !== undefined,
 );
 
-// Absolute wall-clock minute label ("14:32"); day is omitted since ChatPane's day markers already show it (full
-// date/time in the tooltip). Undefined with no sentAt.
-const sentClock = computed(() => (props.message.sentAt === undefined ? undefined : formatClock(props.message.sentAt)));
+// When this row was said, for the clock a pointer on it is shown (ChatClock): the minute alone, since the day stands over the
+// first turn sent on it. Undefined on a row nobody stamped.
+const saidAt = computed(() => saidAtOf(props.message));
+// The rows whose clock stands in the seam above them: all but the reader's bubble, which has a margin beside it, a notice,
+// whose line ends on its own, and a bubble still being written.
+const inSeam = computed(() => saidAt.value !== undefined && !props.streaming && !bubbled.value && (props.message.role !== `notice` || props.message.need !== undefined));
 // The glyph in that margin: to a pointer on the message or focus, dimmed on a phone, and for as long as its list is open.
 const asideFade = computed(
     () =>
         `transition focus-visible:opacity-100 group-hover:opacity-100 ${notesOpen.value ? `opacity-100` : mobile.value ? `opacity-40` : `opacity-0`}`,
 );
-const sentExact = computed(() => (props.message.sentAt === undefined ? undefined : formatDateTime(props.message.sentAt)));
 </script>
 
 <template>
@@ -384,13 +389,18 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             'chat-doomed': doomed,
             // A one-line row of the meta lane (a notice, a background job): a run of them closes up into one log (chat.css).
             'chat-message-meta': metaLine,
+            'chat-clock-host': inSeam,
             // A bubble opened before anything was written into it holds no row, so the status line under it stands still.
             'empty:hidden': streaming,
         }"
         :data-ask-row="askKey"
+        :data-said="inSeam ? message.id : undefined"
         @click="onMarkdownClick"
         @pointerdown="copyCodeFromEvent"
     >
+        <!-- When it was said, in the seam above it, to a pointer on it; in the dots of the band standing there, where one does
+             (ChatSpineWash), which is the one tellTimes.ts then lights. -->
+        <ChatClock v-if="inSeam" :at="saidAt" class="chat-clock-seam" />
         <!-- One line on the mark's own bar, worded as the trailer a FOLDED errand leaves on the prompt above it, so a
              turn nobody typed reads the same whichever way it landed. -->
         <ChatAsideLane v-if="errand" :icon="errand.icon" :label="errand.label" :tip="t(`chat.chatMessageView.showPrompt`)">
@@ -411,7 +421,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <Markdown :source="errandBody(message)" class="chat-inset chat-markdown chat-markdown-compact chat-sent-prose px-3 py-2" />
             </template>
         </ChatAsideLane>
-        <div v-else-if="message.role === 'user'" ref="bubbleRow" class="chat-prompt-dock group relative flex max-w-[85%] flex-col items-end gap-1.5" :style="wayIn">
+        <div v-else-if="message.role === 'user'" ref="bubbleRow" class="chat-prompt-dock chat-clock-host group relative flex max-w-[85%] flex-col items-end gap-1.5" :style="wayIn">
             <ChatViewingChip v-if="message.editorContext" :context="message.editorContext" />
             <!-- Attachments stack above the prompt when they cannot fit beside it. -->
             <ChatAttachmentStrip
@@ -461,15 +471,10 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             <!-- WHAT THERE IS TO KNOW ABOUT THE MESSAGE, in the margin beside it, to a pointer on it: when it was sent, and what the
                  sandbox sent along (its paperclip, or on a chat's first message the Context glyph). It costs no row height. A
                  docked pane has no margin left beside the tiles, and would cut it off. On a phone, where nothing hovers, the
-                 glyph alone stands there, dimmed as the pencil is. An open list keeps its paperclip lit. -->
-            <div v-if="(sentClock && !mobile) || notes || opening" class="chat-prompt-margin pointer-events-none absolute inset-0 flex items-center">
+                 glyph stands there, dimmed as the pencil is, and the time comes to a tap. An open list keeps its paperclip lit. -->
+            <div v-if="saidAt !== undefined || notes || opening" class="chat-prompt-margin pointer-events-none absolute inset-0 flex items-center">
                 <div class="chat-prompt-aside chat-prompt-beside pointer-events-auto flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-subtle">
-                    <span
-                        v-if="sentClock && !mobile"
-                        v-tooltip.top="sentExact"
-                        class="tabular-nums opacity-0 transition-opacity group-hover:opacity-100"
-                        >{{ sentClock }}</span
-                    >
+                    <ChatClock :at="saidAt" />
                     <button
                         v-if="notes"
                         type="button"
@@ -490,7 +495,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         </div>
         <!-- A background job: its own row, since what matters about it (running, done, failed) is still changing. What the
              sandbox told the agent about it while it ran opens under it. -->
-        <ChatJobRow v-else-if="job" :job="job" :news="newsOnRow(message, arrivals)" />
+        <ChatJobRow v-else-if="job" :job="job" :news="newsOnRow(message, arrivals)" :at="saidAt" :marked="marked === true" />
         <!-- A low-memory hold: one line for a turn the sandbox kept, nothing for words the queue holds. -->
         <NoticeMemory v-else-if="isMemoryHold(message)" :message="message" />
         <!-- Something the agent asked a person for: a card of its own, drawn from the need's live state, which outlives the turn. -->
@@ -508,7 +513,13 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <NoticeRow v-else-if="message.role === 'notice' && message.text !== ''" :message="message" :incident="incident" />
         <template v-else>
             <!-- Live marks the bubble currently receiving streamed text. -->
-            <ChatTurnAsides :thinking="message.thinking" :tools="message.tools" :live="live" :merged="steps" />
+            <ChatTurnAsides
+                :thinking="message.thinking"
+                :tools="message.tools"
+                :live="live"
+                :merged="steps"
+                :row="{ id: message.id, at: saidAt, marked: marked === true, span: stepsSpanOf([message]) }"
+            />
             <ChatTodoList v-if="showsTodos" :todos="message.todos!" :live="live" :view="checklistView" />
 
             <!-- Markdown parts preserve settled DOM while the live tail updates. The read-aloud press sits in the bubble's

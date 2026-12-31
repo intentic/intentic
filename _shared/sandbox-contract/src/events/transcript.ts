@@ -310,6 +310,13 @@ export const TranscriptRowSchema = z.object({
         .describe(
             "When an assistant bubble or a notice opened, in milliseconds, as the daemon folded the frame that started it. Absent on user rows, which carry `sentAt`, and on rows recorded before rows were stamped.",
         ),
+    // A bubble opens on its first thought or call, which can be twenty minutes of work before the words it led to.
+    saidAt: z
+        .number()
+        .optional()
+        .describe(
+            "When what an assistant row says began to arrive (its words, or the card, page or checklist it holds), in milliseconds, where the row had already opened on a thought or a call before it. Absent where the two are one moment (`openedAt`), and on rows recorded before it was stamped.",
+        ),
     // A position moves under a rewind and a message's words can repeat, so this is the one name a message keeps.
     messageId: z
         .string()
@@ -479,6 +486,7 @@ export const TranscriptPatchSchema = z.discriminatedUnion("op", [
         index: z.number().int().nonnegative(),
         rowId: patchRowId,
         text: z.string(),
+        at: z.number().optional().describe("The row's `saidAt`, in milliseconds: on the first words of a row that had already opened on a thought or a call."),
     }),
     z.object({
         op: z.literal("thinking").describe("More of the agent's reasoning, onto that row's thinking."),

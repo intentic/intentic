@@ -7,11 +7,13 @@ import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, inject, useTemplateRef } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
-import { kindRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
+import { kindRows, spanRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
+import { saidAtOf, stepsSpanOf } from "../../../../models/conversations/transcript/rowTimes";
 import ChatSpineNode from "../asides/ChatSpineNode.vue";
+import ChatSpineWash from "../asides/ChatSpineWash.vue";
 import { jobOfRow, jobPhase } from "../jobPhase";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
-import type { StepGroup } from "./stepGroups";
+import { ledToOf, type StepGroup } from "./stepGroups";
 
 // A run of steps as ONE band in the seam (stepGroups.ts): the background jobs and the rows of calls between them, and the
 // leading calls of the reply they led to. Pressed, the members open in place under one mark in the gutter, and the
@@ -24,6 +26,8 @@ const props = defineProps<{
     // Whether the group stands as its band (stepsFold); otherwise each member draws as it would alone.
     folds: boolean;
     open: boolean;
+    // Whether its band says its time at rest (rowTimes.ts timeMarksOf).
+    marked?: boolean;
 }>();
 const emit = defineEmits<{ "update:open": [open: boolean] }>();
 
@@ -72,22 +76,25 @@ const label = computed(() =>
 const foldLabel = computed(() =>
     jobsOnly.value ? t(`chat.chatJobRow.hideJobs`, { count: jobs.value.length }) : t(`chat.chatTurnAsides.foldSteps`),
 );
+// The rows the band stands for, and the one they led to, whose moment is the band's.
+const rows = computed(() => (props.group.tail === undefined ? props.group.members : [...props.group.members, props.group.tail]));
+const ledTo = computed(() => ledToOf(props.group));
 // The count broken into what the steps were, so a hover answers "what was that" without opening anything.
 const tip = computed((): TooltipValue => {
     if (jobsOnly.value) {
         return { title: t(`chat.chatJobRow.jobs`, { count: jobs.value.length }), note: failureLine.value };
     }
-    const rows: TipRow[] = run.value === undefined ? [] : kindRows(run.value, maker.value);
+    const facts: TipRow[] = [...spanRows(stepsSpanOf(rows.value)), ...(run.value === undefined ? [] : kindRows(run.value, maker.value))];
     if (jobs.value.length > 0) {
-        rows.push({ label: t(`chat.chatTurnAsides.kindJobs`), value: jobs.value.length });
+        facts.push({ label: t(`chat.chatTurnAsides.kindJobs`), value: jobs.value.length });
     }
     if (thoughts.value > 0) {
-        rows.push({ label: t(`chat.chatTurnAsides.kindThoughts`), value: thoughts.value });
+        facts.push({ label: t(`chat.chatTurnAsides.kindThoughts`), value: thoughts.value });
     }
     if (failures.value > 0) {
-        rows.push({ label: t(`chat.chatTurnAsides.failed`), value: failures.value, tone: `danger` });
+        facts.push({ label: t(`chat.chatTurnAsides.failed`), value: failures.value, tone: `danger` });
     }
-    return { title: t(`chat.chatTurnAsides.steps`, { count: steps.value }, steps.value), rows };
+    return { title: t(`chat.chatTurnAsides.steps`, { count: steps.value }, steps.value), rows: facts };
 });
 </script>
 
@@ -102,15 +109,15 @@ const tip = computed((): TooltipValue => {
             <div v-if="folds" class="chat-spine-bar">
                 <ChatSpineNode v-if="open" icon="chevron-up" :open="true" :label="foldLabel" :tip="tip" :failed="failures > 0" @toggle="toggle" />
             </div>
-            <button
+            <ChatSpineWash
                 v-if="folds && !open"
-                type="button"
-                class="chat-spine-wash"
-                :class="{ 'chat-spine-wash-failed': failures > 0 }"
-                :aria-expanded="false"
-                :aria-label="label"
-                v-tooltip.top="tip"
-                @click="toggle"
+                :label="label"
+                :tip="tip"
+                :failed="failures > 0"
+                :at="saidAtOf(ledTo)"
+                :marked="marked"
+                :led-to="ledTo.id"
+                @toggle="toggle"
             />
             <!-- Cheap rows stay searchable, and a browser match opens this same disclosure. No combined duration:
                  jobs may overlap, and an untracked job says nothing about whether it succeeded. -->

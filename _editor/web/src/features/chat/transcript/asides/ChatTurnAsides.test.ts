@@ -8,6 +8,8 @@ import { scrollersUnderShut } from "../../../../testing/scrollersUnderShut";
 import { shownText } from "../../../../testing/shownText";
 import ChatTurnAsides from "./ChatTurnAsides.vue";
 
+type Row = NonNullable<InstanceType<typeof ChatTurnAsides>[`$props`][`row`]>;
+
 // What an assistant row thought and ran, as one press on the spine: shut until the reader opens it, live or not, since a
 // row that unfolded itself would move the one being read.
 
@@ -15,7 +17,7 @@ const { showToolCalls } = useToolCalls();
 const mount = mounting();
 const THOUGHT = `The tile already renders a status dot, so the badge should reuse that lane.`;
 const READ: TranscriptTool = { id: `t1`, name: `Read`, category: `read`, status: `completed`, target: `a.ts` };
-const draw = (props: { thinking?: string; tools?: TranscriptTool[]; live?: boolean; merged?: `shut` | `open` | `open-last` }) => {
+const draw = (props: { thinking?: string; tools?: TranscriptTool[]; live?: boolean; merged?: `shut` | `open` | `open-last`; row?: Row }) => {
     const element = mount(ChatTurnAsides, { live: false, ...props });
     const controls = (): HTMLButtonElement[] => [...element.querySelectorAll<HTMLButtonElement>(`.chat-spine-node, .chat-spine-wash`)];
     const press = async (button: HTMLElement | undefined): Promise<void> => {
@@ -46,6 +48,20 @@ it.each([false, true])(`stands one control for the thought and the calls, which 
     await waitFor(() => expect(element.textContent).not.toContain(`a.ts`));
     // A box that scrolled under a shut thought made Chromium paint the composer mid-pane for the rest of the turn.
     expect(scrollersUnderShut(element)).toEqual([]);
+});
+
+// A transcript's times stand on the bands it already draws, never on a line of their own: at rest on a marked one, and kept
+// for a pointer (`.chat-clock`) on any other. A run still going has led to no words yet, so there is no time to say.
+it(`says the time its words came on its band, once the run is over`, () => {
+    const row: Row = { id: 7, at: new Date(2026, 11, 30, 18, 41).getTime(), marked: true, span: undefined };
+    const bandOf = (props: Parameters<typeof draw>[0]) => draw({ tools: [READ], ...props }).controls()[0]!;
+    const marked = bandOf({ row });
+    expect(marked.textContent).toBe(`18:41`);
+    expect(marked.getAttribute(`aria-label`)).toBe(`Show 1 step · 18:41`);
+    expect(marked.querySelector(`.chat-clock`)).toBeNull();
+    expect(bandOf({ row: { ...row, marked: false } }).querySelector(`.chat-clock`)?.textContent).toBe(`18:41`);
+    expect(bandOf({ row, live: true }).textContent).toBe(``);
+    expect(bandOf({}).textContent).toBe(``);
 });
 
 it(`draws nothing for a row that made no calls and thought nothing`, () => {

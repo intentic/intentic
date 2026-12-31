@@ -481,7 +481,7 @@ const play = async (beats: readonly Beat[], publish: (event: AgentEvent) => void
 export const createRun = (conversationId: string, prompt: string, beats: readonly Beat[], now: number, watch?: (event: AgentEvent) => void, messageId?: string): Run => {
     const parks = new Parks();
     const signal = { stopped: false };
-    const fold = new TranscriptFold(prompt.length > 0 ? [userRow(prompt, now, [], messageId)] : []);
+    const fold = new TranscriptFold(prompt.length > 0 ? [userRow(prompt, now, [], messageId)] : [], () => Date.now());
     // Facts replayed to every attach, so a late-joining window still learns model and spend.
     const facts: Entry[] = [];
     let seq = 0;

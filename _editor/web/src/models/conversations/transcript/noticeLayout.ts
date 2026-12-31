@@ -1,5 +1,6 @@
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { turnEndOf } from "./rowTimes";
 import { noticeFailure, ranProfileOf } from "./sandboxNotice";
 import type { ChatMessage, ChatTurn } from "./transcript";
 import { isTimeSpent, sameTimeSpent, type TimeSpent, timeSpentOf } from "./turnTimeSplit";
@@ -40,6 +41,8 @@ export interface TurnReceipt {
     readonly land: ChatMessage | undefined;
     // How long its runs took, summed from the bubble each ended in.
     readonly durationMs: number | undefined;
+    // When it ended (rowTimes.ts), said on the line to a pointer resting on it.
+    readonly endedAt: number | undefined;
     // A person stopped it.
     readonly stopped: boolean;
     // The harness profile it ran on where that was not the full one (a contextTrim row's), said on the line itself.
@@ -55,6 +58,7 @@ export const NO_EVENTS: TurnReceipt = {
     warnings: 0,
     land: undefined,
     durationMs: undefined,
+    endedAt: undefined,
     stopped: false,
     profile: undefined,
     time: undefined,
@@ -152,15 +156,18 @@ const receiptOf = (turn: ChatTurn, onReceipt: readonly ChatMessage[]): TurnRecei
     const durations = turn.messages.flatMap((row) => (row.role === `assistant` && row.usage?.durationMs !== undefined ? [row.usage.durationMs] : []));
     const rows = onReceipt.filter((row) => !isTimeSpent(row));
     const land = rows.findLast((row) => LAND_CODES.has(row.noticeCode?.code ?? ``));
+    const durationMs = durations.length === 0 ? undefined : durations.reduce((sum, ms) => sum + ms, 0);
+    const time = timeSpentOf(onReceipt);
     return {
         rows,
         problems: rows.filter((row) => noticeFailure(row) !== undefined).length,
         warnings: rows.filter((row) => row.agentNotice !== undefined && row.agentNotice.level !== `info`).length,
         land,
-        durationMs: durations.length === 0 ? undefined : durations.reduce((sum, ms) => sum + ms, 0),
+        durationMs,
+        endedAt: turnEndOf(turn, time?.wallMs ?? durationMs),
         stopped: rows.some((row) => sandboxNoticeOf(row)?.code === `stopped`),
         profile: rows.map(ranProfileOf).findLast((profile) => profile !== undefined),
-        time: timeSpentOf(onReceipt),
+        time,
     };
 };
 
@@ -256,7 +263,11 @@ const sameRows = (left: readonly ChatMessage[], right: readonly ChatMessage[]): 
 
 // The rest of what a receipt says is read off its rows, so it is the same wherever they are.
 const sameReceipt = (left: TurnReceipt | undefined, right: TurnReceipt): left is TurnReceipt =>
-    left !== undefined && sameRows(left.rows, right.rows) && left.durationMs === right.durationMs && sameTimeSpent(left.time, right.time);
+    left !== undefined &&
+    sameRows(left.rows, right.rows) &&
+    left.durationMs === right.durationMs &&
+    left.endedAt === right.endedAt &&
+    sameTimeSpent(left.time, right.time);
 
 const EMPTY: NoticeLayout = { tiers: new Map(), folded: new Set(), receipts: new Map(), groups: new Map() };
 

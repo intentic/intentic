@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
-import { stepGroupsOf, stepsFold } from "./stepGroups";
+import { bandRowsOf, stepGroupsOf, stepsFold } from "./stepGroups";
 
 const job = (id: number): ChatMessage => ({
     id, role: `notice`, text: `Background job ${id}`,
@@ -82,6 +82,18 @@ it(`steps over rows the column does not draw, so a run compacted between its row
     expect(groups(rows, new Map([[4, 3]]), new Set(), undefined, onReceipt)).toEqual({
         heads: [[1, [1, 3], undefined], [5, [5], 7]], folded: [3],
     });
+});
+
+it(`names each band by the row it leads to, whether words came of it or not`, () => {
+    const words = (id: number): ChatMessage => ({ id, role: `assistant`, text: `Done.` });
+    const turns = [
+        turn(calls(1, `First.`), job(2), calls(3), calls(4, `Second.`), words(5), calls(6), words(7), job(8), words(9)),
+        turn(calls(10), job(11), calls(12)),
+    ];
+    const bands = (unseen: (message: ChatMessage) => boolean) =>
+        bandRowsOf(turns, stepGroupsOf(turns, new Map(), new Set(), undefined, unseen), unseen).map((row) => row.id);
+    expect(bands(() => false)).toEqual([1, 4, 6, 8, 12]);
+    expect(bands((message) => message.id === 6 || message.id === 12)).toEqual([1, 4, 8, 11]);
 });
 
 it(`preserves a job's context notes as their own row`, () => {

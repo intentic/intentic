@@ -5,9 +5,11 @@ import type { TipRow, TooltipValue } from "@intentic/ui";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import ChatToolRows from "../../tools/ChatToolRows.vue";
 import ChatSpineNode from "./ChatSpineNode.vue";
+import ChatSpineWash from "./ChatSpineWash.vue";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
-import { kindRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
+import { kindRows, spanRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
+import type { TimeSpan } from "../../../../models/conversations/transcript/rowTimes";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../../app/useAudience";
 import type { MergedSteps } from "../steps/stepGroups";
@@ -28,6 +30,9 @@ const props = defineProps<{
     // The band of a step group above stands for this run (steps/stepGroups.ts): shut, nothing is drawn here; open, the
     // thought and the calls are drawn inline, under that group's mark rather than one of their own.
     merged?: MergedSteps | undefined;
+    // The row they are in, for the band to say its time (ChatSpineWash): which it is, when it said what they led to, whether
+    // that is said at rest (rowTimes.ts timeMarksOf), and when the thought and the calls ran, for the band's hover card.
+    row?: { readonly id: number; readonly at: number | undefined; readonly marked: boolean; readonly span: TimeSpan | undefined } | undefined;
 }>();
 
 const { showToolCalls } = useToolCalls();
@@ -88,10 +93,12 @@ const label = computed(() => {
 // The count broken into what the calls did, so a hover answers "what was that" without opening anything.
 const tip = computed((): TooltipValue => {
     const summary = run.value;
+    // A run still going has no end to say.
+    const ran = props.live ? [] : spanRows(props.row?.span);
     if (summary === undefined) {
-        return t(`chat.chatTurnAsides.thinking`);
+        return ran.length === 0 ? t(`chat.chatTurnAsides.thinking`) : { title: t(`chat.chatTurnAsides.thinking`), rows: ran };
     }
-    const rows: TipRow[] = kindRows(summary, maker.value);
+    const rows: TipRow[] = [...ran, ...kindRows(summary, maker.value)];
     if (summary.failed > 0) {
         rows.push({ label: t(`chat.chatTurnAsides.failed`), value: summary.failed, tone: `danger` });
     }
@@ -127,18 +134,16 @@ const tip = computed((): TooltipValue => {
             />
         </div>
         <!-- The row's weight as the seam itself, never a number, and the one control for the thought and the calls. -->
-        <button
+        <ChatSpineWash
             v-if="!shown"
-            type="button"
-            class="chat-spine-wash"
-            :class="{
-                'chat-spine-wash-failed': (run?.failed ?? 0) > 0,
-                'chat-spine-wash-live': live,
-            }"
-            :aria-expanded="false"
-            :aria-label="label"
-            v-tooltip.top="tip"
-            @click="toggle"
+            :label="label"
+            :tip="tip"
+            :failed="(run?.failed ?? 0) > 0"
+            :live="live"
+            :at="row?.at"
+            :marked="row?.marked"
+            :led-to="row?.id"
+            @toggle="toggle"
         />
         <!-- One node open or shut: beforematch reveals the element it fired on, and a swapped-in copy would lose the
              match. Cheap text, so it stays in the page while shut for find-in-page to reach. The material is its own

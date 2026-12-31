@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { IconName, TooltipValue } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { formatClock } from "@intentic/ui/format";
+import { formatClock, formatDateTime } from "@intentic/ui/format";
 import type { TranscriptBackgroundJob, TranscriptJobNews } from "@intentic/sandbox-contract/events/transcript";
 import { computed, inject, ref, useTemplateRef } from "vue";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -14,6 +14,7 @@ import { useAudience } from "../../../app/useAudience";
 import { plainToolWords } from "../../../lib/toolWords/toolWords";
 import { useToolCalls } from "../../../models/conversations/tools/useToolCalls";
 import ChatSpineNode from "./asides/ChatSpineNode.vue";
+import ChatSpineWash from "./asides/ChatSpineWash.vue";
 import ChatJobBody from "./ChatJobBody.vue";
 import { TRANSCRIPT_HOLD } from "./useStickToBottom";
 
@@ -32,6 +33,9 @@ const props = defineProps<{
     news?: readonly TranscriptJobNews[];
     // An adjacent group owns the one disclosure for all its jobs.
     unfolded?: boolean;
+    // When it was started, and whether its band says so at rest (ChatSpineWash).
+    at?: number | undefined;
+    marked?: boolean;
 }>();
 const emit = defineEmits<{ inspect: [] }>();
 
@@ -142,16 +146,7 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
         <div v-if="folds" class="chat-spine-bar">
             <ChatSpineNode v-if="open" icon="chevron-up" :open="true" :label="t(`chat.chatJobRow.hideJob`)" :tip="tip" :failed="failed" @toggle="toggle" />
         </div>
-        <button
-            v-if="folds && !open"
-            type="button"
-            class="chat-spine-wash"
-            :class="{ 'chat-spine-wash-failed': failed }"
-            :aria-expanded="false"
-            :aria-label="t(`chat.chatJobRow.showJob`)"
-            v-tooltip.top="tip"
-            @click="toggle"
-        />
+        <ChatSpineWash v-if="folds && !open" :label="t(`chat.chatJobRow.showJob`)" :tip="tip" :failed="failed" :at="at" :marked="marked" @toggle="toggle" />
         <template v-else>
             <!-- A META ROW (chat.css `.chat-meta`), the same as a notice: the state's glyph in the mark box on the column's edge, the
                  label on the hang. What sets it apart is the glyph still moving, not a box drawn round it. -->
@@ -169,7 +164,13 @@ const tip = computed((): TooltipValue => ({ title: shownLabel.value, note: statu
                     <!-- Only where output waits behind the row: a command alone is no reason to cut the name shorter. -->
                     <Icon v-if="news.length > 0" name="chevron-down" class="shrink-0 text-3xs text-subtle transition" :class="bodyOpen && `rotate-180`" aria-hidden="true" />
                 </button>
-                <span class="shrink-0 tabular-nums" :class="phase.kind === `failed` ? `text-danger` : `text-subtle`">{{ status }}</span>
+                <!-- How long it has run, and on hover since when. -->
+                <span
+                    class="shrink-0 tabular-nums"
+                    :class="phase.kind === `failed` ? `text-danger` : `text-subtle`"
+                    v-tooltip.top="formatDateTime(job.startedAt)"
+                    >{{ status }}</span
+                >
                 <button
                     v-if="terminal !== undefined"
                     type="button"

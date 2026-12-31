@@ -43,6 +43,7 @@ import {
 import { NO_EVENTS } from "../../../../models/conversations/transcript/noticeLayout";
 import { errandOf } from "../../../../models/conversations/run/errands";
 import { useBarLine } from "../line/barLine";
+import { tellTimes } from "../../transcript/tellTimes";
 import { usePaneTranscript } from "./paneTranscript";
 import { TRANSCRIPT_PARKED, useRowBudget, windowTurns } from "./paneWindow";
 import { viewingIn } from "./paneSurface";
@@ -184,7 +185,7 @@ const unseen = (message: ChatMessage): boolean =>
 // Rows that each fold to a band, run together, stand as one band (stepGroups.ts); a row not drawn between two of them
 // does not keep them apart.
 const steps = useStepGroups({
-    turns: shownTurns,
+    turns,
     cuts: cutsAbove,
     doomed,
     live: liveRow,
@@ -194,6 +195,7 @@ const steps = useStepGroups({
     conversationId: computed(() => conversation.value.conversationId),
 });
 const stepGroups = steps.groups;
+const telling = tellTimes();
 // This window's own error line: what the transcript cannot say (a send the sandbox refused, a stream that broke, where to
 // install an engine). A turn's failure is never on it: the daemon's notice row is the one place that says one
 // (turnFailures.ts), so the two can no longer say the same failure twice, or say it raw.
@@ -239,7 +241,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
 </script>
 
 <template>
-    <div ref="column" class="chat-turns flex flex-1 flex-col pt-4">
+    <div ref="column" class="chat-turns flex flex-1 flex-col pt-4" v-on="telling">
         <!-- One preview for every file link in the column, hanging off whichever link the pointer or focus is on. -->
         <FileRefPeek :host="column" />
         <LiveStepPeek :peek="livePeek" />
@@ -310,6 +312,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             stepGroups.heads.has(message.id) ? backgroundJobs : undefined,
                             steps.headState(message.id),
                             steps.tailSteps(message.id),
+                            steps.marked(message.id),
                         ]"
                         class="chat-row contents"
                         :class="cutsAbove.get(message.id) !== undefined && !props.subagent && `chat-cut-row`"
@@ -322,6 +325,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :live="backgroundJobs"
                             :folds="steps.folds(stepGroups.heads.get(message.id)!)"
                             :open="steps.isOpen(stepGroups.heads.get(message.id)!)"
+                            :marked="steps.marked(message.id)"
                             :class="{ 'chat-doomed': doomed.has(message.id) }"
                             @update:open="steps.setOpen(stepGroups.heads.get(message.id)!, $event)"
                         >
@@ -357,6 +361,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                             :checklist-view="checklistViews.get(message.id)"
                             :opening="opening?.id === message.id"
                             :steps="steps.tailSteps(message.id)"
+                            :marked="steps.marked(message.id)"
                         />
                     </div>
                     <!-- Pages the live turn is still writing, drawn as their markup streams in, just above where the turn says it is working. -->

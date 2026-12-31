@@ -25,6 +25,9 @@ export interface StepGroups {
     readonly tails: ReadonlyMap<number, StepGroup>;
 }
 
+// The row a group's band leads to: the reply that ends it, or its last step where none came. Its moment is the band's.
+export const ledToOf = (group: StepGroup): ChatMessage => group.tail ?? group.members.at(-1)!;
+
 const hasRun = (message: ChatMessage): boolean => (message.tools?.length ?? 0) > 0 || (message.thinking ?? ``) !== ``;
 
 // A job's row with no context of its own to show.
@@ -106,6 +109,19 @@ export const stepGroupsOf = (
     }
     return into;
 };
+
+// The column's bands in the order they stand, each as the row it leads to: a group's, a row's own run, a lone job.
+export const bandRowsOf = (turns: readonly ChatTurn[], groups: StepGroups, unseen: (message: ChatMessage) => boolean): ChatMessage[] =>
+    turns.flatMap((turn) =>
+        turn.messages.flatMap((message) => {
+            const group = groups.heads.get(message.id);
+            if (group !== undefined) {
+                return [ledToOf(group)];
+            }
+            const alone = !groups.folded.has(message.id) && !groups.tails.has(message.id) && !unseen(message);
+            return alone && (hasRun(message) || isJob(message)) ? [message] : [];
+        }),
+    );
 
 // Whether a group stands as its band: tool calls hidden, and none of its jobs still running, since a running job is
 // news and its row says so. Until then each member draws as it would alone.

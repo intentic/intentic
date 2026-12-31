@@ -31,6 +31,7 @@ import {
     SOFT_TYPECHECK_JOB,
     WEB_MAIN_FIXER_ID,
 } from "./fleet";
+import { dated } from "./chats/dated";
 import { MAYA_CHAT_ID, OWEN_CHAT_ID, PRIYA_CHAT_ID } from "./openChats";
 import { ROUTINE_NOTE, ROUTINE_NOTE_PATH } from "./notes";
 import { PAYOUTS_PAGE } from "./pages";
@@ -708,7 +709,7 @@ const KEY_ROTATION: AgentTranscript = {
     ],
 };
 
-const TRANSCRIPTS: Record<string, AgentTranscript> = {
+const RECORDED: Record<string, AgentTranscript> = {
     [`sub-brisk-otter-4k2m`]: WEBHOOK_TESTS,
     [`sub-keen-moth-5r8t`]: KEY_ROTATION,
     [REVIEW_AGENT_ID]: SOFT_DELETES,
@@ -726,6 +727,9 @@ const TRANSCRIPTS: Record<string, AgentTranscript> = {
     [REPEATED_FAILURE_CHAT_ID]: repeatedFailureTranscript(),
     [CONTACT_TASK_CHAT_ID]: contactTaskTranscript(Date.now()),
 };
+const TRANSCRIPTS: Record<string, AgentTranscript> = Object.fromEntries(
+    Object.entries(RECORDED).map(([id, transcript]) => [id, { ...transcript, messages: dated(transcript.messages) }]),
+);
 
 // A quiet recording (mode.ts `demoQuiet`) ends the soft-deletes run on the agent's own report, which is what a review
 // opens on: the reviewer's findings after it are a second act, and they argue against the Land now beside them. It

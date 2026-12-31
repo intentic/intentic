@@ -360,7 +360,10 @@ export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typew
     // Words of this row still waiting to be revealed keep their place ahead of these, watched or not: the clock flushes the
     // buffer of an unwatched transcript in the same tick.
     if (patch.op === `text` && (typewriter || state.pending?.id === target.id)) {
-        return { ...enqueueText(state, target.id, patch.text), ...writing };
+        // When they began is the row's at once, however slowly its words are revealed.
+        const { at } = patch;
+        const dated = at === undefined ? state : mapMessage(state, target.id, (message) => ({ ...message, saidAt: at }));
+        return { ...enqueueText(dated, target.id, patch.text), ...writing };
     }
     return { ...mapMessage(state, target.id, (message) => ({ ...readRow(patchedRow(message, patch)), id: message.id })), pending, ...writing };
 };

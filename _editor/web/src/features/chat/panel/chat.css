@@ -760,11 +760,16 @@
 .chat-spine-wash {
     --wash-ink: var(--color-content);
     --wash-depth: 2%;
-    display: block;
+    --wash-dots: radial-gradient(circle, color-mix(in oklab, var(--wash-ink) var(--wash-depth), transparent) 0.7px, transparent 1.1px) 0 0 / 3px 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
     width: 100%;
     height: var(--wash-height);
+    line-height: 1;
     border-radius: 9999px;
-    background: radial-gradient(circle, color-mix(in oklab, var(--wash-ink) var(--wash-depth), transparent) 0.7px, transparent 1.1px) 0 0 / 3px 3px;
+    background: var(--wash-dots);
     cursor: pointer;
     transition: --wash-depth var(--motion-hover);
 }
@@ -777,6 +782,20 @@
 }
 .chat-spine-wash-failed {
     --wash-ink: var(--color-danger);
+}
+/* A BAND SAYS THE TIME IN ITS DOTS (ChatSpineWash), at rest or while its row is asked (tellTimes.ts): they part and stand on
+   either side of it, so nothing is laid over them. The band keeps its height and the seam keeps its own: the figures are
+   taller than a quiet band, and stand in the gap above and below it. */
+.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told])) {
+    background: none;
+}
+.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told]))::before,
+.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told]))::after {
+    content: "";
+    flex: 1;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--wash-dots);
 }
 /* A brief blade of light crosses the live band, then rests for most of the cycle. Only the sheen's transform
    moves: the band itself stays steady, and the clipped gradient needs no per-frame paint or layout. */
@@ -822,8 +841,35 @@
     top: calc(var(--chat-pin, 0px) + var(--chat-pin-reach) + 0.625rem);
     z-index: 4;
 }
-.chat-message:has(> .chat-spine-open) {
+.chat-message:has(> .chat-spine-open),
+/* A row that is nothing but its band is lower than the figures in it, which it would cut off at its foot. */
+.chat-message:has(> .chat-spine-shut:last-child) {
     content-visibility: visible;
+}
+/* WHEN A ROW HAPPENED (ChatClock), while the row is asked: a pointer on it, a key in it, a tap (tellTimes.ts). */
+.chat-clock {
+    opacity: 0;
+    /* Unseen it takes no press: it may lie over a band. */
+    pointer-events: none;
+    transition: opacity var(--motion-hover);
+}
+.chat-clock[data-told] {
+    opacity: 1;
+    pointer-events: auto;
+}
+/* It stands in the seam above the row, where a day and a band's time stand, clear of the words on both sides. The row
+   paint-clips at its own edge, so it reaches over the gap as one with a figure does (`.chat-spine`, above). */
+.chat-message:has(> .chat-clock-seam) {
+    position: relative;
+    margin-top: calc(-1 * var(--chat-gap));
+    padding-top: var(--chat-gap);
+}
+.chat-clock-seam {
+    position: absolute;
+    top: calc(var(--chat-gap) - 0.125rem);
+    left: 50%;
+    line-height: 1;
+    translate: -50% -50%;
 }
 /* A MESSAGE'S ADDED CONTEXT (ChatNotes) is a row of its own, so it never rides in the pinned band. Shut, it is no row at
    all: it takes back the gap below it. Under the reader's own bubble it is opened by the paperclip beside that bubble

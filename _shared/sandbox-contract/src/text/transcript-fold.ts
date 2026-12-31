@@ -135,8 +135,9 @@ export class TranscriptFold {
                     return [];
                 }
                 const [index, opened] = this.openProse();
+                const at = this.says(index, opened);
                 this.rows[index]!.text += event.text;
-                return [...opened, { op: "text", index, text: event.text }];
+                return [...opened, { op: "text", index, text: event.text, ...(at === undefined ? {} : { at }) }];
             }
             case "thinking": {
                 if (event.text.length === 0) {
@@ -180,6 +181,7 @@ export class TranscriptFold {
                 return this.subagentMoved(event);
             case "todos": {
                 const [index, opened] = this.open();
+                this.says(index, opened);
                 this.rows[index]!.todos = [...event.items];
                 return [...opened, this.replace(index)];
             }
@@ -341,6 +343,7 @@ export class TranscriptFold {
     private showInline(event: InlineEvent): TranscriptPatch[] {
         const earlier = supersedeEarlier(this.rows, event);
         const [index, opened] = this.open();
+        this.says(index, opened);
         drawInline(this.rows[index]!, event);
         this.bubble = undefined;
         return [...(earlier === undefined ? [] : [this.replace(earlier)]), ...opened, this.replace(index)];
@@ -619,6 +622,17 @@ export class TranscriptFold {
         return at;
     }
 
+    // Dates what a bubble is about to say, where a thought or a call opened it earlier: a bubble opened just now is dated
+    // by its opening, and one already mid-sentence keeps the moment its words began.
+    private says(index: number, opened: readonly TranscriptPatch[]): number | undefined {
+        const row = this.rows[index]!;
+        if (this.now === undefined || opened.length > 0 || row.text !== "") {
+            return undefined;
+        }
+        row.saidAt = this.now();
+        return row.saidAt;
+    }
+
     // The prose block is over. One with no prose has no boundary; retiring here would split a card from its report.
     private endBlock(): TranscriptPatch[] {
         this.writing = false;
@@ -672,6 +686,7 @@ export class TranscriptFold {
             return [this.replace(standing)];
         }
         const [index, opened] = into === undefined ? this.open() : [into, []];
+        this.says(index, opened);
         Object.assign(this.rows[index]!, cards);
         this.bubble = undefined;
         this.parked.set(requestId, index);
@@ -749,7 +764,7 @@ export const patchedRow = <R extends TranscriptRow>(row: R, patch: RowPatch): R 
         case "replace":
             return patch.row;
         case "text":
-            return { ...row, text: `${row.text}${patch.text}` };
+            return { ...row, text: `${row.text}${patch.text}`, ...(patch.at === undefined ? {} : { saidAt: patch.at }) };
         case "thinking":
             return { ...row, thinking: `${row.thinking ?? ""}${patch.text}` };
         case "toolThinking":

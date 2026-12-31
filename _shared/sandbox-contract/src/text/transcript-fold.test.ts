@@ -1107,6 +1107,27 @@ describe("TranscriptFold with a clock", () => {
         expect(fold.rows[1]?.tools?.[0]).toMatchObject({ input: '{"prompt":"look"}', startedAt: SENT_AT + 2000 });
     });
 
+    // A row opens on its first thought or call, twenty minutes before the words it led to at worst: they carry their own moment,
+    // and so does the patch that brings the first of them, so a window drawing the run holds what the record will.
+    it("stamps when a row's words began, once, where a step opened the row before them", () => {
+        const fold = new TranscriptFold(openingOf("run"), ticking());
+        fold.apply({ kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "completed", target: "pnpm test" });
+        const drawn = structuredClone(fold.rows);
+        const said = [{ kind: "delta", text: "All " }, { kind: "delta", text: "pass." }].flatMap((event) => fold.apply(event as AgentEvent));
+        expect(said).toEqual([
+            { op: "text", index: 1, text: "All ", at: fold.rows[1]!.saidAt! },
+            { op: "text", index: 1, text: "pass." },
+        ]);
+        expect(fold.rows[1]!.saidAt).toBeGreaterThan(fold.rows[1]!.openedAt!);
+        expect(said.reduce(applyTranscriptPatch, drawn)).toEqual(fold.rows);
+        expect(TranscriptRowSchema.parse(fold.rows[1])).toEqual(fold.rows[1]!);
+
+        // Words that open their own row came when it did.
+        fold.apply({ kind: "text_end" });
+        fold.apply({ kind: "delta", text: "Done." });
+        expect(fold.rows[2]).toEqual({ role: "assistant", text: "Done.", openedAt: expect.any(Number) });
+    });
+
     it("keeps a daemon-written row's own moment, and never stamps a user's row", () => {
         const fold = new TranscriptFold(openingOf("go"), ticking());
         fold.note({ role: "notice", text: "kept", openedAt: 7 });

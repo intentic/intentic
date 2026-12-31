@@ -191,6 +191,14 @@ describe(`row ids`, () => {
         expect(patched.messages.map((message) => message.text)).toEqual([`fix it`, `switched`, `on it, now`]);
     });
 
+    it(`dates a row's words from their first patch, typed out or not`, () => {
+        const state = live([{ id: 1, role: `assistant`, text: ``, rowId: `a1`, openedAt: 5 }]);
+        for (const typed of [true, false]) {
+            const patched = applyPatch(state, { op: `text`, index: 0, rowId: `a1`, text: `on it`, at: 9 }, typed);
+            expect(applyPatch(patched, { op: `text`, index: 0, rowId: `a1`, text: `, now` }, typed).messages[0]).toMatchObject({ openedAt: 5, saidAt: 9 });
+        }
+    });
+
     it(`keeps a row's id through a redraw that changed its contents, and its object where nothing changed`, () => {
         const asked = { id: 4, role: `user` as const, text: `fix it`, rowId: `u1`, at: 0 };
         const answered = { id: 5, role: `assistant` as const, text: `on it`, rowId: `a1` };

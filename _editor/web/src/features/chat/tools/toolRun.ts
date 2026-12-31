@@ -1,6 +1,8 @@
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { TipRow } from "@intentic/ui";
+import { formatClock, formatElapsed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
+import type { TimeSpan } from "../../../models/conversations/transcript/rowTimes";
 import { delegates as startsSubagent } from "./toolPresentation";
 
 // Summary of a turn's tool-call run for its band on the spine (ChatTurnAsides.vue, ChatStepGroup.vue): how many
@@ -85,6 +87,15 @@ const KIND_LABELS = {
     reads: () => t(`chat.chatTurnAsides.kindReads`),
     other: () => t(`chat.chatTurnAsides.kindOther`),
 } satisfies Record<RunKind, () => string>;
+
+/** When a stretch of steps ran and how long it took, as a line of its band's hover card; none for steps nobody timed. */
+export const spanRows = (span: TimeSpan | undefined): TipRow[] => {
+    if (span === undefined) {
+        return [];
+    }
+    const [from, to] = [formatClock(span.from), formatClock(span.to)];
+    return [{ label: from === to ? from : `${from}–${to}`, value: formatElapsed((span.to - span.from) / 1000) }];
+};
 
 /** The run's count broken into what its calls did, for the band's hover card. */
 export const kindRows = (run: ToolRun, maker: boolean): TipRow[] =>

@@ -11,6 +11,7 @@ import { timeSpentWords } from "../../../../models/conversations/transcript/sand
 import { timeSlicesOf } from "../../../../models/conversations/transcript/turnTimeSplit";
 import { choiceName } from "../../../../models/harness/harnessProfile";
 import { noticePartsOf } from "./noticeParts";
+import ChatClock from "../asides/ChatClock.vue";
 import ChatTurnStatus from "../ChatTurnStatus.vue";
 import NoticeRow from "./NoticeRow.vue";
 import { sliceFill } from "./noticeTimeLook";
@@ -123,7 +124,7 @@ const listId = useId();
 <template>
     <!-- A turn still running whose only row so far says where an earlier run's time went has nothing to say yet. -->
     <div v-if="working || ending || count > 0" class="chat-meta flex w-full min-w-0 flex-col" data-notice-receipt>
-        <div class="flex min-h-7 min-w-0 items-center gap-x-2 text-2xs text-subtle">
+        <div class="chat-clock-host flex min-h-7 min-w-0 items-center gap-x-2 text-2xs text-subtle">
             <ChatTurnStatus v-if="working" />
             <template v-else-if="ending">
                 <span class="chat-mark"><Icon :name="ending.icon" class="text-xs" :class="ending.icon === `stop` ? `text-subtle` : toneInk(`success`)" /></span>
@@ -155,7 +156,12 @@ const listId = useId();
                 <!-- Two short words in every language: kept whole, so a narrow chat cuts the land's line before it. -->
                 <span class="shrink-0" data-notice-receipt-profile>{{ ranAs }}</span>
             </template>
-            <span class="min-w-1 flex-1" />
+            <!-- When it ended, to a pointer on the line. Only the room left over is its: where there is not enough it wraps out of
+                 sight, rather than cutting the words beside it short for a time nobody has asked for. -->
+            <span class="flex h-lh min-w-1 flex-1 flex-wrap overflow-hidden">
+                <i class="w-0" aria-hidden="true"></i>
+                <ChatClock v-if="ending" :at="receipt.endedAt" />
+            </span>
             <!-- Its plate ends at the column's edge: past it is the reader's gutter, where the fork mark stands (ChatForkCut). -->
             <button
                 v-if="count > 0"
