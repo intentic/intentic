@@ -10,7 +10,6 @@ import {
     START_LOCATION,
 } from "vue-router";
 import { FLOATING_PANELS, HOME_SEGMENT, legacySandbox, SANDBOX_SEGMENT, TOP_PAGES, topPath } from "@intentic/sandbox-contract/app-routes";
-import { asyncView } from "../components/asyncView";
 import { conversationRedirect, linkedConversation } from "./conversationLink";
 import { requireAuth, resolveUser, unavailable } from "./sessionGuard";
 import { setupRoutes } from "./setupRoutes";
