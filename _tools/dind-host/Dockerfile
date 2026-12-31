@@ -10,8 +10,9 @@ FROM docker:29.8.1-dind@sha256:3f3c01aaaebf7cce837356b688b7c059a4749f10bd7660dec
 LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 
 # openssh: the SSH transport. openssl/iproute2: required by the host (`ip route`) and komodo (`openssl
-# rand`) providers. docker-cli-compose: the komodo provider runs `docker compose up -d`.
-RUN apk add --no-cache openssh openssh-server openssl iproute2 docker-cli-compose \
+# rand`) providers. docker-cli-compose: the komodo provider runs `docker compose up -d`. --upgrade with the client named:
+# the base image has one, and Alpine's newer server refuses to be installed beside an older client.
+RUN apk add --no-cache --upgrade openssh openssh-client-default openssh-server openssl iproute2 docker-cli-compose \
     && ssh-keygen -A \
     && mkdir -p /root/.ssh /run/sshd \
     && chmod 700 /root/.ssh \

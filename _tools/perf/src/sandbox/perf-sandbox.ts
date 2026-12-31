@@ -21,7 +21,7 @@ const USAGE = `perf:sandbox [--image <ref>] [--checkout] [--parts <list>] [--onl
 
   --image <ref>    the sandbox image (${RELEASED}, or PERF_SANDBOX_IMAGE)
   --checkout       runs this checkout's built daemon and netd over the image's own, as a dev sandbox does
-  --parts <list>   switches on rebuilt parts of the daemon: all, or names with commas (or PERF_SANDBOX_PARTS)
+  --parts <list>   rebuilt parts of the daemon to switch: -name keeps one off, none all of them (or PERF_SANDBOX_PARTS)
 
   scenarios:
 ${SANDBOX_SCENARIOS.map(({ name, about }) => `    ${name.padEnd(12)} ${about}`).join("\n")}
@@ -80,7 +80,7 @@ try {
     await cleanUp();
 }
 
-const subject = `${image} (${version})${checkout ? " with this checkout's daemon" : ""}${parts === "" ? "" : `, parts on: ${parts}`}`;
+const subject = `${image} (${version})${checkout ? " with this checkout's daemon" : ""}${parts === "" ? "" : `, parts: ${parts}`}`;
 const jsonFile = flag("--json");
 if (jsonFile !== undefined) {
     mkdirSync(dirname(jsonFile), { recursive: true });

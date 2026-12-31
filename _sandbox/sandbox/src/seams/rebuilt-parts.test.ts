@@ -16,4 +16,9 @@ describe("rebuilt", () => {
         expect(rebuilt("filesd", "-filesd", ["filesd"])).toBe(false);
         expect(rebuilt("store-thread", "-filesd", ["store-thread"])).toBe(true);
     });
+
+    it("keeps every part off but those named for `none`", () => {
+        expect(REBUILT_PARTS.filter((part) => rebuilt(part, "none", REBUILT_PARTS))).toEqual([]);
+        expect(REBUILT_PARTS.filter((part) => rebuilt(part, "none,filesd", REBUILT_PARTS))).toEqual(["filesd"]);
+    });
 });

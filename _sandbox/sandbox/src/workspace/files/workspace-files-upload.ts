@@ -1,5 +1,5 @@
 import { constants, createWriteStream } from "node:fs";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -23,9 +23,11 @@ export const writeWorkspaceFileStream = async (absPath: string, body: ReadableSt
     await writeStreamCounted(Readable.fromWeb(nodeStream(body)), absPath, () => limit - offset, offset);
 };
 
-// Pipes a Node readable to absPath, throwing UploadTooLargeError and removing the partial file once written bytes pass
-// remaining(). Over a file already there it lands beside it first and is copied in once whole, so a body cut off mid-way
-// (a dropped connection, one over the cap) leaves that file as it was; the copy keeps its mode, owner and links.
+// Pipes a Node readable to absPath, throwing UploadTooLargeError once written bytes pass remaining(). It lands beside its
+// name and takes it once whole, so a body cut off mid-way (a dropped connection, one over the cap) leaves what stands
+// there as it was. That holds for a new file too (2026-12-31): written under its own name, one whose connection dropped
+// was still being written as the retry finished, and took the retry's file away with its own. Over a file already there
+// it is copied in, which keeps that file's mode, owner and links.
 // The archive extractor passes a shrinking budget so the cap spans the whole tar, not each entry.
 export const writeStreamCounted = async (source: Readable, absPath: string, remaining: () => number, offset = 0): Promise<number> => {
     let written = 0;
@@ -45,19 +47,13 @@ export const writeStreamCounted = async (source: Readable, absPath: string, rema
         await pipeline(source, counter, createWriteStream(absPath, { flags: "r+", start: offset }));
         return written;
     }
-    const replacing = await pathExists(absPath);
-    const target = replacing ? stagingOf(absPath) : absPath;
+    const staged = stagingOf(absPath);
     try {
-        await pipeline(source, counter, createWriteStream(target));
-        if (replacing) {
-            await copyFile(target, absPath, constants.COPYFILE_FICLONE);
-        }
-    } catch (error) {
-        await rm(target, { force: true });
-        throw error;
+        await pipeline(source, counter, createWriteStream(staged));
+        await ((await pathExists(absPath)) ? copyFile(staged, absPath, constants.COPYFILE_FICLONE) : rename(staged, absPath));
+        return written;
+    } finally {
+        // Not there any more where it was renamed.
+        await rm(staged, { force: true });
     }
-    if (replacing) {
-        await rm(target, { force: true });
-    }
-    return written;
 };

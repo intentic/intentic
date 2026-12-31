@@ -1,9 +1,9 @@
 # Update a sandbox and roll back
 
-Take a new release without losing your files, and go back to the version before if it is worse.
+Take a new release without losing your files, and go back if it is worse.
 
 1. Open **Sandbox ▸ Overview**. The card says **Update available**, or **Update ready to apply** once it has downloaded.
-2. Press **Update now**. On your own machine the restart takes about 30 seconds.
+2. Press **Update now**. Most take seconds and leave what you run alone. Others restart the whole sandbox, about 30 seconds.
 3. To go back, press **Having trouble?** on the card, then **Roll back**.
 
 ## What an update never breaks

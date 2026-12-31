@@ -16247,7 +16247,7 @@
             "confirmBody": "It's restored there from the backup made {ago}. Work done since then stays on {from}, and that copy goes on standby when its computer is back. You can go back later.",
             "takeOver": "Take over",
             "hint": {
-                "title": "You press once, and it runs on another computer from its newest backup",
+                "title": "One press moves it to another computer",
                 "lost": "Its computer is lost",
                 "press": "You press",
                 "runs": "Runs there"
@@ -16970,7 +16970,7 @@
                 "notSent": "Not sent"
             },
             "silence": {
-                "title": "Sent to your phone and browsers, or by mail where none of them can be reached",
+                "title": "Told on your phone, or by mail",
                 "lost": "Lost",
                 "told": "You're told",
                 "meant": "Switched off or asleep",

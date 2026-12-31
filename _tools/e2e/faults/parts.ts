@@ -1,16 +1,17 @@
-import { REBUILT_PARTS, type RebuiltPart } from "../../../_sandbox/sandbox/src/seams/rebuilt-parts.js";
+import { REBUILT_PARTS, rebuilt, type RebuiltPart } from "../../../_sandbox/sandbox/src/seams/rebuilt-parts.js";
 
 export type { RebuiltPart };
 
-/** The parts a run switches on beyond what the image has on by itself, read as the daemon reads them (rebuilt-parts.ts). */
+const WORDS: readonly string[] = ["all", "none", ...REBUILT_PARTS, ...REBUILT_PARTS.map((part) => `-${part}`)];
+
+/** The parts on in a run that asks for `asked`, those this build has on by itself among them. */
 export const partsOn = (asked: string): ReadonlySet<RebuiltPart> => {
-    const words = asked
+    const unknown = asked
         .split(",")
         .map((word) => word.trim())
-        .filter((word) => word !== "");
-    const unknown = words.map((word) => word.replace(/^-/u, "")).filter((name) => name !== "all" && !REBUILT_PARTS.some((part) => part === name));
+        .filter((word) => word !== "" && !WORDS.includes(word));
     if (unknown.length > 0) {
         throw new Error(`no rebuilt part is called ${unknown.join(", ")}; there are ${REBUILT_PARTS.join(", ")}`);
     }
-    return new Set(REBUILT_PARTS.filter((part) => !words.includes(`-${part}`) && (words.includes("all") || words.includes(part))));
+    return new Set(REBUILT_PARTS.filter((part) => rebuilt(part, asked)));
 };

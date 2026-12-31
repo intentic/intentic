@@ -1,5 +1,4 @@
 import inspector from "node:inspector";
-import { z } from "zod";
 import { RUNNING_UNIT } from "./thread-wire.js";
 import { ownerOfPath, pathOfUrl, type UnitPaths } from "./unit-paths.js";
 
@@ -9,12 +8,11 @@ import { ownerOfPath, pathOfUrl, type UnitPaths } from "./unit-paths.js";
 
 const NAMED_WITHIN_MS = 1_000;
 
-const AttachedSchema = z.object({ sessionId: z.string(), workerInfo: z.object({ workerId: z.string() }) });
-const ReceivedSchema = z.object({ sessionId: z.string(), message: z.string() });
-const MessageSchema = z.object({ id: z.number().optional(), method: z.string().optional(), params: z.unknown().optional(), result: z.unknown().optional() });
-const ScriptSchema = z.object({ scriptId: z.string(), url: z.string() });
-const PausedSchema = z.object({ callFrames: z.array(z.object({ callFrameId: z.string(), location: z.object({ scriptId: z.string() }) })) });
-const EvaluatedSchema = z.object({ result: z.object({ value: z.string().optional() }) });
+// What the attached thread says, of what is asked of it here.
+type Said =
+    | { readonly method: "Debugger.scriptParsed"; readonly params: inspector.Debugger.ScriptParsedEventDataType }
+    | { readonly method: "Debugger.paused"; readonly params: inspector.Debugger.PausedEventDataType }
+    | { readonly method?: undefined; readonly id: number; readonly result?: Partial<inspector.Debugger.EvaluateOnCallFrameReturnType> };
 
 const ENABLE = 1;
 const PAUSE = 2;
@@ -37,12 +35,12 @@ export const unitRunningOn = (threadId: number, units: readonly UnitPaths[]): Pr
             resolve(owner);
         };
         const heard = (raw: string): void => {
-            const message = MessageSchema.parse(JSON.parse(raw));
+            // SAFETY: V8's own inspector in this process wrote it. No schema: they would be the most this thread holds.
+            const message = JSON.parse(raw) as Said;
             if (message.method === "Debugger.scriptParsed") {
-                const script = ScriptSchema.parse(message.params);
-                scripts.set(script.scriptId, script.url);
+                scripts.set(message.params.scriptId, message.params.url);
             } else if (message.method === "Debugger.paused") {
-                const { callFrames } = PausedSchema.parse(message.params);
+                const { callFrames } = message.params;
                 for (const { location } of callFrames) {
                     const path = pathOfUrl(scripts.get(location.scriptId) ?? "");
                     const owner = path === undefined ? undefined : ownerOfPath(units, path);
@@ -57,22 +55,21 @@ export const unitRunningOn = (threadId: number, units: readonly UnitPaths[]): Pr
                     expression: `globalThis[Symbol.for(${JSON.stringify(RUNNING_UNIT)})]?.()`,
                     returnByValue: true,
                 });
-            } else if (message.id === ASK) {
-                named(EvaluatedSchema.safeParse(message.result).data?.result.value);
+            } else if (message.method === undefined && message.id === ASK) {
+                const value: unknown = message.result?.result?.value;
+                named(typeof value === "string" ? value : undefined);
             }
         };
         session.on("NodeWorker.attachedToWorker", ({ params }) => {
-            const attached = AttachedSchema.parse(params);
-            if (attached.workerInfo.workerId === String(threadId)) {
-                target = attached.sessionId;
+            if (params.workerInfo.workerId === String(threadId)) {
+                target = params.sessionId;
                 send(ENABLE, "Debugger.enable");
                 send(PAUSE, "Debugger.pause");
             }
         });
         session.on("NodeWorker.receivedMessageFromWorker", ({ params }) => {
-            const received = ReceivedSchema.parse(params);
-            if (received.sessionId === target) {
-                heard(received.message);
+            if (params.sessionId === target) {
+                heard(params.message);
             }
         });
         session.connect();

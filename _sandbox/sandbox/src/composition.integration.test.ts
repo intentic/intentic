@@ -102,7 +102,7 @@ test("the conversation database is written by its own thread only where that par
     const fires: string[][] = [];
     const written: number[] = [];
     try {
-        for (const [run, parts] of ["", "store-thread", "-store-thread"].entries()) {
+        for (const [run, parts] of ["none", "store-thread", "-store-thread"].entries()) {
             stubEnv("INTENTIC_REBUILT_PARTS", parts);
             const composer = createServices({ ...testConfig, workspaceRoot, historyRoot: history }, pino({ level: "silent" }), NO_LOG_FILES);
             await composer.turnJournal.recordFire({ kind: "automation", automationId: "nightly", conversationId: `run-${run}`, startedAt: run, attempts: 0 });

@@ -105,7 +105,7 @@ const running = async (world: FilesWorld, runDir: string, options: { readonly pa
     };
     const place: FilesPlace = {
         ...world,
-        beside: options.parts !== "",
+        beside: options.parts !== "none",
         send: (path, init, onLoopback = false) => fetch(`http://127.0.0.1:${onLoopback ? loopback : port}${path}`, init),
     };
     const stop = async (): Promise<void> => {
@@ -115,7 +115,7 @@ const running = async (world: FilesWorld, runDir: string, options: { readonly pa
     };
     try {
         await until("the daemon to serve", async () => (await as(place, "owner", "/workspace/raw?path=web/index.html")).status === 200);
-        if (options.parts !== "" && options.filesd === undefined) {
+        if (options.parts !== "none" && options.filesd === undefined) {
             await until(
                 "filesd to serve",
                 async () => (await as(place, "owner", "/workspace/raw?path=web/index.html")).headers.get(BY_THE_DAEMON) === null,
@@ -144,7 +144,7 @@ beforeAll(async () => {
     world = await filesWorld();
     // One after the other: both have the same history, and only one can make its databases.
     beside = await running(world, join(world.history, "run-beside"), { parts: "filesd" });
-    alone = await running(world, join(world.history, "run-alone"), { parts: "" });
+    alone = await running(world, join(world.history, "run-alone"), { parts: "none" });
 }, 90_000);
 afterAll(async () => {
     await Promise.all([beside?.stop(), alone?.stop()]);
@@ -379,7 +379,8 @@ test.skipIf(!built.runs)(
         >[3]).catch(() => undefined);
         await begun.promise;
         await sleep(300);
-        expect((await readdir(join(place.root, "web"))).filter((name) => name.includes("again"))).toEqual([]);
+        // On a disk that keeps no file without a name, what has arrived is there under a hidden one.
+        expect((await readdir(join(place.root, "web"))).filter((name) => name.startsWith("again"))).toEqual([]);
         const second = await as(place, "owner", upload, { method: "POST", body: "all of it" });
         expect([second.status, isBeside(second), await readFile(path, "utf8")]).toEqual([200, true, "all of it"]);
         stopped.abort();
@@ -436,7 +437,10 @@ test.skipIf(!built.runs)(
         } finally {
             await slow.stop();
         }
-        expect((await readdir(join(place.root, "web"))).filter((name) => name.includes("slow-"))).toEqual([]);
+        await until(
+            "nothing of them to be left",
+            async () => !(await readdir(join(place.root, "web"))).some((name) => name.includes("slow-")),
+        );
     },
     60_000,
 );

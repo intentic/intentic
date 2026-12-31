@@ -16247,7 +16247,7 @@
             "confirmBody": "Er wird dort aus dem Backup von {ago} wiederhergestellt. Spätere Arbeit bleibt auf {from}; diese Kopie geht in den Standby, wenn der Rechner zurück ist. Du kannst später zurückkehren.",
             "takeOver": "Übernehmen",
             "hint": {
-                "title": "Einmal drücken, und er läuft aus dem neuesten Backup auf einem anderen Rechner",
+                "title": "Ein Druck bringt ihn auf einen anderen Rechner",
                 "lost": "Sein Rechner ist weg",
                 "press": "Du drückst",
                 "runs": "Läuft dort"
@@ -16970,7 +16970,7 @@
                 "notSent": "Nicht gesendet"
             },
             "silence": {
-                "title": "An dein Telefon und deine Browser, sonst per E-Mail",
+                "title": "Aufs Telefon oder per E-Mail",
                 "lost": "Verloren",
                 "told": "Du erfährst es",
                 "meant": "Ausgeschaltet oder im Ruhezustand",

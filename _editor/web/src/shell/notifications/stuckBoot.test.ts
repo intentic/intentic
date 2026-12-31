@@ -27,14 +27,14 @@ afterEach(() => {
     setDaemonBoot(undefined);
 });
 
-it(`names the step and what works meanwhile, over a workspace on screen, until it is put away`, () => {
+it(`names the step over a workspace on screen, until it is put away`, () => {
     setDaemonBoot({ ready: false, startedAt: 0, steps: [step], areas });
     expect(cards()).toEqual([]);
 
     setDaemonBoot({ ready: false, startedAt: 0, steps: [{ ...step, overdue: true }], areas });
     expect(cards()[0]).toMatchObject({
         tone: `warning`,
-        detail: `Stuck on “Preparing the workspace repo”. Files, terminals and settings work meanwhile. If it stays like this, restart the sandbox.`,
+        detail: `Stuck on “Preparing the workspace repo”. If it stays like this, restart the sandbox.`,
     });
     // A page the gate stands in front of: the gate says it.
     gated.value = true;
@@ -43,9 +43,4 @@ it(`names the step and what works meanwhile, over a workspace on screen, until i
 
     cards()[0]?.dismiss?.();
     expect(cards()).toEqual([]);
-});
-
-it(`promises nothing where a daemon that opens all at once is stuck`, () => {
-    setDaemonBoot({ ready: false, startedAt: 0, steps: [{ ...step, overdue: true }] });
-    expect(cards()[0]?.detail).toBe(`Stuck on “Preparing the workspace repo”. If it stays like this, restart the sandbox.`);
 });

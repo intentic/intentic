@@ -25,7 +25,7 @@ Performance checks that count work instead of timing it, the cost of a whole san
 ```sh
 pnpm perf:instr      # --only <name>, --runs 3
 pnpm perf:browser
-pnpm perf:sandbox    # --image <ref>, --checkout, --parts all, --only <name>, --json <file>
+pnpm perf:sandbox    # --image <ref>, --checkout, --parts none, --only <name>, --json <file>
 pnpm perf:mobile     # --app, --rail, --only, --runs, --cpu, --rows, --latency, --settle, --crowded, --replay, --profile, --dist
 pnpm perf:chat       # --rows, --phone, --stream-ms, --profile, --dist
 gh workflow run perf-record.yml -f track=browser   # instr, browser, sandbox or all

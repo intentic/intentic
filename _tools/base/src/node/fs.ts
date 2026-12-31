@@ -80,7 +80,9 @@ export const renameOver = async (from: string, to: string, attempts = RENAME_ATT
 // name is random rather than counted.
 // Beside the target, so the rename stays on one filesystem; the leading dot keeps a watcher's path table from
 // prefix-matching the target.
-export const stagingOf = (path: string): string => join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
+// It carries the start of the target's name, never all of a long one: a name may be 255 bytes, and a character up to four.
+const STAGING_NAME_CHARS = 50;
+export const stagingOf = (path: string): string => join(dirname(path), `.${basename(path).slice(0, STAGING_NAME_CHARS)}.${randomBytes(6).toString("hex")}.tmp`);
 
 type FileHandle = Awaited<ReturnType<typeof open>>;
 

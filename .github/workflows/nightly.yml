@@ -999,8 +999,7 @@ jobs:
 
   # What a whole sandbox costs, read off throwaway containers of this commit's image: its memory, its CPU per GB, and how
   # long it stops answering for on a slow disk or after its daemon dies. Budgets fail it, as in the two jobs above
-  # (_tools/perf/src/sandbox/sandbox-budgets.ts). Measured as a release would run, then with every rebuilt part of the
-  # daemon switched on (_sandbox/sandbox/src/seams/rebuilt-parts.ts).
+  # (_tools/perf/src/sandbox/sandbox-budgets.ts).
   perf-sandbox:
     if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'perf-sandbox' }}
     runs-on: [self-hosted, intentic]
@@ -1031,8 +1030,6 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
       - run: pnpm build:sandbox "$PERF_SANDBOX_IMAGE"
       - run: pnpm perf:sandbox --json .cache/sandbox/as-released.json
-      - run: pnpm perf:sandbox --parts all --json .cache/sandbox/all-parts.json
-        if: ${{ !cancelled() }}
       - uses: ./.github/actions/upload-artifact-retry
         if: ${{ !cancelled() }}
         with:
@@ -1046,7 +1043,7 @@ jobs:
   # is changed and it holds from then on.
   #
   # Against this commit's image, as the e2e job builds it: as a release would run, then with every rebuilt part of the
-  # daemon switched on, which is what decides when a part may be on for everyone.
+  # daemon off (_sandbox/sandbox/src/seams/rebuilt-parts.ts), since what they replaced is still the way back from one.
   faults:
     if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'faults' }}
     runs-on: [self-hosted, intentic]
@@ -1075,7 +1072,7 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
       - run: pnpm build:sandbox "$FAULTS_IMAGE"
       - run: pnpm e2e:faults --json .cache/faults/as-released.json
-      - run: pnpm e2e:faults --parts all --json .cache/faults/all-parts.json
+      - run: pnpm e2e:faults --parts none --json .cache/faults/parts-off.json
         if: ${{ !cancelled() }}
       - uses: ./.github/actions/upload-artifact-retry
         if: ${{ !cancelled() }}

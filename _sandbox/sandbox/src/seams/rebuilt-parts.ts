@@ -1,7 +1,8 @@
 // THE PARTS OF THE SANDBOX BEING REBUILT (2026-12-31), after the reliability architecture the workspace keeps in its research.
-// Everything on main is released to every sandbox within hours, and these parts hold people's work, so each lands
-// switched off beside what it replaces and is switched on once the fault suite (_tools/e2e/faults) passes with all of
-// them together. A part that stays on for good loses its line here and the code it replaced; this file goes with the last.
+// Everything on main is released to every sandbox within hours, and these parts hold people's work, so each landed
+// switched off beside what it replaces. They went on together on 2026-12-31, once the fault suite (_tools/e2e/faults) and
+// the budget (_tools/perf, sandbox-budgets.ts) held with all of them. What each replaced stays for some releases as the
+// way back; then a part loses its line here and that code, and this file goes with the last.
 
 export const REBUILT_PARTS = [
     // The conversation database in memory, written by a thread of its own (part 1).
@@ -21,10 +22,10 @@ export const REBUILT_PARTS = [
 export type RebuiltPart = (typeof REBUILT_PARTS)[number];
 
 // On in every released sandbox.
-const ON: readonly RebuiltPart[] = [];
+const ON: readonly RebuiltPart[] = REBUILT_PARTS;
 
-// Comma-separated parts to switch on as well, `all` for every one, `-<part>` to keep one off that is on by default. For
-// tests, the fault suite and trying one sandbox: `docker run -e INTENTIC_REBUILT_PARTS=all`.
+// Comma-separated: `-<part>` keeps one off, `none` every one but those named, `<part>` or `all` switches on what is off by
+// default. For tests, the fault suite and going back in one sandbox: `docker run -e INTENTIC_REBUILT_PARTS=-filesd`.
 const REBUILT_PARTS_ENV = "INTENTIC_REBUILT_PARTS";
 
 const named = (value: string | undefined): readonly string[] =>
@@ -39,5 +40,5 @@ export const rebuilt = (part: RebuiltPart, asked: string | undefined = process.e
     if (parts.includes(`-${part}`)) {
         return false;
     }
-    return parts.includes("all") || parts.includes(part) || on.includes(part);
+    return parts.includes("all") || parts.includes(part) || (on.includes(part) && !parts.includes("none"));
 };

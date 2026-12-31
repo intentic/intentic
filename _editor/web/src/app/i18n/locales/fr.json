@@ -16247,7 +16247,7 @@
             "confirmBody": "Il y est restauré depuis la sauvegarde faite {ago}. Le travail fait depuis reste sur {from}, et cette copie passe en veille au retour de l’ordinateur. Vous pourrez revenir plus tard.",
             "takeOver": "Prendre le relais",
             "hint": {
-                "title": "Vous appuyez une fois et il tourne ailleurs depuis sa dernière sauvegarde",
+                "title": "Un appui le fait passer sur un autre ordinateur",
                 "lost": "Son ordinateur est perdu",
                 "press": "Vous appuyez",
                 "runs": "Il tourne là-bas"
@@ -16970,7 +16970,7 @@
                 "notSent": "Non envoyé"
             },
             "silence": {
-                "title": "Sur votre téléphone et vos navigateurs, sinon par e-mail",
+                "title": "Sur votre téléphone ou par e-mail",
                 "lost": "Perdu",
                 "told": "Vous êtes prévenu",
                 "meant": "Éteint ou en veille",

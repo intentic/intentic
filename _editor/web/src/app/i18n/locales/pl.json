@@ -15102,7 +15102,7 @@
             "confirmBody": "Zostanie tam przywrócony z kopii zrobionej {ago}. Późniejsza praca zostaje na: {from}, a tamta kopia przejdzie w tryb gotowości, gdy komputer wróci. Potem możesz wrócić.",
             "takeOver": "Przejmij",
             "hint": {
-                "title": "Naciskasz raz i działa na innym komputerze z najnowszej kopii",
+                "title": "Jedno naciśnięcie przenosi go na inny komputer",
                 "lost": "Komputer przepadł",
                 "press": "Naciskasz",
                 "runs": "Działa tam"
@@ -15825,7 +15825,7 @@
                 "notSent": "Nie wysyła"
             },
             "silence": {
-                "title": "Na telefon i do przeglądarek, a gdy żadne nie działa, pocztą",
+                "title": "Na telefon albo pocztą",
                 "lost": "Przepadł",
                 "told": "Dostajesz wiadomość",
                 "meant": "Wyłączony lub uśpiony",

@@ -2,6 +2,7 @@
 # Nightly update drill: on a clean dind host, verify /work and /history sentinels survive update and explicit rollback.
 # Inject boot failure and post-ready crashes to assert parked-container restore and probation rollback, including recorded outcomes.
 # Use distinct image IDs even when stable/latest coincide; the target's daemon bytes stay unchanged except for explicit fault settings.
+# Every one of them asks for a new container: a release that leaves the container running has a drill of its own (verify-program-switch.sh).
 # Direct-token setup is hermetic; connect.sh comes from the site tree and IC_BIN from this checkout. Installer bytes have a separate drill.
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
@@ -13,10 +14,11 @@ ROOT="$(repo_root)"
 
 START_IMAGE="${START_IMAGE:-ghcr.io/intentic/sandbox:stable}"
 UPDATE_IMAGE="${UPDATE_IMAGE:-ghcr.io/intentic/sandbox:latest}"
-# The images step 0 derives from the target, inside the host. The marker is those bytes under a label; the other two
+# The images step 0 derives inside the host. The first two are the published ones, told to be swapped for as a whole; the other two
 # are the shape of a genuinely bad release, made from the daemon :latest ships so it is that daemon's hook they turn
 # on: one dies at boot before it converges the stored files, one comes up, passes the health check, and exits 20
 # seconds later, every time.
+OWNERS_IMAGE="intentic-sandbox:update-drill-from"
 DRILL_IMAGE="intentic-sandbox:update-drill"
 CRASH_AT_BOOT_IMAGE="intentic-sandbox:update-drill-crash-at-boot"
 CRASH_AFTER_READY_IMAGE="intentic-sandbox:update-drill-crash-after-ready"
@@ -40,7 +42,7 @@ cleanup() {
     # whose storage outlives it keeps nothing of this run's. `docker exec`, not in_host: this also runs when the
     # host never started. Bounded, because it asks the host's own daemon, and one wedged mid-drill must not keep
     # the host below from being removed.
-    timeout 60 docker exec "$HOST_CONTAINER" docker rmi -f "$CRASH_AT_BOOT_IMAGE" "$CRASH_AFTER_READY_IMAGE" "$DRILL_IMAGE" >/dev/null 2>&1 || true
+    timeout 60 docker exec "$HOST_CONTAINER" docker rmi -f "$CRASH_AT_BOOT_IMAGE" "$CRASH_AFTER_READY_IMAGE" "$DRILL_IMAGE" "$OWNERS_IMAGE" >/dev/null 2>&1 || true
     # -v takes the host's anonymous /var/lib/docker volume with it (lib/dind-host.sh).
     docker rm -fv "$HOST_CONTAINER" >/dev/null 2>&1 || true
     rm -rf "$WORK"
@@ -56,7 +58,6 @@ docker cp "$ROOT/_hosts/ic/dist-bin/ic-linux-amd64" "$HOST_CONTAINER:/root/ic"
 in_host chmod +x /root/ic
 docker cp "$ROOT/_site/site/public/scripts/connect.sh" "$HOST_CONTAINER:/root/connect.sh"
 
-# If stable/latest resolve to one image, add a marker layer so update and rollback still exercise a real image change.
 # Use docker commit because this dind host has no buildx; preserve the target's entrypoint and CMD in every derivative.
 # Do not pass a command to docker create: even `true` would be committed as CMD and prevent the daemon from starting.
 derive_image() { # <from> <tag> <instruction>
@@ -67,6 +68,11 @@ derive_image() { # <from> <tag> <instruction>
 }
 echo "==> resolving $START_IMAGE and $UPDATE_IMAGE"
 for image in "$START_IMAGE" "$UPDATE_IMAGE"; do
+    # An image built here is loaded into the host as it is. A published one is pulled there: the copy here may be an older release's.
+    if [ "${image#*/}" = "$image" ] && docker image inspect "$image" >/dev/null 2>&1; then
+        docker save "$image" | docker exec -i "$HOST_CONTAINER" docker load -q
+        continue
+    fi
     # registry_retry, not image_pull: the dind host is created fresh above, so its image store cannot be
     # holding the half-unpacked layer that helper exists to drop.
     if ! registry_retry in_host docker pull -q "$image"; then
@@ -77,13 +83,12 @@ for image in "$START_IMAGE" "$UPDATE_IMAGE"; do
     fi
 done
 image_id_of() { in_host docker image inspect -f '{{.Id}}' "$1"; }
-if [ "$(image_id_of "$START_IMAGE")" = "$(image_id_of "$UPDATE_IMAGE")" ]; then
-    echo "    $UPDATE_IMAGE is the same image as $START_IMAGE — main has published nothing since the last"
-    echo "    promotion. Updating onto $DRILL_IMAGE instead: those bytes under a marker layer, so the drill"
-    echo "    still exercises a real move rather than asserting against a correct no-op."
-    derive_image "$UPDATE_IMAGE" "$DRILL_IMAGE" 'LABEL dev.intentic.update-drill=1'
-    UPDATE_IMAGE="$DRILL_IMAGE"
-fi
+# One image each even where stable is latest, so the drill always exercises a real move rather than a correct no-op.
+SWAPPED='ENV INTENTIC_REBUILT_PARTS=-switch-in-place'
+derive_image "$START_IMAGE" "$OWNERS_IMAGE" "$SWAPPED"
+derive_image "$UPDATE_IMAGE" "$DRILL_IMAGE" "$SWAPPED"
+START_IMAGE="$OWNERS_IMAGE"
+UPDATE_IMAGE="$DRILL_IMAGE"
 
 # THE BUILDS THAT FAIL ON PURPOSE. A bad release has to get as far as the cutover for the restore and the probation
 # to be exercised at all. Step 5 used to update onto alpine, which cannot even print a run command, so ic refused it

@@ -20,6 +20,7 @@ const HERE = { sandbox: { vm: false, manager: undefined } };
 
 describe("whether the program may be switched", () => {
     test("only where the part is on, netd can, and the container is its own", () => {
+        process.env["INTENTIC_REBUILT_PARTS"] = "-switch-in-place";
         expect(switchesHere(HERE, true)).toBe(false);
         process.env["INTENTIC_REBUILT_PARTS"] = "switch-in-place";
         expect(switchesHere(HERE, true)).toBe(true);

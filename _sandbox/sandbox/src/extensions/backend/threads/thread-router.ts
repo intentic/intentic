@@ -1,7 +1,7 @@
 import { type IncomingMessage, request as send, type ServerResponse } from "node:http";
 import { errorMessage } from "@intentic/base/errors";
 import { within } from "@intentic/base/async";
-import { extensionOfPath } from "../backend-answers.js";
+import { extensionOfPath } from "../extension-of-path.js";
 import type { LiveRoom, ThreadHost } from "./thread-host.js";
 
 /* A REQUEST'S WAY TO THE THREAD ITS EXTENSION RUNS ON. Bytes are piped, never read. A request that finds its extension

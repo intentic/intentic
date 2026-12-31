@@ -14,7 +14,7 @@ export type Check<Part extends string = string> = Claim &
               readonly today: "fails";
               /** What makes it fail, for whoever reads the line without having seen the fault. */
               readonly because: string;
-              /** The switched-off parts of the daemon it holds with: named by whoever builds one, once this passes with it on. */
+              /** The rebuilt parts of the daemon it holds with, and fails without: named by whoever builds one, once this passes with it on. */
               readonly holdsWith?: readonly Part[];
           }
     );
@@ -76,7 +76,7 @@ export const lineOf = (
     judged: readonly Judged[],
     on: ReadonlySet<string>,
 ): string => {
-    const flip = on.size === 0 ? 'make its line today: "holds"' : `name the one of ${[...on].join(", ")} it takes in its holdsWith`;
+    const flip = on.size === 0 ? 'make its line today: "holds"' : `make its line today: "holds", or name the one of ${[...on].join(", ")} it takes in its holdsWith`;
     const said = (verdict: Verdict, words: string): readonly string[] =>
         judged.filter((one) => one.verdict === verdict).map((one) => `${words}${one.expect} (${one.saw})`);
     const parts = [...said("broke", "NO LONGER: "), ...said("fixed", `NOW HOLDS, so ${flip}: `), ...said("known", "not yet: "), ...said("held", "")];

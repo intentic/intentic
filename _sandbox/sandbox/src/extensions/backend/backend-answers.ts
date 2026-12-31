@@ -77,12 +77,6 @@ const answerPublic = async (extension: Answering, target: { readonly id: string;
     }
 };
 
-/** The extension a request is for, by its path; undefined for the host's own routes. */
-export const extensionOfPath = (pathname: string): string | undefined => {
-    const [, encoded] = /^\/(?:x|door|tools|approvals|fires|checks|apps|problems)\/([^/]+)/.exec(pathname) ?? [];
-    return encoded === undefined ? undefined : decodeURIComponent(encoded);
-};
-
 /**
  * The answer to a request for one extension's code, or a 404 for a path that names none. `loadedOr` names its loaded
  * code, or the refusal a reloading or absent backend answers with.

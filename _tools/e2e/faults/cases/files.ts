@@ -47,7 +47,8 @@ export const filesdKilled = faultCase({
 
 const DOWN_BYTES = 8 * 1024 ** 3;
 const UP_BYTES = 200 * 1024 ** 2;
-const UP_PER_SECOND = "40M";
+const UP_PER_SECOND = "10M";
+const STARTS_WITHIN_MS = 30_000;
 
 export const daemonKilledMidway = faultCase({
     name: "daemon-killed-midway",
@@ -68,15 +69,22 @@ export const daemonKilledMidway = faultCase({
         // Holes, so that it takes no disk and nothing but the way to the client limits it.
         await box.exec(`truncate -s ${String(DOWN_BYTES)} /work/large.bin`);
         const daemon = await box.daemon();
-        const download = hand
-            .download("/workspace/raw?path=large.bin")
-            .catch((error: unknown) => ({ status: 0, bytes: 0, ms: 0, why: String(error) }));
         const save = box
             .exec(
                 `head -c ${String(UP_BYTES)} /dev/zero | curl -s -o /dev/null -w '%{http_code}' --limit-rate ${UP_PER_SECOND} -H 'content-type: application/octet-stream' ` +
                     "--data-binary @- 'http://127.0.0.1:8787/workspace/upload?path=saved.bin'",
             )
             .catch(() => "0");
+        // Under way once some of it is on the disk, beside where it goes: curl reads all of it before it sends any.
+        const startsBy = Date.now() + STARTS_WITHIN_MS;
+        while ((await box.exec("find /work -maxdepth 1 -name '*saved.bin*' -size +0")).trim() === "") {
+            if (Date.now() > startsBy) {
+                throw new Error("nothing of the save reached the disk");
+            }
+        }
+        const download = hand
+            .download("/workspace/raw?path=large.bin")
+            .catch((error: unknown) => ({ status: 0, bytes: 0, ms: 0, why: String(error) }));
         await sleep(1_000);
         await hand.signal(daemon.pid, "SIGKILL");
         const [got, saved] = await Promise.all([download, save]);

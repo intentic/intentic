@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { diskTree } from "../disk-tree.testing.js";
 import { UploadTooLargeError, writeWorkspaceFileStream } from "./workspace-files-upload.js";
 
@@ -47,4 +48,35 @@ test("an upload over an existing file replaces it only once it is whole: cut off
     await writeWorkspaceFileStream(target, bodyOf("v2"), 1024);
     expect(await readFile(target, "utf8")).toBe("v2");
     expect(await readdir(dir)).toEqual(["report.docx"]);
+});
+
+// What the browser does over a dropped connection: it sends the file again while the first try is still here.
+test("a new file sent again keeps the second try, however late the first one ends", async () => {
+    const dir = await diskTree({});
+    const target = join(dir, "photo.jpg");
+    const first = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const cut = writeWorkspaceFileStream(target, new ReadableStream<Uint8Array>({ start: first.resolve }), 1024);
+    const controller = await first.promise;
+    controller.enqueue(new TextEncoder().encode("half of a pho"));
+    await waitFor(async () => expect(await readdir(dir)).toHaveLength(1));
+    // Nobody finds half a file under its name.
+    expect(await readdir(dir)).not.toContain("photo.jpg");
+
+    await writeWorkspaceFileStream(target, bodyOf("the whole photo"), 1024);
+    controller.error(new Error("connection reset"));
+    await expect(cut).rejects.toThrow("connection reset");
+
+    expect(await readFile(target, "utf8")).toBe("the whole photo");
+    expect(await readdir(dir)).toEqual(["photo.jpg"]);
+});
+
+test("a file whose name is as long as a name may be lands, and is saved over", async () => {
+    const dir = await diskTree({});
+    const name = `${"ż".repeat(125)}.docx`;
+    expect(Buffer.byteLength(name)).toBe(255);
+    for (const text of ["v1", "v2"]) {
+        await writeWorkspaceFileStream(join(dir, name), bodyOf(text), 1024);
+        expect(await readFile(join(dir, name), "utf8")).toBe(text);
+    }
+    expect(await readdir(dir)).toEqual([name]);
 });

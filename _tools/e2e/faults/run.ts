@@ -38,7 +38,7 @@ const USAGE = `e2e:faults [case...] [--image <ref>] [--checkout] [--parts <list>
 
   --image <ref>    the sandbox image to break (${RELEASED}, or FAULTS_IMAGE)
   --checkout       runs this checkout's built daemon and netd over the image's own, as a dev sandbox does
-  --parts <list>   switches on rebuilt parts: all, or names with commas, -name to keep one off (or FAULTS_PARTS)
+  --parts <list>   rebuilt parts to switch: -name keeps one off, none all of them, name switches one on (or FAULTS_PARTS)
   --jobs <n>       cases at once (4); the ones that time something always run alone
   --json <file>    what every check found, as data
 `;
@@ -185,7 +185,7 @@ try {
     const held = await heldImage(asked);
     const image = checkout ? await overlaidImage(held, repoRoot(import.meta.dirname), run) : held;
     const version = await versionIn(image, run);
-    const heading = `faults in ${asked} (${version})${checkout ? " with this checkout's daemon" : ""}${parts === "" ? "" : `, parts on: ${parts}`}`;
+    const heading = `faults in ${asked} (${version})${checkout ? " with this checkout's daemon" : ""}${parts === "" ? "" : `, parts: ${parts}`}`;
     process.stdout.write(`${heading}\n`);
     const results = await runAll(image);
     failed = results.filter(({ passed }) => !passed).length;

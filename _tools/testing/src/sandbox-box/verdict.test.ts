@@ -24,7 +24,7 @@ describe("a check that fails today", () => {
         expect(line()).toBe(
             '! case, one breaks. NOW HOLDS, so make its line today: "holds": the others go on (down 9 s); the daemon answers (always)',
         );
-        expect(line("store", "files")).toContain("name the one of store, files it takes in its holdsWith");
+        expect(line("store", "files")).toContain("make its line today: \"holds\", or name the one of store, files it takes in its holdsWith");
     });
 
     it("is a gate as soon as a part it holds with is on", () => {

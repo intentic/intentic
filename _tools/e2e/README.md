@@ -22,7 +22,7 @@ Playwright tests that drive the real web app in Chromium, a suite that breaks sa
 - The alignment check runs nightly only. Building a screen does not require it.
 - The skeleton checks need a running demo dev server, since they read the kit's source from it. A new page or sub-tab goes in `skeletons/surfaces.mts`.
 - A fault case says what has to go on. One that fails today says `today: "fails"` with the reason, and passes until it holds; then change its line to `"holds"`.
-- A check that holds only with a rebuilt part of the daemon on names the part in `holdsWith`.
+- A check that holds only with a rebuilt part of the daemon on names the part in `holdsWith`. All of them are on; `--parts none` runs what they replaced.
 - Demo-based runs start their own server unless you name one (`A11Y_DEMO_URL`, `ACCESS_DEMO_URL`, `--origin`).
 
 ## Key files
@@ -39,7 +39,7 @@ pnpm e2e:compat
 pnpm e2e:copies
 pnpm --filter @intentic/e2e e2e:backups --ic <binary>       # needs Docker; its own sandbox and folder, removed after
 pnpm --filter @intentic/e2e e2e:takeover --ic <binary> --image <ref> --database <url>   # needs Docker; its own computers, removed after
-pnpm e2e:faults       # needs Docker; <case...>, --list, --image <ref>, --checkout, --parts all, --json <file>
+pnpm e2e:faults       # needs Docker; <case...>, --list, --image <ref>, --checkout, --parts none, --json <file>
 pnpm e2e:mobile
 pnpm e2e:skeletons --origin=http://127.0.0.1:47146          # a first visit's placeholders
 pnpm e2e:skeletons:replay --origin=http://127.0.0.1:47146   # the remembered ones, on every page; --only, --width, --scheme, --shots=<dir>

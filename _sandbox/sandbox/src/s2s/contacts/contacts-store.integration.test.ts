@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueOnFile } from "@intentic/base/fs";
@@ -59,17 +59,18 @@ test("a contact being removed is read by nobody while the disk still has it", as
 test("a removal that could not be written gives the contact back", async () => {
     const written = join(root, s2sContactsDocument.path);
     await fileContactsStore(written).put(FAR);
-    // Reads, and cannot be replaced: the name of the copy a write goes to first is longer than the filesystem takes.
-    const path = join(root, "c".repeat(250));
-    copyFileSync(written, path);
+    // Reads, and cannot be replaced: the copy a write goes to first is made beside the file, and nothing can be made there.
+    const opened = openSync(written, "r");
+    const path = `/proc/self/fd/${String(opened)}`;
     const store = fileContactsStore(path);
     const release = heldDisk(path);
     const removing = store.remove(FAR.id);
     expect(await store.get(FAR.id)).toBeUndefined();
 
     release();
-    await expect(removing).rejects.toThrow("ENAMETOOLONG");
+    await expect(removing).rejects.toThrow("ENOENT");
     expect((await store.get(FAR.id))?.id).toBe(FAR.id);
+    closeSync(opened);
 });
 
 test("forgetting the wake secret of a contact that gave none writes nothing", async () => {

@@ -3,7 +3,6 @@ import { ref } from "vue";
 import { stuckBoot } from "../../client/sandbox/useDaemonBoot";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { pageArea } from "../../features/sandbox/gates/pageArea";
-import { stuckLine } from "../../features/sandbox/gates/wait/stuckWords";
 import { useSandboxGateState } from "../../features/sandbox/gates/workspaceShown";
 import type { RouteRead } from "../../lib/routes/links";
 import { hold } from "../../workbench/notifications/notifications";
@@ -25,7 +24,8 @@ export const holdStuckBoot = (route: () => RouteRead): void => {
             kind: `condition`,
             tone: `warning`,
             title: t(`sandbox.wait.stuckTitle`, { name: active.value?.name ?? `` }),
-            detail: `${stuckLine(stuck)} ${t(`sandbox.wait.stuckRestart`)}`,
+            // Not what works meanwhile, as the gate says it: the reader is on a page that does.
+            detail: `${t(`sandbox.wait.stuck`, { step: stuck.label })} ${t(`sandbox.wait.stuckRestart`)}`,
             dismiss: () => (dismissed.value = stuck.step),
         };
     });

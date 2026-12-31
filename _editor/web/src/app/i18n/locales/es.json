@@ -16247,7 +16247,7 @@
             "confirmBody": "Se restaura allí desde la copia hecha {ago}. El trabajo posterior queda en {from}, y esa copia pasa a la espera cuando vuelva el ordenador. Puedes volver más tarde.",
             "takeOver": "Tomar el relevo",
             "hint": {
-                "title": "Pulsas una vez y se ejecuta en otro ordenador desde su copia más reciente",
+                "title": "Una pulsación lo pasa a otro ordenador",
                 "lost": "Su ordenador se pierde",
                 "press": "Pulsas",
                 "runs": "Se ejecuta allí"
@@ -16970,7 +16970,7 @@
                 "notSent": "No se envía"
             },
             "silence": {
-                "title": "A tu teléfono y navegadores, o por correo si ninguno responde",
+                "title": "En tu teléfono o por correo",
                 "lost": "Perdido",
                 "told": "Te avisamos",
                 "meant": "Apagado o en reposo",

@@ -6,18 +6,17 @@ const only = (scenario: string, metric: string): Pick<Budget, "reads" | "value">
 });
 
 /**
- * What a whole sandbox may cost, after the reliability design's budget table (2026-12). Most limits there are ones the
- * daemon does not keep yet: `unmet` says where it stands and why. Times are read on a CI runner that has other work, so a
- * limit on where it stands today is wide: it fails on a sandbox that got worse, not on a busy morning.
+ * What a whole sandbox may cost, after the reliability design's budget table (2026-12). A limit the daemon does not keep
+ * yet says where it stands and why (`unmet`). Times are read on a CI runner that has other work, so a limit on where it
+ * stands today is wide: it fails on a sandbox that got worse, not on a busy morning.
  */
 export const SANDBOX_BUDGETS: readonly Budget[] = [
     {
         name: "slow-disk: the daemon's longest main-loop pause, ms",
         claim: "a slow disk never stops the daemon answering: nothing on its main loop waits for a sync",
         ...only("slow-disk", "loop.worstPauseMs"),
+        // 53 on 2026-12-31. With SQLite writing on the main loop it was 983 to 3,098, and in an owner's sandbox once 5.2 s.
         max: 100,
-        // 983 to 3,098 on 2026-12-31. In an owner's sandbox one pause was 5.2 s.
-        unmet: { today: 8_000, because: "SQLite writes the conversations database on the daemon's one thread, and its syncs come three in a row" },
     },
     {
         name: "idle: memory of the whole sandbox, kB",
@@ -49,14 +48,12 @@ export const SANDBOX_BUDGETS: readonly Budget[] = [
         ...only("daemon-kill", "files.gapMs"),
         // Ten reads' worth of the scenario's 50 ms, so one slow read is no gap.
         max: 500,
-        unmet: { today: 12_000, because: "the daemon itself reads every file it serves" },
     },
     {
         name: "download: CPU ms per GB",
         claim: "a file goes from the disk to the network without passing through JavaScript",
         ...only("download", "cpu.msPerGb"),
+        // 126 on 2026-12-31. Through Node it was 6,260 to 19,862, by the machine.
         max: 500,
-        // 6,260 to 7,415 on 2026-12-31 with other work on the machine; the reliability design read 4,500 on an idle one.
-        unmet: { today: 14_000, because: "Node copies the file out of the disk and into a socket to netd, which copies it once more" },
     },
 ];
