@@ -2,10 +2,11 @@
      its floor it tucks into a bar where it stood, wearing its name. A press on the bar, or drawing its edge back out, brings it
      back as it was left. -->
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch, watchPostEffect } from "vue";
+import { computed, nextTick, ref, shallowRef, useId, watch, watchPostEffect } from "vue";
 import ResizeSeam from "./ResizeSeam.vue";
 import { toAppPx, toScreenPx, uiLength } from "../../composables/appPixels.js";
 import { useT } from "../../i18n/index.js";
+import { turn } from "../../motion/turn.js";
 
 // A BAR RATHER THAN A BOOKMARK (the chat's, on the window's edge). This column stands between the shell's rail and the
 // page: a bookmark there would float over the page's own first words and beside the rail's icons read as one more of them.
@@ -117,15 +118,26 @@ const preview = (screenPx: number | undefined): void => {
 // Only a press slides the column in: one drawn out by its edge is already under the pointer.
 const arriving = ref(false);
 const focusBar = (): void => void nextTick(() => bar.value?.focus({ preventScroll: true }));
-const tuckAway = (): void => {
-    tucked.value = true;
-    focusBar();
-};
-const bringBack = (): void => {
-    arriving.value = true;
-    tucked.value = false;
-    void nextTick(() => column.value?.focus({ preventScroll: true }));
-};
+// By a press it slides out behind its edge as the page takes the room, and back in from it (../../motion/turn.ts). The
+// button pressed goes with the column, so the keyboard goes on to the bar that stands in for both.
+const panel = useId();
+const tuckAway = (): void =>
+    void turn(
+        () => {
+            tucked.value = true;
+            focusBar();
+        },
+        { panel },
+    );
+const bringBack = (): void =>
+    void turn(
+        () => {
+            arriving.value = true;
+            tucked.value = false;
+            void nextTick(() => column.value?.focus({ preventScroll: true }));
+        },
+        { panel },
+    );
 // Whatever tucks it away (the edge, a chord, the page itself), a keyboard that was in it goes on from the bar.
 watch(shut, (now) => {
     arriving.value &&= !now;
@@ -134,7 +146,7 @@ watch(shut, (now) => {
     }
 });
 
-defineExpose({ focusBar });
+defineExpose({ toggle: () => (shut.value ? bringBack() : tuckAway()) });
 </script>
 
 <template>
@@ -145,6 +157,7 @@ defineExpose({ focusBar });
             v-show="!shut"
             ref="column"
             tabindex="-1"
+            :data-turn-panel="`${panel}@left`"
             class="relative flex min-w-0 flex-1 flex-col focus:outline-none"
             :class="[columnClass, arriving ? `ui-enter ui-enter-from-start` : ``]"
         >

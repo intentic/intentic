@@ -2,6 +2,7 @@
 import { Icon, isOverlayTarget, ui } from "@intentic/ui";
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { chatParked, showChat } from "../../../models/conversations/panel/chatPanelLayout";
+import { foldPanel } from "../../../workbench/window/foldPanel";
 import { chatBarSlot } from "../../../workbench/window/panelSlots";
 import { focusComposer } from "../../../models/conversations/tabs/useChat-tabs";
 import { useChat } from "../../../models/conversations/run/useChat";
@@ -116,16 +117,17 @@ const onEscape = (event: KeyboardEvent): void => {
 };
 
 // The header's press: the conversation itself, out of its bookmark, with the caret still in its composer.
-const openChat = (): void => {
-    collapse();
-    showChat();
-    focusComposer();
-};
+const openChat = (): void =>
+    foldPanel(`chat`, () => {
+        collapse();
+        showChat();
+        focusComposer();
+    });
 
 // A press on the pill is the one way in: the composer with the caret in it, or, while a card waits, the chat itself.
 const onPress = (): void => {
     if (standing.value === `asking`) {
-        showChat();
+        foldPanel(`chat`, showChat);
         return;
     }
     expand(true);

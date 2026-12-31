@@ -78,6 +78,7 @@ const filterable = computed(
                             v-for="tile in group.entries"
                             :key="tile.entry.id"
                             :name="entryName(tile.entry)"
+                            :turns-as="`connection:${tile.entry.id}`"
                             :description="entryDescription(tile.entry)"
                             v-bind="entryMark(tile.entry)"
                             @click="emit(`pick`, tile.entry)"

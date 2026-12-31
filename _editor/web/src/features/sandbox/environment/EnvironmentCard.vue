@@ -284,7 +284,7 @@ useStepLanding(REBUILD_ANCHOR, rebuildStep);
     <RowGroup v-if="proposal || pending || applied || nixProfile || awaiting.length" :label="t(`sandbox.words.environment`)">
         <template #actions>
             <div class="flex flex-wrap items-center justify-end gap-2">
-                <SegmentedControl v-if="advanced" v-model="view" :options="VIEWS" />
+                <SegmentedControl v-if="advanced" v-model="view" :options="VIEWS" turns />
                 <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" />
                 <!-- Going in now, the step right under it says so and how far; a badge saying it too would be a second loader. -->
                 <StatusBadge v-else-if="pending && !proposal && !underway" v-bind="badge" />

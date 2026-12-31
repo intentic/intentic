@@ -17,6 +17,7 @@ import { here, isPage, page as pages, routeSandbox } from "../lib/routes/links";
 import ViewBoundary from "../components/crash/ViewBoundary.vue";
 import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import { useEdgeBack } from "./edgeBack";
+import { usePhoneTurn } from "./turn/phoneTurn";
 import { useTerminalPresses } from "../features/terminal/touch/useTerminalPresses";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { embedded, nativeDrawsCards, nativeSaysShell } from "../app/environments/nativeApp";
@@ -120,6 +121,7 @@ useEdgeBack({
     back: () => wayBack.value?.go,
     route: () => route.fullPath,
 });
+usePhoneTurn(page);
 const callLine = callSeat;
 useFootReveal({ surface: page, bar, available: () => onBoard.value && !inApp && sandboxBar.value, open: barOpen });
 // The getting-started checklist, started with the shell so every mark in every feature has an answer to read

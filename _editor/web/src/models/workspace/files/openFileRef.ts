@@ -4,7 +4,8 @@ import { useDevice } from "@intentic/ui";
 import { navigation } from "../../../workbench/navigation/navigation";
 import { sectionReachable } from "../../../workbench/views/registry";
 import { FILE_SIDE_VIEW, type FileArrival, fileSideInput, folderSideInput, missingFileSideInput, noteArrival } from "../../../workbench/side/sideFileInput";
-import { openBeside, type SideInput, sideDocked } from "../../../workbench/side/sideTabs";
+import { type SideInput, sideDocked } from "../../../workbench/side/sideTabs";
+import { lookBeside } from "../../../workbench/side/sideViews";
 import { handOffToMainWindow } from "../../../workbench/window/mainWindow";
 import { lookUpWorkspaceRef } from "./resolveFileRef";
 import { useWorkspaceTabs } from "../tabs/useWorkspaceTabs";
@@ -64,7 +65,7 @@ const sideInputFor = (asked: string, found: WorkspaceResolve | undefined, agent:
 const openFoundBeside = (asked: string, found: WorkspaceResolve | undefined, agent: string | undefined, line?: number): void => {
     const input = sideInputFor(asked, found, agent);
     noteArrival(input, arrivalFrom(asked, found));
-    openBeside(FILE_SIDE_VIEW, input, line === undefined ? {} : { line });
+    lookBeside(FILE_SIDE_VIEW, input, line === undefined ? {} : { line });
 };
 
 // Resolves the reference before opening it, since a path written in prose is often a suffix of the real one.
@@ -123,7 +124,7 @@ export const openInWorkspace = async (path: string, line?: number, scope?: ViewS
         setProjectScope(undefined);
     }
     if (found?.folder === true) {
-        void navigation().push(here(folderPage(target)));
+        await navigation().push(here(folderPage(target)));
         return;
     }
     const { openFile, openAtLine } = useWorkspaceTabs();
@@ -133,7 +134,7 @@ export const openInWorkspace = async (path: string, line?: number, scope?: ViewS
         openFile(target);
     }
     // No-op when already on the route; the scope rides the query so the route and singleton stay in sync.
-    void navigation().push(here(page.workspace(target, { query: scopeFields(workspaceView.value) })));
+    await navigation().push(here(page.workspace(target, { query: scopeFields(workspaceView.value) })));
 };
 
 // Delegated click handler for file links rendered inside v-html (anchors host no per-link listener). A modified

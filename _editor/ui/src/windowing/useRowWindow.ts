@@ -79,7 +79,8 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
 
     const show = async (index: number): Promise<void> => {
         const el = scroller.value;
-        if (el === undefined) {
+        // Gone, as well as not there yet (`attach`).
+        if (!(el instanceof Element)) {
             return;
         }
         const start = above();
@@ -97,7 +98,7 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
     };
 
     const toTop = (): void => {
-        if (scroller.value !== undefined) {
+        if (scroller.value instanceof Element) {
             scroller.value.scrollTop = 0;
         }
         scrollTop.value = 0;

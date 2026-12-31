@@ -1,20 +1,39 @@
-import type { PageName, RouteRead } from "../../lib/routes/links";
-import { type Boxes, planMoves, type Way, wayOf } from "./turnMoves";
+import type { PageName } from "../../lib/routes/links";
+import type { Boxes } from "@intentic/ui/motion";
+import { type PhoneWay, phoneWayOf, planMoves, type TurnRoute, type Way, wayOf } from "./turnMoves";
 
-type At = RouteRead & { readonly name?: unknown };
-const inside = (name: PageName, params: Record<string, string> = {}, sandbox = `box-1`): At => ({ meta: { frame: `inside`, page: name }, params: { sandbox, ...params } });
+type At = TurnRoute;
+const inside = (name: PageName, params: Record<string, string> = {}, sandbox = `box-1`, query: Record<string, string> = {}): At => ({
+    meta: { frame: `inside`, page: name },
+    params: { sandbox, ...params },
+    query,
+});
 const home: At = { name: `home`, meta: { frame: `home` }, params: { sandbox: `box-1` } };
 
 it.each<[string, At, At, Way | undefined]>([
     [`the board to the assistant`, inside(`agents`), inside(`assistant`), `to-assistant`],
     [`the assistant to the board`, inside(`assistant`), inside(`agents`), `from-assistant`],
     [`one section to another`, inside(`agents`), inside(`workspace`), `page`],
-    [`one agent's page to another's`, inside(`agents`, { id: `a` }), inside(`agents`, { id: `b` }), undefined],
+    [`one agent's page to another's`, inside(`agent`, { id: `a` }), inside(`agent`, { id: `b` }), `page`],
+    [`one part of the settings to another`, inside(`sandboxSettings`, { tab: `roles` }), inside(`sandboxSettings`, { tab: `usage` }), `page`],
+    [`a part of a section to another`, inside(`sandboxSettings`, { tab: `usage` }), inside(`sandboxSettings`, { tab: `usage` }, `box-1`, { view: `limits` }), `page`],
+    [`the devices to one of them`, inside(`devices`), inside(`devices`, {}, `box-1`, { device: `ada-pc` }), `page`],
+    [`a list to the same list, filtered as it is typed`, inside(`capabilities`), inside(`capabilities`, {}, `box-1`, { q: `git` }), undefined],
+    [`one open file to another`, inside(`workspace`, { path: `a.ts` }), inside(`workspace`, { path: `b.ts` }), undefined],
     [`one extension's view to another's`, inside(`extension`, { ext: `kb` }), inside(`extension`, { ext: `voice` }), `page`],
     [`a sandbox to another, which arrives behind its gate`, inside(`agents`), inside(`assistant`, {}, `box-2`), undefined],
-    [`a sandbox to Home, where the rail unrolls`, inside(`agents`), home, undefined],
+    [`a sandbox's board to its conversation on Home, where the rail unrolls`, inside(`agents`), home, `to-assistant`],
+    [`Home back to the board`, home, inside(`agents`), `from-assistant`],
+    [`the assistant to the same conversation on Home`, inside(`assistant`), home, undefined],
 ])(`turns the page from %s`, (_name, from, to, way) => {
     expect(wayOf(to, from)).toBe(way);
+});
+
+it(`turns a step back through the files read, and not a hop between them`, () => {
+    const [file, other] = [inside(`workspace`, { path: `a.ts` }), inside(`workspace`, { path: `b.ts` })];
+    expect(wayOf(other, file)).toBeUndefined();
+    expect(wayOf(other, file, `back`)).toBe(`page`);
+    expect(wayOf(inside(`terminal`, { path: `a` }), inside(`terminal`, { path: `b` }), `back`)).toBeUndefined();
 });
 
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
@@ -79,4 +98,27 @@ it(`fades the box where it stands when the chat is folded away`, () => {
         [`translate(200px, 300px) scale(1, 1)`, 0],
         [`translate(200px, 300px) scale(1, 1)`, 1],
     ]);
+});
+
+const homeList: At = { name: `home`, meta: { frame: `home` }, params: {} };
+
+it.each<[string, At, At, `back` | `forward` | undefined, PhoneWay | undefined]>([
+    [`the board to an agent on it`, inside(`agents`), inside(`agent`, { id: `a` }), undefined, `push`],
+    [`an agent to the board, by its own arrow`, inside(`agent`, { id: `a` }), inside(`agents`), undefined, `pop`],
+    [`an agent to a page it showed`, inside(`agent`, { id: `a` }), inside(`agentPage`, { id: `a`, page: `p` }), undefined, `push`],
+    [`the settings to one of their sections`, inside(`sandboxSettings`), inside(`sandboxSettings`, { tab: `roles` }), undefined, `push`],
+    [`one tab of a section to the next`, inside(`sandboxSettings`, { tab: `usage` }), inside(`sandboxSettings`, { tab: `usage` }, `box-1`, { view: `limits` }), undefined, `page`],
+    [`a contact back to the list`, inside(`contacts`, { contact: `c` }), inside(`contacts`), `back`, `pop`],
+    [`the files to one of them`, inside(`workspace`), inside(`workspace`, { path: `a.ts` }), undefined, `push`],
+    [`one file to another`, inside(`workspace`, { path: `a.ts` }), inside(`workspace`, { path: `b.ts` }), undefined, undefined],
+    [`a folder to one inside it`, inside(`workspace`, {}, `box-1`, { dir: `web` }), inside(`workspace`, {}, `box-1`, { dir: `web/src` }), undefined, `push`],
+    [`that folder back to the first`, inside(`workspace`, {}, `box-1`, { dir: `web` }), inside(`workspace`), `back`, `pop`],
+    [`the changes to one of them`, inside(`workspace`, {}, `box-1`, { panel: `changes` }), inside(`workspace`, {}, `box-1`, { panel: `changes`, diff: `d` }), undefined, `push`],
+    [`one page of the rail to another`, inside(`sandboxSettings`), inside(`contacts`), undefined, `push`],
+    [`that page back again`, inside(`contacts`), inside(`sandboxSettings`), `back`, `pop`],
+    [`the list of sandboxes to one's conversation`, homeList, home, undefined, `push`],
+    [`that conversation to the list`, home, homeList, undefined, `pop`],
+    [`a sandbox to another, which arrives behind its gate`, inside(`agents`), inside(`agents`, {}, `box-2`), undefined, undefined],
+])(`lays a phone's screens on each other from %s`, (_name, from, to, popped, way) => {
+    expect(phoneWayOf(to, from, popped)).toBe(way);
 });

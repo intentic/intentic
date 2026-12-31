@@ -167,7 +167,9 @@ watch(
                 :drawn-as="INDEX_WIDTH_CSS"
                 :viewport="viewport"
             >
+                <!-- `data-turn-live`: it stands beside each of its pages, and only its pick moves as one turns into the next. -->
                 <div
+                    data-turn-live
                     class="flex min-h-0 flex-col"
                     :class="scroll === `page` ? `sticky top-0 max-h-dvh` : `flex-1`"
                     :style="viewport === undefined ? undefined : { maxHeight: viewport }"

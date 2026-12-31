@@ -1,5 +1,6 @@
 import type { Disposable } from "@intentic/extension-api";
 import type { IconName, Signal, Tip } from "@intentic/ui";
+import { turnPressed } from "@intentic/ui/motion";
 import { type Component, computed, ref, shallowRef } from "vue";
 import { handOffToMainWindow } from "../window/mainWindow";
 import { type OpenBesideOptions, openBeside, type SideInput, type SideTab, sideDocked, sideTabId, useSidePanel } from "./sideTabs";
@@ -23,7 +24,8 @@ export interface SideViewLabel {
 /** Where "Open in …" takes the thing, and what that button calls the place. */
 export interface SideHome {
     readonly label: string;
-    readonly open: () => void;
+    // A promise for a place whose address takes a moment, settled once it is on screen: the tab stands until then.
+    readonly open: () => unknown;
 }
 
 /** An extension's side view, by the extension and then its own name, so two extensions' `run` views never share a tab. */
@@ -101,6 +103,8 @@ export const homeOf = (tab: SideTab): SideHome | undefined => {
     }
 };
 
+const panel = useSidePanel();
+
 // The side view that claims a followed link, and the input it would open. The first claim wins, in registration
 // order, which puts the core's own ahead of every extension's.
 export const claimLink = (url: string): { readonly view: string; readonly input: SideInput } | undefined => {
@@ -129,15 +133,13 @@ export const revealSideView = (view: string, input: SideInput, options: OpenBesi
     const entry = sideViewOf(view);
     const kept = entry?.opening?.(input) ?? input;
     if (sideDocked.value) {
-        openBeside(view, kept, entry?.kept === true ? { ...options, keep: true } : options);
+        lookBeside(view, kept, entry?.kept === true ? { ...options, keep: true } : options);
         return true;
     }
     const home = homeOf({ id: sideTabId(view, kept), view, input: kept });
     home?.open();
     return home !== undefined;
 };
-
-const panel = useSidePanel();
 
 // The tabs the strip draws: every tab but one whose thing the main area is showing right now. A tab whose side view is
 // not registered (yet, or any more) still draws, so it can say so and be closed.
@@ -158,3 +160,18 @@ export const glancedSideTab = ref<string>();
 export const drawnSideTab = computed<string | undefined>(
     () => shownSideTabs.value.find((tab) => tab.id === glancedSideTab.value)?.id ?? shownSideActive.value,
 );
+
+/**
+ * `openBeside`, for something the reader pressed. The column slides out of its edge with the thing already drawn in it, or,
+ * standing open, turns from the tab it had to this one (@intentic/ui/motion turn.ts). The tab on screen asked for again
+ * only scrolls to its line, which is no change of screen.
+ */
+export const lookBeside = (view: string, input: SideInput, options: OpenBesideOptions = {}): void => {
+    const open = (): void => openBeside(view, input, options);
+    const standing = shownSideActive.value !== undefined && !panel.tucked.value;
+    if (standing && shownSideActive.value === sideTabId(view, input)) {
+        open();
+        return;
+    }
+    void turnPressed(open, standing ? undefined : { panel: `tabs` });
+};

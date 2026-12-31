@@ -112,6 +112,7 @@ const inDesktopApp = desktopApp() !== undefined && !onOsScreen();
                     v-model="shownView"
                     :options="views"
                     size="xs"
+                    turns
                     :aria-label="t(`sandbox.deviceBoard.showAs`)"
                 />
                 <PageAction v-if="kinds" icon="plus" :quiet="mobile" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />

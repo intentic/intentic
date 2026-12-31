@@ -92,6 +92,7 @@ const lineOf = (row: CapabilityConnection): string =>
                             v-for="row in group.rows"
                             :key="`${row.entryId}:${row.id}`"
                             :name="row.title"
+                            :turns-as="`connection:${row.entryId}`"
                             :logo="row.mark.logo"
                             :favicon="icons.get(row.id)"
                             :icon="row.mark.icon"

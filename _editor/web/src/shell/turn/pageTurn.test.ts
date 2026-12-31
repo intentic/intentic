@@ -46,7 +46,7 @@ const mount = async () => {
     await settle();
     return { router, el, shown: () => el.querySelector(`[data-view]`)?.getAttribute(`data-view`), unmount: () => app.unmount() };
 };
-const left = () => [document.documentElement.dataset[`pageTurn`], document.querySelectorAll(`[style*="view-transition-name"]`).length];
+const left = () => [document.documentElement.dataset[`turn`], document.querySelectorAll(`[style*="view-transition-name"]`).length];
 
 let unmount: (() => void) | undefined;
 beforeEach(() => {
@@ -73,7 +73,7 @@ it(`holds the page being left until the browser has its picture, then opens the 
     ({ unmount } = rest);
     const opening = router.push(paths.assistant);
     await settle();
-    expect([shown(), document.documentElement.dataset[`pageTurn`], el.querySelector(`[data-picture="true"]`) !== null]).toEqual([`board`, `to-assistant`, true]);
+    expect([shown(), document.documentElement.dataset[`turn`], el.querySelector(`[data-picture="true"]`) !== null]).toEqual([`board`, `to-assistant`, true]);
     await captures[0]?.();
     await opening;
     await settle();

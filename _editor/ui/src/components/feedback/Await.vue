@@ -3,11 +3,14 @@
 import { AWAIT_SCOPE, joinAwait, type Loaded } from "@intentic/extension-api";
 import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, type VNode, watch } from "vue";
 import { useNow } from "../../composables/useNow.js";
-import { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
+import { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, TURN_REVEAL_DELAY_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
 import { useT } from "../../i18n/index.js";
 import { formatElapsed } from "../../lib/format.js";
 import { vSkeletonSource } from "../../lib/skeleton/skeletonSource.js";
 import { imprintOf } from "../../lib/skeleton/skeletonStore.js";
+import { isTurning } from "../../motion/turn.js";
+import { useMelt } from "./placeholderMelt.js";
+import { regionWaits } from "./regionsOut.js";
 import Icon from "../primitives/Icon.vue";
 import Notice from "./Notice.vue";
 import SkeletonRows from "./SkeletonRows.vue";
@@ -133,6 +136,11 @@ onBeforeUnmount(() => clearTimeout(budget));
 // After the render that mounted the insides, as above, so what they read is counted from the first word.
 const out = computed(() => of.state === `waiting` || inside.value.length > 0);
 onMounted(() => watch(out, (waiting) => emit(`waits`, waiting), { flush: `post`, immediate: true }));
+// A turn onto this region holds the screen it leaves a moment for its answer (regionsOut.ts), unless nobody was asked yet.
+const itself = {};
+const isAsked = computed(() => out.value && !(of.state === `waiting` && of.held === true));
+onMounted(() => watch(isAsked, (waiting) => regionWaits(itself, waiting), { flush: `post`, immediate: true }));
+onBeforeUnmount(() => regionWaits(itself, false));
 
 const holding = computed(() => of.state === `ready` && !released.value);
 // Held out of sight only under a look remembered for it. With none, the insides draw at once and each region inside
@@ -142,11 +150,17 @@ const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !=
 const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
+// What a turn between two screens opens has had its moment under the screen it left: the placeholder is there by the time
+// that one lets go, or an empty pane would be what it turned into, and it owes no hold, being as short as the wait was.
+let isTurnedTo = false;
 const revealed = useLoadingReveal(
     waiting,
     subject,
-    () => (swift || page ? 0 : MINIMUM_HOLD_MS),
-    () => (page ? PAGE_REVEAL_DELAY_MS : REVEAL_DELAY_MS),
+    () => (swift || page || isTurnedTo ? 0 : MINIMUM_HOLD_MS),
+    () => {
+        isTurnedTo = isTurning();
+        return page ? PAGE_REVEAL_DELAY_MS : isTurnedTo ? TURN_REVEAL_DELAY_MS : REVEAL_DELAY_MS;
+    },
 );
 watch(
     () => holding.value && !covering.value && !revealed.value,
@@ -176,6 +190,11 @@ const hidden = computed(() => covering.value || revealed.value);
 // out shows a half-read region (`released`); it does not make it whole, so its look waits for the last of its reads.
 const source = computed(() => (hidden.value || holding.value || inside.value.length > 0 ? undefined : imprint));
 
+// What stood in for the answer fades over it, rather than going out before it.
+const placeholder = ref<HTMLElement>();
+const drawn = ref<HTMLElement>();
+useMelt(placeholder, drawn, revealed);
+
 const now = useNow(() => revealed.value && of.state === `waiting` && !held.value);
 const elapsed = computed(() =>
     of.state === `waiting` && !held.value && now.value - of.since >= SAY_ELAPSED_AFTER_MS ? formatElapsed((now.value - of.since) / 1000) : undefined,
@@ -204,12 +223,14 @@ const spoken = computed(() => label ?? t(`ui.status.loading`));
             <slot v-else name="fallback" />
         </div>
         <template v-if="revealed">
-            <SkeletonSnapshot v-if="imprint !== undefined" :of="imprint" :label="spoken">
-                <slot v-if="$slots[`fallback`]" name="fallback" />
+            <div ref="placeholder" class="contents">
+                <SkeletonSnapshot v-if="imprint !== undefined" :of="imprint" :label="spoken">
+                    <slot v-if="$slots[`fallback`]" name="fallback" />
+                    <div v-else role="status" aria-busy="true" :aria-label="spoken"><SkeletonRows /></div>
+                </SkeletonSnapshot>
+                <slot v-else-if="$slots[`fallback`]" name="fallback" />
                 <div v-else role="status" aria-busy="true" :aria-label="spoken"><SkeletonRows /></div>
-            </SkeletonSnapshot>
-            <slot v-else-if="$slots[`fallback`]" name="fallback" />
-            <div v-else role="status" aria-busy="true" :aria-label="spoken"><SkeletonRows /></div>
+            </div>
             <!-- After the placeholder, never before it: the region's predicted look must not move when a wait runs long.
                  A row of its own in a grid, where it would otherwise take one of the region's cells. Centred, in a pill
                  of its own, so it reads as the app's word about the wait even
@@ -229,7 +250,7 @@ const spoken = computed(() => label ?? t(`ui.status.loading`));
                 </p>
             </div>
         </template>
-        <div v-if="of.state === `ready`" key="answer" v-skeleton-source.empty="source" class="contents">
+        <div v-if="of.state === `ready`" key="answer" ref="drawn" v-skeleton-source.empty="source" class="contents">
             <div :class="hidden ? `hidden` : `contents`">
                 <slot :data="of.data" :refreshing="of.refreshing" :refresh-error="of.refreshError" />
             </div>

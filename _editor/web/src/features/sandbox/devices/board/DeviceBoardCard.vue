@@ -89,6 +89,7 @@ const said = computed(() =>
     <DeviceTile
         :to="deviceRoute(machine.key)"
         :name="machine.label"
+        :turns-as="`device:${machine.key}`"
         :icon="line.mark.icon"
         :tint="line.mark.tint"
         :tone="line.verdict.variant"

@@ -72,6 +72,7 @@ import { type RowAction, rowActionsFor } from "../explorer/rowActions";
 import { paneOf } from "../../../models/workspace/tabs/workspaceTabs";
 import { HOISTED_CONTEXT } from "../files/viewerChrome";
 import { useT } from "@intentic/ui/i18n";
+import { turnPressed } from "@intentic/ui/motion";
 
 // Full-height explorer + viewer of the /work filesystem the agent sees, read directly from the sandbox daemon.
 // Read-only: editing happens via the agent in chat. The bottom terminal panel belongs to the shell
@@ -191,6 +192,21 @@ const emptyWorkspace = computed(() => hasSnapshot.value && tree.value.length ===
 const { selected, pick, cover, homeDir } = useHome();
 const homeCovered = computed(() => !emptyWorkspace.value && strip.value.main.active !== null);
 const showHome = (): void => deselect(`main`);
+// What a press puts in a pane fades up over what stood there, once it is read, so opening one never shows an empty pane. The
+// tree's and the strip's own keys show each in the frame it is asked for.
+const pressed =
+    <Args extends readonly unknown[]>(show: (...args: Args) => void) =>
+    (...args: Args): void =>
+        void turnPressed(() => show(...args));
+const press = {
+    openFile: pressed(openFile),
+    openAtLine: pressed(openAtLine),
+    openDirectory: pressed(openDirectory),
+    openDiff: pressed(openDiff),
+    selectTab: pressed((id: string) => selectTab(id)),
+    closeTab: pressed((id: string) => closeTab(id)),
+    showHome: pressed(showHome),
+};
 // Collapse all is "back to the top": the tree folds shut and the home returns to the scope root's tiles, so the
 // main view matches the tree it sits beside instead of staying in a folder the tree no longer shows open.
 const atTop = computed(() => expanded.value.size === 0 && homeDir.value === workspaceDir.value && !homeCovered.value);
@@ -224,14 +240,7 @@ const toggleSidebar = (): void => {
         drawerOpen.value = !drawerOpen.value;
         return;
     }
-    explorerTucked.value = !explorerTucked.value;
-};
-// The button goes with the explorer it hides, so the keyboard goes on to the bar that stands in for both.
-const onExplorerButton = (): void => {
-    toggleSidebar();
-    if (!narrowBody.value) {
-        explorerColumn.value?.focusBar();
-    }
+    explorerColumn.value?.toggle();
 };
 // Opening a file is the drawer's whole purpose, so it closes the moment one lands.
 watch(
@@ -730,8 +739,8 @@ const homeTooltip = computed((): Tip => ({
                     :aria-label="words.workspace"
                     class="-ml-1 mt-3 shrink-0 pl-4 pr-2"
                 />
-                <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="openDiff" />
-                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" @open-diff="openDiff" />
+                <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="press.openDiff" />
+                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" @open-diff="press.openDiff" />
                 <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
                 <ExplorerSearchBar
                     v-if="layout.sidebarPanel.value === 'files'"
@@ -784,7 +793,7 @@ const homeTooltip = computed((): Tip => ({
                         :error="searchError"
                         :note="searchNote"
                         :query="filter"
-                        @open-match="openAtLine"
+                        @open-match="press.openAtLine"
                         @load-more="searchLoadMore"
                     />
                 </div>
@@ -802,8 +811,8 @@ const homeTooltip = computed((): Tip => ({
                         :manageable-dirs="manageableDirs"
                         :row-actions="rowActions"
                         :project-focus="projectFocus"
-                        @open-file="openFile"
-                        @open-directory="openDirectory"
+                        @open-file="press.openFile"
+                        @open-directory="press.openDirectory"
                         :cover="cover"
                         @pick="pickRow"
                         @clear="selected = undefined"
@@ -827,9 +836,9 @@ const homeTooltip = computed((): Tip => ({
                     pane="main"
                     :broken="scopeBroken"
                     :empty="emptyWorkspace"
-                    @select="selectTab"
+                    @select="press.selectTab"
                     @keep="keepTab"
-                    @close="closeTab"
+                    @close="press.closeTab"
                     @contextmenu="openTabMenu"
                     @pick="fileInput?.click()"
                 >
@@ -839,7 +848,7 @@ const homeTooltip = computed((): Tip => ({
                             v-if="narrowBody || sidebarOpen"
                             type="button"
                             :class="ui.iconButton({ size: `md` }, `mx-1 self-center`)"
-                            @click="onExplorerButton"
+                            @click="toggleSidebar"
                             v-tooltip.bottom="explorerTooltip"
                             :aria-label="t(`workspace.workspaceDesktop.toggleExplorer`)"
                         >
@@ -850,7 +859,7 @@ const homeTooltip = computed((): Tip => ({
                             v-if="homeCovered"
                             type="button"
                             :class="ui.iconButton({ size: `md` }, `mr-1 self-center`)"
-                            @click="showHome"
+                            @click="press.showHome"
                             v-tooltip.bottom="homeTooltip"
                             :aria-label="t(`workspace.workspaceDesktop.showHome`)"
                         >
@@ -899,7 +908,7 @@ const homeTooltip = computed((): Tip => ({
                     class="flex min-h-0 shrink-0 flex-col border-l border-line"
                     :style="{ width: uiLength(sideWidth) }"
                 >
-                    <EditorPane pane="side" @select="selectTab" @keep="keepTab" @close="closeTab" @contextmenu="openTabMenu" />
+                    <EditorPane pane="side" @select="press.selectTab" @keep="keepTab" @close="press.closeTab" @contextmenu="openTabMenu" />
                 </div>
                 <!-- Drop-to-root hint for OS files; a row or tile on the move lights the folder it is over instead. -->
                 <DropZone v-if="rootDragging" :label="t(`workspace.workspaceDesktop.dropFilesToAdd`)" />

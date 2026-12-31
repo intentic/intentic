@@ -19,5 +19,5 @@ const t = useT();
 
 <template>
     <Picker v-if="folded" v-model="scope" :options="options" variant="ghost" :aria-label="t(`agents.agentsView.whoseSessions`)" class="min-w-0" />
-    <SegmentedControl v-else v-model="scope" :options="options" size="xs" :wrap="mobile" class="max-w-full" />
+    <SegmentedControl v-else v-model="scope" :options="options" size="xs" :wrap="mobile" turns class="max-w-full" />
 </template>

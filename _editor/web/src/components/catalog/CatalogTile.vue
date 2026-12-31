@@ -18,7 +18,7 @@ import { type RouteLocationRaw, RouterLink } from "vue-router";
 defineOptions({ inheritAttrs: false });
 const t = useT();
 
-const { idle = false, to } = defineProps<{
+const { idle = false, turnsAs, to } = defineProps<{
     name: string;
     /** Who published it, said after the name in a quieter tone: a trust fact, so only for somebody other than us. */
     by?: string | undefined;
@@ -31,6 +31,9 @@ const { idle = false, to } = defineProps<{
     art?: string | undefined;
     /** Present but not doing anything (blocked, nothing to install, switched off): the mark and the name go quiet together. */
     idle?: boolean;
+    /** What it is of, by its own id (`connection:ssh`): pressed, its mark and name travel to the head of the page it opens
+     *  (<CatalogDetail>), and back again. */
+    turnsAs?: string | undefined;
     /** Where the tile goes, for one that does nothing else; not with a `#control`. */
     to?: RouteLocationRaw | undefined;
 }>();
@@ -61,6 +64,7 @@ const pressAttrs = () => {
             <slot name="mark">
                 <BrandMark
                     flush
+                    :data-turn-as="turnsAs && `${turnsAs}:mark`"
                     class="border-r border-line"
                     :size="44"
                     :name="name"
@@ -74,14 +78,14 @@ const pressAttrs = () => {
             </slot>
             <span class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex items-center gap-x-1.5">
-                    <span v-tooltip.top.overflow="name" class="truncate text-xs font-semibold" :class="idle ? `text-muted` : `text-content`"
+                    <span v-tooltip.top.overflow="name" :data-turn-as="turnsAs && `${turnsAs}:${name}`" class="truncate text-xs font-semibold" :class="idle ? `text-muted` : `text-content`"
                         >{{ name }}</span
                     >
                     <span v-if="by" class="max-w-1/2 shrink-0 truncate text-2xs text-subtle">{{ t(`extensions.catalogTile.byPublisher`, { publisher: by }) }}</span>
                     <!-- State as glyphs, each carrying its sentence in a tooltip: connected, recommended, verified, an update. -->
-                    <slot name="marks" />
+                    <span v-if="$slots[`marks`]" :data-turn-after="turnsAs" class="inline-flex shrink-0 items-center gap-x-1.5"><slot name="marks" /></span>
                 </span>
-                <span class="block truncate text-2xs text-muted"
+                <span :data-turn-as="turnsAs && description && `${turnsAs}:about`" class="block w-fit max-w-full truncate text-2xs text-muted"
                     ><slot name="description">{{ description }}</slot></span
                 >
             </span>

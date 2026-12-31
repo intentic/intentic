@@ -19,6 +19,7 @@ const {
     away = false,
     said,
     tip,
+    turnsAs = undefined,
 } = defineProps<{
     to: RouteLocationRaw;
     name: string;
@@ -33,6 +34,8 @@ const {
     /** What the tile shows without words, for a reader who does not see it. */
     said: string;
     tip: Tip;
+    /** What it is of, by its own id: pressed, its mark and name travel to the head of its page, and back again. */
+    turnsAs?: string | undefined;
 }>();
 
 const titleId = useId();
@@ -48,12 +51,12 @@ const saidId = useId();
         class="ui-card ui-card-press flex h-full min-h-17 min-w-0 items-center gap-3.5 overflow-hidden rounded-xl px-4 py-3"
         data-device-tile
     >
-        <StateMark size="md" :tone="tone" :glyph="glyph" :pulsing="pulsing">
+        <StateMark :data-turn-as="turnsAs && `${turnsAs}:mark`" size="md" :tone="tone" :glyph="glyph" :pulsing="pulsing">
             <BrandMark :size="40" :name="name" :icon="icon" :tint="tint" :idle="away" />
         </StateMark>
         <span class="flex min-w-0 flex-1 flex-col">
             <span class="flex min-w-0 items-center gap-1.5">
-                <span :id="titleId" class="min-w-0 truncate text-base font-semibold leading-6" :class="away ? `text-muted` : `text-content`">{{
+                <span :id="titleId" :data-turn-as="turnsAs && `${turnsAs}:name`" class="min-w-0 truncate text-base font-semibold leading-6" :class="away ? `text-muted` : `text-content`">{{
                     name
                 }}</span>
                 <slot name="beside" />

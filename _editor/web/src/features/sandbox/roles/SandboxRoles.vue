@@ -38,6 +38,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 import { useT } from "@intentic/ui/i18n";
+import { turn, usePlateGlide } from "@intentic/ui/motion";
 import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // The roles this sandbox wears when it acts outside: which accounts it speaks through, where it opens, what it is told.
@@ -167,6 +168,14 @@ const bringUp = (): void => {
         void nextTick(() => bringPanelUp(detailsEl.value));
     }
 };
+// The rest of the page turns into what the picked one holds, under tiles that stay (motion/turn.ts).
+const tilesEl = useTemplateRef<HTMLElement>(`tilesEl`);
+usePlateGlide(tilesEl);
+const pick = (toggle: () => void): void =>
+    void turn(() => {
+        toggle();
+        bringUp();
+    });
 const toggleBuiltIn = (id: BuiltInRoleId): void => {
     saveError.value = undefined;
     naming.value = false;
@@ -508,7 +517,7 @@ const confirmRemove = async (): Promise<void> => {
                     </Button>
                 </template>
 
-                <div role="group" :aria-label="t(`sandbox.sandboxRoles.roles`)" class="flex flex-wrap gap-1 max-md:grid max-md:grid-cols-3">
+                <div ref="tilesEl" role="group" data-turn-live :aria-label="t(`sandbox.sandboxRoles.roles`)" class="isolate flex flex-wrap gap-1 max-md:grid max-md:grid-cols-3">
                     <RoleSelector
                         v-for="builtIn in builtIns"
                         :key="builtIn.id"
@@ -518,7 +527,7 @@ const confirmRemove = async (): Promise<void> => {
                         :controls="detailsId"
                         :signed-in="true"
                         :saving="false"
-                        @select="(toggleBuiltIn(builtIn.id), bringUp())"
+                        @select="pick(() => toggleBuiltIn(builtIn.id))"
                     />
                     <!-- Built-ins first, then the sandbox's own, with a hairline between the two kinds. -->
                     <span v-if="roles.length > 0" class="mx-1 my-3 border-l border-line max-md:hidden" aria-hidden="true" />
@@ -530,7 +539,7 @@ const confirmRemove = async (): Promise<void> => {
                         :controls="detailsId"
                         :signed-in="ready(role)"
                         :saving="isOpen(role) && save.isPending.value"
-                        @select="(toggleOpen(role), bringUp())"
+                        @select="pick(() => toggleOpen(role))"
                         @remove="removing = role"
                     />
                 </div>

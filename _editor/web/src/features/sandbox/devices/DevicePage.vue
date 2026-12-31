@@ -435,10 +435,10 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             <!-- THE COMPUTER IN ONE LINE: its mark, name and what it is, one verdict, and what only the whole of it can do. -->
             <Row v-if="pictured" :flush="true" :heading="2">
                 <template #lead="{ mark }">
-                    <BrandMark :size="mark" :name="machine.label" :icon="pcMark.icon" :tint="pcMark.tint" :idle="state.variant === `neutral`" />
+                    <BrandMark :size="mark" :data-turn-as="`device:${machine.key}:mark`" :name="machine.label" :icon="pcMark.icon" :tint="pcMark.tint" :idle="state.variant === `neutral`" />
                 </template>
-                <template #title>{{ machine.label }}</template>
-                <template v-if="hardware !== ``" #description>{{ hardware }}</template>
+                <template #title><span class="block w-fit max-w-full truncate" :data-turn-as="`device:${machine.key}:name`">{{ machine.label }}</span></template>
+                <template v-if="hardware !== ``" #description><span :data-turn-after="`device:${machine.key}`" class="block w-fit max-w-full truncate">{{ hardware }}</span></template>
                 <template #meta>
                     <StatusBadge :variant="state.variant" size="xs" :label="state.word" class="shrink-0" />
                 </template>

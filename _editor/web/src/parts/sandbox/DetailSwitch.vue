@@ -29,6 +29,7 @@ const OPTIONS = computed(
         v-model="level"
         :options="OPTIONS"
         size="xs"
+        turns
         :data-detail-switch="page ? `page` : `section`"
         :aria-label="t(`sandbox.agentTools.detailOf`, { section: label })"
     />

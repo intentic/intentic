@@ -62,11 +62,11 @@ const reveal = (target: string): void => {
             </button>
 
             <Card class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 p-4">
-                <BrandMark :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+                <BrandMark :size="44" :data-turn-as="`extension:${id}:mark`" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
                 <div class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3">
                     <div class="min-w-0 flex-1 basis-40">
                         <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="min-w-0 break-words text-base font-medium" :class="idle ? `text-muted` : `text-content`">
+                            <h2 :data-turn-as="`extension:${id}:${name}`" class="min-w-0 break-words text-base font-medium" :class="idle ? `text-muted` : `text-content`">
                                 {{ name }}
                             </h2>
                             <!-- The entry's state, which describes the whole page rather than one part of it. -->

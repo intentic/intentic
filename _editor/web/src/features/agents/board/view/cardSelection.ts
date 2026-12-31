@@ -1,5 +1,6 @@
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
+import { turnPressed } from "@intentic/ui/motion";
 import { computed, onScopeDispose, ref, type Ref, watch } from "vue";
 import type { LocationQuery, Router } from "vue-router";
 import { clickIntent, rangeSelect } from "../../../../lib/multiSelect";
@@ -298,8 +299,11 @@ export const useCardFocus = (host: FocusHost) => {
             return;
         }
         // The reset the modifiers are defined against (`show` collapses any split), opened as a look (Conversation.peek).
-        agents.open(agent, `peek`);
-        showChat();
+        // The chat left stands until the one opened has its words and its dock.
+        void turnPressed(() => {
+            agents.open(agent, `peek`);
+            showChat();
+        });
     };
     // The chat itself, kept, for an ask answered on its card there (drillTarget): the card is drawn in the transcript
     // and above the composer, where a phone's agent page opens too. Never the review page, which draws no such card.

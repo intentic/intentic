@@ -11,6 +11,9 @@ export const REVEAL_DELAY_MS = 200;
 // two, since what stands in its place meanwhile is an empty pane. Long enough for what the cache already holds to be drawn
 // without a placeholder flashing before it.
 export const PAGE_REVEAL_DELAY_MS = 40;
+// The same again under a turn between two screens (../motion/turn.ts), which shows the one being left until this one is
+// drawn: just inside how long it holds it.
+export const TURN_REVEAL_DELAY_MS = 90;
 // Long enough that a revealed outline registers as a state, not a blink.
 export const MINIMUM_HOLD_MS = 400;
 

@@ -166,6 +166,7 @@ const LABEL = `text-2xs text-content max-md:text-sm`;
             :model-value="proseOn ? `prose` : `code`"
             :options="READING_OPTIONS"
             size="xs"
+            turns
             :aria-label="t(`workspace.diffToolbar.reading`)"
             @update:model-value="(value: string) => setDiffProse(value === `prose`)"
         />
@@ -175,6 +176,7 @@ const LABEL = `text-2xs text-content max-md:text-sm`;
             :model-value="documentReading"
             :options="DOCUMENT_OPTIONS"
             size="xs"
+            turns
             :aria-label="t(`workspace.diffToolbar.reading`)"
             @update:model-value="setReading"
         />

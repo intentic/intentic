@@ -1,6 +1,6 @@
 <!-- The index column: a filter, pinned rows, grouped selectable rows, a footnote. -->
 <script setup lang="ts" generic="T">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { NavGroup } from "./navRail.js";
 import SearchBar from "../forms/SearchBar.vue";
 import { ListFill } from "../rows/fill/listFill.js";
@@ -8,6 +8,7 @@ import { provideRowDensity, ROW_TIERS } from "../rows/row.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import { seriesColor } from "../charts/seriesAccent.js";
 import { useT } from "../../i18n/index.js";
+import { usePlateGlide } from "../../motion/plate.js";
 import { ui } from "../../lib/ui.js";
 
 const t = useT();
@@ -22,12 +23,16 @@ const { filterable = false, placeholder } = defineProps<{
 
 /* The model stays unnamed so generic threading remains intact. */
 const query = defineModel<string>({ default: `` });
+
+// The plate the open page's row stands on goes to the next one picked.
+const index = ref<HTMLElement>();
+usePlateGlide(index);
 </script>
 
 <template>
     <!-- `flex-1` so the column fills the height its container gives it: in a <SplitView> whose panes scroll that is the full pane. -->
     <!-- `ui-nav-index`: the rows an index is read at (utilities.css), whoever draws them. -->
-    <nav class="ui-nav-index flex min-h-0 flex-1 flex-col">
+    <nav ref="index" class="ui-nav-index isolate flex min-h-0 flex-1 flex-col">
         <!-- Pinned: neither the filter nor a way back to the top is something a reader should have to scroll to find. -->
         <!-- `pr-2`, the scroll area's own gutter below, so the field ends where the rows do. -->
         <div v-if="filterable || $slots[`pinned`]" class="flex shrink-0 flex-col gap-1.5 pr-2 pb-3">

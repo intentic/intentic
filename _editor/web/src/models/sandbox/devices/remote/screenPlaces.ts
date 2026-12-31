@@ -4,7 +4,8 @@ import { desktopApp } from "../../../../app/environments/desktop";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { segmentOf } from "../../../../lib/routes/links";
 import { phoneScreenRoute, screenRoute } from "../deviceLinks";
-import { closeTabs, openBeside, type SideInput, sideDocked, tabsOfView } from "../../../../workbench/side/sideTabs";
+import { closeTabs, type SideInput, sideDocked, tabsOfView } from "../../../../workbench/side/sideTabs";
+import { lookBeside } from "../../../../workbench/side/sideViews";
 import { centred, popupFeatures, rememberedFrame } from "../../../../workbench/window/floating";
 
 // WHERE A COMPUTER'S SCREEN, OR A PHONE'S, CAN BE SHOWN BESIDES ITS FULL PAGE: a tab of the side panel, which stays beside
@@ -75,7 +76,7 @@ export const openScreenBeside = (at: ScreenAt): boolean => {
         return false;
     }
     const same = tabsOfView(SCREEN_SIDE_VIEW).find((tab) => tab.input[`device`] === at.device);
-    openBeside(SCREEN_SIDE_VIEW, screenSideInput(at), { keep: true, replace: same?.id });
+    lookBeside(SCREEN_SIDE_VIEW, screenSideInput(at), { keep: true, replace: same?.id });
     return true;
 };
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FileMissing from "../../features/workspace/health/FileMissing.vue";
 import { FILE_SIDE_VIEW, fileSideInput, noteArrival } from "../../workbench/side/sideFileInput";
-import { openBeside } from "../../workbench/side/sideTabs";
+import { lookBeside } from "../../workbench/side/sideViews";
 
 // A file tab with no file behind it, said in place rather than by closing the tab under the click that opened it.
 
@@ -20,7 +20,7 @@ const { reference, agent, gone, nearby, line } = defineProps<{
 const pick = (path: string): void => {
     const input = fileSideInput(path, agent);
     noteArrival(input, undefined);
-    openBeside(FILE_SIDE_VIEW, input, line === undefined ? {} : { line });
+    lookBeside(FILE_SIDE_VIEW, input, line === undefined ? {} : { line });
 };
 </script>
 

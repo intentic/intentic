@@ -41,6 +41,7 @@ const unavailableTip = computed(() =>
     <!-- The whole tile opens the listing, even when blocked: that's the listing a reader most needs to read. -->
     <CatalogTile
         :name="listing.title"
+        :turns-as="`extension:${listing.entry.name}`"
         :by="by"
         :description="listing.entry.description"
         :art="listing.entry.art"

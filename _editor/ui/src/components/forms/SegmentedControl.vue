@@ -9,6 +9,8 @@ import { type CountBadgeTone, countBadgeInk, countBadgePlate, countBadgeText, PL
 import { tipText } from "../../lib/tipText.js";
 import type { TooltipValue } from "../../lib/tooltip.js";
 import { useAgentControl } from "../../composables/agentControls.js";
+import { usePlateGlide } from "../../motion/plate.js";
+import { turn } from "../../motion/turn.js";
 
 const {
     options,
@@ -17,6 +19,7 @@ const {
     stretch = false,
     wrap = false,
     menuOpen = false,
+    turns = undefined,
 } = defineProps<{
     // - badge: a number after the label, how many the option holds; hidden at 0/undefined
     // - mark: an icon there instead of the number, where the size does not matter; wins over badge
@@ -72,6 +75,9 @@ const {
     // Lets the row, not a pill, break when options overflow; off by default since a toolbar row is fixed-height.
     // Pills only: underline tabs stay on one line and scroll, keeping the open one in view.
     wrap?: boolean;
+    // Whether a press turns what stood under the strip into what it opens (../../motion/turn.ts): tabs do, each being a page
+    // of its own. For pills it is said where they switch a whole page over (Simple | Advanced), not where they set a value.
+    turns?: boolean;
 }>();
 
 const model = defineModel<T>({ required: true });
@@ -164,8 +170,16 @@ const press = (option: { value: T; menu?: boolean; disabled?: boolean }, event: 
         emit(`menu`, option.value, event.currentTarget);
         return;
     }
+    // Not from the arrow keys (`navigate`): walked tab by tab, each is there in the frame its key is pressed.
+    if (model.value !== option.value && (turns ?? variant !== `pills`)) {
+        void turn(() => {
+            model.value = option.value;
+        });
+        return;
+    }
     model.value = option.value;
 };
+usePlateGlide(track, () => variant === `pills`);
 
 // Square-ish at one digit and a lozenge past that, like the rail's; `tabular-nums` so a ticking count doesn't
 // shuffle the pill's width under the pointer. Sized a step below the label (3xs, 1.35em ⇒ 13.5px) so it sits INSIDE
@@ -340,7 +354,8 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
     <div
         ref="track"
         role="tablist"
-        :class="[look.track(), variant === `underline` && `relative`, more.start && `ui-more-start`, more.end && `ui-more-end`]"
+        :data-turn-live="(turns ?? variant !== `pills`) ? `` : undefined"
+        :class="[look.track(), variant === `underline` ? `relative` : `isolate`, more.start && `ui-more-start`, more.end && `ui-more-end`]"
         @scroll.passive="readEnds"
     >
         <button

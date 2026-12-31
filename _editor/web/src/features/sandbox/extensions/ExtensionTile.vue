@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button, type IconName, type Tip } from "@intentic/ui";
 import { computed } from "vue";
+import { extensionIdOf } from "@intentic/extension-manifest";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { publisherShown } from "../../../models/sandbox/discoverListing";
 import { inTrouble } from "../../extensions/extensionsOwed";
@@ -96,6 +97,7 @@ const by = computed(() => (entry.extension.source === `installed` ? publisherSho
 <template>
     <CatalogTile
         :name="entry.title"
+        :turns-as="`extension:${extensionIdOf(manifest)}`"
         :by="by"
         :art="manifest.art"
         :logo="manifest.logo"

@@ -1,0 +1,165 @@
+/* ONE SCREEN TURNING INTO THE NEXT: ../motion/turn.ts says what stays and what moves, and moves it; here is how the rest gives
+   way. One screen fades over the other, which stays at full strength under it, so whatever both show keeps its exact colour
+   all the way. Two half-drawn screens laid over each other would dip toward the canvas halfway. */
+:root {
+    /* Two pages of words are not read through each other: over in a few frames. */
+    --turn-fade: 120ms;
+    /* A phone's page crossing the screen. */
+    --turn-slide: 320ms;
+}
+:root[data-turn] {
+    /* A press on the screen arriving is that screen's: it reaches the root, which hands it on (../motion/pressThrough.ts). */
+    &::view-transition {
+        pointer-events: none;
+    }
+    /* What a page does to announce itself, it has done by the time the turn shows it. */
+    & .ui-enter {
+        transition: none;
+    }
+
+    /* ONE THING STAYS ONE THING: of what both screens have, the opened one's own is drawn all the way, at its own size. The
+       browser's way is to fade each thing into its other self, stretched to one size. */
+    &::view-transition-group(*) {
+        z-index: 3;
+        animation: none;
+        transform-origin: 0 0;
+    }
+    &::view-transition-old(*),
+    &::view-transition-new(*) {
+        inline-size: auto;
+        block-size: auto;
+        animation: none;
+        mix-blend-mode: normal;
+    }
+    &::view-transition-old(*) {
+        opacity: 0;
+    }
+    &::view-transition-old(*):only-child,
+    &::view-transition-new(*):only-child {
+        opacity: 1;
+        animation: none;
+        mix-blend-mode: normal;
+    }
+    &::view-transition-group(root) {
+        z-index: 0;
+    }
+    /* The screen left lies over the one opened, up to where a panel stood that goes out by its edge: behind that there is
+       only the page. */
+    &::view-transition-old(root) {
+        opacity: 1;
+        z-index: 1;
+        animation: turn-out var(--turn-fade) ease-out both;
+    }
+}
+/* A PANEL FOLDING INTO ITS EDGE slides out behind it, in a box that stays where the panel stood. */
+:root[data-turn="panel"]::view-transition-group(turn-panel) {
+    overflow: clip;
+}
+/* And back: the page opened is the narrower, so it comes up over the other, which reaches under the panel coming in. */
+:root[data-turn="panel"][data-turn-fold="in"] {
+    &::view-transition-old(root) {
+        z-index: 0;
+        animation: none;
+    }
+    &::view-transition-new(root) {
+        z-index: 1;
+        animation: turn-in var(--turn-fade) ease-out both;
+    }
+}
+
+/* A PHONE'S PAGES LIE ON EACH OTHER: the one opened slides over the one it came from, which moves aside under it a little
+   and dims, and is uncovered the same way going back. */
+:root:is([data-turn="push"], [data-turn="pop"]) {
+    &::view-transition-group(turn-page) {
+        overflow: clip;
+        background: black;
+    }
+    &::view-transition-old(turn-page),
+    &::view-transition-new(turn-page) {
+        opacity: 1;
+        animation-duration: var(--turn-slide);
+        animation-timing-function: var(--ease-sheet);
+        animation-fill-mode: both;
+    }
+    /* The bars round the page are the same on both, or change at once with it. */
+    &::view-transition-old(root) {
+        animation: turn-out var(--turn-fade) ease-out both;
+    }
+}
+:root[data-turn="push"] {
+    &::view-transition-old(turn-page) {
+        animation-name: turn-under;
+    }
+    &::view-transition-new(turn-page) {
+        z-index: 1;
+        animation-name: turn-over;
+    }
+}
+:root[data-turn="pop"] {
+    &::view-transition-old(turn-page) {
+        z-index: 1;
+        animation-name: turn-over;
+        animation-direction: reverse;
+        animation-timing-function: cubic-bezier(1, 0, 0.68, 0.28);
+    }
+    &::view-transition-new(turn-page) {
+        animation-name: turn-under;
+        animation-direction: reverse;
+        animation-timing-function: cubic-bezier(1, 0, 0.68, 0.28);
+    }
+}
+
+@keyframes turn-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+@keyframes turn-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@keyframes turn-over {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: none;
+    }
+}
+@keyframes turn-under {
+    from {
+        transform: none;
+        opacity: 1;
+    }
+    to {
+        transform: translateX(-24%);
+        opacity: 0.72;
+    }
+}
+
+/* THE PLATE ON ITS WAY (../motion/plate.ts): drawn by the row it is going to, under the words of every row it passes, which
+   is why the list is a stacking context and the row is not. */
+[data-plate-glides] {
+    position: relative;
+    background: none !important;
+    box-shadow: none !important;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+        transform-origin: 0 0;
+        pointer-events: none;
+    }
+}

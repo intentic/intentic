@@ -297,7 +297,7 @@ const openAgents = (): void => {
     const pick =
         agentWindows.value.find((session) => session.help !== undefined) ??
         agentWindows.value.toSorted((left, right) => right.activityAt - left.activityAt)[0];
-    openBrowsers(router, { kind: `web`, session: pick?.name });
+    void openBrowsers(router, { kind: `web`, session: pick?.name });
 };
 
 // Yours first, then the agents' by who moved last.

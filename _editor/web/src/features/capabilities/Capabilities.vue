@@ -479,6 +479,7 @@ onBeforeUnmount(() => {
                         :headed="screen === `entry`"
                         :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
                         :name="entryName(selected)"
+                        :turns-as="`connection:${selected.id}`"
                         :description="entryDescription(selected)"
                         v-bind="entryMark(selected)"
                         @back="backFromTile"

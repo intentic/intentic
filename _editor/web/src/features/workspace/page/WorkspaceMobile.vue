@@ -83,6 +83,7 @@ import { withinScope } from "../../../app/projectScope";
 import WorkspaceSearchResults from "../search/WorkspaceSearchResults.vue";
 import { basename, parentDir } from "@intentic/ui/path";
 import { useT } from "@intentic/ui/i18n";
+import { turnPressed } from "@intentic/ui/motion";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useOwnBar } from "../../../app/environments/nativeBar";
@@ -169,11 +170,20 @@ watch(workspaceDir, () => {
         void router.replace({ path: here(page.workspace()), query: scopeFields(workspaceView.value) });
     }
 });
+// A file is opened by its address, which the page follows (useWorkspaceRoute), so the screen turns from the list as it
+// stands. Opened here first, the list was gone before the turn had its picture of it.
+const fileAt = (path: string) => ({ path: here(page.workspace(path)), query: route.query });
+const openMatch = async (path: string, line: number, match: Parameters<typeof openAtLine>[3]): Promise<void> => {
+    await router.push(fileAt(path));
+    openAtLine(path, line, `keep`, match);
+};
 const openDiffNav = (payload: DiffPayload, mode: OpenMode): void => {
+    const show = (walk: typeof router.push): Promise<unknown> => {
+        openDiff(payload, mode);
+        return walk({ path: here(page.workspace()), query: { ...route.query, diff: activeId.value ?? undefined } });
+    };
     // Stepping from one file to the next stays the one thing back leaves, for the list.
-    const walk = diffTab.value === undefined ? router.push : router.replace;
-    openDiff(payload, mode);
-    void walk({ path: here(page.workspace()), query: { ...route.query, diff: activeId.value ?? undefined } });
+    void (diffTab.value === undefined ? show(router.push) : turnPressed(() => show(router.replace), { marks: false }));
 };
 // Raised by a press in a dialog over the diff, whose own way back has to be spent first.
 const leaveDiff = async (): Promise<void> => {
@@ -395,7 +405,7 @@ const openEntry = (node: WorkspaceTreeEntry): void => {
         openDir(node.path);
         return;
     }
-    openFile(node.path);
+    void router.push(fileAt(node.path));
 };
 
 // The tree's own naming field, in a box: what a commit writes, and that an empty or unchanged name writes nothing. A new
@@ -654,7 +664,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                 <button v-if="back" type="button" :class="ui.iconButton({ size: `xl` })" :aria-label="back.label" @click="back.go()">
                     <Icon name="arrow-left" class="text-lg" />
                 </button>
-                <SegmentedControl v-model="segment" size="sm" :options="segmentOptions" />
+                <SegmentedControl v-model="segment" size="sm" :options="segmentOptions" turns />
                 <div class="ml-auto flex items-center gap-1"><DownloadsButton size="xl" /><WorkspaceScopeChip /></div>
             </div>
             <NoticeStack :of="[actionError, treeNotice]" class="shrink-0 px-3 py-1.5" />
@@ -793,7 +803,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     :error="searchError"
                     :note="searchNote"
                     :query="filter"
-                    @open-match="(path, line, _mode, match) => openAtLine(path, line, `keep`, match)"
+                    @open-match="(path, line, _mode, match) => openMatch(path, line, match)"
                     @load-more="searchLoadMore"
                 />
             </div>

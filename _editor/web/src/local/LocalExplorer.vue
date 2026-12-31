@@ -62,7 +62,7 @@ const focusSearch = async (asked?: `text`): Promise<void> => {
     searchBar.value?.focus();
 };
 const column = useTemplateRef<InstanceType<typeof SideColumn>>(`column`);
-defineExpose({ focusSearch, focusBar: () => column.value?.focusBar() });
+defineExpose({ focusSearch, toggle: () => column.value?.toggle() });
 // Enter in the field opens the first match, at its line; filtering by name has none to open.
 const openFirstMatch = (): void => {
     if (!contentMode.value) {

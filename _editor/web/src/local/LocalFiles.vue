@@ -201,10 +201,7 @@ const openKept = (path: string): void => openFile(path, `keep`);
 
 const explorerSearch = useExplorerSearch();
 const explorer = ref<InstanceType<typeof LocalExplorer>>();
-const toggleTree = (): void => {
-    treeTucked.value = !treeTucked.value;
-    explorer.value?.focusBar();
-};
+const toggleTree = (): void => explorer.value?.toggle();
 // Into the search box, the folder's text asked for by name (Ctrl/Cmd+Shift+F) switching it to Text.
 const focusSearch = async (asked?: `text`): Promise<void> => {
     treeTucked.value = false;

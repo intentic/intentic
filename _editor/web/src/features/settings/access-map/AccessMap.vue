@@ -163,6 +163,7 @@ const look = {
                     size="xs"
                     :model-value="view"
                     :options="views"
+                    turns
                     :aria-label="t(`settings.accessMap.view`)"
                     @update:model-value="setView"
                 />

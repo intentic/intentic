@@ -62,6 +62,7 @@ import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useConnectionsBadge, useSectionTiles } from "./rail/sectionTiles";
 import { railMarks, useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
+import { usePlateGlide } from "@intentic/ui/motion";
 import { usePageTurn } from "./turn/pageTurn";
 import { appOpening, onThisComputer } from "../models/home/thisComputerAway";
 import ThisComputerHold from "./ThisComputerHold.vue";
@@ -263,6 +264,8 @@ const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame()
 // element in the app on every move, most of what a drag cost.
 const shellEl = ref<HTMLElement>();
 const { picture: turnsOnPicture } = usePageTurn(shellEl);
+// The open section's plate goes to the next one's tile; the rail unrolling moves them itself (rail/railMorph.ts).
+usePlateGlide(railNav, () => !masterRail.value);
 // Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue). In a window
 // narrower than the one its width was set in, it gives way to the page's pane (useLayout's chatFitWidth).
 const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
@@ -356,7 +359,8 @@ useGettingStarted();
         <nav
             v-if="hasRail"
             ref="railNav"
-            class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
+            data-turn-live
+            class="icon-rail icon-rail-frame isolate flex flex-col items-center bg-card"
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"

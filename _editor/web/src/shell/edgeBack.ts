@@ -46,7 +46,8 @@ export interface EdgeBackHost {
 export const nativeSwipeBack = (userAgent: string, touchMac: boolean, standalone: boolean, nativeShell: boolean): boolean =>
     (/iP(hone|od|ad)/.test(userAgent) || touchMac) && !standalone && !nativeShell;
 
-const browserSwipesBack = (): boolean =>
+/** The same of the browser this runs in. */
+export const swipesBack = (): boolean =>
     nativeSwipeBack(
         navigator.userAgent,
         navigator.platform === `MacIntel` && navigator.maxTouchPoints > 1,
@@ -357,7 +358,7 @@ export function useEdgeBack(host: EdgeBackHost): void {
 
     let bound: HTMLElement | undefined;
     onMounted(() => {
-        native = browserSwipesBack();
+        native = swipesBack();
         bound = host.surface.value;
         bound?.addEventListener(`touchstart`, onStart, { passive: true });
         // Not passive: refusing the first moves is what keeps the page from scrolling under a swipe.

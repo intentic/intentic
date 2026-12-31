@@ -1,6 +1,7 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { boolPreference } from "@intentic/ui/preference";
 import { computed, ref } from "vue";
+import { foldPanel } from "../../workbench/window/foldPanel";
 import { useLayout } from "../../workbench/window/useLayout";
 import { closeTerminal, forceQuitTerminal, killTerminal, listTerminals, reopenTerminal, UNDO_MS } from "./terminalsQuery";
 import {
@@ -165,7 +166,9 @@ export function useTerminalPanel() {
         layout.setTerminalOpen(open);
     };
     // Tucked, the rail tile and Ctrl+` bring it out rather than putting it further away.
-    const toggle = (): void => setOpen(!shown.value);
+    const toggle = (): void => foldPanel(`terminal`, () => setOpen(!shown.value));
+    // Its own ✕, or the bookmark it is folded into.
+    const close = (): void => foldPanel(`terminal`, () => setOpen(false));
     // A terminal that shows by itself (a run that failed): on a desktop as if asked for, on a phone only when next there.
     const reveal = (name: string, about?: Omit<TerminalRequest, `name`>): void => {
         // A runner's session is listed only while this browser holds it, so it is held before the panel looks for it.
@@ -199,6 +202,7 @@ export function useTerminalPanel() {
         tucked,
         setOpen,
         toggle,
+        close,
         requested,
         surfaced,
         openFocused,

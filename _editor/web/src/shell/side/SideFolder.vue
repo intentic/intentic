@@ -10,7 +10,8 @@ import HomeOutline from "../../features/workspace/home/HomeOutline.vue";
 import { homeGroups, homeOrder } from "../../features/workspace/home/homeOrder";
 import HomeTile from "../../features/workspace/home/HomeTile.vue";
 import { FILE_SIDE_VIEW, fileSideInput, folderSideInput } from "../../workbench/side/sideFileInput";
-import { keepTab, openBeside, sideTabId } from "../../workbench/side/sideTabs";
+import { keepTab, sideTabId } from "../../workbench/side/sideTabs";
+import { lookBeside } from "../../workbench/side/sideViews";
 import { useFolderListing } from "./folderListing";
 
 // A folder a reference named, listed beside the section with the home's own chips and tiles. A file picked here is
@@ -46,7 +47,7 @@ const pick = (entry: WorkspaceTreeEntry): void => {
     keepTab(sideTabId(FILE_SIDE_VIEW, folderSideInput(path, agent)));
     // A locked folder opens its explanation, as a file does (the tree's own rule).
     const folder = entry.type === `dir` && !isLockedWorkspacePath(entry.path);
-    openBeside(FILE_SIDE_VIEW, folder ? folderSideInput(entry.path, agent) : fileSideInput(entry.path, agent));
+    lookBeside(FILE_SIDE_VIEW, folder ? folderSideInput(entry.path, agent) : fileSideInput(entry.path, agent));
 };
 </script>
 

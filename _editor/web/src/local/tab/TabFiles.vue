@@ -23,10 +23,7 @@ const explorerSearch = useExplorerSearch();
 const selected = ref<string>();
 const explorerTucked = ref(false);
 const explorer = ref<InstanceType<typeof LocalExplorer>>();
-const tuckAway = (): void => {
-    explorerTucked.value = true;
-    explorer.value?.focusBar();
-};
+const tuckAway = (): void => explorer.value?.toggle();
 // The open file's controls ride the row its tab is in.
 provide(HOISTED_CONTEXT, true);
 </script>

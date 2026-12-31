@@ -4,6 +4,7 @@ import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/work
 import { useLoaded } from "@intentic/extension-api";
 import { Await, Code, formatBytes, Markdown, ui, useLatest } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { turnPressed } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { fileLinkDecorator } from "../../../lib/markdown/renderMarkdown";
 import { resolveFile } from "../../../models/workspace/tree/fileType";
@@ -180,7 +181,7 @@ const decorate = computed(() => {
 
 const open = (): void => {
     if (entry !== undefined) {
-        openFile(entry.path, `keep`);
+        void turnPressed(() => openFile(entry.path, `keep`));
     }
 };
 

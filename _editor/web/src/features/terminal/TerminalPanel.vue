@@ -4,6 +4,7 @@ import type { Disposable } from "@intentic/extension-api";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
+import { foldPanel } from "../../workbench/window/foldPanel";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
 import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
 import { postReply } from "../../client/sandbox/streams/turnStream";
@@ -180,11 +181,11 @@ watch(tucked, async (now) => {
         bookmark.value?.focus();
     }
 });
-const untuck = async (): Promise<void> => {
-    setTerminalTucked(false);
-    await nextTick();
-    activeTerm()?.focus();
-};
+const untuck = (): void =>
+    foldPanel(`terminal`, () => {
+        setTerminalTucked(false);
+        void nextTick(() => activeTerm()?.focus());
+    });
 // What a finger has in place of a wheel, a scrollbar and a whole keyboard.
 const { atLatest, toLatest } = useAtLatest(activeName, terminalSessionOf);
 // A log view takes no typing.
@@ -267,6 +268,7 @@ watch(
         ref="panelEl"
         :data-lane-floor="resizable && !tucked ? `` : undefined"
         data-area="terminal"
+        :data-turn-panel="resizable && !tucked ? `terminal@bottom` : undefined"
         class="term flex min-h-0 shrink-0 border-t border-line bg-card"
         :class="[vertical ? 'flex-row' : 'flex-col', tucked ? 'absolute inset-x-0 bottom-0 translate-y-full' : 'relative', { 'h-full': !resizable }]"
         :style="resizable ? { height: `${height}px` } : undefined"

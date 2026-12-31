@@ -257,7 +257,13 @@ const heldByQuotes = (capture: Capture, element: Element): ImprintBlock[] =>
           })
         : [];
 
+/** On a placeholder still fading off its answer (../../components/feedback/placeholderMelt.ts): no part of any region's look. */
+export const MELTS = `data-melts`;
+
 const childOf = (capture: Capture, element: Element): ImprintNode | undefined => {
+    if (element.hasAttribute(MELTS)) {
+        return undefined;
+    }
     if (SKIPPED_TAGS.has(element.localName)) {
         return undrawnOf(capture, element);
     }

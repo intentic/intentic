@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { basename } from "@intentic/ui/path";
 import { computed } from "vue";
 import { FILE_SIDE_VIEW, type FileArrival, fileSideInput, noteArrival } from "../../workbench/side/sideFileInput";
-import { openBeside } from "../../workbench/side/sideTabs";
+import { lookBeside } from "../../workbench/side/sideViews";
 
 // One line over a peeked file saying how the reference reached it, when that is not simply "it named this file": it is
 // one of several the reference could mean, with a way through the rest, or the conversation renamed it since.
@@ -25,7 +25,7 @@ const step = (by: 1 | -1): void => {
     }
     const input = fileSideInput(next, agent);
     noteArrival(input, { asked: arrival.asked, matches: matches.value });
-    openBeside(FILE_SIDE_VIEW, input);
+    lookBeside(FILE_SIDE_VIEW, input);
 };
 </script>
 

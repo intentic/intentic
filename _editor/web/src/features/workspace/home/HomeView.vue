@@ -42,6 +42,7 @@ import HomeLightbox from "./look/HomeLightbox.vue";
 import { useHomeLightbox } from "./look/useHomeLightbox";
 import HomeTile from "./HomeTile.vue";
 import { useT } from "@intentic/ui/i18n";
+import { turnPressed } from "@intentic/ui/motion";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 
 // Drawn by EditorPane in place of the empty state while the home preference is on. Reads the same tree the explorer
@@ -275,7 +276,7 @@ const open = (entry: WorkspaceTreeEntry): void => {
     closeLook();
     // A locked folder opens its explanation like a locked file: there is nothing inside it to enter.
     if (isLockedWorkspacePath(entry.path)) {
-        openFile(entry.path, `keep`);
+        void turnPressed(() => openFile(entry.path, `keep`));
         return;
     }
     if (entry.type === `dir`) {
@@ -293,7 +294,7 @@ const open = (entry: WorkspaceTreeEntry): void => {
         go(entry.path, `forward`);
         return;
     }
-    openFile(entry.path, `keep`);
+    void turnPressed(() => openFile(entry.path, `keep`));
 };
 
 // --- The quick look ------------------------------------------------------------------------------------------------
@@ -518,6 +519,7 @@ const onBackgroundMenu = (event: MouseEvent): void => {
                     v-model="arrange"
                     :options="arrangeOptions"
                     size="xs"
+                    turns
                     :aria-label="t(`workspace.homeView.groupFiles`)"
                     class="shrink-0"
                     @click.stop

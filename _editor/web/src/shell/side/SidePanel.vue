@@ -19,6 +19,8 @@ import { commandsWhileMounted } from "../../workbench/commands/useCommands";
 import { fileTabMenu, type TabStripActions, tabStripMenu } from "../../workbench/commands/tabMenu";
 import PaneFreshness from "../../workbench/notifications/PaneFreshness.vue";
 import ViewBoundary from "../../components/crash/ViewBoundary.vue";
+import { turnPressed } from "@intentic/ui/motion";
+import { foldPanel } from "../../workbench/window/foldPanel";
 import { chatSlot } from "../../workbench/window/panelSlots";
 import { toAppPx, toScreenPx, uiLength } from "../../workbench/window/uiScale";
 import { defaultChatWidth, MIN_CHAT_WIDTH, MIN_PANE_PX, roomBesideChat, useLayout } from "../../workbench/window/useLayout";
@@ -265,8 +267,8 @@ const activeHome = computed(() => (activeTab.value === undefined ? undefined : h
 const openHome = (tab: SideTab): void => {
     const home = homeOf(tab);
     if (home !== undefined) {
-        home.open();
-        closeTabs(new Set([tab.id]));
+        // In the step that puts its section up, so the screen turns from the one to the other and shows nothing between.
+        void Promise.resolve(home.open()).finally(() => closeTabs(new Set([tab.id])));
     }
 };
 
@@ -276,26 +278,54 @@ const toRightOf = (id: string): ReadonlySet<string> => {
     return new Set(at === -1 ? [] : shownSideTabs.value.slice(at + 1).map((tab) => tab.id));
 };
 
+// A press on another tab turns the column to it, and closing the tab on screen turns it to the one that takes its place; the
+// last one closed folds the column into its edge. A tab closed behind the one on screen, or tucked away, takes only itself.
+const turnTo = (id: string): void => {
+    if (id !== shownSideActive.value) {
+        void turnPressed(() => activateTab(id));
+    }
+};
+const closing = (ids: ReadonlySet<string>, close: () => void): void => {
+    if (tucked.value || shownSideActive.value === undefined || !ids.has(shownSideActive.value)) {
+        close();
+    } else if (shownSideTabs.value.every((tab) => ids.has(tab.id))) {
+        foldPanel(`tabs`, close);
+    } else {
+        void turnPressed(close);
+    }
+};
+const shut = (id: string): void => closing(new Set([id]), () => closeTab(id));
+const shutAll = (): void => closing(new Set(shownSideTabs.value.map((tab) => tab.id)), closeAllTabs);
+const shutOthers = (id: string): void => closing(new Set(shownSideTabs.value.filter((tab) => tab.id !== id).map((tab) => tab.id)), () => closeOtherTabs(id));
+const shutToRight = (id: string): void => {
+    const ids = toRightOf(id);
+    closing(ids, () => closeTabsByReader(ids));
+};
+
 // Tucking from a press inside the column hands the keyboard to the icons (the strip's or the bookmark's), and a press on
 // one hands it to the tab it brought back, so the keyboard never lands on what just went out of sight.
 const stripEl = ref<InstanceType<typeof SideTucked>>();
 const bookmarkEl = ref<InstanceType<typeof SideBookmark>>();
 const tuckAway = (): void => {
     const hadFocus = rootEl.value?.querySelector(`.side-tabs`)?.contains(document.activeElement) === true;
-    setTucked(true);
-    if (hadFocus) {
-        void nextTick(() => stripEl.value?.focusActive() ?? bookmarkEl.value?.focusTabs());
-    }
+    foldPanel(`tabs`, () => {
+        setTucked(true);
+        if (hadFocus) {
+            void nextTick(() => stripEl.value?.focusActive() ?? bookmarkEl.value?.focusTabs());
+        }
+    });
 };
 const revealFromStrip = (id: string): void => {
     endGlance();
     const hadFocus = rootEl.value?.querySelector(`.side-tucked`)?.contains(document.activeElement) === true;
-    revealTab(id);
-    if (hadFocus) {
-        void nextTick(() => document.getElementById(domIdOf(id))?.focus());
-    }
+    foldPanel(`tabs`, () => {
+        revealTab(id);
+        if (hadFocus) {
+            void nextTick(() => document.getElementById(domIdOf(id))?.focus());
+        }
+    });
 };
-const toggleTucked = (): void => (tucked.value ? setTucked(false) : tuckAway());
+const toggleTucked = (): void => (tucked.value ? foldPanel(`tabs`, () => setTucked(false)) : tuckAway());
 
 // The chat's own fold hands the keyboard over the same way: to the bookmark when it goes from under the caret, and back
 // to the composer when the bookmark brings it back.
@@ -314,10 +344,12 @@ const revealPage = (): void => {
 };
 const revealChat = (): void => {
     const hadFocus = rootEl.value?.querySelector(`.side-chat-tucked`)?.contains(document.activeElement) === true;
-    setChatTucked(false);
-    if (hadFocus) {
-        focusComposer();
-    }
+    foldPanel(`chat`, () => {
+        setChatTucked(false);
+        if (hadFocus) {
+            focusComposer();
+        }
+    });
 };
 
 // The file-tab menu every strip shares (tabMenu.ts), with the side panel's own way out: into the tab's section.
@@ -325,7 +357,7 @@ const tabMenuRef = ref<{ show: (event: Event) => void }>();
 // The tab right-clicked; undefined for the strip's empty space, which shows the strip-wide rows alone.
 const menuTab = ref<SideTab>();
 const stripActions = computed<TabStripActions>(() => ({
-    closeAll: shownSideTabs.value.length === 0 ? undefined : closeAllTabs,
+    closeAll: shownSideTabs.value.length === 0 ? undefined : shutAll,
     reopen: panel.canReopen.value ? reopenClosedTab : undefined,
 }));
 const menuItems = computed<MenuItem[]>(() => {
@@ -335,11 +367,10 @@ const menuItems = computed<MenuItem[]>(() => {
     }
     const home = homeOf(tab);
     const path = tab.view === FILE_SIDE_VIEW ? FileSideInputSchema.safeParse(tab.input).data?.path : undefined;
-    const toRight = toRightOf(tab.id);
     const others = shownSideTabs.value.length > 1;
     return fileTabMenu(`side`, {
         reopen: stripActions.value.reopen,
-        closeAll: others ? closeAllTabs : undefined,
+        closeAll: others ? shutAll : undefined,
         keep: tab.id === panel.peek.value ? () => keepTab(tab.id) : undefined,
         place:
             home === undefined
@@ -350,9 +381,9 @@ const menuItems = computed<MenuItem[]>(() => {
                       command: `side.openInSection`,
                       run: () => openHome(tab),
                   },
-        close: () => closeTab(tab.id),
-        closeOthers: others ? () => closeOtherTabs(tab.id) : undefined,
-        closeToRight: toRight.size === 0 ? undefined : () => closeTabsByReader(toRight),
+        close: () => shut(tab.id),
+        closeOthers: others ? () => shutOthers(tab.id) : undefined,
+        closeToRight: toRightOf(tab.id).size === 0 ? undefined : () => shutToRight(tab.id),
         copyPath: path === undefined ? undefined : { path, root: () => rootEl.value },
     });
 });
@@ -377,17 +408,17 @@ commandsWhileMounted(() => [
     registerBuiltin(`side.previousTab`, () => cycleTab(-1, shownSideTabs.value)),
     registerBuiltin(
         `side.closeTab`,
-        acting((tab) => closeTab(tab.id)),
+        acting((tab) => shut(tab.id)),
     ),
     registerBuiltin(
         `side.closeOtherTabs`,
-        acting((tab) => closeOtherTabs(tab.id)),
+        acting((tab) => shutOthers(tab.id)),
     ),
     registerBuiltin(
         `side.closeTabsToRight`,
-        acting((tab) => closeTabsByReader(toRightOf(tab.id))),
+        acting((tab) => shutToRight(tab.id)),
     ),
-    registerBuiltin(`side.closeAllTabs`, closeAllTabs),
+    registerBuiltin(`side.closeAllTabs`, shutAll),
     registerBuiltin(`side.reopenClosedTab`, reopenClosedTab),
     registerBuiltin(
         `side.keepTab`,
@@ -409,6 +440,7 @@ commandsWhileMounted(() => [
         class="side-panel relative flex min-h-0 min-w-0 bg-card"
         :class="{ 'side-fills icon-rail-page': spans, 'side-over': !spans && !columnless }"
         data-area="side-panel"
+        :data-turn-panel="chatAlone ? `chat@right` : undefined"
         :style="panelStyle"
     >
         <!-- What was opened beside: the strip, then every tab's body stacked in one box, the one on screen visible. -->
@@ -416,6 +448,7 @@ commandsWhileMounted(() => [
              reloads or resizes, and the strip below stands in its place. -->
         <section
             v-if="tabsOnScreen"
+            data-turn-panel="tabs@right"
             class="side-tabs flex min-h-0 min-w-0 flex-col"
             :class="tabsClass"
             :style="tabsStyle"
@@ -431,9 +464,9 @@ commandsWhileMounted(() => [
                     :active="shownSideActive"
                     :peek="panel.peek.value"
                     :dom-id="domIdOf"
-                    @select="activateTab"
+                    @select="turnTo"
                     @keep="keepTab"
-                    @close="closeTab"
+                    @close="shut"
                     @contextmenu="onTabMenu"
                 />
                 <!-- Where each tab's body hangs its toolbar (sideBar.ts), the seat of the tab on screen shown, ended by a rule
@@ -513,7 +546,7 @@ commandsWhileMounted(() => [
             :tabs="items"
             :active="shownSideActive"
             @reveal="revealFromStrip"
-            @close="closeTab"
+            @close="shut"
             @contextmenu="onTabMenu"
             @glance="look"
             @unglance="unglance"
@@ -528,7 +561,7 @@ commandsWhileMounted(() => [
             :chat="chatFolded"
             @reveal="revealFromStrip"
             @reveal-chat="revealChat"
-            @close="closeTab"
+            @close="shut"
             @contextmenu="onTabMenu"
             @glance="look"
             @unglance="unglance"
@@ -541,6 +574,7 @@ commandsWhileMounted(() => [
              move the chat, so its transcript keeps its place. -->
         <section
             v-if="chatInSidePanel"
+            :data-turn-panel="chatAlone ? undefined : `chat@right`"
             class="side-chat flex min-h-0 min-w-0 flex-col"
             :class="chatClass"
             :style="chatStyle"

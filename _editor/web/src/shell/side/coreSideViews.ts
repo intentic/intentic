@@ -92,7 +92,7 @@ const registerScreenSideView = (): Disposable =>
                 ? undefined
                 : {
                       label: at.form === `phone` ? t(`phoneRules.page.title`) : t(`sandbox.words.devicesSection`),
-                      open: () => void navigation().push(screenPageOf(at)),
+                      open: () => navigation().push(screenPageOf(at)),
                   };
         },
         kept: true,
@@ -119,14 +119,14 @@ const registerSkillSideView = (): Disposable =>
         describe: (input) => ({ title: SkillSideInputSchema.safeParse(input).data?.name ?? ``, icon: `book` }),
         home: () => ({
             label: t(`sandbox.agentSkills.skills`),
-            open: () => void navigation().push(here(page.sandboxSettings(`agent`, { query: { section: `instructions` } }))),
+            open: () => navigation().push(here(page.sandboxSettings(`agent`, { query: { section: `instructions` } }))),
         }),
         component: async () => (await import(`./SideSkill.vue`)).default,
     });
 
 // A file's own place, in the copy of the workspace it is read from; none for an input that names no file.
 const workspaceHome = (path: string | undefined, agent?: string): SideHome | undefined =>
-    path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => void openInWorkspace(path, undefined, agentScope(agent)) };
+    path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => openInWorkspace(path, undefined, agentScope(agent)) };
 
 // One of the agent's memory files (an AGENTS.md), written beside whatever section is open (opened from Settings ▸ Agent ▸
 // Instructions), and in the Workspace's own editor by "Open in Workspace". Its tab reads like that file's tab would.
@@ -183,7 +183,7 @@ const registerStorageSideView = (): Disposable =>
         },
         home: () => ({
             label: t(`sandbox.sandboxNav.overview`),
-            open: () => void navigation().push(here(page.sandboxSettings(undefined, { hash: STORAGE_ANCHOR }))),
+            open: () => navigation().push(here(page.sandboxSettings(undefined, { hash: STORAGE_ANCHOR }))),
         }),
         component: async () => (await import(`./SideStorage.vue`)).default,
     });
@@ -251,9 +251,7 @@ export const registerCoreSideViews = (): void => {
             label: t(`shared.browsers`),
             open: () => {
                 const tab = browsersTabOfInput(input);
-                if (!handOffToMainWindow({ kind: `route`, path: browsersPath(tab) })) {
-                    openBrowsers(navigation(), tab);
-                }
+                return handOffToMainWindow({ kind: `route`, path: browsersPath(tab) }) ? undefined : openBrowsers(navigation(), tab);
             },
         }),
         claim: (url) => {

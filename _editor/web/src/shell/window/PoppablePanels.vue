@@ -98,7 +98,7 @@ browsers.onDocked(() => {
         </div>
         <div v-else-if="terminalShut?.kind === `org` && terminal.shown.value" class="flex items-center justify-between gap-3 border-t border-line px-4 py-2">
             <AccessNote :reason="terminalShut" :place="t(`shared.terminal`)" />
-            <Button tier="quiet" size="small" :aria-label="t(`ui.action.close`)" @click="terminal.setOpen(false)"><template #icon><Icon name="times" /></template></Button>
+            <Button tier="quiet" size="small" :aria-label="t(`ui.action.close`)" @click="terminal.close()"><template #icon><Icon name="times" /></template></Button>
         </div>
         <ViewBoundary v-else-if="terminal.open.value && terminalFloat.shows.value && terminalHeld.open.value">
             <TerminalPanel
@@ -107,7 +107,7 @@ browsers.onDocked(() => {
                 :initial="terminal.requested.value"
                 :surfaced="terminal.surfaced.value"
                 :resizable="!terminalFloat.floats.value"
-                @close="terminal.setOpen(false)"
+                @close="terminal.close()"
             />
         </ViewBoundary>
     </Teleport>

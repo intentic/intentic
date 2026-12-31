@@ -1,5 +1,7 @@
+import type { Box, Boxes, Move } from "@intentic/ui/motion";
+import type { LocationQuery } from "vue-router";
 import { showsHomeChat } from "../../lib/routes/home";
-import { frameOf, pageOf, type RouteRead, routeSandbox } from "../../lib/routes/links";
+import { frameOf, type PageName, pageOf, type RouteRead, routeSandbox } from "../../lib/routes/links";
 
 // What a page turn does (pageTurn.ts draws it), worked out from the two addresses and from where things stand on the two
 // pages.
@@ -7,29 +9,87 @@ import { frameOf, pageOf, type RouteRead, routeSandbox } from "../../lib/routes/
 /** Between two pages with the chat beside them, or to and from the assistant, which has the window to itself. */
 export type Way = `page` | `to-assistant` | `from-assistant`;
 
-type TurnRoute = RouteRead & { readonly name?: unknown };
+export type TurnRoute = RouteRead & { readonly name?: unknown; readonly query?: LocationQuery };
 
-/** Which way a navigation turns the page; nothing for one that stays on its page, or arrives by a motion of its own. */
-export const wayOf = (to: TurnRoute, from: TurnRoute): Way | undefined => {
-    if (frameOf(to) === undefined || frameOf(to) !== frameOf(from) || routeSandbox(to) !== routeSandbox(from)) {
+// What of an address puts another thing on the page, where the page stays: a part of it, or one thing of its list opened.
+// The rest of a query is what is typed, a row unfolded, a place scrolled to, and is answered where it is.
+const OPENS = [`section`, `view`, `step`, `category`, `device`, `machine`, `transcript`, `watching`, `screen`, `setup`, `add`, `repo`, `ext`] as const;
+// Pages whose address follows what the reader hops between inside them (an open file, a browser's tab), many times a
+// minute: each is there in the frame it is asked for.
+const HOPPED: ReadonlySet<PageName> = new Set([`workspace`, `browsers`, `terminal`, `chat`]);
+
+const one = (value: unknown): string => (Array.isArray(value) ? value.join(`/`) : typeof value === `string` ? value : ``);
+
+/** What a route shows on its page, by what names it in the address: the thing opened, then each part of a page. */
+const shownOn = (route: TurnRoute): readonly string[] => [
+    ...Object.entries(route.params)
+        .filter(([key]) => key !== `sandbox`)
+        .map(([, value]) => one(value)),
+    ...OPENS.map((key) => one(route.query?.[key])),
+];
+
+const isSameView = (to: TurnRoute, from: TurnRoute): boolean => pageOf(to) === pageOf(from) && to.params[`ext`] === from.params[`ext`];
+
+/**
+ * Whether two addresses of one view show another thing on it, to somebody who did not only hop along inside it. A step back
+ * through the files read is one step, and turns as the press that opened each of them did.
+ */
+const showsAnother = (to: TurnRoute, from: TurnRoute, isStep = false): boolean => {
+    const page = pageOf(to);
+    const isHopped = page === undefined || (HOPPED.has(page) && !(isStep && page === `workspace`));
+    return !isHopped && shownOn(to).join(`\n`) !== shownOn(from).join(`\n`);
+};
+
+/** Which way a navigation turns the page; nothing for one that shows the same on it, or arrives by a motion of its own. */
+export const wayOf = (to: TurnRoute, from: TurnRoute, popped?: `back` | `forward`): Way | undefined => {
+    if (frameOf(to) === undefined || frameOf(from) === undefined || routeSandbox(to) !== routeSandbox(from)) {
         return undefined;
     }
     const isHome = showsHomeChat(to);
     if (isHome !== showsHomeChat(from)) {
         return isHome ? `to-assistant` : `from-assistant`;
     }
-    const isSameView = pageOf(to) === pageOf(from) && to.params[`ext`] === from.params[`ext`];
-    return isHome || isSameView ? undefined : `page`;
+    return !isHome && (!isSameView(to, from) || showsAnother(to, from, popped !== undefined)) ? `page` : undefined;
 };
 
-export type Box = Pick<DOMRect, `left` | `top` | `width` | `height`>;
-/** Where what moves stands on one page, by the name it is captured under. */
-export type Boxes = ReadonlyMap<string, Box>;
+/** On a phone: onto the screen it was opened from, off it again, or another part of the same one. */
+export type PhoneWay = `push` | `pop` | `page`;
 
-export interface Move {
-    readonly name: string;
-    readonly frames: Keyframe[];
-}
+// Home's list of the sandboxes, which each one's conversation there is opened from.
+const isHomeList = (route: TurnRoute): boolean => showsHomeChat(route) && routeSandbox(route) === undefined;
+// What opens a thing of a page's list on a phone, rather than another part of it.
+const ITEMS = [`device`, `machine`, `transcript`, `watching`, `screen`, `setup`, `add`, `diff`] as const;
+// How deep a screen lies: the board, then a page the rail opens or an agent's, then a thing opened on that, a folder each
+// time one is gone down into.
+const depthOf = (route: TurnRoute): number => {
+    if (isHomeList(route) || pageOf(route) === `agents`) {
+        return 0;
+    }
+    const { sandbox: _sandbox, ext: _ext, id: _id, ...opened } = route.params;
+    const folders = one(route.query?.[`dir`]).split(`/`).filter((name) => name !== ``);
+    return 1 + folders.length + Object.values(opened).filter((value) => one(value) !== ``).length + ITEMS.filter((key) => one(route.query?.[key]) !== ``).length;
+};
+
+/** Which way a phone's screens go for a navigation; `popped` where it is one of the reader's history. */
+export const phoneWayOf = (to: TurnRoute, from: TurnRoute, popped?: `back` | `forward`): PhoneWay | undefined => {
+    const isOnHome = isHomeList(to) || (isHomeList(from) && showsHomeChat(to));
+    if (frameOf(to) === undefined || frameOf(from) === undefined || (routeSandbox(to) !== routeSandbox(from) && !isOnHome)) {
+        return undefined;
+    }
+    const isSame = isSameView(to, from) && showsHomeChat(to) === showsHomeChat(from) && !isOnHome;
+    const page = pageOf(to);
+    if (isSame && page !== `workspace` && (page === undefined || HOPPED.has(page))) {
+        return undefined;
+    }
+    const deeper = depthOf(to) - depthOf(from);
+    if (deeper !== 0) {
+        return deeper > 0 ? `push` : `pop`;
+    }
+    if (isSame) {
+        return showsAnother(to, from) ? `page` : undefined;
+    }
+    return popped === `back` ? `pop` : `push`;
+};
 
 const CHAT = `turn-chat`;
 const COMPOSER = `turn-composer`;

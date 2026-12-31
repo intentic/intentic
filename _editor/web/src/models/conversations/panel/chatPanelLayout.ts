@@ -3,6 +3,7 @@ import { computed, shallowRef } from "vue";
 import { isOwnSandbox } from "../../../app/environments/presence/ownSandbox";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { shownSideTabs } from "../../../workbench/side/sideViews";
+import { foldPanel } from "../../../workbench/window/foldPanel";
 import { chatFullSlot } from "../../../workbench/window/panelSlots";
 import { reviewFocused } from "../../../workbench/window/reviewFocus";
 import { MIN_CHAT_WIDTH, MIN_PANE_PX, roomBesideRail, STRIP_PX, useLayout, windowWidth } from "../../../workbench/window/useLayout";
@@ -42,7 +43,8 @@ export const chatTucked = computed({
 export const setChatTucked = (tucked: boolean): void => {
     chatTucked.value = tucked;
 };
-export const toggleChatTucked = (): void => setChatTucked(!chatTucked.value);
+/** The same by a press: it goes out by its edge, or comes in from it. */
+export const toggleChatTucked = (): void => foldPanel(`chat`, () => setChatTucked(!chatTucked.value));
 
 // THE CHAT OVER THE PAGE: drawn past where the page beside it keeps a pane (useLayout.ts `maxChatWidth`), the chat takes
 // the whole room from the rail to the window's edge rather than leaving the page a sliver nobody can use. The page stays

@@ -6,7 +6,8 @@ import { z } from "zod";
 import { storedValue, storeValue } from "../../app/storage/browserStorage";
 import { guestAllowedPath } from "../../lib/routes/guestPaths";
 import { isPage } from "../../lib/routes/links";
-import { openBeside, sideDocked, type SideInput } from "../side/sideTabs";
+import { sideDocked, type SideInput } from "../side/sideTabs";
+import { lookBeside } from "../side/sideViews";
 import { handOffToMainWindow } from "../window/mainWindow";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
@@ -171,22 +172,22 @@ const BrowsersSideInputSchema = z.object({ tab: z.string().min(1).optional() });
 export const browsersTabOfInput = (input: SideInput): LiveTab => parseTabKey(BrowsersSideInputSchema.safeParse(input).data?.tab);
 
 // Opens the view on a tab (or where it was) and goes to its route.
-export const openBrowsers = (router: Router, tab?: LiveTab): void => {
+export const openBrowsers = (router: Router, tab?: LiveTab): Promise<unknown> => {
     if (tab !== undefined) {
         showTab(tab);
     }
     markBrowsersOpened();
-    void router.push(browsersPath(front.value));
+    return router.push(browsersPath(front.value));
 };
 
 // The live app on a target, or the one most worth seeing.
 export const openPreview = (router: Router, targetId?: string): void => {
     if (targetId === undefined) {
         requestDefaultPreview();
-        openBrowsers(router);
+        void openBrowsers(router);
         return;
     }
-    openBrowsers(router, { kind: `preview`, id: targetId });
+    void openBrowsers(router, { kind: `preview`, id: targetId });
 };
 
 // A tab shown beside the section the reader is in rather than taking the main area: a running app a turn left
@@ -197,7 +198,7 @@ export const openBrowsersBeside = (router: Router, tab?: LiveTab): void => {
     const beside = sideDocked.value && !isPage(router.currentRoute.value, `browsers`) && (!useTier().isGuest.value || guestAllowedPath(browsersPath()));
     if (!beside) {
         if (!handOffToMainWindow({ kind: `browsers`, tab: tab === undefined ? undefined : tabKey(tab) })) {
-            openBrowsers(router, tab);
+            void openBrowsers(router, tab);
         }
         return;
     }
@@ -205,7 +206,7 @@ export const openBrowsersBeside = (router: Router, tab?: LiveTab): void => {
         showTab(tab);
     }
     markBrowsersOpened();
-    openBeside(BROWSERS_SIDE_VIEW, browsersSideInput(front.value), { keep: true });
+    lookBeside(BROWSERS_SIDE_VIEW, browsersSideInput(front.value), { keep: true });
 };
 
 export const openPreviewBeside = (router: Router, targetId?: string): void => {
