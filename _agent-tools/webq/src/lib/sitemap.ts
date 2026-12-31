@@ -3,6 +3,7 @@ import { normalizeUrl } from "./links.js";
 
 const URL_CAP = 2_000;
 const CHILD_SITEMAP_CAP = 10;
+const SITEMAP_CONCURRENCY = 4;
 
 export interface SitemapSeed {
     readonly urls: string[];
@@ -16,31 +17,23 @@ export const fetchSitemapUrls = async (
     fetchText: (url: string) => Promise<string | undefined>,
 ): Promise<SitemapSeed> => {
     const origin = new URL(startUrl).origin;
-    const roots = robotsSitemaps.length > 0 ? [...robotsSitemaps] : [`${origin}/sitemap.xml`];
+    const queue = robotsSitemaps.length > 0 ? [...robotsSitemaps] : [`${origin}/sitemap.xml`];
     const urls = new Set<string>();
     let capped = false;
     let childBudget = CHILD_SITEMAP_CAP;
-    // An index adds its children to the list while it is walked.
-    for (const sitemapUrl of roots) {
-        if (urls.size >= URL_CAP) {
-            capped = true;
-            break;
-        }
-        const xml = await fetchText(sitemapUrl);
-        if (xml === undefined) {
-            continue;
-        }
+    // Fetch sitemaps in small concurrent waves while processing results in queue order.
+    const processXml = (xml: string): void => {
         const locs = [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)].map((m) => m[1] ?? "");
         if (/<sitemapindex/i.test(xml)) {
             for (const loc of locs) {
                 if (childBudget > 0) {
-                    roots.push(decodeXmlEntities(loc));
+                    queue.push(decodeXmlEntities(loc));
                     childBudget -= 1;
                 } else {
                     capped = true;
                 }
             }
-            continue;
+            return;
         }
         for (const loc of locs) {
             const url = normalizeUrl(decodeXmlEntities(loc));
@@ -49,10 +42,28 @@ export const fetchSitemapUrls = async (
             }
             if (urls.size >= URL_CAP) {
                 capped = true;
-                break;
+                return;
             }
             urls.add(url);
         }
+    };
+    let cursor = 0;
+    while (cursor < queue.length && urls.size < URL_CAP) {
+        const batch = queue.slice(cursor, cursor + SITEMAP_CONCURRENCY);
+        cursor += batch.length;
+        const responses = await Promise.all(batch.map((sitemapUrl) => fetchText(sitemapUrl)));
+        for (const xml of responses) {
+            if (urls.size >= URL_CAP) {
+                capped = true;
+                break;
+            }
+            if (xml !== undefined) {
+                processXml(xml);
+            }
+        }
+    }
+    if (cursor < queue.length && urls.size >= URL_CAP) {
+        capped = true;
     }
     return { urls: [...urls], capped };
 };

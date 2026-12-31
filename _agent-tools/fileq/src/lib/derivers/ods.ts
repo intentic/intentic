@@ -1,6 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { markdownTable } from "@intentic/webq/markdown";
-import { unzipSync } from "fflate";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 import { attributeOf, decodeEntities } from "../xml.js";
 
@@ -66,26 +64,37 @@ const rowsOf = (xml: string): string[][] => {
     return trimEnd(rows, (row) => row.length === 0);
 };
 
-const sectionOf = (name: string, rows: string[][], notes: string[]): string => {
+const sectionOf = (name: string, rows: string[][], notes: string[], writeTable: typeof import("@intentic/webq/markdown").markdownTable): string => {
     if (rows.length === 0) {
         return `## ${name}\n\n(empty sheet)`;
     }
-    const width = Math.min(MAX_COLUMNS, Math.max(...rows.map((row) => row.length)));
-    if (Math.max(...rows.map((row) => row.length)) > MAX_COLUMNS) {
-        notes.push(`sheet "${name}": showing ${MAX_COLUMNS} of ${Math.max(...rows.map((row) => row.length))} columns`);
+    let widest = 0;
+    for (const row of rows) {
+        if (row.length > widest) {
+            widest = row.length;
+        }
+    }
+    const width = Math.min(MAX_COLUMNS, widest);
+    if (widest > MAX_COLUMNS) {
+        notes.push(`sheet "${name}": showing ${MAX_COLUMNS} of ${widest} columns`);
     }
     if (rows.length > MAX_ROWS_PER_SHEET) {
         notes.push(`sheet "${name}": showing ${MAX_ROWS_PER_SHEET} of ${rows.length} rows`);
     }
     const kept = rows.slice(0, MAX_ROWS_PER_SHEET).map((row) => Array.from({ length: width }, (_, index) => row[index] ?? ""));
-    return `## ${name}\n\n${markdownTable(kept)}`;
+    return `## ${name}\n\n${writeTable(kept)}`;
 };
 
 export const odsDeriver: Deriver = {
     name: "ods",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const zip = unzipSync(new Uint8Array(await readFile(absPath)), { filter: (file) => file.name === "content.xml" });
+        const [{ unzipSync }, { markdownTable }, raw] = await Promise.all([
+            import("fflate"),
+            import("@intentic/webq/markdown"),
+            readFile(absPath),
+        ]);
+        const zip = unzipSync(new Uint8Array(raw), { filter: (file) => file.name === "content.xml" });
         const content = zip["content.xml"];
         if (content === undefined) {
             return { markdown: "", notes: ["no content.xml in this OpenDocument container"] };
@@ -95,7 +104,7 @@ export const odsDeriver: Deriver = {
         const sections: string[] = [];
         for (const table of xml.matchAll(TABLE)) {
             const name = attributeOf(table[1] ?? "", "table:name") ?? `Sheet ${sections.length + 1}`;
-            sections.push(sectionOf(name, rowsOf(table[2] ?? ""), notes));
+            sections.push(sectionOf(name, rowsOf(table[2] ?? ""), notes, markdownTable));
         }
         return { markdown: sections.join("\n\n"), notes: sections.length === 0 ? [...notes, "no sheets in this spreadsheet"] : notes };
     },

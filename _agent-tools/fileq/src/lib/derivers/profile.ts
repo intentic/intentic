@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { plural } from "@intentic/base/format";
-import { markdownTable } from "@intentic/webq/markdown";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 
 /* V8 profiles (node --cpu-prof, --heap-prof, DevTools): a sample tree whose reading is a ranked table, not the JSON. */
@@ -68,11 +67,13 @@ const rowOf = (rows: Map<string, Row>, key: string): Row => {
 
 const percent = (part: number, whole: number): string => (whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`);
 
-const table = (heading: string, unit: (value: number) => string, rows: readonly Row[], whole: number): string =>
+type WriteTable = typeof import("@intentic/webq/markdown").markdownTable;
+
+const table = (heading: string, unit: (value: number) => string, rows: readonly Row[], whole: number, writeTable: WriteTable): string =>
     [
         `## ${heading}`,
         "",
-        markdownTable(
+        writeTable(
             [
                 ["self", "self %", "total", "total %", "function"],
                 ...rows.map((row) => [unit(row.self), percent(row.self, whole), unit(row.total), percent(row.total, whole), `\`${row.key}\``]),
@@ -88,33 +89,42 @@ const milliseconds = (microseconds: number): string => `${(microseconds / 1_000)
 const kilobytes = (bytes: number): string => `${(bytes / 1_024).toFixed(1)} KB`;
 
 // Sample i's duration is the gap to the next sample; the last one takes the mean, since nothing follows it.
-const cpuDoc = (profile: CpuProfile): DerivedDoc => {
+const cpuDoc = (profile: CpuProfile, writeTable: WriteTable): DerivedDoc => {
     const samples = profile.samples ?? [];
     const deltas = profile.timeDeltas ?? [];
     const parent = new Map<number, number>();
-    const byId = new Map<number, CpuNode>();
+    const keys = new Map<number, string>();
+    const isRoot = new Set<number>();
     for (const node of profile.nodes) {
-        byId.set(node.id, node);
+        if (node.callFrame.functionName === "(root)") {
+            isRoot.add(node.id);
+        }
+        keys.set(node.id, keyOf(node.callFrame));
         for (const child of node.children ?? []) {
             parent.set(child, node.id);
         }
     }
     const span = profile.endTime - profile.startTime;
     const meanGap = samples.length === 0 ? 0 : span / samples.length;
-    const rows = new Map<string, Row>();
-    for (const [index, id] of samples.entries()) {
-        const duration = deltas[index + 1] ?? meanGap;
-        const top = byId.get(id);
-        if (top === undefined) {
-            continue;
+    // Aggregate time per sampled node first so each unique call-tree leaf is walked to root once, not per sample.
+    const selfByNode = new Map<number, number>();
+    for (let index = 0; index < samples.length; index += 1) {
+        const id = samples[index]!;
+        if (keys.has(id)) {
+            selfByNode.set(id, (selfByNode.get(id) ?? 0) + (deltas[index + 1] ?? meanGap));
         }
-        rowOf(rows, keyOf(top.callFrame)).self += duration;
+    }
+    const rows = new Map<string, Row>();
+    for (const [id, duration] of selfByNode) {
+        rowOf(rows, keys.get(id)!).self += duration;
         // Inclusive time counts a function once per sample, however deep it recurses.
         const onStack = new Set<string>();
         for (let node: number | undefined = id; node !== undefined; node = parent.get(node)) {
-            const frame = byId.get(node)?.callFrame;
-            if (frame !== undefined && frame.functionName !== "(root)") {
-                onStack.add(keyOf(frame));
+            if (!isRoot.has(node)) {
+                const key = keys.get(node);
+                if (key !== undefined) {
+                    onStack.add(key);
+                }
             }
         }
         for (const key of onStack) {
@@ -127,36 +137,46 @@ const cpuDoc = (profile: CpuProfile): DerivedDoc => {
     }
     return {
         title: `CPU profile: ${milliseconds(span)} over ${plural(samples.length, "sample")}`,
-        markdown: [table("By self time", milliseconds, ranked(rows, "self"), span), table("By total time", milliseconds, ranked(rows, "total"), span)].join("\n\n"),
+        markdown: [table("By self time", milliseconds, ranked(rows, "self"), span, writeTable), table("By total time", milliseconds, ranked(rows, "total"), span, writeTable)].join("\n\n"),
         notes,
     };
 };
 
-const heapDoc = (profile: HeapProfile): DerivedDoc => {
+const heapDoc = (profile: HeapProfile, writeTable: WriteTable): DerivedDoc => {
     const rows = new Map<string, Row>();
+    const ancestors = new Set<string>();
     // Returns the subtree's bytes; a function's total counts each path through it once, recursion included.
-    const walk = (node: HeapNode, ancestors: ReadonlySet<string>): number => {
+    const walk = (node: HeapNode): number => {
         const key = keyOf(node.callFrame);
-        const isRoot = node.callFrame.functionName === "(root)";
-        const inside = isRoot || ancestors.has(key) ? ancestors : new Set([...ancestors, key]);
-        const below = (node.children ?? []).reduce((sum, child) => sum + walk(child, inside), 0);
-        if (!isRoot) {
+        const root = node.callFrame.functionName === "(root)";
+        const fresh = !root && !ancestors.has(key);
+        if (fresh) {
+            ancestors.add(key);
+        }
+        let below = 0;
+        for (const child of node.children ?? []) {
+            below += walk(child);
+        }
+        if (fresh) {
+            ancestors.delete(key);
+        }
+        if (!root) {
             const row = rowOf(rows, key);
             row.self += node.selfSize;
-            if (!ancestors.has(key)) {
+            if (fresh) {
                 row.total += node.selfSize + below;
             }
         }
         return node.selfSize + below;
     };
-    const whole = walk(profile.head, new Set());
+    const whole = walk(profile.head);
     const notes = whole === 0 ? ["no allocations sampled in this profile"] : [];
     if (rows.size > TOP_ROWS) {
         notes.push(`${plural(rows.size, "allocation site")} sampled; each table shows the top ${String(TOP_ROWS)}`);
     }
     return {
         title: `Heap profile: ${kilobytes(whole)} sampled as allocated`,
-        markdown: [table("By bytes allocated here", kilobytes, ranked(rows, "self"), whole), table("By bytes allocated here and below", kilobytes, ranked(rows, "total"), whole)].join("\n\n"),
+        markdown: [table("By bytes allocated here", kilobytes, ranked(rows, "self"), whole, writeTable), table("By bytes allocated here and below", kilobytes, ranked(rows, "total"), whole, writeTable)].join("\n\n"),
         notes,
     };
 };
@@ -165,12 +185,13 @@ export const profileDeriver: Deriver = {
     name: "profile",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const profile = JSON.parse(await readFile(absPath, "utf8")) as Partial<CpuProfile & HeapProfile>;
+        const [{ markdownTable }, raw] = await Promise.all([import("@intentic/webq/markdown"), readFile(absPath, "utf8")]);
+        const profile = JSON.parse(raw) as Partial<CpuProfile & HeapProfile>;
         if (Array.isArray(profile.nodes) && typeof profile.startTime === "number" && typeof profile.endTime === "number") {
-            return cpuDoc(profile as CpuProfile);
+            return cpuDoc(profile as CpuProfile, markdownTable);
         }
         if (profile.head !== undefined) {
-            return heapDoc(profile as HeapProfile);
+            return heapDoc(profile as HeapProfile, markdownTable);
         }
         return { markdown: "", notes: ["not a V8 CPU or heap profile: neither `nodes` with start and end times, nor a `head` node"] };
     },

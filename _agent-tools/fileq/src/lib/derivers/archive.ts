@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { gunzipSync } from "fflate";
 import { plural } from "@intentic/base/format";
-import { markdownTable } from "@intentic/webq/markdown";
-import { gzipHead, listWithTar, looksLikeTar, tarEntries, tarOnPath, zipEntries, type ArchiveEntry } from "../archives.js";
+import type { ArchiveEntry } from "../archives.js";
+import { onPath } from "../tools.js";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 
 /* Archives: what is inside, not what it says. */
@@ -29,9 +28,9 @@ const MAGIC: readonly (readonly [Container, readonly number[]])[] = [
     ["rar", [0x52, 0x61, 0x72, 0x21]],
 ];
 
-const containerOf = (bytes: Uint8Array): Container | undefined => {
+const containerOf = (bytes: Uint8Array, isTar: (bytes: Uint8Array) => boolean): Container | undefined => {
     const magic = MAGIC.find(([, signature]) => signature.every((byte, index) => bytes[index] === byte));
-    return magic?.[0] ?? (looksLikeTar(bytes) ? "tar" : undefined);
+    return magic?.[0] ?? (isTar(bytes) ? "tar" : undefined);
 };
 
 // Sizes read by a person, not a machine: three significant figures at most, since an exact byte count of a member
@@ -62,18 +61,20 @@ const summaryOf = (container: Container, entries: readonly ArchiveEntry[]): stri
     return lines;
 };
 
+type WriteTable = typeof import("@intentic/webq/markdown").markdownTable;
+
 // Files only: a folder row carries no size and says nothing the paths beside it don't already.
-const entryTable = (entries: readonly ArchiveEntry[]): string => {
+const entryTable = (entries: readonly ArchiveEntry[], writeTable: WriteTable): string => {
     const files = entries.filter((entry) => !entry.directory).slice(0, MAX_ENTRIES);
     if (files.length === 0) {
         return "";
     }
-    return markdownTable([["Path", "Size"], ...files.map((entry) => [entry.path, entry.size === undefined ? "" : formatBytes(entry.size)])]);
+    return writeTable([["Path", "Size"], ...files.map((entry) => [entry.path, entry.size === undefined ? "" : formatBytes(entry.size)])]);
 };
 
-const listingDoc = (container: Container, entries: readonly ArchiveEntry[], notes: readonly string[]): DerivedDoc => {
+const listingDoc = (container: Container, entries: readonly ArchiveEntry[], notes: readonly string[], writeTable: WriteTable): DerivedDoc => {
     const files = entries.filter((entry) => !entry.directory).length;
-    const table = entryTable(entries);
+    const table = entryTable(entries, writeTable);
     return {
         markdown: [summaryOf(container, entries).join("\n"), table].filter((part) => part !== "").join("\n\n"),
         notes: [
@@ -102,8 +103,14 @@ const memberDoc = (name: string, unpacked: Uint8Array): DerivedDoc => {
     };
 };
 
-const gzipDoc = (absPath: string, bytes: Uint8Array): DerivedDoc => {
-    const head = gzipHead(bytes);
+type ArchiveDeps = {
+    readonly gunzipSync: typeof import("fflate").gunzipSync;
+    readonly markdownTable: WriteTable;
+    readonly archives: typeof import("../archives.js");
+};
+
+const gzipDoc = (absPath: string, bytes: Uint8Array, { gunzipSync, markdownTable, archives }: ArchiveDeps): DerivedDoc => {
+    const head = archives.gzipHead(bytes);
     const name = head?.name ?? basename(absPath).replace(/\.(gz|tgz)$/i, "");
     if (head !== undefined && head.unpackedBytes > MAX_UNPACKED_BYTES) {
         return {
@@ -113,16 +120,18 @@ const gzipDoc = (absPath: string, bytes: Uint8Array): DerivedDoc => {
     }
     const unpacked = gunzipSync(bytes);
     // A .tgz is a tar wearing gzip: its shadow is the manifest, the same one a plain .tar gets.
-    return looksLikeTar(unpacked) ? listingDoc("gzip", tarEntries(unpacked), ["gzip-compressed tar"]) : memberDoc(name, unpacked);
+    return archives.looksLikeTar(unpacked)
+        ? listingDoc("gzip", archives.tarEntries(unpacked), ["gzip-compressed tar"], markdownTable)
+        : memberDoc(name, unpacked);
 };
 
 // Codecs the image carries as binaries but node_modules cannot decompress; GNU tar and bsdtar read all three on the way in.
-const externalDoc = async (container: Container, absPath: string): Promise<DerivedDoc> => {
-    if (!tarOnPath()) {
+const externalDoc = async (container: Container, absPath: string, { markdownTable, archives }: ArchiveDeps): Promise<DerivedDoc> => {
+    if (!archives.tarOnPath()) {
         return { markdown: `- Archive: ${container}`, notes: [`no listing: reading a ${container} archive needs tar, which is not on PATH here`] };
     }
     try {
-        return listingDoc(container, await listWithTar(absPath), [`listed through tar`]);
+        return listingDoc(container, await archives.listWithTar(absPath), [`listed through tar`], markdownTable);
     } catch {
         // tar refuses anything that is not a tar inside: a bare `notes.xz` is one compressed file, and this tier
         // has no decompressor for it.
@@ -140,14 +149,21 @@ export const archiveDeriver: Deriver = {
     // The stamp names the listing capability for the same reason the pdf deriver's names OCR: a shadow written
     // without tar on PATH must read as stale once an image carries it.
     get name(): string {
-        return tarOnPath() ? "archive+tar" : "archive";
+        return onPath("tar") ? "archive+tar" : "archive";
     },
     // v2: bsdtar's rows are read too (v1 cached macOS's listings as holding nothing), a hard link is named without its
     // target, and an owner or group with a space no longer drops GNU tar's row.
     version: 2,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const bytes = new Uint8Array(await readFile(absPath));
-        const container = containerOf(bytes);
+        const [{ gunzipSync }, { markdownTable }, archives, raw] = await Promise.all([
+            import("fflate"),
+            import("@intentic/webq/markdown"),
+            import("../archives.js"),
+            readFile(absPath),
+        ]);
+        const deps: ArchiveDeps = { gunzipSync, markdownTable, archives };
+        const bytes = new Uint8Array(raw);
+        const container = containerOf(bytes, archives.looksLikeTar);
         if (container === undefined) {
             throw new Error("not an archive: no container signature in the first bytes");
         }
@@ -155,11 +171,11 @@ export const archiveDeriver: Deriver = {
             return { markdown: `- Archive: ${container}`, notes: [`no listing: nothing in this image opens a ${container} archive`] };
         }
         if (container === "zip") {
-            return listingDoc(container, zipEntries(bytes), []);
+            return listingDoc(container, archives.zipEntries(bytes), [], markdownTable);
         }
         if (container === "tar") {
-            return listingDoc(container, tarEntries(bytes), []);
+            return listingDoc(container, archives.tarEntries(bytes), [], markdownTable);
         }
-        return container === "gzip" ? gzipDoc(absPath, bytes) : externalDoc(container, absPath);
+        return container === "gzip" ? gzipDoc(absPath, bytes, deps) : externalDoc(container, absPath, deps);
     },
 };

@@ -6,9 +6,11 @@ import { capsule } from "@intentic/agent-cli/output";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { buildCommand, type CommandContext } from "@stricli/core";
 import { workspaceRoot } from "../lib/env.js";
-import { ConvertFailed, ToolMissing } from "../lib/render/convert.js";
 import { BadPages, describePages, parsePages } from "../lib/render/pages.js";
-import { DEFAULT_SIZE, NotRenderable, renderDocument, type RenderResult } from "../lib/render/render.js";
+import type { RenderResult } from "../lib/render/render.js";
+
+// Matches DEFAULT_SIZE in lib/render/render.ts so loading `app` does not pull `unpdf` eagerly.
+const DEFAULT_SIZE = 1600;
 
 interface RenderFlags {
     readonly pages: string | undefined;
@@ -26,9 +28,16 @@ interface Failure {
 
 // What went wrong, as the exit code the agent-CLI contract gives it: a missing tool or a bad flag is the invocation's
 // fault (2); a document that cannot be drawn is "nothing here" (1). Anything else is fileq's own failure (2).
-const failureOf = (cause: unknown): Failure => {
+const failureOf = (
+    cause: unknown,
+    errors: {
+        readonly ToolMissing: typeof import("../lib/render/convert.js").ToolMissing;
+        readonly ConvertFailed: typeof import("../lib/render/convert.js").ConvertFailed;
+        readonly NotRenderable: typeof import("../lib/render/render.js").NotRenderable;
+    },
+): Failure => {
     const message = errorMessage(cause);
-    if (cause instanceof ToolMissing) {
+    if (cause instanceof errors.ToolMissing) {
         // convert.ts words it `<what is missing> … here: <how to get it>`; the second half is the step.
         const at = message.indexOf(" here: ");
         return at === -1
@@ -38,10 +47,10 @@ const failureOf = (cause: unknown): Failure => {
     if (cause instanceof BadPages) {
         return { exit: 2, code: "usage", message };
     }
-    if (cause instanceof NotRenderable) {
+    if (cause instanceof errors.NotRenderable) {
         return { exit: 1, code: "unsupported", message };
     }
-    if (cause instanceof ConvertFailed) {
+    if (cause instanceof errors.ConvertFailed) {
         return { exit: 1, code: "unreadable", message };
     }
     // A file system's refusal (an --out it cannot write) names itself; only a bug is worth reporting.
@@ -77,6 +86,10 @@ export const renderCommand = buildCommand({
         },
     },
     async func(this: CommandContext, flags: RenderFlags, file: string) {
+        const [{ ConvertFailed, ToolMissing }, { NotRenderable, renderDocument }] = await Promise.all([
+            import("../lib/render/convert.js"),
+            import("../lib/render/render.js"),
+        ]);
         const absPath = resolve(file);
         let result: RenderResult;
         try {
@@ -84,7 +97,7 @@ export const renderCommand = buildCommand({
             const size = Math.max(64, Math.round(flags.size));
             result = await renderDocument({ absPath, pages, outDir: flags.out === undefined ? undefined : resolve(flags.out), size }, workspaceRoot());
         } catch (cause) {
-            const failed = failureOf(cause);
+            const failed = failureOf(cause, { ToolMissing, ConvertFailed, NotRenderable });
             this.process.stdout.write(failure("fileq", failed.code, `cannot render ${absPath}: ${failed.message}`, failed.next));
             process.exitCode = failed.exit;
             return;

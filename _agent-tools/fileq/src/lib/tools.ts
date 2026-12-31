@@ -1,18 +1,23 @@
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 
-/* Is a binary on PATH? On Windows that is `<command>.exe`, the name a spawn without a shell looks for. */
-export const onPath = (command: string): boolean => {
+/** The first executable matching `command` on PATH, or undefined when none is found. */
+export const findOnPath = (command: string): string | undefined => {
     const file = process.platform === "win32" ? `${command}.exe` : command;
-    return (process.env["PATH"] ?? "").split(delimiter).some((dir) => {
+    for (const dir of (process.env["PATH"] ?? "").split(delimiter)) {
         if (dir === "") {
-            return false;
+            continue;
         }
+        const candidate = join(dir, file);
         try {
-            accessSync(join(dir, file), constants.X_OK);
-            return true;
+            accessSync(candidate, constants.X_OK);
+            return candidate;
         } catch {
-            return false;
+            // try next PATH entry
         }
-    });
+    }
+    return undefined;
 };
+
+/* Is a binary on PATH? On Windows that is `<command>.exe`, the name a spawn without a shell looks for. */
+export const onPath = (command: string): boolean => findOnPath(command) !== undefined;

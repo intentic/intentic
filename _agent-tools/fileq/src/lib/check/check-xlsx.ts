@@ -20,12 +20,12 @@ const CELL = /<((?:\w+:)?)c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1c>)/g;
 const FORMULA = /<((?:\w+:)?)f\b[^>]*?(?:\/>|>([\s\S]*?)<\/\1f>)/;
 const VALUE = /<((?:\w+:)?)v>([\s\S]*?)<\/\1v>/;
 const INLINE = /<((?:\w+:)?)is\b/;
-
-const attributeIn = (attributes: string, name: string): string | undefined => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1];
+const ATTR_R = /(?:^|\s)r="([^"]*)"/;
+const ATTR_T = /(?:^|\s)t="([^"]*)"/;
 
 // A sheet name as a formula would quote it: `Sheet1!B4`, `'Q3 plan'!B4`.
-const cellRef = (sheet: string, ref: string): string =>
-    /^[A-Za-z_][\w.]*$/.test(sheet) ? `${sheet}!${ref}` : `'${sheet.replaceAll("'", "''")}'!${ref}`;
+const cellRefPrefix = (sheet: string): string =>
+    /^[A-Za-z_][\w.]*$/.test(sheet) ? `${sheet}!` : `'${sheet.replaceAll("'", "''")}'!`;
 
 interface SheetScan {
     readonly errors: Finding[];
@@ -36,6 +36,7 @@ interface SheetScan {
 const scanSheet = (sheet: string, xml: string): SheetScan => {
     const errors: Finding[] = [];
     const uncached: string[] = [];
+    const prefix = cellRefPrefix(sheet);
     let listed = 0;
     let unlisted = 0;
     let filled = 0;
@@ -47,23 +48,27 @@ const scanSheet = (sheet: string, xml: string): SheetScan => {
             unlisted += 1;
         }
     };
+    const refOf = (attributes: string): string => `${prefix}${ATTR_R.exec(attributes)?.[1] ?? "?"}`;
     for (const match of xml.matchAll(CELL)) {
         const attributes = match[2] ?? "";
         const inner = match[3] ?? "";
-        const ref = cellRef(sheet, attributeIn(attributes, "r") ?? "?");
-        const formula = FORMULA.exec(inner);
-        const value = VALUE.exec(inner);
-        const formulaText = formula === null ? undefined : decodeEntities(formula[2] ?? "");
-        if (formula !== null || value !== null || INLINE.test(inner)) {
+        const formula = inner.includes("f") ? FORMULA.exec(inner) : null;
+        const value = inner.includes("v>") ? VALUE.exec(inner) : null;
+        if (formula !== null || value !== null || (inner.includes("is") && INLINE.test(inner))) {
             filled += 1;
         }
+        const isErrorType = attributes.includes('t="e"') && ATTR_T.exec(attributes)?.[1] === "e";
+        if (!isErrorType && formula === null) {
+            continue;
+        }
+        const formulaText = formula === null ? undefined : decodeEntities(formula[2] ?? "");
         const shown = formulaText === undefined || formulaText === "" ? "" : ` from =${formulaText}`;
-        if (attributeIn(attributes, "t") === "e") {
-            report(error("formula-error", ref, `shows ${decodeEntities(value?.[2] ?? "an error")}${shown}: fix the formula or its inputs`));
+        if (isErrorType) {
+            report(error("formula-error", refOf(attributes), `shows ${decodeEntities(value?.[2] ?? "an error")}${shown}: fix the formula or its inputs`));
         } else if (formulaText?.includes("#REF!") === true) {
-            report(error("formula-error", ref, `the formula =${formulaText} points at a deleted range (#REF!)`));
-        } else if (formula !== null && value === null) {
-            uncached.push(ref);
+            report(error("formula-error", refOf(attributes), `the formula =${formulaText} points at a deleted range (#REF!)`));
+        } else if (value === null) {
+            uncached.push(refOf(attributes));
         }
     }
     if (unlisted > 0) {

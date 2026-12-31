@@ -1,5 +1,4 @@
 import { extname } from "node:path";
-import { fileTypeFromFile } from "file-type";
 
 // Which files fileq can turn into markdown, shared by the CLI (routes on it) and the daemon (its cheap pre-filter), so
 // the two can never disagree about what's derivable.
@@ -7,6 +6,7 @@ import { fileTypeFromFile } from "file-type";
 // can't see (.html has no signature).
 // Magic wins over a lying extension both ways: a renamed docx still derives, a fake .docx is refused rather than
 // mis-parsed.
+// file-type is loaded lazily inside detectFormat so commands that only need extension tables or help pay zero load cost.
 
 export type Format = "docx" | "xlsx" | "pptx" | "pdf" | "image" | "media" | "html" | "ipynb" | "odt" | "ods" | "odp" | "rtf" | "epub" | "archive" | "profile";
 
@@ -114,6 +114,7 @@ const ZIP_CONTAINERS: ReadonlySet<Format> = new Set(["docx", "xlsx", "pptx", "od
 /** Magic bytes first, extension only when magic says nothing or just "zip" where the extension claims an OOXML container. */
 export const detectFormat = async (absPath: string): Promise<Format | undefined> => {
     const byExtension = EXTENSION_FORMAT[extname(absPath).toLowerCase()];
+    const { fileTypeFromFile } = await import("file-type");
     const magic = await fileTypeFromFile(absPath).catch(() => undefined);
     if (magic !== undefined) {
         // Checked before the magic table, where plain "zip" means an archive: a docx whose OOXML markers magic missed

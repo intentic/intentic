@@ -104,12 +104,18 @@ stem=$(basename "$last"); mkdir -p "$out" && cp '${converted}' "$out/\${stem%.*}
     });
     process.env["PATH"] = `${bin}:${originalPath}`;
     const path = put("talk.pptx", deckBytes({ slides: [{ drawings: [] }, { drawings: [], hidden: true }] }));
-    const { out, exitCode } = await render(path);
+    const { out, exitCode } = await render(path, "--pages", "1");
     expect(exitCode).toBe(0);
-    expect(out).toContain("fileq: talk.pptx · pptx · 2 slides · drew slides 1-2 · rendered\n");
-    expect(out).toContain(drawnAt("talk.pptx", "slide-2.png"));
+    expect(out).toContain("fileq: talk.pptx · pptx · 2 slides · drew slide 1 · rendered\n");
+    expect(out).toContain(drawnAt("talk.pptx", "slide-1.png"));
     const args = readFileSync(join(root, "args.txt"), "utf8");
     expect(args).toMatch(/^-env:UserInstallation=file:\/\/.*\/profile$/m);
     expect(args).toContain('--convert-to\npdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}\n');
     expect(args).toEndWith(`${path}\n`);
+    // Asking for another slide of the same unchanged deck reuses the cached PDF instead of re-running LibreOffice.
+    rmSync(join(root, "args.txt"));
+    const second = await render(path, "--pages", "2");
+    expect(second.exitCode).toBe(0);
+    expect(second.out).toContain(drawnAt("talk.pptx", "slide-2.png"));
+    expect(existsSync(join(root, "args.txt"))).toBe(false);
 });

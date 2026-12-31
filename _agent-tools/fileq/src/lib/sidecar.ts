@@ -99,36 +99,92 @@ export const ocrCapOf = (notes: readonly string[]): number | undefined => {
 export const sourceUnchanged = (front: SidecarFront, now: SourceStat | undefined): boolean =>
     now !== undefined && front.sourceSize === now.size && front.sourceMtime === now.mtime;
 
-// A line scan rather than a YAML parse, so an edited-by-hand sidecar simply reads as stale instead of throwing.
-// Title and notes are JSON-encoded on the way in (writeSidecar), so they decode back rather than splitting on a colon.
+const decodeJsonString = (raw: string): string => {
+    if (!raw.startsWith('"')) {
+        return raw;
+    }
+    try {
+        const value: unknown = JSON.parse(raw);
+        return typeof value === "string" ? value : raw;
+    } catch {
+        return raw;
+    }
+};
+
+// A single-pass line scan rather than a YAML parse or per-field regexes, so an edited-by-hand sidecar simply reads as
+// stale instead of throwing. Title and notes are JSON-encoded on the way in (writeSidecar), so they decode back.
 export const parseSidecarFront = (content: string): SidecarFront => {
     if (!content.startsWith("---\n")) {
         return EMPTY_FRONT;
     }
     const end = content.indexOf("\n---\n", 4);
-    const head = end === -1 ? "" : content.slice(4, end);
-    const field = (name: string): string | undefined => new RegExp(`^${name}: (.+)$`, "m").exec(head)?.[1];
-    const decode = (raw: string | undefined): string | undefined => {
-        if (raw === undefined) {
-            return undefined;
+    if (end === -1) {
+        return EMPTY_FRONT;
+    }
+    let source: string | undefined;
+    let sha256: string | undefined;
+    let deriver: string | undefined;
+    let derivedAt: string | undefined;
+    let title: string | undefined;
+    let sourceSize: string | undefined;
+    let sourceMtime: string | undefined;
+    const notes: string[] = [];
+    for (const line of content.slice(4, end).split("\n")) {
+        const sep = line.indexOf(": ");
+        if (sep <= 0) {
+            continue;
         }
-        try {
-            const value: unknown = JSON.parse(raw);
-            return typeof value === "string" ? value : raw;
-        } catch {
-            return raw;
+        const key = line.slice(0, sep);
+        const value = line.slice(sep + 2);
+        if (value === "") {
+            continue;
         }
-    };
-    return {
-        source: field("source"),
-        sha256: field("sha256"),
-        deriver: field("deriver"),
-        derivedAt: field("derived_at"),
-        title: decode(field("title")),
-        sourceSize: field("source_size"),
-        sourceMtime: field("source_mtime"),
-        notes: [...head.matchAll(/^note: (.+)$/gm)].map((match) => decode(match[1]) ?? ""),
-    };
+        switch (key) {
+            case "source":
+                source ??= value;
+                break;
+            case "sha256":
+                sha256 ??= value;
+                break;
+            case "deriver":
+                deriver ??= value;
+                break;
+            case "derived_at":
+                derivedAt ??= value;
+                break;
+            case "title":
+                title ??= decodeJsonString(value);
+                break;
+            case "source_size":
+                sourceSize ??= value;
+                break;
+            case "source_mtime":
+                sourceMtime ??= value;
+                break;
+            case "note":
+                notes.push(decodeJsonString(value));
+                break;
+            default:
+                break;
+        }
+    }
+    return { source, sha256, deriver, derivedAt, title, sourceSize, sourceMtime, notes };
+};
+
+export interface SavedSlice {
+    readonly savedBody: string;
+    readonly firstLine: number;
+}
+
+/** Body and 1-based start line right after the front-matter fence (`---`), matching `read.command.ts`. */
+export const sidecarSavedSlice = (content: string): SavedSlice => {
+    const fence = content.startsWith("---\n") ? content.indexOf("\n---\n", 4) : -1;
+    const start = fence === -1 ? 0 : fence + 5;
+    let firstLine = 1;
+    for (let at = content.indexOf("\n"); at !== -1 && at < start; at = content.indexOf("\n", at + 1)) {
+        firstLine += 1;
+    }
+    return { savedBody: content.slice(start), firstLine };
 };
 
 /** Body after the front matter fence — what `read` prints; content without a fence is all body. */
@@ -185,10 +241,13 @@ const provenanceNote = (source: string | undefined): string =>
  * Composes and writes one derived file at `path`, returning the neutralized body and its token count.
  * The one writer, so no derived byte reaches disk without passing the neutralizer.
  */
-export const writeDerived = async (path: string, entry: DerivedEntry): Promise<{ path: string; body: string; tokens: number }> => {
+export const writeDerived = async (
+    path: string,
+    entry: DerivedEntry,
+): Promise<{ path: string; body: string; savedBody: string; tokens: number; firstLine: number }> => {
     const body = neutralizeOutsideText(entry.doc.markdown);
     const title = entry.doc.title === undefined ? undefined : neutralizeOutsideText(entry.doc.title);
-    const frontMatter = [
+    const headerLines = [
         "---",
         ...(entry.source === undefined ? [] : [`source: ${entry.source}`]),
         `sha256: ${entry.sourceSha}`,
@@ -200,14 +259,19 @@ export const writeDerived = async (path: string, entry: DerivedEntry): Promise<{
         ...entry.doc.notes.map((note) => `note: ${JSON.stringify(neutralizeOutsideText(note))}`),
         "---",
         "",
-    ].join("\n");
+    ];
+    const frontMatter = headerLines.join("\n");
+    const savedBody = body === "" ? "" : `${body}\n`;
     // Beside the target, then renamed over it: a concurrent reader sees the old file or the new one, never half of one.
-    await writeFileAtomic(path, `${frontMatter}${body === "" ? "" : `${body}\n`}`);
-    return { path, body, tokens: estimateTokens(body) };
+    await writeFileAtomic(path, `${frontMatter}${savedBody}`);
+    return { path, body, savedBody, tokens: estimateTokens(body), firstLine: headerLines.length };
 };
 
 /** Writes one workspace file's sidecar at its mirrored path. */
-export const writeSidecar = async (workspaceRoot: string, input: WriteSidecarInput): Promise<{ path: string; body: string; tokens: number }> => {
+export const writeSidecar = async (
+    workspaceRoot: string,
+    input: WriteSidecarInput,
+): Promise<{ path: string; body: string; savedBody: string; tokens: number; firstLine: number }> => {
     const { relPath, ...entry } = input;
     const written = await writeDerived(sidecarPathFor(workspaceRoot, relPath), { ...entry, source: relPath });
     await ignoreShadowsInGit(workspaceRoot);

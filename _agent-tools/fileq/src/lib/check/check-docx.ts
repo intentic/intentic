@@ -373,16 +373,18 @@ const paragraphFindings = (context: DocContext): Finding[] => {
     for (const located of context.paragraphs) {
         const where = context.whereOf.get(located.paragraph) ?? `paragraph ${located.number}`;
         findings.push(...leftoverText(located.text, where));
-        const hasPicture = descendantsNamed(located.paragraph, "w:drawing").length > 0 || descendantsNamed(located.paragraph, "w:pict").length > 0;
-        if (located.heading !== undefined && located.text.trim() === "" && !hasPicture) {
-            const level = located.heading === 0 ? "title" : `heading ${located.heading}`;
-            findings.push(
-                warning(
-                    "empty-heading",
-                    where,
-                    `empty ${level}: a blank line in the text and an empty entry in the navigation pane and any table of contents; delete it`,
-                ),
-            );
+        if (located.heading !== undefined && located.text.trim() === "") {
+            const hasPicture = descendantsNamed(located.paragraph, "w:drawing").length > 0 || descendantsNamed(located.paragraph, "w:pict").length > 0;
+            if (!hasPicture) {
+                const level = located.heading === 0 ? "title" : `heading ${located.heading}`;
+                findings.push(
+                    warning(
+                        "empty-heading",
+                        where,
+                        `empty ${level}: a blank line in the text and an empty entry in the navigation pane and any table of contents; delete it`,
+                    ),
+                );
+            }
         }
         if (TYPED_BULLET.test(located.text) && childAt(located.paragraph, "w:pPr", "w:numPr") === undefined) {
             typedBullets += 1;

@@ -5,11 +5,9 @@ import { countParser } from "@intentic/agent-cli/flags";
 import { capsule, clip } from "@intentic/agent-cli/output";
 import { errorMessage, isFetchNetworkFailure, networkCodeOf } from "@intentic/base/errors";
 import { buildCommand, type CommandContext } from "@stricli/core";
-import { closeBrowser } from "../lib/browser.js";
 import { DEFAULT_MAX_AGE_S } from "../lib/cache.js";
 import { sharedFlagParameters, type SharedFlags, urlParser } from "../lib/flags.js";
-import { savePage } from "../lib/output.js";
-import { BrowserMissing, fetchPage, type PageResult } from "../lib/page.js";
+import type { PageResult } from "../lib/page.js";
 
 type FetchFlags = SharedFlags & { readonly budget: number };
 
@@ -23,6 +21,11 @@ export const fetchCommand = buildCommand({
         positional: { kind: "tuple", parameters: [{ parse: urlParser, brief: "The page to fetch", placeholder: "url" }] },
     },
     async func(this: CommandContext, flags: FetchFlags, url: string) {
+        const [{ closeBrowser }, { savePage }, { BrowserMissing, fetchPage }] = await Promise.all([
+            import("../lib/browser.js"),
+            import("../lib/output.js"),
+            import("../lib/page.js"),
+        ]);
         try {
             let page: PageResult;
             try {
@@ -33,9 +36,10 @@ export const fetchCommand = buildCommand({
                     maxAgeS: flags.fresh ? 0 : (flags.maxAge ?? DEFAULT_MAX_AGE_S),
                     timeoutMs: flags.timeout * 1000,
                     threshold: flags.threshold,
+                    extractLinks: false,
                 });
             } catch (cause) {
-                const failed = fetchFailure(cause, url, flags.timeout);
+                const failed = fetchFailure(cause, url, flags.timeout, BrowserMissing);
                 if (failed === undefined) {
                     throw cause;
                 }
@@ -57,7 +61,7 @@ export const fetchCommand = buildCommand({
                 this.process.stdout.write(`saved: ${saved.path}\n`);
                 if (flags.budget > 0 && page.markdown !== "") {
                     this.process.stdout.write("---\n");
-                    this.process.stdout.write(clip(page.markdown, flags.budget, { file: saved.path, firstLine: saved.firstLine }));
+                    this.process.stdout.write(clip(page.markdown, flags.budget, { file: saved.path, firstLine: saved.firstLine }, saved.tokens));
                 }
             }
             process.exitCode = page.status >= 400 ? 1 : 0;
@@ -69,13 +73,18 @@ export const fetchCommand = buildCommand({
 
 // A fetch that produced no page, as its failure line; undefined for a throw that is webq's own bug, left to the
 // contract's `internal`.
-const fetchFailure = (cause: unknown, url: string, timeoutS: number): string | undefined => {
+const fetchFailure = (
+    cause: unknown,
+    url: string,
+    timeoutS: number,
+    BrowserMissingCtor: typeof import("../lib/page.js").BrowserMissing,
+): string | undefined => {
     const message = errorMessage(cause).split("\n")[0] ?? "";
     // AbortSignal.timeout's DOMException and Playwright's navigation deadline both name themselves TimeoutError.
     if (cause instanceof Error && cause.name === "TimeoutError") {
         return failure("webq", "timeout", `${url} did not answer within ${timeoutS}s`, `webq fetch ${shellWord(url)} --timeout ${Math.max(60, timeoutS * 3)}`);
     }
-    if (cause instanceof BrowserMissing) {
+    if (cause instanceof BrowserMissingCtor) {
         return failure("webq", "missing_tool", message, `webq fetch ${shellWord(url)} --browser never`);
     }
     if (isFetchNetworkFailure(cause)) {

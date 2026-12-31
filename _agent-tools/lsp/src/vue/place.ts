@@ -20,7 +20,12 @@ if (vue === undefined || !Array.isArray(found)) {
 const components = new Map<string, Diagnostic[]>();
 // SAFETY: checker.ts of the same build wrote them from its own Diagnostic[].
 for (const diagnostic of found as unknown as readonly Diagnostic[]) {
-    components.set(diagnostic.file, [...(components.get(diagnostic.file) ?? []), diagnostic]);
+    const list = components.get(diagnostic.file);
+    if (list === undefined) {
+        components.set(diagnostic.file, [diagnostic]);
+    } else {
+        list.push(diagnostic);
+    }
 }
 const codegen = createVueCodegen(vue);
 process.stdout.write(

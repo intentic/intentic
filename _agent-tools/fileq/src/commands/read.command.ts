@@ -1,6 +1,5 @@
 /* `fileq read <file>` (also the default command): one file as markdown — a capsule line saying what happened, the content up to a token budget; `--plain` is the body alone, whole, for a program (git's textconv) rather than an agent. */
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { type ErrorCode, failure, shellWord } from "@intentic/agent-cli/errors";
 import { countParser } from "@intentic/agent-cli/flags";
@@ -8,7 +7,7 @@ import { capsule, clip, type Whole } from "@intentic/agent-cli/output";
 import { estimateTokens } from "@intentic/base/format";
 import { buildCommand, type CommandContext } from "@stricli/core";
 import { deriverStamp } from "../lib/derivers/deriver.js";
-import { DERIVERS, ensureSidecar, renderByContent, type Outcome } from "../lib/derive.js";
+import type { Outcome } from "../lib/derive.js";
 import { workspaceRoot } from "../lib/env.js";
 
 interface ReadFlags {
@@ -31,9 +30,10 @@ export const readCommand = buildCommand({
         },
     },
     async func(this: CommandContext, flags: ReadFlags, file: string) {
+        const derive = await import("../lib/derive.js");
         const absPath = resolve(file);
         const root = workspaceRoot();
-        const result = root === undefined ? await readOutsideWorkspace(undefined, absPath) : await readInWorkspace(root, absPath);
+        const result = root === undefined ? await readOutsideWorkspace(derive, undefined, absPath, flags.plain) : await readInWorkspace(derive, root, absPath, flags.plain);
         if (result === undefined) {
             process.exitCode = 1;
             return;
@@ -55,9 +55,9 @@ export const readCommand = buildCommand({
             this.process.stdout.write(`saved: ${result.savedPath}\n`);
         }
         if (flags.budget > 0 && result.body !== "") {
-            const { body, whole } = await printable(result, absPath);
+            const { body, whole } = printable(result, absPath);
             this.process.stdout.write("---\n");
-            this.process.stdout.write(withFinalNewline(clip(body, flags.budget, whole)));
+            this.process.stdout.write(withFinalNewline(clip(body, flags.budget, whole, body === result.body ? result.tokens : undefined)));
         }
     },
 });
@@ -70,31 +70,37 @@ interface ReadResult {
     readonly tokens: number;
     /** The file holding the whole rendering; undefined when the cache could not be written. */
     readonly savedPath: string | undefined;
+    readonly savedBody: string | undefined;
+    readonly firstLine: number | undefined;
     readonly source: "derived" | "fresh";
     readonly title?: string | undefined;
     readonly notes: string[];
 }
 
-const readInWorkspace = async (root: string, absPath: string): Promise<ReadResult | undefined> => {
-    const outcome = await ensureSidecar(root, absPath);
+type DeriveModule = typeof import("../lib/derive.js");
+
+const readInWorkspace = async (derive: DeriveModule, root: string, absPath: string, plain: boolean): Promise<ReadResult | undefined> => {
+    const outcome = await derive.ensureSidecar(root, absPath);
     // A path the shadow tree refuses (an agent's worktree, the reference shelf) is still a file someone may read: it
     // gets no sidecar, only the content cache, like a file outside the workspace.
     if (outcome.kind === "skipped" && (outcome.reason === "outside-workspace" || outcome.reason === "ignored-path")) {
-        return readOutsideWorkspace(root, absPath);
+        return readOutsideWorkspace(derive, root, absPath, plain);
     }
-    return fromOutcome(outcome, absPath);
+    return fromOutcome(derive, outcome, absPath);
 };
 
-const fromOutcome = async (outcome: Outcome, absPath: string): Promise<ReadResult | undefined> => {
+const fromOutcome = async (derive: DeriveModule, outcome: Outcome, absPath: string): Promise<ReadResult | undefined> => {
     switch (outcome.kind) {
         case "derived":
         case "fresh":
             return {
                 format: outcome.format,
-                deriver: deriverStamp(DERIVERS[outcome.format]),
+                deriver: deriverStamp(derive.DERIVERS[outcome.format]),
                 body: outcome.body,
                 tokens: outcome.tokens,
                 savedPath: outcome.sidecarPath,
+                savedBody: outcome.savedBody,
+                firstLine: outcome.firstLine,
                 source: outcome.kind,
                 title: outcome.kind === "derived" ? outcome.doc.title : undefined,
                 notes: outcome.kind === "derived" ? outcome.doc.notes : [],
@@ -138,8 +144,8 @@ const refusalKind = async (absPath: string, reason: string): Promise<readonly [E
 
 // A file outside the workspace has no sidecar: the content cache alone keeps its rendering, and its entry is what `saved:`
 // names, so git's textconv reading the same blob twice derives it once.
-const readOutsideWorkspace = async (root: string | undefined, absPath: string): Promise<ReadResult | undefined> => {
-    const outcome = await renderByContent(root, absPath);
+const readOutsideWorkspace = async (derive: DeriveModule, root: string | undefined, absPath: string, plain: boolean): Promise<ReadResult | undefined> => {
+    const outcome = await derive.renderByContent(root, absPath);
     if (outcome.kind === "failed") {
         // The content cache cannot tell a missing file from one in no format it reads; the file system can.
         const reason = outcome.reason === "unsupported or missing" ? (existsSync(absPath) ? "unsupported" : "missing") : outcome.reason;
@@ -148,29 +154,30 @@ const readOutsideWorkspace = async (root: string | undefined, absPath: string): 
     }
     return {
         format: outcome.format,
-        deriver: deriverStamp(DERIVERS[outcome.format]),
+        deriver: deriverStamp(derive.DERIVERS[outcome.format]),
         body: outcome.doc.markdown,
-        tokens: estimateTokens(outcome.doc.markdown),
+        tokens: plain ? 0 : estimateTokens(outcome.doc.markdown),
         savedPath: outcome.cachedPath,
+        savedBody: outcome.savedBody,
+        firstLine: outcome.firstLine,
         source: outcome.kind,
         title: outcome.doc.title,
         notes: outcome.doc.notes,
     };
 };
 
-// The body to print and where its continuation is read: the saved rendering's own text below its front matter, so the
-// line a cut names is the line that file shows there; `--plain`'s output when nothing was saved or it cannot be read back.
-const printable = async (result: ReadResult, absPath: string): Promise<{ body: string; whole: Whole }> => {
-    // a rendering that cannot be read back is still printed, from memory, with `--plain` as its rest.
-    const saved = result.savedPath === undefined ? undefined : await readFile(result.savedPath, "utf8").catch(() => undefined);
-    if (result.savedPath === undefined || saved === undefined) {
+interface Printable {
+    readonly body: string;
+    readonly whole: Whole;
+}
+
+// The body to print and where its continuation is read: uses the exact saved body and firstLine already captured
+// during read/write instead of re-reading the saved file from disk; falls back to `--plain` when nothing was saved.
+const printable = (result: ReadResult, absPath: string): Printable => {
+    if (result.savedPath === undefined || result.savedBody === undefined || result.firstLine === undefined) {
         return { body: result.body, whole: { command: `fileq read --plain ${shellWord(absPath)}` } };
     }
-    const fence = saved.startsWith("---\n") ? saved.indexOf("\n---\n", 4) : -1;
-    const start = fence === -1 ? 0 : fence + "\n---\n".length;
-    // The front matter's lines, plus one: the line the body starts on.
-    const firstLine = saved.slice(0, start).split("\n").length;
-    return { body: saved.slice(start), whole: { file: result.savedPath, firstLine } };
+    return { body: result.savedBody, whole: { file: result.savedPath, firstLine: result.firstLine } };
 };
 
 // A document's last line is content, and a sidecar body need not end in a newline; a clipped one already does.

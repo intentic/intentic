@@ -1,14 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execBounded, ProcessError } from "@intentic/base/process";
-import { getDocumentProxy, getMeta } from "unpdf";
+import type { getDocumentProxy } from "unpdf";
 import { runInOcrSlot } from "../ocr-slots.js";
-import { onPath } from "../tools.js";
+import { findOnPath, onPath } from "../tools.js";
 import type { DerivedDoc, Deriver } from "./deriver.js";
-import { stripRunningFurniture } from "./pdf-furniture.js";
-import { pageText } from "./pdf-tables.js";
 
 // PDF text layer, per page, via unpdf's serverless pdf.js build (no worker, canvas or DOM shims needed for text
 // extraction).
@@ -44,8 +43,34 @@ const capNote = (cap: number): string => `OCR stops at ${cap} pages: draw the re
 // The reader loads its models once per run and then takes a second or few per page.
 const ocrTimeoutMs = (pages: number): number => 60_000 + pages * 15_000;
 
-// Asked once per PATH: the answer is a fact of the image, and a stamp is read on every derive.
+// Asked once per (PATH, modelDir): the answer is a fact of the image, and a stamp is read on every derive.
 const checked = new Map<string, boolean>();
+
+// Intentic's own `ocr --check` (_sandbox/ocr/src/models.ts) only tests whether these three PP-OCRv6 files exist;
+// checking them directly saves a ~40 ms Node subprocess on every PDF read or `fileq stamps`, while any other `ocr`
+// binary on PATH (including test stand-ins) still runs `ocr --check`.
+const INTENT_OCR_MODELS = [
+    ["det", "inference.onnx"],
+    ["rec", "inference.onnx"],
+    ["rec", "inference.yml"],
+] as const;
+
+const isIntenticOcr = (ocrBin: string): boolean => {
+    try {
+        const real = realpathSync(ocrBin).replaceAll("\\", "/");
+        return real.endsWith("/@intentic/ocr/dist/cli.js") || real.endsWith("/_sandbox/ocr/dist/cli.js") || real.endsWith("/_sandbox/ocr/src/cli.ts");
+    } catch {
+        return false;
+    }
+};
+
+const checkOcrBinary = (ocrBin: string): boolean => {
+    if (isIntenticOcr(ocrBin)) {
+        const modelDir = process.env["PRIVACY_OCR_MODEL_DIR"] ?? "/opt/privacy-models/pp-ocrv6";
+        return INTENT_OCR_MODELS.every((parts) => existsSync(join(modelDir, ...parts)));
+    }
+    return spawnSync("ocr", ["--check"], { stdio: "ignore", timeout: 10_000 }).status === 0;
+};
 
 /**
  * Whether this machine can recognise a scan: the rasteriser on PATH, and an `ocr` that says it can read (`ocr --check`
@@ -53,11 +78,12 @@ const checked = new Map<string, boolean>();
  * PATH alone proves nothing.
  */
 const ocrAvailable = (): boolean => {
-    const path = process.env["PATH"] ?? "";
-    let available = checked.get(path);
+    const key = `${process.env["PATH"] ?? ""}\0${process.env["PRIVACY_OCR_MODEL_DIR"] ?? ""}`;
+    let available = checked.get(key);
     if (available === undefined) {
-        available = onPath("pdftoppm") && onPath("ocr") && spawnSync("ocr", ["--check"], { stdio: "ignore", timeout: 10_000 }).status === 0;
-        checked.set(path, available);
+        const ocrBin = onPath("pdftoppm") ? findOnPath("ocr") : undefined;
+        available = ocrBin !== undefined && checkOcrBinary(ocrBin);
+        checked.set(key, available);
     }
     return available;
 };
@@ -119,12 +145,12 @@ type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
 // Each page's text, one page at a time and each let go once read: unpdf's extractText asks for every page at once,
 // and pdf.js holds them all until the end (a 5000-page text pdf peaked at 699 MB that way, 286 MB this way). A page's
 // items are joined in drawing order, its column-aligned regions as markdown tables (pdf-tables.ts).
-const pageTexts = async (pdf: PdfDocument): Promise<string[]> => {
+const pageTexts = async (pdf: PdfDocument, renderPage: typeof import("./pdf-tables.js").pageText): Promise<string[]> => {
     const pages: string[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
         const page = await pdf.getPage(number);
         const content = await page.getTextContent();
-        pages.push(pageText(content.items.filter((item) => "str" in item)));
+        pages.push(renderPage(content.items.filter((item) => "str" in item)));
         page.cleanup();
     }
     return pages;
@@ -143,15 +169,26 @@ const furnitureNotes = (removed: number, example: string | undefined): string[] 
               `removed ${removed} running header, footer and page-number line${removed === 1 ? "" : "s"}${example === undefined ? "" : ` (such as "${example}")`}`,
           ];
 
-const withoutFurniture = (pages: readonly string[]): { markdown: string; notes: string[] } => {
-    const { pages: kept, removed, example } = stripRunningFurniture(pages);
+const withoutFurniture = (
+    pages: readonly string[],
+    strip: typeof import("./pdf-furniture.js").stripRunningFurniture,
+): { markdown: string; notes: string[] } => {
+    const { pages: kept, removed, example } = strip(pages);
     return { markdown: pagesToMarkdown(kept), notes: furnitureNotes(removed, example) };
 };
 
-const derivePdf = async (absPath: string, pdf: PdfDocument): Promise<DerivedDoc> => {
+const derivePdf = async (
+    absPath: string,
+    pdf: PdfDocument,
+    deps: {
+        readonly getMeta: typeof import("unpdf").getMeta;
+        readonly pageText: typeof import("./pdf-tables.js").pageText;
+        readonly stripRunningFurniture: typeof import("./pdf-furniture.js").stripRunningFurniture;
+    },
+): Promise<DerivedDoc> => {
     const totalPages = pdf.numPages;
-    const pages = await pageTexts(pdf);
-    const meta = await getMeta(pdf).catch(() => undefined);
+    const pages = await pageTexts(pdf, deps.pageText);
+    const meta = await deps.getMeta(pdf).catch(() => undefined);
     const info = meta?.info as Record<string, unknown> | undefined;
     const title = typeof info?.["Title"] === "string" && info["Title"] !== "" ? info["Title"] : undefined;
     const totalChars = pages.reduce((sum, page) => sum + page.length, 0);
@@ -172,10 +209,10 @@ const derivePdf = async (absPath: string, pdf: PdfDocument): Promise<DerivedDoc>
         if (totalPages > cap) {
             notes.push(capNote(cap));
         }
-        const { markdown, notes: stripped } = withoutFurniture(recognised);
+        const { markdown, notes: stripped } = withoutFurniture(recognised, deps.stripRunningFurniture);
         return { markdown, title, notes: [...notes, ...stripped] };
     }
-    return { title, ...withoutFurniture(pages) };
+    return { title, ...withoutFurniture(pages, deps.stripRunningFurniture) };
 };
 
 export const pdfDeriver: Deriver = {
@@ -187,10 +224,15 @@ export const pdfDeriver: Deriver = {
     },
     version: 3,
     derive: async (absPath): Promise<DerivedDoc> => {
+        const [{ getDocumentProxy, getMeta }, { pageText }, { stripRunningFurniture }] = await Promise.all([
+            import("unpdf"),
+            import("./pdf-tables.js"),
+            import("./pdf-furniture.js"),
+        ]);
         const pdf = await getDocumentProxy(new Uint8Array(await readFile(absPath)));
         // One fileq run derives a batch of files, so each document is let go before the next.
         try {
-            return await derivePdf(absPath, pdf);
+            return await derivePdf(absPath, pdf, { getMeta, pageText, stripRunningFurniture });
         } finally {
             await pdf.loadingTask.destroy();
         }

@@ -80,6 +80,38 @@ test("the include box's globs select and exclude after the walk, so a glob never
     expect(await paths({ globs: ["**/*.ts"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
     expect(await paths({ globs: ["**/*.ts"], notGlobs: ["**/*.test.ts"] })).toEqual(["app/src/widget.ts"]);
     expect(await paths({ globs: ["**/*.log"] })).toEqual([]);
+    // Anchored prefix globs narrow the walk while still honoring `.gitignore` and full glob matching.
+    expect(await paths({ globs: ["./app/src/**"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
+    expect(await paths({ globs: ["./build/**"] })).toEqual([]);
+    expect(await paths({ globs: ["./build/**"], ignored: true })).toEqual(["build/bundle.js"]);
+    // Unclosed bracket/brace globs are treated literally (never make rg exit 2).
+    expect(await paths({ globs: ["app/[unclosed"] })).toEqual([]);
+});
+
+test("excluding a basename glob never prunes a directory whose name matches it", async () => {
+    await put("dir.ts/inside.js", "needle in dir named like a file\n");
+    try {
+        expect(await paths({ notGlobs: ["**/*.ts"] })).toContain("dir.ts/inside.js");
+    } finally {
+        await rm(join(root, "dir.ts"), { recursive: true, force: true });
+    }
+});
+
+test("with a .gitignore above the root, narrowing stays scoped to the target when no intermediate .gitignore sits between", async () => {
+    await writeFile(join(parent, ".gitignore"), "*.ts\n");
+    const seen: string[] = [];
+    const run: RgRunner = (at, args, onLine, signal) => {
+        seen.push(args.at(-1) ?? "");
+        return runRg("rg", at, args, signal, onLine);
+    };
+    try {
+        expect(await paths({ paths: ["docs"], run })).toEqual(["docs/many.md"]);
+        expect(seen).toEqual(["docs"]);
+        // When an intermediate directory has its own `.gitignore`, the walk still falls back and honors it.
+        expect(await paths({ paths: ["app/src"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
+    } finally {
+        await rm(join(parent, ".gitignore"));
+    }
 });
 
 test("a file keeps fifty lines and says it had more; every match is spanned", async () => {

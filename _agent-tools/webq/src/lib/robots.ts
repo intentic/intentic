@@ -68,31 +68,58 @@ export const parseRobots = (text: string): RobotsRules => {
     };
 };
 
+interface CompiledRule {
+    readonly length: number;
+    readonly pattern: RegExp;
+}
+
+interface CompiledRobots {
+    readonly allows: readonly CompiledRule[];
+    readonly disallows: readonly CompiledRule[];
+}
+
+const compilePatterns = (patterns: readonly string[]): CompiledRule[] =>
+    patterns
+        .filter((pattern) => pattern !== "")
+        .map((pattern) => {
+            const anchored = pattern.endsWith("$");
+            return {
+                length: pattern.length,
+                pattern: new RegExp(`^${globSource(anchored ? pattern.slice(0, -1) : pattern)}${anchored ? "$" : ""}`),
+            };
+        })
+        // Longest first so the first match is guaranteed to be the longest match.
+        .toSorted((a, b) => b.length - a.length);
+
+// Cached per RobotsRules instance so `isAllowed` never recompiles regexes per URL during a crawl.
+const compiledCache = new WeakMap<RobotsRules, CompiledRobots>();
+
+const compiledOf = (rules: RobotsRules): CompiledRobots => {
+    let compiled = compiledCache.get(rules);
+    if (compiled === undefined) {
+        compiled = { allows: compilePatterns(rules.allows), disallows: compilePatterns(rules.disallows) };
+        compiledCache.set(rules, compiled);
+    }
+    return compiled;
+};
+
 export const isAllowed = (rules: RobotsRules, path: string): boolean => {
-    const disallow = longestMatch(rules.disallows, path);
+    const compiled = compiledOf(rules);
+    const disallow = longestMatch(compiled.disallows, path);
     if (disallow === undefined) {
         return true;
     }
-    const allow = longestMatch(rules.allows, path);
+    const allow = longestMatch(compiled.allows, path);
     // Ties go to allow, per the spec's "least restrictive" rule.
     return allow !== undefined && allow >= disallow;
 };
 
-/** Length of the longest pattern in `patterns` matching `path`, or undefined when none match. */
-const longestMatch = (patterns: string[], path: string): number | undefined => {
-    let longest: number | undefined;
-    for (const pattern of patterns) {
-        if (pattern === "") {
-            continue;
-        }
-        if (matches(pattern, path) && (longest === undefined || pattern.length > longest)) {
-            longest = pattern.length;
+/** Length of the longest pattern in `rules` (sorted longest-first) matching `path`, or undefined when none match. */
+const longestMatch = (rules: readonly CompiledRule[], path: string): number | undefined => {
+    for (const rule of rules) {
+        if (rule.pattern.test(path)) {
+            return rule.length;
         }
     }
-    return longest;
-};
-
-const matches = (pattern: string, path: string): boolean => {
-    const anchored = pattern.endsWith("$");
-    return new RegExp(`^${globSource(anchored ? pattern.slice(0, -1) : pattern)}${anchored ? "$" : ""}`).test(path);
+    return undefined;
 };

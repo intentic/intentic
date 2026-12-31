@@ -1,10 +1,20 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
+import { dirname, relative } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import { isObject } from "../json-object.js";
 import { type CachedCode, type CodeCache, openCodeCache } from "./code-cache.js";
-import { createVueCodegen, toolchainOf, type VueCodegen } from "./codegen.js";
+import {
+    createVueCodegen,
+    fastVueIdentity,
+    toolchainOf,
+    VUE_TYPES_PLACEHOLDER,
+    type VueCodegen,
+    type VueToolchain,
+    vueTypesPathFor,
+    vueTypesRootOf,
+} from "./codegen.js";
 
 // A TypeScript content mapper (TypeScript 7.1's protocol: JSON-RPC over stdio, `schemas/contentmapper.schema.json` in the
 // `typescript` package) for `.vue` files, started by the native checker for the tsconfig checker.ts writes. It returns
@@ -18,9 +28,16 @@ const METHOD_NOT_FOUND = -32601;
 
 // The name this mapper's own errors would carry; it reports none.
 const DIAGNOSTIC_SOURCE = "vue";
+const PLACEHOLDER_REF = `/// <reference types="${VUE_TYPES_PLACEHOLDER}/`;
 
-interface Project extends VueCodegen {
+interface Project {
+    readonly toolchain: VueToolchain;
+    readonly tsconfigDir: string;
+    readonly typesRoot: string;
+    readonly identity: string;
     readonly cache: CodeCache;
+    // Loaded lazily on the first cache miss: a warm check pays neither `require("typescript")` nor its ~75 MB RSS.
+    codegen: VueCodegen | undefined;
 }
 const projects = new Map<string, Project>();
 
@@ -29,19 +46,30 @@ const openProject = (options: JsonValue | undefined): Project => {
     if (toolchain === undefined) {
         throw new Error("this mapper's options name no Vue toolchain");
     }
-    const codegen = createVueCodegen(toolchain);
-    return { ...codegen, cache: openCodeCache(codegen.identity) };
+    const fastId = fastVueIdentity(toolchain);
+    const codegen = fastId === undefined ? createVueCodegen(toolchain) : undefined;
+    const identity = fastId ?? codegen!.identity;
+    return {
+        toolchain,
+        tsconfigDir: dirname(toolchain.tsconfig),
+        typesRoot: vueTypesRootOf(toolchain.languageCore),
+        identity,
+        cache: openCodeCache(identity),
+        codegen,
+    };
 };
 
-const codeFor = ({ cache, generate }: Project, fileName: string, content: string): CachedCode => {
-    const cached = cache.get(fileName, content);
+const codeFor = (project: Project, fileName: string, content: string): CachedCode => {
+    const cacheName = relative(project.tsconfigDir, fileName).replaceAll("\\", "/");
+    const typesRef = `/// <reference types="${vueTypesPathFor(fileName, project.typesRoot)}/`;
+    const cached = project.cache.get(cacheName, content);
     if (cached !== undefined) {
-        return cached;
+        return { text: cached.text.replaceAll(PLACEHOLDER_REF, typesRef), extension: cached.extension };
     }
-    const { text: code, extension } = generate(fileName, content);
-    const made = { text: code, extension };
-    cache.put(fileName, content, made);
-    return made;
+    project.codegen ??= createVueCodegen(project.toolchain);
+    const { text: code, extension } = project.codegen.generate(fileName, content);
+    project.cache.put(cacheName, content, { text: code.replaceAll(typesRef, PLACEHOLDER_REF), extension });
+    return { text: code, extension };
 };
 
 const text = (params: JsonValue | undefined, field: string): string => {

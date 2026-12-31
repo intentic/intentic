@@ -53,12 +53,10 @@ const onSpace = (text: string, cut: string): string => {
     return space > 0 && cut.length - space <= SPACE_REACH ? cut.slice(0, space) : cut;
 };
 
-// What of `markdown` fits `budgetTokens`: whole lines when they hold most of what fits, else a cut inside the line the
-// budget ends in. A line boundary far back (a title above one long paragraph) would spend the budget on the title, and
-// none at all would print nothing, which reads as an empty answer.
-const keptWithin = (markdown: string, budgetTokens: number): string => {
-    // Cut by the same estimate that counted it, so the budget's tokens are what was kept.
-    const cut = sliceToTokens(markdown, budgetTokens);
+// What of `markdown` fits `budgetTokens`, given `cut = sliceToTokens(markdown, budgetTokens)`: whole lines when they
+// hold most of what fits, else a cut inside the line the budget ends in. A line boundary far back (a title above one
+// long paragraph) would spend the budget on the title, and none at all would print nothing, which reads as an empty answer.
+const keptWithin = (markdown: string, cut: string, budgetTokens: number): string => {
     const lineEnd = cut.lastIndexOf("\n") + 1;
     if (lineEnd > 0 && lineEnd * 2 >= cut.length) {
         return cut.slice(0, lineEnd);
@@ -85,13 +83,18 @@ const trailer = (markdown: string, kept: string, total: number, whole: Whole): s
  * Markdown cut to a token budget, trailed by the line the rest starts on, how much is left, and where to read it. Never
  * a silent truncation (a body that stops mid-thought with no trailer reads as the whole answer), and never an empty
  * body for a budget of a token or more: a line too long to fit is cut inside, between words where one is near.
+ * Callers that already computed `estimateTokens(markdown)` can pass `totalTokens` to avoid rescanning the whole body.
  */
-export const clip = (markdown: string, budgetTokens: number, whole: Whole): string => {
-    const total = estimateTokens(markdown);
-    if (total <= budgetTokens) {
+export const clip = (markdown: string, budgetTokens: number, whole: Whole, totalTokens?: number): string => {
+    if (totalTokens !== undefined && totalTokens <= budgetTokens) {
         return markdown;
     }
-    const kept = keptWithin(markdown, budgetTokens);
+    const cut = sliceToTokens(markdown, budgetTokens);
+    if (cut.length >= markdown.length && (markdown === "" || budgetTokens > 0)) {
+        return markdown;
+    }
+    const kept = keptWithin(markdown, cut, budgetTokens);
+    const total = totalTokens ?? estimateTokens(markdown);
     const gap = kept === "" || kept.endsWith("\n") ? "" : "\n";
     return `${kept}${gap}\n${trailer(markdown, kept, total, whole)}\n`;
 };

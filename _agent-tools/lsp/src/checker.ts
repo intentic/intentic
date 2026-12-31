@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ import { bunPath } from "./bun.js";
 import { openCheckState } from "./check-state.js";
 import { above, installedVersion, type Project } from "./project.js";
 import { type CheckerOutput, type Diagnostic, parseCheckerOutput } from "./report.js";
-import type { VueToolchain } from "./vue/codegen.js";
+import { fastVueIdentity, type VueToolchain } from "./vue/codegen.js";
+import { openPlaceCache, placeCacheKey, type PlacedDiagnostic } from "./vue/place-cache.js";
 
 // One check is one `bun check` over one tsconfig project, the whole of it: what a change breaks is in the files that
 // import it as often as in its own. Nothing stays resident between checks. A project without Vue keeps what the last
@@ -336,6 +337,77 @@ const placed = (vue: VueToolchain, diagnostics: readonly Diagnostic[], env: RunE
         child.stdin?.end(JSON.stringify({ vue, diagnostics }));
     });
 
+const stripFile = ({ file: _file, ...rest }: Diagnostic): PlacedDiagnostic => rest;
+
+// Places only the `.vue` files whose (content, raw diagnostics) missed the placement cache; on a clean `_editor/web`
+// check every Volar-suppressed error hits the cache and `vue/place.ts` is not spawned at all.
+const placedCached = async (
+    vue: VueToolchain,
+    inComponents: readonly Diagnostic[],
+    env: RunEnv | undefined,
+    timeoutMs: number,
+): Promise<readonly Diagnostic[]> => {
+    const identity = fastVueIdentity(vue);
+    if (identity === undefined) {
+        return await placed(vue, inComponents, env, timeoutMs);
+    }
+    const byFile = new Map<string, Diagnostic[]>();
+    for (const diagnostic of inComponents) {
+        const list = byFile.get(diagnostic.file);
+        if (list === undefined) {
+            byFile.set(diagnostic.file, [diagnostic]);
+        } else {
+            list.push(diagnostic);
+        }
+    }
+    const cache = openPlaceCache(identity);
+    const results = new Map<string, readonly Diagnostic[]>();
+    const missed: { readonly file: string; readonly key: string | undefined; readonly diags: readonly Diagnostic[] }[] = [];
+    for (const [file, diags] of byFile) {
+        let key: string | undefined;
+        try {
+            key = placeCacheKey(readFileSync(file), diags);
+        } catch {
+            // unreadable file falls through to place.ts
+        }
+        const hit = key === undefined ? undefined : cache.get(key);
+        if (hit !== undefined) {
+            results.set(
+                file,
+                hit.map((item) => ({ file, ...item })),
+            );
+        } else {
+            missed.push({ file, key, diags });
+        }
+    }
+    if (missed.length > 0) {
+        const computed = await placed(
+            vue,
+            missed.flatMap((entry) => entry.diags),
+            env,
+            timeoutMs,
+        );
+        const computedByFile = new Map<string, Diagnostic[]>();
+        for (const diagnostic of computed) {
+            const list = computedByFile.get(diagnostic.file);
+            if (list === undefined) {
+                computedByFile.set(diagnostic.file, [diagnostic]);
+            } else {
+                list.push(diagnostic);
+            }
+        }
+        for (const { file, key } of missed) {
+            const list = computedByFile.get(file) ?? [];
+            results.set(file, list);
+            if (key !== undefined) {
+                cache.put(key, list.map(stripFile));
+            }
+        }
+        cache.save();
+    }
+    return [...byFile.keys()].flatMap((file) => results.get(file) ?? []);
+};
+
 // The run's errors as vue-tsc would report them: those of components moved, and the ones it keeps to itself left out.
 const asVueTsc = async (
     check: Exclude<ProjectCheck, { failure: string }>,
@@ -347,7 +419,7 @@ const asVueTsc = async (
     if (inComponents.length === 0) {
         return check;
     }
-    const diagnostics = [...check.diagnostics.filter((d) => !d.file.endsWith(".vue")), ...(await placed(vue, inComponents, env, timeoutMs))];
+    const diagnostics = [...check.diagnostics.filter((d) => !d.file.endsWith(".vue")), ...(await placedCached(vue, inComponents, env, timeoutMs))];
     if (check.syntaxOnly && diagnostics.length === 0) {
         // The checker stopped at an error in the generated code that vue-tsc itself keeps quiet about: no types were read.
         const files = [...new Set(inComponents.map((d) => d.file))];

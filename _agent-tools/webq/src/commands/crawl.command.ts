@@ -5,9 +5,8 @@ import { failure, shellWord } from "@intentic/agent-cli/errors";
 import { countParser } from "@intentic/agent-cli/flags";
 import { buildCommand, type CommandContext } from "@stricli/core";
 import { DEFAULT_MAX_AGE_S } from "../lib/cache.js";
-import { crawl, type CrawlReport } from "../lib/crawl.js";
+import type { CrawlReport } from "../lib/crawl.js";
 import { sharedFlagParameters, type SharedFlags, urlParser } from "../lib/flags.js";
-import { countsLine, slugFor } from "../lib/output.js";
 
 // Failed pages named one per line before the rest are counted; the JSON report carries all of them.
 const FAILURES_SHOWN = 10;
@@ -56,6 +55,7 @@ export const crawlCommand = buildCommand({
         positional: { kind: "tuple", parameters: [{ parse: urlParser, brief: "Where the crawl starts", placeholder: "url" }] },
     },
     async func(this: CommandContext, flags: CrawlFlags, url: string) {
+        const [{ crawl }, { countsLine, slugFor }] = await Promise.all([import("../lib/crawl.js"), import("../lib/output.js")]);
         const outDir = flags.out ?? join(toolOutDir("webq"), slugFor(url).replace(/\.md$/, ""));
         const report = await crawl(url, {
             outDir,

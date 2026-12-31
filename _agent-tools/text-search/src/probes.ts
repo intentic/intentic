@@ -1,7 +1,7 @@
 import { anySignal } from "@intentic/base/async";
 import { REFERENCE_DIR, STATE_DIR } from "@intentic/constants";
-import { RAN_LITERAL_NOTE, scanText, type TextFind, type TextScanOptions } from "./text-search.js";
-import { normalized, runRg } from "./walk.js";
+import { MAX_FILE_BYTES, patternArgs, RAN_LITERAL_NOTE, type TextFind, type TextScanOptions } from "./text-search.js";
+import { admitterOf, normalized, prefixesOf, runOver, runRg, targetsOf, walkArgs } from "./walk.js";
 
 // What a search that found nothing would have found with one switch changed: any case, ignored and hidden files in, the
 // pattern read as plain text. A bare "no matches" leaves the asker to guess which it was, and an agent guesses by running
@@ -216,12 +216,37 @@ const textProbes = (options: TextScanOptions): { kind: ProbeKind; options: TextS
     return probes;
 };
 
+// Runs the box's walk with `--files-with-matches` instead of `--json --max-count 51`: rg stops reading each file on its
+// first match, no match JSON is parsed, and FILE_CAP counts files rather than lines.
 const scanned = async (kind: ProbeKind, options: TextScanOptions, signal: AbortSignal): Promise<ProbeHit | undefined> => {
+    const scoped: TextScanOptions = { ...options, signal };
+    const prefixes = prefixesOf(scoped);
+    const targets = await targetsOf(scoped, prefixes);
+    if (targets.paths.length === 0) {
+        return undefined;
+    }
+    const admits = admitterOf(scoped, prefixes);
+    const args = [
+        "--files-with-matches",
+        ...walkArgs(scoped),
+        "--max-filesize",
+        String(scoped.maxFileBytes ?? MAX_FILE_BYTES),
+        ...patternArgs(scoped),
+        ...targets.args,
+        "--",
+        ...targets.paths,
+    ];
     const found: string[] = [];
     let more: boolean;
     try {
-        const scan = await scanText({ ...options, signal, maxHits: FILE_CAP, onGroup: (group) => found.push(group.path) });
-        more = scan.ceiling;
+        const run = await runOver(scoped, args, (line) => {
+            const path = normalized(line);
+            if (admits(path)) {
+                found.push(path);
+            }
+            return found.length < FILE_CAP;
+        });
+        more = run.stopped;
     } catch {
         // the budget ran out, or the pattern does not read this way; what was found is still true.
         more = true;

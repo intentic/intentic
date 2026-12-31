@@ -24,6 +24,8 @@ export interface FetchPageOptions {
     readonly maxAgeS: number;
     readonly timeoutMs: number;
     readonly threshold?: number | undefined;
+    /** Whether to harvest `<a href>` links off the raw tree (needed for crawls; skipped on single-page fetch). */
+    readonly extractLinks?: boolean | undefined;
 }
 
 export interface PageResult {
@@ -77,7 +79,7 @@ export const fetchPage = async (url: string, options: FetchPageOptions): Promise
         description: rawMeta.description === undefined ? undefined : neutralizeOutsideText(rawMeta.description),
         lang: rawMeta.lang,
     };
-    const links = extractLinks(doc, finalUrl);
+    const links = options.extractLinks === false ? [] : extractLinks(doc, finalUrl);
 
     let prunedShare: number | undefined;
     if (body !== undefined && !options.raw) {

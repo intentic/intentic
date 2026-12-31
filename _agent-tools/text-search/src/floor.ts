@@ -16,6 +16,9 @@ const isAllowedTail = (tail: string): boolean =>
 // always-on floor; every found path is filtered through it, and `ignored` never lifts it. `artifacts` lets through the one
 // folder of it that holds work rather than state, the root's own artifacts folder, for a person looking for a file there.
 export const isStateDenied = (relPath: string, artifacts = false): boolean => {
+    if (!relPath.includes(STATE_DIR)) {
+        return false;
+    }
     if (artifacts && relPath.startsWith(ARTIFACTS_DIR)) {
         return false;
     }

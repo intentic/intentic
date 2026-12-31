@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
+import { execBounded } from "@intentic/base/process";
 import { toolOutDir } from "@intentic/agent-cli/env";
 import { STATE_DIR } from "@intentic/constants";
-import { getDocumentProxy } from "unpdf";
 import { relPathIn } from "../derive.js";
 import { claimedFormat, type Format } from "../formats.js";
 import { ignoreInGit, sha256OfFile } from "../sidecar.js";
+import { onPath } from "../tools.js";
 import { ConvertFailed, listDir, office, rasterizer, toPdf, toPngs } from "./convert.js";
 import { BadPages, pagesWithin, type PageRange } from "./pages.js";
 
@@ -65,6 +67,7 @@ interface Stamp {
 }
 
 const STAMP_FILE = ".fileq-render.json";
+const CACHED_PDF_FILE = ".fileq-source.pdf";
 
 /** The default folder for a document's images: mirrored under the workspace's cache, or under fileq's own home outside one. */
 export const defaultOutDir = (absPath: string, workspaceRoot: string | undefined): string => {
@@ -84,16 +87,43 @@ const readStamp = async (dir: string): Promise<Stamp | undefined> => {
     return parsed?.sha256 === undefined || parsed.size === undefined || parsed.total === undefined ? undefined : { sha256: parsed.sha256, size: parsed.size, total: parsed.total };
 };
 
-// Removes the images an earlier render of different bytes left, and nothing else in the folder.
-const clearImages = async (dir: string): Promise<void> => {
+// Removes images (and, when bytes changed, the cached PDF) left by an earlier render, and nothing else in the folder.
+const clearImages = async (dir: string, dropPdf: boolean): Promise<void> => {
     const names = await listDir(dir);
-    await Promise.all(names.filter((name) => /^(?:slide|page)-\d+\.png$/.test(name)).map((name) => rm(join(dir, name), { force: true })));
+    await Promise.all(
+        names
+            .filter((name) => (dropPdf && name === CACHED_PDF_FILE) || /^(?:slide|page)-\d+\.png$/.test(name))
+            .map((name) => rm(join(dir, name), { force: true })),
+    );
+};
+
+// `pdfinfo` (shipped beside `pdftoppm`) reads the page count in a few ms without loading pdf.js; falls back to `unpdf`.
+const pdfInfoPages = async (pdfPath: string): Promise<number | undefined> => {
+    if (!onPath("pdfinfo")) {
+        return undefined;
+    }
+    try {
+        const { stdout } = await execBounded("pdfinfo", [pdfPath], { timeoutMs: 15_000, maxOutput: 256 * 1024 });
+        const pages = Number(/^Pages:\s+(\d+)/m.exec(stdout)?.[1]);
+        return Number.isInteger(pages) && pages > 0 ? pages : undefined;
+    } catch {
+        return undefined;
+    }
 };
 
 const pageCount = async (pdfPath: string): Promise<number> => {
+    const fast = await pdfInfoPages(pdfPath);
+    if (fast !== undefined) {
+        return fast;
+    }
     try {
+        const { getDocumentProxy } = await import("unpdf");
         const pdf = await getDocumentProxy(new Uint8Array(await readFile(pdfPath)));
-        return pdf.numPages;
+        try {
+            return pdf.numPages;
+        } finally {
+            await pdf.loadingTask.destroy();
+        }
     } catch (cause) {
         const locked = cause instanceof Error && cause.name === "PasswordException";
         throw new ConvertFailed(locked ? "the PDF is password-protected" : "the PDF cannot be read");
@@ -151,10 +181,13 @@ export const renderDocument = async (request: RenderRequest, workspaceRoot: stri
         }
         notes.length = 0;
     }
+    const cachedPdf = join(outDir, CACHED_PDF_FILE);
+    const sameBytes = cached !== undefined && cached.sha256 === sha256;
     const work = await mkdtemp(join(tmpdir(), "fileq-render-"));
     try {
-        const pdf = binary === undefined ? request.absPath : await toPdf(binary, request.absPath, format, work);
-        const total = await pageCount(pdf);
+        const reusablePdf = binary !== undefined && request.outDir === undefined && sameBytes && existsSync(cachedPdf) ? cachedPdf : undefined;
+        const pdf = binary === undefined ? request.absPath : (reusablePdf ?? (await toPdf(binary, request.absPath, format, work)));
+        const total = sameBytes ? cached.total : await pageCount(pdf);
         const pages = choosePages(request, total, unit, notes);
         const raster = join(work, "png");
         await mkdir(raster, { recursive: true });
@@ -164,17 +197,22 @@ export const renderDocument = async (request: RenderRequest, workspaceRoot: stri
             await ignoreInGit(join(workspaceRoot, RENDERED_DIR), "fileq's rendered pages");
         }
         if (request.outDir === undefined && !current) {
-            await clearImages(outDir);
+            await clearImages(outDir, !sameBytes);
+        }
+        if (binary !== undefined && request.outDir === undefined && reusablePdf === undefined) {
+            await copyFile(pdf, cachedPdf);
         }
         const images: RenderedPage[] = [];
+        const copies: Promise<void>[] = [];
         for (const page of pages) {
             const from = drawn.get(page);
             if (from !== undefined) {
                 const path = join(outDir, `${unit}-${page}.png`);
-                await copyFile(from, path);
+                copies.push(copyFile(from, path));
                 images.push({ page, path });
             }
         }
+        await Promise.all(copies);
         if (images.length < pages.length) {
             notes.push(`${pages.length - images.length} of the ${unit}s asked for drew nothing`);
         }

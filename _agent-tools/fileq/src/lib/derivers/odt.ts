@@ -1,7 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { unzipSync } from "fflate";
-import { bodyOf, parseHtml } from "@intentic/webq/dom";
-import { renderMarkdown } from "@intentic/webq/markdown";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 import { attributeOf, decodeEntities } from "../xml.js";
 
@@ -86,7 +83,13 @@ export const odtDeriver: Deriver = {
     name: "odt",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const zip = unzipSync(new Uint8Array(await readFile(absPath)), { filter: (file) => file.name === "content.xml" || file.name === "meta.xml" });
+        const [{ unzipSync }, { bodyOf, parseHtml }, { renderMarkdown }, raw] = await Promise.all([
+            import("fflate"),
+            import("@intentic/webq/dom"),
+            import("@intentic/webq/markdown"),
+            readFile(absPath),
+        ]);
+        const zip = unzipSync(new Uint8Array(raw), { filter: (file) => file.name === "content.xml" || file.name === "meta.xml" });
         const decoder = new TextDecoder();
         const content = zip["content.xml"];
         if (content === undefined) {

@@ -87,6 +87,28 @@ interface Table {
     readonly items: readonly number[];
 }
 
+const minOf = <T>(items: readonly T[], read: (item: T) => number): number => {
+    let best = Number.POSITIVE_INFINITY;
+    for (const item of items) {
+        const value = read(item);
+        if (value < best) {
+            best = value;
+        }
+    }
+    return best;
+};
+
+const maxOf = <T>(items: readonly T[], read: (item: T) => number): number => {
+    let best = Number.NEGATIVE_INFINITY;
+    for (const item of items) {
+        const value = read(item);
+        if (value > best) {
+            best = value;
+        }
+    }
+    return best;
+};
+
 // An upright, unmirrored item with visible text and a size; rotated text (a margin note, an axis label) is no table's.
 const pieceOf = (item: PositionedItem, index: number): Piece | undefined => {
     const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = item.transform;
@@ -153,7 +175,7 @@ const rowsOf = (items: readonly PositionedItem[]): Row[] => {
         groupOf.get(host)?.push(rider);
     }
     return groups.map((group) => {
-        const size = Math.max(...group.map((piece) => piece.size));
+        const size = maxOf(group, (piece) => piece.size);
         return { y: group[0]?.y ?? 0, size, segments: segmentsOf(group.toSorted((p, q) => p.x0 - q.x0), size) };
     });
 };
@@ -176,8 +198,8 @@ const withoutLineNumbers = (rows: readonly Row[]): Row[] => {
     if (words.length === 0) {
         return [...rows];
     }
-    const left = Math.min(...words.map((cell) => cell.x0));
-    const right = Math.max(...words.map((cell) => cell.x1));
+    const left = minOf(words, (cell) => cell.x0);
+    const right = maxOf(words, (cell) => cell.x1);
     const margins = [
         cells.filter((cell) => LINE_NUMBER.test(cell.text) && cell.x1 < left),
         cells.filter((cell) => LINE_NUMBER.test(cell.text) && cell.x0 > right),
@@ -242,7 +264,14 @@ interface Run {
     readonly table: Row[];
     /** Every row of the run in page order, continuation rows included. */
     readonly rows: Row[];
+    /** Cached `columnsOf(table)` invalidated whenever `table` grows. */
+    columns?: Column[] | undefined;
 }
+
+const runColumns = (run: Run): Column[] => {
+    run.columns ??= columnsOf(run.table);
+    return run.columns;
+};
 
 // Whether a region of rows reads as a table rather than columns of prose or a two-field form.
 const isTable = (run: Run, columns: readonly Column[]): boolean => {
@@ -301,7 +330,7 @@ const placeSingle = (run: Run, row: Row, next: Row | undefined): "continue" | "s
         return "skip";
     }
     const segment = row.segments[0];
-    const fits = segment !== undefined && last.y - row.y <= CONTINUATION_EM * last.size && startsAtColumn(columnsOf(run.table), segment, lastTable.size);
+    const fits = segment !== undefined && last.y - row.y <= CONTINUATION_EM * last.size && startsAtColumn(runColumns(run), segment, lastTable.size);
     return fits ? "continue" : "end";
 };
 
@@ -327,6 +356,7 @@ const runsOf = (rows: readonly Row[]): Run[] => {
             }
             run.table.push(row);
             run.rows.push(row);
+            run.columns = undefined;
             continue;
         }
         const placement = placeSingle(run, row, rows[index + 1]);
@@ -347,8 +377,8 @@ const gutterOf = (rows: readonly Row[]): number | undefined => {
     if (long.length < 2 * MIN_PROSE_LINES) {
         return undefined;
     }
-    const left = Math.min(...cells.map((cell) => cell.x0));
-    const right = Math.max(...cells.map((cell) => cell.x1));
+    const left = minOf(cells, (cell) => cell.x0);
+    const right = maxOf(cells, (cell) => cell.x1);
     const third = (right - left) / 3;
     // A gutter begins where a line of the left column ends, so those ends are the only places worth trying.
     const candidates = [...new Set(cells.map((cell) => Math.round(cell.x1) + 1))].filter((x) => x > left + third && x < right - third);
@@ -369,7 +399,7 @@ const sideOf = (rows: readonly Row[], gutter: number, side: "left" | "right"): R
 
 const tablesIn = (rows: readonly Row[]): Table[] =>
     runsOf(rows).flatMap((run) => {
-        const columns = columnsOf(run.table);
+        const columns = runColumns(run);
         if (!isTable(run, columns)) {
             return [];
         }

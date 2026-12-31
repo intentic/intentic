@@ -62,10 +62,42 @@ export const listFiles = async (options: WalkScope, max = FILES_MAX_LISTED): Pro
     return { paths, ceiling: run.stopped };
 };
 
-// Paths a glob matches, in path order, the first `limit` of them shown.
+// Paths a glob matches, in path order, keeping only the first `limit` without sorting the rest.
 const globbed = (paths: readonly string[], glob: RegExp, limit: number): TopRanked => {
-    const matched = paths.filter((path) => glob.test(path)).toSorted();
-    return { ranked: matched.slice(0, limit).map((path) => ({ path, score: 1 })), matched: matched.length };
+    const top: string[] = [];
+    let matched = 0;
+    for (const path of paths) {
+        if (!glob.test(path)) {
+            continue;
+        }
+        matched += 1;
+        if (limit <= 0) {
+            continue;
+        }
+        if (top.length < limit) {
+            top.push(path);
+            if (top.length === limit) {
+                top.sort();
+            }
+        } else if (path < top[limit - 1]!) {
+            let low = 0;
+            let high = limit - 1;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if (top[mid]! < path) {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            top.splice(low, 0, path);
+            top.pop();
+        }
+    }
+    if (top.length < limit) {
+        top.sort();
+    }
+    return { ranked: top.map((path) => ({ path, score: 1 })), matched };
 };
 
 // Files whose path matches the query: a glob as a pattern (in path order), anything else by fuzzy score, best first.
@@ -74,14 +106,33 @@ export const findFiles = async (options: FileSearchOptions): Promise<FileFind> =
     const query = options.query.trim();
     const glob = GLOB_CHARS.test(query) ? globToRegExp(query) : undefined;
     const below = options.below ?? "";
-    // Only the shown matches are put in order; the rest are only counted.
-    const best = (paths: readonly string[], limit: number): TopRanked => {
-        const matched = below === "" ? paths : paths.filter((path) => path.startsWith(below)).map((path) => path.slice(below.length));
-        return glob === undefined ? topByFuzzy(query, matched, limit) : globbed(matched, glob, limit);
-    };
     const { last } = options;
-    const first = best(last === undefined ? listed.paths : listed.paths.filter((path) => !last(path)), options.limit);
-    const rest = last === undefined ? { ranked: [], matched: 0 } : best(listed.paths.filter(last), options.limit - first.ranked.length);
+    const primary: string[] = [];
+    const deferred: string[] = [];
+    if (below === "" && last === undefined) {
+        const only = glob === undefined ? topByFuzzy(query, listed.paths, options.limit) : globbed(listed.paths, glob, options.limit);
+        return {
+            groups: only.ranked.map(({ path, score }) => ({ path, score, hits: [] })),
+            files: only.matched,
+            ceiling: listed.ceiling,
+        };
+    }
+    for (const path of listed.paths) {
+        if (below !== "" && !path.startsWith(below)) {
+            continue;
+        }
+        const stripped = below === "" ? path : path.slice(below.length);
+        if (last !== undefined && last(path)) {
+            deferred.push(stripped);
+        } else {
+            primary.push(stripped);
+        }
+    }
+    // Only the shown matches are put in order; the rest are only counted.
+    const best = (paths: readonly string[], limit: number): TopRanked =>
+        glob === undefined ? topByFuzzy(query, paths, limit) : globbed(paths, glob, limit);
+    const first = best(primary, options.limit);
+    const rest = deferred.length === 0 ? { ranked: [], matched: 0 } : best(deferred, options.limit - first.ranked.length);
     return {
         groups: [...first.ranked, ...rest.ranked].map(({ path, score }) => ({ path: `${below}${path}`, score, hits: [] })),
         files: first.matched + rest.matched,

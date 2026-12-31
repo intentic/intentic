@@ -144,4 +144,28 @@ describe.skipIf(!vueTsc.runs)(vueTsc.title("a Vue package"), () => {
         );
         // One real check of the fixture, a second alone and many times that on a machine short of memory.
     }, 60_000);
+
+    test("two checkouts of the same Vue package share one code cache and placement cache", async () => {
+        const clone = mkdtempSync(join(tmpdir(), "lsp-vue-clone-"));
+        try {
+            symlinkSync(KIT_MODULES, join(clone, "node_modules"), "dir");
+            for (const [path, text] of Object.entries(FILES)) {
+                mkdirSync(dirname(join(clone, path)), { recursive: true });
+                writeFileSync(join(clone, path), text);
+            }
+            const lines: string[] = [];
+            const refused = await diagnoseFiles([join(clone, "src/count.ts")], { timeoutMs: 60_000 }, (line) => void lines.push(line));
+            expect(refused).toBe(false);
+            // Still a single identity directory in the shared cache (no second cold cache for the second checkout).
+            expect(readdirSync(join(root, "home", "intentic-lsp", "vue"))).toHaveLength(1);
+            expect(readdirSync(join(root, "home", "intentic-lsp", "vue-place"))).toHaveLength(1);
+            // Diagnostics are reported under the clone's own paths, not the first checkout's.
+            const placed = lines.flatMap((line) => PLACED.exec(line)?.slice(1).join(" ") ?? []);
+            expect(placed.length).toBeGreaterThan(8);
+            expect(placed.every((entry) => entry.startsWith(clone))).toBe(true);
+        } finally {
+            rmSync(clone, { recursive: true, force: true });
+        }
+        // One real check of the cloned fixture, many times slower on a machine short of memory.
+    }, 60_000);
 });

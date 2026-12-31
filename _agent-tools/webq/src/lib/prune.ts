@@ -2,7 +2,7 @@
 // subtrees under the threshold. Ports crawl4ai's PruningContentFilter (Apache-2.0,
 // https://github.com/unclecode/crawl4ai), same weights and threshold. One post-order pass memoizes lengths instead of
 // re-serializing each node.
-import { attr, childElements, type Element, isElement, isText, remove, textOf } from "./dom.js";
+import { attr, type Element, isElement, isText, textOf } from "./dom.js";
 
 // Never content; upstream's excluded_tags plus the invisible tags this parser still keeps.
 const EXCLUDED = new Set(["nav", "footer", "header", "aside", "script", "style", "form", "iframe", "noscript", "template", "svg", "canvas"]);
@@ -44,21 +44,26 @@ export const pruneTree = (body: Element, threshold = DEFAULT_THRESHOLD): number 
     stripExcluded(body);
     const masses = new Map<Element, Mass>();
     weigh(body, masses);
-    for (const child of childElements(body)) {
-        pruneNode(child, threshold, masses);
-    }
+    pruneChildren(body, threshold, masses);
     const after = textOf(body).length;
     return before === 0 ? 0 : (before - after) / before;
 };
 
+// In-place compaction avoids O(K^2) indexOf+splice per removed element on wide containers.
 const stripExcluded = (el: Element): void => {
-    for (const child of childElements(el)) {
-        if (EXCLUDED.has(child.tagName)) {
-            remove(child);
-        } else {
+    let kept = 0;
+    for (let i = 0; i < el.childNodes.length; i += 1) {
+        const child = el.childNodes[i]!;
+        if (isElement(child)) {
+            if (EXCLUDED.has(child.tagName)) {
+                continue;
+            }
             stripExcluded(child);
         }
+        el.childNodes[kept] = child;
+        kept += 1;
     }
+    el.childNodes.length = kept;
 };
 
 // One post-order pass computes text mass, approximate markup length, and direct <a> text length per element: the
@@ -93,18 +98,23 @@ const weigh = (el: Element, memo: Map<Element, Mass>): Mass => {
     return mass;
 };
 
-const pruneNode = (el: Element, threshold: number, masses: Map<Element, Mass>): void => {
-    if (compositeScore(el, masses) < threshold) {
-        remove(el);
-        return;
+const pruneChildren = (el: Element, threshold: number, masses: Map<Element, Mass>): void => {
+    let kept = 0;
+    for (let i = 0; i < el.childNodes.length; i += 1) {
+        const child = el.childNodes[i]!;
+        if (isElement(child)) {
+            if (compositeScore(child, masses) < threshold) {
+                continue;
+            }
+            // Inside a code block every token span scores as chrome; dropping one silently rewrites the code.
+            if (child.tagName !== "pre") {
+                pruneChildren(child, threshold, masses);
+            }
+        }
+        el.childNodes[kept] = child;
+        kept += 1;
     }
-    // Inside a code block every token span scores as chrome; dropping one silently rewrites the code.
-    if (el.tagName === "pre") {
-        return;
-    }
-    for (const child of childElements(el)) {
-        pruneNode(child, threshold, masses);
-    }
+    el.childNodes.length = kept;
 };
 
 const compositeScore = (el: Element, masses: Map<Element, Mass>): number => {

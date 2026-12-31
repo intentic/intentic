@@ -49,11 +49,11 @@ const edgesOf = (lines: readonly string[]): Edges => {
 };
 
 // Headers and footers are counted apart: a line is running only where it recurs at the same edge.
-const recurringAt = (split: readonly string[][], side: keyof Edges, needed: number): Set<string> => {
+const recurringAt = (split: readonly string[][], edges: readonly Edges[], side: keyof Edges, needed: number): Set<string> => {
     const recurrence = new Map<string, number>();
     for (const [page, lines] of split.entries()) {
         // A signature counts once per page, however many edge lines carry it.
-        for (const signature of new Set(edgesOf(lines)[side].flatMap((index) => signaturesOf(lines[index] ?? "", page)))) {
+        for (const signature of new Set((edges[page]?.[side] ?? []).flatMap((index) => signaturesOf(lines[index] ?? "", page)))) {
             recurrence.set(signature, (recurrence.get(signature) ?? 0) + 1);
         }
     }
@@ -67,11 +67,12 @@ const BARE_NUMBER = /^\d{1,4}$/;
 
 // The offset between page index and printed number that most pages' bare edge numbers agree on, when enough do.
 // A table's last value at a page edge does not count with the pages, so it never matches.
-const folioOffset = (split: readonly string[][], needed: number): number | undefined => {
+const folioOffset = (split: readonly string[][], edges: readonly Edges[], needed: number): number | undefined => {
     const votes = new Map<number, number>();
     split.forEach((lines, page) => {
+        const edge = edges[page] ?? { top: [], bottom: [] };
         const offsets = new Set(
-            [...edgesOf(lines).top, ...edgesOf(lines).bottom]
+            [...edge.top, ...edge.bottom]
                 .map((index) => (lines[index] ?? "").trim())
                 .filter((line) => BARE_NUMBER.test(line))
                 .map((line) => Number(line) - page),
@@ -90,14 +91,15 @@ export const stripRunningFurniture = (pages: readonly string[]): Destripped => {
         return { pages: [...pages], removed: 0, example: undefined };
     }
     const split = pages.map((page) => page.split("\n"));
+    const edges = split.map(edgesOf);
     const needed = Math.ceil(pages.length * RECUR_SHARE);
-    const headers = recurringAt(split, "top", needed);
-    const footers = recurringAt(split, "bottom", needed);
-    const offset = folioOffset(split, needed);
+    const headers = recurringAt(split, edges, "top", needed);
+    const footers = recurringAt(split, edges, "bottom", needed);
+    const offset = folioOffset(split, edges, needed);
     const seen = new Map<string, number>();
     let removed = 0;
     const out = split.map((lines, page) => {
-        const { top, bottom } = edgesOf(lines);
+        const { top, bottom } = edges[page] ?? { top: [], bottom: [] };
         const furniture =
             (running: Set<string>) =>
             (index: number): boolean => {

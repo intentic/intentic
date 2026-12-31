@@ -127,7 +127,19 @@ const scanPage = async (page: PdfPage, ops: Painters): Promise<PageScan> => {
     let characters = 0;
     let painted = false;
     let currentFont: string | undefined;
+    const fontCache = new Map<string, UsedFont | undefined>();
     const missing = new Set<string>();
+    const cachedFontOf = (id: string | undefined): UsedFont | undefined => {
+        if (id === undefined) {
+            return undefined;
+        }
+        if (fontCache.has(id)) {
+            return fontCache.get(id);
+        }
+        const resolved = fontOf(page, id);
+        fontCache.set(id, resolved);
+        return resolved;
+    };
     list.fnArray.forEach((op, index) => {
         const first = operands[index]?.[0];
         if (op === ops.setFont) {
@@ -135,7 +147,7 @@ const scanPage = async (page: PdfPage, ops: Painters): Promise<PageScan> => {
         } else if (ops.text.has(op)) {
             const count = Array.isArray(first) ? visibleCharacters(first) : 0;
             characters += count;
-            const font = count > 0 ? fontOf(page, currentFont) : undefined;
+            const font = count > 0 ? cachedFontOf(currentFont) : undefined;
             if (font?.missing === true && font.name !== "" && !STANDARD_FONTS.has(font.name)) {
                 missing.add(font.name);
             }
@@ -147,7 +159,7 @@ const scanPage = async (page: PdfPage, ops: Painters): Promise<PageScan> => {
 };
 
 // A link whose named destination the file does not define goes nowhere when clicked.
-const linkFindings = async (pdf: PdfDocument, page: PdfPage, number: number): Promise<Finding[]> => {
+const linkFindings = async (pdf: PdfDocument, page: PdfPage, number: number, destinations: Map<string, boolean>): Promise<Finding[]> => {
     const annotations: readonly PdfAnnotation[] = await page.getAnnotations();
     const findings: Finding[] = [];
     for (const annotation of annotations) {
@@ -156,9 +168,13 @@ const linkFindings = async (pdf: PdfDocument, page: PdfPage, number: number): Pr
             continue;
         }
         const named = String(dest);
-        // pdf.js throws where the file's destination tree is damaged, and then the link goes nowhere too.
-        const target = await pdf.getDestination(named).catch(() => null);
-        if (target === null) {
+        let exists = destinations.get(named);
+        if (exists === undefined) {
+            // pdf.js throws where the file's destination tree is damaged, and then the link goes nowhere too.
+            exists = (await pdf.getDestination(named).catch(() => null)) !== null;
+            destinations.set(named, exists);
+        }
+        if (!exists) {
             findings.push(
                 error(
                     "broken-link",
@@ -190,61 +206,80 @@ const openPdf = async (bytes: Uint8Array): Promise<PdfDocument | CheckReport> =>
     }
 };
 
+const pushNumber = (map: Map<string, number[]>, key: string, value: number): void => {
+    const list = map.get(key);
+    if (list === undefined) {
+        map.set(key, [value]);
+    } else {
+        list.push(value);
+    }
+};
+
 export const checkPdf = async (bytes: Uint8Array): Promise<CheckReport> => {
     const pdf = await openPdf(bytes);
     if ("findings" in pdf) {
         return pdf;
     }
-    const ops = paintersOf((await getResolvedPDFJS()).OPS);
-    const findings: Finding[] = [];
-    const notes: string[] = [];
-    const total = pdf.numPages;
-    if (total > MAX_PAGES) {
-        notes.push(`checked the first ${MAX_PAGES} of ${total} pages`);
-    }
-    const sizes = new Map<string, number[]>();
-    const unembedded = new Map<string, number[]>();
-    let characters = 0;
-    for (let number = 1; number <= Math.min(total, MAX_PAGES); number += 1) {
-        const page = await pdf.getPage(number);
-        const scan = await scanPage(page, ops);
-        characters += scan.characters;
-        if (!scan.painted) {
-            findings.push(error("blank-page", `page ${number}`, "the page is blank: nothing is drawn on it"));
+    try {
+        const ops = paintersOf((await getResolvedPDFJS()).OPS);
+        const findings: Finding[] = [];
+        const notes: string[] = [];
+        const total = pdf.numPages;
+        if (total > MAX_PAGES) {
+            notes.push(`checked the first ${MAX_PAGES} of ${total} pages`);
         }
-        for (const font of scan.missingFonts) {
-            unembedded.set(font, [...(unembedded.get(font) ?? []), number]);
+        const sizes = new Map<string, number[]>();
+        const unembedded = new Map<string, number[]>();
+        const destinations = new Map<string, boolean>();
+        let characters = 0;
+        for (let number = 1; number <= Math.min(total, MAX_PAGES); number += 1) {
+            const page = await pdf.getPage(number);
+            try {
+                const scan = await scanPage(page, ops);
+                characters += scan.characters;
+                if (!scan.painted) {
+                    findings.push(error("blank-page", `page ${number}`, "the page is blank: nothing is drawn on it"));
+                }
+                for (const font of scan.missingFonts) {
+                    pushNumber(unembedded, font, number);
+                }
+                const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
+                const turned = page.rotate % 180 !== 0;
+                const label = turned ? sizeLabel(y1 - y0, x1 - x0) : sizeLabel(x1 - x0, y1 - y0);
+                pushNumber(sizes, label, number);
+                findings.push(...(await linkFindings(pdf, page, number, destinations)));
+            } finally {
+                // Release each page's operator list and font caches before loading the next (cuts peak RSS >2x on long PDFs).
+                page.cleanup();
+            }
         }
-        const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
-        const turned = page.rotate % 180 !== 0;
-        const label = turned ? sizeLabel(y1 - y0, x1 - x0) : sizeLabel(x1 - x0, y1 - y0);
-        sizes.set(label, [...(sizes.get(label) ?? []), number]);
-        findings.push(...(await linkFindings(pdf, page, number)));
-    }
-    for (const [font, pages] of unembedded) {
-        findings.push(
-            warning(
-                "font-not-embedded",
-                `page ${pageList(pages)}`,
-                `text is set in ${font}, which the file does not carry: a reader without that font substitutes another, and lines can break differently; embed it`,
-            ),
-        );
-    }
-    if (sizes.size > 1) {
-        const [common] = [...sizes.entries()].toSorted((a, b) => b[1].length - a[1].length);
-        const odd = [...sizes.entries()].filter(([label]) => label !== common?.[0]);
-        for (const [label, pages] of odd) {
+        for (const [font, pages] of unembedded) {
             findings.push(
                 warning(
-                    "page-size",
+                    "font-not-embedded",
                     `page ${pageList(pages)}`,
-                    `${plural(pages.length, "page is", "pages are")} ${label}, the rest ${common?.[0] ?? "another size"}`,
+                    `text is set in ${font}, which the file does not carry: a reader without that font substitutes another, and lines can break differently; embed it`,
                 ),
             );
         }
+        if (sizes.size > 1) {
+            const [common] = [...sizes.entries()].toSorted((a, b) => b[1].length - a[1].length);
+            const odd = [...sizes.entries()].filter(([label]) => label !== common?.[0]);
+            for (const [label, pages] of odd) {
+                findings.push(
+                    warning(
+                        "page-size",
+                        `page ${pageList(pages)}`,
+                        `${plural(pages.length, "page is", "pages are")} ${label}, the rest ${common?.[0] ?? "another size"}`,
+                    ),
+                );
+            }
+        }
+        if (characters === 0 && total > 0) {
+            findings.push(warning("no-text-layer", "", "no page has a text layer, so its words cannot be searched, copied or read aloud"));
+        }
+        return { format: "pdf", extent: plural(total, "page"), findings, notes };
+    } finally {
+        await pdf.loadingTask.destroy();
     }
-    if (characters === 0 && total > 0) {
-        findings.push(warning("no-text-layer", "", "no page has a text layer, so its words cannot be searched, copied or read aloud"));
-    }
-    return { format: "pdf", extent: plural(total, "page"), findings, notes };
 };

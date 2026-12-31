@@ -49,6 +49,8 @@ const RELATIONSHIP_ID = /(?:^|\s)[\w.-]+:id\s*=\s*(?:"([^"]*)"|'([^']*)')/;
 
 interface Sink {
     readonly push: (text: string) => void;
+    /** True once the sink has everything it wants and remaining bytes of this part need not be inflated. */
+    readonly isDone?: () => boolean;
     /** The part as the reader should get it. */
     readonly end: () => string;
 }
@@ -190,35 +192,65 @@ const cutSharedStrings = (last: number): Sink => {
         const head = out.join("");
         return done ? `${head}</${ROOT.exec(head)?.[1] ?? ""}>` : head + pending;
     };
-    return { push, end };
+    return { push, isDone: () => done, end };
 };
 
 // Reads the zip at `path` from disk a piece at a time, giving the text of each part `open` returns a sink for to that
-// sink as it inflates; the other parts are skipped without inflating. What each sink ends with, by part name.
-const readParts = async (path: string, open: (part: string) => Sink | undefined): Promise<Map<string, string>> => {
+// sink as it inflates; the other parts are skipped without inflating. Stops streaming early once `expectCount` wanted
+// parts have finished, so a 15 MB sharedStrings.xml or trailing sheets are never read/inflated past the cut.
+const readParts = async (path: string, open: (part: string) => Sink | undefined, expectCount?: number): Promise<Map<string, string>> => {
     const parts = new Map<string, string>();
+    let stopEarly = false;
     const unzip = new Unzip((file) => {
+        if (stopEarly) {
+            return;
+        }
         const sink = open(file.name);
         if (sink === undefined) {
             return;
         }
         const decoder = new TextDecoder();
+        let finished = false;
+        const finish = (): void => {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            parts.set(file.name, sink.end());
+            if (expectCount !== undefined && parts.size >= expectCount) {
+                stopEarly = true;
+            }
+        };
         file.ondata = (error, chunk, final) => {
+            if (finished) {
+                return;
+            }
             if (error !== null) {
                 throw error;
             }
             sink.push(decoder.decode(chunk, { stream: !final }));
-            if (final) {
-                parts.set(file.name, sink.end());
+            if (final || sink.isDone?.() === true) {
+                finish();
             }
         };
         file.start();
     });
     unzip.register(UnzipInflate);
-    for await (const chunk of createReadStream(path, { highWaterMark: 64 * 1024 })) {
-        unzip.push(chunk);
+    const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
+    try {
+        for await (const chunk of stream) {
+            unzip.push(chunk);
+            if (stopEarly) {
+                stream.destroy();
+                break;
+            }
+        }
+        if (!stopEarly) {
+            unzip.push(new Uint8Array(0), true);
+        }
+    } finally {
+        stream.destroy();
     }
-    unzip.push(new Uint8Array(0), true);
     return parts;
 };
 
@@ -270,7 +302,7 @@ const sheetNamesByPart = (workbook: string, sheets: ReadonlyMap<string, string>)
  * relationships, so the reader can say what the file is instead.
  */
 export const trimWorkbook = async (path: string, keep: number): Promise<TrimmedWorkbook | undefined> => {
-    const rels = (await readParts(path, (part) => (part === WORKBOOK_RELS ? whole() : undefined))).get(WORKBOOK_RELS);
+    const rels = (await readParts(path, (part) => (part === WORKBOOK_RELS ? whole() : undefined), 1)).get(WORKBOOK_RELS);
     if (rels === undefined) {
         return undefined;
     }
@@ -286,11 +318,13 @@ export const trimWorkbook = async (path: string, keep: number): Promise<TrimmedW
         return part === WORKBOOK || part === named.styles ? whole() : undefined;
     });
     parts.set(WORKBOOK_RELS, rels);
-    // Read once the sheets have said which entries they use.
+    // Read shared strings only when kept cells actually reference one, and stop streaming once past `last`.
     const last = Math.max(-1, ...[...cuts.values()].map((cut) => cut.shared()));
-    const strings = await readParts(path, (part) => (part === named.sharedStrings ? cutSharedStrings(last) : undefined));
-    for (const [part, text] of strings) {
-        parts.set(part, text);
+    if (last >= 0) {
+        const strings = await readParts(path, (part) => (part === named.sharedStrings ? cutSharedStrings(last) : undefined), 1);
+        for (const [part, text] of strings) {
+            parts.set(part, text);
+        }
     }
     const names = sheetNamesByPart(parts.get(WORKBOOK) ?? "", named.sheets);
     const tails = new Map<string, SheetTail>();

@@ -1,8 +1,6 @@
 import { oneLine } from "@intentic/base/one-line";
-import { markdownTable } from "@intentic/webq/markdown";
 import type { Row } from "read-excel-file/node";
 import type { DerivedDoc, Deriver } from "./deriver.js";
-import { trimWorkbook } from "./xlsx-trim.js";
 
 /* Spreadsheets: one markdown table per sheet, capped, with the cap announced. */
 
@@ -42,7 +40,11 @@ export const xlsxDeriver: Deriver = {
     // v2: read with read-excel-file (was exceljs), whose cells differ where a saved value is an error.
     version: 2,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const { default: readXlsxFile } = await import("read-excel-file/node");
+        const [{ default: readXlsxFile }, { markdownTable }, { trimWorkbook }] = await Promise.all([
+            import("read-excel-file/node"),
+            import("@intentic/webq/markdown"),
+            import("./xlsx-trim.js"),
+        ]);
         const trimmed = await trimWorkbook(absPath, MAX_ROWS_PER_SHEET);
         const sheets = await readXlsxFile(trimmed === undefined ? absPath : Buffer.from(trimmed.bytes));
         const notes: string[] = [];

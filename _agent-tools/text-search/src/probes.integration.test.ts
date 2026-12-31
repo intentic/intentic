@@ -110,6 +110,9 @@ test("the search box's probes flip its own switches over its own walk, and the f
     expect(await probeTextFind({ root, pattern: "installedOnly" })).toEqual([]);
     expect(await probeTextFind({ root, pattern: "FLOORED_TOKEN" })).toEqual([]);
     expect(kinds(await probeTextFind({ root, pattern: "lookup[key+1]" }))).toEqual(["literal"]);
+    // FILE_CAP counts files, not lines: a probe over 205 matching files caps at 200 files even with many lines per file.
+    const [manyHit] = await probeTextFind({ root, pattern: "manyneedle", caseSensitive: true, paths: ["many"] });
+    expect(manyHit).toMatchObject({ kind: "case", files: 200, more: true });
 });
 
 test("a box answer is probed only when it found nothing, and a pattern run again as plain text is probed as plain text", async () => {

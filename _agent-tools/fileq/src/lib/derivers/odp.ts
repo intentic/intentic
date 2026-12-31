@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { unzipSync } from "fflate";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 import { attributeOf, decodeEntities } from "../xml.js";
 
@@ -27,7 +26,8 @@ export const odpDeriver: Deriver = {
     name: "odp",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const zip = unzipSync(new Uint8Array(await readFile(absPath)), { filter: (file) => file.name === "content.xml" });
+        const [{ unzipSync }, raw] = await Promise.all([import("fflate"), readFile(absPath)]);
+        const zip = unzipSync(new Uint8Array(raw), { filter: (file) => file.name === "content.xml" });
         const content = zip["content.xml"];
         if (content === undefined) {
             return { markdown: "", notes: ["no content.xml in this OpenDocument container"] };

@@ -1,17 +1,8 @@
 import { readFile } from "node:fs/promises";
-import exifr from "exifr";
-import { imageSize } from "image-size";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 
-// exifr is CommonJS behind a `main` field with no exports map, so a named `import { parse }` type-checks but throws at
-// load; the default import is its module.exports under Node and under a bundler alike (the desktop app's compiled file server
-// bundles fileq, and a `createRequire` call is the one form a bundle cannot
-// follow: there it failed every derive with "Cannot find module 'exifr'").
-// oxlint-disable-next-line import/no-named-as-default-member -- the named import this rule asks for is the one that throws at load.
-const { parse: parseExif } = exifr;
-
 // Deterministic tier: dimensions, format, and EXIF facts left behind; no caption, since describing pixels needs a
-// vision model.
+// vision model. `exifr` and `image-size` are loaded lazily inside derive() so non-image fileq runs never pay for them.
 // The sidecar says explicitly that no description was generated, so that reads as "not generated", not "nothing to
 // see".
 
@@ -27,7 +18,8 @@ export const imageDeriver: Deriver = {
     name: "image",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const bytes = await readFile(absPath);
+        const [{ default: exifr }, { imageSize }, bytes] = await Promise.all([import("exifr"), import("image-size"), readFile(absPath)]);
+        const { parse: parseExif } = exifr;
         const lines: string[] = [];
         try {
             const dims = imageSize(bytes);

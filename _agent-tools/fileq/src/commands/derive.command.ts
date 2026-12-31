@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { failure } from "@intentic/agent-cli/errors";
 import { countParser } from "@intentic/agent-cli/flags";
 import { buildCommand, type CommandContext } from "@stricli/core";
-import { ensureSidecar, type Outcome } from "../lib/derive.js";
+import type { Outcome } from "../lib/derive.js";
 import { workspaceRoot } from "../lib/env.js";
 
 interface DeriveFlags {
@@ -54,6 +54,7 @@ export const deriveCommand = buildCommand({
         if (flags.ocrPages !== undefined) {
             process.env["FILEQ_OCR_PAGES"] = String(flags.ocrPages);
         }
+        const { ensureSidecar } = await import("../lib/derive.js");
         let useful = 0;
         for (const file of files) {
             const outcome = await ensureSidecar(root, resolve(root, file));

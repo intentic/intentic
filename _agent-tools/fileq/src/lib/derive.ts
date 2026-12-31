@@ -1,4 +1,4 @@
-import type { Stats } from "node:fs";
+import type { BigIntStats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { estimateTokens } from "@intentic/base/format";
@@ -24,15 +24,15 @@ import { rtfDeriver } from "./derivers/rtf.js";
 import { xlsxDeriver } from "./derivers/xlsx.js";
 import { cacheRendering, readCachedRendering } from "./content-cache.js";
 import {
-    isFresh,
     ocrCapOf,
     parseSidecarFront,
     readSidecar,
-    readSourceStat,
     removeSidecar,
     sidecarBody,
     sidecarPathFor,
+    sidecarSavedSlice,
     sha256OfFile,
+    sourceStatOf,
     sourceUnchanged,
     writeSidecar,
     type SourceStat,
@@ -81,8 +81,10 @@ export type Outcome =
           readonly format: Format;
           readonly sidecarPath: string;
           readonly body: string;
+          readonly savedBody: string;
           readonly doc: DerivedDoc;
           readonly tokens: number;
+          readonly firstLine: number;
       }
     | {
           readonly kind: "fresh";
@@ -90,7 +92,9 @@ export type Outcome =
           readonly format: Format;
           readonly sidecarPath: string;
           readonly body: string;
+          readonly savedBody: string;
           readonly tokens: number;
+          readonly firstLine: number;
       }
     | { readonly kind: "removed"; readonly relPath: string; readonly sidecarPath: string }
     | { readonly kind: "skipped"; readonly relPath: string; readonly reason: string };
@@ -101,6 +105,8 @@ interface Rendered {
     readonly derivedAt: Date;
     /** The content-cache entry holding it whole; undefined when the cache could not be written. */
     readonly cachedPath: string | undefined;
+    readonly savedBody: string | undefined;
+    readonly firstLine: number | undefined;
 }
 
 // A rendering whose OCR stopped short of the page cap this run asks for (a 20-page interactive read, met by the shadow
@@ -119,12 +125,20 @@ const renderCached = async (
     const stamp = deriverStamp(deriver);
     const cached = await readCachedRendering(workspaceRoot, sourceSha, stamp);
     if (cached !== undefined && deepEnough(cached.doc.notes)) {
-        return { kind: "fresh", doc: cached.doc, derivedAt: cached.derivedAt, cachedPath: cached.path };
+        return {
+            kind: "fresh",
+            doc: cached.doc,
+            derivedAt: cached.derivedAt,
+            cachedPath: cached.path,
+            savedBody: cached.savedBody,
+            firstLine: cached.firstLine,
+        };
     }
     // Neutralized once here so every consumer gets folded text.
     const doc = neutralizeDoc(await deriver.derive(absPath));
     const derivedAt = now();
-    return { kind: "derived", doc, derivedAt, cachedPath: await cacheRendering(workspaceRoot, { sourceSha, deriverStamp: stamp, doc, derivedAt }) };
+    const stored = await cacheRendering(workspaceRoot, { sourceSha, deriverStamp: stamp, doc, derivedAt });
+    return { kind: "derived", doc, derivedAt, cachedPath: stored?.path, savedBody: stored?.savedBody, firstLine: stored?.firstLine };
 };
 
 interface ReuseAsk {
@@ -134,22 +148,28 @@ interface ReuseAsk {
     readonly sourceStat: SourceStat | undefined;
 }
 
+interface Reused {
+    readonly body: string;
+    readonly savedBody: string;
+    readonly firstLine: number;
+}
+
 // The sidecar's body when it is fresh for these bytes and deep enough for this run; undefined when it must be derived.
 // Same bytes under a new stat (a touch, a checkout, a sidecar from before stats were kept) get the stat rewritten, so
 // hash-free readers find the shadow current again.
-const reuseFresh = async (workspaceRoot: string, ask: ReuseAsk, now: () => Date): Promise<string | undefined> => {
+const reuseFresh = async (workspaceRoot: string, ask: ReuseAsk, now: () => Date): Promise<Reused | undefined> => {
     const existing = await readSidecar(sidecarPathFor(workspaceRoot, ask.relPath));
-    if (existing === undefined || !isFresh(existing, ask.sourceSha, ask.stamp)) {
+    if (existing === undefined) {
         return undefined;
     }
     const front = parseSidecarFront(existing);
-    if (!deepEnough(front.notes)) {
+    if (front.sha256 !== ask.sourceSha || front.deriver !== ask.stamp || !deepEnough(front.notes)) {
         return undefined;
     }
     const body = sidecarBody(existing);
     if (!sourceUnchanged(front, ask.sourceStat)) {
         const derivedAt = new Date(front.derivedAt ?? Number.NaN);
-        await writeSidecar(workspaceRoot, {
+        const written = await writeSidecar(workspaceRoot, {
             relPath: ask.relPath,
             sourceSha: ask.sourceSha,
             deriverStamp: ask.stamp,
@@ -157,8 +177,9 @@ const reuseFresh = async (workspaceRoot: string, ask: ReuseAsk, now: () => Date)
             doc: { markdown: body.endsWith("\n") ? body.slice(0, -1) : body, title: front.title, notes: [...front.notes] },
             derivedAt: Number.isNaN(derivedAt.getTime()) ? now() : derivedAt,
         });
+        return { body, savedBody: written.savedBody, firstLine: written.firstLine };
     }
-    return body;
+    return { body, ...sidecarSavedSlice(existing) };
 };
 
 /** Converges a workspace file's sidecar with its source: derive when stale, reuse fresh, remove when gone. */
@@ -171,9 +192,10 @@ export const ensureSidecar = async (workspaceRoot: string, absPath: string, now:
         return { kind: "skipped", relPath, reason: "ignored-path" };
     }
     const sidecarPath = sidecarPathFor(workspaceRoot, relPath);
-    let source: Stats | undefined;
+    let source: BigIntStats | undefined;
     try {
-        source = await stat(absPath);
+        // BigInt stat taken once before the hash so we get size, file check and nanosecond mtime in a single syscall.
+        source = await stat(absPath, { bigint: true });
     } catch (error) {
         // Only a source that is gone takes its sidecar with it; one this process cannot stat is still there.
         if (!isMissing(error)) {
@@ -184,8 +206,9 @@ export const ensureSidecar = async (workspaceRoot: string, absPath: string, now:
         const removed = await removeSidecar(workspaceRoot, relPath);
         return removed ? { kind: "removed", relPath, sidecarPath } : { kind: "skipped", relPath, reason: "missing" };
     }
-    if (source.size > MAX_SOURCE_BYTES) {
-        return { kind: "skipped", relPath, reason: `too-large (${Math.round(source.size / 1024 / 1024)} MB)` };
+    const size = Number(source.size);
+    if (size > MAX_SOURCE_BYTES) {
+        return { kind: "skipped", relPath, reason: `too-large (${Math.round(size / 1024 / 1024)} MB)` };
     }
     const format = await detectFormat(absPath);
     if (format === undefined) {
@@ -195,11 +218,20 @@ export const ensureSidecar = async (workspaceRoot: string, absPath: string, now:
     const stamp = deriverStamp(deriver);
     // Taken before the hash, so a write racing the read leaves a stat that no longer matches, never one that vouches
     // for bytes it did not see.
-    const sourceStat = await readSourceStat(absPath);
+    const sourceStat = sourceStatOf(source);
     const sourceSha = await sha256OfFile(absPath);
     const fresh = await reuseFresh(workspaceRoot, { relPath, sourceSha, stamp, sourceStat }, now);
     if (fresh !== undefined) {
-        return { kind: "fresh", relPath, format, sidecarPath, body: fresh, tokens: estimateTokens(fresh) };
+        return {
+            kind: "fresh",
+            relPath,
+            format,
+            sidecarPath,
+            body: fresh.body,
+            savedBody: fresh.savedBody,
+            tokens: estimateTokens(fresh.body),
+            firstLine: fresh.firstLine,
+        };
     }
     // A corrupt file's failure is a loud skip, not fatal.
     let rendered: Rendered;
@@ -218,12 +250,38 @@ export const ensureSidecar = async (workspaceRoot: string, absPath: string, now:
         derivedAt: rendered.derivedAt,
     });
     return rendered.kind === "fresh"
-        ? { kind: "fresh", relPath, format, sidecarPath: written.path, body: written.body, tokens: written.tokens }
-        : { kind: "derived", relPath, format, sidecarPath: written.path, body: written.body, doc: rendered.doc, tokens: written.tokens };
+        ? {
+              kind: "fresh",
+              relPath,
+              format,
+              sidecarPath: written.path,
+              body: written.body,
+              savedBody: written.savedBody,
+              tokens: written.tokens,
+              firstLine: written.firstLine,
+          }
+        : {
+              kind: "derived",
+              relPath,
+              format,
+              sidecarPath: written.path,
+              body: written.body,
+              savedBody: written.savedBody,
+              doc: rendered.doc,
+              tokens: written.tokens,
+              firstLine: written.firstLine,
+          };
 };
 
 export type ContentOutcome =
-    | { readonly kind: "derived" | "fresh"; readonly format: Format; readonly doc: DerivedDoc; readonly cachedPath: string | undefined }
+    | {
+          readonly kind: "derived" | "fresh";
+          readonly format: Format;
+          readonly doc: DerivedDoc;
+          readonly cachedPath: string | undefined;
+          readonly savedBody: string | undefined;
+          readonly firstLine: number | undefined;
+      }
     | { readonly kind: "failed"; readonly reason: string };
 
 /** A file no sidecar shadows (outside the workspace, a git blob's temp copy) as markdown, through the content cache alone. */
@@ -247,7 +305,14 @@ export const renderByContent = async (
     }
     try {
         const rendered = await renderCached(workspaceRoot, absPath, DERIVERS[format], sourceSha, now);
-        return { kind: rendered.kind, format, doc: rendered.doc, cachedPath: rendered.cachedPath };
+        return {
+            kind: rendered.kind,
+            format,
+            doc: rendered.doc,
+            cachedPath: rendered.cachedPath,
+            savedBody: rendered.savedBody,
+            firstLine: rendered.firstLine,
+        };
     } catch (error) {
         return { kind: "failed", reason: `derive-failed (${format}): ${errorMessage(error).split("\n")[0]}` };
     }

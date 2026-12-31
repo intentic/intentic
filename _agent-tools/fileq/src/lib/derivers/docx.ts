@@ -1,12 +1,9 @@
-import { bodyOf, parseHtml } from "@intentic/webq/dom";
-import { renderMarkdown } from "@intentic/webq/markdown";
 import type { DerivedDoc, Deriver } from "./deriver.js";
-import { mammothInput } from "./docx-math.js";
 
 /* Word documents: mammoth maps the docx to semantic HTML (headings, lists, tables — its whole reason to exist). It skips
 Word's equations, so a document holding any is handed over with each one rewritten as LaTeX text (docx-math.ts). */
 
-// mammoth is 0.26s to load, and only a Word document needs it; see xlsx.ts for why that is loaded inside derive().
+// mammoth, parse5 and docx-math are loaded inside derive() so non-docx runs never pay for them.
 
 // A style mammoth's map does not name still yields its text, as a plain paragraph or run; what the reader loses is
 // the heading or emphasis that style stood for, the same loss for every such style. One line says it; the style
@@ -37,7 +34,12 @@ export const docxDeriver: Deriver = {
     name: "docx",
     version: 3,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const { default: mammoth } = await import("mammoth");
+        const [{ default: mammoth }, { bodyOf, parseHtml }, { renderMarkdown }, { mammothInput }] = await Promise.all([
+            import("mammoth"),
+            import("@intentic/webq/dom"),
+            import("@intentic/webq/markdown"),
+            import("./docx-math.js"),
+        ]);
         const converted = await mammoth.convertToHtml(await mammothInput(absPath));
         const body = bodyOf(parseHtml(converted.value));
         const markdown = body === undefined ? "" : renderMarkdown(body);

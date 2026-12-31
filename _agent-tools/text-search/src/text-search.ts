@@ -19,7 +19,7 @@ const GREP_DIALECT_NOTE = "pattern has grep-style escapes, search uses rust rege
 // as this many (120 against 240 ms on /work, measured 2026-10-26), all of it before the first page could be answered.
 export const TEXT_MAX_HITS = 10_000;
 // A file past this is data, not text anyone searches by hand.
-const MAX_FILE_BYTES = 1024 * 1024;
+export const MAX_FILE_BYTES = 1024 * 1024;
 
 export interface TextScanOptions extends WalkScope {
     readonly pattern: string;
@@ -48,7 +48,7 @@ export interface TextScan {
 export class TextPatternError extends Error {}
 
 // The pattern and the switches it is read under.
-const patternArgs = (options: TextScanOptions): string[] => [
+export const patternArgs = (options: TextScanOptions): string[] => [
     ...(options.literal === true ? ["-F"] : []),
     ...(options.word === true ? ["-w"] : []),
     // Any case unless asked, never rg's smart case, where a capital would narrow the search unasked.
@@ -123,6 +123,8 @@ const collectorOf = (admits: (path: string) => boolean, maxHits: number, onGroup
         kept += 1;
     };
     return {
+        // When the current file was rejected on `begin`, every match/end line until the next `begin` carries nothing.
+        wants: (line: string): boolean => open !== undefined || line.startsWith('{"type":"begin"'),
         onEvent: (event: RgEvent): boolean => {
             if (event.type === "begin") {
                 begin(event);
@@ -154,6 +156,9 @@ export const scanText = async (options: TextScanOptions): Promise<TextScan> => {
     const collector = collectorOf(admitterOf(options, prefixes), options.maxHits ?? TEXT_MAX_HITS, options.onGroup);
     const args = [...argsOf(options), ...targets.args, "--", ...targets.paths];
     const run = await runOver(options, args, (line) => {
+        if (!collector.wants(line)) {
+            return true;
+        }
         try {
             // SAFETY: rg --json prints one event object per line; every field read off it is optional above.
             return collector.onEvent(JSON.parse(line) as RgEvent);

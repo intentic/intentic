@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { unzipSync } from "fflate";
 import type { DerivedDoc, Deriver } from "./deriver.js";
 import { decodeEntities } from "../xml.js";
 
@@ -34,7 +33,8 @@ export const pptxDeriver: Deriver = {
     name: "pptx",
     version: 1,
     derive: async (absPath): Promise<DerivedDoc> => {
-        const zip = unzipSync(new Uint8Array(await readFile(absPath)), { filter: (file) => SLIDE_PART.test(file.name) || NOTES_PART.test(file.name) });
+        const [{ unzipSync }, raw] = await Promise.all([import("fflate"), readFile(absPath)]);
+        const zip = unzipSync(new Uint8Array(raw), { filter: (file) => SLIDE_PART.test(file.name) || NOTES_PART.test(file.name) });
         const names = Object.keys(zip);
         const decoder = new TextDecoder();
         const xmlOf = (name: string): string => decoder.decode(zip[name]);

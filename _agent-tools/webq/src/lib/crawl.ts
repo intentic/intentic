@@ -6,7 +6,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { tokenize } from "./bm25.js";
 import { closeBrowser } from "./browser.js";
 import { httpText } from "./http.js";
-import { globSource, normalizeUrl, sameOrigin } from "./links.js";
+import { globSource, normalizeUrl } from "./links.js";
 import { saveIndex, savePage, type IndexEntry } from "./output.js";
 import { fetchPage, type FetchPageOptions } from "./page.js";
 import { EVERYTHING_ALLOWED, isAllowed, parseRobots } from "./robots.js";
@@ -58,37 +58,43 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
     const skipped = { robots: 0, offsite: 0, filtered: 0, "beyond-depth": 0, "beyond-cap": 0, "http-errors": 0, errors: 0 };
 
     // A missing robots.txt allows everything; an unreachable site fails loudly on the first page fetch instead.
-    const robotsText = options.robots ? await httpText(`${new URL(startUrl).origin}/robots.txt`, Math.min(options.timeoutMs, 10_000)) : undefined;
+    const startOrigin = new URL(startUrl).origin;
+    const robotsText = options.robots ? await httpText(`${startOrigin}/robots.txt`, Math.min(options.timeoutMs, 10_000)) : undefined;
     const robots = robotsText === undefined ? EVERYTHING_ALLOWED : parseRobots(robotsText);
     const delayMs = Math.max(options.delayMs, Math.min((robots.crawlDelayS ?? 0) * 1000, MAX_CRAWL_DELAY_MS));
+    const matchesFilter = compileFilter(options.include, options.exclude);
 
     const taken = new Set<string>();
     const pending = new Map<string, Candidate>();
+    const frontier = new CandidateHeap();
     let order = 0;
     const admit = (raw: string | undefined, depth: number, anchorText: string): void => {
         const url = normalizeUrl(raw);
         if (url === undefined || taken.has(url)) {
             return;
         }
+        const parsed = parsedUrl(url);
+        const path = parsed === undefined ? url : `${parsed.pathname}${parsed.search}`;
         const queued = pending.get(url);
         if (queued !== undefined) {
             // A URL reached through a better link (real anchor text) can promote a candidate the sitemap seeded blind.
-            const score = scoreCandidate(url, anchorText, depth, queryTerms);
+            const score = scoreCandidate(path, anchorText, depth, queryTerms);
             if (score > queued.score) {
                 queued.score = score;
                 queued.depth = Math.min(queued.depth, depth);
+                frontier.push({ ...queued });
             }
             return;
         }
-        if (!options.external && !sameOrigin(url, startUrl)) {
+        if (!options.external && parsed?.origin !== startOrigin) {
             skipped.offsite += 1;
             return;
         }
-        if (!passesFilters(url, options.include, options.exclude)) {
+        if (!matchesFilter(url)) {
             skipped.filtered += 1;
             return;
         }
-        if (!isAllowed(robots, pathOf(url))) {
+        if (!isAllowed(robots, path)) {
             skipped.robots += 1;
             return;
         }
@@ -96,7 +102,9 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
             skipped["beyond-depth"] += 1;
             return;
         }
-        pending.set(url, { url, depth, score: scoreCandidate(url, anchorText, depth, queryTerms), order: order++ });
+        const candidate: Candidate = { url, depth, score: scoreCandidate(path, anchorText, depth, queryTerms), order: order++ };
+        pending.set(url, candidate);
+        frontier.push(candidate);
     };
 
     admit(startUrl, 0, "");
@@ -136,7 +144,7 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
             // Start query crawls with one page so anchor scores exist before fan-out.
             const width = queryTerms.length > 0 && landed === 0 ? 1 : concurrency;
             while (inFlight < width && pending.size > 0 && landed + inFlight < maxPages) {
-                const next = takeBest(pending);
+                const next = takeBest(pending, frontier);
                 taken.add(next.url);
                 inFlight += 1;
                 void workOne(next).finally(() => {
@@ -181,44 +189,94 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
     return { pages, skipped, failures, indexMarkdown: index.markdownPath, indexJson: index.jsonPath, sitemapCapped };
 };
 
-const takeBest = (pending: Map<string, Candidate>): Candidate => {
-    let best: Candidate | undefined;
-    for (const candidate of pending.values()) {
-        if (best === undefined || candidate.score > best.score || (candidate.score === best.score && candidate.order < best.order)) {
-            best = candidate;
+const better = (a: Candidate, b: Candidate): boolean => a.score > b.score || (a.score === b.score && a.order < b.order);
+
+// Binary max-heap over `(score desc, order asc)`; promoted candidates push a fresh snapshot and stale pops are skipped.
+class CandidateHeap {
+    private readonly items: Candidate[] = [];
+
+    push(candidate: Candidate): void {
+        this.items.push(candidate);
+        let at = this.items.length - 1;
+        while (at > 0) {
+            const parent = (at - 1) >> 1;
+            if (!better(this.items[at]!, this.items[parent]!)) {
+                break;
+            }
+            [this.items[at], this.items[parent]] = [this.items[parent]!, this.items[at]!];
+            at = parent;
         }
     }
-    pending.delete((best as Candidate).url);
-    return best as Candidate;
+
+    pop(): Candidate | undefined {
+        const top = this.items[0];
+        const last = this.items.pop();
+        if (this.items.length > 0 && last !== undefined) {
+            this.items[0] = last;
+            let at = 0;
+            for (;;) {
+                const left = 2 * at + 1;
+                let best = at;
+                if (left < this.items.length && better(this.items[left]!, this.items[best]!)) {
+                    best = left;
+                }
+                if (left + 1 < this.items.length && better(this.items[left + 1]!, this.items[best]!)) {
+                    best = left + 1;
+                }
+                if (best === at) {
+                    break;
+                }
+                [this.items[at], this.items[best]] = [this.items[best]!, this.items[at]!];
+                at = best;
+            }
+        }
+        return top;
+    }
+}
+
+const takeBest = (pending: Map<string, Candidate>, frontier: CandidateHeap): Candidate => {
+    for (;;) {
+        const candidate = frontier.pop();
+        if (candidate === undefined) {
+            throw new Error("crawl frontier emptied while pending candidates remained");
+        }
+        const live = pending.get(candidate.url);
+        if (live !== undefined && live.score === candidate.score) {
+            pending.delete(candidate.url);
+            return live;
+        }
+    }
 };
 
 // Without a query this is plain BFS (depth only). With one, a link whose anchor text or URL echoes the query's words is
 // visited before its siblings.
-const scoreCandidate = (url: string, anchorText: string, depth: number, queryTerms: string[]): number => {
+const scoreCandidate = (path: string, anchorText: string, depth: number, queryTerms: string[]): number => {
     if (queryTerms.length === 0) {
         return -depth;
     }
-    const haystack = new Set(tokenize(`${anchorText} ${pathOf(url).replaceAll(/[/\-_.]/g, " ")}`));
+    const haystack = new Set(tokenize(`${anchorText} ${path.replaceAll(/[/\-_.]/g, " ")}`));
     const overlap = queryTerms.filter((term) => haystack.has(term)).length / queryTerms.length;
     return overlap - depth * 0.05;
 };
 
-const passesFilters = (url: string, include: string[] | undefined, exclude: string[] | undefined): boolean => {
-    const test = (pattern: string): boolean =>
-        pattern.includes("*")
-            ? new RegExp(globSource(pattern)).test(url)
-            : url.includes(pattern);
-    if (include !== undefined && include.length > 0 && !include.some(test)) {
-        return false;
+const compileMatcher = (pattern: string): ((url: string) => boolean) => {
+    if (!pattern.includes("*")) {
+        return (url) => url.includes(pattern);
     }
-    return !(exclude ?? []).some(test);
+    const regex = new RegExp(globSource(pattern));
+    return (url) => regex.test(url);
 };
 
-const pathOf = (url: string): string => {
+const compileFilter = (include: string[] | undefined, exclude: string[] | undefined): ((url: string) => boolean) => {
+    const inc = (include ?? []).map(compileMatcher);
+    const exc = (exclude ?? []).map(compileMatcher);
+    return (url) => (inc.length === 0 || inc.some((test) => test(url))) && !exc.some((test) => test(url));
+};
+
+const parsedUrl = (url: string): URL | undefined => {
     try {
-        const parsed = new URL(url);
-        return `${parsed.pathname}${parsed.search}`;
+        return new URL(url);
     } catch {
-        return url;
+        return undefined;
     }
 };

@@ -52,14 +52,21 @@ esac
 case $abs in
     */./* | */../*) abs=$(realpath -s -- "$abs") ;;
 esac
+rel=
 case $abs in
-    "$root"/*)
-        shadow=$root/.intentic/local/cache/derived/${abs#"$root"/}.md
-        if [ -f "$shadow" ]; then
-            want=$(stat -c '%s %.9Y' -- "$file" 2>/dev/null) && awk -v want="$want" "$MARK" "$shadow" && exit 0
-        fi
+    "$root"/*) rel=${abs#"$root"/} ;;
+    /history/worktrees/*/*)
+        # Unanchored conversation worktrees mirror $root; stat still guards every byte against the worktree file.
+        rest=${abs#/history/worktrees/}
+        rel=${rest#*/}
         ;;
 esac
+if [ -n "$rel" ]; then
+    shadow=$root/.intentic/local/cache/derived/$rel.md
+    if [ -f "$shadow" ]; then
+        want=$(stat -c '%s %.9Y' -- "$file" 2>/dev/null) && awk -v want="$want" "$MARK" "$shadow" && exit 0
+    fi
+fi
 
 command -v fileq >/dev/null 2>&1 || exit 0
 # Through a file, not a pipe: fileq prints its refusal (`fileq: error: …` and a `next:` step) on stdout like every agent

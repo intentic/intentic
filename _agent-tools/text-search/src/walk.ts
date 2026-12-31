@@ -39,12 +39,105 @@ export interface WalkScope {
 // Ignore-file sources beyond the workspace tree's own, switched off so the two cannot disagree (text-search.ts's head).
 const WALK_ARGS = ["--no-config", "--hidden", "--no-ignore-global", "--no-ignore-exclude", "--no-ignore-dot", "--no-require-git"];
 
+// Characters that can make ripgrep reject a glob or misread its boundaries (`[`, `]`, `\`, `:`), or invert/comment it
+// at position 0. Brace groups are allowed only when balanced and non-nested, which covers `*.{ts,vue}` safely.
+const UNSAFE_RG_GLOB = /[[\\\]:]/u;
+const hasBalancedBraces = (glob: string): boolean => {
+    let depth = 0;
+    for (const char of glob) {
+        if (char === "{") {
+            if (depth > 0) {
+                return false;
+            }
+            depth += 1;
+        } else if (char === "}") {
+            if (depth === 0) {
+                return false;
+            }
+            depth -= 1;
+        }
+    }
+    return depth === 0;
+};
+
+const safeRgGlob = (glob: string): string | undefined => {
+    if (glob === "" || glob.startsWith("!") || glob.startsWith("#") || UNSAFE_RG_GLOB.test(glob) || !hasBalancedBraces(glob)) {
+        return undefined;
+    }
+    const rooted = glob.replace(/^\.\//, "");
+    return rooted.endsWith("/") ? `${rooted}**` : rooted;
+};
+
+// A glob that matches a file name at any depth (`*.md`, `**/*.ts`, `*.{ts,vue}`), stripped to its bare filename pattern
+// for ripgrep's `--type-add` (which filters file names only, never directories, and never overrides `.gitignore`).
+const basenameGlobOf = (glob: string): string | undefined => {
+    const safe = safeRgGlob(glob);
+    if (safe === undefined) {
+        return undefined;
+    }
+    const bare = safe.startsWith("**/") ? safe.slice(3) : safe;
+    return bare === "" || bare.includes("/") || bare.includes("**") ? undefined : bare;
+};
+
+// Ripgrep's `-t`/`-T` and `-g` pushdowns that are strict supersets of `admitterOf` and never weaken `.gitignore`.
+// `admitterOf` remains the exact authority over every edge case.
+const globFilterArgs = (scope: WalkScope): string[] => {
+    const args: string[] = [];
+    const globs = scope.globs ?? [];
+    const notGlobs = scope.notGlobs ?? [];
+    if (globs.length > 0) {
+        if (scope.ignored === true) {
+            const safe = globs.map(safeRgGlob);
+            if (safe.every((pattern): pattern is string => pattern !== undefined)) {
+                for (const pattern of safe) {
+                    args.push("-g", pattern);
+                }
+            }
+        } else {
+            const basenames = globs.map(basenameGlobOf);
+            if (basenames.every((pattern): pattern is string => pattern !== undefined)) {
+                for (const pattern of basenames) {
+                    args.push("--type-add", `inc:${pattern}`);
+                }
+                args.push("-t", "inc");
+            }
+        }
+    }
+    const notSet = new Set(notGlobs);
+    const excludeBasenames: string[] = [];
+    for (const glob of notGlobs) {
+        const safe = safeRgGlob(glob);
+        if (safe === undefined) {
+            continue;
+        }
+        // Negative `-g` prunes directories too, so use it only for subtree excludes (`**/dir/**`) or pairs (`g` + `g/**`)
+        // that intentionally exclude directories; bare filename excludes go through `-T` so directories named like a file
+        // (`dir.ts/ok.js`) are still walked.
+        if (safe.endsWith("/**") || notSet.has(`${glob}/**`)) {
+            args.push("-g", `!${safe}`);
+            continue;
+        }
+        const bare = basenameGlobOf(glob);
+        if (bare !== undefined) {
+            excludeBasenames.push(bare);
+        }
+    }
+    if (excludeBasenames.length > 0) {
+        for (const pattern of excludeBasenames) {
+            args.push("--type-add", `exc:${pattern}`);
+        }
+        args.push("-T", "exc");
+    }
+    return args;
+};
+
 // The walk's own arguments: those ignore sources off, and the pruning. Pruning only: the walk skips what the post-filter
 // would drop anyway. rg anchors globs at its working directory, the root, whatever paths it is given.
 export const walkArgs = (scope: WalkScope): string[] => [
     ...WALK_ARGS,
     ...(scope.ignored === true ? ["--no-ignore"] : []),
     ...[...scannerPruneGlobs(scope.ignored === true), ...(scope.admits === undefined ? deniedGlobs(scope.artifacts === true) : []), ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
+    ...globFilterArgs(scope),
 ];
 
 const exists = async (path: string): Promise<boolean> => {
@@ -76,11 +169,63 @@ const ignoresAboveRoot = async (root: string): Promise<boolean> => {
 // 2026-10-17 with rg 15.2.0), and no Windows file name can hold one, so every backslash there is a separator.
 export const normalized = (path: string, platform: NodeJS.Platform = process.platform): string => {
     const spoken = platform === "win32" ? path.replaceAll("\\", "/") : path;
+    const start = spoken.startsWith("./") ? 2 : 0;
     let end = spoken.length;
-    while (spoken.charAt(end - 1) === "/") {
+    while (end > start && spoken.charCodeAt(end - 1) === 47) {
         end -= 1;
     }
-    return spoken.slice(spoken.startsWith("./") ? 2 : 0, end);
+    return start === 0 && end === spoken.length ? spoken : spoken.slice(start, end);
+};
+
+const GLOB_META = /[*?[{\\]/u;
+
+// Concrete leading directory/file prefixes shared by every include glob (e.g. `./src/app/**` → `src/app`), so rg walks
+// only those subtrees while `admitterOf` still applies the full globs. Undefined when any glob can match at any depth.
+const globPrefixesOf = (scope: WalkScope): readonly string[] | undefined => {
+    const globs = scope.globs;
+    if (globs === undefined || globs.length === 0 || (scope.named !== undefined && scope.named.length > 0)) {
+        return undefined;
+    }
+    const found: string[] = [];
+    for (const glob of globs) {
+        if (!glob.includes("/")) {
+            return undefined;
+        }
+        const segments = glob.replace(/^\.\//, "").split("/");
+        const literal: string[] = [];
+        for (const segment of segments) {
+            if (segment === "" || segment === "." || segment === ".." || GLOB_META.test(segment)) {
+                break;
+            }
+            literal.push(segment);
+        }
+        if (literal.length === 0) {
+            return undefined;
+        }
+        found.push(literal.join("/"));
+    }
+    const unique = [...new Set(found)].toSorted();
+    // Collapse `a/b` when `a` is already in the list so rg never searches the same subtree twice.
+    return unique.filter((prefix, index) => !unique.slice(0, index).some((parent) => prefix.startsWith(`${parent}/`)));
+};
+
+// Whether any intermediate directory strictly between `root` and `paths` holds a `.gitignore`.
+const hasIntermediateGitignore = async (root: string, paths: readonly string[]): Promise<boolean> => {
+    const dirs = new Set<string>();
+    for (const path of paths) {
+        const parts = path.split("/");
+        let current = "";
+        for (let i = 0; i < parts.length - 1; i += 1) {
+            current = current === "" ? parts[i]! : `${current}/${parts[i]!}`;
+            dirs.add(current);
+        }
+    }
+    for (const dir of dirs) {
+        if (await exists(join(root, dir, ".gitignore"))) {
+            return true;
+        }
+    }
+    return false;
 };
 
 // The scope's subtrees, spoken the same way.
@@ -122,19 +267,31 @@ const reached = async (root: string, path: string, isDir: boolean): Promise<bool
 // do not exist are dropped, since rg exits 2 on one, which would read as a failed search; so are ignored ones, unless
 // ignored files were asked for, since rg would search them for being named.
 export const targetsOf = async (options: WalkScope, prefixes: readonly string[] | undefined): Promise<{ args: string[]; paths: string[] }> => {
-    if (prefixes === undefined) {
+    const narrowed = prefixes ?? globPrefixesOf(options);
+    if (narrowed === undefined) {
         return { args: options.ignored === true ? [] : ["--no-ignore-parent"], paths: ["./", ...(options.named ?? []).map((path) => `./${path}`)] };
     }
     const admitted = async (path: string): Promise<boolean> => {
         const kind = await kindOf(join(options.root, path));
         return kind !== undefined && (options.ignored === true || (await reached(options.root, path, kind === "dir")));
     };
-    const found = await Promise.all(prefixes.map(async (path) => ((await admitted(path)) ? path : undefined)));
+    const found = await Promise.all(narrowed.map(async (path) => ((await admitted(path)) ? path : undefined)));
     const given = found.filter((path): path is string => path !== undefined);
     if (given.length === 0 || options.ignored === true) {
         return { args: [], paths: given };
     }
-    return (await ignoresAboveRoot(options.root)) ? { args: ["--no-ignore-parent"], paths: ["./"] } : { args: [], paths: given };
+    if (!(await ignoresAboveRoot(options.root))) {
+        return { args: [], paths: given };
+    }
+    // When a `.gitignore` sits above `root` (e.g. `/work/.gitignore` above `/work/intentic`), rg with `--no-ignore-parent`
+    // and `--ignore-file .gitignore` still searches only `given` while honoring `root/.gitignore` (anchored at cwd) and any
+    // `.gitignore` inside `given`. Fall back to walking `./` only when an intermediate directory between `root` and `given`
+    // has its own `.gitignore`.
+    if (await hasIntermediateGitignore(options.root, given)) {
+        return { args: ["--no-ignore-parent"], paths: ["./"] };
+    }
+    const rootIgnore = (await exists(join(options.root, ".gitignore"))) ? ["--ignore-file", ".gitignore"] : [];
+    return { args: ["--no-ignore-parent", ...rootIgnore], paths: given };
 };
 
 // Which found files the caller may have: the floor first (its own or the workspace's), then the scope it asked for.
@@ -181,28 +338,37 @@ export const runRg = (
         // Kept short: read for the reason a failing run gives, and for the file a finished one could not read.
         let stderr = "";
         let carry = "";
-        const take = (line: string): void => {
-            if (!stopped && line !== "" && !onLine(line)) {
-                stopped = true;
-                child.kill();
-            }
-        };
         child.stderr.setEncoding("utf8");
         child.stderr.on("data", (chunk: string) => {
-            stderr = (stderr + chunk).slice(0, 2_000);
+            if (stderr.length < 2_000) {
+                stderr = (stderr + chunk).slice(0, 2_000);
+            }
         });
         child.stdout.setEncoding("utf8");
         child.stdout.on("data", (chunk: string) => {
-            const lines = (carry + chunk).split("\n");
-            // The last piece is whatever the chunk boundary cut in half, held back for the next one.
-            carry = lines.pop() ?? "";
-            lines.forEach(take);
+            if (stopped) {
+                return;
+            }
+            const text = carry === "" ? chunk : carry + chunk;
+            let start = 0;
+            for (let nl = text.indexOf("\n", start); nl !== -1; nl = text.indexOf("\n", start)) {
+                if (nl > start && !onLine(text.slice(start, nl))) {
+                    stopped = true;
+                    carry = "";
+                    child.kill();
+                    return;
+                }
+                start = nl + 1;
+            }
+            carry = start < text.length ? text.slice(start) : "";
         });
         child.on("error", (error: Error & { code?: unknown }) => {
             reject(error.code === "ENOENT" ? new Error("ripgrep (rg) not found on PATH, install ripgrep or set RG_PATH") : error);
         });
         child.on("close", (code, killedBy) => {
-            take(carry);
+            if (!stopped && carry !== "" && !onLine(carry)) {
+                stopped = true;
+            }
             if (stopped) {
                 resolve({ stopped, code: code ?? 0, stderr });
             } else if (code === null) {

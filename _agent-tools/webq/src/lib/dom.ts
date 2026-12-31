@@ -20,19 +20,30 @@ const NON_CONTENT = new Set(["script", "style", "noscript", "template", "svg", "
 export const childElements = (el: Element): Element[] => el.childNodes.filter(isElement);
 
 /** Depth-first visible text of a subtree, single-space normalized. */
-export const textOf = (node: Node): string => collectText(node).join(" ").replaceAll(/\s+/g, " ").trim();
+export const textOf = (node: Node): string => {
+    const parts: string[] = [];
+    collectText(node, parts);
+    return parts.join(" ").replaceAll(/\s+/g, " ").trim();
+};
 
 /** Raw text of a subtree with whitespace kept, what a <pre> means by its contents. */
-export const rawTextOf = (node: Node): string => collectText(node).join("");
+export const rawTextOf = (node: Node): string => {
+    const parts: string[] = [];
+    collectText(node, parts);
+    return parts.join("");
+};
 
-const collectText = (node: Node): string[] => {
+const collectText = (node: Node, out: string[]): void => {
     if (isText(node)) {
-        return [node.value];
+        out.push(node.value);
+        return;
     }
     if (!isElement(node) || NON_CONTENT.has(node.tagName)) {
-        return [];
+        return;
     }
-    return node.childNodes.flatMap((child) => collectText(child));
+    for (const child of node.childNodes) {
+        collectText(child, out);
+    }
 };
 
 /** Every element with the given tag under (and including) the root, document order. */
