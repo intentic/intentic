@@ -17,7 +17,8 @@ import type { ProvenCaller } from "../../auth/auth.js";
 import type { AutomationRecord } from "../../automations/automations-store.js";
 import { memoryAutomationsStore } from "../../automations/automations-slice.testing.js";
 import { approveExtension } from "../../capabilities/extension-inventory/extension-approvals.js";
-import { workspaceExtensionsRoot } from "../../capabilities/extension-dirs.js";
+import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.testing.js";
+import { extensionDir, workspaceExtensionsRoot } from "../../capabilities/extension-dirs.js";
 import { installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
@@ -92,6 +93,8 @@ const MANIFEST = {
     },
 };
 
+const SIDE = { publisher: "acme", name: "side", version: "1.0.0", engines: { intentic: "^2.53.0" }, server: "server.js", contributes: { publicRoutes: [{ path: "*/note", methods: ["GET", "POST"] }] } };
+
 const STRIPE_SECRET = "whsec_a-secret-only-the-sandbox-holds";
 const TURNSTILE_SECRET = "0x4AAA-turnstile-secret-only-the-sandbox-holds";
 const SITE = "https://shop.example";
@@ -132,6 +135,7 @@ const svc: Services = services({
     workspace: workspacePaths(root),
     config: { ...testConfig, extensionsDir: "", historyRoot: `${root}-history` },
     extensionBackend: backend,
+    capabilities: memoryCapabilitiesStore([{ id: "side-doors", kind: "extension", config: { url: "https://example.test/doors.git", ref: "a".repeat(40) } }]),
     automations: memoryAutomationsStore([crashes("bugs-1"), crashes("bugs-off", false), crashes("bugs-open", true, true)]),
     auth: {
         authorize: async (bearer: string) => personOf(`Bearer ${bearer}`),
@@ -151,6 +155,11 @@ beforeAll(async () => {
     await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(MANIFEST));
     await writeFile(join(dir, "server.js"), SERVER);
     await approveExtension(svc.config.historyRoot, "acme.doors", ExtensionManifestSchema.parse(MANIFEST));
+    // One installed from git beside it, under an id that is not the name its manifest carries.
+    const installedDir = extensionDir(root, "side-doors");
+    await mkdir(installedDir, { recursive: true });
+    await writeFile(join(installedDir, "intentic-extension.json"), JSON.stringify(SIDE));
+    await writeFile(join(installedDir, "server.js"), SERVER);
     await svc.sandboxSecrets.set("STRIPE_SECRET", STRIPE_SECRET);
     await svc.sandboxSecrets.set("TURNSTILE_SECRET", TURNSTILE_SECRET);
     await backend.start();
@@ -246,6 +255,19 @@ describe("a public route", () => {
         expect((await heard()).map((call) => call.verified)).toEqual([
             { route: "*/keyed", at: expect.any(Number), automationId: "bugs-open", origin, keyed: true },
             { route: "*/keyed", at: expect.any(Number), automationId: "bugs-open", origin: SITE },
+        ]);
+    });
+
+    // (2026-12-31) An installed Visitor chat's own embed code, which names it as its manifest does, was a 404 on every site.
+    test("an installed extension answers at its manifest's name as at its install id, with the rest of the path as it was sent", async () => {
+        expect(await statuses({ "its manifest's name": () => at("door/acme.side/a%20b/note?after=2"), "its install id": () => at("door/side-doors/a%20b/note") })).toEqual({
+            "its manifest's name": 200,
+            "its install id": 200,
+        });
+        const calls = HeardSchema.parse(await (await at("x/side-doors/heard", { headers: { authorization: "Bearer intern" } })).json());
+        expect(calls.map(({ path, query }) => ({ path, query }))).toEqual([
+            { path: "/a%20b/note", query: "?after=2" },
+            { path: "/a%20b/note", query: "" },
         ]);
     });
 

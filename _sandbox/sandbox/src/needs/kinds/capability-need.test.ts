@@ -1,4 +1,4 @@
-import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
+import { CAPABILITY_CATALOG, type CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import { type Capability, CapabilitySchema, type CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
@@ -140,6 +140,75 @@ describe("capability need", () => {
         expect(answer).toMatchObject({
             kind: "raise",
             subject: { mode: "connect", target: "github.com", reason: '"producthunt-radarsuspam" is connected, but not for github.com.' },
+        });
+    });
+
+    it("asks for a second connection when the address in its settings is another's, and moves one only when it is named", async () => {
+        const held = world({ capabilities: [browser("producthunt-radarsuspam", "https://www.producthunt.com/")] });
+        const set = { homeUrl: "https://github.com/login" };
+        expect(await kind(held).resolve({ kind: "capability", entry: "website", set }, asked())).toMatchObject({
+            kind: "raise",
+            title: "Connect Browser session for github.com",
+            subject: { mode: "connect", target: set.homeUrl, prefill: set },
+        });
+        expect(await kind(held).resolve({ kind: "capability", entry: "producthunt-radarsuspam", set }, asked())).toMatchObject({
+            kind: "raise",
+            subject: { mode: "change", instance: "producthunt-radarsuspam", changes: set },
+        });
+        // A first one's address is still the person's to correct on the card.
+        const first = await kind(world()).resolve({ kind: "capability", entry: "website", set }, asked());
+        expect(first).toMatchObject({ kind: "raise", title: "Connect Browser session", subject: { mode: "connect", prefill: set } });
+        expect(first).not.toHaveProperty("subject.target");
+    });
+
+    // 2026-12-31: asked for a second extension on GitHub, the card read "Change Extension (intentic-saldeo)", and saving it
+    // would have replaced the first.
+    describe("an extension or plugin, told apart by its repository", () => {
+        const [ONE, TWO] = ["a".repeat(40), "b".repeat(40)];
+        const extension = (id: string, url: string, path?: string): Capability =>
+            CapabilitySchema.parse({ id, kind: "extension", config: { url, ref: ONE, registry: "https://github.com/acme/registry", ...(path === undefined ? {} : { path }) } });
+        const held = (...capabilities: Capability[]) => world({ capabilities, entries: CAPABILITY_CATALOG.filter(({ id }) => id === "extension") });
+        const books = extension("acme-books", "https://github.com/acme/books.git");
+        const ask = (set: Record<string, string>, over: object = {}) => ({ kind: "capability" as const, entry: "extension", set, ...over });
+
+        it("asks to connect a second one on the same host, and an installed one does not answer that card", async () => {
+            const live = held(books);
+            const chat = "https://github.com/acme/chat";
+            const answer = await kind(live).resolve(ask({ url: chat, ref: TWO }), asked());
+            expect(answer).toEqual({
+                kind: "raise",
+                title: "Connect Extension for github.com/acme/chat",
+                subject: { kind: "capability", entry: "extension", name: "Extension", mode: "connect", target: chat, prefill: { url: chat, ref: TWO } },
+            });
+            const need = needOf(answer.kind === "raise" ? answer.subject : { kind: "secret", name: "X" });
+            expect(await kind(live).check(need)).toBeUndefined();
+            expect(await kind(live).answer(need, { kind: "apply" }, { email: "owner@acme.dev" })).toHaveProperty("refused");
+            live.capabilities = [books, extension("chat", "https://github.com/Acme/Chat.git")];
+            expect(await kind(live).check(need)).toMatchObject({ result: 'Extension is connected as "chat".' });
+            // By its address alone it is told apart as well.
+            expect(await kind(held(books)).resolve({ kind: "capability", entry: "extension", target: chat }, asked())).toMatchObject({ kind: "raise", subject: { mode: "connect", target: chat } });
+        });
+
+        it("asks to change the one from that repository, however its address is spelled, and the folder of one that shares it", async () => {
+            expect(await kind(held(books)).resolve(ask({ url: "https://github.com/Acme/books.git", ref: TWO }), asked())).toMatchObject({
+                kind: "raise",
+                subject: { mode: "change", instance: "acme-books", changes: { ref: TWO } },
+            });
+            const mono = "https://github.com/acme/mono";
+            const left = extension("left", mono, "left");
+            expect(await kind(held(left)).resolve(ask({ url: mono, ref: TWO, path: "right" }), asked())).toMatchObject({ kind: "raise", subject: { mode: "connect" } });
+            expect(await kind(held(left, extension("right", mono, "right"))).resolve(ask({ url: mono, ref: TWO, path: "right" }), asked())).toMatchObject({
+                kind: "raise",
+                subject: { mode: "change", instance: "right", changes: { ref: TWO } },
+            });
+        });
+
+        it("counts asks for two repositories, or two folders of one, as two needs, and one repository spelled twice as one", () => {
+            const { key } = kind(world());
+            const of = (target: string, path?: string) =>
+                key({ kind: "capability", entry: "extension", name: "Extension", mode: "connect", target, ...(path === undefined ? {} : { prefill: { path } }) });
+            expect(of("https://github.com/acme/chat")).toBe(of("git@github.com:acme/chat.git"));
+            expect(new Set([of("https://github.com/acme/chat"), of("https://github.com/acme/books"), of("https://github.com/acme/books", "left"), of("https://github.com/acme/books", "right")]).size).toBe(4);
         });
     });
 

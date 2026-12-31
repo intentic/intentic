@@ -225,10 +225,13 @@ const challenge = (c: Context<AppEnv>, routes: readonly PublicRouteContribution[
     return c.json(mintChallenge(caller, Date.now()));
 };
 
-// The door's URL as the backend sees it: its path, and the query without the key or (2026-11-27) the wake secret a
-// `wakes` route's URL carries for the platform (own-sleep.ts).
-const forwardedUrl = (c: Context<AppEnv>): URL => {
+// The door's URL as the backend sees it: its path under the id the host runs the extension by, whichever name the caller
+// used (doorExtension), and the query without the key or (2026-11-27) the wake secret a `wakes` route's URL carries for
+// the platform (own-sleep.ts). (2026-12-31) Sent on as the caller wrote it, every embed code of an installed Visitor
+// chat was a 404 from the host, which knows it as `visitor-chat`.
+const forwardedUrl = (c: Context<AppEnv>, extension: InstalledExtension): URL => {
     const url = new URL(c.req.url);
+    url.pathname = url.pathname.replace(/^\/door\/[^/]+/, () => `/door/${encodeURIComponent(extension.id)}`);
     url.searchParams.delete(PUBLIC_DOOR_KEY_PARAM);
     url.searchParams.delete(WAKE_DOOR_PARAM);
     return url;
@@ -390,7 +393,7 @@ export const createPublicDoorRoute = (services: Services) => {
                 headers: { [BACKEND_HOST_HEADER]: target.hostToken, [PUBLIC_DOOR_HEADER]: encodeVerification(verificationOf(c, at.route, passed, network, now)) },
                 body: passed.body === undefined ? undefined : handedOn(passed.body, passed.signed?.secret),
             },
-            forwardedUrl(c),
+            forwardedUrl(c, at.extension),
             at.extension.id,
         );
     };

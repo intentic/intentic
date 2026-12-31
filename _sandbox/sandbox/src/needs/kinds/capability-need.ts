@@ -1,4 +1,5 @@
 import { type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
+import { normalizeProjectId } from "@intentic/sandbox-contract/ids/project-id";
 import { kindsWhere, routineChange, routineRemoval } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability, CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CapabilityNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
@@ -38,9 +39,37 @@ export const hostOf = (value: string): string =>
         .replace(/:\d+$/, "")
         .replace(/^www\./, "");
 
-// Whether a connection is for the target: any of its settings names the target's host, or a host the target is a
-// subdomain of, or one that is a subdomain of it.
+// One setting of a connection as a form would hold it; each kind's config is its own shape, read here by key.
+const settingOf = (capability: Capability, key: string): string => {
+    const value = Object.entries(capability.config).find(([name]) => name === key)?.[1];
+    return value === undefined || value === null ? "" : String(value);
+};
+
+// The kinds a repository tells apart (capability-kinds.ts). Their tiles go by the kind's own name.
+const FROM_REPOSITORY = new Set<string>(kindsWhere((traits) => traits.fromRepository));
+
+// The repository an address names, whichever way it is spelled; undefined for a bare host, which names none.
+const repositoryOf = (address: string): string | undefined => {
+    const bare = address
+        .trim()
+        .toLowerCase()
+        .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+        .replace(/[?#].*$/, "")
+        .replace(/\/$/, "")
+        .replace(/\.git$/, "");
+    return normalizeProjectId(address) ?? (bare.includes("/") ? bare : undefined);
+};
+
+// What an address tells a connection of this kind apart by, as two spellings of it compare: its repository, or its host.
+const placeOf = (kind: string, address: string): string => (FROM_REPOSITORY.has(kind) ? repositoryOf(address) : undefined) ?? hostOf(address);
+
+// Whether a connection is for the target: installed from the repository it names, else any of its settings names the
+// target's host, or a host the target is a subdomain of, or one that is a subdomain of it.
 export const servesTarget = (capability: Capability, target: string): boolean => {
+    const repository = FROM_REPOSITORY.has(capability.kind) ? repositoryOf(target) : undefined;
+    if (repository !== undefined) {
+        return repositoryOf(settingOf(capability, "url")) === repository;
+    }
     const wanted = hostOf(target);
     if (wanted === "") {
         return true;
@@ -52,12 +81,6 @@ export const servesTarget = (capability: Capability, target: string): boolean =>
         const held = hostOf(value);
         return held === wanted || held.endsWith(`.${wanted}`) || wanted.endsWith(`.${held}`);
     });
-};
-
-// One setting of a connection as a form would hold it; each kind's config is its own shape, read here by key.
-const settingOf = (capability: Capability, key: string): string => {
-    const value = Object.entries(capability.config).find(([name]) => name === key)?.[1];
-    return value === undefined || value === null ? "" : String(value);
 };
 
 // The entry's own fields an agent may fill: never a secret, never a pinned discriminator.
@@ -76,11 +99,29 @@ const narrowsByTarget = (entry: CapabilityCatalogEntry): boolean => {
 const narrowingTarget = (entry: CapabilityCatalogEntry, target: string | undefined): string | undefined =>
     narrowsByTarget(entry) ? target : undefined;
 
+// The address an ask's own settings tell its connection apart by. Asked for by the entry, one standing elsewhere is
+// another connection and not one to move there; only an ask that names a connection by its id moves it. (2026-12-31) Read
+// as settings alone, a second extension on GitHub was asked for as a change of the first one's address. A first
+// connection has none to be told from, so a person may still correct its address on the card.
+const addressIn = (entry: CapabilityCatalogEntry, all: readonly Capability[], asked: string, set: Readonly<Record<string, string>>): string | undefined => {
+    if (asked !== entry.id || all.some((capability) => capability.id === asked) || (all.length === 0 && !FROM_REPOSITORY.has(entry.kind))) {
+        return undefined;
+    }
+    const field = TARGET_FIELDS.find((key) => set[key] !== undefined);
+    return field === undefined ? undefined : set[field];
+};
+
+// Two installed from one repository are told apart by the folder each is in, where the ask gives one.
+const inFolder = (capability: Capability, set: Readonly<Record<string, string>> | undefined): boolean =>
+    !FROM_REPOSITORY.has(capability.kind) || set?.["path"] === undefined || settingOf(capability, "path") === set["path"];
+
 // The connections a raised ask is about: the one it names, else any serving its target.
 const answers =
     (entry: CapabilityCatalogEntry, subject: CapabilityNeed) =>
     (capability: Capability): boolean =>
-        subject.instance === undefined ? servesTarget(capability, narrowingTarget(entry, subject.target) ?? "") : capability.id === subject.instance;
+        subject.instance === undefined
+            ? servesTarget(capability, narrowingTarget(entry, subject.target) ?? "") && inFolder(capability, subject.prefill)
+            : capability.id === subject.instance;
 
 const secretKeys = (entry: CapabilityCatalogEntry): ReadonlySet<string> =>
     new Set(entry.fields.filter((field) => field.secret === true).map((field) => field.key));
@@ -99,7 +140,7 @@ const targetFill = (entry: CapabilityCatalogEntry, target: string): Record<strin
 const titleOf = (subject: CapabilityNeed): string => {
     switch (subject.mode) {
         case "connect":
-            return subject.target === undefined ? `Connect ${subject.name}` : `Connect ${subject.name} for ${hostOf(subject.target)}`;
+            return subject.target === undefined ? `Connect ${subject.name}` : `Connect ${subject.name} for ${placeOf(subject.entry, subject.target)}`;
         case "reconnect":
             return `Reconnect ${subject.name} ("${subject.instance ?? subject.entry}")`;
         case "change":
@@ -229,7 +270,7 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         if (only === undefined) {
             return {
                 kind: "met",
-                message: `No ${entry.name} connection${narrowed === undefined ? "" : ` for ${hostOf(narrowed)}`} is connected: there is nothing to remove.`,
+                message: `No ${entry.name} connection${narrowed === undefined ? "" : ` for ${placeOf(entry.kind, narrowed)}`} is connected: there is nothing to remove.`,
             };
         }
         if (more.length > 0) {
@@ -278,8 +319,9 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
             );
         }
         const all = instancesOf(entry, await deps.capabilities());
-        const narrowed = narrowingTarget(entry, ask.target);
-        const matching = matchingOf(found, all, narrowed);
+        const target = addressIn(entry, all, ask.entry, set) ?? ask.target;
+        const narrowed = narrowingTarget(entry, target);
+        const matching = matchingOf(found, all, narrowed).filter((capability) => found.instance !== undefined || inFolder(capability, set));
         const statuses = await Promise.all(matching.map(async (capability) => ({ capability, status: await deps.status(capability) })));
         const live = statuses.find(({ status }) => status.state === "active");
         const connected = live ?? statuses[0];
@@ -305,20 +347,21 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
                 name: entry.name,
                 mode: "reconnect",
                 instance: connected.capability.id,
-                ...(ask.target === undefined ? {} : { target: ask.target }),
+                ...(target === undefined ? {} : { target }),
                 ...(reason === undefined ? {} : { reason }),
                 ...(reported ? { reported: true } : {}),
             });
         }
-        const prefill = { ...(ask.target === undefined ? {} : targetFill(entry, ask.target)), ...set };
+        const prefill = { ...(target === undefined ? {} : targetFill(entry, target)), ...set };
         return raise({
             kind: "capability",
             entry: entry.id,
             name: entry.name,
             mode: "connect",
-            ...(ask.target === undefined ? {} : { target: ask.target }),
+            ...(target === undefined ? {} : { target }),
             ...(Object.keys(prefill).length === 0 ? {} : { prefill }),
-            ...(all.length > 0 && narrowed !== undefined
+            // Any number of extensions and plugins stand side by side, so the others are no reason for this one.
+            ...(all.length > 0 && narrowed !== undefined && !FROM_REPOSITORY.has(entry.kind)
                 ? {
                       reason: `${all.map((capability) => `"${capability.id}"`).join(", ")} ${all.length === 1 ? "is" : "are"} connected, but not for ${hostOf(narrowed)}.`,
                   }
@@ -441,6 +484,14 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         agentMayClose: reportedReconnect,
         nextTurn: (need) => ![undefined, "change", "remove"].includes(subjectOf(need)?.mode),
         key: (subject: NeedSubject) =>
-            subject.kind === "capability" ? [subject.entry, subject.mode, subject.instance ?? "", hostOf(subject.target ?? "")].join("|") : "",
+            subject.kind === "capability"
+                ? [
+                      subject.entry,
+                      subject.mode,
+                      subject.instance ?? "",
+                      placeOf(subject.entry, subject.target ?? ""),
+                      FROM_REPOSITORY.has(subject.entry) ? (subject.prefill?.["path"] ?? "") : "",
+                  ].join("|")
+                : "",
     };
 };

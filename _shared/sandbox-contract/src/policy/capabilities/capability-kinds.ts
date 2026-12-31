@@ -25,6 +25,8 @@ export interface KindTraits {
     readonly provider?: "endpoint" | "agent";
     // Its id becomes an `mcp__<id>__` server name for the turn (policy/reserved-servers.ts).
     readonly mintsServer: boolean;
+    // Installed from a git repository, which is what tells two of them apart: the host they share says nothing.
+    readonly fromRepository: boolean;
     // Where its tile comes from: the built-in catalog, or a card an extension contributes.
     readonly tile: "catalog" | "card";
     // (2026-12-28) Connecting it again with the same credential brings all of it back, so taking it away is housekeeping
@@ -42,6 +44,7 @@ const off = {
     turnStartMount: false,
     tunnel: false,
     mintsServer: false,
+    fromRepository: false,
     reconnects: false,
     plainSettings: [],
 } as const;
@@ -53,8 +56,8 @@ const peer = { ...off, group: "machines", reachable: true, turnStartMount: true,
 export const CAPABILITY_KIND_TRAITS = {
     mcp: { ...off, group: "services", reachable: true, credentialMount: true, turnStartMount: true, mintsServer: true, tile: "catalog", reconnects: true },
     cli: { ...off, group: "services", reachable: true, tile: "card", reconnects: true },
-    plugin: { ...off, group: "services", reachable: true, turnStartMount: true, tile: "catalog", reconnects: true },
-    extension: { ...off, group: "services", reachable: true, tile: "catalog" },
+    plugin: { ...off, group: "services", reachable: true, turnStartMount: true, fromRepository: true, tile: "catalog", reconnects: true },
+    extension: { ...off, group: "services", reachable: true, fromRepository: true, tile: "catalog" },
     ssh: { ...off, group: "machines", reachable: true, tile: "catalog" },
     vpn: { ...tunnel, plainSettings: ["mtu", "autoConnect"] },
     exit: { ...tunnel, plainSettings: ["country", "autoStart"] },
