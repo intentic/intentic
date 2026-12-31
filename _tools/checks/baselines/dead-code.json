@@ -76,8 +76,6 @@
     "_extensions/repo-apps/src/layerModel.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/viewers/src/odf/xml-tree.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/visitor-chat/src/server/public-config.ts": "standing when its source came back to this repository (2026-12-22)",
-    "_extensions/visitor-chat/src/server/wake.ts": "standing when its source came back to this repository (2026-12-22)",
-    "_extensions/visitor-chat/src/widget/transport.ts": "standing when its source came back to this repository (2026-12-22)",
     "_extensions/whatsapp/src/routes.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/ocr/src/text-detection.ts": "standing when the check arrived (2026-10-16)",
