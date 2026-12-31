@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 const daemon = (manner: "plain" | "asks", holder: string = HOLDER): ChildProcess => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "held-daemon.testing.ts"), dir, manner], {
+    const child = spawn(process.execPath, ["--conditions=@intentic/src", join(import.meta.dirname, "held-daemon.testing.ts"), dir, manner], {
         stdio: ["ignore", "ignore", "inherit"],
         env: { ...process.env, INTENTIC_HELD_DIR: join(dir, "held"), INTENTIC_RUN_HOLDER_BINARY: holder },
     });

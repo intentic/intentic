@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 const plan = async (workspace: string, history: string): Promise<Record<string, unknown>> => {
-    const { stdout } = await run(process.execPath, [ENTRY, "--workspace", workspace, "--history", history], { timeout: 120_000 });
+    const { stdout } = await run(process.execPath, ["--conditions=@intentic/src", ENTRY, "--workspace", workspace, "--history", history], { timeout: 120_000 });
     const lines = stdout.trim().split("\n");
     expect(lines).toHaveLength(1);
     return JSON.parse(lines[0] ?? "") as Record<string, unknown>;
