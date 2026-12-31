@@ -126,6 +126,18 @@ pub fn allow_many_files() needs { Kernel } {
     let _ = (try Kernel.p2(160, 7, both, 0, 0, 0, 0)).ok()
 }
 
+/// Lets this process and what it starts ask to run the moment it has something to do, before every other program, up to
+/// priority 88 of 99, and to be put 11 steps ahead of the rest where that is all it asks. The kernel lets no owner's program
+/// do so by itself, and one that is refused goes on as one of many.
+pub fn allow_going_first() needs { Kernel } {
+    for (what, most) in [(14u64, 88u64), (13, 31)] {
+        let both: [u8; 16] = [0; 16]
+        put64(mut both, 0, most)
+        put64(mut both, 8, most)
+        let _ = (try Kernel.p2(160, what, both, 0, 0, 0, 0)).ok()
+    }
+}
+
 // ---- time
 
 /// Seconds since boot, with the nanoseconds: 1 is monotonic, 7 is boot time, 0 is the wall clock.

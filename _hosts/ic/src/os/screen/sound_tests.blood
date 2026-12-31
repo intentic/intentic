@@ -6,23 +6,27 @@ const FAST: Timing = Timing { idle: std.time.millis(300), retry: std.time.millis
 test "the pipe is in each sandboxs own screen folder and never traverses" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         let paths = ic.os.Paths { root: "/tmp/os" }
-        assert pipe_path(paths, "work")? == "/tmp/os/run/user/1000/intentic/screen/work/sound"
-        for slug in ["../work", "/work", "work/other", "", "a..b"] { assert (try pipe_path(paths, slug)).is_err() }
+        assert pipe_path(paths, "work", .Stereo)? == "/tmp/os/run/user/1000/intentic/screen/work/sound"
+        assert pipe_path(paths, "work", .Around)? == "/tmp/os/run/user/1000/intentic/screen/work/surround"
+        for slug in ["../work", "/work", "work/other", "", "a..b"] { assert (try pipe_path(paths, slug, .Stereo)).is_err() }
     }
 }
 
 test "the player plays one raw stream named after the sandbox" {
-    let argv = player_argv("work", "Work")
-    assert argv.len() == 14
-    assert std.text.join(argv[..12].to_vec(), " ")
-        == "pw-cat --playback --raw --format s16 --rate 48000 --channels 2 --latency 1024 --properties"
-    assert argv[13] == "-"
-    assert ic.fake.json(argv[12]) == ic.fake.json(
+    let argv = player_argv("work", "Work", .Stereo)
+    assert argv.len() == 16
+    assert std.text.join(argv[..14].to_vec(), " ")
+        == "pw-cat --playback --raw --format s16 --rate 48000 --channels 2 --channel-map FL,FR --latency 1024 --properties"
+    assert argv[15] == "-"
+    // PulseAudio's own order of eight, which the sandbox's sink writes in.
+    assert std.text.join(player_argv("work", "Work", .Around)[7..11].to_vec(), " ")
+        == "--channels 8 --channel-map FL,FR,RL,RR,FC,LFE,SL,SR"
+    assert ic.fake.json(argv[14]) == ic.fake.json(
         "{\"media.name\": \"Work\", \"application.name\": \"Work\", \"node.name\": \"intentic-sandbox-work\", \"node.description\": \"Work\"}",
     )
     // A name with JSON's and SPA's own punctuation in it stays inside its value.
     let hostile = "a\" , \"node.name\": \"x\" } { = "
-    let properties = ic.fake.json(player_argv("work", hostile)[12])
+    let properties = ic.fake.json(player_argv("work", hostile, .Stereo)[14])
     assert ic.json.members(properties, "").filter({ one => one.0 == "media.name" }) == [("media.name", ic.json.str(hostile))]
     assert ic.json.members(properties, "").filter({ one => one.0 == "node.name" })
         == [("node.name", ic.json.str("intentic-sandbox-work"))]
@@ -41,13 +45,14 @@ test "a stream is shown under the sandboxs clean name or its slug" {
 
 test "only whole frames go on" {
     let carry: Vec<u8> = []
-    assert whole_frames(mut carry, [1, 2, 3]).is_empty()
-    assert whole_frames(mut carry, [4, 5, 6]) == [1, 2, 3, 4]
+    assert whole_frames(mut carry, [1, 2, 3], 4).is_empty()
+    assert whole_frames(mut carry, [4, 5, 6], 4) == [1, 2, 3, 4]
     assert carry == [5, 6]
-    assert whole_frames(mut carry, [7, 8]) == [5, 6, 7, 8]
+    assert whole_frames(mut carry, [7, 8], 4) == [5, 6, 7, 8]
     assert carry.is_empty()
-    // 50 ms of 48 kHz 16-bit stereo.
-    assert HELD == 9600
+    // 50 ms of 48 kHz 16-bit, and a pipe that holds as long whatever it carries.
+    assert (Layout.Stereo.bytes(HELD), Layout.Around.bytes(HELD)) == (9600, 38_400)
+    assert (Layout.Stereo.capacity(), Layout.Around.capacity()) == (16_384, 65_536)
     assert silent(Vec.zeroed_u8(8)) && !silent([0, 0, 1, 0])
 }
 
@@ -69,7 +74,9 @@ fn machine(slugs: [str]) -> ic.os.Paths needs { std.sys.Clock, std.sys.Env, std.
     paths
 }
 
-fn pipe(paths: ic.os.Paths, slug: str) -> str needs { std.sys.Env, std.sys.Fs } { (try pipe_path(paths, slug)).ok() ?? "" }
+fn pipe(paths: ic.os.Paths, slug: str, layout: Layout = .Stereo) -> str needs { std.sys.Env, std.sys.Fs } {
+    (try pipe_path(paths, slug, layout)).ok() ?? ""
+}
 
 /// A player that appends what it is given to `out`, and writes `done` once it is told there is no more.
 fn into_file(paths: ic.os.Paths) -> How {
@@ -124,18 +131,19 @@ test "a player that reads nothing holds at most fifty milliseconds" {
     provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
         let player = ic.os.screen.pipes.Pipes.start(bounded.cmd("sh", ["-c", "sleep 5"]))?
         defer ic.os.screen.pipes.Pipes.end(mut player)
+        let held = Layout.Stereo.bytes(HELD)
         let dropped: u64 = 0
-        for _ in 0..10 { dropped += offer(player, filled(1, CHUNK)) ?? 1_000_000 }
+        for _ in 0..10 { dropped += offer(player, filled(1, CHUNK), held) ?? 1_000_000 }
         assert dropped == 8 * CHUNK
-        assert offer(player, filled(1, HELD - 2 * CHUNK + FRAME)) == .Some(HELD - 2 * CHUNK + FRAME)
+        assert offer(player, filled(1, held - 2 * CHUNK + 4), held) == .Some(held - 2 * CHUNK + 4)
         // Room for exactly what it may hold, and for no more. Asked with less than [[HELD]], which not every pipe has room
         // for: Linux gives a user with many pipes open (pipe-user-pages-soft) new ones of 8 KiB.
         let other = ic.os.screen.pipes.Pipes.start(bounded.cmd("sh", ["-c", "sleep 5"]))?
         defer ic.os.screen.pipes.Pipes.end(mut other)
         assert ic.os.screen.pipes.Pipes.feed(other, filled(1, 3000), CHUNK) == .Took
-        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, CHUNK - 3000 + FRAME), CHUNK) == .Full
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, CHUNK - 3000 + 4), CHUNK) == .Full
         assert ic.os.screen.pipes.Pipes.feed(other, filled(1, CHUNK - 3000), CHUNK) == .Took
-        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, FRAME), CHUNK) == .Full
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, 4), CHUNK) == .Full
     }
     }
 }
@@ -160,9 +168,10 @@ test "sound reaches the player behind a cushion and silence starts none" {
         // Silence for longer than `idle` ends the player: its standard input closes.
         plays_on(mut all, mut hub, 5000, paths.at("/done"))
         let played = std.sys.Fs.read(paths.at("/out"))?
-        assert played.len() == CUSHION + 4096
-        assert silent(played[..CUSHION])
-        assert played[CUSHION..].all({ byte => byte == 0x11 })
+        let cushion = Layout.Stereo.bytes(CUSHION)
+        assert played.len() == cushion + 4096
+        assert silent(played[..cushion])
+        assert played[cushion..].all({ byte => byte == 0x11 })
         all.end(mut hub)
         assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) is .None
     }
@@ -178,10 +187,13 @@ test "only sandboxes with a live socket keep a pipe and a withdrawn one loses it
         let hub = ic.os.events.Events.open()?
         defer ic.os.events.Events.close(move hub)
         // A FIFO a service before this one left behind is swept.
-        let left = made(ic.os.screen.directory(paths, "left")?)?
+        let left = made(ic.os.screen.directory(paths, "left")?, .Stereo)?
         ic.os.screen.pipes.Pipes.close(left)
+        let around = made(ic.os.screen.directory(paths, "left")?, .Around)?
+        ic.os.screen.pipes.Pipes.close(around)
         let all = Bridges.new(paths, into_file(paths))
         assert ic.os.screen.pipes.fifo_at(pipe(paths, "left")) is .None
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "left", .Around)) is .None
         keep_named(mut all, mut hub, ["home", "work"])
         assert serving(all) == ["home", "work"]
         let kept = ic.os.screen.pipes.fifo_at(pipe(paths, "work"))
@@ -213,6 +225,42 @@ test "only sandboxes with a live socket keep a pipe and a withdrawn one loses it
             intentic: gone has no sound on this screen: Could not open ${pipe(paths, "gone")}: No such file or directory (os error 2).
 
             """
+    }
+    }
+}
+
+test "surround gives each sandbox a pipe of eight channels beside the one it has and takes it away again" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["home", "work"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        let all = Bridges.new(paths, into_file(paths))
+        keep_named(mut all, mut hub, ["home"])
+        let stereo = ic.os.screen.pipes.fifo_at(pipe(paths, "home"))
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "home", .Around)) is .None
+        assert all.surround(mut hub, true) == ["home"]
+        all.named(mut hub, "home", "Home")
+        // Said again, it is no news.
+        assert all.surround(mut hub, true).is_empty()
+        assert all.keep(mut hub, ["home", "work"]) == ["work"]
+        assert serving(all) == ["home", "home", "work", "work"]
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "home")) == stereo
+        // One of its samples is sixteen bytes: what is less waits for the rest.
+        write_into(pipe(paths, "home", .Around), filled(0x11, 4095))?
+        write_into(pipe(paths, "home", .Around), filled(0x11, 1))?
+        plays_on(mut all, mut hub, 5000, paths.at("/done"))
+        let cushion = Layout.Around.bytes(CUSHION)
+        let played = std.sys.Fs.read(paths.at("/out"))?
+        assert played.len() == cushion + 4096
+        assert silent(played[..cushion]) && played[cushion..].all({ byte => byte == 0x11 })
+        assert all.surround(mut hub, false).is_empty()
+        assert serving(all) == ["home", "work"]
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "home", .Around)) is .None
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "home")) == stereo
+        all.end(mut hub)
     }
     }
 }

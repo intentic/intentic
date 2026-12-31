@@ -202,6 +202,27 @@ it(`sends a slider's volume once it rests, turns the sound back on with it, and 
     expect(asked(`os_sound_set`)[1]?.args).toEqual({ volume: null, muted: true });
 });
 
+it(`gives the whole time to keep a mode from when its picture came through, with half the colours`, async () => {
+    jest.useFakeTimers();
+    const settings = await load();
+    const [, turnedDown, halfColours] = GOLDEN.displayList;
+    answers.displays = turnedDown ?? null;
+    await readAll(settings);
+    await settings.setDisplay(`HDMI-A-1`, { mode: { width: 3840, height: 2160, refresh: 60 } });
+    await advanceTimersByTimeAsync(DISPLAY_TRIAL_MS - 1000);
+    answers.displays = halfColours ?? null;
+    await settings.loadDisplays();
+    // Another read of the same is no news.
+    await advanceTimersByTimeAsync(DISPLAY_TRIAL_MS - 1000);
+    await settings.loadDisplays();
+    expect(settings.displayTrial.value?.output).toBe(`HDMI-A-1`);
+    expect(asked(`os_display_set`)).toHaveLength(1);
+    await advanceTimersByTimeAsync(1000);
+    await waitFor(() =>
+        expect(asked(`os_display_set`).at(-1)?.args).toEqual({ output: `HDMI-A-1`, mode: { width: 3840, height: 2160, refresh: 30 }, scale: null }),
+    );
+});
+
 it(`paints a bar panel from the bar's own reading at once, never over a sound change on its way`, async () => {
     jest.useFakeTimers();
     const settings = await load();

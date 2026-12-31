@@ -249,6 +249,21 @@ priv fn os_sound_spec() -> ic.cli.Spec {
             ic.cli.flag("unmute", ""),
             ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
         ]),
+        ic.cli.command("effects", """
+            What is done to the sound before it plays, each on or off: {"fuller","even","surround"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set-effects", "Turn what is done to the sound on or off, at once and from now on", [
+            ic.cli.option("fuller", """
+                The computer's own speakers play low notes by their overtones, which they can play
+                """).one_of(["on", "off"]),
+            ic.cli.option("even", "Quiet speech is louder and loud scenes are quieter, on every output").one_of(["on", "off"]),
+            ic.cli.option("surround", """
+                Headphones play every channel from around the head, and HDMI is sent as many as the TV takes
+                """).one_of(["on", "off"]),
+            ic.cli.flag("json", "Answer with all three after, as one line of JSON"),
+        ]),
     ])
 }
 

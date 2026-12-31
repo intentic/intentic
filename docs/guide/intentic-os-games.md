@@ -27,10 +27,11 @@ A laptop whose second graphics card is busy runs at full power without the switc
 ## Screens, sound and Bluetooth
 
 - **Displays** has variable refresh and tearing for each screen. Turn variable refresh off if the screen flickers. Tearing changes nothing on some laptops with two graphics cards, because the chip behind the screen cannot do it.
+- **Surround sound**, in **System settings ▸ Sound**, gives a game all its channels, on headphones or a TV or receiver with surround. Start the game again after turning it on.
 - **Keep HDMI audio awake** helps when a TV cuts off the first sound after a pause.
 - **Shorter Bluetooth LE intervals** may reduce controller lag. **Disable Bluetooth ERTM** may stop a controller from disconnecting.
 
-The sound and Bluetooth options affect the whole PC. Restart after changing them.
+The HDMI and Bluetooth options affect the whole PC. Restart after changing them.
 
 ## Connect a controller
 

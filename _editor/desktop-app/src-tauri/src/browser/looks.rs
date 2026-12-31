@@ -313,6 +313,10 @@ enum Word {
         code: String,
         top: bool,
     },
+    /// A press takes it on without loading, and what comes next is on its way, or is there.
+    Moves {
+        on: bool,
+    },
     /// Its site asked about cookies and was told no.
     Refused,
     /// What the person took out of its site's pages by hand (hidden.rs), and whether they are at it.
@@ -405,6 +409,18 @@ pub(super) fn heard(
             let told = browser.with_host_of(id, |label, host| {
                 let tab = host.tabs.get_mut(id).filter(|tab| same(&tab.url, &page))?;
                 let changed = std::mem::replace(&mut tab.readable, yes) != yes;
+                changed.then(|| label.to_string())
+            });
+            if let Some(label) = told.flatten() {
+                super::tell(app, &label);
+            }
+        }
+        Word::Moves { on } => {
+            let told = browser.with_host_of(id, |label, host| {
+                let tab = host.tabs.get_mut(id)?;
+                // One that loads by now says so itself.
+                let on = on && !tab.loading;
+                let changed = std::mem::replace(&mut tab.moving, on) != on;
                 changed.then(|| label.to_string())
             });
             if let Some(label) = told.flatten() {
@@ -659,6 +675,10 @@ mod tests {
     #[test]
     fn words_are_read_as_the_script_writes_them() {
         let read = |text: &str| serde_json::from_str::<Word>(text);
+        assert!(matches!(
+            read(r#"{"say":"moves","on":true}"#),
+            Ok(Word::Moves { on: true })
+        ));
         assert!(matches!(
             read(r#"{"say":"look","look":"ours"}"#),
             Ok(Word::Look { look: Look::Ours })

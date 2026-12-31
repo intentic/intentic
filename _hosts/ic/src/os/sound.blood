@@ -283,3 +283,114 @@ pub fn set_input(change: Change) needs { ic.Device } fails { ic.Fail } {
     change.apply(DEFAULT_SOURCE)?
     show_inputs(read_inputs()?, change.json)
 }
+
+/// What can be done to the sound, each with the setting WirePlumber keeps it under, off until it is asked for. The script
+/// that does it is the image's (_hosts/os/image/desktop/usr/lib/os/sound), and hears of a change at once.
+fn known_effects() -> Vec<(str, str)> { [("fuller", "Fuller speakers"), ("even", "Even loudness"), ("surround", "Surround")] }
+
+/// How long WirePlumber is given to take a change in, in nanoseconds: some milliseconds as a rule.
+const TAKES_IN: u64 = 3_000_000_000
+
+/// What `set-effects` turns on or off; what is `.None` stays as it is.
+@derive(Copy, Eq, Show)
+pub struct Effects {
+    fuller: Option<bool> = .None
+    even: Option<bool> = .None
+    surround: Option<bool> = .None
+}
+
+fn Effects.of(effects: Effects, name: str) -> Option<bool> {
+    match name {
+        "fuller" => effects.fuller,
+        "even" => effects.even,
+        _ => effects.surround,
+    }
+}
+
+/// `Value: true`, as `wpctl settings <key>` prints it, or `Value: true (Saved: true)` once it was ever set. An image from
+/// before these says there is no such setting, which is off too.
+fn is_on(said: str) -> bool { "${ic.util.trimmed(said)} ".starts_with("Value: true ") }
+
+/// Whether surround is on, from the file WirePlumber keeps it in: for a service of root's, which asks no program of the
+/// session's. Not there until something was set, which is off.
+pub fn surround_kept(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
+    let kept = ic.files.text(ic.files.join(paths.sound_settings(), "sm-settings")) ?? ""
+    kept.lines().any({ line => ic.util.trimmed(line) == "intentic.sound.surround=true" })
+}
+
+fn effects_value(on: [(str, bool)]) -> std.json.Value { ic.json.object([(one.0.clone(), ic.json.bool(one.1)) for one in on]) }
+
+priv fn read_effects() -> Vec<(str, bool)> needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let on: Vec<(str, bool)> = []
+    for (name, _) in known_effects() { on.push((name.clone(), is_on(wpctl(["settings", "intentic.sound.$name"])?))) }
+    on
+}
+
+priv fn show_effects(on: [(str, bool)], json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(effects_value(on)) }
+    ic.ui.Screen.report("What is done to the sound", .None)
+    let known = known_effects()
+    ic.ui.Screen.fields([(known[i].1.clone(), if on[i].1 { "on" } else { "off" }) for i in 0..on.len()])
+}
+
+/// `ic os sound effects [--json]`.
+pub fn effects(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    show_effects(read_effects()?, json)
+}
+
+/// `ic os sound set-effects [--fuller on|off] [--even on|off] [--surround on|off] [--json]`: heard at once, and kept.
+pub fn set_effects(change: Effects, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    if change.fuller is .None && change.even is .None && change.surround is .None {
+        fail ic.Fail { said: "Say what to change: --fuller, --even or --surround, each on or off." }
+    }
+    show_effects(changed(change)?, json)
+}
+
+/// Asks for `change`, and answers the effects once WirePlumber has it: wpctl is through as soon as it has asked, and what is
+/// read right after may be the old still, which a switch on the screen would go back to. So its settings are listened to from
+/// before that: `pw-metadata` says what each one is, and then every change.
+priv fn changed(change: Effects) -> Vec<(str, bool)>
+    needs { bounded.Programs, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let listen = ic.os.tool.in_session("pw-metadata", ["-m", "-n", "sm-settings"])
+    let settings = bounded.Programs.start(listen, bounded.Streams { stderr: .Nothing }) catch {
+        e => fail ic.Fail { said: "The sound service's settings cannot be heard. (${e.said()})" },
+    }
+    defer bounded.Programs.finish(move settings)
+    for (name, _) in known_effects() {
+        if change.of(name) is .Some(on) { let _ = wpctl(["settings", "--save", "intentic.sound.$name", if on { "true" } else { "false" }])? }
+    }
+    let said = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + TAKES_IN
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        match bounded.Programs.next(mut settings, std.time.nanos(until - now)) {
+            .Out { bytes } => said.push_bytes(bytes),
+            .Err { .. } => {},
+            .Quiet | .Exited { .. } => break,
+        }
+        let now_on = heard(std.text.from_utf8_slice(said.view_of()) ?? "")
+        let known = known_effects()
+        if now_on.len() == known.len() && now_on.all({ one => change.of(one.0) is .None || change.of(one.0) == .Some(one.1) }) {
+            return now_on
+        }
+    }
+    fail ic.Fail { said: "The sound did not take the change. Is the sound server running?" }
+}
+
+/// Each effect that was spoken of and what was said of it last, from the lines of `pw-metadata -m`:
+/// `update: id:0 key:'intentic.sound.even' value:'true' type:'Spa:String:JSON'`. What is not a whole line yet does not count.
+fn heard(said: str) -> Vec<(str, bool)> {
+    let on: Vec<(str, bool)> = []
+    for (name, _) in known_effects() {
+        let last: Option<bool> = .None
+        for line in said.lines() {
+            if line.contains(" key:'intentic.sound.$name' ") && line.contains(" type:'") { last = .Some(line.contains(" value:'true' ")) }
+        }
+        if last is .Some(so) { on.push((name.clone(), so)) }
+    }
+    on
+}

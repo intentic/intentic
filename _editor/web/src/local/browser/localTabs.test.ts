@@ -104,6 +104,15 @@ const CONTACTS = tab(10, { drawn: `app`, sandbox: `shop`, title: `Contacts`, url
 const FILES = tab(7, { drawn: `app`, sandbox: `shop`, title: `notes`, url: `https://app.example/s/shop/floating/files/notes` });
 
 const named = (one: LocalBrowserTab, box?: Parameters<typeof stripTabOf>[2]) => stripTabOf(one, WORDS, box, false);
+it(`turns while its page is on its way, whether another loads or its site brings the next one itself`, () => {
+    const turns = [{}, { loading: true }, { moving: true }].map((more) => named(tab(1, { favicon: `data:,`, ...more })));
+    expect(turns.map(({ spin, icon }) => [spin, icon])).toEqual([
+        [false, `globe`],
+        [true, `spinner`],
+        [true, `spinner`],
+    ]);
+});
+
 const PROGRAM = tab(8, { url: `intentic-window:41`, program: `app`, sandbox: `shop`, title: `Doom` });
 it(`is one tab on the strip from an app's page to its window, which has another id`, () => {
     const page = tab(6, { drawn: `app`, sandbox: `shop`, title: `Discord` });

@@ -243,6 +243,15 @@ export const IntenticOsSoundInputsSchema = z.object({
 });
 export type IntenticOsSoundInputs = z.infer<typeof IntenticOsSoundInputsSchema>;
 
+// `ic os sound effects --json` (2026-12-31): what is done to the sound before it plays, each on or off. `fuller` has the
+// computer's own speakers play low notes by their overtones, `even` brings quiet speech and loud scenes closer together on
+// every output, and `surround` plays all of a film's or a game's channels: around the head on headphones, and over HDMI to
+// a TV or a receiver that takes them. With all of them off the sound is what was sent.
+export const IntenticOsSoundEffectsSchema = z.object({ fuller: z.boolean(), even: z.boolean(), surround: z.boolean() });
+export type IntenticOsSoundEffects = z.infer<typeof IntenticOsSoundEffectsSchema>;
+// Those named are turned on or off, and the others stay.
+export type IntenticOsSoundEffectsChange = { readonly [effect in keyof IntenticOsSoundEffects]?: boolean | undefined };
+
 // `ic os power status --json`: whether this machine has a battery of its own (a mouse's or a headset's is not one), how
 // full it is, 0-100, and whether it charges: true while it charges or sits full on the charger, false while it runs down
 // or is held at a charge limit. `percent` and `charging` are null where the battery does not say, and with no battery.
@@ -286,8 +295,9 @@ export type IntenticOsDisplayMode = z.infer<typeof IntenticOsDisplayModeSchema>;
 // One screen as `ic os display list --json` says it: `name` is the connector (`HDMI-A-1`, `eDP-1`) every other verb
 // names it by, `make` and `model` what the screen says it is (null where it does not), `current` the mode it shows now
 // (null while it is off), `modes` every mode it offers, `scale` how much bigger everything is drawn (null while off).
-// `loweredFrom` is the mode it was set to, there only while it shows a slower one because no picture got through in that:
-// its cable or its port does not carry it.
+// Two say that its cable or its port does not carry the mode it was set to, and are there only while that is so:
+// `halfColours` that it shows that mode with the colours of four pixels sent as one (YCbCr 4:2:0), `loweredFrom` that it
+// shows a slower one, and which it was set to.
 export const IntenticOsDisplaySchema = z.object({
     name: z.string(),
     make: z.string().nullable(),
@@ -296,6 +306,7 @@ export const IntenticOsDisplaySchema = z.object({
     current: IntenticOsDisplayModeSchema.nullable(),
     modes: z.array(IntenticOsDisplayModeSchema),
     scale: z.number().positive().nullable(),
+    halfColours: z.boolean().optional(),
     loweredFrom: IntenticOsDisplayModeSchema.optional(),
 });
 export type IntenticOsDisplay = z.infer<typeof IntenticOsDisplaySchema>;
@@ -487,6 +498,17 @@ export const icOsSoundInputArgs = (id: number): string[] => ["os", "sound", "inp
 export const icOsSoundSetInputArgs = (change: { readonly volume?: number; readonly muted?: boolean }): string[] => {
     const [os, sound, , ...flags] = icOsSoundSetArgs(change);
     return [String(os), String(sound), "set-input", ...flags];
+};
+export const icOsSoundEffectsArgs = (): string[] => ["os", "sound", "effects", "--json"];
+// At least one of the three. Answers with all of them after.
+export const icOsSoundSetEffectsArgs = (change: IntenticOsSoundEffectsChange): string[] => {
+    const flags = (["fuller", "even", "surround"] as const).flatMap((effect) =>
+        change[effect] === undefined ? [] : [`--${effect}`, change[effect] ? "on" : "off"],
+    );
+    if (flags.length === 0) {
+        throw new Error("a change of the sound's effects names one of them");
+    }
+    return ["os", "sound", "set-effects", ...flags, "--json"];
 };
 
 export const icOsDisplayListArgs = (): string[] => ["os", "display", "list", "--json"];

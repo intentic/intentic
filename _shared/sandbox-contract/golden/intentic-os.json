@@ -118,6 +118,10 @@
     { "volume": 100, "muted": false, "inputs": [{ "id": 50, "name": "Built-in Audio Analog Stereo", "default": true }] },
     { "volume": 0, "muted": false, "inputs": [] }
   ],
+  "soundEffects": [
+    { "fuller": false, "even": true, "surround": true },
+    { "fuller": false, "even": false, "surround": false }
+  ],
   "powerStatus": [
     { "battery": true, "percent": 80, "charging": false },
     { "battery": true, "percent": 100, "charging": true },
@@ -197,6 +201,23 @@
           ],
           "scale": 2,
           "loweredFrom": { "width": 3840, "height": 2160, "refresh": 60 }
+        }
+      ]
+    },
+    {
+      "outputs": [
+        {
+          "name": "HDMI-A-1",
+          "make": "Panasonic Industry Company",
+          "model": "Panasonic-TV",
+          "enabled": true,
+          "current": { "width": 3840, "height": 2160, "refresh": 60 },
+          "modes": [
+            { "width": 3840, "height": 2160, "refresh": 60 },
+            { "width": 3840, "height": 2160, "refresh": 30 }
+          ],
+          "scale": 2,
+          "halfColours": true
         }
       ]
     }

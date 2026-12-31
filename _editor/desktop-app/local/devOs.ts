@@ -6,6 +6,7 @@ import type { IntenticOsBluetooth, IntenticOsBluetoothDevice } from "@intentic/s
 import type {
     IntenticOsBarStatus,
     IntenticOsNetworkStatus,
+    IntenticOsSoundEffects,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
     IntenticOsWifiList,
@@ -54,6 +55,7 @@ let sound: IntenticOsSoundStatus = { volume: 40, muted: false, output: `Built-in
 let outputs: IntenticOsSoundOutputs = {
     outputs: [{ id: 41, name: `Built-in speakers`, default: true }, ...(isWired ? [] : [{ id: 52, name: `Harbor Headphones`, default: false }])],
 };
+let effects: IntenticOsSoundEffects = { fuller: false, even: true, surround: false };
 let wifi: IntenticOsWifiList = isWired
     ? { adapter: false, enabled: false, networks: [] }
     : {
@@ -152,6 +154,9 @@ interface Given extends UsageGiven {
     readonly seen?: number | null;
     readonly percent?: number;
     readonly change?: IntenticOsGamesChange;
+    readonly fuller?: boolean | null;
+    readonly even?: boolean | null;
+    readonly surround?: boolean | null;
 }
 const join = async ({ ssid, password }: Given): Promise<unknown> => {
     await sleep(900);
@@ -252,6 +257,11 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
         outputs = { outputs: outputs.outputs.map((one) => ({ ...one, default: one.id === id })) };
         sound = { ...sound, output: outputs.outputs.find((one) => one.default)?.name ?? null };
         return changed(null);
+    },
+    os_sound_effects: () => effects,
+    os_sound_set_effects: ({ fuller, even, surround }) => {
+        effects = { fuller: fuller ?? effects.fuller, even: even ?? effects.even, surround: surround ?? effects.surround };
+        return effects;
     },
     // SAFETY: a developer's own address; anything else than the five fails where it is looked up.
     ...usageVerbs((search.get(`usage`) ?? (isWired ? `server` : `busy`)) as Computer),

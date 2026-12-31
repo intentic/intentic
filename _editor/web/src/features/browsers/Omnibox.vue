@@ -82,6 +82,8 @@ const {
     siteLabel?: string;
     // Which pages are bookmarked and each site's icon, for the suggestions (bookmarks/bookmarkTree.ts).
     marks?: PageMarks;
+    // Whether that the page loads is shown over the page itself (local/browser/PageLine.vue), and not here.
+    lineElsewhere?: boolean;
     // Whether the empty field lists where to go before anything is typed; not over a new tab that shows the same sites.
     offering?: boolean;
 }>();
@@ -268,7 +270,7 @@ defineExpose({ focus });
         <Icon v-if="busy" name="spinner" spin class="shrink-0 text-xs text-muted" />
         <span v-if="status && !focused" class="max-w-[45%] shrink-0 truncate text-2xs text-subtle" role="status">{{ status }}</span>
         <span
-            v-if="loading"
+            v-if="loading && !lineElsewhere"
             aria-hidden="true"
             class="pointer-events-none absolute inset-x-4 bottom-0 h-0.5 animate-pulse rounded-full bg-primary-500"
         />

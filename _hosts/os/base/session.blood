@@ -34,6 +34,9 @@ pub fn session_service() needs { Kernel } {
         chown("/dev/tty1", OWNER, 5)?
         dup_to(tty, 0)?
         let _ = ioctl(0, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
+        // The sound server has a few milliseconds for each piece of sound, and sway for each picture: behind twelve programs that
+        // compile something they are late, and it crackles and stutters. Both ask to go first, and were always refused.
+        allow_going_first()
         as_owner()?
         exec("/bin/sh", ["sh", "/usr/lib/os/desktop/session"], owner_environment())?
     } catch { std.os.Errno { code } => warn("session", errno_text(code)) }

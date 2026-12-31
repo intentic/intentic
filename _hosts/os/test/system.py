@@ -1865,6 +1865,20 @@ def windows(vm):
     return [(node.get("sandbox_app_id"), node["app_id"], node["rect"]) for node in window_nodes(vm)]
 
 
+def ways_in(vm):
+    """How many channels programs are told the output in use has."""
+    things = json.loads(vm.run(session("pw-dump")))
+    said = {one["info"]["props"].get("node.name"): one["id"] for one in things if one["type"].endswith("Node")}
+    [name] = re.findall(r'node.name = "([^"]*)"', vm.run(session("wpctl inspect @DEFAULT_AUDIO_SINK@")))
+    ports = [one["info"] for one in things if one["type"].endswith("Port")]
+    return sum(port["direction"] == "input" and port["props"].get("node.id") == said[name] for port in ports)
+
+
+def goes_first(vm, name):
+    """Whether one of a program's threads goes before all that only wants to: the policies FIFO and RR."""
+    return vm.run(f"awk '$41 == 1 || $41 == 2' /proc/$(pgrep -xo {name})/task/*/stat | wc -l") != "0"
+
+
 def test_plugged():
     """On the desktop `desktop` installed: a USB keyboard, mouse and headphones plugged into it, and Intentic Browser with them."""
     folder = work / "desktop"
@@ -1914,6 +1928,21 @@ def test_plugged():
             person.press(vm, "audiomute")
             assert "MUTED" in volume()
             person.press(vm, "audiomute")
+            if turn == 0:
+                for name in ("pipewire", "sway"):
+                    assert goes_first(vm, name), f"{name} waits behind everybody else"
+                # Headphones become a room with eight speakers, and the owner's choice is there for the next ones.
+                assert ways_in(vm) == 2
+                said = json.loads(vm.run(session("ic os sound set-effects --surround on --even on --json 2> /dev/null")))
+                assert said == {"fuller": False, "even": True, "surround": True}, said
+                vm.until(session("wpctl settings intentic.sound.surround | grep -q 'Value: true'"), 5)
+            until = time.time() + 5
+            while ways_in(vm) != 8:
+                assert time.time() < until, f"programs are told of {ways_in(vm)} channels"
+                time.sleep(0.3)
+            # What is looked at is the last second of what they played.
+            time.sleep(2)
+            hears(sound, "the browser, in a room,")
             for thing in ("keyboard", "mouse", "phones"):
                 person.unplug(vm, f"{thing}{turn}")
             vm.until(f"! {SWAY} -t get_inputs -r | grep -q 'QEMU USB'", 10)
@@ -2566,6 +2595,8 @@ def test_windows():
         vm.run(owner("ic os trust box") + " 2>&1")
         vm.run(owner(f"{SANDBOX_SETUP} ic sandbox connect -y") + " 2>&1", 600, check=False)
         vm.until(HEALTHY, 240, 0.5)
+        # Trusted to run on this computer's kernel is not yet trusted to fill its screen.
+        vm.run(session("ic os screen allow --trusted box") + " 2>&1")
         vm.os("off")
         vm.ended(60)
     args = [*USB_ONLY, *person.headphones("phones", inside(sound)), "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0", "-device", "usb-audio,bus=xhci.0,audiodev=phones"]
@@ -2589,6 +2620,15 @@ def test_windows():
         page.wait("box", "key", lambda key: key == "z")
         hears(sound, "the sandbox's browser")
         picture(vm, "windows")
+        # Surround brings the sandbox a second pipe. One from before that plays on into the first.
+        around = "docker exec intentic-sandbox-box test -p /run/intentic/screen/surround"
+        assert vm.run(f"{around} || echo none") == "none"
+        vm.run(session("ic os sound set-effects --surround on"))
+        vm.until(around, 10)
+        time.sleep(2)
+        hears(sound, "the sandbox's browser, with surround on,")
+        vm.run(session("ic os sound set-effects --surround off"))
+        vm.until(f"! {around}", 10)
         # In full screen it comes before every other sandbox, and out of it it is one of them again.
         vm.run(f"docker run -d --name beside --network none --entrypoint sleep {SANDBOX} 600")
         weights = "echo $(cat /sys/fs/cgroup/work/cpu.weight; for box in intentic-sandbox-box beside; do cat /sys/fs/cgroup/work/$(docker inspect -f '{{.Id}}' $box)/cpu.idle; done)"
@@ -2676,7 +2716,7 @@ def test_rest():
             # What a run of this before left in the same container goes first.
             within = f"""rm -rf /tmp/.X77-lock /tmp/.X11-unix/X77 /tmp/in
 Xvfb :77 -screen 0 1280x800x24 &
-sleep 2
+until [ -S /tmp/.X11-unix/X77 ]; do sleep 0.2; done
 DISPLAY=:77 exec "$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" --no-sandbox --ozone-platform=x11 {chromium.format("in", 9334, "inside")}"""
             for name, body in (("shot.mjs", SHOT.encode()), ("hands.py", HANDS.read_bytes()), ("within.sh", within.encode())):
                 vm.run(f"echo {base64.b64encode(body).decode()} | base64 -d > /var/tmp/{name}")

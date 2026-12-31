@@ -81,6 +81,8 @@
         "allow-os-sound-inputs",
         "allow-os-sound-input",
         "allow-os-sound-set-input",
+        "allow-os-sound-effects",
+        "allow-os-sound-set-effects",
         "allow-os-display-list",
         "allow-os-display-set",
         "allow-os-brightness-status",

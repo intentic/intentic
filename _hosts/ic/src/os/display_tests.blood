@@ -40,16 +40,22 @@ const OUTPUTS: str = r#"[
 
 fn at(width: u32, height: u32, millihertz: u32) -> Mode { Mode { width, height, millihertz } }
 
+/// Sway's answer about the contract's TV, at `refresh` thousandths of a hertz.
+fn tv(refresh: u32) -> std.json.Value {
+    ic.fake.quoted(
+        "[{'name':'HDMI-A-1','active':true,'make':'Panasonic Industry Company','model':'Panasonic-TV','modes':[{'width':3840,'height':2160,'refresh':60000},{'width':3840,'height':2160,'refresh':30000}],'current_mode':{'width':3840,'height':2160,'refresh':$refresh},'scale':2.0}]",
+    )
+}
+
 test "every screen list the contract shows is what the mapping makes" {
     provide { std.sys.Host } {
         let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
         assert list_value(ic.fake.json(OUTPUTS)) == ic.json.list(golden, "/displayList")[0]
         assert jsonx.encode(list_value(ic.fake.json("[]"))) == "{\"outputs\":[]}"
-        // A TV that got no picture at what it was set to.
-        let tv = ic.fake.quoted(
-            "[{'name':'HDMI-A-1','active':true,'make':'Panasonic Industry Company','model':'Panasonic-TV','modes':[{'width':3840,'height':2160,'refresh':60000},{'width':3840,'height':2160,'refresh':30000}],'current_mode':{'width':3840,'height':2160,'refresh':30000},'scale':2.0}]",
-        )
-        assert list_value(tv, [("HDMI-A-1", at(3840, 2160, 60000))]) == ic.json.list(golden, "/displayList")[1]
+        // A TV that got no picture at what it was set to: in a slower mode, or with half the colours.
+        let slower: Less = .Slower { than: at(3840, 2160, 60000) }
+        assert list_value(tv(30000), [("HDMI-A-1", slower)]) == ic.json.list(golden, "/displayList")[1]
+        assert list_value(tv(60000), [("HDMI-A-1", .HalfColours)]) == ic.json.list(golden, "/displayList")[2]
         assert jsonx.encode(list_value(.Null)) == "{\"outputs\":[]}"
     }
 }

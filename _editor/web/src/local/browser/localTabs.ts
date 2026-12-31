@@ -51,6 +51,9 @@ const PLACE_ICONS: Readonly<Record<PlaceWithTab, IconName>> = { files: `folder`,
 const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
     box === undefined ? undefined : { name: box.name, image: box.image ?? null };
 
+/** Something else is about to be in it: another page loads, or its site brings the next one itself. */
+export const isUnderWay = ({ loading, moving }: Pick<LocalBrowserTab, `loading` | `moving`>): boolean => loading || moving === true;
+
 // What a tab is of, by its glyph and its second line: a site, or a sandbox (`box`, as the roster has it), by its logo. The
 // sandbox itself goes by its own name, with the page of it as the second line; an app of one the other way round.
 const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined): Pick<StripTab, `label` | `note` | `icon` | `place`> => {
@@ -60,20 +63,20 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
         return { label: tab.title ?? box?.name ?? ``, note, icon: program, place: placeOf(box) };
     }
     if (tab.drawn !== undefined) {
-        const icon = tab.loading ? `spinner` : `box`;
+        const icon = isUnderWay(tab) ? `spinner` : `box`;
         if (tab.drawn === `editor`) {
             return { label: box?.name ?? tab.title ?? words.intentic, note: box === undefined ? undefined : tab.title, icon, place: placeOf(box) };
         }
         const place = placeAt(tab.url);
         if (place !== undefined) {
-            return { label: tab.title ?? box?.name ?? ``, note: box?.name, icon: tab.loading ? `spinner` : PLACE_ICONS[place] };
+            return { label: tab.title ?? box?.name ?? ``, note: box?.name, icon: isUnderWay(tab) ? `spinner` : PLACE_ICONS[place] };
         }
         const where = box?.here === true ? words.runsHere : words.streamed;
         return { label: tab.title ?? box?.name ?? ``, note: box === undefined ? undefined : `${box.name} · ${where}`, icon, place: placeOf(box) };
     }
     return tab.url === ``
         ? { label: words.newTab, icon: `browsers` }
-        : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: tab.loading ? `spinner` : (fileIconOf(tab) ?? `globe`) };
+        : { label: tab.title ?? hostOf(tab.url), note: hostOf(tab.url), icon: isUnderWay(tab) ? `spinner` : (fileIconOf(tab) ?? `globe`) };
 };
 
 /** The one that stands on the strip as tab `tab` does. `leads`: it is among the pinned ones there, itself pinned or beside one
@@ -84,7 +87,7 @@ export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrow
     ...madeOf(tab, words, box),
     split: tab.split === undefined ? undefined : String(tab.split),
     favicon: tab.favicon,
-    spin: tab.loading,
+    spin: isUnderWay(tab),
     agent: tab.agent,
     closable: tab.pinned !== true,
     movable: true,

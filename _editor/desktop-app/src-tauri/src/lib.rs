@@ -449,6 +449,8 @@ pub fn run() {
             os_settings::os_sound_inputs,
             os_settings::os_sound_input,
             os_settings::os_sound_set_input,
+            os_settings::os_sound_effects,
+            os_settings::os_sound_set_effects,
             os_settings::os_display_list,
             os_settings::os_display_set,
             os_settings::brightness::os_brightness_status,

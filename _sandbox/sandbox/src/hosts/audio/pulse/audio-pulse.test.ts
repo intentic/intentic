@@ -10,6 +10,7 @@ import {
     SCREEN_PIPE,
     SCREEN_SINK,
     type ScreenPipe,
+    SURROUND_PIPE,
 } from "./audio-pulse.js";
 
 // The Pulse sources' lifetime over a fake pactl and the real broker: the server only while a source is granted, a
@@ -118,8 +119,8 @@ const fakePulse = () => {
         isUp: () => up,
         followed: () => subscriber !== undefined,
         // The host making (with a new identity each time) or removing the screen's FIFO, its folder saying so.
-        setScreenPipe: (id: string | undefined) => {
-            screenPipe = id === undefined ? undefined : { path: SCREEN_PIPE, id };
+        setScreenPipe: (id: string | undefined, path = SCREEN_PIPE) => {
+            screenPipe = id === undefined ? undefined : { path, id };
             screenChanged?.();
         },
         screenSinks: () => [...modules].filter(([, module]) => module.sink === SCREEN_SINK).map(([index, { name, args }]) => ({ index, name, args })),
@@ -380,9 +381,11 @@ test("the screen's pipe brings the server up with one sink on it, made again whe
     // Nothing records from the owner: the default source is still the silent one, and agent commands still discard.
     expect(pulse.defaults).toEqual(["set-default-source intentic_silence", "set-default-sink intentic_discard"]);
     expect(audio.status()).toEqual({ running: true, server: `unix:${DIR}/pulse.sock`, sources: [], screenSink: SCREEN_SINK });
-    pulse.setScreenPipe("8:2");
+    expect(sink?.args).toContain("channels=2");
+    pulse.setScreenPipe("8:2", SURROUND_PIPE);
     await audio.screenPass();
     expect(pulse.screenSinks()).toEqual([expect.not.objectContaining({ index: sink?.index })]);
+    expect(pulse.screenSinks()[0]?.args).toEqual(expect.arrayContaining([`file=${SURROUND_PIPE}`, "channels=8", "channel_map=surround-71"]));
     // A source granted and withdrawn leaves the sink; the pipe gone takes it, and the server with it.
     harness.setHears(OUTPUT_ONLY);
     await audio.sourcesPass();

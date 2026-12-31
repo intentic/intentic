@@ -758,7 +758,29 @@
             "unmuteMicrophone": "Volver a encender el micrófono",
             "hearsThrough": "Escucha por",
             "noMicrophone": "No se ha encontrado ningún micrófono",
-            "microphoneDidntChange": "El micrófono no ha cambiado"
+            "microphoneDidntChange": "El micrófono no ha cambiado",
+            "effects": "Efectos",
+            "effectsDidntChange": "El efecto no cambió",
+            "effect": {
+                "fuller": {
+                    "title": "Altavoces con más cuerpo",
+                    "does": "Los altavoces del propio PC insinúan los graves que no pueden reproducir",
+                    "brings": "Sonido con más cuerpo",
+                    "takes": "No es exactamente el original"
+                },
+                "even": {
+                    "title": "Volumen uniforme",
+                    "does": "Las escenas bajas y las fuertes se acercan",
+                    "brings": "Voces que se entienden",
+                    "takes": "Menos impacto en las escenas fuertes"
+                },
+                "surround": {
+                    "title": "Sonido envolvente",
+                    "does": "Las películas y los juegos suenan a tu alrededor, con auriculares o en un televisor o receptor envolvente",
+                    "brings": "Sonido por todos lados",
+                    "takes": "La música con auriculares suena como en una sala"
+                }
+            }
         },
         "power": {
             "title": "Batería",
@@ -797,6 +819,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Tamaño del texto y las aplicaciones",
             "percent": "{percent} %",
+            "halfColours": "El cable o el puerto HDMI es demasiado lento para {rate} Hz con todo el detalle de color, así que el texto pequeño en color puede verse menos nítido. Para verlo con todo el detalle, prueba con otro cable o elige una frecuencia más baja.",
             "lowered": "Con {width} × {height} y {rate} Hz no llegaba imagen, así que se han bajado los ajustes de esta pantalla. El cable o el puerto HDMI es demasiado lento: prueba con otro y vuelve a elegir esa resolución y frecuencia.",
             "trial": "¿Mantener este ajuste? La pantalla vuelve atrás sola en {count} segundo. | ¿Mantener este ajuste? La pantalla vuelve atrás sola en {count} segundos.",
             "keep": "Mantener",

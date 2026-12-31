@@ -12,6 +12,7 @@ import { absent } from "../device/intenticOs/reading";
 import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
 import { loadLock } from "../device/intenticOs/screen/security";
 import { loadDisplays, loadKeyboard, loadMicrophone, loadNetwork, loadSound } from "../device/intenticOs/settings";
+import { loadSoundEffects } from "../device/intenticOs/soundEffects";
 import { loadOs } from "../device/intenticOs/system";
 import { loadUsage } from "../device/intenticOs/usage/usage";
 import { refresh } from "../device/machine";
@@ -72,7 +73,7 @@ export const SECTIONS: readonly (readonly SettingsSection[])[] = [
 export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     network: loadNetwork,
     bluetooth: loadBluetooth,
-    sound: () => Promise.all([loadSound(), loadMicrophone()]),
+    sound: () => Promise.all([loadSound(), loadSoundEffects(), loadMicrophone()]),
     displays: () => Promise.all([loadDisplays(), loadBrightness(), loadGames()]),
     input: () => Promise.all([loadKeyboard(), loadPointer()]),
     power: loadPower,

@@ -1,10 +1,11 @@
-import { access, mkdir } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pollUntil, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { probe } from "../../../browser/media/display-command.js";
+import { PULSEAUDIO, soundSocketOf, spawnSoundServer } from "../../../browser/media/sound-server.js";
 import { opt } from "../../../opt.js";
 import { nudgedPass } from "../../../workload/nudged-pass.js";
 import { spawnAs } from "../../../workload/workload-class.js";
@@ -14,17 +15,17 @@ import { pulseSourceName } from "../audio-listing.js";
 import {
     fifoAt,
     loadScreenSink,
-    SCREEN_PIPE,
-    WINDOWS_SCREEN_PIPE,
+    SCREEN_PIPES,
     SCREEN_SINK,
     type ScreenPipe,
     type ScreenSink,
+    swapScreenSink,
     unloadScreenSink,
     watchScreenFolder,
 } from "./audio-pulse-screen.js";
 
 export type { PipeWriter } from "./audio-pipe.js";
-export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe } from "./audio-pulse-screen.js";
+export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe, SURROUND_PIPE } from "./audio-pulse-screen.js";
 
 /* THE OWNER'S COMPUTERS AS PULSEAUDIO SOURCES (2026-12-01): any program in the sandbox records `rog.output` (or
    `rog.mic`, one device's `rog.mic.<endpoint>` / `rog.output.<endpoint>`, `rog.app-4120`) like a microphone, with no
@@ -46,7 +47,7 @@ export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe } from "./audio-pulse-screen.
    SOUND FROM APPS ON THE OWNER'S SCREEN (2026-12-07). While this sandbox may draw on the screen of the computer it runs
    on, the host makes a FIFO for it (audio-pulse-screen.ts says where) and plays whatever raw PCM comes
    through it as one stream named after the sandbox. Nothing here reaches the owner's sound server: the same server runs
-   (also while no source is granted) with a `module-pipe-sink` on that FIFO, SCREEN_SINK, 48 kHz 16-bit stereo, clocked
+   (also while no source is granted) with a `module-pipe-sink` on that FIFO, SCREEN_SINK, 48 kHz 16-bit in stereo or surround, clocked
    by the system clock so it drops what the FIFO cannot take rather than wait for the host. on-screen points the apps it
    starts at it (PULSE_SINK); the default sink stays the discarding one, so an agent's command does not reach the
    owner's speakers by accident. `module-suspend-on-idle` comes and goes with the sink, so an idle sink writes nothing
@@ -56,7 +57,6 @@ export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe } from "./audio-pulse-screen.
    Nothing about the sink records anything: the default source stays the silent one. */
 
 export const AUDIO_DIR = "/run/intentic/audio";
-const PULSEAUDIO = "/usr/bin/pulseaudio";
 const PACTL = "/usr/bin/pactl";
 const SILENT_SOURCE = "intentic_silence";
 const DISCARD_SINK = "intentic_discard";
@@ -68,7 +68,7 @@ const SOURCES_PASS_MS = 15_000;
 export const LINGER_MS = 1_000;
 // A reader that ended by itself (the switch went off, the computer went away) is not opened again before this.
 export const REOPEN_AFTER_MS = 5_000;
-const serverOf = (dir: string): string => `unix:${join(dir, "pulse.sock")}`;
+const serverOf = (dir: string): string => `unix:${soundSocketOf(dir)}`;
 
 // The server's address while it runs, for every agent command; read synchronously as each command line is built.
 let runningServer: string | undefined;
@@ -261,9 +261,14 @@ const offerScreen = async (state: PulseState): Promise<void> => {
 };
 
 const screenPass = async (state: PulseState): Promise<void> => {
-    state.screenPipe = await state.deps.seams.screenPipe();
+    const { screenPipe, pactl } = state.deps.seams;
+    state.screenPipe = await screenPipe();
     if (state.screen !== undefined && state.screen.id !== state.screenPipe?.id) {
-        await dropScreen(state);
+        if (state.screenPipe === undefined) {
+            await dropScreen(state);
+        } else {
+            state.screen = await swapScreenSink(pactl, state.screen, state.screenPipe, DISCARD_SINK, state.deps.logger);
+        }
     }
     if (!(await serveAsNeeded(state))) {
         return;
@@ -560,8 +565,8 @@ const exists = (path: string): Promise<boolean> =>
         () => false,
     );
 
-/** The real server: PulseAudio on `<dir>/pulse.sock`, started as cast-audio.ts starts the displays' one. */
-export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string[] = [SCREEN_PIPE, WINDOWS_SCREEN_PIPE]): PulseSeams => {
+/** The real server (browser/media/sound-server.ts), in `dir`. */
+export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string[] = SCREEN_PIPES): PulseSeams => {
     const server = serverOf(dir);
     const pactl = (...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
     const answers = async (): Promise<boolean> => (await pactl("info")) !== undefined;
@@ -580,27 +585,8 @@ export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string
             if (await answers()) {
                 return true;
             }
-            await mkdir(dir, { recursive: true, mode: 0o700 });
-            // -n: no default script, so nothing reaches for a sound card, D-Bus or X; anonymous auth on a socket only the
-            // sandbox's own processes reach; detached, so a daemon restart finds it and offers its sources afresh.
-            const child = spawnAs(
-                { class: "service" },
-                PULSEAUDIO,
-                [
-                    "--daemonize=no",
-                    "-n",
-                    "--exit-idle-time=-1",
-                    "--use-pid-file=no",
-                    "--disable-shm=yes",
-                    "--log-target=stderr",
-                    "--log-level=error",
-                    "-L",
-                    `module-native-protocol-unix socket=${join(dir, "pulse.sock")} auth-anonymous=1`,
-                ],
-                { detached: true, stdio: "ignore", env: { ...process.env, HOME: dir } },
-            );
+            const child = await spawnSoundServer(dir);
             child.on("error", () => undefined);
-            child.unref();
             // allow(product-polling): a detached PulseAudio starting to answer pushes nothing; one start, bounded at five seconds.
             return pollUntil(answers, { intervalMs: 100, timeoutMs: 5_000 });
         },

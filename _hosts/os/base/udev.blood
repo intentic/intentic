@@ -58,7 +58,11 @@ priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } 
         })
         if is_a_controllers(read_text("$from/name") ?? "", facts) { facts.push("LIBINPUT_IGNORE_DEVICE=1") }
     }
-    if kind == "sound" { facts.push("SOUND_INITIALIZED=1") }
+    if kind == "sound" {
+        // A card on USB belongs to one of the plugged thing's interfaces, and the thing above that has the name.
+        let usb = exists("$at/device/bInterfaceNumber")
+        facts = sound_facts(usb, if usb { read_text("$at/device/../product") ?? "" } else { "" })
+    }
     let number = (read_text("$at/dev") ?? "").split(":")
     let (major, minor) = if number.len() == 2 { (number[0].clone(), number[1].clone()) } else { ("", "") }
     let text = "I:${now_ms() * 1000 + 1}\n"
@@ -138,6 +142,22 @@ pub fn input_facts(a: Abilities) -> Vec<str> {
     }
     if has_key(a.events, 5) { out.push("ID_INPUT_SWITCH=1") }
     if out.len() > 0 { out.push("ID_INPUT=1") }
+    out
+}
+
+/// A sound card, and of one on USB what its maker calls it, by the same words udev goes by: whether it is headphones is not
+/// to be known in any other way, and surround plays on those in another way than on speakers (../sound).
+pub fn sound_facts(usb: bool, product: str) -> Vec<str> {
+    let out: Vec<str> = ["SOUND_INITIALIZED=1"]
+    if !usb { return out }
+    out.push("ID_BUS=usb")
+    let called = product.ascii_lower_str()
+    for form in ["headset", "headphone", "handset", "speaker"] {
+        if called.contains(form) {
+            out.push("SOUND_FORM_FACTOR=$form")
+            break
+        }
+    }
     out
 }
 

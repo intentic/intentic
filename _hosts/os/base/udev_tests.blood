@@ -15,6 +15,16 @@ test "devices are what udev would call them" {
     assert told("1f", "70000 0 0 0 0", "900", "3", "0") == "ID_INPUT_MOUSE=1 ID_INPUT=1"
 }
 
+priv fn card(usb: bool, product: str) -> str { std.text.join(sound_facts(usb, product), " ") }
+
+test "a sound card says whether it is on USB, and what it was called there" {
+    assert card(false, "") == "SOUND_INITIALIZED=1"
+    assert card(true, "QEMU USB Audio\n") == "SOUND_INITIALIZED=1 ID_BUS=usb"
+    assert card(true, "Logitech PRO X Wireless Gaming Headset\n") == "SOUND_INITIALIZED=1 ID_BUS=usb SOUND_FORM_FACTOR=headset"
+    assert card(true, "USB-C to 3.5mm Headphone Jack Adapter\n") == "SOUND_INITIALIZED=1 ID_BUS=usb SOUND_FORM_FACTOR=headphone"
+    assert card(true, "Pebble V3 Speakers\n") == "SOUND_INITIALIZED=1 ID_BUS=usb SOUND_FORM_FACTOR=speaker"
+}
+
 test "a message for udev's listeners" {
     // MurmurHash2 with seed 0, as other programs compute it.
     assert murmur("input") == 3248653424 && murmur("drm") == 375800185 && murmur("sound") == 3516312430

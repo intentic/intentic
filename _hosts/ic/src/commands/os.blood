@@ -153,6 +153,8 @@ pub enum OsSound {
     Inputs { json: bool },
     Input { id: u32 },
     SetInput { volume: Option<u8>, mute: bool, unmute: bool, json: bool },
+    Effects { json: bool },
+    SetEffects { fuller: Option<bool>, even: Option<bool>, surround: Option<bool>, json: bool },
 }
 
 pub fn OsSound.read(m: ic.cli.Matches, at: u64) -> OsSound fails { Unread } {
@@ -172,6 +174,13 @@ pub fn OsSound.read(m: ic.cli.Matches, at: u64) -> OsSound fails { Unread } {
             volume: m.number("volume").map { move n => n.to_u8() },
             mute: m.on("mute"),
             unmute: m.on("unmute"),
+            json: m.on("json"),
+        },
+        "effects" => .Effects { json: m.on("json") },
+        "set-effects" => .SetEffects {
+            fuller: m.text("fuller").map { move word => word == "on" },
+            even: m.text("even").map { move word => word == "on" },
+            surround: m.text("surround").map { move word => word == "on" },
             json: m.on("json"),
         },
         word => fail Unread { word: word.clone() }

@@ -21,9 +21,27 @@ fn outputs(mode: ic.os.display.Mode, make: str = "Panasonic", active: bool = tru
     "[{'name':'eDP-1','active':true,'power':true,'current_mode':{'width':3840,'height':2160,'refresh':144000}},{'name':'HDMI-A-1','active':$active,'power':true,'make':'$make','model':'TV','serial':'0x01010101','modes':[$modes],'current_mode':{'width':${mode.width},'height':${mode.height},'refresh':${mode.millihertz}}}]".replace("'", "\"")
 }
 
+/// What the TV says it is, with `blocks` in the part that lists what it can.
+fn tells(blocks: [u8]) -> Vec<u8> {
+    let edid: Vec<u8> = [(at % 251).to_u8() for at in 0..128]
+    edid.append_move([0x02, 0x03, 4 + blocks.len().to_u8(), 0xf1])
+    for at in 0..124 { edid.push(if at < blocks.len() { blocks[at] } else { 0 }) }
+    edid
+}
+
+/// The TV of 2026-12-31: two modes, a block of another kind, and that it reads the first four modes with half the colours.
+const HALF_COLOURS: [u8; 9] = [0x42, 0x61, 0x60, 0xe2, 0x00, 0xca, 0xe2, 0x0f, 0x33]
+
+/// The TV is on NVIDIA's card, whose driver can send half the colours, and reads them.
+fn halving() needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.write("/os/sys/class/drm/card0-HDMI-A-1/edid", tells(HALF_COLOURS[..]))
+    ic.fake.file("/os/sys/class/drm/card0-HDMI-A-1/device/device/vendor", "0x10de\n")
+    ic.fake.file(carries_file(here()), "0\n")
+}
+
 /// A graphics card that says only which buses it has: the TV answers on the last of them, a monitor on another.
 fn plugged() needs { ic.os.kernel.Script, std.sys.Fs } {
-    let edid: Vec<u8> = [(at % 251).to_u8() for at in 0..128]
+    let edid = tells([])
     std.sys.Fs.make_dir_all("/os/sys/class/drm/card0-HDMI-A-1") ?? ()
     let _ = try std.sys.Fs.write("/os/sys/class/drm/card0-HDMI-A-1/edid", edid.clone())
     ic.fake.file("/os/sys/class/drm/card1-eDP-1/edid", "")
@@ -116,6 +134,126 @@ test "a screen that was asleep gets its own mode back" {
     assert tv.pause() != .Some(SOONER)
     assert looks(mut tv, .Holds, 1) == .Show { mode: mode(3840, 2160, 60000) }
     assert tv == fast()
+}
+
+test "half the colours come before a slower mode" {
+    let tv = fast()
+    tv.halves = .Able
+    assert looks(mut tv, .Lost { told: true }, LOOKS) == .Relight
+    assert tv.halves == .On && tv.from is .None && tv.pause() == .Some(SOONER)
+    let other = tv.clone()
+    assert looks(mut tv, .Lost { told: false }, 3) == .Nothing
+    assert looks(mut tv, .Holds, 1) == .Nothing
+    assert tv.sure && tv.pause() is .None && looks(mut tv, .Lost { told: true }, 100) == .Nothing
+
+    // No picture with them either: the slower mode, with whole ones.
+    assert looks(mut other, .Lost { told: true }, SOON) == .Show { mode: mode(3840, 2160, 30000) }
+    assert other.halves == .Failed && !other.sure
+    let asleep = other.clone()
+    assert looks(mut other, .Holds, 1) == .Nothing && other.sure
+    // It was asleep all along: its own mode, and both are tried the next time.
+    assert looks(mut asleep, .Lost { told: true }, 500) == .Nothing
+    assert looks(mut asleep, .Holds, 1) == .Show { mode: mode(3840, 2160, 60000) }
+    assert asleep.halves == .Able && asleep.from is .None
+
+    // Half of twice as much is still too much.
+    let faster = fast()
+    faster.mode = mode(3840, 2160, 120000)
+    faster.halves = .Able
+    assert looks(mut faster, .Lost { told: true }, LOOKS) == .Show { mode: mode(3840, 2160, 30000) }
+
+    // With no slower mode to show, they are whole again, once.
+    let only = fast()
+    only.halves = .On
+    for _ in 1..SOON { assert only.hears(.Unknown, []) == .Nothing }
+    assert only.hears(.Unknown, []) == .Relight && only.halves == .Failed
+    for _ in 0..50 { assert only.hears(.Lost { told: true }, []) == .Nothing || only.relit }
+}
+
+test "a screen says whether it reads half the colours" {
+    assert reads_halves(tells(HALF_COLOURS[..]))
+    assert reads_halves(tells([0xe2u8, 0x0e, 0x61][..]))
+    assert !reads_halves(tells([]))
+    assert !reads_halves(tells(HALF_COLOURS[..6]))
+    // Inside a block of another kind it is not one.
+    assert !reads_halves(tells([0x44u8, 0x61, 0xe2, 0x0f, 0x33][..]))
+    // A page of another kind, and what is cut off.
+    let other = tells(HALF_COLOURS[..])
+    other[128] = 0x70
+    assert !reads_halves(other) && !reads_halves(other[..200]) && !reads_halves([])
+    let torn = tells([0xe2u8][..])
+    torn[130] = 255
+    assert !reads_halves(torn)
+}
+
+test "a TV that has a picture with half the colours keeps its mode" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plugged()
+        halving()
+        says(0x03, 0x05)
+        ic.fake.script([("modprobe -q -- i2c-dev", bounded.Captured {})], [])
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000)))
+        let file = carries_file(here())
+        let links = Links { paths: here() }
+        for _ in 0..LOOKS { assert links.look("/sway.sock") == .Some(SOONER) }
+        assert ic.os.kernel.Script.wrote() == ["$file 340000"]
+        assert commands() == ["output HDMI-A-1 power off", "output HDMI-A-1 power on"]
+        assert halved(here(), "HDMI-A-1", mode(3840, 2160, 60000)) && lowered_from(here(), "HDMI-A-1", mode(3840, 2160, 60000)) is .None
+        says(0x00, 0x0f)
+        assert links.look("/sway.sock") is .None && links.screens[0].sure
+
+        // The service that starts again leaves it so.
+        ic.fake.file(file, "340000\n")
+        let again = Links { paths: here(), screens: held_in(ic.os.read_json(record_file(here()))) }
+        assert again.look("/sway.sock") is .None && again.screens == [
+            Watched { name: "HDMI-A-1", screen: TV, mode: mode(3840, 2160, 60000), halves: .On, sure: true },
+        ]
+        // Another mode as fast comes the same way, which is found out anew.
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 50000)))
+        assert again.look("/sway.sock") is .None
+        assert again.screens[0].sure && again.screens[0].halves == .On && again.screens[0].mode == mode(3840, 2160, 50000)
+        assert ic.os.kernel.Script.wrote().len() == 1 && commands().len() == 2
+        // A slower one has whole colours, and so has the next fast one.
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 30000)))
+        assert again.look("/sway.sock") is .None && again.screens.is_empty()
+        assert ic.os.kernel.Script.wrote() == ["$file 340000", "$file 0"] && commands().len() == 2
+        assert !halved(here(), "HDMI-A-1", mode(3840, 2160, 60000))
+    }
+}
+
+test "a TV without a picture either way is shown less, with whole colours" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plugged()
+        halving()
+        says(0x03, 0x05)
+        ic.fake.script([("modprobe -q -- i2c-dev", bounded.Captured {})], [])
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000)))
+        let links = Links { paths: here() }
+        for _ in 0..LOOKS + SOON { let _ = links.look("/sway.sock") }
+        assert ic.os.kernel.Script.wrote() == ["${carries_file(here())} 340000", "${carries_file(here())} 0"]
+        assert commands() == ["output HDMI-A-1 power off", "output HDMI-A-1 power on", "output HDMI-A-1 mode 3840x2160@30.000Hz"]
+        // Another TV in its place, in the mode that was for this one, is shown anew.
+        let one = links.screens[0].clone()
+        one.from = .None
+        one.halves = .On
+        one.mode = mode(3840, 2160, 60000)
+        let next = Links { paths: here(), screens: [one] }
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000), "LG"))
+        assert next.look("/sway.sock") is .Some(_)
+        assert commands()[3..] == ["output HDMI-A-1 power off", "output HDMI-A-1 power on"]
+    }
+}
+
+test "only NVIDIA's driver halves the colours" {
+    provide { ic.fake.Device } {
+        plugged()
+        halving()
+        assert can_halve(here(), "HDMI-A-1") && !can_halve(here(), "HDMI-A-2")
+        ic.fake.file("/os/sys/class/drm/card0-HDMI-A-1/device/device/vendor", "0x8086\n")
+        assert !can_halve(here(), "HDMI-A-1")
+    }
 }
 
 test "the wires are those the very screen answers on" {

@@ -1,11 +1,9 @@
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import { untilReady, watchEntry } from "../events/until-ready.js";
-import { spawnAs } from "../../workload/workload-class.js";
 import { CAST_DIR } from "./media-token.js";
 import { probe } from "./display-command.js";
+import { PULSEAUDIO, soundSocketOf, spawnSoundServer } from "./sound-server.js";
 
 /* A window's sound. One PulseAudio server for the sandbox's displays, on a socket in the cast directory, with a null
    sink per display: the window's Chromium plays into its own sink (PULSE_SERVER and PULSE_SINK at its launch,
@@ -18,7 +16,6 @@ import { probe } from "./display-command.js";
    running and keeps using it; it never exits on idle. Without PulseAudio installed (an image from before the browser
    pack carried it) there is no sound and nothing else changes. */
 
-const PULSEAUDIO = "/usr/bin/pulseaudio";
 const PACTL = "/usr/bin/pactl";
 
 // Opus runs at 48 kHz; a sink at Pulse's default 44.1 would be resampled once more on the way.
@@ -42,7 +39,6 @@ const MICROPHONE = "intentic_silence";
 // its sink goes with it (releaseWindowSound).
 const sinkOf = (display: string): string => `x${display.replace(/^:/u, "").replace(/[^0-9]/gu, "")}`;
 
-const soundSocketOf = (dir: string): string => join(dir, "pulse.sock");
 const soundServerOf = (dir: string): string => `unix:${soundSocketOf(dir)}`;
 
 const pactl = (server: string, ...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
@@ -56,30 +52,11 @@ const startServer = async (dir: string): Promise<boolean> => {
     if (await serverAnswers(server)) {
         return true;
     }
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    // -n: no default script, so nothing reaches for a sound card, D-Bus or X; anonymous auth on a socket only the
-    // sandbox's root reaches; no exit when idle, since a window opened tomorrow plays into it too.
-    const child = spawnAs(
-        { class: "service" },
-        PULSEAUDIO,
-        [
-            "--daemonize=no",
-            "-n",
-            "--exit-idle-time=-1",
-            "--use-pid-file=no",
-            "--disable-shm=yes",
-            "--log-target=stderr",
-            "--log-level=error",
-            "-L",
-            `module-native-protocol-unix socket=${soundSocketOf(dir)} auth-anonymous=1`,
-        ],
-        { detached: true, stdio: "ignore", env: { ...process.env, HOME: dir } },
-    );
+    const child = await spawnSoundServer(dir);
     const gone = new Promise<void>((resolve) => {
         child.once("error", () => resolve());
         child.once("exit", () => resolve());
     });
-    child.unref();
     return untilReady({ check: () => serverAnswers(server), watch: (changed) => watchEntry(soundSocketOf(dir), changed), gone, timeoutMs: 5_000 });
 };
 

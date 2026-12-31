@@ -1,5 +1,21 @@
 namespace ic.os.sound
 
+test "surround is on where wireplumber keeps it so and off without its file" {
+    provide { std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert !surround_kept(paths)
+        std.sys.Fs.make_dir_all(paths.sound_settings())?
+        let file = ic.files.join(paths.sound_settings(), "sm-settings")
+        for (text, on) in [
+            ("[sm-settings]\nintentic.sound.surround=true\n", true),
+            ("[sm-settings]\nintentic.sound.even=true\nintentic.sound.surround=false\n", false),
+        ] {
+            std.sys.write_text(file, text)?
+            assert surround_kept(paths) == on
+        }
+    }
+}
+
 /// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded, with two
 /// sinks named as a laptop's speakers and an HDMI screen): the speakers chosen, the HDMI screen muted, a microphone, and
 /// a camera whose Video sources must not be read as sinks. The tree's spacer lines end in two spaces, as wpctl's do.
@@ -199,4 +215,48 @@ test "a sound service that does not answer is said" {
         assert (try status(false)).err().get()?.said.starts_with("The sound service did not answer for this user. (")
         assert (try set(Change { volume: .Some(1), muted: .None, json: false })) is .Err(_)
     }
+}
+
+test "what is done to the sound is read and changed one at a time" {
+    provide { std.sys.Host } {
+        let golden = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/soundEffects")
+        assert effects_value([("fuller", false), ("even", true), ("surround", true)]) == golden[0]
+        assert effects_value([("fuller", false), ("even", false), ("surround", false)]) == golden[1]
+    }
+    // An image from before these.
+    for said in [
+        "Setting 'intentic.sound.even' does not exist\n", "Value: false\n", "Value: false (Saved: true)\n", "Value: 1\n", "",
+    ] { assert !is_on(said) }
+    for said in ["Value: true\n", "Value: true (Saved: true)\n", "Value: true (Saved: false)\n"] { assert is_on(said) }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("wpctl settings --save", bounded.said(""))
+        // Each one as it is first, and then what changes, cut anywhere.
+        let first = "${kept("fuller", false)}${kept("even", false)}${kept("surround", true)}"
+        bounded.Script.on_events("pw-metadata -m -n sm-settings", [
+            .Out(std.bytes.of_str("Found \"sm-settings\" metadata 35\n$first")), .Out(std.bytes.of_str(kept("even", true)[0..40])),
+            .Out(std.bytes.of_str(kept("even", true)[40..kept("even", true).len()])), .Out(std.bytes.of_str(kept("surround", false))),
+        ])
+        set_effects(Effects { even: .Some(true), surround: .Some(false) }, true)?
+        // Listened to before it was asked, so that no change is missed.
+        assert bounded.Script.lines() == [
+            "pw-metadata -m -n sm-settings", "wpctl settings --save intentic.sound.even true", "wpctl settings --save intentic.sound.surround false",
+        ]
+        assert std.sys.Stdio.Capture.stdout_text()?.trim() == r#"{"even":true,"fuller":false,"surround":false}"#
+        assert (try set_effects(Effects {}, false)).err().get()?.said.starts_with("Say what to change: --fuller")
+        // One that is not taken in is no success, nor is one nobody can say anything of.
+        bounded.Script.on_events("pw-metadata -m -n sm-settings", [.Out(std.bytes.of_str(first))])
+        assert (try set_effects(Effects { fuller: .Some(true) }, true)).err().get()?.said.starts_with("The sound did not take")
+        bounded.Script.on_events("pw-metadata -m -n sm-settings", [.Exited(.Some(1))])
+        assert (try set_effects(Effects { fuller: .Some(true) }, true)).err().get()?.said.starts_with("The sound did not take")
+    }
+}
+
+/// A line of `pw-metadata -m`.
+priv fn kept(name: str, on: bool) -> str { "update: id:0 key:'intentic.sound.$name' value:'$on' type:'Spa:String:JSON'\n" }
+
+test "what is heard of a setting last is what holds" {
+    assert heard("") == [] && heard("update: id:0 key:'linking.allow-moving-streams' value:'true' type:'Spa:String:JSON'\n") == []
+    assert heard("${kept("even", false)}${kept("fuller", false)}${kept("even", true)}") == [("fuller", false), ("even", true)]
+    // Half a line says nothing.
+    assert heard("update: id:0 key:'intentic.sound.even' value:'tr") == []
 }

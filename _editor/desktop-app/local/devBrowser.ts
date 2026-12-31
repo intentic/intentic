@@ -48,7 +48,8 @@ import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
    screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there;
    `?accounts` has others to open a page with (devAccounts.ts), and with `?tabs` a site open as one of them beside the usual one;
-   `?playing` has something play in the first site's tab (devPlaying.ts), and `?dialog` a dialog over a program's window
+   `?playing` has something play in the first site's tab (devPlaying.ts), `?moves` takes the page in front on without loading,
+   again and again, and `?dialog` a dialog over a program's window
    (devDialog.ts);
    an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
    and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. With `?translate` they are in German
@@ -511,6 +512,24 @@ const turnToRead = (id: number, on: boolean): void => {
 const readTo = ({ id, url, at, title }: Extract<LocalBrowserAct, { do: `readTo` }>): void => {
     read.set(`${id} ${url}`, at);
     put(id, title === undefined ? {} : { title });
+};
+
+// Its site takes a press for itself, and has what that leads to a while later.
+let isMoving = false;
+const beginMoving = (): void => {
+    if (!query.has(`moves`) || isMoving) {
+        return;
+    }
+    isMoving = true;
+    let on = false;
+    setInterval(() => {
+        const page = state.active;
+        if (page !== null) {
+            on = !on;
+            put(page, { moving: on });
+            tell();
+        }
+    }, 1500);
 };
 
 const load = (id: number, loading: boolean): void => {
@@ -1136,6 +1155,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
         if (state.tabs.length === 0) {
             startWith();
         }
+        beginMoving();
         beginPlaying((state.tabs.find((tab) => tab.sandbox === undefined && tab.program === undefined) ?? state.tabs[0])?.id ?? 1);
         return said();
     },

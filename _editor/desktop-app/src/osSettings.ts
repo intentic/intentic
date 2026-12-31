@@ -8,6 +8,8 @@ import type {
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
     IntenticOsScreenStatus,
+    IntenticOsSoundEffects,
+    IntenticOsSoundEffectsChange,
     IntenticOsSoundInputs,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
@@ -125,6 +127,16 @@ export const osSoundInput = (id: number): Promise<void> => invoke(`os_sound_inpu
 /** The microphones after the change, or null where ic printed none the app could read. */
 export const osSoundSetInput = async (change: { readonly volume?: number; readonly muted?: boolean }): Promise<IntenticOsSoundInputs | null> =>
     (await invoke<IntenticOsSoundInputs | null>(`os_sound_set_input`, { volume: change.volume ?? null, muted: change.muted ?? null })) ?? null;
+/** What is done to the sound before it plays; null off Intentic OS. */
+export const osSoundEffects = async (): Promise<IntenticOsSoundEffects | null> =>
+    (await invoke<IntenticOsSoundEffects | null>(`os_sound_effects`)) ?? null;
+/** Answers with all of them after, as `osSoundSet` does with the sound. */
+export const osSoundSetEffects = async (change: IntenticOsSoundEffectsChange): Promise<IntenticOsSoundEffects | null> =>
+    (await invoke<IntenticOsSoundEffects | null>(`os_sound_set_effects`, {
+        fuller: change.fuller ?? null,
+        even: change.even ?? null,
+        surround: change.surround ?? null,
+    })) ?? null;
 export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> =>
     (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
 export const osDisplaySet = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): Promise<void> =>

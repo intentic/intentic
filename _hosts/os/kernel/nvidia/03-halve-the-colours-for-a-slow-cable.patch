@@ -1,0 +1,72 @@
+4K at 60 Hz over a cable that is too slow for it.
+
+It takes 594 MHz, and most HDMI cables that lie around carry 340. A screen that takes 4K at 60 Hz mostly takes it with the
+colours of four pixels sent as one as well (YCbCr 4:2:0), which halves the signal: as much as 4K at 30 Hz, which any cable
+carries. NVIDIA's driver does that where the screen says it cannot take more. That a cable cannot is nothing it can know, so
+now it can be told: `hdmi_carries_khz`. A mode that the screen does not take in 4:2:0 stays as it was.
+
+It asks each time a mode is set, so the output has to be switched off and on after a change.
+
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
+@@ -101,6 +101,13 @@
+ static enum NvKmsDebugForceColorSpace debug_force_color_space = NVKMS_DEBUG_FORCE_COLOR_SPACE_NONE;
+ module_param_named(debug_force_color_space, debug_force_color_space, uint, 0444);
+ 
++/*
++ * INTENTIC OS: the fastest signal that gets through to the screens on HDMI, in kHz, 0 where nothing is known to stop one.
++ * `ic os devices serve` asks the screen and writes it (_hosts/ic/src/os/display/link.blood).
++ */
++static unsigned int hdmi_carries_khz = 0;
++module_param_named(hdmi_carries_khz, hdmi_carries_khz, uint, 0644);
++
+ static bool enable_overlay_layers = true;
+ module_param_named(enable_overlay_layers, enable_overlay_layers, bool, 0444);
+ 
+@@ -282,6 +289,11 @@
+     return debug_force_color_space;
+ }
+ 
++NvU32 nvkms_hdmi_carries_khz(void)
++{
++    return READ_ONCE(hdmi_carries_khz);
++}
++
+ NvBool nvkms_enable_overlay_layers(void)
+ {
+     return enable_overlay_layers;
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
+@@ -127,6 +127,7 @@
+ NvU32 nvkms_max_output_color_bpc(void);
+ NvBool nvkms_opportunistic_display_sync(void);
+ enum NvKmsDebugForceColorSpace nvkms_debug_force_color_space(void);
++NvU32 nvkms_hdmi_carries_khz(void);
+ NvBool nvkms_enable_overlay_layers(void);
+ NvBool nvkms_opportunistic_flip_sync(void);
+ NvBool nvkms_debug_logging(void);
+--- a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
++++ b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
+@@ -127,6 +127,7 @@
+ NvU32 nvkms_max_output_color_bpc(void);
+ NvBool nvkms_opportunistic_display_sync(void);
+ enum NvKmsDebugForceColorSpace nvkms_debug_force_color_space(void);
++NvU32 nvkms_hdmi_carries_khz(void);
+ NvBool nvkms_enable_overlay_layers(void);
+ NvBool nvkms_opportunistic_flip_sync(void);
+ NvBool nvkms_debug_logging(void);
+--- a/src/nvidia-modeset/src/nvkms-modepool.c
++++ b/src/nvidia-modeset/src/nvkms-modepool.c
+@@ -310,7 +310,12 @@
+          * may be used to allow RGB 4:4:4 mode if the GPU supports it
+          * even if the display doesn't claim support in the EDID.
+          */
++        // INTENTIC OS: nor where the cable or the port does not carry it.
++        const NvU32 carriesKHz = nvkms_hdmi_carries_khz();
++        const NvBool tooFast = carriesKHz != 0 && pTiming->pclk > carriesKHz / 10;
++
+         if (!nvHdmi204k60HzRGB444Allowed(pDpyEvo, pParams, pTiming) ||
++            tooFast ||
+             pParams->preferYUV420) {
+ 
+             const NVDispEvoRec *pDispEvo = pDpyEvo->pDispEvo;

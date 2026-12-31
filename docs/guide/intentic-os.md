@@ -44,5 +44,6 @@ Updates download daily and start with the next restart. If one fails, the old ve
 
 - On each network the PC asks `intentic.dev` for a page, to open a Wi-Fi's sign-in.
 - **System settings ▸ Usage** figures stay on the PC.
+- **System settings ▸ Sound** has effects for thin speakers, quiet speech and surround.
 - A TPM 2.0 chip opens the encrypted disk. Without one, only a passphrase encrypts it.
 - NVIDIA cards work from the GTX 16 and RTX 20 on, also for [games](intentic-os-games.md). `ic os trust <sandbox>` and **GPU access** in its Docker capability give a sandbox the card instead of Docker.

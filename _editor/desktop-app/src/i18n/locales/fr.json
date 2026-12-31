@@ -758,7 +758,29 @@
             "unmuteMicrophone": "Réactiver le micro",
             "hearsThrough": "Écoute par",
             "noMicrophone": "Aucun micro trouvé",
-            "microphoneDidntChange": "Le micro n’a pas changé"
+            "microphoneDidntChange": "Le micro n’a pas changé",
+            "effects": "Effets",
+            "effectsDidntChange": "L'effet n'a pas changé",
+            "effect": {
+                "fuller": {
+                    "title": "Haut-parleurs plus amples",
+                    "does": "Les haut-parleurs du PC suggèrent les graves qu'ils ne peuvent pas jouer",
+                    "brings": "Un son plus ample",
+                    "takes": "Pas tout à fait l'original"
+                },
+                "even": {
+                    "title": "Volume régulier",
+                    "does": "Les scènes calmes et fortes se rapprochent",
+                    "brings": "Des voix faciles à suivre",
+                    "takes": "Moins d'impact dans les scènes fortes"
+                },
+                "surround": {
+                    "title": "Son surround",
+                    "does": "Les films et les jeux sonnent tout autour de vous, au casque ou sur un téléviseur ou un ampli surround",
+                    "brings": "Du son de tous les côtés",
+                    "takes": "Au casque, la musique sonne comme dans une pièce"
+                }
+            }
         },
         "power": {
             "title": "Batterie",
@@ -797,6 +819,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Taille du texte et des applications",
             "percent": "{percent} %",
+            "halfColours": "Le câble ou le port HDMI est trop lent pour {rate} Hz avec tout le détail des couleurs : les petits textes en couleur peuvent paraître moins nets ici. Pour retrouver tout le détail, essayez un autre câble ou choisissez une fréquence plus basse.",
             "lowered": "Aucune image ne passait en {width} × {height} à {rate} Hz, les réglages de cet écran ont donc été baissés. Le câble ou le port HDMI est trop lent : essayez-en un autre, puis choisissez à nouveau cette résolution et cette fréquence.",
             "trial": "Garder ce réglage ? L'écran revient en arrière tout seul dans {count} seconde. | Garder ce réglage ? L'écran revient en arrière tout seul dans {count} secondes.",
             "keep": "Garder",

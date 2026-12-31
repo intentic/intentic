@@ -12,14 +12,16 @@ let
   # engine and says what does. The four packages below brought it.
   #
   # Sound: PipeWire without ffmpeg, which it only used to play files from a terminal, and without AAC for headphones,
-  # which then take LDAC, aptX, LC3, Opus or SBC. Only what is named with it here is built again; a name bound here goes
-  # before the one in `pkgs`, also below `with pkgs`.
+  # which then take LDAC, aptX, LC3, Opus or SBC. Our patch tells programs of the channels surround on headphones has. Only
+  # what is named with it here is built again; a name bound here goes before the one in `pkgs`, also below `with pkgs`.
   pipewire = (pkgs.pipewire.override { inherit (pkgs) bluez; }).overrideAttrs (was: {
     buildInputs = lib.filter (p: !lib.elem (lib.getName p) [ "ffmpeg-headless" "fdk-aac" ]) was.buildInputs;
     mesonFlags = was.mesonFlags ++ map (o: lib.mesonEnable o false) [ "ffmpeg" "pw-cat-ffmpeg" "bluez5-codec-aac" "installed_tests" "docs" "man" ];
     outputs = lib.subtractLists [ "doc" "man" "installedTests" ] was.outputs;
+    patches = (was.patches or [ ]) ++ [ ./pipewire-channels.patch ];
   });
   wireplumber = pkgs.wireplumber.override { inherit pipewire; };
+  sound = import ./sound.nix { inherit pkgs; };
   # Flatpak was looked at for what its own programs are called over D-Bus, and brought a picture library that reads H.265.
   xdg-desktop-portal = (pkgs.xdg-desktop-portal.override { inherit pipewire; }).overrideAttrs (was: {
     buildInputs = lib.filter (p: lib.getName p != "flatpak") was.buildInputs;
@@ -89,10 +91,10 @@ let
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
   # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on. And the pointer
-  # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`). A picture of a window has
-  # nothing around that window.
+  # follows the hand more closely where the graphics chip is quick enough (`max_render_time auto`), and moves as smoothly on
+  # a screen of the second graphics card. A picture of a window has nothing around that window.
   sway = (pkgs.sway-unwrapped.override {
-    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ]; });
+    wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (was: { patches = (was.patches or [ ]) ++ [ ./wlroots-clock.patch ./wlroots-busy.patch ./wlroots-picture.patch ./wlroots-second-card.patch ]; });
   }).overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ./sway-pace.patch ./sway-again.patch ./sway-picture.patch ./sway-dark.patch ]; });
 
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
@@ -178,6 +180,8 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   bzip2 -dc ${ciscos} | sha256sum | cut -d ' ' -f 1 > $out/h264.sha256
   ln -s ${fonts} $out/fonts.conf
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
+  ln -s ${sound}/sound $out/sound
+  ln -s ${sound}/lib/ladspa $out/ladspa
   ln -s ${pkgs.xkeyboard_config}/share/X11/xkb $out/xkb
   ln -s ${pkgs.dbus}/share/dbus-1 $out/dbus
   ln -s ${lib.getBin pkgs.glib}/bin/gsettings $out/bin/gsettings

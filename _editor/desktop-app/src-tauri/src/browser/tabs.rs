@@ -72,6 +72,10 @@ pub struct Tab {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favicon: Option<String>,
     pub loading: bool,
+    /// Its site took a press for itself, and what that leads to is not there yet (page-looks' moves.ts). Nothing loads, so the
+    /// engine says nothing of it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub moving: bool,
     /// Where it set out for, until that address answers: what the address bar says it waits on, and since when.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub going: Option<Going>,

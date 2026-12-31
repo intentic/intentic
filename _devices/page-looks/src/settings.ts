@@ -40,6 +40,8 @@ export type Word =
     | { readonly say: `look`; readonly look: Look }
     | { readonly say: `open`; readonly url: string; readonly front: boolean }
     | { readonly say: `toward`; readonly url: string }
+    /** A press takes it on without loading, and what comes next is on its way, or is there (moves.ts). */
+    | { readonly say: `moves`; readonly on: boolean }
     /** A site that asked about cookies was told no. */
     | { readonly say: `refused` }
     /** The person pointed at this to have it out (hidden/picker.ts), or pressed Escape. */

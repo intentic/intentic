@@ -758,7 +758,29 @@
             "unmuteMicrophone": "Mikrofon wieder einschalten",
             "hearsThrough": "Aufnahme über",
             "noMicrophone": "Kein Mikrofon gefunden",
-            "microphoneDidntChange": "Das Mikrofon wurde nicht geändert"
+            "microphoneDidntChange": "Das Mikrofon wurde nicht geändert",
+            "effects": "Effekte",
+            "effectsDidntChange": "Der Effekt wurde nicht geändert",
+            "effect": {
+                "fuller": {
+                    "title": "Vollere Lautsprecher",
+                    "does": "Die eigenen Lautsprecher des PCs deuten Bass an, den sie nicht spielen können",
+                    "brings": "Vollerer Klang",
+                    "takes": "Nicht ganz das Original"
+                },
+                "even": {
+                    "title": "Gleichmäßige Lautstärke",
+                    "does": "Leise und laute Szenen rücken näher zusammen",
+                    "brings": "Gut verständliche Sprache",
+                    "takes": "Laute Szenen haben weniger Wucht"
+                },
+                "surround": {
+                    "title": "Raumklang",
+                    "does": "Filme und Spiele klingen rund um dich, mit Kopfhörern oder über einen Fernseher oder Receiver mit Raumklang",
+                    "brings": "Klang von allen Seiten",
+                    "takes": "Musik klingt mit Kopfhörern wie in einem Raum"
+                }
+            }
         },
         "power": {
             "title": "Akku",
@@ -797,6 +819,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Größe von Text und Apps",
             "percent": "{percent} %",
+            "halfColours": "Das HDMI-Kabel oder der Anschluss ist für {rate} Hz mit vollen Farbdetails zu langsam, deshalb kann kleiner farbiger Text hier weicher aussehen. Für volle Details probiere ein anderes Kabel oder wähle eine niedrigere Bildwiederholrate.",
             "lowered": "Bei {width} × {height} und {rate} Hz kam kein Bild an, deshalb wurde dieser Bildschirm heruntergestellt. Das HDMI-Kabel oder der Anschluss ist zu langsam: Probiere ein anderes Kabel oder einen anderen Anschluss und wähle Auflösung und Bildwiederholrate dann erneut.",
             "trial": "Beibehalten? Der Bildschirm wechselt in {count} Sekunde von selbst zurück. | Beibehalten? Der Bildschirm wechselt in {count} Sekunden von selbst zurück.",
             "keep": "Beibehalten",

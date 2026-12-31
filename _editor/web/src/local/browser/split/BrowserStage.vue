@@ -164,7 +164,7 @@ const marked = computed(() => {
 });
 /** The keyboard to the field that looks for words in tab `id`. */
 const focusFind = (id: number): void => paneOf(id)?.focusFind();
-defineExpose({ landing, focusFind });
+defineExpose({ landing, focusFind, tabs, shares });
 </script>
 
 <template>

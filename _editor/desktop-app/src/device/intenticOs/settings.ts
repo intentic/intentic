@@ -94,8 +94,14 @@ export const loadMicrophone = async (): Promise<void> => {
 
 /** The screens; not while a change of one is being made, whose own read says what came of it. */
 export const loadDisplays = async (): Promise<void> => {
-    if (displayChanging.value === undefined) {
-        await readInto(`screens`, osDisplayList, displays, displayError);
+    if (displayChanging.value !== undefined) {
+        return;
+    }
+    const before = hasHalfColours(trial?.output);
+    await readInto(`screens`, osDisplayList, displays, displayError);
+    // Until now it was black (ic's os/display/link.blood finds that out), so there was nothing to say yes to.
+    if (trial !== undefined && !before && hasHalfColours(trial.output)) {
+        startTrial(trial);
     }
 };
 
@@ -233,6 +239,15 @@ interface Trial {
 
 let trial: Trial | undefined;
 
+const hasHalfColours = (output: string | undefined): boolean => displays.value?.outputs.find((each) => each.name === output)?.halfColours === true;
+
+/** Give the reader the whole time to keep a change. */
+const startTrial = ({ output, mode, scale, timer }: Readonly<Omit<Trial, `timer`> & Partial<Trial>>): void => {
+    clearTimeout(timer);
+    trial = { output, mode, scale, timer: setTimeout(() => void undoDisplay(), DISPLAY_TRIAL_MS) };
+    displayTrial.value = { output, endsAt: Date.now() + DISPLAY_TRIAL_MS };
+};
+
 const applyDisplay = async (output: string, change: Readonly<DisplayChange>): Promise<boolean> => {
     displayChanging.value = output;
     displayError.value = undefined;
@@ -294,8 +309,7 @@ export const setDisplay = async (output: string, change: Readonly<DisplayChange>
     if (mode === undefined && scale === undefined) {
         return;
     }
-    trial = { output, mode, scale, timer: setTimeout(() => void undoDisplay(), DISPLAY_TRIAL_MS) };
-    displayTrial.value = { output, endsAt: Date.now() + DISPLAY_TRIAL_MS };
+    startTrial({ output, mode, scale });
 };
 
 /* THE KEYBOARD. */

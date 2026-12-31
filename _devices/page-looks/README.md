@@ -1,6 +1,6 @@
 # @intentic/page-looks
 
-The scripts the desktop app's browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, tells sites that ask about cookies no, opens links beside the page, reads the site's shortcuts for the browser's bar, puts the page into another language once the person asked, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
+The scripts the desktop app's browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, tells sites that ask about cookies no, opens links beside the page, says when a press takes a site on without loading, reads the site's shortcuts for the browser's bar, puts the page into another language once the person asked, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
 
 The Desktop app puts the built files into each page before the site's own scripts, the first in a world the page cannot see. Which requests and cookies to block is the app's job.
 
@@ -34,6 +34,7 @@ The Desktop app puts the built files into each page before the site's own script
 - [src/translate/lines.ts](src/translate/lines.ts): what of a page is translated together, and what stays.
 - [src/bar/shortcuts.ts](src/bar/shortcuts.ts): the shortcuts a site's manifest names.
 - [src/disguise/disguise.ts](src/disguise/disguise.ts): what a site is told of the computer, and how that is taken back.
+- [src/moves.ts](src/moves.ts): a press a site takes for itself, until what it leads to is there.
 - [src/hidden/picker.ts](src/hidden/picker.ts): picking what to hide on a page, and [src/hidden/naming.ts](src/hidden/naming.ts): how that is found again.
 - [src/playing/playing.ts](src/playing/playing.ts): what plays on a page, and when a track broke off by itself.
 - [src/playing/small.ts](src/playing/small.ts): which video goes on in a small window.

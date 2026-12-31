@@ -155,13 +155,25 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 
 ## Screens on HDMI
 
-- 4K at 60 Hz needs a cable and a port for 18 Gbit/s. With a slower one the screen stays black while the driver and sway both report a good link. [ic's link task](../ic/src/os/display/link.blood) asks the screen itself, over the wires its EDID comes on, and shows a slower mode when no picture gets through. The mode the owner chose stays in the settings.
+- 4K at 60 Hz needs a cable and a port for 18 Gbit/s. With a slower one the screen stays black while the driver and sway both report a good link. [ic's link task](../ic/src/os/display/link.blood) asks the screen itself, over the wires its EDID comes on. When no picture gets through, it has the colours of four pixels sent as one, which takes half the signal, and only then a slower mode. The mode the owner chose stays in the settings.
+- Only NVIDIA's driver can be told to halve the colours, with [our patch](kernel/nvidia/03-halve-the-colours-for-a-slow-cable.patch). On other cards the slower mode comes at once.
 - NVIDIA's driver leaves open whether a TV may cut the edges off, and many then do. [Our patch](kernel/nvidia/02-cut-nothing-off-on-a-tv.patch) says no, as Linux says for every other card.
 - NVIDIA's I²C adapters answer single-byte reads only. A write and a read in one transfer give the same wrong byte each time.
 
-## The pointer at 60 Hz
+## The pointer
 
-`max_render_time 8` halves how far the pointer trails the hand, but on a slow graphics chip it halves the frame rate too. [nix/sway-pace.patch](nix/sway-pace.patch) adds `auto`, which uses it only while pictures are quick to draw. `swaymsg -t get_outputs` shows what holds right now: 8, or 0 for off. Above 111 Hz it is always off.
+- A picture drawn late in a refresh has a newer pointer in it, but one that is late misses the refresh. [nix/sway-pace.patch](nix/sway-pace.patch) adds `max_render_time auto`, which takes the latest start that the screen's own pictures are quick enough for: 8, 12, 16 or 24 ms before the refresh. `swaymsg -t get_outputs` shows which holds right now, 0 for none. Above 111 Hz it is always off.
+- A laptop's HDMI port is often on the other graphics card than the one that draws. NVIDIA's shows a pointer of its own only from plain memory, which wlroots does not try, so each move of the hand copied a whole 4K picture. [nix/wlroots-second-card.patch](nix/wlroots-second-card.patch) tries it, and copies only what changed ([measured](test/measured.md#the-pointer-on-a-tv)).
+
+## Sound
+
+- What is played reaches the output unchanged until the owner turns something on in **System settings ▸ Sound**. The filters run inside the output's own node, put there by [our WirePlumber script](image/desktop/usr/lib/os/sound/wireplumber/scripts/intentic-sound.lua). So there is no second output to choose, and the volume works on what comes out of them. A fault in the script costs the effects, not the sound.
+- [sound/finish.c](sound/finish.c) is the filter for **Fuller speakers** and **Even loudness**, with a limiter behind both. It may not allocate, wait or make a system call while it runs.
+- **Surround sound** gives headphones eight channels and plays each from its own place in a small room. [sound/room.py](sound/room.py) makes that room from measurements of an artificial head (SADIE II, University of York, Apache 2.0). A new set of measurements needs a licence that lets us ship it. Over HDMI, a TV that says it takes six channels or more is sent them.
+- A sandbox has a stereo pipe to the speakers, and with surround on a second one of eight channels ([ic's os/screen/sound.blood](../ic/src/os/screen/sound.blood)). A game asks how many speakers there are as it starts, so start it again after a change.
+- No Dolby or DTS: both need a licence, and what they carry reaches a TV as plain channels.
+- The session's programs may ask to go before others ([base/session.blood](base/session.blood)). Without that the sound server and sway were refused it, and a busy processor made both stutter.
+- What we checked by measurement is in [measured](test/measured.md#sound).
 
 ## Games
 

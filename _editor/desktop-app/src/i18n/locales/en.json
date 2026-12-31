@@ -758,7 +758,29 @@
             "unmuteMicrophone": "Turn the microphone back on",
             "hearsThrough": "Listens through",
             "noMicrophone": "No microphone found",
-            "microphoneDidntChange": "The microphone didn't change"
+            "microphoneDidntChange": "The microphone didn't change",
+            "effects": "Effects",
+            "effectsDidntChange": "The effect didn't change",
+            "effect": {
+                "fuller": {
+                    "title": "Fuller speakers",
+                    "does": "The PC's own speakers hint at bass they can't play",
+                    "brings": "Fuller sound",
+                    "takes": "Not quite the original"
+                },
+                "even": {
+                    "title": "Even loudness",
+                    "does": "Quiet and loud scenes come closer together",
+                    "brings": "Speech you can follow",
+                    "takes": "Less punch in loud scenes"
+                },
+                "surround": {
+                    "title": "Surround sound",
+                    "does": "Films and games play all around you, on headphones or a surround TV or receiver",
+                    "brings": "Sound from every side",
+                    "takes": "Music on headphones sounds like it's in a room"
+                }
+            }
         },
         "power": {
             "title": "Battery",
@@ -797,6 +819,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Size of text and apps",
             "percent": "{percent}%",
+            "halfColours": "The HDMI cable or port is too slow for {rate} Hz in full colour detail, so small coloured text can look softer here. For full detail, try another cable, or pick a lower rate.",
             "lowered": "No picture came through at {width} × {height} and {rate} Hz, so this screen was turned down. The HDMI cable or port is too slow: try another, then pick that resolution and rate again.",
             "trial": "Keep this? The screen goes back by itself in {count} second. | Keep this? The screen goes back by itself in {count} seconds.",
             "keep": "Keep",

@@ -70,6 +70,8 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Inputs { json } => ic.os.sound.inputs(json)?,
             .Input { id } => ic.os.sound.input(id)?,
             .SetInput { volume, mute, unmute, json } => ic.os.sound.set_input(change(volume, mute, unmute, json))?,
+            .Effects { json } => ic.os.sound.effects(json)?,
+            .SetEffects { fuller, even, surround, json } => ic.os.sound.set_effects(ic.os.sound.Effects { fuller, even, surround }, json)?,
         },
         .Power(power) => match power {
             .Status { json } => ic.os.power.status(json)?,

@@ -1,0 +1,28 @@
+Headphones with surround on are an output of eight channels, and programs are told so. What it is for is in
+../README.md, "Sound".
+
+--- a/src/modules/module-protocol-pulse/collect.c
++++ b/src/modules/module-protocol-pulse/collect.c
+@@ -313,6 +313,22 @@
+ 	}
+ 	collect_device_info(o, card, &di, monitor, defs);
+ 
++	/* INTENTIC OS: AN OUTPUT THAT TAKES MORE THAN ITS DEVICE PLAYS. Headphones with surround on have eight channels to play
++	 * into, and a filter inside the output makes the two of them it sends on. What the device can play is all that is looked
++	 * at here, so a program was told of two and mixed the rest down itself. */
++	if (!stream && !monitor && direction == PW_DIRECTION_OUTPUT && info->n_input_ports == 8 && di.map.channels == 2) {
++		static const uint32_t all[8] = {
++			SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR, SPA_AUDIO_CHANNEL_FC, SPA_AUDIO_CHANNEL_LFE,
++			SPA_AUDIO_CHANNEL_RL, SPA_AUDIO_CHANNEL_RR, SPA_AUDIO_CHANNEL_SL, SPA_AUDIO_CHANNEL_SR,
++		};
++		uint32_t i;
++		for (i = 0; i < 8; i++) {
++			di.map.map[i] = all[i];
++			di.volume_info.volume.values[i] = di.volume_info.volume.values[i % 2];
++		}
++		di.map.channels = di.ss.channels = di.volume_info.volume.channels = 8;
++	}
++
+ 	di.state = node_state(info->state);
+ 	/* running sink/source that is not linked is reported as idle */
+ 	if (!stream && di.state == STATE_RUNNING &&

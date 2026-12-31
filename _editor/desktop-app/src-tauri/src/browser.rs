@@ -1101,7 +1101,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             }
             Word::Icon(icon) => tab.favicon = (!icon.is_empty()).then_some(icon),
             Word::Going(url) => {
-                tab.loading = true;
+                (tab.loading, tab.moving) = (true, false);
                 tab.going = Some(Going { url, since: now() });
                 if let Some(find) = &mut tab.find {
                     find.stale = true;
@@ -1114,7 +1114,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 // Still going when it ends, it came to no page: a download, or an address that was refused.
                 is_whole = tab.loading && !loading && tab.going.is_none();
                 tab.going = None;
-                tab.loading = loading;
+                (tab.loading, tab.moving) = (loading, false);
                 tab.crashed &= !loading;
                 // A page anew says what it has there anew: until it does, a press would go to a page that is gone.
                 if is_own && loading {
@@ -1123,6 +1123,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             }
             Word::Crashed => {
                 (tab.crashed, tab.loading, tab.going) = (true, false, None);
+                tab.moving = false;
                 tab.find = None;
                 tab.bar.clear();
             }

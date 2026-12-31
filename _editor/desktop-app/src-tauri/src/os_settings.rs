@@ -81,6 +81,7 @@ const DISPLAY_LIST_ARGS: [&str; 4] = ["os", "display", "list", "--json"];
 const KEYBOARD_STATUS_ARGS: [&str; 4] = ["os", "keyboard", "status", "--json"];
 const KEYBOARD_LAYOUTS_ARGS: [&str; 4] = ["os", "keyboard", "layouts", "--json"];
 const SOUND_INPUTS_ARGS: [&str; 4] = ["os", "sound", "inputs", "--json"];
+const SOUND_EFFECTS_ARGS: [&str; 4] = ["os", "sound", "effects", "--json"];
 const POINTER_STATUS_ARGS: [&str; 4] = ["os", "pointer", "status", "--json"];
 const CLOCK_STATUS_ARGS: [&str; 4] = ["os", "clock", "status", "--json"];
 const TIME_ZONES_ARGS: [&str; 4] = ["os", "clock", "zones", "--json"];
@@ -230,6 +231,29 @@ pub fn sound_output_args(id: u32) -> Vec<String> {
 
 pub fn sound_input_args(id: u32) -> Vec<String> {
     owned(&["os", "sound", "input", &id.to_string()])
+}
+
+/// At least one of the three, each on or off.
+pub fn sound_set_effects_args(
+    fuller: Option<bool>,
+    even: Option<bool>,
+    surround: Option<bool>,
+) -> Result<Vec<String>, String> {
+    let mut args = owned(&["os", "sound", "set-effects"]);
+    for (flag, on) in [
+        ("--fuller", fuller),
+        ("--even", even),
+        ("--surround", surround),
+    ] {
+        if let Some(on) = on {
+            args.extend([flag.into(), if on { "on" } else { "off" }.into()]);
+        }
+    }
+    if args.len() == 3 {
+        return Err("a change of the sound's effects names one of them".into());
+    }
+    args.push("--json".into());
+    Ok(args)
 }
 
 /// At least one of the two: a mode the screen offers, and how much bigger everything is drawn.
@@ -523,6 +547,18 @@ impl Answer for SoundInputs {
     }
 }
 
+/// `ic os sound effects --json`, and what `ic os sound set-effects --json` says after a change: what is done to the sound
+/// on its way out, all of it off until somebody turns it on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundEffects {
+    pub fuller: bool,
+    pub even: bool,
+    pub surround: bool,
+}
+
+impl Answer for SoundEffects {}
+
 /// `ic os power status --json`: whether this machine has a battery, how full it is and whether it charges.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -566,6 +602,9 @@ pub struct Display {
     /// The mode it was set to, where no picture got through to it in that and it shows a slower one (ic's os/display/link.blood).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lowered_from: Option<Mode>,
+    /// It shows the mode it was set to with the colours of four pixels sent as one, for the same reason. There only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub half_colours: Option<bool>,
 }
 
 /// `ic os display list --json`: every screen, by the connector the other verbs name it by.
@@ -1019,6 +1058,28 @@ pub async fn os_sound_set_input(
 ) -> Result<Option<SoundInputs>, String> {
     intentic_os()?;
     let args = sound_set_input_args(volume, muted)?;
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
+}
+
+/// `ic os sound effects --json`. Null on a computer that is not Intentic OS.
+#[tauri::command]
+pub async fn os_sound_effects() -> Result<Option<SoundEffects>, String> {
+    if !os::is_intentic_os() {
+        return Ok(None);
+    }
+    off_thread(|image| read(image, &SOUND_EFFECTS_ARGS, READ_LIMIT, false)).await
+}
+
+/// `ic os sound set-effects [--fuller on|off] [--even on|off] [--surround on|off] --json`: all of them after, as
+/// [`os_sound_set`] answers.
+#[tauri::command]
+pub async fn os_sound_set_effects(
+    fuller: Option<bool>,
+    even: Option<bool>,
+    surround: Option<bool>,
+) -> Result<Option<SoundEffects>, String> {
+    intentic_os()?;
+    let args = sound_set_effects_args(fuller, even, surround)?;
     off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 
@@ -1877,10 +1938,24 @@ mod tests {
         );
         assert_eq!(DRIVES_LIST_ARGS, ["os", "drives", "list", "--json"]);
         assert_eq!(SOUND_INPUTS_ARGS, ["os", "sound", "inputs", "--json"]);
+        assert_eq!(SOUND_EFFECTS_ARGS, ["os", "sound", "effects", "--json"]);
         assert_eq!(POINTER_STATUS_ARGS, ["os", "pointer", "status", "--json"]);
         assert_eq!(CLOCK_STATUS_ARGS, ["os", "clock", "status", "--json"]);
         assert_eq!(TIME_ZONES_ARGS, ["os", "clock", "zones", "--json"]);
-        let cases: [Case; 26] = [
+        let cases: [Case; 27] = [
+            (
+                sound_set_effects_args(Some(true), None, Some(false)),
+                &[
+                    "os",
+                    "sound",
+                    "set-effects",
+                    "--fuller",
+                    "on",
+                    "--surround",
+                    "off",
+                    "--json",
+                ],
+            ),
             (Ok(sound_input_args(50)), &["os", "sound", "input", "50"]),
             (
                 sound_set_input_args(Some(70.2), Some(false)),
@@ -2185,6 +2260,7 @@ mod tests {
         assert!(sound_set_args(Some(-1.0), None).is_err());
         assert!(sound_set_args(Some(f64::NAN), None).is_err());
         assert!(sound_set_input_args(None, None).is_err());
+        assert!(sound_set_effects_args(None, None, None).is_err());
         for (device, tap, speed, acceleration) in [
             (PointerDevice::Touchpad, None, None, None),
             (PointerDevice::Touchpad, None, None, Some(false)),
@@ -2281,6 +2357,7 @@ mod tests {
         reads_as_printed::<KeyboardStatus>(&golden, "keyboardStatus");
         reads_as_printed::<KeyboardLayouts>(&golden, "keyboardLayouts");
         reads_as_printed::<SoundInputs>(&golden, "soundInputs");
+        reads_as_printed::<SoundEffects>(&golden, "soundEffects");
         reads_as_printed::<PointerStatus>(&golden, "pointerStatus");
         reads_as_printed::<power::PowerState>(&golden, "powerState");
         reads_as_printed::<games::Games>(&golden, "gamesStatus");

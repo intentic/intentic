@@ -13,6 +13,7 @@ import {
     icOsSoundSetInputArgs,
     icOsSoundOutputArgs,
     icOsSoundSetArgs,
+    icOsSoundSetEffectsArgs,
     icOsWifiConnectArgs,
     icOsWifiForgetArgs,
     IntenticOsDisplayListSchema,
@@ -24,6 +25,7 @@ import {
     IntenticOsKeyboardStatusSchema,
     IntenticOsNetworkStatusSchema,
     IntenticOsPowerStatusSchema,
+    IntenticOsSoundEffectsSchema,
     IntenticOsSoundInputsSchema,
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
@@ -114,6 +116,7 @@ test("every settings answer in the golden reads back field for field", () => {
         soundStatus: IntenticOsSoundStatusSchema,
         soundOutputs: IntenticOsSoundOutputsSchema,
         soundInputs: IntenticOsSoundInputsSchema,
+        soundEffects: IntenticOsSoundEffectsSchema,
         powerStatus: IntenticOsPowerStatusSchema,
         powerState: IntenticOsPowerStateSchema,
         lockStatus: IntenticOsLockStatusSchema,
@@ -192,6 +195,7 @@ test("a typed name or a negative number never reads as a flag, and a password ne
 });
 
 test("numbers reach ic as it takes them: a whole volume, a refresh rate to three places and no trailing zeros", () => {
+    expect(icOsSoundSetEffectsArgs({ even: true, surround: false })).toEqual(["os", "sound", "set-effects", "--even", "on", "--surround", "off", "--json"]);
     expect(icOsSoundSetArgs({ volume: 39.6, muted: false })).toEqual(["os", "sound", "set", "--volume", "40", "--unmute", "--json"]);
     expect(displayModeArg({ width: 2256, height: 1504, refresh: 59.9994 })).toBe("2256x1504@59.999");
     expect(displayModeArg({ width: 3840, height: 2160, refresh: 60 })).toBe("3840x2160@60");
@@ -262,6 +266,7 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsDriveFilesArgs("/dev/sda1", "--hidden"),
         () => icOsDriveFilesArgs("/dev/sda1", "a\0b"),
         () => icOsSoundSetInputArgs({}),
+        () => icOsSoundSetEffectsArgs({}),
         () => icOsPointerSetArgs("mouse", { tap: true }),
         () => icOsPointerSetArgs("touchpad", { acceleration: false }),
         () => icOsPointerSetArgs("mouse", {}),

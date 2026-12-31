@@ -2,9 +2,12 @@
 # sound: the sound server, and then what gives up when it is not there yet, so that a program can be shown the screen too.
 # Each is started again if it ends.
 keep=/usr/lib/os/desktop/keep
+# Our own filter for what plays, and the script that says which output gets it (../../../../../../sound/finish.c).
+export LADSPA_PATH=/usr/lib/os/programs/ladspa
 "$keep" pipewire &
 tries=0
 until [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || [ $((tries += 1)) -gt 500 ]; do sleep 0.02; done
+export XDG_DATA_DIRS="/usr/lib/os/sound:$XDG_DATA_DIRS"
 # Only WirePlumber needs this extra rule. ic writes compact JSON at each settings change.
 if grep -q '"hdmiAwake":true' /var/lib/intentic-os/games.json 2>/dev/null; then
     XDG_CONFIG_DIRS="/usr/lib/os/hdmi:${XDG_CONFIG_DIRS:-/etc/xdg}" "$keep" wireplumber &

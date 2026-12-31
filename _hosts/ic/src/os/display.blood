@@ -105,9 +105,17 @@ priv fn named(output: std.json.Value, path: str) -> std.json.Value {
     if text.is_empty() || text == "Unknown" { .Null } else { ic.json.str(text) }
 }
 
-/// `ic os display list --json` from sway's `get_outputs`. A screen that shows less than it was set to, since that got no
-/// picture through ([[ic.os.display.link]]), says the mode it had as `loweredFrom`.
-fn list_value(outputs: std.json.Value, lowered: [(str, Mode)] = []) -> std.json.Value {
+/// How a screen is shown since nothing better got a picture through ([[ic.os.display.link]]).
+@derive(Eq, Show)
+enum Less {
+    /// In a slower mode than this one, which it was set to.
+    Slower { than: Mode },
+    HalfColours,
+}
+
+/// `ic os display list --json` from sway's `get_outputs`. A screen that shows less than it was set to says the mode it had
+/// as `loweredFrom`, or that its colours are halves as `halfColours`.
+fn list_value(outputs: std.json.Value, less: [(str, Less)] = []) -> std.json.Value {
     let screens: Vec<std.json.Value> = []
     for output in ic.json.list(outputs, "") {
         if ic.json.flag(output, "/non_desktop") == .Some(true) { continue }
@@ -131,19 +139,29 @@ fn list_value(outputs: std.json.Value, lowered: [(str, Mode)] = []) -> std.json.
             ("name", ic.json.str(name)),
             ("scale", scale),
         ]
-        for one in lowered { if one.0 == name { fields.push(("loweredFrom", one.1.value())) } }
+        for one in less {
+            if one.0 != name { continue }
+            fields.push(match one.1 {
+                .Slower { than } => ("loweredFrom", than.value()),
+                .HalfColours => ("halfColours", ic.json.bool(true)),
+            })
+        }
         screens.push(ic.json.object(fields))
     }
     ic.json.object([("outputs", ic.json.items(screens))])
 }
 
-/// The screens that show less than they were set to, each with the mode it had.
-fn lowered(paths: ic.os.Paths, outputs: std.json.Value) -> Vec<(str, Mode)> needs { std.sys.Fs } {
-    let found: Vec<(str, Mode)> = []
+/// The screens that show less than they were set to.
+fn shown_less(paths: ic.os.Paths, outputs: std.json.Value) -> Vec<(str, Less)> needs { std.sys.Fs } {
+    let found: Vec<(str, Less)> = []
     for output in ic.json.list(outputs, "") {
         let .Some(name) = ic.json.text(output, "/name") else { continue }
         let .Some(now) = mode_in(ic.json.find(output, "/current_mode") ?? .Null) else { continue }
-        if ic.os.display.link.lowered_from(paths, name, now) is .Some(from) { found.push((name, from)) }
+        if ic.os.display.link.lowered_from(paths, name, now) is .Some(than) {
+            found.push((name, .Slower { than }))
+        } else if ic.os.display.link.halved(paths, name, now) {
+            found.push((name, .HalfColours))
+        }
     }
     found
 }
@@ -199,6 +217,7 @@ priv fn shows(screen: std.json.Value) -> str {
     if current is .Null { return "off" }
     let scale = if ic.json.number(screen, "/scale") is .Some(n) { scale_word(n) } else { "1" }
     let shown = "${said(current, "/width")}x${said(current, "/height")} at ${said(current, "/refresh")} Hz, scale $scale"
+    if ic.json.flag(screen, "/halfColours") == .Some(true) { return "$shown (no picture gets through with whole colours)" }
     let .Some(from) = ic.json.find(screen, "/loweredFrom") else { return shown }
     "$shown (no picture gets through at ${said(from, "/width")}x${said(from, "/height")} and ${said(from, "/refresh")} Hz)"
 }
@@ -213,7 +232,7 @@ pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     ic.os.sway.require_screen()?
     let outputs = ic.os.sway.get(ic.os.sway.require_socket()?, "get_outputs")?
-    let screens = list_value(outputs, lowered(ic.os.Paths.here(), outputs))
+    let screens = list_value(outputs, shown_less(ic.os.Paths.here(), outputs))
     if json {
         ic.os.emit_json(screens)
         return

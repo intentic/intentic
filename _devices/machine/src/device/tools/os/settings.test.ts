@@ -53,6 +53,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
     os_sound_set: { volume: 20 },
     os_sound_output: { id: 58 },
     os_sound_input_set: { muted: true },
+    os_sound_effects_set: { surround: true },
     os_display_set: { output: "DP-2", scale: 1.5 },
     os_keyboard_set: { layout: "de" },
     os_pointer_set: { device: "touchpad", tap: true },
@@ -112,6 +113,7 @@ test("a value that is no name, level or path here is refused before ic is asked,
     for (const [name, args] of [
         ["os_sound_set", {}],
         ["os_sound_input_set", {}],
+        ["os_sound_effects_set", {}],
         ["os_display_set", { output: "DP-2" }],
         ["os_pointer_set", { device: "mouse" }],
         ["os_games_set", {}],
@@ -173,6 +175,15 @@ test("a microphone is picked before its level is set, so the level is the picked
     const gone = fakeIc({ code: 1, output: "error: no microphone 61" });
     await expect(soundInputSet({ id: 61, volume: 80 }, scopes(), gone.deps)).rejects.toThrow("error: no microphone 61");
     expect(gone.asked).toHaveLength(1);
+});
+
+test("only the effects named are changed, and the answer is all of them after", async () => {
+    const after = golden("soundEffects");
+    const ic = fakeIc(printed(after));
+    const tools = new Map(toolsOver(ic.deps).map((entry) => [entry.name, entry]));
+    const said = saidBy((await tools.get("os_sound_effects_set")?.call({ even: true, surround: false }, scopes())) ?? {});
+    expect(JSON.parse(said)).toEqual(after);
+    expect(ic.asked.map((asked) => asked.args.join(" "))).toEqual(["os sound set-effects --even on --surround off --json"]);
 });
 
 test("a layout search takes a code typed whole as that code alone, and anything else in every name, case and accents aside", () => {

@@ -107,6 +107,9 @@ const held = computed(() => displayChanging.value !== undefined);
                         })
                     }}
                 </Notice>
+                <Notice v-else-if="display.halfColours" tone="info" class="m-2 text-xs">
+                    {{ t(`desktop.os.display.halfColours`, { rate: rateLabelOf(display.current.refresh) }) }}
+                </Notice>
                 <Row v-if="brightness?.panel === display.name" :title="t(`desktop.os.brightness.title`)">
                     <template #control><BrightnessSlider class="w-60 max-w-full" /></template>
                 </Row>

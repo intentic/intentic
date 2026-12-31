@@ -61,6 +61,7 @@ import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPres
 import PageAsking from "./PageAsking.vue";
 import PageBusy from "./PageBusy.vue";
 import PageHiding from "./PageHiding.vue";
+import PageLine from "./PageLine.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
 import PageSharing from "./PageSharing.vue";
@@ -535,6 +536,7 @@ onBeforeUnmount(() => {
                     :value="held.shown.value ?? (active?.program === undefined ? addressShown(active?.url ?? ``) : ``)"
                     :passes="passes"
                     :page="page"
+                    line-elsewhere
                     :unproven="active?.unproven"
                     :dangerous="active?.dangerous"
                     :kind="ownIcon"
@@ -740,6 +742,7 @@ onBeforeUnmount(() => {
         <PageSharing v-for="one in state?.sharing ?? []" :key="one.tab" :host="host" :sharing="one" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
+        <PageLine :tabs="stage?.tabs ?? []" :shares="stage?.shares ?? []" />
         <BrowserStage
             ref="stage"
             :host="host"

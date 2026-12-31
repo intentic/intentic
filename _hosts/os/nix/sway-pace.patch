@@ -1,6 +1,7 @@
-`max_render_time auto`: a picture is drawn 8 ms before a refresh, so that the pointer in it is newer, for as long as the pictures are
-quick to draw. The numbers and the reasons are at output.c's pace_set().
+`max_render_time auto`: a picture is drawn a few ms before a refresh, so that the pointer in it is newer, for as long as the pictures are
+quick to draw. The numbers and the reasons are at output.c's PACE_STEPS.
 
+diff --git a/include/sway/config.h b/include/sway/config.h
 --- a/include/sway/config.h
 +++ b/include/sway/config.h
 @@ -1,6 +1,7 @@
@@ -11,7 +12,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  #include <stdint.h>
  #include <string.h>
  #include <time.h>
-@@ -273,6 +274,9 @@
+@@ -273,6 +274,9 @@ enum color_profile {
  	COLOR_PROFILE_TRANSFORM_WITH_DEVICE_PRIMARIES, // create transform from wlr_output
  };
  
@@ -21,7 +22,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  /**
   * Size and position configuration for a particular output.
   *
-@@ -291,7 +295,7 @@
+@@ -291,7 +295,7 @@ struct output_config {
  	enum scale_filter_mode scale_filter;
  	int32_t transform;
  	enum wl_output_subpixel subpixel;
@@ -30,9 +31,10 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	int adaptive_sync;
  	enum render_bit_depth render_bit_depth;
  	enum color_profile color_profile;
+diff --git a/include/sway/output.h b/include/sway/output.h
 --- a/include/sway/output.h
 +++ b/include/sway/output.h
-@@ -70,6 +70,18 @@
+@@ -70,6 +70,19 @@ struct sway_output {
  	int max_render_time; // In milliseconds
  	struct wl_event_source *repaint_timer;
  
@@ -43,7 +45,8 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
 +		bool drawn; // the timer holds one that was not looked at
 +		bool waited, late; // that one was held back for `due`, and came after it
 +		struct timespec due;
-+		uint32_t slow; // a bit for each of the last 32 pictures
++		int64_t took[32]; // the last pictures since max_render_time changed, in ns
++		int seen; // how many those are, and 32 to 63 once the first of them are written over
 +		int unread; // how many in a row the driver did not tell of
 +		int64_t since, again_after; // in ms: when max_render_time last changed, and how long it is left off at least
 +	} pace;
@@ -51,7 +54,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	bool allow_tearing;
  	bool hdr;
  };
-@@ -118,6 +130,12 @@
+@@ -118,6 +131,12 @@ void output_disable(struct sway_output *output);
  
  struct sway_workspace *output_get_active_workspace(struct sway_output *output);
  
@@ -64,9 +67,10 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  // Has the windows go on that a lock or a dark screen hides.
  void output_keep_unseen_drawing(void);
  
+diff --git a/sway/commands/output/max_render_time.c b/sway/commands/output/max_render_time.c
 --- a/sway/commands/output/max_render_time.c
 +++ b/sway/commands/output/max_render_time.c
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,8 @@ struct cmd_results *output_cmd_max_render_time(int argc, char **argv) {
  	int max_render_time;
  	if (!strcmp(*argv, "off")) {
  		max_render_time = 0;
@@ -75,9 +79,10 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	} else {
  		char *end;
  		max_render_time = strtol(*argv, &end, 10);
+diff --git a/sway/config/output.c b/sway/config/output.c
 --- a/sway/config/output.c
 +++ b/sway/config/output.c
-@@ -684,7 +684,12 @@
+@@ -684,7 +684,12 @@ static bool finalize_output_config(struct output_config *oc, struct sway_output
  	}
  	output->color_transform = config_applied->color_transform;
  
@@ -91,26 +96,31 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	output->allow_tearing = oc && oc->allow_tearing > 0;
  	output->hdr = applied->image_description != NULL;
  
+diff --git a/sway/desktop/output.c b/sway/desktop/output.c
 --- a/sway/desktop/output.c
 +++ b/sway/desktop/output.c
-@@ -267,6 +267,101 @@
+@@ -267,6 +267,140 @@ static bool output_can_tear(struct sway_output *output) {
  	return false;
  }
  
 +// INTENTIC OS: THE POINTER IS AS NEAR THE HAND AS THE GRAPHICS CHIP ALLOWS. Drawn right after a refresh, a picture waits a
-+// whole one to be shown, and the pointer in it with it. `max_render_time 8` draws it 8 ms before the next instead, which
-+// halves that at 60 Hz. But where a picture takes longer than that, every other refresh is missed and the whole screen goes
-+// at half its pace. So `max_render_time auto` waits only for as long as the pictures are quick to draw and arrive in time.
-+static const int PACE_MS = 8;
-+// It begins with pictures quicker than the first and ends with ones slower than the second, so that it does not go back and
-+// forth. On an Intel laptop chip, pictures of 6 ms still arrived in time and those of 8 did not.
-+static const int64_t PACE_QUICK_NS = 3000000;
-+static const int64_t PACE_SLOW_NS = 5000000;
-+// One slow picture now and then is nobody's fault. This many of the last 32 end it, and keep it from beginning.
++// whole one to be shown, and the pointer in it with it: 17 ms at 60 Hz, 33 ms on a TV that gets 30 pictures a second.
++// `max_render_time 8` draws it 8 ms before the next instead. But where a picture takes longer than that, every other refresh
++// is missed and the whole screen goes at half its pace. So `max_render_time auto` waits only for as long as the pictures
++// arrive in time, and draws a little earlier when they do not: it goes up these steps, in ms, and past the last to not
++// waiting at all.
++static const int PACE_STEPS[] = {8, 12, 16, 24};
++static const size_t PACE_STEPS_LEN = sizeof(PACE_STEPS) / sizeof(PACE_STEPS[0]);
++// A step is taken with pictures quicker than it by the first and left with ones that are not by the second, so that it does
++// not go back and forth. On an Intel laptop chip, pictures of 6 ms still arrived in time for 8 and those of 8 did not.
++static const int64_t PACE_QUICK_NS = 5000000;
++static const int64_t PACE_SLOW_NS = 3000000;
++// One slow picture now and then is nobody's fault. This many of the last 32 count.
 +static const int PACE_SLOW_MANY = 3;
++static const int PACE_SEEN_MANY = 32;
 +// A driver that has a clock and never tells the time is not asked for ever: wlroots writes an error down each time.
 +static const int PACE_UNREAD_MANY = 32;
-+// How long it is left off: twice as long each time it did not last.
++// How long it stays where it went to: twice as long each time the step before did not last.
 +static const int64_t PACE_AGAIN_MS = 1000;
 +static const int64_t PACE_AGAIN_MOST_MS = 60000;
 +static const int64_t PACE_LASTED_MS = 10000;
@@ -119,16 +129,34 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
 +	struct timespec now;
 +	clock_gettime(CLOCK_MONOTONIC, &now);
 +	output->pace.since = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-+	// Each value is judged by pictures of its own: waiting is good until shown bad, and the other way round.
-+	output->pace.slow = max_render_time ? 0 : UINT32_MAX;
++	// Each value is judged by pictures of its own.
++	output->pace.seen = 0;
 +	output->max_render_time = max_render_time;
 +	sway_log(SWAY_DEBUG, "%s: max_render_time auto is %d now", output->wlr_output->name, max_render_time);
 +}
 +
++// Whether a step is one for this screen: shorter than a refresh, and at least a third of it. Less would gain little there,
++// and each time it was too little a picture that stays for 33 ms would stay for 67.
++static bool pace_fits(struct sway_output *output, int step) {
++	int64_t refresh = output->wlr_output->refresh; // in mHz
++	return refresh > 0 && refresh * (step + 1) < 1000000 && refresh * step * 3 >= 1000000;
++}
++
++// Whether too many of the last pictures took so long that less than `spare` was left of the step.
++static bool pace_exceeds(struct sway_output *output, int step, int64_t spare) {
++	int many = 0;
++	for (int i = 0; i < MIN(output->pace.seen, PACE_SEEN_MANY); ++i) {
++		many += output->pace.took[i] > (int64_t)step * 1000000 - spare;
++	}
++	return many >= PACE_SLOW_MANY;
++}
++
 +void output_pace(struct sway_output *output) {
 +	// On a screen of more than 111 Hz there is nothing to wait for, and nothing is to be known without a clock in the driver.
-+	int64_t refresh = output->wlr_output->refresh; // in mHz
-+	bool on = output->wlr_output->enabled && refresh > 0 && refresh * (PACE_MS + 1) < 1000000;
++	bool on = false;
++	for (size_t i = 0; i < PACE_STEPS_LEN; ++i) {
++		on = on || (output->wlr_output->enabled && pace_fits(output, PACE_STEPS[i]));
++	}
 +	if (on && !output->pace.on) {
 +		struct wlr_render_timer *timer = wlr_render_timer_create(output->wlr_output->renderer);
 +		on = timer != NULL;
@@ -136,7 +164,9 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
 +			wlr_render_timer_destroy(timer);
 +		}
 +	}
-+	if (!on || !output->pace.on) {
++	// Another mode is another screen: what was right for 60 Hz may be longer than a refresh now, or too little of one.
++	bool other = output->max_render_time != 0 && !pace_fits(output, output->max_render_time);
++	if (!on || !output->pace.on || other) {
 +		output->pace.again_after = PACE_AGAIN_MS;
 +		output->pace.unread = 0;
 +		pace_set(output, 0);
@@ -166,22 +196,37 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
 +		pace_set(output, 0);
 +		return;
 +	}
-+	bool waits = output->max_render_time != 0;
-+	bool slow = output->pace.late || took < 0 || took > (waits ? PACE_SLOW_NS : PACE_QUICK_NS);
-+	output->pace.slow = output->pace.slow << 1 | slow;
-+	bool too_slow = __builtin_popcount(output->pace.slow) >= PACE_SLOW_MANY;
-+	if (waits != too_slow) {
-+		return;
++	int step = output->max_render_time;
++	if (took < 0 || output->pace.late) {
++		// All that is known is that it was too long: another card may have had to take it over.
++		took = MAX(took, (int64_t)(step ? step : PACE_STEPS[PACE_STEPS_LEN - 1]) * 1000000);
 +	}
++	output->pace.took[output->pace.seen % PACE_SEEN_MANY] = took;
++	output->pace.seen = output->pace.seen + 1 < 2 * PACE_SEEN_MANY ? output->pace.seen + 1 : PACE_SEEN_MANY;
++
 +	struct timespec now;
 +	clock_gettime(CLOCK_MONOTONIC, &now);
 +	int64_t held = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 - output->pace.since;
-+	if (waits) {
++	if (step != 0 && pace_exceeds(output, step, PACE_SLOW_NS)) {
++		int next = 0;
++		for (size_t i = 0; i < PACE_STEPS_LEN && next == 0; ++i) {
++			if (PACE_STEPS[i] > step && pace_fits(output, PACE_STEPS[i]) && !pace_exceeds(output, PACE_STEPS[i], PACE_SLOW_NS)) {
++				next = PACE_STEPS[i];
++			}
++		}
 +		output->pace.again_after = held >= PACE_LASTED_MS ? PACE_AGAIN_MS :
 +			MIN(output->pace.again_after * 2, PACE_AGAIN_MOST_MS);
-+		pace_set(output, 0);
-+	} else if (held >= output->pace.again_after) {
-+		pace_set(output, PACE_MS);
++		pace_set(output, next);
++	} else if (output->pace.seen >= PACE_SEEN_MANY && held >= output->pace.again_after) {
++		for (size_t i = 0; i < PACE_STEPS_LEN; ++i) {
++			if (step != 0 && PACE_STEPS[i] >= step) {
++				break;
++			}
++			if (pace_fits(output, PACE_STEPS[i]) && !pace_exceeds(output, PACE_STEPS[i], PACE_QUICK_NS)) {
++				pace_set(output, PACE_STEPS[i]);
++				break;
++			}
++		}
 +	}
 +}
 +
@@ -195,7 +240,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  static int output_repaint_timer_handler(void *data) {
  	struct sway_output *output = data;
  
-@@ -279,6 +374,7 @@
+@@ -279,6 +413,7 @@ static int output_repaint_timer_handler(void *data) {
  
  	struct wlr_scene_output_state_options opts = {
  		.color_transform = output->color_transform,
@@ -203,7 +248,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	};
  
  	struct wlr_scene_output *scene_output = output->scene_output;
-@@ -305,6 +401,8 @@
+@@ -305,6 +440,8 @@ static int output_repaint_timer_handler(void *data) {
  
  	if (!wlr_output_commit_state(output->wlr_output, &pending)) {
  		sway_log(SWAY_ERROR, "Page-flip failed on output %s", output->wlr_output->name);
@@ -212,7 +257,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	}
  	wlr_output_state_finish(&pending);
  	return 0;
-@@ -317,6 +415,9 @@
+@@ -317,6 +454,9 @@ static void handle_frame(struct wl_listener *listener, void *user_data) {
  		return;
  	}
  
@@ -222,7 +267,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  	// Compute predicted milliseconds until the next refresh. It's used for
  	// delaying both output rendering and surface frame callbacks.
  	int msec_until_refresh = 0;
-@@ -352,6 +453,7 @@
+@@ -352,6 +492,7 @@ static void handle_frame(struct wl_listener *listener, void *user_data) {
  			// as if we had only 7 msec, so that we don't accidentally delay
  			// more than necessary and miss a frame.
  			msec_until_refresh = nsec_until_refresh / 1000000;
@@ -230,7 +275,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  		}
  	}
  
-@@ -363,6 +465,7 @@
+@@ -363,6 +504,7 @@ static void handle_frame(struct wl_listener *listener, void *user_data) {
  		output_repaint_timer_handler(output);
  	} else {
  		output->wlr_output->frame_pending = true;
@@ -238,7 +283,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  		wl_event_source_timer_update(output->repaint_timer, delay);
  	}
  
-@@ -480,6 +583,7 @@
+@@ -480,6 +622,7 @@ static void begin_destroy(struct sway_output *output) {
  	wl_list_remove(&output->present.link);
  	wl_list_remove(&output->frame.link);
  	wl_list_remove(&output->request_state.link);
@@ -246,7 +291,7 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  
  	// Remove the scene_output first to ensure that the scene does not emit
  	// events for this output.
-@@ -521,6 +625,7 @@
+@@ -521,6 +664,7 @@ static void handle_present(struct wl_listener *listener, void *data) {
  
  	output->last_presentation = output_event->when;
  	output->refresh_nsec = output_event->refresh;
@@ -254,9 +299,10 @@ quick to draw. The numbers and the reasons are at output.c's pace_set().
  }
  
  static void handle_request_state(struct wl_listener *listener, void *data) {
+diff --git a/sway/server.c b/sway/server.c
 --- a/sway/server.c
 +++ b/sway/server.c
-@@ -207,6 +207,7 @@
+@@ -207,6 +207,7 @@ static void do_renderer_recreate(void *data) {
  
  	struct sway_output *output;
  	wl_list_for_each(output, &root->all_outputs, link) {

@@ -292,6 +292,8 @@ const COMMANDS: &[&str] = &[
     "os_sound_inputs",
     "os_sound_input",
     "os_sound_set_input",
+    "os_sound_effects",
+    "os_sound_set_effects",
     "os_display_list",
     "os_display_set",
     "os_brightness_status",

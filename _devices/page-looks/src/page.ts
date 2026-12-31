@@ -6,6 +6,7 @@ import { DarkPage } from "./dark/engine.js";
 import { type Gone, Hidden } from "./hidden/hidden.js";
 import { Picker } from "./hidden/picker.js";
 import { hearLinks } from "./links.js";
+import { Moves } from "./moves.js";
 import { Readable } from "./reading/readable.js";
 import { type Asked, darkFor, type Settings, type Word } from "./settings.js";
 import { type Came, Standing } from "./stands/standing.js";
@@ -120,6 +121,7 @@ const isTop = window.top === window;
 // A tab comes back as its own page was, not as the frames in it were.
 const standing = isTop ? new Standing(say) : undefined;
 const readable = isTop ? new Readable(say) : undefined;
+const moves = isTop ? new Moves((on) => say({ say: `moves`, on })) : undefined;
 const shortcuts = isTop ? new Shortcuts(say, fetchManifest) : undefined;
 const translating = isTop
     ? new Translating((turn, texts) => ask({ say: `translate`, turn, texts }, (body) => read<string[]>(body), TRANSLATES_MS))
@@ -297,6 +299,7 @@ const listen = (): void => {
     // Should that have been missed, once it is read.
     addEventListener(`pageshow`, beginAnew);
     hearAsked();
+    moves?.listen();
     standing?.listen();
     readable?.listen();
     writing?.listen();

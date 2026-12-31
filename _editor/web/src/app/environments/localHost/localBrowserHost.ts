@@ -137,6 +137,8 @@ export interface LocalBrowserTab {
     /** The site's icon, as a `data:` URL. */
     readonly favicon?: string;
     readonly loading: boolean;
+    /** Its site took a press for itself, and what that leads to is not there yet; nothing loads meanwhile. */
+    readonly moving?: boolean;
     /** Where it set out for, until that address answers, and since when. */
     readonly going?: { readonly url: string; readonly since: number };
     readonly back: boolean;

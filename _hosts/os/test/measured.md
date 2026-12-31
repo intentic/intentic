@@ -28,6 +28,36 @@ Two more runs, begun while another was still ending, made 337.7 and 258.6 and ar
 
 **With nearly every thread busy the game can stop.** Beside twelve such loops, 11 of the 12 threads, two runs of three went down to less than one picture a second and stayed there until they were stopped: one with Sandbox priority off, one with it on **Full-screen windows**. The third, with it on, made 220.1. While it stands still the graphics card is idle, sway does nothing, and the game's driver waits 3.8 seconds in `DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT` for each picture. Both stopped within their first 330 pictures. Later that day, with a TV on the NVIDIA card's HDMI port, three runs played for 27, 17 and 8 seconds and none stopped: a screen there has the card interrupt 30 times a second, which may be what frees it. The page does not say that a game runs beside a full processor.
 
+## The pointer on a TV
+
+The same laptop on a 3840×2160 TV at 29.97 Hz, on the NVIDIA card's HDMI port, while the Intel chip draws. A made-up mouse moves right at 800 points a second for 5 seconds, and what the card shows is read at each refresh. This is not on the page.
+
+| 31 December 2026 | Pictures of 150 | Longest time without a new one |
+| --- | --- | --- |
+| Before [our patch](../nix/wlroots-second-card.patch), pointer drawn into the picture | 128 | 563 ms |
+
+Beside that one there were nine gaps of 50 to 100 ms. The laptop's own screen had 654 pictures in as long, and none.
+
+## Sound
+
+Measured with tones and made-up speech and films in the image's own PipeWire 1.6.12, not by ear and not on a speaker. This is not on the page.
+
+| 31 December 2026 | Before | Now |
+| --- | --- | --- |
+| Music at 44.1 kHz on a 48 kHz output: lost at 19 and 20 kHz | 0.6 and 3 dB | nothing |
+| The same, false tones | -81 dB | -160 dB |
+| What that costs of one processor (Core Ultra 9 275HX) | 0.12% | 0.24% |
+| The same in a sandbox's own sound server: lost at 18 and 20 kHz | 2.7 and 8.6 dB | nothing |
+| The same, false tones | -44 to -63 dB | below -129 dB |
+| A very quiet tone (-88 dB) in 16 bits, false tones | -105 dB | -122 dB or less |
+| Threads of the sound server that go before others, on the laptop above | none | not measured yet |
+
+With nothing on, what comes out is what was sent, to the bit. With something on:
+
+- **Even loudness** on a made-up film: from the quietest scene to the loudest 26 dB before and 11 after. Speech rose from -32 to between -20 and -25 LUFS, explosions fell from -5 to -14.
+- **Surround sound** on headphones: each band within about 1 dB of the original, and as loud within 0.6 dB. The room is 6.4 dB below the sound itself and gone after 40 ms. Chromium's six channels each came from their own side.
+- The limiter lets nothing past -0.3 dB, between two samples too, and is 5.1 ms late. All of it takes under 1% of one processor.
+
 ## Memory
 
 [limits.json](limits.json), which every release is held to: what each part takes with nobody at the PC, without the file cache. The part without the desktop leaves out everything of the `session`.

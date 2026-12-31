@@ -758,7 +758,29 @@
             "unmuteMicrophone": "Włącz mikrofon z powrotem",
             "hearsThrough": "Słucha przez",
             "noMicrophone": "Nie znaleziono mikrofonu",
-            "microphoneDidntChange": "Mikrofon nie został zmieniony"
+            "microphoneDidntChange": "Mikrofon nie został zmieniony",
+            "effects": "Efekty",
+            "effectsDidntChange": "Efekt się nie zmienił",
+            "effect": {
+                "fuller": {
+                    "title": "Pełniejsze głośniki",
+                    "does": "Własne głośniki komputera sugerują basy, których nie potrafią zagrać",
+                    "brings": "Pełniejszy dźwięk",
+                    "takes": "Nie całkiem oryginał"
+                },
+                "even": {
+                    "title": "Równa głośność",
+                    "does": "Ciche i głośne sceny są bliżej siebie",
+                    "brings": "Wyraźna mowa",
+                    "takes": "Głośne sceny mają mniej siły"
+                },
+                "surround": {
+                    "title": "Dźwięk przestrzenny",
+                    "does": "Filmy i gry brzmią dookoła ciebie, w słuchawkach albo na telewizorze lub amplitunerze z dźwiękiem przestrzennym",
+                    "brings": "Dźwięk z każdej strony",
+                    "takes": "Muzyka w słuchawkach brzmi jak w pokoju"
+                }
+            }
         },
         "power": {
             "title": "Bateria",
@@ -797,6 +819,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Rozmiar tekstu i aplikacji",
             "percent": "{percent}%",
+            "halfColours": "Kabel lub port HDMI jest za wolny na {rate} Hz z pełnym odwzorowaniem kolorów, więc drobny kolorowy tekst może być tu mniej ostry. Aby odzyskać pełną ostrość, spróbuj innego kabla lub wybierz niższą częstotliwość.",
             "lowered": "Przy {width} × {height} i {rate} Hz obraz nie docierał, więc ustawienia tego ekranu obniżono. Kabel lub port HDMI jest za wolny: spróbuj innego i ponownie wybierz tę rozdzielczość i częstotliwość.",
             "trial": "Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundę. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundy. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekund.",
             "keep": "Zachowaj",
