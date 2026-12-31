@@ -119,6 +119,11 @@
     z-index: 5;
     padding-top: 0;
 }
+/* A queued message's edit door hangs one gutter past its group. Where the corner shares the reading column, reserve that
+   gutter too, or the door lands on New chat. */
+.chat-panel[data-chat-line="under"][data-line-opens] .chat-turns > .chat-line-opens:first-child > :first-child:not(.chat-stack) > .group {
+    margin-right: var(--chat-gutter);
+}
 /* Its time and its paperclip stand on its first line, or go down to the second, under the head, when the bubble is so wide
    that the head leaves them no room there; one over the other where the margin is too narrow for both. A percentage here is
    the bubble's own width, so the margin's sum is over 0 only then, and the factor makes it all or nothing. */
