@@ -158,7 +158,8 @@
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-pane::before,
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-title::before,
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::before,
-    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::after {
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::after,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .home-room [data-request] {
         background:
             linear-gradient(var(--sunset-chat-veil, rgb(23 28 41 / 0.9)), var(--sunset-chat-veil, rgb(23 28 41 / 0.9))),
             var(--sunset-pane-lo) url("/assets/wallpaper/dusk-ground.avif") center / cover no-repeat fixed;

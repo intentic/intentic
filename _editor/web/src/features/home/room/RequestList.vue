@@ -33,7 +33,7 @@ const loading = computed(() => conversation.transcript.loading.value);
                 <RouterLink
                     v-if="more"
                     :to="{ path: route.path, query: homeTalkQuery() }"
-                    :class="ui.textButton({ size: `xs` }, `home-tray self-center rounded-full px-3 py-1`)"
+                    :class="ui.chip({ float: true }, `self-center`)"
                     >{{ t(`home.room.earlier`) }}</RouterLink
                 >
                 <TransitionGroup
