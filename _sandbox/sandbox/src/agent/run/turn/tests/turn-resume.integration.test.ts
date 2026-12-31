@@ -15,7 +15,7 @@ import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-spe
 import { setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
 import { waitFor, SETTLES } from "@intentic/testing/bun";
 import { type PersistedAgent, sqliteAgentsStore } from "../../../../conversations/registry/agents-store.js";
-import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
+import { RUNTIME_ADAPTERS,PROVIDER_MODULES } from "../../../../runtimes/runtime-table.js";
 import { conversationsDbPath, openConversationsDb } from "../../../../store/conversations-db.js";
 import { fileHeldWakesStore } from "../../../../automations/held-wakes-store.js";
 import { fileAutomationsStore } from "../../../../automations/automations-store.js";
@@ -35,7 +35,6 @@ import { fileTranscriptRecord } from "../../../../sessions/transcript-record.js"
 import { fileSandboxSettingsStore } from "../../../../settings/settings-store.js";
 import { OUTAGE_MAX_ATTEMPTS, recordProviderFailure, recordProviderSuccess } from "../../../../usage/serviceability/provider-health.js";
 import { providerReadiness } from "../../../providers/provider-registry.js";
-import { PROVIDER_MODULES } from "../../../../runtimes/runtime-table.js";
 import { type JournalledTurn, MAX_PARKED_RESTORES, sqliteTurnJournal, type TurnJournal } from "../../../../store/journals/turn-journal.js";
 import { turnRunOf } from "../../../../conversations/actor/conversation-holdings.js";
 import { createDomainEvents } from "../../../../seams/domain-events.js";
