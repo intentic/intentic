@@ -15,8 +15,12 @@ import { type Asked, FAULTS_DIR, MODEL_PORT } from "./held-agents-model.testing.
 // program's in the same container.
 const tier = e2eTier("agents over a daemon that is killed (real container, real Claude Code, fake model)", { enabledBy: "INTENTIC_E2E" });
 
-// Runs until the test lets it go, so it is under way when the daemon dies.
+// Runs until the test lets it go, so it is under way when the daemon dies. An answer said over a time waits for the same
+// (held-agents-model.testing.ts).
 const HELD_UP = `while [ ! -e ${FAULTS_DIR}/go ]; do sleep 0.1; done`;
+// It names its timeout: without one it comes back after 20 seconds, still running (bin/tmux-run), and a daemon may take
+// longer than that to be back.
+const heldUp = (before: string, after: string): ScriptedStep => ({ call: { name: "Bash", args: { command: `${before}${HELD_UP}; ${after}`, timeout: 600_000 } } });
 const WORDS = Array.from({ length: 60 }, (_word, n) => `word${String(n)}`).join(" ");
 const QUESTION = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "Red", description: "r" }, { label: "Blue", description: "b" }] }] };
 
@@ -41,14 +45,14 @@ interface Case {
 const CASES: Record<string, Case> = {
     // The model is talking.
     streaming: {
-        script: [{ shell: "echo first" }, { text: `Starting. ${WORDS} END`, overMs: 12_000 }],
+        script: [{ shell: "echo first" }, { text: `Starting. ${WORDS} END`, overMs: 4_000 }],
         at: 1,
         rows: ["$ first", `Starting. ${WORDS} END`],
         asked: [0, 1, 1],
     },
     // A command of the CLI's own runs, in a namespace of the turn's own.
     command: {
-        script: [{ shell: `echo begin; ${HELD_UP}; echo end` }, { shell: "echo next" }, { text: "Both ran." }],
+        script: [heldUp("echo begin; ", "echo end"), { shell: "echo next" }, { text: "Both ran." }],
         at: 0,
         turn: { isolated: true },
         rows: ["$ begin\nend", "$ next", "Both ran."],
@@ -72,7 +76,7 @@ const CASES: Record<string, Case> = {
     },
     // Something was said into the turn, before and after.
     steered: {
-        script: [{ shell: `${HELD_UP}; echo heard` }, { text: "Heard both." }],
+        script: [heldUp("", "echo heard"), { text: "Heard both." }],
         at: 0,
         before: "steer:before please",
         after: "steer:after please",
@@ -80,7 +84,7 @@ const CASES: Record<string, Case> = {
         asked: [0, 1],
     },
     moved: {
-        script: [{ shell: `${HELD_UP}; echo never` }, { text: "Ran again." }],
+        script: [heldUp("", "echo never"), { text: "Ran again." }],
         at: 0,
         moved: true,
         rows: ["$ ", "notice: Sandbox back; picked up where it left off. Its background jobs ended.", "Ran again."],
@@ -174,12 +178,13 @@ describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: 
         return Object.fromEntries(lines.split("\n").map((line) => [line.split("-")[1]!, line.replace(/^\S+\s*/u, "")]));
     };
 
-    // The rows a window shows: the output of each step, and what was said by whom.
+    // The rows a window shows: the output of each step, and what was said by whom. How long a turn took is said of one
+    // over a minute, which a slow machine makes of any.
     const drawn = async (name: string): Promise<readonly string[]> => {
         const { messages } = await call<{ readonly messages: readonly TranscriptRow[] }>("GET", `/agents/${idOf(name)}/transcript`);
         return messages.slice(1).flatMap(({ role, text, tools = [] }) => [
             ...tools.map(({ content = [] }) => `$ ${content.map((part) => ("text" in part ? part.text : part.type)).join("")}`),
-            ...(text === "" ? [] : [role === "assistant" ? text : `${role}: ${text}`]),
+            ...(text === "" || (role === "notice" && text.startsWith("Took ")) ? [] : [role === "assistant" ? text : `${role}: ${text}`]),
         ]);
     };
 
@@ -206,8 +211,10 @@ describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: 
         }
 
         await endDaemon();
-        // The daemon answers a moment before it has gone on with each turn.
-        await until(async () => (await Promise.all(names.map(summary))).every(({ run }) => run !== undefined) || undefined, "every turn gone on with");
+        // The daemon answers a moment before it has gone on with each turn. One it runs again instead is held up by nothing, and
+        // may be over by the time it is looked at.
+        const goesOn = names.filter((name) => !moved.includes(name));
+        await until(async () => (await Promise.all(goesOn.map(summary))).every(({ run }) => run !== undefined) || undefined, "every turn gone on with", 60_000);
         // By the very agents that were at work, but for the one that could not be gone on with.
         const now = await until(async () => {
             const found = await agents();
@@ -215,6 +222,9 @@ describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: 
         }, "the agent that was not gone on with ended");
         expect(names.filter((name) => now[name] !== held[name])).toEqual(moved);
         await say("after");
+        // Taken by the daemon is not yet read by the agent: let go before it is, the step it was said in goes on without it.
+        await until(async () => (await inside(`grep -l "steer:after" /history/conversations/*/held-*/in.log || true`)) || undefined, "what was said after handed to the agent");
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
         await inside(`touch ${FAULTS_DIR}/go`);
         for (const name of names) {
             const { answer } = CASES[name]!;
@@ -223,7 +233,7 @@ describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: 
                 await call("POST", "/agent/reply", { requestId: card, ...answer });
             }
         }
-        await until(async () => (await Promise.all(names.map(summary))).every(({ run }) => run === undefined) || undefined, "every turn over", 60_000);
+        await until(async () => (await Promise.all(names.map(summary))).every(({ run, status }) => run === undefined && status !== "interrupted") || undefined, "every turn over", 60_000);
 
         const steps = await asked();
         for (const name of names) {
@@ -234,7 +244,11 @@ describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: 
         expect(steps.findLast((step) => step.case === "steered")?.steers).toEqual(["steer:before", "steer:after"]);
         // Nothing of them is left: no agent, no holder, no record, no log.
         await until(async () => (await inside("pgrep -f '^[^ ]*intentic-run-holder' || true")) === "" || undefined, "every holder gone");
-        expect(await inside("ls /run/intentic/held; ls -d /history/conversations/*/held-* /history/conversations/*/running-* 2>/dev/null || true")).toBe("");
+        // The daemon removes what a holder kept once that holder is gone.
+        await until(
+            async () => (await inside("ls /run/intentic/held; ls -d /history/conversations/*/held-* /history/conversations/*/running-* 2>/dev/null || true")) === "" || undefined,
+            "every record and log gone",
+        );
         // Six real turns over a daemon that takes seconds to come back, on a machine that may be building images beside it.
     }, 300_000);
 });

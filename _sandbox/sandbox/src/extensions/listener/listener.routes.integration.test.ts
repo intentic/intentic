@@ -461,7 +461,8 @@ describe("a message a person answers", () => {
         expect(pushed[0]?.[0].url).toContain("webchat:desk:visitor-1");
         expect(prompts).toEqual([]);
         expect(await listenerInboxRows(services)).toEqual([]);
-        expect((await services.senders.list("webchat")).map(({ id }) => id)).toEqual(["visitor-1"]);
+        // The roster is written after the answer.
+        await waitFor(async () => expect((await services.senders.list("webchat")).map(({ id }) => id)).toEqual(["visitor-1"]), SETTLES);
     });
 
     test("is not taken from somebody the owner blocked, nor on a chat that is off", async () => {

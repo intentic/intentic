@@ -41,6 +41,9 @@ export interface ScriptedStep {
     // Say it over this long, prose a word at a time: how a turn is caught while the model is talking. The Messages surface's
     // own; the others say it at once.
     readonly overMs?: number;
+    // With `overMs`: half of it said, the rest waits for this, with the pings a provider sends meanwhile. For a model that has
+    // to be talking still, however long the machine takes over what happens in between.
+    readonly until?: () => Promise<unknown>;
     /** Token counts for this step's `response.completed`. */
     readonly usage?: FakeUsage;
 }
@@ -79,9 +82,15 @@ const sendSse = (response: ServerResponse, frames: readonly SseFrame[]): void =>
 
 const WORDS = /\S+\s*/gu;
 
-const sendPaced = async (response: ServerResponse, frames: readonly SseFrame[], overMs: number): Promise<void> => {
+const PING_MS = 1_000;
+
+const sendPaced = async (response: ServerResponse, frames: readonly SseFrame[], overMs: number, until: ScriptedStep["until"]): Promise<void> => {
     response.writeHead(200, EVENT_STREAM);
-    for (const [event, data] of frames) {
+    for (const [at, [event, data]] of frames.entries()) {
+        if (until !== undefined && at === Math.floor(frames.length / 2)) {
+            const ping = setInterval(() => response.write(`event: ping\ndata: {"type":"ping"}\n\n`), PING_MS);
+            await until().finally(() => clearInterval(ping));
+        }
         response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
         await sleep(overMs / frames.length);
     }
@@ -208,11 +217,11 @@ const SURFACES: readonly (readonly [string, Surface])[] = [
         {
             read: anthropicRequest,
             send: (response, step, index) => {
-                const { overMs, usage = {} } = step;
+                const { overMs, until, usage = {} } = step;
                 if (overMs === undefined) {
                     sendSse(response, anthropicFrames(anthropicReply(step), index, usage));
                 } else {
-                    void sendPaced(response, anthropicFrames(anthropicReply(step), index, usage, (text) => text.match(WORDS) ?? [text]), overMs);
+                    void sendPaced(response, anthropicFrames(anthropicReply(step), index, usage, (text) => text.match(WORDS) ?? [text]), overMs, until);
                 }
             },
         },

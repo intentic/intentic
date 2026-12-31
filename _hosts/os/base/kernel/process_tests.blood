@@ -1,15 +1,21 @@
 namespace base
 
-/// For each thread of this process beside its first, whether it names the process and a signal would arrive there.
+priv fn names_process(tid: u64) -> bool needs { Kernel } {
+    let fd = hold_thread(tid) catch { std.os.Errno { .. } => return false }
+    defer close(fd)
+    // Signal 0 is none.
+    (try Kernel.w6(424, fd.to_u64(), 0, 0, 0, 0, 0)).is_ok()
+}
+
+/// For each thread of this process beside its first, whether it names the process and a signal would arrive there. One that
+/// ended since it was listed names nothing, and is left out.
 priv fn held_by_others() -> Vec<bool> needs { Kernel } {
     let first = "${getpid()}"
     let held: Vec<bool> = []
     for tid in list_dir("/proc/self/task") {
         if tid == first { continue }
-        let fd = hold_thread(std.num.parse_u64(tid) ?? 0) catch { std.os.Errno { .. } => { held.push(false); continue } }
-        // Signal 0 is none.
-        held.push((try Kernel.w6(424, fd.to_u64(), 0, 0, 0, 0, 0)).is_ok())
-        close(fd)
+        let one = names_process(std.num.parse_u64(tid) ?? 0)
+        if one || exists("/proc/self/task/$tid") { held.push(one) }
     }
     held
 }

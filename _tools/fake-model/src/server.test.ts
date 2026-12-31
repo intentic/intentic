@@ -51,6 +51,25 @@ describe("the script", () => {
         expect(said.at(-1)).toMatchObject({ type: "message_stop" });
     });
 
+    test("until holds the rest of an answer said over a time, and lets it go on whole", async () => {
+        const gate = Promise.withResolvers<void>();
+        let waits = 0;
+        const until = (): Promise<void> => {
+            waits += 1;
+            return gate.promise;
+        };
+        await start({ respond: () => ({ text: "one two three", overMs: 5, until }) });
+        let over = false;
+        const answer = post("messages").finally(() => (over = true));
+        await waitFor(() => expect(waits).toBe(1));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(over).toBe(false);
+        gate.resolve();
+        const said = frames((await answer).text);
+        expect(said.flatMap((frame) => (frame.type === "content_block_delta" ? [frame.delta.text] : []))).toEqual(["one ", "two ", "three"]);
+        expect(said.at(-1)).toMatchObject({ type: "message_stop" });
+    });
+
     test("port is the one it listens on", async () => {
         await start();
         const port = Number(new URL(model.baseUrl).port);

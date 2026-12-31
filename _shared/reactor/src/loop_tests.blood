@@ -332,11 +332,17 @@ test "timers ring once, in order, and not when they were disarmed" {
         l.arm(never, 5_000_000)
         l.disarm(never)
         let events: Vec<Event<Who, u64>> = []
-        l.wait(mut events, PATIENCE)?
-        assert events.len() == 1
-        assert events[0] is .Rang { who: .Clock, .. }
-        l.wait(mut events, PATIENCE)?
-        assert events[0] is .Rang { who: .Server, .. }
+        // A wait on a busy computer may last until both are due, and then has both.
+        let rung: Vec<Who> = []
+        while rung.len() < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                let .Rang { who, .. } = event else { assert false }
+                rung.push(who)
+            }
+        }
+        assert rung.len() == 2 && rung[0] == .Clock && rung[1] == .Server
         l.wait(mut events, .Some(20_000_000))?
         assert events.len() == 0
         l.forget(soon)
