@@ -5,6 +5,7 @@ import { Button, Icon, Meter, ui } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import FilingPreview from "./FilingPreview.vue";
 import { filingModel } from "../../../models/downloads/useFiling";
 
 const { filing, getting, tryIt, turnOn } = defineProps<{
@@ -64,6 +65,7 @@ const model = computed(() =>
                     <span class="w-4 text-right tabular-nums">{{ count }}</span>
                 </li>
             </ul>
+            <FilingPreview v-if="filing.reformat && trial.changes?.length" :changes="trial.changes" />
             <p v-if="rest" class="text-2xs text-muted">{{ rest }}</p>
             <div class="flex flex-wrap items-center gap-1">
                 <Button tier="accent" size="small" :label="t(`downloads.filing.turnOn`)" @click="turnOn" />

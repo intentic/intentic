@@ -105,6 +105,7 @@ export const DownloadedFileSchema = z.object({
     folder: z.string().optional().describe("The folder it was filed in, where that is not `downloads`."),
     suggested: z.string().optional().describe("The folder it seems to belong in, while it is still in `downloads`."),
     sure: z.literal(true).optional().describe("The sandbox is sure of that folder: the file would have gone there by itself as it landed."),
+    original: z.string().optional().describe("Original filename before automatic reformatting. The original can be restored."),
     onPc: z.literal(true).optional().describe("It is in the Downloads folder of the PC this sandbox came with, and in no folder of the workspace, so it has no `path`."),
     message: S2sEnvelopeIdSchema.optional().describe("The message that carries it, for a contact's file nobody saved into the workspace."),
 });

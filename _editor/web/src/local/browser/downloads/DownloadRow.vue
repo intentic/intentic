@@ -16,6 +16,7 @@ const emit = defineEmits<{ act: [does: `stop` | `open` | `folder` | `forget`]; s
 
 const t = useT();
 const isHere = computed(() => download.state === `done` && !download.gone);
+const shownName = computed(() => download.filed?.split(`/`).at(-1) ?? download.name);
 const folder = computed(() => folderOf(download));
 const line = computed(() => sentLine(download));
 const percent = computed(() => percentOf(download));
@@ -32,18 +33,18 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
     <li class="flex flex-col" data-download>
         <div class="group/row relative flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-overlay">
             <div class="flex min-w-0 flex-1 items-center gap-2.5">
-                <Icon :name="iconForEntry(download.name, `file`)" class="shrink-0 text-xs" :class="isHere ? `text-muted` : `text-subtle`" />
+                <Icon :name="iconForEntry(shownName, `file`)" class="shrink-0 text-xs" :class="isHere ? `text-muted` : `text-subtle`" />
                 <span class="flex min-w-0 flex-1 flex-col">
                     <!-- Its press covers the row, and the presses beside it and under it stand over that. -->
                     <button
                         type="button"
                         class="truncate text-left text-xs before:absolute before:inset-0 enabled:cursor-pointer"
                         :class="isHere || download.state === `going` ? `text-content` : `text-muted`"
-                        :title="download.name"
+                        :title="shownName"
                         :disabled="!isHere"
                         @click="emit(`act`, `open`)"
                     >
-                        {{ download.name }}
+                        {{ shownName }}
                     </button>
                     <span class="flex min-w-0 items-center gap-1 text-2xs" :class="download.state === `failed` ? `text-danger` : `text-muted`">
                         <span v-if="folder !== undefined" class="max-w-[60%] truncate text-content" :title="download.filed" data-folder>{{
@@ -73,7 +74,7 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                 v-if="download.state === `going`"
                 type="button"
                 :class="ui.iconButton({ size: `sm`, round: true }, `relative`)"
-                :aria-label="`${t(`ui.action.stop`)}: ${download.name}`"
+                :aria-label="`${t(`ui.action.stop`)}: ${shownName}`"
                 v-tooltip.bottom="t(`ui.action.stop`)"
                 @click="emit(`act`, `stop`)"
             >
@@ -83,7 +84,7 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                 <button
                     type="button"
                     :class="ui.iconButton({ size: `sm`, round: true }, QUIET)"
-                    :aria-label="`${t(`browsers.tools.remove`)}: ${download.name}`"
+                    :aria-label="`${t(`browsers.tools.remove`)}: ${shownName}`"
                     v-tooltip.bottom="t(`browsers.tools.remove`)"
                     @click="emit(`act`, `forget`)"
                 >
@@ -93,7 +94,7 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                     v-if="folder !== undefined"
                     type="button"
                     :class="ui.iconButton({ size: `sm`, round: true }, QUIET)"
-                    :aria-label="`${t(`local.browser.downloads.putBack`)}: ${download.name}`"
+                    :aria-label="`${t(`local.browser.downloads.putBack`)}: ${shownName}`"
                     v-tooltip.bottom="t(`local.browser.downloads.putBack`)"
                     @click="emit(`file`, `downloads`)"
                 >
@@ -103,7 +104,7 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                     <button
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true }, QUIET)"
-                        :aria-label="`${t(`local.browser.downloads.folder`)}: ${download.name}`"
+                        :aria-label="`${t(`local.browser.downloads.folder`)}: ${shownName}`"
                         v-tooltip.bottom="t(`local.browser.downloads.folder`)"
                         @click="emit(`act`, `folder`)"
                     >
@@ -114,7 +115,7 @@ const QUIET = `relative opacity-0 focus-visible:opacity-100 group-hover/row:opac
                         type="button"
                         :class="ui.iconButton({ size: `sm`, round: true, on: picking }, `relative`)"
                         :aria-expanded="picking"
-                        :aria-label="`${t(`local.browser.downloads.send`)}: ${download.name}`"
+                        :aria-label="`${t(`local.browser.downloads.send`)}: ${shownName}`"
                         v-tooltip.bottom="picking ? undefined : t(`local.browser.downloads.send`)"
                         @click="picking = !picking"
                     >

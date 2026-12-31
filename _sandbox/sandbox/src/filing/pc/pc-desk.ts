@@ -87,11 +87,16 @@ export const createPcDesk = ({ root, logger, place, learn, said }: PcDeskDeps): 
     };
 
     // Into the workspace, by the filing or by somebody; undefined where either end is not there.
-    const land = async ({ file, name, at, size, from }: PcFile, folder: string, by: "filing" | "person"): Promise<MovedArrival | undefined> => {
+    const land = async (
+        { file, name, at, size, from }: PcFile,
+        folder: string,
+        by: "filing" | "person",
+        reformat?: Placing["reformat"],
+    ): Promise<MovedArrival | undefined> => {
         if (folder !== DOWNLOADS_FOLDER && !(await isWorkspaceFolder(root, folder))) {
             return undefined;
         }
-        const path = await landDownload(root, { file, name, at, size, from, into: { folder, by } });
+        const path = await landDownload(root, { file, name, at, size, from, into: { folder, by, ...opt("reformat", reformat) } });
         if (path === undefined) {
             return undefined;
         }
@@ -148,11 +153,11 @@ export const createPcDesk = ({ root, logger, place, learn, said }: PcDeskDeps): 
         if (!on || lies === undefined || Date.now() - lies.since > FRESH_MS) {
             return record;
         }
-        const placed = await place({ file: lies.file, name: lies.name, size: lies.size, from: lies.from, page: lies.page });
+        const placed = await place({ at: lies.at, file: lies.file, name: lies.name, size: lies.size, from: lies.from, page: lies.page });
         if (placed.late !== undefined) {
             void placed.late.then((late) => inTurn("pc", () => change(lies.id, (one) => (one.path === undefined ? suggested(one, late) : one)))).catch(() => undefined);
         }
-        const moved = placed.folder === undefined ? undefined : await land(lies, placed.folder, "filing");
+        const moved = placed.folder === undefined ? undefined : await land(lies, placed.folder, "filing", placed.reformat);
         return moved === undefined ? suggested(record, placed) : { ...record, path: arrivalPath(moved.after) };
     };
 

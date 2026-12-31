@@ -17,6 +17,7 @@ export type StoredRule = z.infer<typeof StoredRuleSchema>;
 
 const StoredFilingSchema = z.object({
     on: z.boolean().default(false),
+    reformat: z.boolean().optional(),
     dismissed: z.boolean().optional(),
     folders: z.record(z.string(), z.object({ line: z.string().optional(), auto: z.boolean().optional() })).default({}),
     rules: z.array(StoredRuleSchema).default([]),

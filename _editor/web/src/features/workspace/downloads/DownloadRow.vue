@@ -18,7 +18,18 @@ const { file, removes, moves, installs } = defineProps<{
     /** What the last move of it taught, said under it, with the way to take that back. */
     taught?: string | undefined;
 }>();
-const emit = defineEmits<{ open: []; install: []; send: []; save: []; stop: []; remove: []; move: [folder: string]; place: [from: HTMLElement]; forget: [] }>();
+const emit = defineEmits<{
+    open: [];
+    install: [];
+    send: [];
+    save: [];
+    stop: [];
+    remove: [];
+    restore: [path: string];
+    move: [folder: string];
+    place: [from: HTMLElement];
+    forget: [];
+}>();
 
 const t = useT();
 const { mobile } = useDevice();
@@ -105,6 +116,12 @@ const place = (pressed?: HTMLElement): void => {
                     <span class="min-w-0 flex-1 truncate" :class="file.state === `failed` ? `text-danger` : `text-muted`" :title="line">{{
                         file.folder !== undefined || (moves && file.suggested !== undefined) ? `· ${line}` : line
                     }}</span>
+                </span>
+                <span v-if="file.original && file.path" class="flex items-center gap-2 text-2xs text-muted">
+                    <span class="min-w-0 truncate" :title="file.original">{{ t(`downloads.filing.original`, { name: file.original }) }}</span>
+                    <button v-if="moves" type="button" :class="ui.textButton({ inline: true }, `shrink-0`)" @click="emit(`restore`, file.path)">
+                        {{ t(`downloads.filing.restore`) }}
+                    </button>
                 </span>
                 <span v-if="taught" class="flex items-baseline gap-2 text-2xs text-muted" role="status" data-taught>
                     <span class="min-w-0">{{ taught }}</span>

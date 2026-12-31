@@ -42,6 +42,17 @@ export const FilingTrialSchema = z.object({
     state: z.enum(["running", "done", "failed"]),
     of: z.number().int().nonnegative().describe("How many files it looks at."),
     looked: z.number().int().nonnegative(),
+    changes: z
+        .array(
+            z.object({
+                folder: folderPath,
+                before: z.string(),
+                after: z.string(),
+                width: z.number().optional(),
+                strip: z.literal(true).optional(),
+            }),
+        )
+        .optional(),
     filed: z.array(z.object({ folder: z.string(), count: z.number().int().positive() })).describe("Those it is sure of, by folder, most first."),
     suggested: z.number().int().nonnegative(),
     left: z.number().int().nonnegative(),
@@ -51,6 +62,7 @@ export type FilingTrial = z.infer<typeof FilingTrialSchema>;
 
 export const FilingSchema = z.object({
     on: z.boolean(),
+    reformat: z.boolean().optional().describe("Match names and still images to the destination on arrival. Off unless enabled."),
     dismissed: z.boolean().describe("The person put the offer away."),
     model: z
         .object({ id: z.string(), label: z.string(), bytes: z.number().int().positive(), state: z.enum(["missing", "loading", "ready"]) })
@@ -65,7 +77,7 @@ export const FilingSchema = z.object({
 });
 export type Filing = z.infer<typeof FilingSchema>;
 
-export const FilingChangeSchema = z.object({ on: z.boolean().optional(), dismissed: z.boolean().optional() });
+export const FilingChangeSchema = z.object({ on: z.boolean().optional(), reformat: z.boolean().optional(), dismissed: z.boolean().optional() });
 export const FilingFolderChangeSchema = z.object({
     path: folderPath,
     line: lineField.optional().describe("What the folder is for; empty takes the line away."),

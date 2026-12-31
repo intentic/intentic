@@ -7,13 +7,14 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
-import { DOWNLOADS, filingModels, ruleFiles, useFiling } from "../../../models/downloads/useFiling";
+import { DOWNLOADS, filingModel, filingModels, ruleFiles, useFiling } from "../../../models/downloads/useFiling";
+import FilingPreview from "./FilingPreview.vue";
 import FilingFolderRow from "./FilingFolderRow.vue";
 
 const open = defineModel<boolean>("open", { required: true });
 
 const t = useT();
-const { filing, getting, modelFailure, turn, setFolder, forget, writeLines } = useFiling(open);
+const { filing, getting, modelFailure, turn, setReformat, tryIt, setFolder, forget, writeLines } = useFiling(open);
 const jobs = here(page.sandboxSettings(`agent`, { query: { section: `jobs`, job: `file-downloads` } }));
 const failed = ref<string>();
 const act = async (work: () => Promise<unknown>): Promise<void> => {
@@ -45,6 +46,9 @@ const model = computed(() => {
     }
     return state === `missing` ? t(`downloads.filing.modelToGet`, { label, size: formatBytes(bytes) }) : t(`sandbox.agentModels.noModelsYet`);
 });
+const alternative = computed(() =>
+    filing.value?.model.state === `missing` && filing.value.runsOn[0] !== undefined ? filingModel(filing.value.runsOn[0]) : undefined,
+);
 const isMissingLines = computed(() => filing.value?.folders.some(({ line }) => line === undefined) === true);
 </script>
 
@@ -54,7 +58,21 @@ const isMissingLines = computed(() => filing.value?.folders.some(({ line }) => l
             <RowGroup>
                 <Row as="label" :title="t(`downloads.filing.switch`)">
                     <template #control>
-                        <ToggleSwitch :model-value="filing.on" :aria-label="t(`downloads.filing.switch`)" @update:model-value="act(() => turn($event))" />
+                        <ToggleSwitch
+                            :model-value="filing.on"
+                            :aria-label="t(`downloads.filing.switch`)"
+                            @update:model-value="act(() => turn($event))"
+                        />
+                    </template>
+                </Row>
+                <Row v-if="filing.reformat !== undefined" as="label" :title="t(`downloads.filing.reformat`)">
+                    <template #control>
+                        <ToggleSwitch
+                            :model-value="filing.reformat"
+                            :aria-label="t(`downloads.filing.reformat`)"
+                            :disabled="filing.trial?.state === 'running'"
+                            @update:model-value="act(() => setReformat($event))"
+                        />
                     </template>
                 </Row>
                 <Row :title="t(`shared.model`)" :description="model">
@@ -62,6 +80,23 @@ const isMissingLines = computed(() => filing.value?.folders.some(({ line }) => l
                         <Button :as="RouterLink" :to="jobs" tier="quiet" size="small" :label="t(`downloads.filing.change`)" @click="open = false" />
                     </template>
                 </Row>
+            </RowGroup>
+            <RowGroup v-if="filing.reformat" :label="t(`downloads.filing.preview`)">
+                <template #actions>
+                    <Button
+                        tier="boring"
+                        size="small"
+                        :label="alternative ? t(`downloads.filing.use`, { label: alternative }) : t(`downloads.filing.tryIt`)"
+                        :loading="filing.trial?.state === 'running'"
+                        @click="act(() => tryIt(alternative === undefined))"
+                    />
+                </template>
+                <p v-if="filing.trial?.state === 'running'" class="text-xs text-muted" role="status">
+                    {{ t(`downloads.filing.lookedAt`, filing.trial) }}
+                </p>
+                <p v-else-if="filing.trial?.error" class="text-xs text-danger" role="alert">{{ filing.trial.error }}</p>
+                <FilingPreview v-else-if="filing.trial?.changes?.length" :changes="filing.trial.changes" />
+                <p v-else class="text-xs text-muted">{{ t(filing.trial ? `downloads.filing.noChanges` : `downloads.filing.example`) }}</p>
             </RowGroup>
             <RowGroup :label="t(`downloads.filing.folders`)">
                 <template v-if="filing.writes && isMissingLines" #actions>

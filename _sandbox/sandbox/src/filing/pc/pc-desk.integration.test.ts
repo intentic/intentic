@@ -1,5 +1,6 @@
 import { readdir, readFile, rename, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import { pathExists } from "@intentic/base/fs";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { diskTree } from "../../workspace/disk-tree.testing.js";
@@ -66,6 +67,31 @@ describe("what the PC downloads", () => {
         expect(record(await until(({ files }) => files[0]?.path !== undefined), "a.pdf")).toEqual({ name: "a.pdf", at: 1_000, path: "health/a.pdf", to: "health" });
         expect(await pathExists(join(root, "health/a.pdf"))).toBe(true);
         expect((await filing.state()).rules).toEqual([expect.objectContaining({ host: "moj.orange.pl", ext: "pdf", folder: "health" })]);
+    });
+
+    test("a reformatted PC download opens by its new path and Put back returns the original PNG bytes", async () => {
+        const name = "Red Mug.png";
+        const { root, dir, filing, say, press, until, asked } = await pc(
+            { [name]: sure("health") },
+            { choices: { format: sure("webp"), naming: sure("kebab") } },
+        );
+        await filing.setFolder({ path: "health", line: "Product photos, WebP, kebab-case" });
+        await filing.set({ reformat: true });
+        const bytes = await sharp({ create: { width: 20, height: 20, channels: 3, background: "red" } })
+            .png()
+            .toBuffer();
+        await writeFile(join(dir, name), bytes);
+        await say([arrival(name)]);
+        const path = "health/red-mug.webp";
+        await until(({ files }) => files[0]?.path === path);
+        expect((await sharp(join(root, path)).metadata()).format).toBe("webp");
+        expect(await pathExists(join(dir, name))).toBe(false);
+        await press(name, "downloads");
+        await until(({ files }) => files[0]?.to === "downloads" && files[0].path === undefined);
+        expect(await readFile(join(dir, name))).toEqual(bytes);
+        expect(await pathExists(join(root, path))).toBe(false);
+        expect((await filing.state()).rules).toEqual([expect.objectContaining({ ext: "png", folder: "downloads" })]);
+        expect(asked).toEqual([name]);
     });
 
     test("comes back when its reader says so, and the next one stays", async () => {

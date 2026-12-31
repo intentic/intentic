@@ -11,6 +11,7 @@ const FOLDER = `downloads`;
 export interface Landed {
     readonly at: number;
     readonly origin: string;
+    readonly original?: string;
     readonly from?: DownloadOrigin;
     /** The folder it seems to belong in, and whether that is sure. */
     readonly suggested?: string;
@@ -89,6 +90,19 @@ export const suggestLanded = (path: string, guess: Pick<Landed, `suggested` | `s
     }
 };
 
+export const restoreLanded = (path: string): string | undefined => {
+    const held = landed.get(path);
+    if (held?.original === undefined) {
+        return undefined;
+    }
+    const { original, ...how } = held;
+    const to = freeIn(folderOf(path), original);
+    moveEntry(path, to);
+    landed.delete(path);
+    landed.set(to, how);
+    return to;
+};
+
 export const hostOf = (path: string): string | undefined => {
     const from = landed.get(path)?.from;
     return from?.kind === `web` ? from.host : undefined;
@@ -110,6 +124,7 @@ export const arrivedIn = (origin: string): DownloadedFile[] =>
                 at: how.at,
                 state: `here` as const,
                 size: typeof entry === `number` ? entry : entry.length,
+                ...(how.original === undefined ? {} : { original: how.original }),
                 ...(how.from === undefined ? {} : { from: how.from }),
                 ...(folder === FOLDER ? {} : { folder }),
                 ...(how.suggested === undefined ? {} : { suggested: how.suggested }),

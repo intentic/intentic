@@ -95,6 +95,8 @@ onArrivalsMoved((moved) => {
             tracker.update(after.download.id, (entry) => {
                 entry.file = join(root, arrivalPath(after));
                 entry.name = after.name;
+                entry.receivedBytes = after.size;
+                entry.totalBytes = after.size;
             });
         }
     }
@@ -116,7 +118,8 @@ const land = async (held: ProfileDownloads, record: Landed, file: string): Promi
     if (path === undefined) {
         throw new Error(NAME_TAKEN);
     }
-    return { file: join(held.root, path), name: basename(path), size };
+    const landedFile = join(held.root, path);
+    return { file: landedFile, name: basename(path), size: (await stat(landedFile)).size };
 };
 
 const failed = (id: string, failure?: string): void => {

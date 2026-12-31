@@ -119,7 +119,8 @@ it(`sends nothing to a sandbox from a private window`, async () => {
 });
 
 it(`opens one that was filed where it went, and puts it back`, async () => {
-    const { did, press, row } = await opened([{ ...PLAN, filed: `money/invoices/plan.pdf` }], false, PLACES, `on`);
+    const { did, press, row } = await opened([{ ...PLAN, filed: `money/invoices/2026-10-12-plan.pdf` }], false, PLACES, `on`);
+    expect(row()?.querySelector(`button`)?.textContent?.trim()).toBe(`2026-10-12-plan.pdf`);
     expect(row()?.querySelector(`[data-folder]`)?.textContent).toBe(`money/invoices`);
     // Its file is not in this computer's folder, and the sandbox has it already.
     expect(row()?.querySelector(`[aria-label^="Open folder"], [aria-label^="Send to…"]`)).toBeNull();

@@ -71,3 +71,19 @@ test("a cancel is the caller's, never a server asleep", async () => {
     stop.abort();
     await expect(ask(failing(new Error("aborted")), stop.signal)).rejects.toMatchObject({ name: "AbortError" });
 });
+
+test("missing, unscored and invalid optional answers keep the main decision without asking again", async () => {
+    const extra = { ...REQUEST.questions["size"]!, optional: true as const };
+    const request = { ...REQUEST, questions: { ...REQUEST.questions, absent: extra, unscored: extra, invalid: extra } };
+    const fetchImpl = answering(200, {
+        answers: {
+            size: { type: "choice", choice: "light", confidence: 0.93 },
+            unscored: { type: "choice", choice: "heavy" },
+            invalid: { type: "choice", choice: "medium", confidence: 0.99 },
+        },
+    });
+    expect(await askSystemOne(CONFIG, "d1", request, { signal: new AbortController().signal, fetchImpl })).toEqual({
+        size: { choice: "light", probability: 0.93 },
+    });
+    expect(sent).toHaveLength(1);
+});

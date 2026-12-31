@@ -7,6 +7,8 @@ import { UnusableAnswerError } from "./role-answer.js";
 
 export interface DecisionQuestion {
     readonly instructions: string;
+    /** An absent, invalid or unscored choice here leaves the main decision usable. */
+    readonly optional?: true;
     // Each allowed answer, with what it means where its name does not say.
     readonly options: Readonly<Record<string, string | null>>;
 }

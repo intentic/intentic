@@ -78,6 +78,8 @@ export const useFiling = (enabled: MaybeRefOrGetter<boolean> = true) => {
                 await getModel();
             }
         },
+        setReformat: async (reformat: boolean): Promise<void> => told(await sandboxRpc.downloads.setFiling({ reformat })),
+        restore: (path: string) => sandboxRpc.downloads.restore({ path }),
         dismiss: async (): Promise<void> => told(await sandboxRpc.downloads.setFiling({ dismissed: true })),
         setFolder: async (change: { path: string; line?: string; auto?: boolean }): Promise<void> => told(await sandboxRpc.downloads.setFolder(change)),
         forget: async ({ id }: Pick<FilingRule, `id`>): Promise<void> => told(await sandboxRpc.downloads.forgetRule({ id })),
@@ -97,7 +99,12 @@ export const filingModel = ({ provider, model }: FilingModel): string => shortMo
 /** What filing runs on, in the order they are asked. This sandbox's own is on a connection named after it, so it goes by its name alone. */
 export const filingModels = (runsOn: readonly FilingModel[]): string =>
     runsOn
-        .map((one) => (pinKinds(roleSources.value, one).includes(`decisions`) && roleSources.value.some(({ provider, installed }) => installed && provider === one.provider) ? filingModel(one) : modelChoiceLabel(one)))
+        .map((one) =>
+            pinKinds(roleSources.value, one).includes(`decisions`) &&
+            roleSources.value.some(({ provider, installed }) => installed && provider === one.provider)
+                ? filingModel(one)
+                : modelChoiceLabel(one),
+        )
         .join(t(`sandbox.agentSafetyJudge.then`));
 
 /** A rule's files in words: "PDF from moj.orange.pl". */

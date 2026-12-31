@@ -41,7 +41,7 @@ const t = useT();
 const router = useRouter();
 const { canWrite, canShip } = useTier();
 const { files, loaded } = useDownloads();
-const { filing, getting, modelFailure, tryIt, turn, dismiss, forget, file: fileTo, fileSuggested, suggestFolders, makeFolder } = useFiling();
+const { filing, getting, modelFailure, tryIt, turn, dismiss, forget, restore, file: fileTo, fileSuggested, suggestFolders, makeFolder } = useFiling();
 const messages = useMessagesApi();
 const store = useWorkspaceTree();
 const { sayDeleted } = useDeleteUndo();
@@ -212,6 +212,7 @@ const remove = ({ path }: DownloadedFile): Promise<void> =>
                     @save="save(file)"
                     @stop="stop(file)"
                     @remove="remove(file)"
+                    @restore="act(() => restore($event))"
                     @move="move(file, $event)"
                     @place="ask(file, $event)"
                     @forget="unlearn"

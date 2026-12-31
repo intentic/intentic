@@ -41,6 +41,7 @@ const landedAt = async (root: string, path: string, known: Arrival | undefined):
             path,
             ...opt("from", arrival?.from),
             ...opt("folder", arrival?.folder),
+            ...opt("original", arrival?.original?.name),
             ...opt("suggested", arrival?.suggested),
             ...opt("sure", arrival?.sure),
         },

@@ -28,15 +28,22 @@ const answersOf = (request: DecisionRequest, body: unknown): DecisionAnswers => 
         throw new UnusableAnswerError("answered in a shape no decision comes in");
     }
     return Object.fromEntries(
-        Object.entries(request.questions).map(([id, question]) => {
+        Object.entries(request.questions).flatMap(([id, question]): [string, { choice: string; probability: number }][] => {
             const answer = ChoiceSchema.safeParse(parsed.data.answers[id]);
             if (!answer.success || !Object.hasOwn(question.options, answer.data.choice)) {
+                if (question.optional) {
+                    return [];
+                }
                 throw new UnusableAnswerError(`gave no answer to "${id}"`);
             }
             const { choice, probabilities, confidence } = answer.data;
             // The chosen option's own probability, which is what the threshold was measured on; a server that publishes
             // neither is taken at its word, as a text model's one-word answer is.
-            return [id, { choice, probability: probabilities?.[choice] ?? confidence ?? 1 }];
+            const probability = probabilities?.[choice] ?? confidence;
+            if (question.optional && (probability === undefined || probability < 0 || probability > 1)) {
+                return [];
+            }
+            return [[id, { choice, probability: probability ?? 1 }]];
         }),
     );
 };

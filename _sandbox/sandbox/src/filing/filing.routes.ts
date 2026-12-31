@@ -10,7 +10,7 @@ import { savePlacement } from "../compliance/save-placement.js";
 import type { SettingsSaver } from "../compliance/save-settings.js";
 import type { Services } from "../composition.js";
 import { refusedWith } from "../http/refusal.js";
-import { DOWNLOADS_FOLDER, folderOfPath } from "../workspace/downloads/landing.js";
+import { DOWNLOADS_FOLDER, folderOfPath, restoreArrival } from "../workspace/downloads/landing.js";
 import { resolveWorkspacePath } from "../workspace/files/workspace-files-paths.js";
 import { fenceOpens } from "../workspace/layout/workspace-fence.js";
 import { withFilingPlaced } from "./filing-jobs.js";
@@ -52,11 +52,14 @@ export const createFilingRoutes = (services: FilingRoutesDeps) => {
         const fence = callerFence(context.actor.reach);
         const state = await filing.state();
         const sees = (folder: string): boolean => fenceOpens(fence, folder);
+        const changes = sees(DOWNLOADS_FOLDER) ? state.trial?.changes?.filter(({ folder }) => sees(folder)) : undefined;
         return {
             ...state,
             folders: state.folders.filter(({ path }) => sees(path)),
             rules: state.rules.filter(({ folder }) => sees(folder)),
-            ...(state.trial === undefined ? {} : { trial: { ...state.trial, filed: state.trial.filed.filter(({ folder }) => sees(folder)) } }),
+            ...(state.trial === undefined
+                ? {}
+                : { trial: { ...state.trial, changes, filed: state.trial.filed.filter(({ folder }) => sees(folder)) } }),
         };
     };
     const told = async (context: OrpcContext, change: Promise<unknown>): Promise<Filing> => {
@@ -87,6 +90,26 @@ export const createFilingRoutes = (services: FilingRoutesDeps) => {
             }
             history.notifyUserWrite();
             return moved;
+        }),
+        restore: i.restore.handler(async ({ input, context }) => {
+            mayWrite(context, DOWNLOADS_FOLDER);
+            mayWrite(context, input.path);
+            const folder = folderOfPath(input.path);
+            if (folder === "") {
+                mayWrite(context, folder);
+            } else {
+                await folderFor(context, folder);
+            }
+            const resolved = await resolveWorkspacePath(workspace.root, input.path);
+            if (resolved.kind !== "inside" || resolved.realRel !== input.path) {
+                throw refusedWith(400, "Pick a downloaded file in this workspace.");
+            }
+            const path = await restoreArrival(workspace.root, input.path);
+            if (path === undefined) {
+                throw refusedWith(409, "The file has changed or the original is no longer available.");
+            }
+            history.notifyUserWrite();
+            return { path };
         }),
         tryFiling: i.tryFiling.handler(async ({ context }) => {
             await savePlacement(services, withFilingPlaced);

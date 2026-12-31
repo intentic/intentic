@@ -1,45 +1,33 @@
 # Have downloads file themselves
 
-A file that arrives can go to the folder it belongs in, instead of piling up in Downloads.
-
-A model decides from the file's name, its site and its first lines: a small one on the sandbox, so none of that leaves it, or one you have connected.
+Filing picks a folder from the filename, site, page title and first lines of a document.
 
 ## Turn it on
 
-1. Open **Downloads**, in **Files**. With five files there, it offers to file them.
-2. Press **Try it**. The sandbox's own model is fetched once (about 1 GB) and looks at what you have. The button beside it uses a connected one. Nothing moves yet.
-3. If the picks are right, press **Turn on**.
+1. Open **Files** → **Downloads**. After five files, you’ll see an offer to try Filing.
+2. **Try it** downloads a local model once (about 1 GB) and previews where files would go. The adjacent button uses a connected model. Nothing moves.
+3. Press **Turn on**.
 
-**Filing**, at the bottom of Downloads, has the switch, models, folders and what it learned. The sandbox's own model is asked first, the next only if it does not answer. **Change** opens the job: on a rung with only that model, nothing leaves the sandbox.
+Under **Filing** → **Change**, choose which models to use. The local model goes first. If it doesn’t answer, the next model can see the same information. Choose only the local model to keep decisions on the sandbox.
 
-## What happens to a file
+## Where files go
 
-| The model is | The file |
-| --- | --- |
-| Sure | Goes to the folder as it arrives |
-| Fairly sure, or late | Stays in Downloads, with **Move to…** on it |
-| Not sure | Stays in Downloads |
+A confident match moves on arrival. A likely or late match stays in Downloads with **Move to…**. Other files stay put.
 
-Downloads still lists everything that arrived. Press the folder's name on a file to change it, or to put it back.
+Filing leaves existing downloads, installers, programs and contact attachments alone. Press an installer to [install the app](install-downloaded-app.md). Public folders only get suggestions. For folders backed up to a Git remote, enable **Files go in** first.
 
-## Make it better
+Press a file’s folder in Downloads to move it or put it back. Filing remembers where you move files of that type from that site. **Forget** clears the rule.
 
-- **Say what a folder is for** in one line, such as "Bills and receipts, by month". **Write the missing ones** has your connected AI draft them. Agents read them too.
-- **Correct it once.** Move an invoice, and the next PDF from that site goes there too. **Forget** takes that back.
-- **Suggest folders** proposes new ones for files that fit nowhere.
+Under **Filing**, describe each folder in one line. Agents can read these descriptions. **Write the missing ones** and **Suggest folders** send folder names, filenames and sites to your connected AI. File contents stay local for these actions.
 
-Those two presses send your AI folder names, file names and their sites, never what is in a file.
+## Reformat on arrival
 
-## What it never moves by itself
+Turn this on under **Filing**. Try “Product photos, WebP, max 1200 px, lowercase names” as a folder description. **Try it** previews changes. Only new arrivals change automatically.
 
-- A file already in Downloads: it moves on arrival, or when you say so.
-- Installers. A press on one [installs the app](install-downloaded-app.md).
-- A file a contact sent you.
-- Anything into a public folder.
-- Anything into a project that is backed up to a Git remote, until you set that folder to **Files go in**.
+The same model request judges each change separately. The sandbox can adjust names, strip metadata and convert or shrink still PNG, JPEG, WebP and AVIF images. Width limits are 512, 1024, 1200, 1920 and 3840 pixels. Date prefixes use UTC. Images over 32 MiB or 32 million pixels keep their original bytes.
+
+**Restore original** undoes formatting in place while the download is among the last 1,000 arrivals. It leaves edited images alone.
 
 ## On Intentic OS
 
-The PC's own sandbox files what you download in Intentic Browser, while nobody else is invited to it. The browser's list shows where each file went.
-
-A filed file lives in that sandbox, not on the PC: whoever you invite later can see it.
+While you’re its only member, the PC’s own sandbox files Intentic Browser downloads. Filed files move into the sandbox, where future members can see them. The browser shows their location. **Put back** returns the original to the PC.

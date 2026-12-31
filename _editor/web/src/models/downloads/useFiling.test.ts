@@ -48,3 +48,12 @@ it(`turned on, gets a model only where nothing connected can do it`, async () =>
     await filingOn([]).turn(true);
     expect(add).toHaveBeenCalledTimes(1);
 });
+
+it(`enabling reformatting for a preview leaves filing off`, async () => {
+    const { setReformat, filing } = filingOn([HAIKU]);
+    await setReformat(true);
+    expect(setFiling).toHaveBeenCalledWith({ reformat: true });
+    expect(filing.value?.on).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+    expect(tryFiling).not.toHaveBeenCalled();
+});

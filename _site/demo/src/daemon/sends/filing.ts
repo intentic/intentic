@@ -8,7 +8,7 @@ import { localDecider } from "../account/capabilities";
 import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 import { exists } from "../workspace/edits";
-import { arrivedIn, hostOf, isLanded, land, landOnPc, moveLanded, suggestLanded } from "./arrivals";
+import { arrivedIn, hostOf, isLanded, land, landOnPc, moveLanded, restoreLanded, suggestLanded } from "./arrivals";
 
 // FILING WHAT ARRIVES (contracts/downloads.contract.ts), as the decision model on a sandbox does it: by a folder's line and a
 // file's name. Here the answers are written down beside the files; what moves, moves in the demo's own tree.
@@ -53,6 +53,7 @@ const asked = demoState(`downloads`);
 const filesArrived = asked !== undefined && asked !== `none`;
 
 let on = asked === `filing`;
+let reformat = on;
 let dismissed = false;
 let trial: FilingTrial | undefined;
 let rules: FilingRule[] = asked === `filing` ? [{ id: `keyhouse`, host: `portal.keyhouse-lettings.test`, ext: `pdf`, folder: `receipts` }] : [];
@@ -73,7 +74,22 @@ const looked = (paths: readonly string[], of: number): FilingTrial => {
     const filed = [...counts].map(([folder, count]) => ({ folder, count })).toSorted((a, b) => b.count - a.count);
     const suggested = answers.filter((answer) => answer?.folder !== undefined && answer.sure === undefined).length;
     const sure = filed.reduce((sum, { count }) => sum + count, 0);
-    return { state: paths.length === of ? `done` : `running`, of, looked: paths.length, filed, suggested, left: paths.length - suggested - sure };
+    const changes = reformat
+        ? answers.flatMap((answer) =>
+              answer?.sure && answer.folder && answer.name.includes(` `)
+                  ? [{ folder: answer.folder, before: answer.name, after: answer.name.toLowerCase().replaceAll(` `, `-`) }]
+                  : [],
+          )
+        : [];
+    return {
+        changes,
+        state: paths.length === of ? `done` : `running`,
+        of,
+        looked: paths.length,
+        filed,
+        suggested,
+        left: paths.length - suggested - sure,
+    };
 };
 
 if (filesArrived) {
@@ -81,7 +97,11 @@ if (filesArrived) {
         const how = { at: Date.now() - ago, origin: DEMO_DAEMON_ORIGIN, from: { kind: `web` as const, host } };
         // With filing on, all it was sure of but the last few are where they belong already.
         if (asked === `filing` && sure === true && ago < 2 * DAY) {
-            land(name, size, how, folder);
+            if (name.startsWith(`Hendriks`)) {
+                land(name.toLowerCase().replaceAll(` `, `-`), size, { ...how, original: name }, folder);
+            } else {
+                land(name, size, how, folder);
+            }
         } else {
             const path = asked === `pc` ? landOnPc(name, size, how) : land(name, size, how);
             if (asked !== `offer` && asked !== `trying` && asked !== `pc`) {
@@ -98,6 +118,7 @@ if (filesArrived) {
 
 const now = (): Filing => ({
     on,
+    reformat,
     dismissed,
     model: {
         id: LOCAL_DECISION_MODELS[0]!.id,
@@ -125,6 +146,10 @@ export const filingDoors = {
     filing: () => now(),
     setFiling: (change) => {
         on = change.on ?? on;
+        if (change.reformat !== undefined) {
+            reformat = change.reformat;
+            trial = undefined;
+        }
         dismissed = change.dismissed ?? dismissed;
         if (change.on === true) {
             trial = undefined;
@@ -152,6 +177,11 @@ export const filingDoors = {
         }
         pushRuntime(`downloads`);
         return { path: to, ...(rule === undefined ? {} : { rule }) };
+    },
+    restore: ({ path }) => {
+        const to = restoreLanded(path) ?? refuse(`The original is no longer available.`, 409);
+        pushRuntime(`downloads`);
+        return { path: to };
     },
     tryFiling: () => {
         const paths = loose();

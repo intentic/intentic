@@ -49,6 +49,15 @@ export const downloadsContract = {
         })
         .input(FileDownloadSchema)
         .output(FiledDownloadSchema),
+    restore: downloads
+        .meta({ floor: "writer" })
+        .route({
+            method: "POST",
+            path: "/downloads/restore",
+            summary: "Undo automatic reformatting in the file's current folder",
+        })
+        .input(z.object({ path: z.string().min(1).max(4096) }))
+        .output(FiledDownloadSchema),
     filing: downloads
         .meta({ agent: true })
         .route({

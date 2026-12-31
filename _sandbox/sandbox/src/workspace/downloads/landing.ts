@@ -4,6 +4,9 @@ import { keyedLock } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import { type DownloadOrigin, DownloadOriginSchema } from "@intentic/sandbox-contract/schemas/sends";
 import { z } from "zod";
+import type { Reformat } from "../../filing/reformat.js";
+import { opt } from "../../opt.js";
+import { discardCopy, encodeImage, OriginalSchema, restoreImage } from "./originals.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { statePath, stateRelPath } from "../../state-paths.js";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -65,6 +68,7 @@ const ArrivalSchema = z.object({
     sure: z.literal(true).optional(),
     // Nobody moved it since it was filed, so one who does says the filing was wrong.
     filed: z.literal(true).optional(),
+    original: OriginalSchema.optional(),
     // The browser's own record of it (browser/downloads/): its id there, its profile, the address it came from and the title
     // of the page it was started on.
     download: z.object({ id: z.string(), profile: z.string(), url: z.string(), page: z.string().optional() }).optional(),
@@ -84,7 +88,8 @@ const arrivalsFile = (root: string) =>
     openDocument(arrivalsDocument, statePath(root, ".intentic/local/browser/", "_arrivals.json"), { fallback: () => ({ arrivals: [] }) });
 
 /** An arrival's file, from the workspace's root. */
-export const arrivalPath = ({ folder = DOWNLOADS_FOLDER, name }: Pick<Arrival, "folder" | "name">): string => (folder === "" ? name : `${folder}/${name}`);
+export const arrivalPath = ({ folder = DOWNLOADS_FOLDER, name }: Pick<Arrival, "folder" | "name">): string =>
+    folder === "" ? name : `${folder}/${name}`;
 
 /** The folder a workspace path is in; "" for the workspace's own top. */
 export const folderOfPath = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -130,6 +135,7 @@ const move = async (from: string, to: string): Promise<void> => {
 /* WHERE EACH ONE GOES (filing/): asked before it lands, since it is moved once and never after somebody has seen it. */
 
 export interface Placing {
+    readonly reformat?: Reformat;
     /** The folder it goes to instead of `downloads/`. */
     readonly folder?: string | undefined;
     /** The folder suggested for it while it stays there, and whether the sandbox was sure. */
@@ -142,6 +148,7 @@ export interface PlacedNow extends Placing {
 }
 /** A finished file about to land, still wherever it was put together. */
 export interface LandingFile {
+    readonly at?: number;
     readonly file: string;
     readonly name: string;
     readonly size: number;
@@ -169,7 +176,7 @@ export const isWorkspaceFolder = async (root: string, folder: string): Promise<b
     return real !== undefined && real.startsWith(`${base}${sep}`) && real === join(base, folder) && (await stat(real)).isDirectory();
 };
 
-export interface Landing extends Omit<Arrival, "name" | "at" | "folder" | "suggested" | "sure" | "filed"> {
+export interface Landing extends Omit<Arrival, "name" | "at" | "folder" | "suggested" | "sure" | "filed" | "original"> {
     /** The finished file, wherever it was put together. */
     readonly file: string;
     readonly name: string;
@@ -178,7 +185,7 @@ export interface Landing extends Omit<Arrival, "name" | "at" | "folder" | "sugge
     /** It goes to `downloads/` whatever it is: it is somebody's who sees no other folder, or it arrived long ago. */
     readonly stays?: boolean;
     /** Where it goes, settled already, so nothing is asked: by the filing itself, or by somebody. */
-    readonly into?: { readonly folder: string; readonly by: "filing" | "person" };
+    readonly into?: { readonly folder: string; readonly by: "filing" | "person"; readonly reformat?: Reformat };
 }
 
 // One at a time: a name free to one is not to be taken by another before it is there.
@@ -186,7 +193,17 @@ const serialize = keyedLock<string>();
 
 const recorded = async (root: string, change: (arrivals: readonly Arrival[]) => readonly Arrival[]): Promise<void> => {
     await mkdir(dirname(statePath(root, ".intentic/local/browser/", "_arrivals.json")), { recursive: true });
-    await arrivalsFile(root).update(({ arrivals }) => ({ arrivals: change(arrivals).slice(0, ARRIVALS_KEPT) }));
+    // A copy lasts as long as its download record, including moves and renames.
+    let dropped: Arrival[] = [];
+    await arrivalsFile(root).update(({ arrivals }) => {
+        const kept = change(arrivals).slice(0, ARRIVALS_KEPT);
+        const copies = new Set(kept.map((one) => one.original?.copy?.id));
+        dropped = arrivals.filter((one) => one.original?.copy && !copies.has(one.original.copy.id));
+        return { arrivals: kept };
+    });
+    for (const one of dropped) {
+        await discardCopy(root, one.original).catch(() => undefined);
+    }
     publishRuntimeChange("downloads");
 };
 
@@ -196,24 +213,47 @@ const others = (arrivals: readonly Arrival[], ...paths: readonly string[]): read
 export const landDownload = async (root: string, { file, name, at = Date.now(), stays = false, into, ...arrival }: Landing): Promise<string | undefined> => {
     // no answer is a file in `downloads/`, as before anything was filed.
     const asked = async (): Promise<PlacedNow> =>
-        (await placer?.place({ file, name: safeFileName(name), size: arrival.size, from: arrival.from, page: arrival.download?.page }).catch(() => undefined)) ?? {};
-    const placed: PlacedNow = into === undefined ? (stays ? {} : await asked()) : into.folder === DOWNLOADS_FOLDER ? {} : { folder: into.folder };
+        (await placer
+            ?.place({ at, file, name: safeFileName(name), size: arrival.size, from: arrival.from, page: arrival.download?.page })
+            .catch(() => undefined)) ?? {};
+    const placed: PlacedNow =
+        into === undefined
+            ? stays
+                ? {}
+                : await asked()
+            : into.folder === DOWNLOADS_FOLDER
+              ? {}
+              : { folder: into.folder, ...opt("reformat", into.by === "filing" ? into.reformat : undefined) };
     const path = await serialize(root, async () => {
         const filed = placed.folder !== undefined && (await isWorkspaceFolder(root, placed.folder)) ? placed.folder : undefined;
         const isFirst = !(await arrivalsIn(root)).some((held) => held.folder === undefined);
         const folder = filed === undefined ? await downloadsFolder(root, isFirst) : join(root, filed);
-        const saved = await freeFileName(folder, safeFileName(name));
+        const source = safeFileName(name);
+        const plan = filed === undefined || arrival.from.kind === "contact" ? undefined : placed.reformat;
+        const proposed = plan === undefined ? undefined : await freeFileName(folder, safeFileName(plan.name));
+        const encoded =
+            plan?.image && proposed !== undefined
+                ? await encodeImage(root, file, join(folder, proposed), source, plan.image).catch(() => undefined)
+                : undefined;
+        // A failed conversion must never give original bytes a new extension.
+        const changed = proposed !== undefined && (encoded !== undefined || plan?.image === undefined);
+        const saved = changed ? proposed : await freeFileName(folder, source);
         if (saved === undefined) {
             return undefined;
         }
-        await move(file, join(folder, saved));
+        if (encoded === undefined) {
+            await move(file, join(folder, saved));
+        }
         const landed: Arrival = {
             ...arrival,
+            ...opt("original", encoded?.original ?? (changed && saved !== source ? { name: source } : undefined)),
+            size: encoded?.size ?? arrival.size,
             name: saved,
             at,
             ...(filed === undefined ? suggestionOf(placed) : { ...placeOf(filed), ...(into?.by === "person" ? {} : { filed: true as const }) }),
         };
         await recorded(root, (arrivals) => [landed, ...others(arrivals, arrivalPath(landed))]);
+        await encoded?.finish().catch(() => undefined);
         return arrivalPath(landed);
     });
     if (path !== undefined && placed.late !== undefined) {
@@ -252,7 +292,9 @@ export const suggestFor = async (root: string, path: string, placing: Placing): 
             return;
         }
         const next = { ...withoutPlacing(held), ...suggestionOf(placing) };
-        await recorded(root, (all) => (arrivals.includes(held) ? all.map((one) => (arrivalPath(one) === path ? next : one)) : [next, ...others(all, path)]));
+        await recorded(root, (all) =>
+            arrivals.includes(held) ? all.map((one) => (arrivalPath(one) === path ? next : one)) : [next, ...others(all, path)],
+        );
     });
 
 /** An arrival that went from one folder to another, as it was and as it is. */
@@ -296,6 +338,35 @@ export const moveArrival = async (root: string, path: string, folder: string): P
         return { before, after };
     });
 
+/** Undo formatting in place, keeping the filing decision and teaching no folder rule. */
+export const restoreArrival = async (root: string, path: string): Promise<string | undefined> =>
+    serialize(root, async () => {
+        const before = await recordOf(root, path, await arrivalsIn(root));
+        if (before?.original === undefined) {
+            return undefined;
+        }
+        const { original, ...rest } = before;
+        const folder = join(root, folderOfPath(path));
+        const source = safeFileName(original.name);
+        const name = source === before.name ? source : await freeFileName(folder, source);
+        if (name === undefined) {
+            return undefined;
+        }
+        const from = join(root, path);
+        const to = join(folder, name);
+        const size = original.copy === undefined ? before.size : await restoreImage(root, from, to, original.copy).catch(() => undefined);
+        if (size === undefined) {
+            return undefined;
+        }
+        if (original.copy === undefined && from !== to) {
+            await move(from, to);
+        }
+        const after: Arrival = { ...rest, name, size };
+        await recorded(root, (all) => [after, ...others(all, path, arrivalPath(after))].toSorted((a, b) => b.at - a.at));
+        tellMoved([{ before, after }]);
+        return arrivalPath(after);
+    });
+
 /** Takes a file that arrived out of the workspace, to `file`, where nothing may be yet; answers what it was, or undefined where it is not there or something is in its place. */
 export const releaseArrival = async (root: string, path: string, file: string): Promise<Arrival | undefined> =>
     serialize(root, async () => {
@@ -303,7 +374,13 @@ export const releaseArrival = async (root: string, path: string, file: string): 
         if (held === undefined || (await pathExists(file))) {
             return undefined;
         }
-        await move(join(root, path), file);
+        if (held.original?.copy !== undefined) {
+            if ((await restoreImage(root, join(root, path), file, held.original.copy).catch(() => undefined)) === undefined) {
+                return undefined;
+            }
+        } else {
+            await move(join(root, path), file);
+        }
         await recorded(root, (arrivals) => others(arrivals, path));
         return held;
     });

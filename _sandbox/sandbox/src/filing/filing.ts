@@ -25,7 +25,9 @@ import {
     type Placing,
     suggestFor,
 } from "../workspace/downloads/landing.js";
-import { isProgram } from "./file-kinds.js";
+import { pictureOf } from "../workspace/downloads/originals.js";
+import { conventionOf, planFor } from "./reformat.js";
+import { extOf, isProgram } from "./file-kinds.js";
 import type { FilingStore, StoredFiling, StoredRule } from "./filing-store.js";
 import { askedOf, isPublished, placesIn, type PlaceFolder } from "./folders.js";
 import { filingAsk, filingRequest, type JudgedFile, type Verdict } from "./judge.js";
@@ -78,8 +80,16 @@ export interface FilingDeps {
 
 export interface FilingService extends Placer {
     readonly state: () => Promise<Filing>;
-    readonly set: (change: { readonly on?: boolean | undefined; readonly dismissed?: boolean | undefined }) => Promise<void>;
-    readonly setFolder: (change: { readonly path: string; readonly line?: string | undefined; readonly auto?: boolean | undefined }) => Promise<boolean>;
+    readonly set: (change: {
+        readonly on?: boolean | undefined;
+        readonly reformat?: boolean | undefined;
+        readonly dismissed?: boolean | undefined;
+    }) => Promise<void>;
+    readonly setFolder: (change: {
+        readonly path: string;
+        readonly line?: string | undefined;
+        readonly auto?: boolean | undefined;
+    }) => Promise<boolean>;
     readonly forgetRule: (id: string) => Promise<void>;
     /** Where this sandbox has the Downloads of the PC it came with, from now on; nowhere on any other computer (pc/pc-desk.ts). */
     readonly pcAt: PcDesk["at"];
@@ -145,32 +155,61 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
     const mayMoveInto = (asks: PlaceFolder["asks"], isAllowed: boolean, size: number): boolean =>
         asks === undefined || (asks === "backed-up" && isAllowed && size <= REPO_FILE_BYTES);
 
+    // A trial uses the same plan, but stops before encoding or changing a filename.
+    const planned = async (file: WeighedFile, place: Placing, verdict: Verdict | undefined): Promise<Placing> => {
+        if (place.folder === undefined || place.folder !== verdict?.folder || !verdict.sure || !verdict.changes || file.from?.kind === "contact") {
+            return place;
+        }
+        const { changes } = verdict;
+        const picture =
+            changes.format || changes.width || changes.strip ? await pictureOf(file.file, extOf(file.name)).catch(() => undefined) : undefined;
+        const reformat = planFor(file.name, file.at ?? Date.now(), changes, picture);
+        return { ...place, ...opt("reformat", reformat) };
+    };
+
     // Where one file goes: by a rule somebody's own move left, else by the model.
-    const placingFor = async (file: WeighedFile, signal: AbortSignal): Promise<Placing> => {
+    const placingFor = async (file: WeighedFile, signal: AbortSignal, learnedPlace?: (placement: Placing) => void): Promise<Placing> => {
         if (isProgram(file.name)) {
             return {};
         }
         const said = await store.read();
+        const reformat = said.reformat === true && file.from?.kind !== "contact";
         const rule = ruleFor(said.rules, ruleKeyOf(file.from, file.name));
         if (rule !== undefined && (rule.folder === DOWNLOADS_FOLDER || (await isWorkspaceFolder(root, rule.folder)))) {
             const asks = rule.folder === DOWNLOADS_FOLDER ? undefined : (await askedOf(root, [rule.folder])).get(rule.folder);
-            return rule.folder === DOWNLOADS_FOLDER ? {} : placingOf({ folder: rule.folder, sure: true }, mayMoveInto(asks, true, file.size));
+            const fixed = rule.folder === DOWNLOADS_FOLDER ? {} : placingOf({ folder: rule.folder, sure: true }, mayMoveInto(asks, true, file.size));
+            learnedPlace?.(fixed);
+            if (!reformat || fixed.folder === undefined || (await models.isComing())) {
+                return fixed;
+            }
+            // A learned destination is final. Only its conventions can be at issue and no document text is needed.
+            const known = (await places()).find(({ path }) => path === fixed.folder);
+            if (!known || !conventionOf(file.name, known)) {
+                return fixed;
+            }
+            const answer = await judged({ name: file.name, page: file.page, from: file.from, reformat }, [known], signal).catch(() => undefined);
+            return planned(file, fixed, answer);
         }
         const folders = await places();
         if (folders.length === 0 || (await models.isComing())) {
             return {};
         }
-        const verdict = await judged({ name: file.name, from: file.from, page: file.page, opening: await openingOf(file, { signal }) }, folders, signal);
+        const verdict = await judged(
+            { name: file.name, from: file.from, page: file.page, reformat, opening: await openingOf(file, { signal }) },
+            folders,
+            signal,
+        );
         const folder = folders.find(({ path }) => path === verdict?.folder);
         // A picture is put with a site's pictures too easily, and there everybody sees it: that is said only when it is sure.
         if (folder === undefined || (folder.asks === "published" && verdict?.sure !== true)) {
             return {};
         }
-        return placingOf(verdict, mayMoveInto(folder.asks, folder.auto === true, file.size));
+        const place = placingOf(verdict, mayMoveInto(folder.asks, folder.auto === true, file.size));
+        return reformat && (folder.line || folder.holds.length > 0) ? planned(file, place, verdict) : place;
     };
 
     const learnFrom = async ({ before, after }: MovedArrival): Promise<StoredRule | undefined> => {
-        const key = ruleKeyOf(before.from, before.name);
+        const key = ruleKeyOf(before.from, before.original?.name ?? before.name);
         const to = after.folder ?? DOWNLOADS_FOLDER;
         if (key === undefined || arrivalPath(before) === arrivalPath(after) || to === "" || isPublished(to)) {
             return undefined;
@@ -188,18 +227,22 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
         if (!(await store.read()).on) {
             return {};
         }
-        const answer = placingFor(file, AbortSignal.timeout(patienceMs + ANSWER_MS)).catch((error: unknown): Placing => {
+        // An optional formatting choice must not hold up an already learned move.
+        let fixed: Placing | undefined;
+        const answer = placingFor(file, AbortSignal.timeout(patienceMs + ANSWER_MS), (placement) => {
+            fixed = placement;
+        }).catch((error: unknown): Placing => {
             if (!(error instanceof RoleModelUnsetError)) {
                 logger.info({ err: error }, "filing: a file was not judged and stays in downloads/");
             }
-            return {};
+            return fixed ?? {};
         });
         const { promise: patience, resolve: spent } = Promise.withResolvers<undefined>();
         const timer = setTimeout(() => spent(undefined), patienceMs);
         const now = await Promise.race([answer, patience]);
         clearTimeout(timer);
         if (now === undefined) {
-            return { late: answer.then(suggestionOnly) };
+            return fixed ?? { late: answer.then(suggestionOnly) };
         }
         // Somebody else chose this one's name and what is in it, so it is one to look at, never one of a batch.
         return file.from.kind === "contact" ? opt("suggested", now.folder ?? now.suggested) : now;
@@ -217,12 +260,16 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
     const loose = async (): Promise<LooseFile[]> => {
         const [here, onPc] = await Promise.all([landedFiles(root), desk.files()]);
         return [
-            ...here.files.flatMap(({ path, folder, ...file }): LooseFile[] => (path !== undefined && folder === undefined ? [{ ...file, path, file: join(root, path) }] : [])),
+            ...here.files.flatMap(({ path, folder, ...file }): LooseFile[] =>
+                path !== undefined && folder === undefined ? [{ ...file, path, file: join(root, path) }] : [],
+            ),
             ...onPc.map(({ id, ...file }): LooseFile => ({ ...file, path: id })),
         ].toSorted((a, b) => b.at - a.at);
     };
-    const suggest = (path: string, placing: Placing): Promise<void> => (isPcFile(path) ? desk.suggest(path, placing) : suggestFor(root, path, placing));
-    const moveTo = (path: string, folder: string): Promise<MovedArrival | undefined> => (isPcFile(path) ? desk.take(path, folder) : moveArrival(root, path, folder));
+    const suggest = (path: string, placing: Placing): Promise<void> =>
+        isPcFile(path) ? desk.suggest(path, placing) : suggestFor(root, path, placing);
+    const moveTo = (path: string, folder: string): Promise<MovedArrival | undefined> =>
+        isPcFile(path) ? desk.take(path, folder) : moveArrival(root, path, folder);
 
     // A try-out started with the press that gets the model waits for its download, which is minutes long.
     const modelHere = async (): Promise<void> => {
@@ -245,6 +292,7 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
     const runTrial = async (): Promise<void> => {
         const files = (await loose()).slice(0, FILING_TRIED);
         const placings: Placing[] = [];
+        const changes: NonNullable<FilingTrial["changes"]> = [];
         const tell = (state: FilingTrial["state"], error?: string): void => {
             const sure = placings.flatMap((one) => (one.folder === undefined ? [] : [one.folder]));
             const suggested = placings.filter((one) => one.suggested !== undefined).length;
@@ -253,6 +301,7 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
                 of: files.length,
                 looked: placings.length,
                 filed: countedBy(sure),
+                ...opt("changes", changes.length === 0 ? undefined : [...changes]),
                 suggested,
                 left: placings.length - sure.length - suggested,
                 ...opt("error", error),
@@ -266,11 +315,11 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
             // One file nobody answered for stays where it is. Where that is every file so far, there is no model to try.
             let answered = 0;
             const failures: unknown[] = [];
-            await mapPool(files, atOnce, async ({ path, file, name, size = 0, from, page }) => {
+            await mapPool(files, atOnce, async ({ path, file, name, size = 0, from, page, at }) => {
                 if (answered === 0 && failures.length >= TRIED_AT_ONCE) {
                     return;
                 }
-                const placing = await placingFor({ file, name, size, from, page }, AbortSignal.timeout(ANSWER_MS)).then(
+                const placing = await placingFor({ file, name, size, from, page, at }, AbortSignal.timeout(ANSWER_MS)).then(
                     (one) => {
                         answered += isProgram(name) ? 0 : 1;
                         return one;
@@ -280,6 +329,10 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
                         return {};
                     },
                 );
+                if (placing.folder !== undefined && placing.reformat) {
+                    const { image, name: after } = placing.reformat;
+                    changes.push({ folder: placing.folder, before: name, after, ...opt("width", image?.width), ...opt("strip", image?.strip) });
+                }
                 placings.push(placing);
                 await suggest(path, suggestionOnly(placing));
                 tell("running");
@@ -322,6 +375,7 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
             const [model, runsOn, folders, writes] = await Promise.all([models.state(), models.runsOn(said.on), places(), models.writes()]);
             return {
                 on: said.on,
+                reformat: said.reformat === true,
                 dismissed: said.dismissed === true,
                 model,
                 runsOn,
@@ -331,8 +385,11 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
                 ...opt("trial", trial),
             };
         },
-        set: async ({ on, dismissed }) => {
-            await change((current) => ({ ...current, ...opt("on", on), ...opt("dismissed", dismissed) }));
+        set: async ({ on, dismissed, reformat }) => {
+            if (reformat !== undefined && !isTrying()) {
+                trial = undefined;
+            }
+            await change((current) => ({ ...current, ...opt("on", on), ...opt("reformat", reformat), ...opt("dismissed", dismissed) }));
             if (on === true) {
                 models.wake();
             }
@@ -343,6 +400,9 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
         setFolder: async ({ path, line, auto }) => {
             if (!(await isWorkspaceFolder(root, path))) {
                 return false;
+            }
+            if (trial?.changes && !isTrying()) {
+                trial = undefined;
             }
             await change((current) => {
                 const { line: _line, auto: _auto, ...rest } = current.folders[path] ?? {};
@@ -386,7 +446,9 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
             }
         },
         fileSuggested: async (sees) => {
-            const sure = (await loose()).flatMap(({ path, suggested, sure: isSure }) => (isSure === true && suggested !== undefined && sees(suggested) ? [{ path, folder: suggested }] : []));
+            const sure = (await loose()).flatMap(({ path, suggested, sure: isSure }) =>
+                isSure === true && suggested !== undefined && sees(suggested) ? [{ path, folder: suggested }] : [],
+            );
             const count = await moveAll(sure);
             held = undefined;
             trial = undefined;
@@ -403,7 +465,11 @@ export const createFiling = ({ root, store, models, logger, patienceMs = PATIENC
                 ...current,
                 folders: {
                     ...current.folders,
-                    ...Object.fromEntries(Object.entries(lines).flatMap(([path, line]) => (current.folders[path]?.line === undefined ? [[path, { ...current.folders[path], line }]] : []))),
+                    ...Object.fromEntries(
+                        Object.entries(lines).flatMap(([path, line]) =>
+                            current.folders[path]?.line === undefined ? [[path, { ...current.folders[path], line }]] : [],
+                        ),
+                    ),
                 },
             }));
         },
