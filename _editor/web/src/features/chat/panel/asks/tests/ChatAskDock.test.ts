@@ -11,7 +11,7 @@ import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { provided } from "../../../../../testing/inSetup";
 import { mounting } from "../../../../../testing/mounting";
 import type { NeedReach } from "../../../../needs/needReach";
-import type { DockBox } from "../../dock/dockSeats";
+import type { DockBox } from "../../../dock/dockSeats";
 
 // The asks in the dock above the composer: ONE at a time, answered in place, the others behind its count. A short
 // question's options and a plan's answers are on the line; a longer card is drawn whole. The cards themselves are their

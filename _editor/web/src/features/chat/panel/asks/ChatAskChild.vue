@@ -9,7 +9,7 @@ import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import type { WaitKind } from "../../../../models/conversations/panel/pendingAsks";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { useAskDock } from "./askDock";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
 import { callerWord } from "./askWords";

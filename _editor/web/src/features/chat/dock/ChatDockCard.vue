@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { IconName } from "@intentic/ui";
 import { computed, provide } from "vue";
-import { CARD_ACTIONS_TAIL } from "../../../../components/ChatCard.vue";
+import { CARD_ACTIONS_TAIL } from "../../../components/ChatCard.vue";
 import ChatDockFoot from "./ChatDockFoot.vue";
 import { type DockSeat, type DockTone, useDock } from "./dockSeats";
 

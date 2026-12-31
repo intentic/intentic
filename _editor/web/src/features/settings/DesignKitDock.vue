@@ -1,9 +1,9 @@
 <!-- The design kit's dock over the composer: the one line it draws and the icons that switch it, then its lines in every tone, at a desktop pane's width and a phone's. -->
 <script setup lang="ts">
-import { Button, SectionHeader, SegmentedControl } from "@intentic/ui";
+import { Button, SectionHeader, SegmentedControl, ui } from "@intentic/ui";
 import { ref } from "vue";
-import ChatDock from "../chat/panel/dock/ChatDock.vue";
-import ChatDockRow from "../chat/panel/dock/ChatDockRow.vue";
+import ChatDock from "../chat/dock/ChatDock.vue";
+import ChatDockRow from "../chat/dock/ChatDockRow.vue";
 import DesignKitDockSeats from "./DesignKitDockSeats.vue";
 
 // The chat's footer shows ONE line however much waits there (ChatDockLine): the glyph says whose move it is in its colour,
@@ -32,7 +32,7 @@ const handoff = ref<string>(`summary`);
 <template>
     <section class="flex flex-col gap-4">
         <SectionHeader label="Dock over the composer" :heading="2" />
-        <p class="text-xs text-muted">One line at a time, joined to the message box; the icons switch it. Warm: the agent waits on you. Green: done. The bright press is last.</p>
+        <p class="text-xs text-muted">One line at a time, joined to the message box; the icons switch it. Warm: the agent waits on you, or the box is in a mode. Green: done. The bright press is last.</p>
         <div class="flex flex-wrap items-start gap-6">
             <div v-for="width in WIDTHS" :key="width.key" class="flex flex-col gap-4 @container" :class="width.frame">
                 <span class="text-3xs text-subtle uppercase">{{ width.label }}</span>
@@ -77,6 +77,23 @@ const handoff = ref<string>(`summary`);
                             <span class="shrink-0 text-subtle">Hand-off</span>
                             <SegmentedControl v-model="handoff" :options="HANDOFF" size="xs" :wrap="true" aria-label="Hand-off" class="shrink-0" />
                         </div>
+                    </ChatDockRow>
+                </ChatDock>
+                <ChatDock>
+                    <ChatDockRow icon="pencil" tone="on" title="Editing this message" prose>
+                        <template #detail>It is replaced when you send.</template>
+                        <template #actions>
+                            <Button size="small" thumb tier="quiet">Cancel</Button>
+                            <Button size="small" thumb tier="boring">Keep both instead</Button>
+                        </template>
+                    </ChatDockRow>
+                </ChatDock>
+                <ChatDock>
+                    <ChatDockRow icon="clock" title="Including extensions and everything">
+                        <template #detail>Goes when this turn ends</template>
+                        <template #tail>
+                            <button type="button" :class="ui.iconButton({ size: `sm` })" aria-label="Edit"><Icon name="pencil" class="text-2xs" /></button>
+                        </template>
                     </ChatDockRow>
                 </ChatDock>
                 <ChatDock>

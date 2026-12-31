@@ -1,4 +1,4 @@
-// ONE NOTICE ON A CARD AT A TIME: the composer's rule for the strips over its box (composerStrips.ts) carried to the
+// ONE NOTICE ON A CARD AT A TIME: the dock's rule for the lines over the composer (dockSeats.ts) carried to the
 // lines a full card reports under its title. A card could say four things at once (it failed, its landed work was taken
 // out, its last turn's work went where nobody lands it, what its land did in the owner's folder), each its own line, and
 // a card that should read at a glance read as a log. Now the one that matters most stands; the rest wait behind a quiet

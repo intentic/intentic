@@ -6,7 +6,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { type SecretToKeep, secretGiven, useSecretAnswer } from "../../composer/answer/secretAnswer";
 import { freshOffered } from "../../composer/next/composerNext";
 import { type PendingAttachment, uploading } from "../../drafts/useChatAttachments";
-import { useDock } from "../dock/dockSeats";
+import { useDock } from "../../dock/dockSeats";
 import {
     answersMessage,
     forgetLeftAnswers,

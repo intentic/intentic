@@ -8,7 +8,7 @@ import type { ConversationView } from "../../../../models/conversations/panel/us
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNeeds } from "../../../../models/needs/useNeeds";
-import type { DockBox } from "../dock/dockSeats";
+import type { DockBox } from "../../dock/dockSeats";
 import { useAskEnding } from "./askEnding";
 import { lineOptions } from "./askOptions";
 import { openChatOf } from "./openChat";

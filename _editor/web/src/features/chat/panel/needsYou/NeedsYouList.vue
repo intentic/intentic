@@ -3,7 +3,7 @@
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAskDock } from "../asks/askDock";
-import ChatDockList from "../dock/ChatDockList.vue";
+import ChatDockList from "../../dock/ChatDockList.vue";
 import LeftOpenList from "../leftOpen/LeftOpenList.vue";
 import NeedsYouAsks from "./NeedsYouAsks.vue";
 import { useNeedsYou } from "./needsYou";

@@ -3,7 +3,7 @@ import { computed, type ComputedRef } from "vue";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import type { AskDock } from "../asks/askDock";
-import { type Dock, type DockAlong, type DockBox, useDock } from "./dockSeats";
+import { type Dock, type DockAlong, type DockBox, useDock } from "../../dock/dockSeats";
 
 // THE MESSAGE BOX IS WHERE A QUESTION OVER IT IS ANSWERED IN THE READER'S OWN WORDS, so no line of the dock needs a field.
 // ONE SEND, AND NOTHING TO CHOOSE: whatever is in the box goes at the press as the reader's reply to the agent that asked,
@@ -24,7 +24,8 @@ import { type Dock, type DockAlong, type DockBox, useDock } from "./dockSeats";
 // its answer and older ones a message, which nothing on screen said; then both presses stood at the box's end, Answer and
 // Send, and the owner turned that down (2026-12-28): it asked at every message what people answer and add to in one breath.
 // With a payment or the land line up instead, words are an ordinary message, and where no line is drawn (the scratch pad's
-// one-line bar) they go to the card the turn is parked on.
+// one-line bar) they go to the card the turn is parked on. What answers the reader's own press (a command's readout, a
+// message that came back) is laid over the question and changes nothing of this (`Dock.addressed`).
 
 export interface DockAnswer {
     /** The card the words in the box answer, a question or a page: the one that is up, or with no line drawn the one waiting. */
@@ -41,7 +42,7 @@ export interface DockAnswer {
 
 export interface DockAnswerHost {
     readonly view: Pick<ConversationView, "conversation" | "draft" | "staged" | "connected" | "editing" | "ending" | "pendingAskMessage">;
-    readonly dock: Pick<Dock, "lines" | "shown">;
+    readonly dock: Pick<Dock, "lines" | "addressed">;
     readonly asks: Pick<AskDock, "selected">;
     /** Whether something else has the box: the agent's voice, a workflow or a loop the next message goes through, a bar in its place. */
     readonly taken: () => boolean;
@@ -49,7 +50,7 @@ export interface DockAnswerHost {
 
 const upMessage = ({ view, dock, asks }: DockAnswerHost): ChatMessage | undefined => {
     const waiting = view.ending.value === undefined ? view.pendingAskMessage.value : undefined;
-    const up = dock.shown.value;
+    const up = dock.addressed.value;
     if (waiting === undefined || up === undefined) {
         return waiting;
     }
@@ -63,7 +64,7 @@ export const useDockAnswer = (host: DockAnswerHost): DockAnswer => {
     const own = computed(() => connected.value && editing.value === undefined && !host.taken());
     // A slash command is for the chat, not for whoever asked.
     const slash = computed(() => draft.value.trimStart().startsWith(`/`));
-    const invite = computed(() => (own.value && askMessage.value === undefined ? host.dock.shown.value?.reply : undefined));
+    const invite = computed(() => (own.value && askMessage.value === undefined ? host.dock.addressed.value?.reply : undefined));
     return {
         askMessage,
         replies: computed(() => own.value && !slash.value && (askMessage.value !== undefined || invite.value !== undefined)),

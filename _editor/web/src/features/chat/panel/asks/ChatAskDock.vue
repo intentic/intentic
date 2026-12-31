@@ -6,7 +6,7 @@ import { CARD_ANSWERS_WITHHELD, CARD_HEADER_TAIL, CARD_TITLE_PRESS } from "../..
 import { dockedBody } from "../../../../models/conversations/panel/pendingAsks";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useDriveRefusal } from "../../session/driveRefusal";
-import ChatDockCard from "../dock/ChatDockCard.vue";
+import ChatDockCard from "../../dock/ChatDockCard.vue";
 import { useNeedsYou } from "../needsYou/needsYou";
 import { useAskDock } from "./askDock";
 import ChatAskBody from "./ChatAskBody.vue";

@@ -12,7 +12,7 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { answerAsk } from "../../../../models/fleet/presses/sealPresses";
 import { firstName, fullName, readsAsReader } from "../../../../models/agent-status/sealView";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 
 const t = useT();
 

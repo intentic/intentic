@@ -3,6 +3,7 @@ import { basename } from "@intentic/ui/path";
 import { computed } from "vue";
 import { heldBy } from "../../../../models/conversations/drafts/bookings";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import type { FootPart } from "../../../../models/conversations/session/waiting/chatFoot";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 
 // A message that did not go out, as the chat draws it: the words wait in the conversation's queue (held), or the sandbox
@@ -15,6 +16,9 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
  * own, ChatHeldBooking).
  */
 export type HoldReason = `memory` | `refused` | `stopped` | `scheduled`;
+
+/** Whether it is kept until something happens (held, or booked for later), rather than on its way out: what a press can still act on. */
+export const isKept = ({ kind }: FootPart): boolean => kind === `held` || kind === `booked`;
 
 /** The row a low-memory refusal leaves (transcript-fold's memoryPress): the only refusal the chat can word itself. */
 export const isMemoryHold = (message: ChatMessage): boolean =>

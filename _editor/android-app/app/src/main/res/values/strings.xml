@@ -185,7 +185,7 @@
     <string name="agents_words_send_again">Send again</string>
     <string name="chat_chat_queue_goes_when_free">Goes out as soon as the agent is free</string>
     <string name="chat_chat_queue_goes_after_turn">Goes when this turn ends</string>
-    <string name="chat_chat_queue_goes_after_answer">Goes in once you answer the request above</string>
+    <string name="chat_chat_queue_goes_after_answer">Goes in once you answer the request</string>
     <string name="chat_chat_queue_goes_with_held_turn">Goes with the held turn when the limit resets · %1$s</string>
     <string name="chat_chat_queue_continuation">Continue from where the last turn stopped</string>
     <string name="chat_chat_queue_from_sandbox">From the sandbox</string>
@@ -502,9 +502,9 @@
     <string name="chat_chat_subagent_bar_back_to">Back to %1$s</string>
     <string name="chat_chat_subagent_bar_write">Write to it</string>
     <string name="chat_seal_asks_asks">%1$s asks to read this</string>
-    <string name="chat_chat_pane_editing_message">Editing this message:</string>
-    <string name="chat_chat_pane_below_replaced_send">it and the %1$s below it are replaced when you send.</string>
-    <string name="chat_chat_pane_replaced_send">it is replaced when you send.</string>
+    <string name="chat_chat_pane_editing_message">Editing this message</string>
+    <string name="chat_chat_pane_below_replaced_send">It and the %1$s below it are replaced when you send.</string>
+    <string name="chat_chat_pane_replaced_send">It is replaced when you send.</string>
     <string name="chat_chat_pane_cancel_edit">Cancel edit</string>
     <string name="chat_words_edit_message">Edit this message</string>
     <string name="chat_chat_fork_cut_ask_differently">Ask it differently, replaces this and everything below</string>

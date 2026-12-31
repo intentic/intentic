@@ -15,11 +15,13 @@ import { modelChoiceLabel } from "../../../../models/providers/modelPins";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { poolResetNote } from "../../../../models/providers/usage/usageNotes";
 import { formatRemaining, planHeadroom, poolGroups, spendablePools, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
+import ChatDockDismiss from "../../dock/ChatDockDismiss.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import ChatTodoList from "../../transcript/ChatTodoList.vue";
 
 // The answer to a `/` command the composer ran itself (composerCommands.ts), over the box it was typed in: what Claude
 // Code prints under its prompt for `/usage` or `/context`, said in this chat's own readings. The readouts are read live,
-// so a card left open stays true; × or the next send puts it away.
+// so an answer left open stays true; × or the next send puts it away.
 
 const t = useT();
 const view = usePaneView();
@@ -67,25 +69,20 @@ const pickEffort = (value: string, label: string): void => {
 </script>
 
 <template>
-    <div
+    <!-- The command and what it answers with on the line; the figures themselves under it, on the words' own edge. -->
+    <ChatDockLine
         v-if="result !== undefined"
-        class="ui-card flex flex-col gap-1.5 px-3 py-2 text-2xs text-muted"
+        seat="command"
+        :about="`command:${result.typed}`"
+        icon="terminal"
+        :tone="result.kind === `note` && result.tone === `warning` ? `warning` : `quiet`"
+        :kind="result.kind === `note` ? `/${result.typed}` : undefined"
+        :title="result.kind === `note` ? result.text : t(`chat.slashCommands.title.${result.kind}`)"
+        :prose="result.kind === `note`"
         role="status"
         aria-live="polite"
     >
-        <div class="flex items-center gap-2">
-            <span class="shrink-0 font-mono text-content">/{{ result.typed }}</span>
-            <span v-if="result.kind === `note`" class="min-w-0 flex-1" :class="{ 'text-warning': result.tone === `warning` }">{{ result.text }}</span>
-            <span v-else class="min-w-0 flex-1 truncate">{{ t(`chat.slashCommands.title.${result.kind}`) }}</span>
-            <button
-                type="button"
-                :class="ui.iconButton({ size: `xs`, tone: `subtle` }, `-mr-1 shrink-0`)"
-                :aria-label="t(`chat.slashCommands.dismiss`)"
-                @click="dismiss"
-            >
-                <Icon name="times" class="text-2xs" />
-            </button>
-        </div>
+        <template #tail><ChatDockDismiss :label="t(`chat.slashCommands.dismiss`)" @click="dismiss" /></template>
 
         <div v-if="result.kind === `help`" class="flex max-h-64 flex-col gap-2 overflow-y-auto">
             <section v-for="group in [{ rows: help.ours, label: t(`chat.slashCommands.inThisChat`) }, { rows: help.theirs, label: providerDisplayLabel(provider) }]" :key="group.label">
@@ -105,7 +102,7 @@ const pickEffort = (value: string, label: string): void => {
             <p v-if="help.theirs.length === 0">{{ t(`chat.slashCommands.noAgentCommands`, { provider: providerDisplayLabel(provider) }) }}</p>
         </div>
 
-        <template v-else-if="result.kind === `usage`">
+        <div v-else-if="result.kind === `usage`" class="flex flex-col gap-1.5">
             <p v-if="headroom === undefined || headroom.pools.length === 0">{{ t(`chat.slashCommands.noUsage`) }}</p>
             <template v-else>
                 <div v-for="section in poolGroups(spendablePools(headroom.pools))" :key="section.id" class="flex flex-col gap-1">
@@ -126,7 +123,7 @@ const pickEffort = (value: string, label: string): void => {
                 </div>
             </template>
             <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`usage`))" :class="ui.textButton({ inline: true }, `self-start`)">{{ t(`chat.slashCommands.openUsage`) }}</RouterLink>
-        </template>
+        </div>
 
         <template v-else-if="result.kind === `context`">
             <p v-if="context === undefined">{{ t(`chat.slashCommands.noContext`) }}</p>
@@ -160,5 +157,5 @@ const pickEffort = (value: string, label: string): void => {
                 <span data-select-title>{{ level.label }}</span>
             </button>
         </div>
-    </div>
+    </ChatDockLine>
 </template>

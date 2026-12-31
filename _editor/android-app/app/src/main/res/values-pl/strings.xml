@@ -193,7 +193,7 @@
     <string name="agents_words_send_again">Wyślij ponownie</string>
     <string name="chat_chat_queue_goes_when_free">Wyjdzie, gdy tylko agent będzie wolny</string>
     <string name="chat_chat_queue_goes_after_turn">Wyjdzie, gdy ta tura się skończy</string>
-    <string name="chat_chat_queue_goes_after_answer">Trafi dalej, gdy odpowiesz na prośbę powyżej</string>
+    <string name="chat_chat_queue_goes_after_answer">Trafi dalej, gdy odpowiesz na prośbę</string>
     <string name="chat_chat_queue_goes_with_held_turn">Wyjdzie razem ze wstrzymaną turą, gdy limit się odnowi · %1$s</string>
     <string name="chat_chat_queue_continuation">Kontynuuj od miejsca, w którym zatrzymała się ostatnia tura</string>
     <string name="chat_chat_queue_from_sandbox">Od sandboksa</string>
@@ -540,9 +540,9 @@
     <string name="chat_chat_subagent_bar_back_to">Wróć do %1$s</string>
     <string name="chat_chat_subagent_bar_write">Napisz do niego</string>
     <string name="chat_seal_asks_asks">%1$s prosi o wgląd</string>
-    <string name="chat_chat_pane_editing_message">Edytujesz tę wiadomość:</string>
-    <string name="chat_chat_pane_below_replaced_send">ona i %1$s pod nią zostaną zastąpione przy wysyłce.</string>
-    <string name="chat_chat_pane_replaced_send">zostanie zastąpiona przy wysyłce.</string>
+    <string name="chat_chat_pane_editing_message">Edytujesz tę wiadomość</string>
+    <string name="chat_chat_pane_below_replaced_send">Ona i %1$s pod nią zostaną zastąpione przy wysyłce.</string>
+    <string name="chat_chat_pane_replaced_send">Zostanie zastąpiona przy wysyłce.</string>
     <string name="chat_chat_pane_cancel_edit">Anuluj edycję</string>
     <string name="chat_words_edit_message">Edytuj tę wiadomość</string>
     <string name="chat_chat_fork_cut_ask_differently">Zapytaj inaczej: zastępuje tę wiadomość i wszystko poniżej</string>

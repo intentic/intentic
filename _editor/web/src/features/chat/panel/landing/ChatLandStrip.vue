@@ -18,7 +18,7 @@ import { navigateInApp } from "../../../../workbench/window/mainWindow";
 import AgentLandPress from "../../../../parts/fleet/AgentLandPress.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 import type { LandStrip } from "./landStrip";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { useLandingLine } from "../../../../parts/fleet/landingLine";
 
 const props = defineProps<{ agent: FleetAgent; strip: LandStrip }>();

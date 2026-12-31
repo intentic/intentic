@@ -11,7 +11,7 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 import { sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { sendIn } from "../../../../models/conversations/panel/useChat-view";
 import { stagedFiles, uploading } from "../../drafts/useChatAttachments";
-import type { DockAlong } from "../dock/dockSeats";
+import type { DockAlong } from "../../dock/dockSeats";
 import { startBeside } from "../several/startBeside";
 import { replyWithWords } from "./cardAnswers";
 import type { SendHost } from "./composerSend";

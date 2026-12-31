@@ -36,9 +36,9 @@ const keepSecret = jest.fn(async (_given: { conversationId: string; asked: strin
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ needs: { keepSecret } }) }));
 
 const { default: ChatLeftOpen } = await import("./ChatLeftOpen.vue");
-const { default: ChatDock } = await import("../dock/ChatDock.vue");
-const { provideDock } = await import("../dock/dockSeats");
-type DockBox = import("../dock/dockSeats").DockBox;
+const { default: ChatDock } = await import("../../dock/ChatDock.vue");
+const { provideDock } = await import("../../dock/dockSeats");
+type DockBox = import("../../dock/dockSeats").DockBox;
 const { provideNeedsYou } = await import("../needsYou/needsYou");
 const { forgetLeftAnswers, isAnswered, leftAnswer } = await import("./leftAnswers");
 

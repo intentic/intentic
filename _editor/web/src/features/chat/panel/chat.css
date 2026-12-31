@@ -1458,6 +1458,10 @@ button.chat-arrival-line:focus-visible {
     margin-bottom: calc(-0.5rem - var(--chat-dock-tuck));
     padding-bottom: var(--chat-dock-tuck);
 }
+/* What a swipe uncovers stands in the part of the tile that shows, as its words do. */
+.chat-dock-joined .swipe-pane {
+    padding-bottom: var(--chat-dock-tuck);
+}
 /* EVERYTHING A LINE STANDS FOR IS THE LINE, GROWN (ChatDockSheet): the same tile, the box's width, joined to it the same way,
    up over the chat and lifted off it as every overlay is. Its line keeps its place under it, unseen, so the page below and
    the transcript above stay where they were. */
@@ -1488,8 +1492,9 @@ button.chat-arrival-line:focus-visible {
     padding-bottom: var(--chat-dock-tuck);
 }
 /* A line arrives: it rises the house distance into its place, on the house pace (motion.css, which stills it). Its
-   fill is a step off the footer's ground; while the line is something the agent waits on the reader for, a warm wash
-   of the accent instead, so what holds the turn is a colour rather than a border. */
+   fill is a step off the footer's ground; while the line is something the agent waits on the reader for, or says the box
+   means something else (an edit, a fresh session), a warm wash of the accent instead, so what holds the turn or the box
+   is a colour rather than a border. */
 .chat-dock-row {
     --chat-dock-fill: color-mix(in oklab, var(--ui-light) 5%, var(--color-card));
     border-radius: var(--radius-xl);
@@ -1504,6 +1509,24 @@ button.chat-arrival-line:focus-visible {
 }
 .chat-dock-row[data-dock-tone="ask"] {
     --chat-dock-fill: color-mix(in oklab, var(--color-primary-500) 8%, var(--color-card));
+}
+.chat-dock-row[data-dock-tone="on"] {
+    --chat-dock-fill: color-mix(in oklab, var(--color-primary-500) 8%, var(--color-card));
+}
+/* A QUIET PRESS HAS NO PLATE, so under the words its own letters stand on their edge, not its unseen padding. Under a thumb,
+   where presses fill their row, one alone keeps to that edge too: stretched, its word floated in the middle of nothing. */
+@container (width < 28rem) {
+    .chat-dock-presses > .p-button-text:first-child {
+        margin-inline-start: -0.6875rem;
+    }
+    @media (pointer: coarse) {
+        .chat-dock-presses > .p-button-text:first-child:not(:only-child) {
+            margin-inline-start: 0;
+        }
+        .chat-dock-presses > .p-button-text:only-child {
+            flex: none;
+        }
+    }
 }
 /* A CARD THE DOCK CARRIES WHOLE heads its line where the folded line stood: its title's first line on the folded
    title's (the line's 8px, then half of what a 26px press stands taller than a 16px line), so opening one moves nothing
@@ -1543,9 +1566,9 @@ button.chat-arrival-line:focus-visible {
 .chat-footer > * {
     pointer-events: auto;
 }
-/* THE STACK OVER THE COMPOSER STANDS ON THE PANEL'S OWN GROUND. Each notice paints itself, but the gaps between them and
-   a bare hint line (ChatQueue's "Goes in once you answer…") did not, so the transcript scrolled through them: a card's
-   Submit and Dismiss read as the queue's own presses, and a click in a gap landed on a button nobody could see. The
+/* THE STACK OVER THE COMPOSER STANDS ON THE PANEL'S OWN GROUND. The dock's line paints itself, but the gaps round it and
+   the bare lines under the box did not, so the transcript scrolled through them: a card's Submit and Dismiss read as the
+   footer's own presses, and a click in a gap landed on a button nobody could see. The
    ground starts below the footer's top padding (`pt-3`) and catches the pointer; that padding is a fade into it, which
    still lets the pointer through, so the transcript ends in a fade above the stack rather than a hard edge. */
 .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::before {

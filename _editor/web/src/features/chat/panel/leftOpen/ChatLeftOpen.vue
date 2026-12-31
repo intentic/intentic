@@ -8,8 +8,8 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import ChatAnswerField from "../../composer/answer/ChatAnswerField.vue";
 import { secretGiven } from "../../composer/answer/secretAnswer";
 import { kindWord } from "../asks/askWords";
-import ChatDockLine from "../dock/ChatDockLine.vue";
-import { type DockAlong, useDock } from "../dock/dockSeats";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
+import { type DockAlong, useDock } from "../../dock/dockSeats";
 import type { NeedsYou } from "../needsYou/needsYou";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
 import { isAnswered, isOffer, type LeftAnswer, leftFilesAt, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
@@ -168,7 +168,7 @@ const store = computed(() =>
 );
 // The question before the reader as they send, where the message would not say which of several it is about.
 const carry = (message: string): ReturnType<DockAlong["carry"]> => {
-    const about = waiting.value.length > 1 && !listed.value && !underSecret && dock?.shown.value?.seat === `asked` ? current.value : undefined;
+    const about = waiting.value.length > 1 && !listed.value && !underSecret && dock?.addressed.value?.seat === `asked` ? current.value : undefined;
     underSecret = false;
     return left.carry(message, about);
 };

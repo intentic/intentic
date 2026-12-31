@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { defineComponent, h, nextTick } from "vue";
-import { mounting } from "../../../../testing/mounting";
+import { mounting } from "../../../testing/mounting";
 import ChatDock from "./ChatDock.vue";
 import ChatDockList from "./ChatDockList.vue";
 

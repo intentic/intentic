@@ -6,7 +6,7 @@ import { computed, ref } from "vue";
 import { dockedBody, type PendingAsk } from "../../../../models/conversations/panel/pendingAsks";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { retryHydrate } from "../../../../models/conversations/run/useChat-sessions";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { useBoxBeside } from "../dock/dockAnswer";
 import { useAskDock } from "./askDock";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";

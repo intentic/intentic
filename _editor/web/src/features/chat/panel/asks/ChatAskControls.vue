@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ChatDockSeats from "../dock/ChatDockSeats.vue";
-import { useDock } from "../dock/dockSeats";
+import ChatDockSeats from "../../dock/ChatDockSeats.vue";
+import { useDock } from "../../dock/dockSeats";
 import { useAskDock } from "./askDock";
 import NeedsYouList from "../needsYou/NeedsYouList.vue";
 

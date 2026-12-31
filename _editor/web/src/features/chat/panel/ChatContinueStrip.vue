@@ -32,7 +32,7 @@ import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink } from "vue-router";
 import ChatChooseModelButton from "../models/ChatChooseModelButton.vue";
-import ChatDockLine from "./dock/ChatDockLine.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 import { useAccessWall } from "../../../models/conversations/endings/accessWall";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { useAccess } from "../../../client/sandbox/access/useAccess";

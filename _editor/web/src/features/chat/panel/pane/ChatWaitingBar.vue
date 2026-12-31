@@ -9,7 +9,7 @@ import { memoryShare, sendAnywayTip } from "../../../../models/agent-status/memo
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useHeldLineSeen } from "./heldLineSeen";
 import ChatAskDock from "../asks/ChatAskDock.vue";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 
 // What waits on the reader, pinned right above the composer so it is on screen at any scroll position: every ask the
 // agent made of them (ChatAskDock), and a message held because the sandbox is short of memory. Both sat in the transcript

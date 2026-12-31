@@ -70,7 +70,7 @@ const travellers = (parts: AskParts): Traveller[] => {
 
 // The rest of the sheet in reading order: its handle, whatever stands over the box, and the composer's own presses.
 const rest = (sheet: HTMLElement, moving: readonly Traveller[]): HTMLElement[] =>
-    [...sheet.querySelectorAll<HTMLElement>(`[data-ask-part], [data-strip] > *, form button`)].filter((el) => el.offsetWidth > 0 && !moving.some((each) => each.el === el));
+    [...sheet.querySelectorAll<HTMLElement>(`[data-ask-part], [data-chat-dock] > *, form button`)].filter((el) => el.offsetWidth > 0 && !moving.some((each) => each.el === el));
 
 // Over, or cut short: either way the next step may go.
 const settled = (run: Animation): Promise<unknown> => run.finished.catch(() => undefined);

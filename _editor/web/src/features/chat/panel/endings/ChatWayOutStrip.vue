@@ -10,7 +10,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useMoveHere } from "../../session/chatPresses";
 import ChatChooseModelButton from "../../models/ChatChooseModelButton.vue";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 
 /* THE WAYS OUT OF A WALL THE SAME TURN KEEPS HITTING (wayOut.ts): drawn where Continue would be, on the same card, once
    the daemon has withdrawn Continue because pressing it again would only fail the same way. Every way is a press, and

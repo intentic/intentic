@@ -2,10 +2,10 @@
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 import { ref } from "vue";
-import ChatDock from "../chat/panel/dock/ChatDock.vue";
-import ChatDockLine from "../chat/panel/dock/ChatDockLine.vue";
-import ChatDockList from "../chat/panel/dock/ChatDockList.vue";
-import { provideDock } from "../chat/panel/dock/dockSeats";
+import ChatDock from "../chat/dock/ChatDock.vue";
+import ChatDockLine from "../chat/dock/ChatDockLine.vue";
+import ChatDockList from "../chat/dock/ChatDockList.vue";
+import { provideDock } from "../chat/dock/dockSeats";
 import type { LeftPick } from "../chat/panel/leftOpen/leftAnswers";
 import LeftOpenPicks from "../chat/panel/leftOpen/LeftOpenPicks.vue";
 

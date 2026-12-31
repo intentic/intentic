@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { FRESH_KINDS, type FreshKind } from "@intentic/sandbox-contract/schemas/agent";
 import { SegmentedControl, ui } from "@intentic/ui";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { FRESH_ICONS } from "../../../../models/fleet/freshKinds";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -10,7 +11,7 @@ import { providerCommands } from "../../../../models/providers/providerCatalog";
 import { refreshFreshDraft, switchFreshKind, unlinkFresh,freshKindsOf } from "../../../../models/fleet/freshSession";
 import { useAgents } from "../../../../models/fleet/useAgents";
 
-/* A fresh session not sent yet (freshSession.ts), said over the composer: whose work it opens on, that it carries none of
+/* A fresh session not sent yet (freshSession.ts), a line of the dock: whose work it opens on, that it carries none of
    that conversation, what it is for (switching swaps the ask while the reader has not written over it), and the way
    back to an ordinary chat. Gone once the first message is taken, when the transcript's own line says it (ChatFreshLine). */
 
@@ -48,36 +49,31 @@ watch(provider, (_now, before) => {
 </script>
 
 <template>
-    <div
+    <ChatDockLine
         v-if="pending !== undefined"
-        class="ui-card flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 text-2xs text-muted"
+        seat="fresh"
+        :about="`fresh:${pending.conversationId}`"
+        icon="link"
+        tone="on"
+        :title="t(`agents.freshSession.onWork`, { title: originTitle })"
+        prose
+        :hint="{ title: t(`agents.freshSession.howItWorks`), note: t(`agents.freshSession.howItWorksNote`) }"
         data-fresh-draft
     >
-        <Icon name="link" class="shrink-0 text-link" />
-        <span class="min-w-[12rem] flex-1" v-tooltip.top="{ title: t(`agents.freshSession.howItWorks`), note: t(`agents.freshSession.howItWorksNote`) }">
-            <i18n-t keypath="agents.freshSession.onWork" scope="global">
-                <template #title>
-                    <span class="font-medium text-content">{{ originTitle }}</span>
-                </template>
-            </i18n-t>
-        </span>
-        <span
-            v-if="afterTurn"
-            class="flex shrink-0 items-center gap-1 text-subtle"
-            data-fresh-after-turn
-            v-tooltip.top="{ title: t(`agents.freshSession.afterTurnTitle`), note: t(`agents.freshSession.afterTurnSkips`) }"
-        >
-            <Icon name="clock" class="text-2xs" />{{ t(`agents.freshSession.startsAfterTurn`) }}
-        </span>
-        <SegmentedControl v-if="options.length > 1" v-model="kind" :options="options" size="xs" class="shrink-0" />
-        <button
-            type="button"
-            :class="ui.textButton({ tone: `subtle`, inline: true }, `flex shrink-0 items-center`)"
-            :aria-label="t(`agents.freshSession.unlink`)"
-            v-tooltip.top="{ title: t(`agents.freshSession.unlink`), note: t(`agents.freshSession.unlinkNote`) }"
-            @click="unlinkFresh(conversation)"
-        >
-            <Icon name="link-broken" class="text-xs" />
-        </button>
-    </div>
+        <template v-if="afterTurn" #detail>
+            <span data-fresh-after-turn v-tooltip.top="{ title: t(`agents.freshSession.afterTurnTitle`), note: t(`agents.freshSession.afterTurnSkips`) }">{{ t(`agents.freshSession.startsAfterTurn`) }}</span>
+        </template>
+        <template #tail>
+            <button
+                type="button"
+                :class="ui.iconButton({ size: `sm`, tone: `subtle` })"
+                :aria-label="t(`agents.freshSession.unlink`)"
+                v-tooltip.top="{ title: t(`agents.freshSession.unlink`), note: t(`agents.freshSession.unlinkNote`) }"
+                @click="unlinkFresh(conversation)"
+            >
+                <Icon name="link-broken" class="text-2xs" />
+            </button>
+        </template>
+        <template v-if="options.length > 1" #actions><SegmentedControl v-model="kind" :options="options" size="xs" class="shrink-0" /></template>
+    </ChatDockLine>
 </template>

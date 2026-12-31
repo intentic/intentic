@@ -28,7 +28,7 @@ import { sandboxIs } from "../../../../../testing/sandboxAnswering";
 import { awayAt } from "../../../../../client/sandbox/wake/sandboxAway";
 import type { SendIntent } from "../../../composer/composerIntent";
 import { useDockAnswer } from "../../dock/dockAnswer";
-import { createDock, type DockAlong, type DockEntry } from "../../dock/dockSeats";
+import { createDock, type DockAlong, type DockEntry } from "../../../dock/dockSeats";
 import { useComposerSend } from "../composerSend";
 import { useSendCaret, useSendsNow } from "../sendCaret";
 

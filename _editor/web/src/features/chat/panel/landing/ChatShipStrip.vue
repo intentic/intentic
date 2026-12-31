@@ -19,7 +19,7 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { usePushFlow } from "../../../../models/changes/usePushFlow";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { type PushVerb, sessionCommitsSettled, shipStripOf } from "./shipStrip";
-import ChatDockLine from "../dock/ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 
 const props = defineProps<{ agent: FleetAgent }>();
 

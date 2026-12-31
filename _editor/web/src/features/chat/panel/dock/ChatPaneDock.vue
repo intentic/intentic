@@ -3,15 +3,16 @@
 import ChatLeftRunning from "../jobs/ChatLeftRunning.vue";
 import ChatLeftOpen from "../leftOpen/ChatLeftOpen.vue";
 import ChatWaitingBar from "../pane/ChatWaitingBar.vue";
-import ChatDock from "./ChatDock.vue";
+import ChatDock from "../../dock/ChatDock.vue";
 import { provideNeedsYou } from "../needsYou/needsYou";
 import ChatPaneLines from "./ChatPaneLines.vue";
 
 // Which line stands is not decided here, nor by the order these are written in: each has a seat, and the seats have an
-// order (dockSeats.ts). What to do with what the chat did (ChatPaneLines); the turn that stopped and the way on or out of
-// it, which the pane hands in since only it knows the turn (the slot); what the turn left running; what the last turn asked
-// and offered as it closed (ChatLeftOpen); and what the agent waits on the reader for (ChatWaitingBar), in a subagent's chat
-// too, since a permission there is the reader's. Those two are one list, and one of them stands (needsYou.ts). The scratch pad's one-line bar (`quick`) has room for the first alone.
+// order (dockSeats.ts). What to do with what the chat did (ChatPaneLines); what the turn left running; what the last turn
+// asked and offered as it closed (ChatLeftOpen); and what the agent waits on the reader for (ChatWaitingBar), in a subagent's
+// chat too, since a permission there is the reader's. Those two are one list, and one of them stands (needsYou.ts). What only
+// the pane knows (the turn that stopped, the composer's edit, its queue, what keeps it from sending) it hands in, in the slot.
+// The scratch pad's one-line bar (`quick`) has room for few of them.
 
 // Home's room lists what is at work itself (`lists`), so the line saying what the turn left running would say it twice.
 // `joined`: the message box stands right under it (ChatDock).

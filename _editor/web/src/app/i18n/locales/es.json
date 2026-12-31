@@ -4507,13 +4507,13 @@
         "chatPane": {
             "atForFilesAndSettings": "{'@'} para archivos y ajustes",
             "attachFiles": "Adjuntar archivos",
-            "belowReplacedSend": "él y los {editDropped} de debajo se reemplazan al enviar.",
+            "belowReplacedSend": "Él y los {editDropped} de debajo se reemplazan al enviar.",
             "cancelEdit": "Cancelar edición",
             "chatAvailableAfterSandbox": "El chat estará disponible cuando este sandbox termine de configurarse.",
             "chatStaysOpen": "El chat sigue abierto",
             "closePane": "Cerrar el panel",
-            "editingMessage": "Editando este mensaje:",
-            "editingUnanswered": "Editando este mensaje. Nunca recibió respuesta, así que al enviar solo se cambia su texto.",
+            "editingMessage": "Editando este mensaje",
+            "editingUnanswered": "Nunca recibió respuesta, así que al enviar solo se cambia su texto.",
             "enterRunsCommand": "Enter ejecuta /{name}",
             "enterRunsHere": "Enter ejecuta /{name} aquí, sin enviarlo al agente",
             "enterToContinue": "Enter para continuar",
@@ -4528,7 +4528,7 @@
             "moreComposerSettings": "Más ajustes del compositor",
             "nothingChangedYet": "Nada cambiado aún",
             "providerModel": "Proveedor y modelo: {providerName} · {modelLabelText}",
-            "replacedSend": "se reemplaza al enviar.",
+            "replacedSend": "Se reemplaza al enviar.",
             "runMessageThrough": "Pasar este mensaje por",
             "shiftEnterNewLine": "{newline} para una nueva línea",
             "shiftEnterOrNewAgent": "{newline} para una nueva línea, {chord} para un nuevo agente",
@@ -4567,17 +4567,21 @@
             "privacyLetRead": "Dejar que {provider} lea esta conversación",
             "privacyLetReadNote": "Las demás conversaciones siguen protegidas.",
             "privacyLetReadTitle": "Sin enmascarar, solo aquí",
-            "privacyRefused": "El escudo de privacidad no enviará esto a {provider}, y no es por nada de lo que escribiste: el agente de {provider} lee archivos y la salida de comandos por su cuenta y los envía a su proveedor por un canal que el escudo no puede leer ni enmascarar.",
-            "privacyRefusedRunner": "El escudo de privacidad no ejecutará esto en {runner}, y no es por nada de lo que escribiste: {runner} llamaría a {provider} desde su propia máquina, donde el escudo no puede enmascarar lo que envía. Ejecútalo aquí o deja que {provider} lea esta conversación.",
+            "privacyRefused": "El escudo de privacidad no enviará esto a {provider}",
+            "privacyRefusedWhy": "No es por nada de lo que escribiste: su agente lee archivos y la salida de comandos por su cuenta y los envía por un canal que el escudo no puede leer ni enmascarar.",
+            "privacyRefusedRunner": "El escudo de privacidad no ejecutará esto en {runner}",
+            "privacyRefusedRunnerWhy": "No es por nada de lo que escribiste: {runner} llamaría a {provider} desde su propia máquina, donde el escudo no puede enmascarar lo que envía. Ejecútalo aquí o deja que {provider} lea esta conversación.",
             "privacySafety": "Escudo de privacidad",
             "privacyTakeBack": "Revocar",
             "privacyTakeBackTitle": "De nuevo protegida",
-            "standby": "Esta copia está en espera: {host} ejecuta este sandbox (desde {since}). Aquí no empieza ningún turno; ejecuta `ic sandbox claim` en esta máquina para ejecutarlo aquí.",
+            "standby": "Esta copia está en espera: {host} ejecuta este sandbox (desde {since})",
+            "standbyHow": "Aquí no empieza ningún turno; ejecuta `ic sandbox claim` en esta máquina para ejecutarlo aquí.",
             "continueOtherModel": "Continuar con otro modelo",
             "continueOn": "Continuar en {where}",
             "sendAgainOn": "Reenviar en {where}",
             "privacyOthersLetThrough": "Pueden dejarlo pasar el propietario, alguien con acceso total o quien gestione el Escudo de privacidad.",
-            "standbyWaiting": "Esta copia espera a internet: {host} puede haber tomado el relevo de este sandbox y solo puede ejecutarse una copia. Ejecuta `ic sandbox claim` en esta máquina para ejecutarlo aquí ya."
+            "standbyWaiting": "Esta copia espera a internet",
+            "standbyWaitingHow": "{host} puede haber tomado el relevo de este sandbox y solo puede ejecutarse una copia. Ejecuta `ic sandbox claim` en esta máquina para ejecutarlo aquí ya."
         },
         "shieldedWords": {
             "title": "Oculto al modelo",
@@ -4662,12 +4666,13 @@
             "stillSending": "Todavía enviando: el sandbox está ocupado"
         },
         "chatQueue": {
+            "waiting": "Mensajes en espera",
             "edit": "Editar",
             "editLabel": "Editar el mensaje en espera",
-            "editNote": "Vuelve al editor de mensajes para cambiarlo y enviarlo de nuevo",
+            "editNote": "Vuelve al cuadro de texto",
             "fromAgent": "De otro agente",
             "fromSandbox": "Del sandbox",
-            "goesAfterAnswer": "Entra en cuanto respondas a la solicitud de arriba",
+            "goesAfterAnswer": "Entra en cuanto respondas a la solicitud",
             "goesAfterTurn": "Sale cuando termine este turno",
             "goesWhenFree": "Sale en cuanto el agente esté libre",
             "goesWithHeldTurn": "Sale con el turno retenido cuando se restablezca el límite · {when}",
@@ -5073,20 +5078,8 @@
             "picked": "también elegido",
             "settings": "Ajustes de {model}",
             "now": "ahora",
-            "notStarted": "{model} no se inició:"
-        },
-        "composerStrips": {
-            "name": {
-                "edit": "El mensaje que editas",
-                "unsent": "Tu mensaje volvió",
-                "starts": "Chats que no se iniciaron",
-                "command": "Resultado del comando",
-                "gate": "Si este chat puede enviar",
-                "fresh": "Chat nuevo",
-                "queue": "Mensajes en espera",
-                "fleet": "Otro equipo tiene sitio",
-                "status": "Estado del agente"
-            }
+            "notStarted": "{model} no se inició",
+            "notStartedAll": "Chats que no se iniciaron"
         },
         "composerMore": {
             "writeAgent": "Escribir como el agente",

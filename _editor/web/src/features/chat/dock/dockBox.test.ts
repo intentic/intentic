@@ -1,11 +1,11 @@
 // A press over the message box and what is in the box, one message out of the whole pane: the line, the composer's own send and
 // the box it empties, none of them stood in for.
-import { button, card, composer, mountPanel, settle, useMountedPanel } from "../../../../testing/mountedChatPanel";
+import { button, card, composer, mountPanel, settle, useMountedPanel } from "../../../testing/mountedChatPanel";
 import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { NO_ATTENTION } from "../../../../models/agent-status/agentStatus-lanes";
-import { useChat } from "../../../../models/conversations/run/useChat";
-import { runningTurn } from "../../../../testing/runningTurn";
+import type { ChatMessage } from "../../../models/conversations/transcript/transcript";
+import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
+import { useChat } from "../../../models/conversations/run/useChat";
+import { runningTurn } from "../../../testing/runningTurn";
 
 useMountedPanel();
 

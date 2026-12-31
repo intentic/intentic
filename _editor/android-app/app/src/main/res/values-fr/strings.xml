@@ -189,7 +189,7 @@
     <string name="agents_words_send_again">Renvoyer</string>
     <string name="chat_chat_queue_goes_when_free">Part dès que l’agent est libre</string>
     <string name="chat_chat_queue_goes_after_turn">Part à la fin de ce tour</string>
-    <string name="chat_chat_queue_goes_after_answer">Part dès que vous répondez à la demande ci-dessus</string>
+    <string name="chat_chat_queue_goes_after_answer">Part dès que vous répondez à la demande</string>
     <string name="chat_chat_queue_goes_with_held_turn">Part avec le tour en attente quand la limite se réinitialise · %1$s</string>
     <string name="chat_chat_queue_continuation">Continuer là où le dernier tour s\'est arrêté</string>
     <string name="chat_chat_queue_from_sandbox">De la sandbox</string>
@@ -521,9 +521,9 @@
     <string name="chat_chat_subagent_bar_back_to">Revenir à %1$s</string>
     <string name="chat_chat_subagent_bar_write">Lui écrire</string>
     <string name="chat_seal_asks_asks">%1$s demande à la lire</string>
-    <string name="chat_chat_pane_editing_message">Modification de ce message :</string>
-    <string name="chat_chat_pane_below_replaced_send">lui et les %1$s en dessous sont remplacés à l\'envoi.</string>
-    <string name="chat_chat_pane_replaced_send">il est remplacé à l\'envoi.</string>
+    <string name="chat_chat_pane_editing_message">Modification de ce message</string>
+    <string name="chat_chat_pane_below_replaced_send">Lui et les %1$s en dessous sont remplacés à l\'envoi.</string>
+    <string name="chat_chat_pane_replaced_send">Il est remplacé à l\'envoi.</string>
     <string name="chat_chat_pane_cancel_edit">Annuler la modification</string>
     <string name="chat_words_edit_message">Modifier ce message</string>
     <string name="chat_chat_fork_cut_ask_differently">Demander autrement, remplace ceci et tout ce qui suit</string>

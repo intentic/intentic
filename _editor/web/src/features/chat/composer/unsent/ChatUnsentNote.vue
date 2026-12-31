@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { providerVendor } from "../../../../models/providers/providerCatalog";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { chatRouteRead } from "../../routing/chatRoute";
 
 const t = useT();
@@ -24,5 +25,5 @@ const line = computed(() => {
 </script>
 
 <template>
-    <p v-if="line !== undefined" class="ui-card px-3 py-2 text-2xs text-muted" role="status">{{ line }}</p>
+    <ChatDockLine v-if="line !== undefined" seat="unsent" :about="`unsent:${conversation.conversationId}`" icon="undo" tone="quiet" :title="line" prose role="status" />
 </template>

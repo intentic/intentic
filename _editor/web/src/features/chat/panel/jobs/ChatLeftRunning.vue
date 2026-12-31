@@ -15,8 +15,8 @@ import { useOperations } from "../../../../workbench/operations/operations";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { portsLine, runningJobs } from "../../transcript/jobPhase";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import ChatDockLine from "../dock/ChatDockLine.vue";
-import ChatDockList from "../dock/ChatDockList.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
+import ChatDockList from "../../dock/ChatDockList.vue";
 import { type LeftRunningRow, portOf, previewable } from "./leftRunningRow";
 import LeftRunningPresses from "./LeftRunningPresses.vue";
 

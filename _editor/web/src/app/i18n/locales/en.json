@@ -4507,13 +4507,13 @@
         "chatPane": {
             "atForFilesAndSettings": "{'@'} for files and settings",
             "attachFiles": "Attach files",
-            "belowReplacedSend": "it and the {editDropped} below it are replaced when you send.",
+            "belowReplacedSend": "It and the {editDropped} below it are replaced when you send.",
             "cancelEdit": "Cancel edit",
             "chatAvailableAfterSandbox": "Chat is available after this sandbox finishes setup.",
             "chatStaysOpen": "Chat stays open",
             "closePane": "Close pane",
-            "editingMessage": "Editing this message:",
-            "editingUnanswered": "Editing this message. It never got an answer, so sending just puts the new words in its place.",
+            "editingMessage": "Editing this message",
+            "editingUnanswered": "It never got an answer, so sending just puts the new words in its place.",
             "enterRunsCommand": "Enter runs /{name}",
             "enterRunsHere": "Enter runs /{name} here, without sending it to the agent",
             "enterToContinue": "Enter to continue",
@@ -4528,7 +4528,7 @@
             "moreComposerSettings": "More composer settings",
             "nothingChangedYet": "Nothing changed yet",
             "providerModel": "Provider and model: {providerName} · {modelLabelText}",
-            "replacedSend": "it is replaced when you send.",
+            "replacedSend": "It is replaced when you send.",
             "runMessageThrough": "Run this message through",
             "shiftEnterNewLine": "{newline} for new line",
             "shiftEnterOrNewAgent": "{newline} for new line, {chord} for a new agent",
@@ -4567,17 +4567,21 @@
             "privacyLetRead": "Let {provider} read this conversation",
             "privacyLetReadNote": "Other conversations stay shielded.",
             "privacyLetReadTitle": "Unmasked, here only",
-            "privacyRefused": "The privacy shield won't send this to {provider}, and nothing you wrote is the reason: {provider}'s agent reads files and command output on its own and sends them to its provider on a wire the shield can't read or mask.",
-            "privacyRefusedRunner": "The privacy shield won't run this on {runner}, and nothing you wrote is the reason: {runner} would call {provider} from its own machine, where the shield can't mask what it sends. Run it here instead, or let {provider} read this conversation.",
+            "privacyRefused": "The privacy shield won't send this to {provider}",
+            "privacyRefusedWhy": "Nothing you wrote is the reason: its agent reads files and command output on its own, and sends them on a wire the shield can't read or mask.",
+            "privacyRefusedRunner": "The privacy shield won't run this on {runner}",
+            "privacyRefusedRunnerWhy": "Nothing you wrote is the reason: {runner} would call {provider} from its own machine, where the shield can't mask what it sends. Run it here instead, or let {provider} read this conversation.",
             "privacySafety": "Privacy shield",
             "privacyTakeBack": "Take back",
             "privacyTakeBackTitle": "Shielded here again",
-            "standby": "This copy is on standby: {host} runs this sandbox (since {since}). No turn starts here; run `ic sandbox claim` on this machine to run it here instead.",
+            "standby": "This copy is on standby: {host} runs this sandbox (since {since})",
+            "standbyHow": "No turn starts here; run `ic sandbox claim` on this machine to run it here instead.",
             "continueOtherModel": "Continue with another model",
             "continueOn": "Continue on {where}",
             "sendAgainOn": "Send again on {where}",
             "privacyOthersLetThrough": "The owner, Full access, or someone given the Privacy shield can let it through.",
-            "standbyWaiting": "This copy waits for the internet: {host} may have taken this sandbox over, and only one copy may run. Run `ic sandbox claim` on this machine to run it here now."
+            "standbyWaiting": "This copy waits for the internet",
+            "standbyWaitingHow": "{host} may have taken this sandbox over, and only one copy may run. Run `ic sandbox claim` on this machine to run it here now."
         },
         "shieldedWords": {
             "title": "Hidden from model",
@@ -4662,12 +4666,13 @@
             "stillSending": "Still sending: the sandbox is busy"
         },
         "chatQueue": {
+            "waiting": "Waiting messages",
             "edit": "Edit",
             "editLabel": "Edit waiting message",
-            "editNote": "Back into the composer, to change and send again",
+            "editNote": "Back into the composer",
             "fromAgent": "From another agent",
             "fromSandbox": "From the sandbox",
-            "goesAfterAnswer": "Goes in once you answer the request above",
+            "goesAfterAnswer": "Goes in once you answer the request",
             "goesAfterTurn": "Goes when this turn ends",
             "goesWhenFree": "Goes out as soon as the agent is free",
             "goesWithHeldTurn": "Goes with the held turn when the limit resets · {when}",
@@ -5073,20 +5078,8 @@
             "picked": "also picked",
             "settings": "Settings for {model}",
             "now": "now",
-            "notStarted": "{model} did not start:"
-        },
-        "composerStrips": {
-            "name": {
-                "edit": "The message you are editing",
-                "unsent": "Your message came back",
-                "starts": "Chats that did not start",
-                "command": "Command result",
-                "gate": "Can this chat send",
-                "fresh": "New chat",
-                "queue": "Waiting messages",
-                "fleet": "Another machine has room",
-                "status": "Agent status"
-            }
+            "notStarted": "{model} did not start",
+            "notStartedAll": "Chats that did not start"
         },
         "composerMore": {
             "writeAgent": "Write as agent",

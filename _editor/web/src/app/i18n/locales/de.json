@@ -4507,13 +4507,13 @@
         "chatPane": {
             "atForFilesAndSettings": "{'@'} für Dateien und Einstellungen",
             "attachFiles": "Dateien anhängen",
-            "belowReplacedSend": "sie und die {editDropped} darunter werden beim Senden ersetzt.",
+            "belowReplacedSend": "Sie und die {editDropped} darunter werden beim Senden ersetzt.",
             "cancelEdit": "Bearbeitung abbrechen",
             "chatAvailableAfterSandbox": "Der Chat ist verfügbar, sobald diese Sandbox die Einrichtung abgeschlossen hat.",
             "chatStaysOpen": "Chat bleibt offen",
             "closePane": "Bereich schließen",
-            "editingMessage": "Diese Nachricht wird bearbeitet:",
-            "editingUnanswered": "Diese Nachricht wird bearbeitet. Sie wurde nie beantwortet, daher ersetzt Senden nur ihren Text.",
+            "editingMessage": "Diese Nachricht wird bearbeitet",
+            "editingUnanswered": "Sie wurde nie beantwortet, daher ersetzt Senden nur ihren Text.",
             "enterRunsCommand": "Enter führt /{name} aus",
             "enterRunsHere": "Enter führt /{name} hier aus, ohne es an den Agenten zu senden",
             "enterToContinue": "Enter zum Fortfahren",
@@ -4528,7 +4528,7 @@
             "moreComposerSettings": "Weitere Composer-Einstellungen",
             "nothingChangedYet": "Noch nichts geändert",
             "providerModel": "Anbieter und Modell: {providerName} · {modelLabelText}",
-            "replacedSend": "sie wird beim Senden ersetzt.",
+            "replacedSend": "Sie wird beim Senden ersetzt.",
             "runMessageThrough": "Diese Nachricht laufen lassen durch",
             "shiftEnterNewLine": "{newline} für eine neue Zeile",
             "shiftEnterOrNewAgent": "{newline} für eine neue Zeile, {chord} für einen neuen Agenten",
@@ -4567,17 +4567,21 @@
             "privacyLetRead": "{provider} diese Unterhaltung lesen lassen",
             "privacyLetReadNote": "Andere Unterhaltungen bleiben geschützt.",
             "privacyLetReadTitle": "Unmaskiert, nur hier",
-            "privacyRefused": "Der Datenschutzschild sendet das nicht an {provider}, und nichts, was du geschrieben hast, ist der Grund: Der Agent von {provider} liest Dateien und Befehlsausgaben selbst und schickt sie über eine Leitung an seinen Anbieter, die der Schild weder lesen noch maskieren kann.",
-            "privacyRefusedRunner": "Der Datenschutzschild führt das nicht auf {runner} aus, und nichts, was du geschrieben hast, ist der Grund: {runner} würde {provider} von seinem eigenen Rechner aus aufrufen, wo der Schild nicht maskieren kann, was gesendet wird. Führe es stattdessen hier aus oder lass {provider} diese Unterhaltung lesen.",
+            "privacyRefused": "Der Datenschutzschild sendet das nicht an {provider}",
+            "privacyRefusedWhy": "Nichts, was du geschrieben hast, ist der Grund: Der Agent liest Dateien und Befehlsausgaben selbst und schickt sie über eine Leitung, die der Schild weder lesen noch maskieren kann.",
+            "privacyRefusedRunner": "Der Datenschutzschild führt das nicht auf {runner} aus",
+            "privacyRefusedRunnerWhy": "Nichts, was du geschrieben hast, ist der Grund: {runner} würde {provider} von seinem eigenen Rechner aus aufrufen, wo der Schild nicht maskieren kann, was gesendet wird. Führe es stattdessen hier aus oder lass {provider} diese Unterhaltung lesen.",
             "privacySafety": "Datenschutzschild",
             "privacyTakeBack": "Zurücknehmen",
             "privacyTakeBackTitle": "Hier wieder geschützt",
-            "standby": "Diese Kopie ist im Standby: {host} betreibt diese Sandbox (seit {since}). Hier startet kein Turn; führe `ic sandbox claim` auf diesem Rechner aus, um sie hier zu betreiben.",
+            "standby": "Diese Kopie ist im Standby: {host} betreibt diese Sandbox (seit {since})",
+            "standbyHow": "Hier startet kein Turn; führe `ic sandbox claim` auf diesem Rechner aus, um sie hier zu betreiben.",
             "continueOtherModel": "Mit einem anderen Modell fortsetzen",
             "continueOn": "Auf {where} fortsetzen",
             "sendAgainOn": "Erneut über {where} senden",
             "privacyOthersLetThrough": "Durchlassen können es der Eigentümer, jemand mit vollem Zugriff oder wer den Datenschutzschild verwalten darf.",
-            "standbyWaiting": "Diese Kopie wartet auf das Internet: {host} hat diesen Sandbox vielleicht übernommen, und nur eine Kopie darf laufen. Mit `ic sandbox claim` auf diesem Rechner läuft er sofort hier."
+            "standbyWaiting": "Diese Kopie wartet auf das Internet",
+            "standbyWaitingHow": "{host} hat diese Sandbox vielleicht übernommen, und nur eine Kopie darf laufen. Mit `ic sandbox claim` auf diesem Rechner läuft sie sofort hier."
         },
         "shieldedWords": {
             "title": "Vor Modell verborgen",
@@ -4662,12 +4666,13 @@
             "stillSending": "Wird noch gesendet: die Sandbox ist ausgelastet"
         },
         "chatQueue": {
+            "waiting": "Wartende Nachrichten",
             "edit": "Bearbeiten",
             "editLabel": "Wartende Nachricht bearbeiten",
-            "editNote": "Zurück ins Eingabefeld, um zu ändern und erneut zu senden",
+            "editNote": "Zurück ins Eingabefeld",
             "fromAgent": "Von einem anderen Agenten",
             "fromSandbox": "Von der Sandbox",
-            "goesAfterAnswer": "Geht hinein, sobald du die Anfrage oben beantwortest",
+            "goesAfterAnswer": "Geht hinein, sobald du die Anfrage beantwortest",
             "goesAfterTurn": "Geht raus, wenn dieser Durchlauf endet",
             "goesWhenFree": "Geht raus, sobald der Agent frei ist",
             "goesWithHeldTurn": "Geht mit dem angehaltenen Durchlauf raus, sobald das Limit zurückgesetzt ist · {when}",
@@ -5073,20 +5078,8 @@
             "picked": "ebenfalls gewählt",
             "settings": "Einstellungen für {model}",
             "now": "jetzt",
-            "notStarted": "{model} ist nicht gestartet:"
-        },
-        "composerStrips": {
-            "name": {
-                "edit": "Nachricht in Bearbeitung",
-                "unsent": "Nachricht kam zurück",
-                "starts": "Nicht gestartete Chats",
-                "command": "Ergebnis des Befehls",
-                "gate": "Kann dieser Chat senden",
-                "fresh": "Neuer Chat",
-                "queue": "Wartende Nachrichten",
-                "fleet": "Ein anderer Rechner hat Platz",
-                "status": "Agentenstatus"
-            }
+            "notStarted": "{model} ist nicht gestartet",
+            "notStartedAll": "Nicht gestartete Chats"
         },
         "composerMore": {
             "writeAgent": "Als Agent schreiben",

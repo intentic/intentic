@@ -6,7 +6,7 @@ import { conversationView } from "../../../../models/conversations/panel/useChat
 import { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { dockBoxOf, useDockAnswer } from "./dockAnswer";
-import { createDock, type DockAlong, type DockSeat } from "./dockSeats";
+import { createDock, type DockAlong, type DockSeat } from "../../dock/dockSeats";
 import type { PendingAttachment } from "../../drafts/useChatAttachments";
 
 // What the message box is to the question over it: its reply, whenever the words in it were begun.
@@ -42,7 +42,7 @@ const box = () => {
     const chat = new Conversation(`dock-answer-${run}`);
     const selected = ref<PendingAsk>();
     // Whether the last reply asked something, and whether answers given on its line wait to go.
-    const [asked, given, land, taken] = [ref(false), ref(false), ref(false), ref(false)];
+    const [asked, given, land, taken, said] = [ref(false), ref(false), ref(false), ref(false), ref(false)];
     scope = effectScope();
     const { dock, answer } = scope.run(() => {
         const made = createDock(() => chat.conversationId);
@@ -50,6 +50,7 @@ const box = () => {
         made.stand(() => (selected.value === undefined ? undefined : entry(`ask`, `ask`)));
         made.stand(() => (asked.value ? { ...entry(`asked`, `ask`), reply: REPLY, along: given.value ? ALONG : undefined } : undefined));
         made.stand(() => (land.value ? entry(`land`, `done`) : undefined));
+        made.stand(() => (said.value ? entry(`command`, `done`) : undefined));
         return {
             dock: made,
             answer: useDockAnswer({
@@ -69,6 +70,7 @@ const box = () => {
         given,
         land,
         taken,
+        said,
         /** A card arrives, up on the line. */
         ask: (): void => {
             chat.transcript.adopt([QUESTION]);
@@ -141,6 +143,15 @@ describe(`a card the turn waits on`, () => {
         dock.pick(`land`);
         expect([answer.askMessage.value, answer.replies.value]).toEqual([undefined, false]);
         dock.pick(`ask`);
+        expect([answer.askMessage.value?.question?.requestId, answer.replies.value]).toEqual([`q1`, true]);
+    });
+
+    // 2026-12-31: what a command says back became a line of the dock, over the question rather than in its place.
+    it(`has the words in the box as its answer with a command's own answer standing over it`, () => {
+        const { answer, dock, ask, said } = box();
+        ask();
+        said.value = true;
+        expect(dock.shown.value?.seat).toBe(`command`);
         expect([answer.askMessage.value?.question?.requestId, answer.replies.value]).toEqual([`q1`, true]);
     });
 

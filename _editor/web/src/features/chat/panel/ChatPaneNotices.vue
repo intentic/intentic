@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Notice } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
@@ -10,15 +10,16 @@ import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { standbyNotice } from "./standby/standbyNotice";
 import ChatAccountPanel from "../accounts/ChatAccountPanel.vue";
 import ChatPrivacyStrip from "./privacy/ChatPrivacyStrip.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 import ComputerHarnessStrip from "../models/computer/ComputerHarnessStrip.vue";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 import { modelsPath } from "../../../lib/routes/modelsPath";
 
-// Whether this chat can send, above the composer and its dock: the account gate, the privacy shield, the
+// Whether this chat can send, as lines of the dock: the account gate, the privacy shield, the
 // hosted hours, an expired credential, each with its one answering press. What to do with what the chat did (its land,
-// its commit, a request to read it) is the dock's (ChatPaneLines). The composer's own state stays with the composer; reads this pane's conversation via the injected view,
+// its commit, a request to read it) is ChatPaneLines. The composer's own state stays with the composer; reads this pane's conversation via the injected view,
 // never the focused one.
 
 const t = useT();
@@ -52,20 +53,28 @@ const activeAccountReauth = computed(() => {
         <ChatAccountPanel />
         <!-- Whether the privacy shield lets this conversation's provider run, said before the send rather than after it. -->
         <ChatPrivacyStrip />
+        <ChatDockLine v-if="standbyLine !== undefined" seat="standby" about="standby" icon="server" tone="warning" :title="standbyLine.title" prose>
+            <template #detail>{{ standbyLine.detail }}</template>
+        </ChatDockLine>
+        <!-- Proactive re-auth: the credential exists but can no longer refresh, surfaced here (before an opaque mid-turn failure) with a jump to reconnect. -->
+        <ChatDockLine
+            v-if="activeAccountReauth !== undefined"
+            seat="reauth"
+            :about="`reauth:${activeAccountReauth.id}`"
+            icon="sign-in"
+            tone="warning"
+            :title="activeAccountReauth.detail ?? t(`chat.chatPaneNotices.accountNeedsToReconnected`)"
+            prose
+        >
+            <template #actions>
+                <Button :as="RouterLink" :to="modelsPath({ provider })" size="small" thumb tier="accent">{{ t(`ui.action.reconnect`) }}</Button>
+            </template>
+        </ChatDockLine>
         <!-- The free plan's last hours: the meter's own line, amber, with the door to Billing. -->
-        <Notice v-if="standbyLine" tone="warning" size="sm">{{ standbyLine }}</Notice>
-        <Notice v-if="hoursNotice" tone="warning" icon="clock" size="sm">
-            {{ hoursNotice }}
+        <ChatDockLine v-if="hoursNotice !== undefined" seat="hours" about="hours" icon="clock" tone="warning" :title="hoursNotice" prose>
             <template v-if="planOffered" #actions>
                 <Button :as="RouterLink" :to="here(page.account(`billing`))" size="small" thumb tier="quiet">{{ t(`chat.chatPaneNotices.billing`) }}</Button>
             </template>
-        </Notice>
-        <!-- Proactive re-auth: the credential exists but can no longer refresh, surfaced here (before an opaque mid-turn failure) with a jump to reconnect. -->
-        <Notice v-if="activeAccountReauth" tone="warning" size="sm">
-            {{ activeAccountReauth.detail ?? t(`chat.chatPaneNotices.accountNeedsToReconnected`) }}
-            <template #actions>
-                <Button :as="RouterLink" :to="modelsPath({ provider })" size="small" thumb tier="quiet">{{ t(`ui.action.reconnect`) }}</Button>
-            </template>
-        </Notice>
+        </ChatDockLine>
     </template>
 </template>

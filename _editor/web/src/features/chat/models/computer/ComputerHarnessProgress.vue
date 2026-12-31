@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type IconName, ui } from "@intentic/ui";
+import { Button, type IconName } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatDuration } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -7,13 +7,14 @@ import ProgressBar from "primevue/progressbar";
 import { computed } from "vue";
 import type { ComputerHarness } from "../../../../models/providers/computer/computerHarnesses";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { type HarnessStep, useHarnessAttempt, useHarnessPresses } from "./harnessAttempt";
 
 // A CODING AGENT BEING SET UP ON THIS COMPUTER, above the composer (ComputerHarnessStrip.vue), for as long as it takes:
 // a fetch of a few hundred megabytes runs for seconds or minutes, then the harness's own sign-in waits on the browser.
-// So the card names the agent, how long it has been going, and the two steps as segments of one bar, the one it is on
-// running without an end (the sidecar reports no bytes, so no share is claimed). On the browser step one short line says
-// where to go, with the page's address and the way to stop under it on a narrow chat, never squeezed beside it. Drawn as
+// So its line of the dock names the agent, how long it has been going, and the two steps as segments of one bar, the one it is on
+// running without an end (the sidecar reports no bytes, so no share is claimed). On the browser step its detail says
+// where to go, with the page's address and the way to stop at its end. The steps are drawn as
 // StagedProgress.vue draws a long run's steps, in the kit's own progress bar.
 
 const { harness } = defineProps<{ harness: ComputerHarness }>();
@@ -52,16 +53,33 @@ const running = computed(() => steps.value.find((entry) => entry.state === `runn
 
 <template>
     <!-- Not a live region as a whole: the clock would be read out every second. The step is, below, once per step. -->
-    <section class="ui-card flex flex-col gap-2.5 px-4 py-3" data-harness-strip data-harness-progress :data-step="step">
-        <div class="flex items-center gap-2">
-            <ProviderLogo :provider="harness.id" class="shrink-0 text-sm text-content" />
-            <span class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ harness.label }}</span>
-            <span v-if="elapsed !== undefined" class="shrink-0 font-mono text-2xs tabular-nums text-muted" data-harness-elapsed>{{ elapsed }}</span>
-        </div>
+    <ChatDockLine
+        seat="account"
+        :about="`harness:${harness.id}`"
+        icon="spinner"
+        spin
+        tone="busy"
+        :title="harness.label"
+        data-harness-strip
+        data-harness-progress
+        :data-step="step"
+    >
+        <template #mark><ProviderLogo :provider="harness.id" class="text-sm text-content" /></template>
+        <template v-if="elapsed !== undefined" #meta><span class="font-mono" data-harness-elapsed>{{ elapsed }}</span></template>
+        <template v-if="waiting || step === `install`" #detail>
+            <p v-if="waiting" class="text-content" data-harness-browser>{{ working }}</p>
+            <!-- A fetch of a few hundred megabytes: said once, so a bar that has not moved for a minute is not read as stuck. -->
+            <p v-else>{{ t(`chat.computer.harness.takesMinutes`) }}</p>
+        </template>
+        <template #actions>
+            <Button size="small" thumb tier="quiet" data-harness-cancel @click="cancel(harness.id)">{{ t(`ui.action.cancel`) }}</Button>
+            <Button v-if="pageUrl !== undefined" as="a" :href="pageUrl" target="_blank" rel="noopener noreferrer" size="small" thumb tier="accent">
+                {{ t(`chat.computer.harness.openPage`) }}
+            </Button>
+        </template>
 
         <span class="sr-only" role="status">{{ harness.label }}, {{ running?.label }}: {{ working }}</span>
-
-        <ol class="flex gap-1.5">
+        <ol class="flex gap-1.5 pt-1">
             <li
                 v-for="entry in steps"
                 :key="entry.key"
@@ -77,25 +95,11 @@ const running = computed(() => steps.value.find((entry) => entry.state === `runn
                     class="h-1"
                     :aria-label="entry.label"
                 />
-                <span class="flex min-w-0 items-center gap-1.5 text-2xs">
+                <span class="flex min-w-0 items-center gap-1.5">
                     <Icon :name="ICONS[entry.state]" :spin="entry.state === `running`" class="shrink-0" :class="TONES[entry.state]" />
                     <span class="min-w-0 truncate" :class="LABEL_TONES[entry.state]">{{ entry.label }}</span>
                 </span>
             </li>
         </ol>
-
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span v-if="waiting" class="min-w-[12rem] flex-1 text-xs text-content" data-harness-browser>{{ working }}</span>
-            <!-- A fetch of a few hundred megabytes: said once, so a bar that has not moved for a minute is not read as stuck. -->
-            <span v-else-if="step === `install`" class="min-w-[12rem] flex-1 text-2xs text-subtle">{{ t(`chat.computer.harness.takesMinutes`) }}</span>
-            <span class="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5" :class="{ 'ml-auto': !waiting && step !== `install` }">
-                <a v-if="pageUrl !== undefined" :href="pageUrl" target="_blank" rel="noopener noreferrer" :class="ui.textButton({ size: `xs` }, `font-semibold`)">
-                    {{ t(`chat.computer.harness.openPage`) }}
-                </a>
-                <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" data-harness-cancel @click="cancel(harness.id)">
-                    {{ t(`ui.action.cancel`) }}
-                </button>
-            </span>
-        </div>
-    </section>
+    </ChatDockLine>
 </template>

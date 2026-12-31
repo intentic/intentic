@@ -69,7 +69,19 @@ describe(`the queue`, () => {
         runningTurn(chat.turn);
         expect(await said()).toContain(`Goes when this turn ends`);
         chat.transcript.adopt([{ id: 1, role: `assistant`, text: ``, permission: { requestId: `p1`, toolName: `Bash`, status: `pending` } }]);
-        expect(await said()).toContain(`Goes in once you answer the request above`);
+        expect(await said()).toContain(`Goes in once you answer the request`);
+    });
+
+    // They all go in one turn, so the line is the first of them and the rest are a press away, each with a door of its own.
+    it(`stands on the first of several, with every one of them behind its count`, async () => {
+        const { chat, element, said } = over(ChatQueue);
+        const items = [`and the docs`, `then ship it`].map((text, at) => ({ id: `m${at}`, text, voice: `person` as const, queuedAt: at, revision: 1 }));
+        chat.queue.hear({ items, revision: 1 });
+        expect(await said()).toContain(`and the docs`);
+        expect(await said()).not.toContain(`then ship it`);
+        [...element.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `+1`)!.click();
+        await nextTick();
+        expect([...document.querySelectorAll(`[data-queue-row] p.text-content`)].map((row) => row.textContent)).toEqual([`and the docs`, `then ship it`]);
     });
 
     // The agent is free, yet the daemon lets nothing of the sandbox's go while a spent allowance holds the turn.

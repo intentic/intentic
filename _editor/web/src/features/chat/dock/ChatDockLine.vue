@@ -1,6 +1,6 @@
 <!-- One line of the dock over the composer: drawn while it is the one that stands (dockSeats.ts), with every other line an icon at its end. -->
 <script setup lang="ts">
-import type { IconName } from "@intentic/ui";
+import type { IconName, TooltipValue } from "@intentic/ui";
 import { computed } from "vue";
 import ChatDockRow from "./ChatDockRow.vue";
 import ChatDockSeats from "./ChatDockSeats.vue";
@@ -21,7 +21,10 @@ const props = defineProps<{
     spin?: boolean;
     kind?: string | undefined;
     title: string;
+    /** Its icon's hover while another line stands, where the title would not say what it is (a waiting message's own words). */
+    label?: string | undefined;
     prose?: boolean;
+    hint?: TooltipValue;
     opens?: string | undefined;
     count?: number | undefined;
     reply?: string | undefined;
@@ -36,7 +39,7 @@ dock?.stand(() => ({
     icon: props.icon,
     tone: props.tone,
     spin: props.spin,
-    label: props.kind === undefined ? props.title : `${props.kind} · ${props.title}`,
+    label: props.label ?? (props.kind === undefined ? props.title : `${props.kind} · ${props.title}`),
     count: props.count,
     reply: props.reply,
     along: props.along,
@@ -57,6 +60,7 @@ const FORWARDED = [`mark`, `meta`, `detail`, `actions`, `tail`, `default`] as co
         :kind="kind"
         :title="title"
         :prose="prose"
+        :hint="hint"
         :opens="opens"
         :bare="several"
         :data-dock-line="seat"

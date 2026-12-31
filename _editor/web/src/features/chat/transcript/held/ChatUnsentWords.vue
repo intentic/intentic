@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, ui } from "@intentic/ui";
+import { Button, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
@@ -29,11 +29,10 @@ const cancel = (): void => conversation.value.turn.outbox.cancel(entry.messageId
     >
         <Icon name="clock" class="text-2xs" />
         <span>{{ t(`chat.chatMessageView.waitingToSend`) }}</span>
-        <button type="button" :class="ui.textButton({ tone: `content`, inline: true })" @click="sendNow">
-            {{ t(`chat.chatMessageView.sendNow`) }}
-        </button>
-        <button type="button" class="touch-target cursor-pointer hover:text-content hover:underline" @click="cancel">
-            {{ t(`chat.chatMessageView.cancelSend`) }}
-        </button>
+        <!-- A quiet press's words, not its unseen padding, end at the prompt's edge (ChatHeldBooking). -->
+        <span class="-mr-2.5 flex items-center pointer-coarse:-mr-5">
+            <Button size="small" thumb tier="quiet" @click="cancel">{{ t(`chat.chatMessageView.cancelSend`) }}</Button>
+            <Button size="small" thumb tier="quiet" @click="sendNow">{{ t(`chat.chatMessageView.sendNow`) }}</Button>
+        </span>
     </div>
 </template>

@@ -57,9 +57,8 @@ import ComposerMentionMarks from "../composer/mentions/ComposerMentionMarks.vue"
 import ComposerSandboxMark from "../composer/ComposerSandboxMark.vue";
 import { provideAskDock } from "./asks/askDock";
 import { dockBoxOf, useDockAnswer } from "./dock/dockAnswer";
-import ChatDockSeats from "./dock/ChatDockSeats.vue";
-import { provideDock } from "./dock/dockSeats";
-import ChatFoot from "../transcript/held/ChatFoot.vue";
+import { provideDock } from "../dock/dockSeats";
+import ChatKeptLine from "../transcript/held/ChatKeptLine.vue";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
 import ChatModelPicker from "../models/ChatModelPicker.vue";
@@ -76,7 +75,6 @@ import { provideAccountNudge } from "../accounts/accountNudge";
 import ChatPaneStatus from "./ChatPaneStatus.vue";
 import ChatRoleMenu from "../roles/ChatRoleMenu.vue";
 import ChatSubagentBar from "./subagent/ChatSubagentBar.vue";
-import ComposerStrips from "../composer/strips/ComposerStrips.vue";
 import ChatUnsentNote from "../composer/unsent/ChatUnsentNote.vue";
 import { agentDisplayTitle, keptSeparate } from "../../../models/agent-status/agentStatus-meta";
 import { agentSeed } from "../../../models/fleet/useAgents-actions";
@@ -629,48 +627,44 @@ defineExpose({ listen: toggleVoice });
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
                     <Notice v-else-if="blocked" tone="info" icon="clock">{{ t(`chat.chatPane.chatAvailableAfterSandbox`) }}</Notice>
                     <template v-if="!blocked">
-                        <!-- THE STRIPS OVER THE BOX, one at a time by priority, the rest an icon each (ComposerStrips, composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
-                        <ComposerStrips :dock="dock">
-                            <template #rail><ChatDockSeats /></template>
-                            <!-- An armed edit, and the two ways out of it. -->
-                            <template #edit><ChatEditNotice v-if="composing" /></template>
-                            <template #unsent><ChatUnsentNote v-if="composing" /></template>
-                            <!-- The conversations this chat's message was to start beside it and that did not. -->
-                            <template #starts><ChatStartsNote v-if="composing" /></template>
-                            <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
-                            <template #command><ChatCommandResult v-if="composing" /></template>
-                            <!-- THE DOCK: everything the chat offers to press, one line of it at a time, joined to the box under it (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
-                            <template #dock>
-                                <ChatPaneDock :quick="strip" :lists="inRoom" :can-drive="!readOnly" :joined="composing && !alone && !inRoom" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
-                                    <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
-                                    <ChatContinueStrip
-                                        v-if="!subagentOf && !strip && !readOnly"
-                                        :visible="stripShown"
-                                        :ready="pickUpPressable"
-                                        :enter-continues="continueOffer"
-                                        :spent-until="spentUntil"
-                                        :at-reopen="atReopen"
-                                        :times="laterOffered"
-                                        @continue="continueTurn"
-                                        @continued="pin()"
-                                    />
-                                </ChatPaneDock>
+                        <!-- THE DOCK: everything the chat has to say over the box, one line of it at a time and joined to it, the rest an icon each (dockSeats.ts, which orders them). Each line decides for itself whether it has anything to say. -->
+                        <ChatPaneDock :quick="strip" :lists="inRoom" :can-drive="!readOnly" :joined="composing && !alone && !inRoom" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
+                            <template v-if="composing">
+                                <!-- What answers the reader's own press: an armed edit and the ways out of it, a send a stop took back, the chats a send was to start and did not, and what a `/` command the composer ran itself says. -->
+                                <ChatEditNotice />
+                                <ChatUnsentNote />
+                                <ChatStartsNote />
+                                <ChatCommandResult />
                             </template>
-                            <!-- Whether this chat can send: the account gate, the privacy shield, a credential to renew (ChatPaneNotices). -->
-                            <template #gate><ChatPaneNotices /></template>
-                            <!-- A fresh session not sent yet: whose work it opens on, what it is for, and the way back to a plain chat. -->
-                            <template #fresh><ChatFreshDraft v-if="composing && !strip" /></template>
-                            <!-- What waits for the next turn: the conversation's queue, the same in every window. What the queue holds is drawn
-                                 at the transcript's foot (ChatPaneTurns); with no transcript, here, a line each. -->
-                            <template #queue>
-                                <ChatFoot v-if="composing && withheldTurns" compact />
-                                <ChatQueue v-if="composing" />
+                            <!-- The turn that stopped: the way on, or out of a wall a press would only hit again. A subagent's bar carries its own. -->
+                            <template v-if="!subagentOf && !strip && !readOnly">
+                                <ChatWayOutStrip v-if="wayOut !== undefined" :way-out="wayOut" />
+                                <ChatContinueStrip
+                                    :visible="stripShown"
+                                    :ready="pickUpPressable"
+                                    :enter-continues="continueOffer"
+                                    :spent-until="spentUntil"
+                                    :at-reopen="atReopen"
+                                    :times="laterOffered"
+                                    @continue="continueTurn"
+                                    @continued="pin()"
+                                />
                             </template>
-                            <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->
-                            <template #fleet><ChatFleetSuggestion v-if="composing && !strip" :conversation="conversation" @placed="flash(`placement`)" /></template>
-                            <!-- What the runtime's extensions show while the turn runs: a status line each, gone when it ends (ChatAgentStatus). -->
-                            <template #status><ChatAgentStatus v-if="!alone && !subagentOf" /></template>
-                        </ComposerStrips>
+                            <!-- Whether this chat can send: the account gate, the privacy shield, a credential to renew. -->
+                            <ChatPaneNotices />
+                            <template v-if="composing">
+                                <!-- What waits for the next turn, the same in every window. What is held or booked is drawn at the transcript's foot (ChatPaneTurns), and with no transcript, here. -->
+                                <ChatKeptLine v-if="withheldTurns" />
+                                <ChatQueue />
+                                <!-- A new chat: whose work a fresh session opens on, and another machine with room while this one is busy. -->
+                                <template v-if="!strip">
+                                    <ChatFreshDraft />
+                                    <ChatFleetSuggestion :conversation="conversation" @placed="flash(`placement`)" />
+                                </template>
+                            </template>
+                            <!-- What the runtime's extensions show while the turn runs. -->
+                            <ChatAgentStatus v-if="!alone && !subagentOf" />
+                        </ChatPaneDock>
                         <!-- A spawned subagent's chat: the bar in the composer's place, whose each press is the parent's, a stop, or the continue that undoes one. -->
                         <ChatSubagentBar
                             v-if="subagentOf"
@@ -937,9 +931,7 @@ defineExpose({ listen: toggleVoice });
                             <div v-if="held" class="flex items-center gap-2 px-1 text-2xs text-subtle" role="status" data-testid="chat-held-press">
                                 <Icon name="clock" class="text-2xs" />
                                 <span>{{ t(`chat.chatPane.goesWhenAnswers`) }}</span>
-                                <button type="button" class="touch-target cursor-pointer hover:text-content hover:underline" @click="dropHeld()">
-                                    {{ t(`chat.chatMessageView.cancelSend`) }}
-                                </button>
+                                <Button size="small" thumb tier="quiet" class="-my-1 -ml-2" @click="dropHeld()">{{ t(`chat.chatMessageView.cancelSend`) }}</Button>
                             </div>
                             <p v-else-if="workflowFailure" class="px-1 text-2xs text-danger">{{ workflowFailure }}</p>
                             <p v-else-if="loopFailure" class="px-1 text-2xs text-danger">{{ loopFailure }}</p>

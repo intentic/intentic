@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
@@ -18,9 +18,9 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { useT } from "@intentic/ui/i18n";
 import { ACCOUNT_NUDGE, PLANS_OFFERED } from "./accountNudge";
-import ChatGateRow from "./ChatGateRow.vue";
+import ChatDockLine from "../dock/ChatDockLine.vue";
 
-// The one line above the composer when this chat has nothing to send with. It sits beside a composer that stands
+// The dock's line when this chat has nothing to send with. It sits beside a composer that stands
 // whatever it says — it never replaced the box and never pitches a subscription unasked. Silent until `accessKnown`
 // (both accounts and endpoints): a spinner over a usable composer is noise, and "not connected" is not a claim an
 // unanswered read can make. Stands down while the empty chat above it offers the plans to connect (first/FirstPlans.vue),
@@ -94,6 +94,13 @@ const withheld = computed(() => providerWithheld(provider.value));
 const { turnStoppable } = view;
 const stranded = computed(() => turnStoppable.value && others.value);
 
+const gateLine = computed(() => {
+    if (stranded.value) {
+        return t(`chat.chatAccountPanel.goneMidTurn`, { providerName: providerName.value });
+    }
+    return named.value ? t(`chat.chatAccountPanel.isntConnectedInSandbox`, { providerName: providerName.value }) : t(`chat.chatAccountPanel.noModelYet`);
+});
+
 // Each press on a composer that cannot send shakes the way on, keyed so a second press shakes it again.
 const nudge = inject(ACCOUNT_NUDGE, ref(0));
 const plansOffered = inject(PLANS_OFFERED, ref(false));
@@ -102,37 +109,54 @@ const plansOffered = inject(PLANS_OFFERED, ref(false));
 <template>
     <!-- A sign-in already under way, wherever it was started: back to where it can be finished, or put down from here. -->
     <!-- Not a spinner: nothing is loading, the next move is the reader's. -->
-    <ChatGateRow v-if="accessKnown && live && !shownBeside" role="status" icon="clock" tone="text-link">
-        {{ t(`chat.chatAccountPanel.signInWaiting`, { provider: signInName(live.provider) }) }}
+    <ChatDockLine
+        v-if="accessKnown && live && !shownBeside"
+        seat="account"
+        :about="`sign-in:${live.provider}`"
+        icon="clock"
+        tone="busy"
+        :title="t(`chat.chatAccountPanel.signInWaiting`, { provider: signInName(live.provider) })"
+        prose
+        role="status"
+    >
         <template #actions>
-            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="cancelSignIn">
-                {{ t(`ui.action.cancel`) }}
-            </button>
-            <RouterLink :to="modelsHref()" :class="ui.textButton({ size: `xs` }, `font-semibold`)">
-                {{ t(`chat.chatAccountPanel.finishSignIn`) }}
-            </RouterLink>
+            <Button size="small" thumb tier="quiet" @click="cancelSignIn">{{ t(`ui.action.cancel`) }}</Button>
+            <Button :as="RouterLink" :to="modelsHref()" size="small" thumb tier="accent">{{ t(`chat.chatAccountPanel.finishSignIn`) }}</Button>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 
     <!-- A sign-in that ended without connecting anything says so once, here as in Sandbox ▸ Models, until tried again or put away. -->
-    <ChatGateRow v-else-if="accessKnown && failure && !shownBeside" role="alert" icon="exclamation-circle" tone="text-danger">
-        <!-- Named first: the daemon's own sentence after it does not always say which provider it was about. -->
-        <span class="font-medium text-content">{{ t(`chat.chatAccountPanel.didntConnect`, { provider: signInName(failure.provider) }) }}</span>
-        {{ failure.message }}
+    <!-- Named first: the daemon's own sentence under it does not always say which provider it was about. -->
+    <ChatDockLine
+        v-else-if="accessKnown && failure && !shownBeside"
+        seat="account"
+        :about="`sign-in-failed:${failure.provider}`"
+        icon="exclamation-circle"
+        tone="danger"
+        :title="t(`chat.chatAccountPanel.didntConnect`, { provider: signInName(failure.provider) })"
+        prose
+        role="alert"
+    >
+        <template #detail>{{ failure.message }}</template>
         <template #actions>
-            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="dismissSignInFailure">
-                {{ t(`ui.action.dismiss`) }}
-            </button>
-            <RouterLink :to="retryTo" :class="ui.textButton({ size: `xs` }, `font-semibold`)">
-                {{ t(`ui.action.tryAgain`) }}
-            </RouterLink>
+            <Button size="small" thumb tier="quiet" @click="dismissSignInFailure">{{ t(`ui.action.dismiss`) }}</Button>
+            <Button :as="RouterLink" :to="retryTo" size="small" thumb tier="accent">{{ t(`ui.action.tryAgain`) }}</Button>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 
     <!-- On a model that isn't the reader's: another of theirs where they have one, else asking the owner for one. -->
-    <ChatGateRow v-else-if="accessKnown && withheld" icon="lock" tone="text-subtle" wide data-account-gate data-account-withheld>
-        <!-- Named as the chat's own provider where somebody chose it or a started chat sits on it; a first chat on the app's floor names no vendor. -->
-        {{ named ? t(`chat.chatAccountPanel.notShared`, { provider: providerDisplayLabel(provider) }) : t(`chat.modelPicker.nothingShared`) }}
+    <!-- Named as the chat's own provider where somebody chose it or a started chat sits on it; a first chat on the app's floor names no vendor. -->
+    <ChatDockLine
+        v-else-if="accessKnown && withheld"
+        seat="account"
+        :about="`withheld:${provider}`"
+        icon="lock"
+        tone="quiet"
+        :title="named ? t(`chat.chatAccountPanel.notShared`, { provider: providerDisplayLabel(provider) }) : t(`chat.modelPicker.nothingShared`)"
+        prose
+        data-account-gate
+        data-account-withheld
+    >
         <template #actions>
             <ChatChooseModelButton
                 v-if="others"
@@ -145,22 +169,24 @@ const plansOffered = inject(PLANS_OFFERED, ref(false));
                 <AccessAsk :reason="{ kind: `ai-accounts` }" :place="t(`shared.chat`)" tier="accent" small />
             </span>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 
     <!-- Nothing to send with: the one press that changes that. Another model where something else runs; else connecting one. -->
-    <ChatGateRow v-else-if="accessKnown && !connected && !plansOffered && !shownBeside" icon="th-large" tone="text-subtle" wide data-account-gate>
-        {{
-            stranded
-                ? t(`chat.chatAccountPanel.goneMidTurn`, { providerName })
-                : named
-                  ? t(`chat.chatAccountPanel.isntConnectedInSandbox`, { providerName })
-                  : t(`chat.chatAccountPanel.noModelYet`)
-        }}
-        <template #actions>
+    <ChatDockLine
+        v-else-if="accessKnown && !connected && !plansOffered && !shownBeside"
+        seat="account"
+        :about="`gate:${provider}`"
+        icon="th-large"
+        tone="quiet"
+        :title="gateLine"
+        prose
+        data-account-gate
+    >
+        <!-- Who can, where this reader cannot: nothing to press, so it is said under the line. -->
+        <template v-if="!others && !mayConnect" #detail>{{ t(`chat.chatAccountPanel.whoConnects`) }}</template>
+        <template v-if="others || mayConnect" #actions>
             <template v-if="others">
-                <RouterLink v-if="mayConnect && byName" :to="connectTo" :class="ui.textButton({ size: `xs`, tone: `subtle` })">
-                    {{ connectLabel }}
-                </RouterLink>
+                <Button v-if="mayConnect && byName" :as="RouterLink" :to="connectTo" size="small" thumb tier="quiet">{{ connectLabel }}</Button>
                 <ChatChooseModelButton
                     :key="`choose-${nudge}`"
                     :label="stranded ? t(`chat.chatAccountPanel.stopAndSwitch`) : t(`chat.chatAccountPanel.chooseAnother`)"
@@ -170,18 +196,9 @@ const plansOffered = inject(PLANS_OFFERED, ref(false));
                 />
             </template>
             <!-- A real link, so hover shows where it goes and Ctrl/Cmd-click opens it elsewhere. On Home it opens in the chat's place (lib/routes/homeDetour.ts). -->
-            <Button
-                v-else-if="mayConnect"
-                :key="`connect-${nudge}`"
-                :as="RouterLink"
-                :to="connectTo"
-                size="small"
-                tier="accent"
-                :class="{ 'ui-shake': nudge > 0 }"
-            >
+            <Button v-else :key="`connect-${nudge}`" :as="RouterLink" :to="connectTo" size="small" thumb tier="accent" :class="{ 'ui-shake': nudge > 0 }">
                 {{ connectLabel }}
             </Button>
-            <span v-else class="text-2xs text-subtle">{{ t(`chat.chatAccountPanel.whoConnects`) }}</span>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 </template>

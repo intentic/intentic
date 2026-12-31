@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { Button, Notice } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { useNeeds } from "../../../../models/needs/useNeeds";
+import ChatDockDismiss from "../../dock/ChatDockDismiss.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import { placeByHand, placeConversation } from "../pane/composerControls";
 import { useFleetAdvice } from "./fleetAdvice";
 import { autoPlacement, draftFleet, offeredMachine, stripView } from "./fleetPlacement";
@@ -14,7 +16,7 @@ import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, stays
 import { useFreeMemory } from "./freeMemory";
 import { useRunnerUpdate } from "./runnerUpdate";
 
-// One line above a new chat's composer while this machine is busy and one of the owner's runners has room, or memory a
+// One line of a new chat's dock while this machine is busy and one of the owner's runners has room, or memory a
 // press could free (settings `offload.sessions`). Whether it shows is the machines' one read every draft shares
 // (fleetAdvice.ts), so every draft open at once says the same of this machine; what this draft can do about it is its
 // own. `suggest` offers the machine and leaves the press to the person; `auto` has already placed the draft there and
@@ -140,6 +142,14 @@ const wslCardWaits = computed(() => {
 });
 const tip = computed(() => (advice.value === undefined ? undefined : hostTip(advice.value.here, wslCardWaits.value)));
 
+// What its × says: an offer is turned down, a reading is put away.
+const putAway = computed(() => {
+    if (view.value?.kind === `offer`) {
+        return t(`chat.fleetAdvice.notNow`);
+    }
+    return view.value?.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : undefined;
+});
+
 // Here for good on this draft: neither the offer nor an automatic move comes back for it, nor what a press came to.
 const keepHere = (): void => {
     freeing.clear();
@@ -152,21 +162,22 @@ const keepHere = (): void => {
 </script>
 
 <template>
-    <Notice v-if="updating !== undefined" tone="info" icon="desktop" size="sm">{{ t(`chat.fleetAdvice.updating`, { machine: updating.name }) }}</Notice>
-    <Notice
-        v-else-if="view !== undefined"
-        tone="info"
-        icon="desktop"
-        size="sm"
-        :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : view.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : ``"
-        @dismiss="keepHere"
-    >
-        <span v-tooltip="tip">{{ freeText ?? updateText ?? view.text }}</span>
-        <template #actions>
+    <ChatDockLine
+        v-if="updating !== undefined"
+        seat="fleet"
+        :about="`update:${updating.runner}`"
+        icon="spinner"
+        spin
+        tone="busy"
+        :title="t(`chat.fleetAdvice.updating`, { machine: updating.name })"
+        prose
+    />
+    <ChatDockLine v-else-if="view !== undefined" seat="fleet" :about="view.kind" icon="desktop" tone="quiet" :title="freeText ?? updateText ?? view.text" prose :hint="tip">
+        <template v-if="view.kind === `offer` || view.kind === `moved` || offerFree || offerUpdate" #actions>
             <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" @click="freeing.press">
                 {{ t(`chat.fleetAdvice.freeMemory`) }}
             </Button>
-            <Button tier="accent" v-if="view.kind === `offer`" size="small" thumb @click="start(view.machine.runner)">
+            <Button v-if="view.kind === `offer`" tier="accent" size="small" thumb @click="start(view.machine.runner)">
                 {{ t(`chat.fleetAdvice.startThere`, { machine: view.machine.name }) }}
             </Button>
             <Button v-else-if="view.kind === `moved`" size="small" thumb tier="quiet" @click="keepHere">{{ t(`chat.fleetAdvice.keepHere`) }}</Button>
@@ -174,16 +185,10 @@ const keepHere = (): void => {
                 {{ t(`ui.action.update`) }}
             </Button>
         </template>
-    </Notice>
+        <template v-if="putAway !== undefined" #tail><ChatDockDismiss :label="putAway" @click="keepHere" /></template>
+    </ChatDockLine>
     <!-- A press that took this machine back to calm takes the offer away with it: what it came to stays until waved away. -->
-    <Notice
-        v-else-if="freeText !== undefined"
-        tone="info"
-        icon="desktop"
-        size="sm"
-        :dismiss-label="freeingNow ? `` : t(`chat.fleetAdvice.dismiss`)"
-        @dismiss="freeing.clear"
-    >
-        {{ freeText }}
-    </Notice>
+    <ChatDockLine v-else-if="freeText !== undefined" seat="fleet" about="freed" icon="desktop" tone="quiet" :title="freeText" prose>
+        <template v-if="!freeingNow" #tail><ChatDockDismiss :label="t(`chat.fleetAdvice.dismiss`)" @click="freeing.clear" /></template>
+    </ChatDockLine>
 </template>

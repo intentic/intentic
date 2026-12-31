@@ -18,7 +18,8 @@ const words = computed(() => accessWords(reason, { place }));
 
 <template>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-        <span class="inline-flex min-w-0 items-center gap-2"><Icon name="lock" aria-hidden="true" class="shrink-0" />{{ words.note }}</span>
+        <!-- The lock in a box the note's first line tall, so it stands on that line where the note wraps. -->
+        <span class="inline-flex min-w-0 items-start gap-2"><span class="flex h-4 shrink-0 items-center" aria-hidden="true"><Icon name="lock" /></span>{{ words.note }}</span>
         <AccessAsk :reason="reason" :place="place" small />
     </div>
 </template>

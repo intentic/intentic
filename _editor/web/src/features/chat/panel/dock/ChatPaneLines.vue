@@ -9,7 +9,7 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatDockLine from "./ChatDockLine.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import ChatLandStrip from "../landing/ChatLandStrip.vue";
 import ChatShipStrip from "../landing/ChatShipStrip.vue";
 import { usePaneLandStrip } from "../landing/paneLandStrip";

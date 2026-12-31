@@ -5,13 +5,14 @@ import { useT } from "@intentic/ui/i18n";
 import { inject } from "vue";
 import { type ComputerHarness, harnessFamily } from "../../../../models/providers/computer/computerHarnesses";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import ComputerSandboxPress from "./ComputerSandboxPress.vue";
 import { SANDBOX_PITCH } from "./sandboxPitch";
 
-// NOTHING ON THIS COMPUTER CAN RUN A TURN YET (ComputerHarnessStrip.vue): the chat waits on a pick, so the card above the
-// composer offers every coding agent this computer could set up or sign in, side by side and none put first, each by its
+// NOTHING ON THIS COMPUTER CAN RUN A TURN YET (ComputerHarnessStrip.vue): the chat waits on a pick, so its line of the
+// dock offers every coding agent this computer could set up or sign in, side by side and none put first, each by its
 // brand mark and the model family a reader knows (Claude, Gemini, GPT); the program that runs it (Claude Code, Codex) is
-// the press's tooltip and the progress card's title, since beside the family it read "Claude Claude Code". A press picks
+// the press's tooltip and the progress line's title, since beside the family it read "Claude Claude Code". A press picks
 // and starts at once; nothing to confirm. The presses wrap in a chat as narrow as a docked column, and a press
 // on the composer's Send shakes them, as it shakes the one way on of every other gate (accountNudge.ts).
 // (2026-12-13) Each of them is the reader's own subscription. Under them, apart, the way for a reader with none: a
@@ -27,13 +28,13 @@ const spoken = (option: ComputerHarness): string => [harnessFamily(option.id), o
 </script>
 
 <template>
-    <section class="ui-card flex flex-col gap-2.5 px-4 py-3" data-harness-strip data-harness-chooser>
-        <h3 class="text-xs font-medium text-content">{{ t(`chat.computer.harness.choose`) }}</h3>
-        <div :key="nudge" class="flex flex-wrap gap-2" :class="{ 'ui-shake': nudge > 0 }">
+    <ChatDockLine seat="account" about="harness-choice" icon="th-large" tone="quiet" :title="t(`chat.computer.harness.choose`)" prose data-harness-strip data-harness-chooser>
+        <div :key="nudge" class="flex flex-wrap gap-2 pt-1" :class="{ 'ui-shake': nudge > 0 }">
             <Button
                 v-for="option in options"
                 :key="option.id"
                 size="small"
+                thumb
                 tier="boring"
                 :aria-label="spoken(option)"
                 v-tooltip.top="harnessFamily(option.id) === undefined ? undefined : option.label"
@@ -44,9 +45,9 @@ const spoken = (option: ComputerHarness): string => [harnessFamily(option.id), o
                 <span>{{ harnessFamily(option.id) ?? option.label }}</span>
             </Button>
         </div>
-        <div v-if="sandboxed" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-2.5" data-harness-sandbox-way>
-            <span class="flex-1 text-2xs text-muted">{{ t(`chat.computer.sandboxWay.lead`) }}</span>
+        <div v-if="sandboxed" class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-2.5" data-harness-sandbox-way>
+            <span class="flex-1 text-muted">{{ t(`chat.computer.sandboxWay.lead`) }}</span>
             <ComputerSandboxPress />
         </div>
-    </section>
+    </ChatDockLine>
 </template>

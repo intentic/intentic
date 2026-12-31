@@ -4507,13 +4507,13 @@
         "chatPane": {
             "atForFilesAndSettings": "{'@'} – pliki i ustawienia",
             "attachFiles": "Dołącz pliki",
-            "belowReplacedSend": "ona i {editDropped} pod nią zostaną zastąpione przy wysyłce.",
+            "belowReplacedSend": "Ona i {editDropped} pod nią zostaną zastąpione przy wysyłce.",
             "cancelEdit": "Anuluj edycję",
             "chatAvailableAfterSandbox": "Czat będzie dostępny, gdy ten sandbox skończy konfigurację.",
             "chatStaysOpen": "Czat zostaje otwarty",
             "closePane": "Zamknij panel",
-            "editingMessage": "Edytujesz tę wiadomość:",
-            "editingUnanswered": "Edytujesz tę wiadomość. Nie dostała odpowiedzi, więc wysłanie po prostu zmieni jej treść.",
+            "editingMessage": "Edytujesz tę wiadomość",
+            "editingUnanswered": "Nie dostała odpowiedzi, więc wysłanie po prostu zmieni jej treść.",
             "enterRunsCommand": "Enter uruchamia /{name}",
             "enterRunsHere": "Enter uruchamia /{name} tutaj, bez wysyłania do agenta",
             "enterToContinue": "Enter, aby kontynuować",
@@ -4528,7 +4528,7 @@
             "moreComposerSettings": "Więcej ustawień kompozytora",
             "nothingChangedYet": "Nic jeszcze nie zmieniono",
             "providerModel": "Dostawca i model: {providerName} · {modelLabelText}",
-            "replacedSend": "zostanie zastąpiona przy wysyłce.",
+            "replacedSend": "Zostanie zastąpiona przy wysyłce.",
             "runMessageThrough": "Przepuść tę wiadomość przez",
             "shiftEnterNewLine": "{newline} – nowa linia",
             "shiftEnterOrNewAgent": "{newline} – nowa linia, {chord} – nowy agent",
@@ -4567,17 +4567,21 @@
             "privacyLetRead": "Pozwól {provider} czytać tę rozmowę",
             "privacyLetReadNote": "Pozostałe rozmowy zostają osłonięte.",
             "privacyLetReadTitle": "Bez maskowania, tylko tutaj",
-            "privacyRefused": "Osłona prywatności nie wyśle tego do {provider}, i nie z powodu tego, co napisałeś: agent {provider} sam czyta pliki i wyniki poleceń i wysyła je swojemu dostawcy kanałem, którego osłona nie może odczytać ani zamaskować.",
-            "privacyRefusedRunner": "Osłona prywatności nie uruchomi tego na {runner}, i nie z powodu tego, co napisałeś: {runner} wywołałby {provider} z własnej maszyny, gdzie osłona nie może zamaskować tego, co wysyła. Uruchom to tutaj albo pozwól {provider} czytać tę rozmowę.",
+            "privacyRefused": "Osłona prywatności nie wyśle tego do {provider}",
+            "privacyRefusedWhy": "Nie z powodu tego, co napisałeś: jego agent sam czyta pliki i wyniki poleceń i wysyła je kanałem, którego osłona nie może odczytać ani zamaskować.",
+            "privacyRefusedRunner": "Osłona prywatności nie uruchomi tego na {runner}",
+            "privacyRefusedRunnerWhy": "Nie z powodu tego, co napisałeś: {runner} wywołałby {provider} z własnej maszyny, gdzie osłona nie może zamaskować tego, co wysyła. Uruchom to tutaj albo pozwól {provider} czytać tę rozmowę.",
             "privacySafety": "Osłona prywatności",
             "privacyTakeBack": "Cofnij",
             "privacyTakeBackTitle": "Znów pod osłoną",
-            "standby": "Ta kopia jest w trybie gotowości: {host} uruchamia ten sandbox (od {since}). Tutaj nie zaczyna się żadna tura; uruchom `ic sandbox claim` na tym komputerze, aby uruchomić go tutaj.",
+            "standby": "Ta kopia jest w trybie gotowości: {host} uruchamia ten sandbox (od {since})",
+            "standbyHow": "Tutaj nie zaczyna się żadna tura; uruchom `ic sandbox claim` na tym komputerze, aby uruchomić go tutaj.",
             "continueOtherModel": "Kontynuuj z innym modelem",
             "continueOn": "Kontynuuj na {where}",
             "sendAgainOn": "Wyślij ponownie przez {where}",
             "privacyOthersLetThrough": "Przepuścić go może właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności.",
-            "standbyWaiting": "Ta kopia czeka na internet: {host} mógł przejąć ten sandbox, a działać może tylko jedna kopia. Aby uruchomić ją tu od razu, użyj `ic sandbox claim` na tym komputerze."
+            "standbyWaiting": "Ta kopia czeka na internet",
+            "standbyWaitingHow": "{host} mógł przejąć ten sandbox, a działać może tylko jedna kopia. Aby uruchomić ją tu od razu, użyj `ic sandbox claim` na tym komputerze."
         },
         "shieldedWords": {
             "title": "Ukryte przed modelem",
@@ -4662,12 +4666,13 @@
             "stillSending": "Wciąż wysyłam: sandbox jest zajęty"
         },
         "chatQueue": {
+            "waiting": "Oczekujące wiadomości",
             "edit": "Edytuj",
             "editLabel": "Edytuj oczekującą wiadomość",
-            "editNote": "Wraca do pola wpisywania, by ją zmienić i wysłać ponownie",
+            "editNote": "Wraca do pola",
             "fromAgent": "Od innego agenta",
             "fromSandbox": "Od sandboksa",
-            "goesAfterAnswer": "Trafi dalej, gdy odpowiesz na prośbę powyżej",
+            "goesAfterAnswer": "Trafi dalej, gdy odpowiesz na prośbę",
             "goesAfterTurn": "Wyjdzie, gdy ta tura się skończy",
             "goesWhenFree": "Wyjdzie, gdy tylko agent będzie wolny",
             "goesWithHeldTurn": "Wyjdzie razem ze wstrzymaną turą, gdy limit się odnowi · {when}",
@@ -5073,20 +5078,8 @@
             "picked": "też wybrany",
             "settings": "Ustawienia: {model}",
             "now": "teraz",
-            "notStarted": "{model} nie wystartował:"
-        },
-        "composerStrips": {
-            "name": {
-                "edit": "Edytowana wiadomość",
-                "unsent": "Wiadomość wróciła",
-                "starts": "Czaty, które nie wystartowały",
-                "command": "Wynik polecenia",
-                "gate": "Czy ten czat może wysyłać",
-                "fresh": "Nowy czat",
-                "queue": "Oczekujące wiadomości",
-                "fleet": "Inny komputer ma miejsce",
-                "status": "Stan agenta"
-            }
+            "notStarted": "{model} nie wystartował",
+            "notStartedAll": "Czaty, które nie wystartowały"
         },
         "composerMore": {
             "writeAgent": "Pisz jako agent",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
@@ -8,15 +8,16 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { choosableHarnesses, computerHarness, computerHarnesses, harnessesListed } from "../../../../models/providers/computer/computerHarnesses";
 import { defaultModelFor } from "../../../../models/providers/providerCatalog";
 import { ACCOUNT_NUDGE } from "../../accounts/accountNudge";
-import ChatGateRow from "../../accounts/ChatGateRow.vue";
+import ChatDockLine from "../../dock/ChatDockLine.vue";
 import ChatChooseModelButton from "../ChatChooseModelButton.vue";
 import ComputerHarnessChooser from "./ComputerHarnessChooser.vue";
 import ComputerHarnessProgress from "./ComputerHarnessProgress.vue";
 import ComputerSandboxPress from "./ComputerSandboxPress.vue";
 import { useHarnessAttempt, useHarnessPresses } from "./harnessAttempt";
+import { SANDBOX_PITCH } from "./sandboxPitch";
 
-// WHAT STANDS BETWEEN THIS CHAT AND ITS FIRST TURN ON THIS COMPUTER, above the composer, drawn as a sandbox's account gate
-// is (ChatGateRow.vue, ChatAccountPanel.vue). In the order a reader meets it:
+// WHAT STANDS BETWEEN THIS CHAT AND ITS FIRST TURN ON THIS COMPUTER, a line of the dock in the seat a sandbox's account gate
+// has (ChatAccountPanel.vue). In the order a reader meets it:
 // - Nothing on this computer can run yet (a new reader's first chat): a pick between the agents it could set up, side by
 //   side, none put first (ComputerHarnessChooser.vue). A fresh chat opens on the sandbox's default provider, which says
 //   nothing of what this reader wants, so the chat is not shown as waiting on Claude: a press switches this conversation
@@ -59,6 +60,7 @@ const options = computed(() => choosableHarnesses(computerHarnesses.value));
 const choosing = computed(() => harnessesListed.value && !computerHarnesses.value.some((other) => other.standing === `ready`) && options.value.length > 0);
 // The listing has answered and names no program at all: nothing here can run until the reader installs one.
 const none = computed(() => harnessesListed.value && computerHarnesses.value.length === 0);
+const sandboxed = inject(SANDBOX_PITCH, undefined) !== undefined;
 
 // The pick: this conversation onto that agent's default model, as a draft seated on a runnable one is (computerSignIn.ts
 // `seatDrafts`), and its set up started, unless a press elsewhere (its lane in the picker) already has it under way.
@@ -80,19 +82,38 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
     <ComputerHarnessProgress v-if="blocked !== undefined && busy" :harness="blocked" />
 
     <!-- It ended without the agent running: said once, short, with the way to try again or put it away. -->
-    <ChatGateRow v-else-if="blocked !== undefined && failure !== undefined" role="alert" icon="exclamation-circle" tone="text-danger" wide data-harness-strip data-harness-failed>
-        <span class="line-clamp-2 break-words" v-tooltip.top.overflow="failure">{{ failure }}</span>
+    <ChatDockLine
+        v-else-if="blocked !== undefined && failure !== undefined"
+        seat="account"
+        :about="`harness-failed:${blocked.id}`"
+        icon="exclamation-circle"
+        tone="danger"
+        :title="sentence"
+        prose
+        role="alert"
+        data-harness-strip
+        data-harness-failed
+    >
+        <template #detail><p class="line-clamp-2 break-words" v-tooltip.top.overflow="failure">{{ failure }}</p></template>
         <template #actions>
-            <button type="button" :class="ui.textButton({ tone: `subtle`, size: `xs` })" @click="presses.cancel(blocked.id)">{{ t(`ui.action.dismiss`) }}</button>
-            <button type="button" :class="ui.textButton({ size: `xs` }, `font-semibold`)" @click="void presses.start(blocked.id)">{{ t(`ui.action.tryAgain`) }}</button>
+            <Button size="small" thumb tier="quiet" @click="presses.cancel(blocked.id)">{{ t(`ui.action.dismiss`) }}</Button>
+            <Button size="small" thumb tier="accent" @click="void presses.start(blocked.id)">{{ t(`ui.action.tryAgain`) }}</Button>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 
     <ComputerHarnessChooser v-else-if="choosing" :options="options" :nudge="nudge" @choose="choose" />
 
     <!-- Not runnable yet while another is: another agent, and the one press that makes this one run. -->
-    <ChatGateRow v-else-if="blocked !== undefined" :icon="blocked.standing === `setUp` ? `download` : `sign-in`" tone="text-subtle" wide data-harness-strip>
-        {{ sentence }}
+    <ChatDockLine
+        v-else-if="blocked !== undefined"
+        seat="account"
+        :about="`harness:${blocked.id}`"
+        :icon="blocked.standing === `setUp` ? `download` : `sign-in`"
+        tone="quiet"
+        :title="sentence"
+        prose
+        data-harness-strip
+    >
         <template #actions>
             <ChatChooseModelButton
                 v-if="others"
@@ -106,6 +127,7 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
                 v-if="blocked.asked"
                 :key="`press-${nudge}`"
                 size="small"
+                thumb
                 tier="accent"
                 :label="pressLabel"
                 :class="{ 'ui-shake': nudge > 0 }"
@@ -115,10 +137,19 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
                 <template #icon><Icon :name="blocked.standing === `setUp` ? `download` : `sign-in`" /></template>
             </Button>
         </template>
-    </ChatGateRow>
+    </ChatDockLine>
 
-    <ChatGateRow v-else-if="none" icon="th-large" tone="text-subtle" wide data-harness-strip data-harness-none>
-        {{ t(`chat.computer.harness.noneHere`) }}
-        <template #actions><ComputerSandboxPress /></template>
-    </ChatGateRow>
+    <ChatDockLine
+        v-else-if="none"
+        seat="account"
+        about="harness-none"
+        icon="th-large"
+        tone="quiet"
+        :title="t(`chat.computer.harness.noneHere`)"
+        prose
+        data-harness-strip
+        data-harness-none
+    >
+        <template v-if="sandboxed" #actions><ComputerSandboxPress /></template>
+    </ChatDockLine>
 </template>
