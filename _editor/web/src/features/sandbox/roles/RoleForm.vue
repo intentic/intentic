@@ -58,10 +58,11 @@ const { draft, accounts, connected, error, showRepositories } = defineProps<{
     error?: NoticeModel;
 }>();
 
-// Storage links open the repository controls; other visits, the tab last read of this role, or who it is.
+// Storage links open the repository controls; other visits keep the last tab across roles, so switching roles compares
+// the same part of each one.
 const section = showRepositories
     ? ref<RoleFormSection>(`runs`)
-    : useRemembered<RoleFormSection>(`roles.section.${draft.original}`, `identity`, `place`, [`identity`, `access`, `runs`, `told`]);
+    : useRemembered<RoleFormSection>(`roles.section`, `identity`, `place`, [`identity`, `access`, `runs`, `told`]);
 </script>
 
 <template>

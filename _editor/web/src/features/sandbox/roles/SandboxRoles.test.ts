@@ -424,6 +424,24 @@ it(`leaves the profile picker to someone who runs people and access`, async () =
     expect(text(el)).toContain(`Only someone who runs people and access changes what a role may reach.`);
 });
 
+it(`keeps the same tab open while switching roles`, async () => {
+    roles.value = [
+        { id: `work`, capabilities: [] },
+        { id: `home`, capabilities: [] },
+    ];
+    const el = mount();
+    await openRole(el, `work`);
+    await openTab(el, `Runs on`);
+
+    await openRole(el, `home`);
+    await nextTick();
+
+    expect(tileFor(el, `home`).getAttribute(`aria-pressed`)).toBe(`true`);
+    expect(
+        el.querySelector(`[role="tablist"][aria-label="What to change about this role"] [role="tab"][aria-selected="true"]`)?.textContent?.trim(),
+    ).toBe(`Runs on`);
+});
+
 it(`switches the details to the picked role and saves the previous role's queued edit`, async () => {
     roles.value = [
         { id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] },
