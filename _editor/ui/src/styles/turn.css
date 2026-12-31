@@ -51,11 +51,8 @@
         animation: turn-out var(--turn-fade) ease-out both;
     }
 }
-/* A PANEL FOLDING INTO ITS EDGE slides out behind it, in a box that stays where the panel stood. */
-:root[data-turn="panel"]::view-transition-group(turn-panel) {
-    overflow: clip;
-}
-/* And back: the page opened is the narrower, so it comes up over the other, which reaches under the panel coming in. */
+/* A PANEL FOLDING INTO ITS EDGE slides out behind it, in a box that stays where the panel stood and is cut as the page cuts it
+   (turn.ts `clipOf`). Coming back, the page opened is the narrower, so it comes up over the other, which reaches under the panel coming in. */
 :root[data-turn="panel"][data-turn-fold="in"] {
     &::view-transition-old(root) {
         z-index: 0;

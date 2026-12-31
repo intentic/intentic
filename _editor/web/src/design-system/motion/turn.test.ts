@@ -14,6 +14,7 @@ const startViewTransition = (update: () => Promise<void>) => {
     return { ready: updated.promise, finished: finished.promise, updateCallbackDone: updated.promise, skipTransition: finished.resolve };
 };
 let animated: string[] = [];
+const cuts = new Map<string, unknown>();
 let playing = new Set<{ readonly cancel: () => void }>();
 const press = (el: Element): boolean => el.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
 const key = (): boolean => document.dispatchEvent(new Event(`keydown`));
@@ -26,8 +27,9 @@ beforeEach(() => {
     Object.assign(document, { startViewTransition });
     playing = new Set();
     Object.assign(html, {
-        animate: (_frames: unknown, { pseudoElement }: { pseudoElement: string }) => {
+        animate: ([first]: Keyframe[], { pseudoElement }: { pseudoElement: string }) => {
             animated.push(pseudoElement);
+            cuts.set(pseudoElement, first?.[`clipPath`]);
             const one = { cancel: () => void playing.delete(one) };
             playing.add(one);
             return one;
@@ -81,10 +83,24 @@ it(`leaves none of its animations holding the next turn's pictures`, async () =>
     void turn(() => (document.body.innerHTML = ``), { panel: `tabs` });
     await captures[0]?.change();
     await after();
-    expect([animated, playing.size]).toEqual([[`::view-transition-old(root)`, `::view-transition-old(turn-panel)`], 2]);
+    expect([animated, playing.size]).toEqual([[`::view-transition-old(root)`, `::view-transition-group(turn-panel)`, `::view-transition-old(turn-panel)`], 3]);
     captures[0]?.end();
     await after();
     expect(playing.size).toBe(0);
+});
+
+// Its picture is square: it lay over the page's round corner, and over the rail that shows behind it, all the way out.
+it(`cuts a folding panel by the round corners of the page it stands in, and leaves its shade out beside it`, async () => {
+    const page = `overflow-x: hidden; border-left: 1px solid black; border-top-left-radius: 16px; border-bottom-left-radius: 16px`;
+    document.body.innerHTML = `<main style="${page}"><aside data-turn-panel="index@left">places</aside></main>`;
+    // The column is 50 by 20 at 10, 10: at the page's edges but for its foot, 5 past it.
+    const own = { left: 9, top: 10, right: 409, bottom: 25, width: 400, height: 15, x: 9, y: 10, toJSON: () => `` };
+    const main = document.querySelector(`main`);
+    Object.assign(main ?? {}, { getBoundingClientRect: () => own });
+    void turn(() => document.querySelector(`aside`)?.remove(), { panel: `index` });
+    await captures[0]?.change();
+    await after();
+    expect(cuts.get(`::view-transition-group(turn-panel)`)).toBe(`inset(0px -1.25rem 5px 0px round 15px 0px 0px 15px / 16px 0px 0px 16px)`);
 });
 
 it(`makes what asks to turn within a change part of that turn`, async () => {

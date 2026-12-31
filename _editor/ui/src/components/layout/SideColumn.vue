@@ -151,13 +151,13 @@ defineExpose({ toggle: () => (shut.value ? bringBack() : tuckAway()) });
 
 <template>
     <!-- `ui-side-pane` is the hook a look dresses every column docked beside the rail by (sanctum.css). -->
-    <aside ref="root" class="ui-side-pane ui-pane-edge flex shrink-0 bg-card">
+    <!-- The panel that folds is the whole of it, its ground with it: what stands on it alone, sliding, let the page read through. -->
+    <aside ref="root" :data-turn-panel="shut ? undefined : `${panel}@left`" class="ui-side-pane ui-pane-edge flex shrink-0 bg-card">
         <div
             v-if="opened"
             v-show="!shut"
             ref="column"
             tabindex="-1"
-            :data-turn-panel="`${panel}@left`"
             class="relative flex min-w-0 flex-1 flex-col focus:outline-none"
             :class="[columnClass, arriving ? `ui-enter ui-enter-from-start` : ``]"
         >

@@ -225,17 +225,69 @@ interface Panel {
     readonly el: HTMLElement;
     readonly edge: string;
     readonly box: Box;
+    /** How it is cut while it slides: behind its own edge, by the corners of the page it stands in, its shade left out. */
+    readonly clip: string;
 }
+// What a column casts beside it (`.ui-pane-edge` in ../styles/utilities.css, `.side-over` in the shell's iconRail.css): it
+// goes with the column, all the way out.
+const SHADE = `1.25rem`;
+// The side of a panel away from the edge it folds into, and the two corners there; both go round from the top.
+const INNER: Readonly<Record<string, readonly [side: number, ...corners: number[]]>> = { left: [1, 1, 2], right: [3, 3, 0], bottom: [0, 0, 1], top: [2, 2, 3] };
+const NONE = [0, 0, 0, 0];
+interface Cutting {
+    /** What of the panel is past the page's edge, each side from the top round. */
+    readonly past: readonly number[];
+    /** The page's corners where the panel fills them, across and down. */
+    readonly across: readonly number[];
+    readonly down: readonly number[];
+}
+// What the page a panel stands in cuts off it, which its picture knows nothing of: square, and as long as it is, it would lie
+// over the page's round corners and over what shows behind them (the rail) for as long as it slides.
+const cutBy = (el: HTMLElement, { left, top, width, height }: Box): Cutting => {
+    for (let page = el.parentElement; page !== null; page = page.parentElement) {
+        const style = getComputedStyle(page);
+        const px = (value: string): number => Number.parseFloat(value) || 0;
+        const round = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius].map(px);
+        if (style.overflowX === `visible` || round.every((radius) => radius === 0)) {
+            continue;
+        }
+        const own = page.getBoundingClientRect();
+        const [over, end, under, start] = [px(style.borderTopWidth), px(style.borderRightWidth), px(style.borderBottomWidth), px(style.borderLeftWidth)];
+        // Past the edge above nought, short of it below: within a pixel is at it.
+        const past = [own.top + over - top, left + width - own.right + end, top + height - own.bottom + under, own.left + start - left];
+        const [atTop, atRight, atBottom, atLeft] = past.map((by) => by > -1) as [boolean, boolean, boolean, boolean];
+        const isIn = [atTop && atLeft, atTop && atRight, atBottom && atRight, atBottom && atLeft];
+        // Inside its border a round corner is that much less round, each way by the border on that side.
+        const inside = (borders: readonly number[]): number[] => round.map((radius, corner) => (isIn[corner] === true ? Math.max(0, radius - (borders[corner] ?? 0)) : 0));
+        return { past: past.map((by) => (by < 1 ? 0 : by)), across: inside([start, end, end, start]), down: inside([over, over, under, under]) };
+    }
+    return { past: NONE, across: NONE, down: NONE };
+};
+const clipOf = (el: HTMLElement, box: Box, edge: string): string => {
+    const { past, across, down } = cutBy(el, box);
+    const [inner, ...corners] = INNER[edge] ?? [-1];
+    // Filled to the page's own round side, it casts nothing there.
+    const isRound = corners.some((corner) => across[corner] !== 0);
+    const sides = past.map((by, side) => (side === inner && !isRound ? `-${SHADE}` : `${by}px`));
+    const radii = (round: readonly number[]): string => round.map((radius) => `${radius}px`).join(` `);
+    return `inset(${sides.join(` `)} round ${radii(across)} / ${radii(down)})`;
+};
 const panelNow = (panel: string): Panel | undefined => {
     for (const el of document.querySelectorAll<HTMLElement>(`[${TURN_PANEL}^="${panel}@"]`)) {
         const box = el.getBoundingClientRect();
         if (isDrawn(el, box)) {
-            return { el, box, edge: el.getAttribute(TURN_PANEL)?.slice(panel.length + 1) ?? `` };
+            const edge = el.getAttribute(TURN_PANEL)?.slice(panel.length + 1) ?? ``;
+            return { el, box, edge, clip: clipOf(el, box, edge) };
         }
     }
     return undefined;
 };
-const OUT: Readonly<Record<string, string>> = { left: `translateX(-100%)`, right: `translateX(100%)`, bottom: `translateY(100%)`, top: `translateY(-100%)` };
+const OUT: Readonly<Record<string, string>> = {
+    left: `translateX(calc(-100% - ${SHADE}))`,
+    right: `translateX(calc(100% + ${SHADE}))`,
+    bottom: `translateY(calc(100% + ${SHADE}))`,
+    top: `translateY(calc(-100% - ${SHADE}))`,
+};
 /** What of the page stands behind a panel, cut from the picture of the narrower page: there only the wider one is drawn. */
 const behind = ({ edge, box: { left, top, width, height } }: Panel): string => {
     const cuts: Readonly<Record<string, string>> = {
@@ -341,6 +393,10 @@ export const turn = (change: () => unknown, { panel, way = panel === undefined ?
             }
         }
         const [goes, comes] = [left.panel, opened?.panel];
+        const clip = (goes ?? comes)?.clip;
+        if (clip !== undefined) {
+            run(group(PANEL), [{ clipPath: clip }, { clipPath: clip }], HELD);
+        }
         if (goes !== undefined && comes === undefined) {
             run(`::view-transition-old(${PANEL})`, [{ transform: `none` }, { transform: OUT[goes.edge] ?? `none` }]);
         } else if (goes === undefined && comes !== undefined) {

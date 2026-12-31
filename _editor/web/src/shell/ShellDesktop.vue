@@ -155,7 +155,7 @@ const visitingNote = (tile: SectionTile): string | undefined =>
 const railTileLabel = (tile: SectionTile): string => [tileLabel(tile), visitingNote(tile)].filter((part) => part !== undefined).join(` · `);
 const railTileTip = (tile: SectionTile): TooltipValue => tileTip(tile, visitingNote(tile));
 
-const railNav = ref<HTMLElement | null>(null);
+const railRun = ref<HTMLElement | null>(null);
 // A pointer on its way to an icon has the section behind it opening already (prefetch/doorWarmth.ts).
 const warmth = useDoorWarmth();
 // ONE RAIL, FOLDED ONTO A SANDBOX OR UNROLLED ONTO ALL OF THEM (models/home/masterRail.ts). The `nav` stays and what it
@@ -164,7 +164,7 @@ const warmth = useDoorWarmth();
 // change (a sandbox picked on This computer's rail, models/home/thisComputerAway.ts) or makes it out of sight: the reader
 // pressed nothing on this rail, and the one they pressed on already had the shape this one takes.
 useRailMorph(
-    () => railNav.value,
+    () => railRun.value,
     masterRail,
     () => appOpening.value || !onScreen.value,
 );
@@ -265,7 +265,7 @@ const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame()
 const shellEl = ref<HTMLElement>();
 const { picture: turnsOnPicture } = usePageTurn(shellEl);
 // The open section's plate goes to the next one's tile; the rail unrolling moves them itself (rail/railMorph.ts).
-usePlateGlide(railNav, () => !masterRail.value);
+usePlateGlide(railRun, () => !masterRail.value);
 // Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue). In a window
 // narrower than the one its width was set in, it gives way to the page's pane (useLayout's chatFitWidth).
 const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
@@ -348,8 +348,9 @@ useGettingStarted();
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
         :style="railStyle"
     >
-        <!-- The board's ground, on under the chat while the board and the assistant turn into each other (turn/pageTurn.ts). -->
-        <div v-if="turnsOnPicture" class="board-cover icon-rail-page relative overflow-hidden" style="grid-area: 1 / 2 / 2 / -1" aria-hidden="true">
+        <!-- The board's ground, on under the chat while the board and the assistant turn into each other (turn/pageTurn.ts). Its
+             corners are the page's and no more: the page over it draws the seam and the shade, and twice they were too dark. -->
+        <div v-if="turnsOnPicture" class="board-cover relative overflow-hidden rounded-s-(--icon-rail-round)" style="grid-area: 1 / 2 / 2 / -1" aria-hidden="true">
             <LastLight />
         </div>
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
@@ -358,152 +359,155 @@ useGettingStarted();
              (app/analyticsEvents/productWords.ts). -->
         <nav
             v-if="hasRail"
-            ref="railNav"
-            data-turn-live
-            class="icon-rail icon-rail-frame isolate flex flex-col items-center bg-card"
+            class="icon-rail icon-rail-frame flex flex-col bg-card"
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
             v-on="warmth"
         >
-            <MasterRail v-if="masterRail && !listedAbove" />
-            <template v-else>
-                <!-- Top of the rail: the sandbox's logo, whose press is its assistant. No Home tile above it, by the owner's
-                 decision (it came back once already): the logo is that door, and the way to every sandbox is what stands
-                 under it, a tile per other place while there are at most three, else the others' cluster, which unrolls
-                 them along this rail; a guest, fenced out of Home, sees neither. In Intentic Browser they are a new tab's
-                 and its bar's, and the rail starts at the sandbox's own apps. -->
-                <template v-if="!listedAbove">
-                    <SandboxSwitcher />
-                    <OtherSandboxes v-if="!isGuest" />
-                </template>
-                <!-- Other members connected right now, live from the daemon's /events roster. -->
-                <PresenceAvatars :members="presenceOthers" direction="column" :size="28" />
-                <!-- `my-1`, as on the other hairline: with `mb-1` alone this one sat off-centre in its own air. Only under
-                     something where nothing heads the rail but who else is here. -->
-                <span v-if="!listedAbove || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
-
-                <!-- Bands (Work/Judge/Know) are separated by whitespace, not lines: the one hairline marks the real boundary, identity above the sections. What the sandbox is running is the tools' at the foot, not a band's. -->
-                <div v-if="sandboxApps" class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
-                    <template v-for="(band, at) in tileBands" :key="band.group.id">
-                        <!-- Air where a hairline used to be; aria-hidden, since the tiles already carry their own labels. -->
-                        <span v-if="at > 0" class="icon-rail-band" aria-hidden="true"></span>
-                        <template v-for="tile in band.items" :key="tile.to">
-                            <!-- A held tile, not a tile yet (railMemory.ts): draws the glyph it will show, dim, so arrival doesn't shift the tiles below it. -->
-                            <span
-                                v-if="tile.ghost"
-                                class="icon-rail-tile flex items-center justify-center rounded-lg bg-overlay/50 text-muted opacity-40"
-                                aria-hidden="true"
-                                :data-rail-key="`section:${tile.to}`"
-                                data-rail-into="sections"
-                            >
-                                <RailIcon
-                                    :section="tile.id"
-                                    :fallback="tile.icon"
-                                    :label="tile.label"
-                                    :monogram="tile.monogram"
-                                    class="icon-rail-glyph"
-                                />
-                            </span>
-                            <RouterLink
-                                v-else
-                                :to="doorTo(tile.to)"
-                                class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
-                                :class="isNavActive(tile.to) ? `ui-row-select-on text-link` : `text-muted hover:text-content`"
-                                :data-rail-key="`section:${tile.to}`"
-                                data-rail-into="sections"
-                                :data-tile="tile.id"
-                                :aria-label="railTileLabel(tile)"
-                                v-tooltip.right="railTileTip(tile)"
-                                @contextmenu="onTileContextMenu(tile, $event)"
-                                @click="tile.id === `agents` && isNavActive(tile.to) && askForAttention()"
-                            >
-                                <RailIcon
-                                    :section="tile.id"
-                                    :fallback="tile.icon"
-                                    :label="tile.label"
-                                    :monogram="tile.monogram"
-                                    class="icon-rail-glyph"
-                                />
-                                <!-- Three corners, one scale: `.icon-rail-mark` sets the type size all three are drawn from, so the only thing
-     that separates them is the plate — which is the distinction worth seeing, and used to be three sizes. -->
-                                <!-- One badge for every tile, core or extension: see SectionTile.badge. -->
-                                <ViewBadgeChip :badge="tile.badge" class="icon-rail-mark absolute right-0.5 top-0.5" />
-                                <!-- Work in flight behind this tile (ViewBadge.running): its own corner, never the chip. -->
-                                <TileMark
-                                    v-if="tile.badge?.running !== undefined"
-                                    name="spinner"
-                                    spin
-                                    :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]"
-                                />
-                                <!-- Opposite corner from the badge so the two never overlap; muted ink, no tone — it isn't an errand. -->
-                                <TileMark v-if="tile.note" :name="tile.note.icon" class="icon-rail-mark absolute bottom-0.5 left-0.5 text-subtle" />
-                                <!-- The way to a getting-started step from anywhere: the rail's tile for the page it is done on. The
-                                 lowest of a step's places, so the page's own mark takes over once the reader is there. -->
-                                <template v-for="mark in railMarks(tile.id)" :key="mark">
-                                    <TourMark :step="mark" place="rail" still side="right" class="absolute left-0.5 top-0.5" />
-                                </template>
-                            </RouterLink>
-                        </template>
+            <!-- What moves on the rail, shown as it is while the page beside it turns: its tiles alone. The rail itself reaches
+                 under the page, which draws its rounded corners, its seam and its shade on it (iconRail.css), and a picture
+                 of the rail over the page covered all three. -->
+            <div ref="railRun" data-turn-live class="icon-rail-tiles isolate flex min-h-0 flex-1 flex-col items-center">
+                <MasterRail v-if="masterRail && !listedAbove" />
+                <template v-else>
+                    <!-- Top of the rail: the sandbox's logo, whose press is its assistant. No Home tile above it, by the owner's
+                     decision (it came back once already): the logo is that door, and the way to every sandbox is what stands
+                     under it, a tile per other place while there are at most three, else the others' cluster, which unrolls
+                     them along this rail; a guest, fenced out of Home, sees neither. In Intentic Browser they are a new tab's
+                     and its bar's, and the rail starts at the sandbox's own apps. -->
+                    <template v-if="!listedAbove">
+                        <SandboxSwitcher />
+                        <OtherSandboxes v-if="!isGuest" />
                     </template>
-                </div>
+                    <!-- Other members connected right now, live from the daemon's /events roster. -->
+                    <PresenceAvatars :members="presenceOthers" direction="column" :size="28" />
+                    <!-- `my-1`, as on the other hairline: with `mb-1` alone this one sat off-centre in its own air. Only under
+                         something where nothing heads the rail but who else is here. -->
+                    <span v-if="!listedAbove || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
 
-                <!-- Every offRail section; kept outside the scrolling run so it's never scrolled out of sight. -->
-                <!-- A door to sections, not an "add one": the same tile as the nav run above it, so the dashed rim is left to the
-                 one control on this rail that really does add something. -->
-                <!-- Empty for an owner means "everything is on the rail", which is worth a tile and a sentence. Empty for a guest
-                 means there is nothing to put there and never will be, so the door itself goes. -->
-                <!-- A first run's checklist, until it is done or put away, and what the sandbox needs or is worth knowing for as
-                 long as any of that is left (gettingStarted/). -->
-                <!-- What runs for the reader meanwhile (a sign-in, this PC's setup, a sandbox's): Home holds their pages. -->
-                <RailProcesses v-if="!isGuest" sandbox-rail />
-                <template v-if="sandboxApps">
-                    <GettingStartedRing v-if="!isGuest" />
-                    <RailMore v-if="!isGuest" :tiles="moreTiles" />
-
-                    <!-- Every "add" here writes to the sandbox's own configuration or clones into /work, never platform storage. A
-                 guest or anyone below a maintainer connects nothing: what this box can reach is the operator's decision. -->
-                    <!-- The Connections page, its Devices filter included: so it wears what the Devices tile did (a port another
-                         sandbox took, a machine being worked on), in the corners every tile keeps them in. -->
-                    <RouterLink
-                        v-if="connects"
-                        :to="doorTo(here(page.capabilities()))"
-                        :class="[
-                            ui.addTile(
-                                `icon-rail-tile ui-row-select-horizontal relative rounded-lg`,
-                                onConnections ? `ui-row-select-on text-link` : `hover:bg-overlay`,
-                            ),
-                        ]"
-                        data-rail-key="section:capabilities"
-                        data-rail-into="sections"
-                        data-tile="capabilities"
-                        :aria-label="connectionsLabel"
-                        v-tooltip.right="connectionsLabel"
-                    >
-                        <RailIcon section="capabilities" class="icon-rail-glyph" />
-                        <ViewBadgeChip :badge="connectionsBadge" class="icon-rail-mark absolute right-0.5 top-0.5" />
-                        <TileMark
-                            v-if="connectionsBadge?.running !== undefined"
-                            name="spinner"
-                            spin
-                            :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]"
-                        />
-                    </RouterLink>
-                </template>
-
-                <!-- The foot, held together at the bottom and growing upward: what this device and Intentic are doing, the
-                 sandbox's tools (the terminal and Browsers fixed, a standing state over them only while it holds), its
-                 settings, then the account, an avatar opening its identity and actions. A tile arriving here moves nothing
-                 else on the rail. In Intentic Browser the settings are on the browser's bar (browserBar.ts). -->
-                <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
-                    <div class="flex flex-col items-center" style="gap: var(--icon-rail-gap)">
-                        <RailSignals />
-                        <RailTools v-if="sandboxApps" />
-                        <SettingsTile v-if="!listedAbove" />
+                    <!-- Bands (Work/Judge/Know) are separated by whitespace, not lines: the one hairline marks the real boundary, identity above the sections. What the sandbox is running is the tools' at the foot, not a band's. -->
+                    <div v-if="sandboxApps" class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
+                        <template v-for="(band, at) in tileBands" :key="band.group.id">
+                            <!-- Air where a hairline used to be; aria-hidden, since the tiles already carry their own labels. -->
+                            <span v-if="at > 0" class="icon-rail-band" aria-hidden="true"></span>
+                            <template v-for="tile in band.items" :key="tile.to">
+                                <!-- A held tile, not a tile yet (railMemory.ts): draws the glyph it will show, dim, so arrival doesn't shift the tiles below it. -->
+                                <span
+                                    v-if="tile.ghost"
+                                    class="icon-rail-tile flex items-center justify-center rounded-lg bg-overlay/50 text-muted opacity-40"
+                                    aria-hidden="true"
+                                    :data-rail-key="`section:${tile.to}`"
+                                    data-rail-into="sections"
+                                >
+                                    <RailIcon
+                                        :section="tile.id"
+                                        :fallback="tile.icon"
+                                        :label="tile.label"
+                                        :monogram="tile.monogram"
+                                        class="icon-rail-glyph"
+                                    />
+                                </span>
+                                <RouterLink
+                                    v-else
+                                    :to="doorTo(tile.to)"
+                                    class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
+                                    :class="isNavActive(tile.to) ? `ui-row-select-on text-link` : `text-muted hover:text-content`"
+                                    :data-rail-key="`section:${tile.to}`"
+                                    data-rail-into="sections"
+                                    :data-tile="tile.id"
+                                    :aria-label="railTileLabel(tile)"
+                                    v-tooltip.right="railTileTip(tile)"
+                                    @contextmenu="onTileContextMenu(tile, $event)"
+                                    @click="tile.id === `agents` && isNavActive(tile.to) && askForAttention()"
+                                >
+                                    <RailIcon
+                                        :section="tile.id"
+                                        :fallback="tile.icon"
+                                        :label="tile.label"
+                                        :monogram="tile.monogram"
+                                        class="icon-rail-glyph"
+                                    />
+                                    <!-- Three corners, one scale: `.icon-rail-mark` sets the type size all three are drawn from, so the only thing
+         that separates them is the plate — which is the distinction worth seeing, and used to be three sizes. -->
+                                    <!-- One badge for every tile, core or extension: see SectionTile.badge. -->
+                                    <ViewBadgeChip :badge="tile.badge" class="icon-rail-mark absolute right-0.5 top-0.5" />
+                                    <!-- Work in flight behind this tile (ViewBadge.running): its own corner, never the chip. -->
+                                    <TileMark
+                                        v-if="tile.badge?.running !== undefined"
+                                        name="spinner"
+                                        spin
+                                        :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]"
+                                    />
+                                    <!-- Opposite corner from the badge so the two never overlap; muted ink, no tone — it isn't an errand. -->
+                                    <TileMark v-if="tile.note" :name="tile.note.icon" class="icon-rail-mark absolute bottom-0.5 left-0.5 text-subtle" />
+                                    <!-- The way to a getting-started step from anywhere: the rail's tile for the page it is done on. The
+                                     lowest of a step's places, so the page's own mark takes over once the reader is there. -->
+                                    <template v-for="mark in railMarks(tile.id)" :key="mark">
+                                        <TourMark :step="mark" place="rail" still side="right" class="absolute left-0.5 top-0.5" />
+                                    </template>
+                                </RouterLink>
+                            </template>
+                        </template>
                     </div>
-                    <AccountPanel />
-                </div>
-            </template>
+
+                    <!-- Every offRail section; kept outside the scrolling run so it's never scrolled out of sight. -->
+                    <!-- A door to sections, not an "add one": the same tile as the nav run above it, so the dashed rim is left to the
+                     one control on this rail that really does add something. -->
+                    <!-- Empty for an owner means "everything is on the rail", which is worth a tile and a sentence. Empty for a guest
+                     means there is nothing to put there and never will be, so the door itself goes. -->
+                    <!-- A first run's checklist, until it is done or put away, and what the sandbox needs or is worth knowing for as
+                     long as any of that is left (gettingStarted/). -->
+                    <!-- What runs for the reader meanwhile (a sign-in, this PC's setup, a sandbox's): Home holds their pages. -->
+                    <RailProcesses v-if="!isGuest" sandbox-rail />
+                    <template v-if="sandboxApps">
+                        <GettingStartedRing v-if="!isGuest" />
+                        <RailMore v-if="!isGuest" :tiles="moreTiles" />
+
+                        <!-- Every "add" here writes to the sandbox's own configuration or clones into /work, never platform storage. A
+                     guest or anyone below a maintainer connects nothing: what this box can reach is the operator's decision. -->
+                        <!-- The Connections page, its Devices filter included: so it wears what the Devices tile did (a port another
+                             sandbox took, a machine being worked on), in the corners every tile keeps them in. -->
+                        <RouterLink
+                            v-if="connects"
+                            :to="doorTo(here(page.capabilities()))"
+                            :class="[
+                                ui.addTile(
+                                    `icon-rail-tile ui-row-select-horizontal relative rounded-lg`,
+                                    onConnections ? `ui-row-select-on text-link` : `hover:bg-overlay`,
+                                ),
+                            ]"
+                            data-rail-key="section:capabilities"
+                            data-rail-into="sections"
+                            data-tile="capabilities"
+                            :aria-label="connectionsLabel"
+                            v-tooltip.right="connectionsLabel"
+                        >
+                            <RailIcon section="capabilities" class="icon-rail-glyph" />
+                            <ViewBadgeChip :badge="connectionsBadge" class="icon-rail-mark absolute right-0.5 top-0.5" />
+                            <TileMark
+                                v-if="connectionsBadge?.running !== undefined"
+                                name="spinner"
+                                spin
+                                :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]"
+                            />
+                        </RouterLink>
+                    </template>
+
+                    <!-- The foot, held together at the bottom and growing upward: what this device and Intentic are doing, the
+                     sandbox's tools (the terminal and Browsers fixed, a standing state over them only while it holds), its
+                     settings, then the account, an avatar opening its identity and actions. A tile arriving here moves nothing
+                     else on the rail. In Intentic Browser the settings are on the browser's bar (browserBar.ts). -->
+                    <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
+                        <div class="flex flex-col items-center" style="gap: var(--icon-rail-gap)">
+                            <RailSignals />
+                            <RailTools v-if="sandboxApps" />
+                            <SettingsTile v-if="!listedAbove" />
+                        </div>
+                        <AccountPanel />
+                    </div>
+                </template>
+            </div>
         </nav>
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->

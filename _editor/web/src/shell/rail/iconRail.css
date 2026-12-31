@@ -24,6 +24,10 @@
     --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
 }
 
+.icon-rail-tiles {
+    gap: var(--icon-rail-gap);
+}
+
 .icon-rail {
     gap: var(--icon-rail-gap);
     padding-block: var(--icon-rail-padding);
@@ -84,6 +88,7 @@
 
 /* flex-shrink: 0 everywhere: with `height` (not min-height) tiles would otherwise compress instead of scrolling. */
 .icon-rail > *,
+.icon-rail-tiles > *,
 .icon-rail-tile,
 .icon-rail-band,
 .icon-rail-divider {
