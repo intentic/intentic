@@ -22,6 +22,7 @@ export const profileCommands = () => {
 // their own directory, so the copy after them is the one that runs; and whatever is not an executable file (a directory:
 // /opt/flutter/bin/cache was reported as shadowing the profile's on 2026-12-09, as was the cargo shim).
 const DEBIAN_DIRS = new Set(["/usr/sbin", "/usr/bin", "/sbin", "/bin"]);
+// As the end of a longer path too: under the folder of the program that runs (src/seams/program-root.ts).
 const HEAVY_SHIMS = process.env.INTENTIC_HEAVY_SHIMS_DIR ?? "/opt/sandbox/heavy-shims";
 const runnable = (path) => {
     try {
@@ -39,7 +40,7 @@ export const shadowNote = (before) => {
         .filter((entry) => entry !== "")
         .map((entry) => resolve(entry));
     const cut = dirs.findIndex((entry) => DEBIAN_DIRS.has(entry) || entry === bin);
-    const ahead = (cut === -1 ? dirs : dirs.slice(0, cut)).filter((entry) => entry !== HEAVY_SHIMS && !entry.startsWith(`${HEAVY_SHIMS}/`));
+    const ahead = (cut === -1 ? dirs : dirs.slice(0, cut)).filter((entry) => !`${entry}/`.includes(`${HEAVY_SHIMS}/`));
     const hits = profileCommands()
         .filter((name) => !before.includes(name))
         .flatMap((name) =>

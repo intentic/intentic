@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { ScriptedStep } from "@intentic/fake-model";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { e2eTier } from "@intentic/testing/e2e";
+import { switchScript } from "@intentic/testing/sandbox-box";
 import type { StartedTestContainer } from "testcontainers";
 import { daemonUrl, startSandboxContainer, until } from "../harness/e2e-harness.js";
 import { type Asked, FAULTS_DIR, MODEL_PORT } from "./held-agents-model.testing.js";
@@ -10,6 +11,8 @@ import { type Asked, FAULTS_DIR, MODEL_PORT } from "./held-agents-model.testing.
 // outside it (agent/run/held). Every turn has to end as if nothing had happened: each step in its rows once, and the model
 // asked for each once. The one thing that is asked again is an answer the model was in the middle of, which came through
 // the daemon and broke off with it.
+// The same over a release that netd switches the sandbox to (netd's switching.blood), which ends the daemon and starts another
+// program's in the same container.
 const tier = e2eTier("agents over a daemon that is killed (real container, real Claude Code, fake model)", { enabledBy: "INTENTIC_E2E" });
 
 // Runs until the test lets it go, so it is under way when the daemon dies.
@@ -85,15 +88,32 @@ const CASES: Record<string, Case> = {
     },
 };
 
+interface End {
+    readonly how: string;
+    readonly parts: string;
+    // Ends the daemon of now, named by its pid.
+    readonly script: (daemon: string) => string;
+}
+
+const ENDS: readonly End[] = [
+    { how: "killed with -9", parts: "held-agents", script: (daemon) => `kill -9 ${daemon}` },
+    {
+        how: "switched to another program",
+        parts: "held-agents,switch-in-place",
+        // The daemon says that it may be switched a moment after it is ready.
+        script: () => `until [ -e /run/intentic/switch.json ]; do sleep 0.1; done; ${switchScript()}`,
+    },
+];
+
 const idOf = (name: string): string => `held-${name}-aaaa`;
 
-describe.skipIf(!tier.runs)(tier.title, () => {
+describe.skipIf(!tier.runs).each(ENDS)(`${tier.title}: $how`, ({ parts, script: ending }) => {
     let container: StartedTestContainer;
 
     beforeAll(async () => {
         const model = await Bun.build({ entrypoints: [join(import.meta.dirname, "held-agents-model.testing.ts")], target: "node", format: "esm", conditions: ["@intentic/src"] });
         container = await startSandboxContainer(
-            { INTENTIC_REBUILT_PARTS: "held-agents", ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(MODEL_PORT)}`, ANTHROPIC_API_KEY: "fake" },
+            { INTENTIC_REBUILT_PARTS: parts, ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(MODEL_PORT)}`, ANTHROPIC_API_KEY: "fake" },
             { namespaces: true },
         );
         await container.copyContentToContainer([
@@ -129,18 +149,18 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     const say = (when: "before" | "after") =>
         Promise.all(Object.entries(CASES).map(async ([name, { [when]: text }]) => (text === undefined ? undefined : call("POST", "/agent/steer", { conversationId: idOf(name), text }))));
 
-    // Kills the daemon alone, and waits for the one its supervisor starts to be up. Answers the pids of both.
-    const kill9 = async (): Promise<readonly [string, string]> => {
+    // Ends the daemon alone, and waits for the one its supervisor starts to be up. Answers the pids of both.
+    const endDaemon = async (): Promise<readonly [string, string]> => {
         const daemon = `for p in /proc/[0-9]*; do case "$(tr '\\0' ' ' < $p/cmdline 2>/dev/null)" in node\\ */opt/sandbox/dist/main.js*) echo \${p#/proc/}; break;; esac; done`;
         const dying = await inside(daemon);
-        await inside(`kill -9 ${dying}`);
+        await inside(ending(dying));
         const next = await until(
             async () => {
                 const pid = await inside(daemon);
                 const health = await call<{ readonly boot?: { readonly ready?: boolean } }>("GET", "/health").catch(() => undefined);
                 return pid !== "" && pid !== dying && health?.boot?.ready === true ? pid : undefined;
             },
-            "the daemon after the killed one",
+            "the daemon after the one that ended",
             60_000,
         );
         return [dying, next];
@@ -185,7 +205,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             await inside(`sed -i 's#"engine":"[^"]*"#"engine":"/opt/another/claude"#' $(grep -l ${idOf(name)} /run/intentic/held/*.json)`);
         }
 
-        await kill9();
+        await endDaemon();
         // The daemon answers a moment before it has gone on with each turn.
         await until(async () => (await Promise.all(names.map(summary))).every(({ run }) => run !== undefined) || undefined, "every turn gone on with");
         // By the very agents that were at work, but for the one that could not be gone on with.

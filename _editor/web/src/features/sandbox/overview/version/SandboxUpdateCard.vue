@@ -616,8 +616,9 @@ const finePrint = computed(
             />
             <RowNote v-if="quietBody" variant="block">
                 <div class="flex flex-col gap-4">
-                    <!-- A pause the owner can lift, the one thing an update that takes itself says with nothing on offer. -->
-                    <UpdateAutoStatus v-if="autoPaused" />
+                    <!-- What an update that takes itself says with nothing on offer: a pause the owner can lift, and the restart
+                         that earlier updates left something for. -->
+                    <UpdateAutoStatus v-if="autoPaused || auto?.waits" />
                     <!-- What there is to know about the version that runs, before what there is to do. -->
                     <Notice v-if="supportNotice" :of="supportNotice" data-support-ending />
                     <Notice v-if="withdrawnNotice" :of="withdrawnNotice" />

@@ -1,0 +1,55 @@
+namespace ic.sandbox.switching.parts
+
+/// What the label of an image holds, with the parts a case is about in it.
+priv fn parts(program: str, netd: str, system: u64) -> Parts {
+    Parts {
+        format: 1, program: program.clone(), deps: "d1", netd: netd.clone(), entrypoint: "e1", runtime: "r1", system, needs: 1, urgent: 0,
+        main: "/opt/sandbox/dist/main.js", trees: ["/opt/sandbox", "/opt/castd"], files: ["/root/.claude/skills", "/etc/gitattributes"],
+        still: ["/usr/local/bin/docker-entrypoint.sh", "/opt/packs"],
+    }
+}
+
+fn sample(program: str, netd: str, system: u64) -> Release {
+    Release {
+        tools: "ghcr.io/intentic/sandbox:tools-1.$system.0-amd64@sha256:aaaa",
+        parts: parts(program, netd, system),
+        touches: ["/opt/sandbox", "/opt/castd", "/root/.claude/skills", "/etc/gitattributes", "/usr/local/bin/intentic", "/usr/local/bin/docker-entrypoint.sh"],
+    }
+}
+
+test "the system part is one by what it was built of, whatever release's tag its tools are named by" {
+    let one = sample("p1", "n1", 1)
+    let next = sample("p2", "n1", 2)
+    assert same_system(one, next)
+    assert same_tools("reg/x:tools-1.496.0@sha256:1abf", "reg/x:tools-1.497.0@sha256:1abf")
+    assert !same_tools("reg/x:tools-1.496.0@sha256:1abf", "reg/x:tools-1.496.0@sha256:2222")
+    assert same_tools("intentic-tools:abc", "intentic-tools:abc") && !same_tools("intentic-tools:abc", "intentic-tools:def")
+    assert !same_system(one, sample("p1", "n2", 1))
+    assert !same_system(one, Release { tools: "reg/x@sha256:bbbb", ..one.clone() })
+    assert !same_system(one, Release { parts: Parts { entrypoint: "e2", ..one.parts.clone() }, ..one.clone() })
+    assert !same_system(one, Release { parts: Parts { runtime: "r2", ..one.parts.clone() }, ..one.clone() })
+}
+
+test "the commands are what the release writes on the path, but for what is the container's" {
+    assert sample("p", "n", 1).commands() == ["intentic"]
+}
+
+priv fn with(path: str) -> Option<str> { Release { touches: [path.clone()], ..sample("p", "n", 1) }.unplaced() }
+
+test "a path no switch can put in place is named" {
+    let one = sample("p", "n", 1)
+    assert one.unplaced() is .None
+    assert with("/usr/lib/systemd/x.service") == .Some("/usr/lib/systemd/x.service")
+    assert with("/opt/sandboxed") == .Some("/opt/sandboxed")
+    assert with("/usr/local/bin/deep/er") == .Some("/usr/local/bin/deep/er")
+    assert with("/etc/gitattributes/child") is .None
+    // A name a shell would take apart, or one that leads out of its place.
+    assert with("/usr/local/bin/a b") is .Some(_)
+    assert with("/opt/../etc/passwd") is .Some(_)
+    assert Release { parts: Parts { main: "/usr/bin/main.js", ..one.parts.clone() }, ..one.clone() }.unplaced() == .Some("/usr/bin/main.js")
+}
+
+test "what the image sets that lies in the program is told by its place in the folder, and nothing else is" {
+    let env: Vec<str> = ["PATH=/usr/bin", "EXTENSIONS_DIR=/opt/extensions", "WEBQ_PLUGIN_DIR=/opt/webq/plugin", "HOME=/root", "NEAR=/opt/webq-other"]
+    assert environment(env, ["/opt/extensions", "/opt/webq"], "/p/1") == ["EXTENSIONS_DIR=/p/1/opt/extensions", "WEBQ_PLUGIN_DIR=/p/1/opt/webq/plugin"]
+}

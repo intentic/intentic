@@ -32,6 +32,10 @@ test("a restart waits for turns, awaited commands, lands, running subagents, wor
     ]);
 });
 
+test("a switch of the program waits for all of that but the commands, whose terminals go on", () => {
+    expect(workOf(everything, "switch").map((item) => item.kind)).toEqual(["turn", "land", "subagent", "workflow", "extension"]);
+});
+
 test("idle-stop waits for all of that, and for parked subagents and armed watches only this daemon moves on", () => {
     expect(workOf(everything, "idle-stop")).toEqual([
         { kind: "turn", name: "fix the login" },

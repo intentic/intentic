@@ -11,8 +11,9 @@
 /// ~/.intentic/sessions), and nowhere else: never a log, never an argument.
 namespace ic.sandbox.session
 
-/// The daemon's mint, as the image ships it. An image from before it has no such file.
-const SCRIPT: str = "/opt/sandbox/dist/auth/host/host-session-cli.js"
+/// The daemon's mint, as the program that runs ships it: the image's, or the one switched to ([[ic.sandbox.switching]]), whose stores
+/// it reads. An image from before it has no such file.
+const SCRIPT: str = r#"p=/opt/intentic/programs/current; [ -e "$p" ] || p=; exec node "$p/opt/sandbox/dist/auth/host/host-session-cli.js""#
 
 /// A mint reads two small files and signs a token; past this the container is in trouble.
 const LIMIT: std.time.Duration = std.time.seconds(20)
@@ -124,7 +125,7 @@ pub fn mint(slug: str) -> HostSession
         }
     }
     // Run as the container's own user (root): the script reads the 0600 session secret, which nothing else may.
-    let ran = ic.docker.capture_bounded(["exec", container, "node", SCRIPT], LIMIT)?
+    let ran = ic.docker.capture_bounded(["exec", container, "sh", "-c", SCRIPT], LIMIT)?
     if ran.timed_out { fail ic.Fail { said: refusal(slug, .None, ran.stderr) } }
     let answered: Option<Minted> = if ran.success() { minted_from(ran.stdout) } else { .None }
     let .Some(minted) = answered else { fail ic.Fail { said: refusal(slug, ran.code, ran.stderr) } }

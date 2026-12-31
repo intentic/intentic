@@ -19,6 +19,9 @@ test "the record reads back as written" {
     // A stock image a live update put in: no overlay, the base it moved onto.
     let stock = Applied { hash: .None, base_id: .Some("sha256:base"), ..sample() }
     assert parse(serialize(stock)) == .Some(stock)
+    // A program netd was switched to, by its folder.
+    let switched = Applied { program: .Some("1.5.0-0123456789ab"), ..sample() }
+    assert parse(serialize(switched)) == .Some(switched)
 }
 
 test "a record missing what it is about reads as none" {

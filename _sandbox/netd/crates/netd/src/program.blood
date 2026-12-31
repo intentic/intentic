@@ -82,6 +82,12 @@ priv fn on(
     let node: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
     let is_ending: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
     let n: netd.state.Netd = netd.state.Netd.open(mut l, invocation, places, identity, move children, move tls, leaves, trees.len() > 0, netd.helpers.Helpers.open(l, notes, errands, looks, seats, posts))
+    // Read before anybody else is asked: the program this container was switched to starts whatever becomes of the clerk.
+    if trees.is_empty() {
+        n.environment.push("${netd.switching.SWITCHES_ENV}=1")
+        n.start.last = netd.switching.begin(places.programs, invocation.node)
+        n.start.switched = n.start.last is .Some(_)
+    }
     remembered(mut n, mut l, netd.remember.open(invocation.run_dir).held())
     if move reached.try_send(l.post()) is .Err(refused) { netd.helpers.refused_item(move refused).release() }
     let settings: Vec<(str, str)> = netd.feed.settings.environment()
@@ -91,7 +97,7 @@ priv fn on(
         let clerk = fork { netd.helpers.clerk(errands, posts, places, invocation.run_dir, trees, invocation.node) }
         let witness = fork { netd.helpers.witness(looks, posts, places) }
         let watcher = fork { netd.helpers.watcher(seats, posts, settings) }
-        let keeper = fork { netd.helpers.keeper(node, is_ending, places.own, leaves, own_pid) }
+        let keeper = fork { netd.helpers.keeper(node, is_ending, places.own, leaves, own_pid, places.programs.ask(), errands) }
         let guard = fork { if guards && leaves is .Some(found) { netd.helpers.guard(node, is_ending, found, own_pid, places.logs) } }
         code = lead(mut n, mut l, node)
         if ending == .Exits { std.sys.Process.exit(netd.startup.exit_code(code)) }
@@ -185,7 +191,7 @@ priv fn due(n: netd.state.Netd) -> Option<u64> {
     let first: Option<u64> = .None
     for at in [
         n.link.due(), n.proxy.due(), n.vitals.due(), n.vitals.heart.due(), n.supervisor.due(), n.desk.due(), n.terminals.due(), n.lanes.due(), n.quic.due(), n.parent.due(),
-        n.start.until, n.start.gate.due(), n.leaving.until,
+        n.start.until, n.start.gate.due(), n.leaving.until, if n.start.trial is .Some(trial) { .Some(trial.due()) } else { .None },
     ] { first = netd.waits.sooner(first, at) }
     first
 }
@@ -206,15 +212,19 @@ priv fn follow_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd
     n.quic.turn(mut n.vitals.tunnel, mut l, mut n.tls)
     if n.parent.turn(mut l, mut n.tls) { n.link.tell(mut l, n.parent.report()) }
     if n.start.until is .Some(at) && now >= at {
-        std.Log.warn("the compiled trees could not be read in time: starting the live build")
-        start(mut n, now, netd.fallback.Launch { arguments: n.command.clone() })
+        std.Log.warn("nobody could say in time how to start the daemon: starting it as the last time")
+        start(mut n, now, as_before(n))
     }
     if n.start.gate.turn(mut l) && !n.start.on_kept && n.start.build is .Some(build) { n.helpers.errand(.Booted { build: build.clone() }) }
+    if n.start.trial is .Some(trial) { judge(mut n, trial, now) }
     for answer in n.desk.late(now) { count(mut n, mut l, answer) }
     while n.vitals.beat(now) is .Some(beat) {
         match beat {
             .Ping { connection } => n.link.ask(mut l, .Ping, .Ping { connection }),
-            .Stuck { verdict } => n.supervisor.stuck(verdict, now),
+            .Stuck { verdict } => {
+                n.start.was_stuck = true
+                n.supervisor.stuck(verdict, now)
+            },
         }
     }
     n.supervisor.turn(mut n.children, now)
@@ -245,21 +255,26 @@ priv fn step_on(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.w
     match step {
         .Start => {
             n.start.number += 1
-            if n.start.mounted {
+            if n.start.mounted || n.start.switched {
                 n.start.until = .Some(now.saturating_add(LAUNCH_PATIENCE))
                 n.helpers.errand(.Launch { start: n.start.number })
             } else {
-                start(mut n, now, netd.fallback.Launch { arguments: n.command.clone() })
+                start(mut n, now, as_before(n))
             }
         },
         .Node { pid } => {
             std.sync.Atomic.store(node, pid ?? 0, .Release)
             n.vitals.heart.node(pid, now)
-            if pid is .None { n.start.was_ready = n.start.gate.end(mut l) } else if n.start.mounted { n.start.gate.begin(mut l) }
+            if pid is .None {
+                n.start.was_ready = n.start.gate.end(mut l)
+                n.start.trial = .None
+            } else if n.start.mounted || n.start.trial is .Some(_) {
+                n.start.gate.begin(mut l)
+            }
         },
         .Restarting => {
             n.vitals.restarted(now)
-            if n.start.mounted { n.helpers.errand(.Exited { was_ready: n.start.was_ready }) }
+            if n.start.mounted || n.start.switched { n.helpers.errand(.Exited { was_ready: n.start.was_ready, stuck: n.start.was_stuck }) }
             n.start.was_ready = false
         },
         .Gather { pid, at } => {
@@ -277,11 +292,45 @@ priv fn step_on(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.w
     }
 }
 
+/// The line of the last start, which names the program this container runs, or the command as it was given.
+priv fn as_before(n: netd.state.Netd) -> netd.fallback.Launch {
+    if !n.start.mounted && n.start.last is .Some(last) { return netd.fallback.Launch { arguments: last.arguments.clone(), environment: last.environment.clone(), trial: last.trial } }
+    netd.fallback.Launch { arguments: n.command.clone() }
+}
+
+/// A program that was switched to is ready, or has had long enough to be.
+priv fn judge(mut n: netd.state.Netd, trial: netd.state.Trial, now: u64) needs { std.Log } {
+    if n.start.gate.is_ready() {
+        n.start.trial = .None
+        n.supervisor.outlive(.Refusal)
+        n.helpers.errand(.Opened)
+        return
+    }
+    if now < trial.due() { return }
+    n.start.trial = .None
+    let why: str = if now >= trial.until {
+        "it was not ready within ${netd.span.show(netd.switching.OPENS_WITHIN)}"
+    } else {
+        "a step of its start ran on past its time"
+    }
+    n.helpers.errand(.GoBack { why })
+}
+
 /// Starts Node.
-priv fn start(mut n: netd.state.Netd, now: u64, launch: netd.fallback.Launch) needs { std.sys.Random, std.Log, netd.native.Native } {
+priv fn start(mut n: netd.state.Netd, now: u64, launch: netd.fallback.Launch) needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
     n.start.until = .None
     n.start.build = launch.build.clone()
     n.start.on_kept = launch.on_kept
+    n.start.was_stuck = false
+    n.start.last = .Some(netd.fallback.Launch { arguments: launch.arguments.clone(), environment: launch.environment.clone(), trial: launch.trial })
+    n.start.trial = if launch.trial == .Trying { .Some(netd.state.Trial { until: now.saturating_add(netd.switching.OPENS_WITHIN) }) } else { .None }
+    n.supervisor.outlive(match launch.trial {
+        .None => .Nothing,
+        .Trying => .Anything,
+        .Watched => .Refusal,
+    })
+    // What the daemon before allowed is not this one's word.
+    let _ = try std.sys.Fs.remove(n.places.programs.word)
     let environment: Vec<str> = n.environment.clone()
     for variable in launch.environment { environment.push(variable.clone()) }
     n.supervisor.start(mut n.children, launch.arguments, environment, now)
@@ -307,7 +356,13 @@ priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
             // A refusal is an answer too: an older Node refuses a question it does not know, and does so at once.
             .Ping { connection } => match move reply {
                 .Lost { .. } => (),
-                .Answered(.Pong { boot }) => n.vitals.ponged(connection, move boot, l.now()),
+                .Answered(.Pong { boot }) => {
+                    if n.start.trial is .Some(trial) {
+                        let is_overdue: bool = if boot is .Some(report) { report.overdue } else { false }
+                        n.start.trial = .Some(netd.state.Trial { until: trial.until, overdue_since: if is_overdue { .Some(trial.overdue_since ?? l.now()) } else { .None } })
+                    }
+                    n.vitals.ponged(connection, move boot, l.now())
+                },
                 _ => n.vitals.ponged(connection, .None, l.now()),
             },
             _ => netd.proxy.replied(mut n, mut l, asked, move reply),
@@ -451,6 +506,10 @@ priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
             .Launched { start: number, launch } => if number == n.start.number && n.start.until is .Some(_) { start(mut n, l.now(), launch) },
             .Gathered { at, evidence } => if n.start.looked == .Some(at) { n.supervisor.gathered(mut n.children, evidence, l.now()) },
             .Counted { answer } => counted(mut n, mut l, answer),
+            .TurnOver => {
+                n.start.switched = true
+                n.supervisor.turn_over(mut n.children, l.now())
+            },
             .Written => n.leaving.written = true,
         },
         .Ponged { .. } | .Piped { .. } | .Woken => (),

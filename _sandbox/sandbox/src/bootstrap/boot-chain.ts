@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ArrivalItem } from "@intentic/sandbox-contract/state/arrival";
-import { panelSession } from "@intentic/sandbox-contract/session-names";
+import { JOB_SESSION_PREFIX, panelSession } from "@intentic/sandbox-contract/session-names";
 import { defaultGit } from "@intentic/base/git";
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { unmaskableSecrets } from "../agent/tools/agent-redaction.js";
@@ -33,7 +33,9 @@ import { sweepStaleExports } from "../portability/exports.js";
 import { killStaleManagedSessions } from "../processes/managed-processes.js";
 import { killOrphanServiceProcesses } from "../processes/service-processes.js";
 import { restorableJobSessions } from "../agent/tools/jobs/background-jobs.js";
-import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
+import { freshPanes } from "../terminal/pane-listing.js";
+import { paneLines, SHELL } from "../terminal/pane-state.js";
+import { isNoTmuxServer, prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import { tmuxServers } from "../terminal/servers/tmux-servers.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
 import { linkClaudeState } from "../sessions/session-store.js";
@@ -46,6 +48,7 @@ import { endEarlierRuns, heldAtBoot } from "./restart/held-agents.js";
 import type { BootPhase } from "./boot-phase.js";
 import { wireDependencyCoordinator } from "./deps-coordination.js";
 import { readInFlight } from "./restart/in-flight-kinds.js";
+import { switchesHere } from "../seams/restart/switch-in-place.js";
 import { convergeProjectNote, dropProjectNote } from "./projects/project-note.js";
 import { inBackground } from "../system/background-git.js";
 
@@ -106,11 +109,34 @@ const TURNS = ["agents", "automations"] as const satisfies readonly BootArea[];
 
 const GIT_AT_WORK = "an agent started now would work in a repository this is still writing to";
 
+// What the last daemon left at work in terminals and this one takes up: its dev servers, tracked again on the port they have, and
+// the commands somebody ran from the editor that have not come to an end.
+const standingSessions = async (services: Services, logger: BootRun["logger"]): Promise<readonly string[]> => {
+    try {
+        const servers = await services.processes.adoptServers();
+        const listed = await freshPanes().catch((error: unknown) => {
+            if (isNoTmuxServer(error)) {
+                return { stdout: "" };
+            }
+            throw error;
+        });
+        const panes = paneLines(listed.stdout);
+        const jobs = panes.flatMap(({ name, alive, command }) => (name.startsWith(JOB_SESSION_PREFIX) && alive && command !== SHELL ? [name] : []));
+        if (servers.length + jobs.length > 0) {
+            logger.info({ servers, jobs }, "boot: dev servers and commands of the daemon before go on");
+        }
+        return [...servers, ...jobs];
+    } catch (error) {
+        logger.warn({ err: error }, "boot: the dev servers of the daemon before could not be taken up, so they are started again");
+        return [];
+    }
+};
+
 // Kills a previous daemon's panel, agent and job tmux sessions, re-adopting a live dockerd or model server,
 // and the terminal of every job an agent kept running for the person (2026-10-05: they were killed at every restart,
 // though keeping them is the point of `keep`); the tmux servers are container-wide, so they are the container owner's to
 // sweep. Then what an earlier daemon run left running outside tmux (system/boot/generation-sweep.ts).
-const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<void> => {
+const sweepStaleSessions = async ({ config, logger, role, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
     for (const server of tmuxServers()) {
         await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE, server);
@@ -137,6 +163,8 @@ const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<
             modelsAlive.push(panelSession(key));
         }
     }
+    // Dev servers and the owner's running commands outlive a daemon whose program may be switched under them.
+    const standing = switchesHere(config) ? await standingSessions(services, logger) : [];
     // Taken back as jobs once the conversations load (agent/tools/jobs/jobs-in-flight.ts), which spares them from
     // then on.
     // Agents held outside the daemon, taken over once the conversations load (agent/run/held/held-attach.ts): their terminals too.
@@ -148,6 +176,7 @@ const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<
     await killStaleManagedSessions([
         ...(dockerAlive ? [panelSession(DOCKER_PANEL_KEY)] : []),
         ...modelsAlive,
+        ...standing,
         ...kept,
         ...held.terminals,
     ]).catch((error: unknown) =>

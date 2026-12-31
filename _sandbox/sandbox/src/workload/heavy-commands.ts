@@ -16,6 +16,7 @@ import {
 import { errorMessage } from "@intentic/base/errors";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { z } from "zod";
+import { lastingProgramPath } from "../seams/program-root.js";
 import { drop, isJsonObject, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
@@ -160,7 +161,8 @@ export const fileHeavyCommandsStore = (
 };
 
 // The wrappers for heavy programs that are not node scripts (bin/heavy-shims in the image).
-export const HEAVY_SHIMS_DIR = "/opt/sandbox/heavy-shims";
+// A terminal keeps it on its PATH for as long as it lives, longer than the program that opened it may run.
+export const HEAVY_SHIMS_DIR = lastingProgramPath("/opt/sandbox/heavy-shims");
 // The interpreters' wrappers (python3, bash, sh, uv, make), ahead of the rest only while a repository declares a class:
 // they catch `python3 scripts/capture.py` by its script, and nothing at all for a sandbox that declares none.
 export const INTERPRETER_SHIMS_DIR = `${HEAVY_SHIMS_DIR}/interpreters`;

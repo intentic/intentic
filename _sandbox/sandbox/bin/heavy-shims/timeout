@@ -5,7 +5,7 @@
 # Where the command it bounds may be a heavy one, heavy-exec.cjs judges that command first and takes its turn; the real
 # `timeout` starts after it, so the limit is the command's own. Anything else is the real one at once.
 here=$(cd "$(dirname "$0")" && pwd)
-exec_js=${INTENTIC_HEAVY_EXEC:-/opt/sandbox/node_modules/@intentic/constants/src/heavy/heavy-exec.cjs}
+exec_js=${INTENTIC_HEAVY_EXEC:-$here/../node_modules/@intentic/constants/src/heavy/heavy-exec.cjs}
 if [ -n "${INTENTIC_HEAVY:-}" ] && [ -z "${INTENTIC_HEAVY_HELD:-}${INTENTIC_QUEUE_SLOT:-}" ] && [ -f "$exec_js" ]; then
     for word in "$@"; do
         case ${word##*/} in

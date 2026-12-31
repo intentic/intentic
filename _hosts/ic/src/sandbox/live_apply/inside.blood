@@ -2,13 +2,13 @@
 namespace ic.sandbox.live_apply
 
 /// For what takes as long as it takes: an archive of a release's files, a layer of gigabytes.
-const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+pub const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
 
 /// How much of what a command says beside its work is kept, for the log and the message it fails with.
 const SAID: u64 = 256 * 1024
 
 /// `docker exec` as root, for every step that writes outside what the sandbox's own user owns.
-fn exec_args(container: str, interactive: bool, command: [str]) -> Vec<str> {
+pub fn exec_args(container: str, interactive: bool, command: [str]) -> Vec<str> {
     let args: Vec<str> = if interactive { ["exec", "-i"] } else { ["exec"] }
     args.append_move(["-u", "0", container.clone()])
     for word in command { args.push(word.clone()) }
@@ -16,11 +16,11 @@ fn exec_args(container: str, interactive: bool, command: [str]) -> Vec<str> {
 }
 
 /// Runs a shell line in the container as root, answering what it printed; `.None` when it failed.
-fn exec_text(container: str, script: str) -> Option<str> needs { ic.docker.Cli } {
+pub fn exec_text(container: str, script: str) -> Option<str> needs { ic.docker.Cli } {
     ic.docker.try_capture(exec_args(container, false, ["sh", "-c", "$script"]))
 }
 
-fn env_entries(container: str) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+pub fn env_entries(container: str) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
     entries_of(ic.docker.container_env_nul(container)?)
 }
 
@@ -28,14 +28,14 @@ fn entries_of(env_nul: [u8]) -> Vec<str> {
     [entry.clone() for entry in std.text.from_utf8_lossy(env_nul).split("\0") if entry.len() > 0]
 }
 
-fn inspect_image(reference: str) -> Option<ic.sandbox.live_apply.decide.Image> needs { ic.docker.Cli } {
+pub fn inspect_image(reference: str) -> Option<ic.sandbox.live_apply.decide.Image> needs { ic.docker.Cli } {
     let said = ic.json.parse(ic.docker.try_capture(["image", "inspect", "$reference"])?.trim())?
     let first = ic.json.find(said, "/0")?
     ic.sandbox.live_apply.decide.Image.from_inspect(first)
 }
 
 /// The container's own mount table (`/proc/self/mountinfo`); `.None` when it could not be read.
-fn mount_table(container: str) -> Option<str> needs { ic.docker.Cli } {
+pub fn mount_table(container: str) -> Option<str> needs { ic.docker.Cli } {
     ic.docker.try_capture(exec_args(container, false, ["cat", "/proc/self/mountinfo"]))
 }
 
@@ -47,7 +47,7 @@ fn mounted_paths(container: str) -> Option<ic.sandbox.live_apply.whiteout.Protec
 
 /// Why the container lacks a tool the switch-over runs inside it: GNU tar and cp (for `--xattrs` and
 /// `--remove-destination`) and find. Asked before anything is staged.
-fn lacking_tools(container: str) -> Option<str> needs { ic.docker.Cli } {
+pub fn lacking_tools(container: str) -> Option<str> needs { ic.docker.Cli } {
     let probe = "tar --version 2>/dev/null | head -n 1; cp --version 2>/dev/null | head -n 1; command -v find >/dev/null && echo find"
     let .Some(said) = exec_text(container, probe) else {
         return .Some("the sandbox did not answer a command run in it")
@@ -73,11 +73,18 @@ pub fn clear_stages(container: str, prefix: str) needs { ic.docker.Cli } {
 
 /// Starts GNU tar in the container, as root, on an archive written to it: unpacked into `into`, owners, modes, extended
 /// attributes and hard links kept.
-fn unpacking(container: str, into: str) -> bounded.Running needs { ic.docker.Cli } fails { ic.Fail } {
+pub fn unpacking(container: str, into: str) -> bounded.Running needs { ic.docker.Cli } fails { ic.Fail } {
     let tar: Vec<str> = [
         "tar", "-x", "-f", "-", "-C", "$into", "--numeric-owner", "--same-owner", "-p", "--xattrs", "--xattrs-include=*",
     ]
     started(ic.docker.command(exec_args(container, true, tar)), .Nothing, "docker exec")?
+}
+
+/// The same, with the folders tar makes on its own closed to others whatever mask docker starts it with: for what stays where it is
+/// unpacked.
+pub fn unpacking_closed(container: str, into: str) -> bounded.Running needs { ic.docker.Cli } fails { ic.Fail } {
+    let script = "umask 022; exec tar -x -f - -C \"$$1\" --numeric-owner --same-owner -p --xattrs --xattrs-include='*'"
+    started(ic.docker.command(exec_args(container, true, ["sh", "-c", script, "sh", "$into"])), .Nothing, "docker exec")?
 }
 
 /// Starts a docker command that is written to, or `what` could not be run.
@@ -91,13 +98,13 @@ fn started(cmd: bounded.Cmd, move stdout: bounded.To, what: str) -> bounded.Runn
 
 /// How a command that ran beside this one ended, and what it said.
 @derive(Eq, Show)
-struct Ended {
+pub struct Ended {
     ok: bool
     said: str
 }
 
 /// Ends a command's input and waits it out, whatever it still prints passed over.
-fn end_of(mut child: bounded.Running, move said: Vec<u8>) -> Ended needs { ic.docker.Cli } {
+pub fn end_of(mut child: bounded.Running, move said: Vec<u8>) -> Ended needs { ic.docker.Cli } {
     bounded.Programs.close_input(mut child)
     while true {
         match bounded.Programs.next(mut child, TO_ITS_END) {
@@ -109,7 +116,7 @@ fn end_of(mut child: bounded.Running, move said: Vec<u8>) -> Ended needs { ic.do
     Ended { ok: false, said: "" }
 }
 
-fn keep(mut said: Vec<u8>, bytes: [u8]) { if said.len() < SAID { said.push_bytes(bytes) } }
+pub fn keep(mut said: Vec<u8>, bytes: [u8]) { if said.len() < SAID { said.push_bytes(bytes) } }
 
 /// Runs a script in the container as root through `sh -s`: what it printed, and what it said beside that when it did
 /// not get to its end, which its last mark (`<mark> done`) tells. Both go into the log.

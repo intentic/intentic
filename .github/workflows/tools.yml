@@ -156,7 +156,7 @@ jobs:
 
       - name: Check what the bump wrote
         if: steps.plan.outputs.changed == 'true'
-        run: node _tools/checks/run.mjs --only lockfile,tool-pins,build-cache
+        run: node _tools/checks/run.mjs --only lockfile,tool-pins,build-cache,system-part
 
       - name: Commit
         if: steps.plan.outputs.changed == 'true'

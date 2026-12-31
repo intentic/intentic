@@ -34,6 +34,32 @@ test("a panel starts on the pinned server before it holds any session", async ()
     await expect(execFileAsync("tmux", ["has-session", "-t", "=panel-probe"])).rejects.toThrow();
 });
 
+// A daemon that ends for another program to take its place leaves its dev servers standing (seams/restart/switch-in-place.ts).
+test("a server the daemon before left standing is tracked again on its port, and not started a second time; an install is not", async () => {
+    await pinTmuxServer(logger);
+    const cwd = await mkdtemp(join(tmpdir(), "managed-processes-"));
+    const options = { onPromptWatch: () => () => undefined, logger };
+    const before = createManagedProcesses(undefined, options);
+    const after = createManagedProcesses(undefined, options);
+    try {
+        await before.start("probe", { command: "sleep 30", cwd });
+        await before.start("probe--install", { command: "sleep 30", cwd, oneShot: true });
+        expect(before.jobKeys()).toEqual(["probe--install"]);
+        const pid = (await execFileAsync("tmux", ["list-panes", "-t", "=panel-probe:", "-F", "#{pane_pid}"])).stdout;
+
+        expect(await after.adoptServers()).toEqual(["panel-probe"]);
+        expect(after.portOf("probe")).toBe(before.portOf("probe")!);
+        expect(after.serverKeys()).toEqual(["probe"]);
+        await after.start("probe", { command: "sleep 30", cwd });
+        expect((await execFileAsync("tmux", ["list-panes", "-t", "=panel-probe:", "-F", "#{pane_pid}"])).stdout).toBe(pid);
+    } finally {
+        await after.stop("probe");
+        await before.stop("probe--install");
+        await rm(cwd, { recursive: true, force: true });
+    }
+    await expect(execFileAsync("tmux", ["has-session", "-t", "=panel-probe"])).rejects.toThrow();
+});
+
 // A runner that lets the test say each session's foreground command, as tmux reports it; launch starts at "node".
 const scriptedRunner = () => {
     const cmd = new Map<string, string>();

@@ -40,6 +40,7 @@ beforeEach(() => {
     cpSync(join(SCRIPTS, "image/build-sandbox-image.sh"), join(image, "build-sandbox-image.sh"));
     writeFileSync(join(image, "prepare-image-trees.sh"), "");
     writeFileSync(join(image, "compose-image-dockerfile.mjs"), "");
+    writeFileSync(join(image, "release-parts.mjs"), `process.stdout.write('{"program":"p1"}');\n`);
     writeFileSync(join(root, "bin/docker"), DOCKER, { mode: 0o755 });
     writeFileSync(log, "");
 });
@@ -74,6 +75,7 @@ for (const [store, driver, named] of [
         assert.ok(tools.includes("--target tools"), tools);
         assert.ok(tools.includes(named), tools);
         assert.ok(image.includes(`--label dev.intentic.tools=${TOOLS_TAG} `), image);
+        assert.ok(image.includes('--label dev.intentic.program={"program":"p1"} '), image);
         // The building name goes only once the id's own tag holds the image, with the tags of earlier builds.
         assert.ok(calls.indexOf(`docker tag ${ID} ${TOOLS_TAG}`) < calls.indexOf("docker rmi box:tools-building"));
         assert.deepEqual(

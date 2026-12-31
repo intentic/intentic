@@ -8,6 +8,7 @@ Repository maintainer scripts: verify checks, builds, releases, image and platfo
 - From an agent's shell, root `test`, `typecheck` and `verify` refuse to run. Use `pnpm --filter <pkg> test <path>` or `typecheck`, or set `INTENTIC_FULL_RUN=1`.
 - Prettier is not enforced and many files are not prettier-clean. Do not run it over folders.
 - Versions are set in CI only; the repository keeps `0.0.0`.
+- A change of the sandbox image's tools, start script or netd is declared: `node _tools/checks/system-part.mjs --declare "<why>" --needed|--not-needed [--urgent]`. `ic` reads there whether a release needs a new container.
 - `lib/packages.sh` is the list of published npm packages.
 - A test that fails once and passes alone is quarantined, not failing.
 

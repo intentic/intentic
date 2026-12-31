@@ -1,0 +1,101 @@
+/// What an image says its two parts are, off its `dev.intentic.program` label (_tools/scripts/image/release-parts.mjs).
+namespace ic.sandbox.switching.parts
+
+pub const LABEL: str = "dev.intentic.program"
+
+@derive(jsonx.Json, Eq, Show)
+pub struct Parts {
+    pub format: u64
+    /// What the image was built of, hashed: the program, the third-party packages beside it, and what this repository builds of the
+    /// system.
+    pub program: str
+    pub deps: str
+    pub netd: str
+    pub entrypoint: str
+    pub runtime: str
+    /// The newest declared change of the system part, the newest the program does not run without, and the newest urgent one.
+    pub system: u64
+    pub needs: u64
+    pub urgent: u64
+    /// Where the program lies (_tools/scripts/image/program-layout.mjs).
+    pub main: str
+    pub trees: Vec<str>
+    pub files: Vec<str>
+    pub still: Vec<str>
+}
+
+/// An image as the decision reads it.
+@derive(Eq, Show)
+pub struct Release {
+    pub tools: str
+    pub parts: Parts
+    /// Every path its per-commit stage writes.
+    pub touches: Vec<str>
+}
+
+/// `.None` for an image from before the label, or with one this ic does not know.
+pub fn release_of(image: ic.sandbox.live_apply.decide.Image) -> Option<Release> {
+    let said = ic.sandbox.live_apply.update_decide.label(image, LABEL)?
+    let parts: Parts = (try jsonx.decode<Parts>(said)).ok()?
+    if parts.format != 1 { return .None }
+    .Some(Release {
+        tools: ic.sandbox.live_apply.update_decide.label(image, ic.sandbox.layered.TOOLS_LABEL)?,
+        parts,
+        touches: ic.sandbox.live_apply.update_decide.touches(image)?,
+    })
+}
+
+/// Whether two labels name one tools stage. A published one is named by its release's tag and by its digest, and the tag is another in
+/// every release; one built here is named by a tag that is made of its id.
+fn same_tools(a: str, b: str) -> bool { digest_of(a) == digest_of(b) }
+
+priv fn digest_of(label: str) -> str { if (try label.split_once("@")) is .Ok(cut) { cut.after.clone() } else { label.clone() } }
+
+/// Whether the two were built with one system part.
+pub fn same_system(a: Release, b: Release) -> bool {
+    same_tools(a.tools, b.tools) && a.parts.netd == b.parts.netd && a.parts.entrypoint == b.parts.entrypoint && a.parts.runtime == b.parts.runtime
+}
+
+const COMMANDS: str = "/usr/local/bin/"
+
+/// The release's own commands on PATH, by name.
+pub fn Release.commands(release: Release) -> Vec<str> {
+    let names: Vec<str> = []
+    for path in release.touches {
+        if release.parts.still.contains(path) { continue }
+        if (try path.strip_prefix(COMMANDS)) is .Ok(name) { names.push(name) }
+    }
+    names
+}
+
+/// The first path the release writes that a switch has no way of putting in place: one its layout does not name, or a name a shell
+/// would take apart.
+pub fn Release.unplaced(release: Release) -> Option<str> {
+    let parts = release.parts
+    for paths in [release.touches[..], parts.trees[..], parts.files[..]] {
+        for path in paths { if !path.starts_with("/") || !ic.sandbox.live_apply.update_decide.is_plain(path) || !is_word(path) { return .Some(path.clone()) } }
+    }
+    if !lies_in(parts.main, parts.trees) { return .Some(parts.main.clone()) }
+    for path in release.touches {
+        if parts.trees.contains(path) || parts.still.contains(path) || parts.files.contains(path) || lies_in(path, parts.files) { continue }
+        if (try path.strip_prefix(COMMANDS)) is .Ok(name) && !name.contains("/") { continue }
+        return .Some(path.clone())
+    }
+    .None
+}
+
+/// Whether `path` lies under one of `folders`.
+pub fn lies_in(path: str, folders: [str]) -> bool { folders.any({ folder => path.starts_with("$folder/") }) }
+
+priv fn is_word(text: str) -> bool {
+    std.bytes.of_str(text).all({ b => std.text.is_ascii_alnum(b) || b == '/' || b == '.' || b == '_' || b == '-' || b == '+' || b == '@' })
+}
+
+/// The new image's `ENV` values that name a place in the program, by their place in `folder`: what the daemon is told instead.
+pub fn environment(env: [str], trees: [str], folder: str) -> Vec<str> {
+    let told: Vec<str> = []
+    for (name, value) in ic.sandbox.live_apply.decide.pairs(env) {
+        if trees.any({ tree => tree == value }) || lies_in(value, trees) { told.push("$name=$folder$value") }
+    }
+    told
+}

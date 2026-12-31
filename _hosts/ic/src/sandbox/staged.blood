@@ -17,9 +17,10 @@ pub fn announce(
     channel: str,
     image: str,
     plan: Option<str>,
+    way: Option<ic.sandbox.switching.decide.Way>,
     log: ic.logfile.Log,
 ) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
-    let json = marker(version, channel, image, ic.util.now_ms(), plan)
+    let json = marker(version, channel, image, ic.util.now_ms(), plan, way)
     log.section("announcing the staged update to the sandbox")
     log.line(json)
     let script = "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"
@@ -27,7 +28,9 @@ pub fn announce(
 }
 
 /// The marker's JSON.
-fn marker(version: Option<str>, channel: str, image: str, at: u64, plan: Option<str>) -> str {
+fn marker(
+    version: Option<str>, channel: str, image: str, at: u64, plan: Option<str>, way: Option<ic.sandbox.switching.decide.Way>,
+) -> str {
     let fields: Vec<str> = []
     if version is .Some(name) { fields.push("\"version\":\"${escape(name)}\"") }
     fields.push("\"channel\":\"${escape(channel)}\"")
@@ -35,7 +38,27 @@ fn marker(version: Option<str>, channel: str, image: str, at: u64, plan: Option<
     fields.push("\"at\":$at")
     // The pre-flight writes JSON; anything else is left out rather than allowed to make the whole marker unreadable.
     if plan is .Some(text) && ic.json.parse(text) is .Some(_) { fields.push("\"plan\":$text") }
+    if way is .Some(goes) { fields.append_move(way_fields(goes)) }
     "{${std.text.join(fields, ",")}}"
+}
+
+/// How the update goes in: which of the sandbox's work it waits for is the daemon's to decide by it. Absent, it is a new container.
+fn way_fields(way: ic.sandbox.switching.decide.Way) -> Vec<str> {
+    match way {
+        .Switch { later: .None } => [r#""way":"switch""#],
+        .Switch { later: .Some(what) } => [r#""way":"switch""#, "\"later\":\"${escape(what)}\""],
+        .Replace { why } => [r#""way":"replace""#, "\"because\":\"${escape(why)}\""],
+    }
+}
+
+/// Corrects what the marker says of how the update goes in. Best-effort: the daemon that does not hear it asks again later.
+pub fn tell_way(container: str, way: ic.sandbox.switching.decide.Way) needs { ic.docker.Cli, std.sys.Fs } {
+    let .Ok(.Some(text)) = try ic.sandbox.copied.text(container, MARKER) else { return }
+    let .Some(said) = ic.json.parse(text) else { return }
+    let kept = [(name.clone(), value.clone()) for (name, value) in ic.json.members(said, "") if name != "way" && name != "later" && name != "because"]
+    let body = jsonx.encode(ic.json.object(move kept))
+    let whole = "${body[..body.len() - 1]},${std.text.join(way_fields(way), ",")}}"
+    let _ = ic.docker.exec_stdin_ok(container, ["sh", "-c", "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"], whole)
 }
 
 /// Takes the offer back: the sandbox has just moved onto an image, or what was staged stopped being the right answer.

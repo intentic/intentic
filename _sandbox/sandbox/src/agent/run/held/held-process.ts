@@ -26,6 +26,13 @@ export interface HeldProcessDeps {
     readonly endForGood: () => void;
 }
 
+// The SDK ends every process it was handed as this one exits, on an exit listener of its own. A held agent is what goes on past
+// that: a daemon that stops in order leaves it to the next one, as one that is killed does.
+let exiting = false;
+process.prependListener("exit", () => {
+    exiting = true;
+});
+
 export class HeldProcess extends EventEmitter implements SpawnedProcess {
     readonly stdin: Writable;
     readonly stdout: Readable;
@@ -102,7 +109,7 @@ export class HeldProcess extends EventEmitter implements SpawnedProcess {
     }
 
     kill(signal: NodeJS.Signals = "SIGTERM"): boolean {
-        if (this.over) {
+        if (this.over || exiting) {
             return false;
         }
         this.killed = true;

@@ -31,7 +31,7 @@ priv fn lab(published: bool) needs { bounded.Script, std.sys.Env.TestControl } {
     let object = "{\"Name\":\"/intentic-sandbox-lab\",\"State\":{\"Running\":true},\"Config\":{\"Env\":[]},\"HostConfig\":{\"PortBindings\":$ports},\"NetworkSettings\":{\"Ports\":$ports}}"
     bounded.Script.on("docker inspect", bounded.said(object))
     bounded.Script.on("docker container inspect", bounded.said(object))
-    bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(r#"{"email":"o@x.dev","token":"secret","expiresAt":36000000}"#))
+    bounded.Script.on("docker exec intentic-sandbox-lab sh", bounded.said(r#"{"email":"o@x.dev","token":"secret","expiresAt":36000000}"#))
 }
 
 const LINK: str = "http://127.0.0.1:30238/editor/#handoff="

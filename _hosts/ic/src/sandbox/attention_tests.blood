@@ -69,7 +69,7 @@ test "a session the daemon refuses is minted once more and no oftener" {
             bounded.Script.on("docker inspect", bounded.said(object))
             bounded.Script.on("docker container inspect", bounded.said(object))
             let session = "{\"email\":\"o@x.dev\",\"token\":\"t\",\"expiresAt\":${ic.util.now_ms() + 604_800_000}}"
-            bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(session))
+            bounded.Script.on("docker exec intentic-sandbox-lab sh", bounded.said(session))
             for status in statuses {
                 fetch.Http.Stub.on(.Get, URL, fetch.Canned { status, body: std.bytes.of_str(r#"{"needsYou":3,"working":1}"#) })
             }

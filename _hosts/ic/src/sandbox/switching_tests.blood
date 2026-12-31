@@ -1,0 +1,49 @@
+namespace ic.sandbox.switching
+
+test "the daemon's word is what offers a switch, and what it says is quiet stands for a quarter of an hour" {
+    let now: u64 = 100 * 60 * 1000
+    assert word_of("", now) is .None
+    assert word_of("no", now) is .None
+    // A format from a later daemon is no word this ic knows.
+    assert word_of(r#"{"format":2}"#, now) is .None
+    assert word_of(r#"{"format":1}"#, now) == .Some(.Unsaid)
+    assert word_of("{\"format\":1,\"quiet\":\"daemon\",\"quietAt\":${now - 1000}}\n", now) == .Some(.Daemon)
+    assert word_of("{\"format\":1,\"quiet\":\"all\",\"quietAt\":${now - 1000}}", now) == .Some(.All)
+    assert word_of("{\"format\":1,\"quiet\":\"all\",\"quietAt\":${now - QUIET_STANDS_MS - 1}}", now) == .Some(.Unsaid)
+    assert word_of(r#"{"format":1,"quiet":"all"}"#, now) == .Some(.Unsaid)
+    assert word_of("{\"format\":1,\"quiet\":\"other\",\"quietAt\":$now}", now) == .Some(.Unsaid)
+}
+
+priv fn said(at: u64, state: str) -> str {
+    "{\"format\":1,\"at\":$at,\"id\":\"b\",\"from\":\"a\",\"running\":\"b\",\"state\":\"$state\",\"began\":1,\"starts\":1,\"why\":\"it ended 3 times\"}"
+}
+
+priv fn look(switch: str, refused: str, ask: str) -> str { "$switch\n@@\n$refused\n@@\n$ask\n.".trim() }
+
+test "how a switch goes is read off what netd wrote for this very update" {
+    assert seen(look("", "", "ask.json\n"), 7) == .Asked
+    assert seen(look("", "", ""), 7) == .Taken
+    assert seen(look(said(7, "trying"), "", ""), 7) == .Taken
+    assert seen(look(said(7, "opened"), "", ""), 7) == .Over { how: .Opened }
+    assert seen(look(said(7, "back"), "", ""), 7) == .Over { how: .Back { why: "it ended 3 times" } }
+    assert seen(look(said(7, "dropped"), "", ""), 7) == .Over { how: .Back { why: "it ended 3 times" } }
+    // The one before this says nothing of it.
+    assert seen(look(said(6, "back"), "", "ask.json\n"), 7) == .Asked
+    let refused = r#"{"at":7,"why":"compiled trees are mounted"}"#
+    assert seen(look(said(6, "kept"), refused, ""), 7) == .Over { how: .Untaken { why: "compiled trees are mounted" } }
+    // Cut off by docker, it says nothing yet.
+    assert seen("", 7) == .Taken
+}
+
+test "a standing with a part missing, or of another format, is none" {
+    assert standing_of(said(7, "opened")) is .Some(last) && last.is_watched() && !last.went_back()
+    assert standing_of(said(7, "back")) is .Some(last) && last.went_back() && !last.is_watched()
+    assert standing_of(r#"{"format":1,"at":7}"#) is .None
+    assert standing_of(said(7, "opened").replace("\"format\":1", "\"format\":2")) is .None
+}
+
+test "a program's file carries the marker of the update that brought it" {
+    let program = jsonx.encode(ic.json.object([("format", ic.json.num(1)), ("marker", ic.json.str(r#"{"imageId":"sha256:new"}"#))]))
+    assert marker_in(program) is .Some(marker) && ic.json.text(marker, "/imageId") == .Some("sha256:new")
+    assert marker_in(r#"{"format":1}"#) is .None
+}

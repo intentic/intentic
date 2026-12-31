@@ -3,7 +3,8 @@ import { builtFromCheckout } from "@intentic/sandbox-contract/state/sandbox-buil
 import { ORIGIN_HOST } from "@intentic/sandbox-run";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
-import { quietActivity } from "./restart/quiet-now.js";
+import { quietActivity, switchWork } from "./restart/quiet-now.js";
+import { offerSwitch, restartWaits, switchesHere } from "../seams/restart/switch-in-place.js";
 import type { Services } from "../composition.js";
 import { overlayWaiting, runningBuild } from "../environment/overlay.js";
 import { knownRebuildWaiter } from "../environment/rebuild-waiter.js";
@@ -27,7 +28,11 @@ import { HOSTED_MACHINE, hostedSelfChangeable, hostedUpdate, platformSelfDoor } 
 // no machine knows by name. Either way the owner's guardrails decide whether a restart may happen unasked at all
 // (`sandbox.restart`): asked, every update waits for the press.
 
-const activityOf = async (services: Services): Promise<AutoUpdateActivity> => ({ ...(await quietActivity(services)), connected: connectedCount() });
+const activityOf = async (services: Services): Promise<AutoUpdateActivity> => ({
+    ...(await quietActivity(services)),
+    cut: switchWork(services),
+    connected: connectedCount(),
+});
 
 // A rebuild already asked for waits for the same quiet moment and builds on the release this would take, so it brings both
 // (the contract's one-swap.ts). Read as a download still running, it leaves the restart to that one: taking the update
@@ -47,7 +52,16 @@ const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     ]);
     const version = services.info?.version;
     const givenUp = outcome !== undefined && (outcome.result === "restored" || outcome.result === "rolled-back") ? outcome.to : undefined;
-    return { running: version, staged, preparing: preparing !== undefined || rebuildOnItsWay(services), latest: latestVersion(), skipped, givenUp, breaking: breakingNotes(version).length > 0 };
+    return {
+        running: version,
+        staged,
+        preparing: preparing !== undefined || rebuildOnItsWay(services),
+        latest: latestVersion(),
+        skipped,
+        givenUp,
+        breaking: breakingNotes(version).length > 0,
+        waits: switchesHere(services.config) ? restartWaits() : undefined,
+    };
 };
 
 // A hosted machine downloads nothing ahead: the platform pulls the image as it restarts, so the release on offer is the
@@ -123,6 +137,7 @@ export const startAutoUpdate = (phase: BootPhase): void => {
         policy: fileUpdatePolicy(config.historyRoot),
         host: async (fresh) => (fresh ? hostRunningSandbox(await devices(services), slug) : await hostRunningSelf(services)),
         relay: (host, flow) => manageDeviceSandbox(services, host, flow),
+        ...(switchesHere(config) ? { tellQuiet: (quiet) => offerSwitch(quiet) } : {}),
         restartResume: fileRestartResume(config.historyRoot),
         asks: restartAsks(services),
         slug,

@@ -1,0 +1,145 @@
+/// The cutover of an update that netd switches the running container to ([[ic.sandbox.switching]]), in place of parking it and
+/// starting a new one. There is no parked container to keep: netd goes back by itself for the first day, and the probation watch's
+/// own way back is a rollback onto the pin this update left.
+namespace ic.sandbox.recreate
+
+/// How this update goes in.
+enum Way {
+    /// Neither the daemon nor netd offers a switch: today's path, whichever that is.
+    Before,
+    Switch { placed: ic.sandbox.switching.Placed },
+    /// A new container, though a switch was offered: why.
+    Replace { why: str, quiet: ic.sandbox.switching.Quiet },
+}
+
+fn way_of(run: Run, subject: Subject, target: Target, line: Line, argv: [str], log: ic.logfile.Log) -> Way needs { ic.Device } {
+    if !(run.mode is .Update { .. }) || line.composed { return .Before }
+    let .Some(quiet) = ic.sandbox.switching.word(subject.container) else { return .Before }
+    if run.mode is .Update { recreate: true, .. } { return .Replace { why: "it was asked for with --recreate", quiet: .Unsaid } }
+    let version = ic.sandbox.staged.image_version(target.image)
+    match move (try ic.sandbox.switching.place(asked_of(subject, target, line, argv, []), line.request, quiet, version, log)) {
+        .Ok(placed) => .Switch { placed },
+        .Err(e) => .Replace { why: e.said, quiet },
+    }
+}
+
+/// What the switch or the live update is asked for.
+fn asked_of(subject: Subject, target: Target, line: Line, argv: [str], checkout: Vec<str>) -> ic.sandbox.live_apply.Ask {
+    ic.sandbox.live_apply.Ask {
+        slug: subject.slug.clone(),
+        container: subject.container.clone(),
+        target: target.image.clone(),
+        running_id: if line.left_running is .Some(id) { .Some(id.trim()) } else { .None },
+        running_hash: line.left_hash.clone(),
+        new_hash: target.env_hash.clone(),
+        shape_waiting: subject.saved.desired is .Some(_),
+        env_nul: line.env_nul.clone(),
+        unsupported: line.unsupported.clone(),
+        seeds: line.seeds.clone(),
+        new_line: line.asked.clone(),
+        argv: argv.to_vec(),
+        checkout: checkout.clone(),
+    }
+}
+
+/// Why a new container is not made now although the update takes one: the daemon asked while terminals, dev servers or commands were
+/// still running, which only a switch leaves alone. The sandbox is told what the update takes, and waits for that.
+fn not_now(subject: Subject, why: str) -> ic.Fail needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    ic.sandbox.staged.tell_way(subject.container, .Replace { why: why.clone() })
+    ic.Fail {
+        said: ic.ui.explain(
+            "Nothing changed: this update takes a new container, and something in ${subject.slug} is still running.",
+            .Some("$why."),
+            .Some("it goes on by itself once nothing in the sandbox would be cut off, or at once with: ic sandbox update ${subject.slug}"),
+        ),
+    }
+}
+
+/// Switches, and settles the swap's record. Answers false when nothing was ended for it and the update goes on with a new container.
+fn update_switched(
+    run: Run, subject: Subject, target: Target, line: Line, swapping: Swapping, placed: ic.sandbox.switching.Placed, log: ic.logfile.Log,
+) -> bool needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    let container = subject.container.clone()
+    let at = swapping.swap.at
+    let told = Swapping {
+        swap: swapping.swap.clone(),
+        next: swapping.next.clone(),
+        target_version: swapping.target_version.clone(),
+        restart: .Some(" Its program is switched to in the running container: the daemon restarts, everything else keeps running."),
+    }
+    let commit = ic.sandbox.live_apply.Commit {
+        slug: slug.clone(), container: container.clone(), target: target.image.clone(), hash: target.env_hash.clone(), base_id: line.new_base_id.clone(), at,
+    }
+    let program = placed.program.clone()
+    program.push(("marker", ic.json.str(ic.sandbox.live_apply.switched_marker(placed, commit))))
+    ic.sandbox.switching.write_program(container, placed.id, program, log)?
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let ended: ic.sandbox.switching.Switched = scope {
+        let heart = fork { ic.sandbox.probation.keep_beating(vars, slug, at, stop) }
+        defer { stop.notify_all(); std.tasks.Task.join_ok(move heart) }
+        tell_sandbox(run, subject, line, told)
+        ic.ui.Screen.stage(.Swap, "switching the sandbox's daemon to the new release (its terminals, dev servers and containers keep running)…")
+        ic.sandbox.switching.switch_to(container, placed.id, at, log)
+    }
+    log.section("switching: how it ended")
+    log.line("$ended")
+    match ended {
+        .Opened => {},
+        .Untaken { why } => {
+            ic.ui.Screen.note("the running sandbox did not switch: $why.")
+            return false
+        },
+        .Back { why } => {
+            log.section("container logs ($container)")
+            ic.docker.logs_into(container, "500", log)
+            rewind_record(slug, subject.saved)
+            given_up(run.mode, subject, told, why, log)
+            fail ic.Fail {
+                said: ic.ui.explain(
+                    "$slug is back on the version it ran: the new release did not take.",
+                    .Some("$why."),
+                    .Some("read the log: ${log.path}. To recreate the sandbox from the new release instead: ic sandbox update $slug --recreate"),
+                ),
+            }
+        },
+        .Lost { why } => fail ic.Fail {
+            said: ic.ui.explain(
+                "The update was begun, and $slug has not said how it went.",
+                .Some("$why."),
+                .Some("`ic sandbox watch $slug` finishes it or takes it back, and the machine agent runs that by itself every minute"),
+            ),
+        },
+    }
+    if (try ic.sandbox.live_apply.applied.write(slug, ic.sandbox.switching.applied_of(placed, commit))) is .Err(e) {
+        ic.ui.Screen.warn(
+            "the new release runs, but ic could not note it (${e.said}): until the sandbox is next recreated, ic may read it as running the release before.",
+        )
+    }
+    // The container an earlier swap parked was that swap's way back, whose probation this update ended.
+    ic.docker.quiet(["rm", "-f", "${subject.parked}"])
+    ic.sandbox.staged.withdraw(container)
+    let until = ic.sandbox.probation.until_now()
+    settle_taken(subject, told, until)?
+    ic.sandbox.outcome.write(container, updated(run.mode, told, log, .None))
+    say_switched(subject, target, line, placed.later, until, log)
+    true
+}
+
+/// "sandbox updated to" is read by the desktop app ([[ic.sandbox.recreate.say_taken]]).
+priv fn say_switched(subject: Subject, target: Target, line: Line, later: Option<str>, until: Option<u64>, log: ic.logfile.Log) needs { ic.Device } {
+    let slug = subject.slug.clone()
+    ic.ui.Screen.done("sandbox updated to ${target.image} (channel ${subject.channel}).")
+    ic.ui.Screen.plain("          Only its daemon restarted: its terminals, dev servers, commands and containers kept running.")
+    if later is .Some(what) {
+        ic.ui.Screen.plain("          Still to come with the sandbox's next restart: $what. An update makes that restart once a week, when nothing is running; now: ic sandbox update $slug --recreate")
+    }
+    let footnotes: Vec<(str, str)> = []
+    if line.previous is .Some(_) { footnotes.push(way_back_line(slug)) }
+    if until is .Some(at) {
+        let left = ic.sandbox.probation.remaining(at, ic.util.now_ms())
+        ic.ui.Screen.plain("          For the next $left it goes back to the previous version by itself if this one keeps failing.")
+    }
+    say_logs(subject.container, "update", log, footnotes)
+}

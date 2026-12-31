@@ -12,7 +12,8 @@ export const SHELL_ONLY_DIRS: readonly string[] = ["/opt/sandbox/heavy-shims", "
 export const daemonPath = (path: string): string =>
     path
         .split(":")
-        .filter((dir) => !SHELL_ONLY_DIRS.includes(dir.replace(/\/+$/u, "")))
+        // Under the running program's folder where it is not the image's (seams/program-root.ts).
+        .filter((dir) => !SHELL_ONLY_DIRS.some((shims) => dir.replace(/\/+$/u, "").endsWith(shims)))
         .join(":");
 
 process.env["PATH"] = daemonPath(process.env["PATH"] ?? "");

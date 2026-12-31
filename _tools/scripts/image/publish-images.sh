@@ -160,8 +160,11 @@ case " $IMAGES " in
             rm -f "$tools_meta"
             # A loaded dry build has no registry digest: the tag it was loaded under names it.
             if [ "$PUSH" != "0" ] && [ -n "$tools_digest" ]; then tools_ref="$tools_ref@$tools_digest"; fi
+            # And what the image's two parts are (release-parts.mjs), which ic compares to tell whether a running sandbox
+            # can be switched to this release or has to be recreated from it. The core profile carries neither label.
+            program_parts="$(node "$root/_tools/scripts/image/release-parts.mjs")"
             ZSTD=1 publish sandbox "$root/.image-out/Dockerfile.standard" "$root" --build-context "trees=$root/.image-out" \
-                --label "dev.intentic.tools=$tools_ref"
+                --label "dev.intentic.tools=$tools_ref" --label "dev.intentic.program=$program_parts"
         ) 2>&1 | sed -u 's/^/[standard] /' ) &
         standard=$!
         ( ZSTD=1 TAG_PREFIX="core-" publish sandbox "$root/_sandbox/sandbox/Dockerfile" "$root" --build-context "trees=$root/.image-out" 2>&1 \

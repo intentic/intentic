@@ -42,6 +42,16 @@ export const StagedUpdateSchema = z.object({
         .describe(
             "What the downloaded build's first boot would convert in this sandbox's stored files. Absent when no plan could be had, which says nothing either way.",
         ),
+    // How the machine would put it in (2026-12-31), by which the daemon decides what the update waits for. Strings, as a hold's
+    // kind is: a newer ic's word must not make an older daemon drop the marker.
+    way: z
+        .string()
+        .optional()
+        .describe(
+            "How it goes in: switch (only the daemon restarts, for some seconds, and terminals, dev servers, commands and containers keep running) or replace (a new container, which ends all of them). Absent is a new container.",
+        ),
+    later: z.string().optional().describe("With switch: what of the release still waits for the container's next restart."),
+    because: z.string().optional().describe("With replace: why this one takes a new container."),
 });
 export type StagedUpdate = z.infer<typeof StagedUpdateSchema>;
 // A download of the next update running on the machine right now, with how far it has got. `ic sandbox prepare` writes

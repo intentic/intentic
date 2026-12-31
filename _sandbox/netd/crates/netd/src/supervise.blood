@@ -2,7 +2,8 @@
 /// the dead daemon left in its process group is gone. A Node found stuck has its threads and a diagnostic report kept
 /// (`netd.evidence`), is killed, the kill written down (`netd-kills.jsonl`) naming them, and is restarted the same way. A restart
 /// into a sandbox stalling on memory waits for it to ease (`netd.memguard`). A deliberate stop (exit 0) or a refused config
-/// (exit 78) ends netd too, as they ended the container.
+/// (exit 78) ends netd too, as they ended the container, unless Node runs a program on trial (`outlive`), whose word that is not yet to
+/// give. A program is changed by turning Node over (`turn_over`): it ends, nothing else does, and it is started again at once.
 ///
 /// The supervisor waits for nothing itself. It is told what happened (`start`, `ended`, `stuck`, `gathered`, `stop`), called when
 /// its time comes (`due`, `turn`), and says through `next` what the rest of netd has to do or know.
@@ -97,8 +98,10 @@ priv enum Phase {
     Killing { verdict: netd.vitals.Verdict, at: u64, evidence: netd.evidence.Evidence }
     /// It was asked to stop, and is killed at `kill_at`.
     Stopping { kill_at: Option<u64> }
-    /// What it left in its group was asked to end, and is killed at `until`.
-    Reclaiming { until: u64 }
+    /// It was asked to end so that another program can be started, and is killed at `kill_at`.
+    TurningOver { kill_at: Option<u64> }
+    /// What it left in its group was asked to end, and is killed at `until`. `turned` when the next start waits for nothing else.
+    Reclaiming { until: u64, turned: bool }
     /// Restart backoff. `may_hold` after a crash, not after a start that failed.
     Waiting { until: u64, may_hold: bool }
     /// Waiting for memory, looked at again at `look`.
@@ -106,8 +109,19 @@ priv enum Phase {
     Over
 }
 
+/// Which of Node's own ends netd does not end with.
+@derive(Copy, Eq, Show)
+pub enum Outlived {
+    Nothing
+    /// A refused config: Node had taken it before.
+    Refusal
+    /// Any end that nobody asked for.
+    Anything
+}
+
 pub struct Supervisor {
     priv container: Container
+    priv outlived: Outlived = .Nothing
     priv phase: Phase = .Starting
     priv backoff: relay.Backoff
     /// Which start of Node this is, told to each in `GENERATION_ENV` and said back in its hello: the control socket lets a newer
@@ -133,8 +147,8 @@ pub fn Supervisor.next(mut s: Supervisor) -> Option<Step> { s.steps.try_remove(0
 /// When `turn` has to be called at the latest.
 pub fn Supervisor.due(s: Supervisor) -> Option<u64> {
     match s.phase {
-        .Gathering { until, .. } | .Reclaiming { until } | .Waiting { until, .. } => .Some(until),
-        .Stopping { kill_at } => kill_at,
+        .Gathering { until, .. } | .Reclaiming { until, .. } | .Waiting { until, .. } => .Some(until),
+        .Stopping { kill_at } | .TurningOver { kill_at } => kill_at,
         .Holding { look, .. } => .Some(look),
         .Starting | .Running | .Killing { .. } | .Over => .None,
     }
@@ -165,7 +179,7 @@ pub fn Supervisor.start(mut s: Supervisor, mut children: netd.children.Children,
 pub fn Supervisor.ended(mut s: Supervisor, mut children: netd.children.Children, ending: netd.children.Ending, now: u64) -> bool needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
     if ending.pid != s.pid { return false }
     match s.phase {
-        .Running | .Stopping { .. } => s.over(mut children, ending.code, now),
+        .Running | .Stopping { .. } | .TurningOver { .. } => s.over(mut children, ending.code, now),
         // What there is to keep of it is still being read, and says how it ended all the same.
         .Gathering { verdict, at, until, .. } => s.phase = .Gathering { verdict, at, until, code: .Some(ending.code) },
         .Killing { verdict, at, evidence } => {
@@ -208,6 +222,29 @@ pub fn Supervisor.gathered(mut s: Supervisor, mut children: netd.children.Childr
     }
 }
 
+/// From here on netd does not end with these.
+pub fn Supervisor.outlive(mut s: Supervisor, what: Outlived) { s.outlived = what }
+
+/// Ends Node to start it again at once, which `Start` then asks for. SIGHUP, not SIGTERM: Node takes that one for the container's end
+/// and stops all it started, dev servers and Docker among it, and this is the end of nothing but Node. When none runs, the next start
+/// is brought forward.
+pub fn Supervisor.turn_over(mut s: Supervisor, mut children: netd.children.Children, now: u64) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    if s.stopping { return }
+    match s.phase {
+        .Running => {
+            children.signal(s.pid, netd.native.SIGHUP)
+            s.phase = .TurningOver { kill_at: .Some(now.saturating_add(STOP_GRACE)) }
+        },
+        .Holding { began, .. } => {
+            s.write_down_hold(began, now)
+            s.start_again()
+        },
+        .Waiting { .. } => s.start_again(),
+        // Each comes to a start of its own.
+        .Starting | .Gathering { .. } | .Killing { .. } | .Stopping { .. } | .TurningOver { .. } | .Reclaiming { .. } | .Over => (),
+    }
+}
+
 /// Stops Node, and with it netd: `Over` follows once Node has ended.
 pub fn Supervisor.stop(mut s: Supervisor, children: netd.children.Children, now: u64) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
     if s.stopping { return }
@@ -223,7 +260,7 @@ pub fn Supervisor.stop(mut s: Supervisor, children: netd.children.Children, now:
         },
         .Starting | .Waiting { .. } => s.finish(),
         // Each comes to its own end, and ends netd then.
-        .Gathering { .. } | .Killing { .. } | .Stopping { .. } | .Reclaiming { .. } | .Over => (),
+        .Gathering { .. } | .Killing { .. } | .Stopping { .. } | .TurningOver { .. } | .Reclaiming { .. } | .Over => (),
     }
 }
 
@@ -238,9 +275,14 @@ pub fn Supervisor.turn(mut s: Supervisor, mut children: netd.children.Children, 
             children.signal(s.pid, netd.native.SIGKILL)
             s.phase = .Stopping { kill_at: .None }
         },
-        .Reclaiming { .. } => {
+        .TurningOver { .. } => {
+            std.Log.warn("the daemon did not end within ${netd.span.show(STOP_GRACE)} for the switch; killing it")
+            children.signal(s.pid, netd.native.SIGKILL)
+            s.phase = .TurningOver { kill_at: .None }
+        },
+        .Reclaiming { turned, .. } => {
             children.signal_group(s.pid, netd.native.SIGKILL)
-            s.back_off(mut children, now)
+            s.go_on(mut children, turned, now)
         },
         .Waiting { may_hold, .. } => {
             let psi: Option<netd.records.Psi> = if may_hold && s.container.holds_restarts { netd.memguard.psi_of(s.container.cgroup) } else { .None }
@@ -258,16 +300,22 @@ pub fn Supervisor.turn(mut s: Supervisor, mut children: netd.children.Children, 
 
 // Node is gone, with `code`. Its number is held for it still, so its group's is too.
 priv fn Supervisor.over(mut s: Supervisor, mut children: netd.children.Children, code: i32, now: u64) needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    let turned: bool = s.phase is .TurningOver { .. }
+    let is_outlived: bool = turned || s.outlived == .Anything || s.outlived == .Refusal && code == REFUSED_CONFIG
     s.code = code
     s.steps.push(.Node { pid: .None })
-    if s.stopping || code == 0 || code == REFUSED_CONFIG {
+    if s.stopping || (code == 0 || code == REFUSED_CONFIG) && !is_outlived {
         std.Log.info("the daemon stopped", [.Int("code", code.to_i64())])
         children.release(s.pid)
         s.finish()
         return
     }
-    std.Log.error("the daemon crashed; restarting it", [.Int("code", code.to_i64()), .Str("ran", netd.span.show(now.saturating_sub(s.since)))])
-    s.steps.push(.Restarting)
+    if turned {
+        std.Log.info("the daemon ended for the switch; starting it again", [.Int("code", code.to_i64())])
+    } else {
+        std.Log.error("the daemon crashed; restarting it", [.Int("code", code.to_i64()), .Str("ran", netd.span.show(now.saturating_sub(s.since)))])
+        s.steps.push(.Restarting)
+    }
     // What a crashed daemon left in its process group is ended. Whatever it started without a group of its own (the translator,
     // an `intentic` run) outlives it, nothing in the next daemon adopts it, and that daemon's own sweep reads only its own group,
     // so each would run on beside its replacement. What is meant to outlive a restart starts in a group of its own (a service, an
@@ -275,12 +323,22 @@ priv fn Supervisor.over(mut s: Supervisor, mut children: netd.children.Children,
     // of their own too, so the daemon can stop each with everything it started, and the next daemon's boot sweep ends the ones a
     // crash left, by their generation stamp.
     if netd.children.group_of(s.pid).len() == 0 {
+        s.go_on(mut children, turned, now)
+        return
+    }
+    std.Log.warn("the daemon left processes behind; ending them", [.Uint("group", s.pid.to_u64())])
+    children.signal_group(s.pid, netd.native.SIGTERM)
+    s.phase = .Reclaiming { until: now.saturating_add(LEFTOVER_GRACE), turned }
+}
+
+// Nothing of the last Node is left.
+priv fn Supervisor.go_on(mut s: Supervisor, mut children: netd.children.Children, turned: bool, now: u64) needs { std.sys.Random, netd.native.Native } {
+    if !turned || s.stopping {
         s.back_off(mut children, now)
         return
     }
-    std.Log.warn("the crashed daemon left processes behind; ending them", [.Uint("group", s.pid.to_u64())])
-    children.signal_group(s.pid, netd.native.SIGTERM)
-    s.phase = .Reclaiming { until: now.saturating_add(LEFTOVER_GRACE) }
+    children.release(s.pid)
+    s.start_again()
 }
 
 priv fn Supervisor.back_off(mut s: Supervisor, mut children: netd.children.Children, now: u64) needs { std.sys.Random, netd.native.Native } {

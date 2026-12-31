@@ -5,6 +5,8 @@
 // Unreachable tools or derived values are reported and left alone. CI on tools.yml's PR validates changes and image checksums.
 
 import { appendFileSync } from "node:fs";
+import { declareSystemChange } from "../../checks/lib/system-part.mjs";
+import { repoRoot } from "../../constants/src/node.mjs";
 import { relockNpm } from "../engines/nix-pins.mjs";
 import { compareVersions, isNewer, publishedVersions } from "../engines/upstream.mjs";
 import { batchOf, behindSinceOf, waitingSentence } from "./tool-batch.mjs";
@@ -195,6 +197,12 @@ const headlineOf = () => {
 };
 
 const body = [headlineOf(), "", ...verdicts.map((verdict) => `- ${line(verdict)}`)].join("\n");
+
+// The image's own copies are its system part, which a running sandbox takes only with a new container. The program does
+// not need the newer version of a tool: it comes with the weekly restart (_tools/checks/lib/system-part.mjs).
+if (written.length > 0) {
+    declareSystemChange(repoRoot(import.meta.url), { why: `Newer tools: ${written.join(", ")}.`, needed: false });
+}
 
 if (asJson) {
     const batched = { due: batch.due, waits, oldest: batch.oldest?.id, dueAt: batch.dueAt };

@@ -131,6 +131,67 @@ test "a stop forwards sigterm and waits for the daemon" {
     }
 }
 
+// A switch ends Node alone, by a signal that it does not take for the container's end, and the next start waits for no backoff.
+test "turning over ends the daemon with sighup and starts it again at once" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-turn")
+        let stage: Stage = stage("if [ -e $dir/ran ]; then exit 0; fi; touch $dir/ran; trap 'exit 9' TERM; trap 'touch $dir/hup; exit 0' HUP; while :; do sleep 0.05; done", .None)?
+        let node: u32 = stage.until_node(true)
+        assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(node) }
+        stage.for_a_while(100 * netd.span.MILLISECOND)
+        let asked: u64 = std.sys.Clock.now()
+        stage.supervisor.turn_over(mut stage.children, asked)
+        // Asked twice, it is done once.
+        stage.supervisor.turn_over(mut stage.children, asked)
+        assert stage.run(10 * netd.span.SECOND) == .Some(0)
+        assert std.sys.Clock.now() - asked < 900 * netd.span.MILLISECOND
+        assert std.sys.Fs.exists("$dir/hup")? && stage.nodes == 2 && !stage.restarts.ever()
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a daemon that ignores the turning over is killed after its grace, and a stop meanwhile ends netd" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        for stops in [false, true] {
+            let stage: Stage = stage("trap '' HUP TERM; while :; do sleep 0.05; done", .None)?
+            let node: u32 = stage.until_node(true)
+            assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(node) }
+            let now: u64 = std.sys.Clock.now()
+            stage.supervisor.turn_over(mut stage.children, now)
+            if stops { stage.supervisor.stop(stage.children, now) }
+            assert stage.supervisor.due() == .Some(now + STOP_GRACE)
+            stage.supervisor.turn(mut stage.children, now + STOP_GRACE)
+            assert netd.testing.settles(5 * netd.span.SECOND) {
+                stage.turn()
+                if stops { stage.over == .Some(137) } else { stage.nodes == 2 }
+            }
+            stage.supervisor.stop(stage.children, now)
+            stage.supervisor.turn(mut stage.children, std.sys.Clock.now() + STOP_GRACE)
+            let _ = stage.run(5 * netd.span.SECOND)
+        }
+    }
+}
+
+// On trial, a program's own "I am done" and "I refuse this config" are ends like any other: neither may take the container down.
+test "a program on trial ends netd with none of its own ends" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        for (code, outlived) in [("0", Outlived.Anything), ("78", Outlived.Anything), ("78", Outlived.Refusal)] {
+            let dir: str = netd.testing.scratch("supervise-trial")
+            let stage: Stage = stage("if [ -e $dir/ran ]; then exit 5; fi; touch $dir/ran; exit $code", .None)?
+            stage.supervisor.outlive(outlived)
+            let until: u64 = std.sys.Clock.now() + 10 * netd.span.SECOND
+            while stage.nodes < 2 && std.sys.Clock.now() < until { stage.turn() }
+            assert stage.nodes == 2 && stage.over is .None && stage.restarts.ever()
+            stage.supervisor.stop(stage.children, std.sys.Clock.now())
+            let _ = stage.run(5 * netd.span.SECOND)
+            std.sys.Fs.remove_tree(dir)?
+        }
+        let done: Stage = stage("exit 0", .None)?
+        done.supervisor.outlive(.Refusal)
+        assert done.run(5 * netd.span.SECOND) == .Some(0)
+    }
+}
+
 // The clock of the grace is the supervisor's own, so the daemon that takes no SIGTERM is killed by telling it the time.
 test "a daemon that ignores sigterm is killed after its grace" {
     provide { std.sys.Host, std.Log.Null, netd.native.Native } {

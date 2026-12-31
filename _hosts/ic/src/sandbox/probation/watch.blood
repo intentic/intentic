@@ -226,6 +226,16 @@ priv fn recover_live_cutover(slug: str, record: ic.record.ChannelRecord, swap: i
         let _ = settle(slug, record, true)?
         return none_left(slug)
     }
+    match (try ic.sandbox.switching.standing(container)) {
+        .Err(e) => return unanswered(slug, e.said),
+        .Ok(.Some(standing)) if standing.at == swap.at => return recover_switch(slug, record, swap, standing)?,
+        .Ok(_) => {
+            // netd has it, or it can still be taken back; a container that is stopped has no netd to take it up later.
+            if ic.sandbox.switching.is_asked(container, swap.at) && !ic.sandbox.switching.take_back(container) {
+                return report(slug, "watching", "the running sandbox is being switched to the new version")
+            }
+        },
+    }
     // A marker that could not be read says nothing: taken for none, a container holding part of each release would be
     // recorded as the release it left.
     let read = match (try ic.sandbox.live_apply.read_marker(container)) {
@@ -250,6 +260,29 @@ priv fn recover_live_cutover(slug: str, record: ic.record.ChannelRecord, swap: i
     }
 }
 
+/// A cut-off update that netd switched to: its own word on how that went, which it settles without ic.
+priv fn recover_switch(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, standing: ic.sandbox.switching.Standing) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    let container = ic.sandbox.container_of(slug)
+    if standing.went_back() {
+        let why = standing.why ?? "the new version did not start"
+        let _ = settle(slug, record, true)?
+        ic.sandbox.live_apply.applied.follow(slug, container)
+        tell_gone_back(slug, swap, .Restored, why, .None)
+        return report(slug, "restored", why)
+    }
+    if standing.state == "trying" { return report(slug, "watching", "the new version is starting, and netd goes back from it if it does not") }
+    if (try ic.sandbox.live_apply.read_marker(container)) is .Ok(.Some(text)) && ic.json.parse(text.trim()) is .Some(marker) && ic.sandbox.live_apply.applied_from(marker, container) is .Some(found) {
+        let applied = ic.sandbox.live_apply.applied.Applied { program: .Some(standing.id.clone()), ..found }
+        let _ = (try ic.sandbox.live_apply.applied.write(slug, applied)).is_ok()
+    }
+    // An earlier swap's way back, which the update removes once it has taken ([[ic.sandbox.recreate.update_switched]]).
+    ic.docker.quiet(["rm", "-f", ic.sandbox.parked_of(slug)])
+    ic.sandbox.staged.withdraw(container)
+    judge_promoted(slug, record, swap, false)?
+}
+
 fn judge_probation(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, live: bool, parked: bool) -> Report
     needs { ic.Device } fails { ic.Fail }
 {
@@ -265,6 +298,15 @@ fn judge_probation(slug: str, record: ic.record.ChannelRecord, swap: ic.record.S
         return report(slug, "rolled-back", why)
     }
     let now = ic.util.now_ms()
+    let watched = false
+    if swap.live {
+        let standing = match (try ic.sandbox.switching.standing(container)) { .Err(e) => return unanswered(slug, e.said), .Ok(standing) => standing }
+        if standing is .Some(how) && how.at == swap.at {
+            if how.went_back() { return follow_netd(slug, record, swap, how)? }
+            if how.state == "trying" { return report(slug, "watching", "the new version is starting again, and netd goes back from it if it does not") }
+            watched = how.is_watched()
+        }
+    }
     let seen = match (try look(container, swap.at)) {
         .Err(e) => return unanswered(slug, e.said),
         .Ok(seen) => seen,
@@ -273,6 +315,12 @@ fn judge_probation(slug: str, record: ic.record.ChannelRecord, swap: ic.record.S
     let by_ic = ic_started_at(ic.sandbox.ledger.read(container))
     let tracked = restarts_seen(swap, seen.daemon_started, seen.container_start_ticks, by_ic)
     seen.daemon_restarts = tracked.daemon_restarts
+    // How often it may crash is netd's to judge while it can go back by itself, in the container that runs.
+    if watched {
+        seen.daemon_restarts = 0
+        seen.crash_loop = .None
+        seen.boot_failure = .None
+    }
     let verdict = judge(seen, tracked, now, grace_ms())
     let over = if tracked.until is .Some(until) { now >= until } else { false }
     match step(verdict, tracked.strikes, over) {
@@ -292,4 +340,17 @@ fn judge_probation(slug: str, record: ic.record.ChannelRecord, swap: ic.record.S
             Report { slug: slug.clone(), action: "watching", reason: why }
         },
     }
+}
+
+/// netd went back from a version on probation: the record follows, and the sandbox is told as after a rollback of ic's own.
+priv fn follow_netd(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, standing: ic.sandbox.switching.Standing) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    let why = standing.why ?? "the new version kept failing"
+    ic.record.write(slug, put_back(record, before_of(slug), swap))?
+    ic.record.remove_before(slug)
+    ic.sandbox.live_apply.applied.follow(slug, ic.sandbox.container_of(slug))
+    ic.sandbox.mirror.push(slug)
+    tell_gone_back(slug, swap, .RolledBack, why, .None)
+    report(slug, "rolled-back", why)
 }

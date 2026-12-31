@@ -1,0 +1,331 @@
+namespace netd.switching
+
+priv const MINUTE: u64 = 60 * 1000
+
+/// A container's programs in a directory of their own, and the command its image starts.
+priv struct Box { dir: str, paths: Paths, command: Vec<std.bytes.Bytes> }
+
+priv fn box_of(name: str) -> Box needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let dir: str = netd.testing.scratch("switching-$name")
+    let paths: Paths = Paths { programs: "$dir/programs", marker: "$dir/lib/live-update.json", word: "$dir/run/switch.json", root: "$dir/root" }
+    std.sys.Fs.make_dir_all("$dir/image")?
+    std.sys.Fs.make_dir_all("$dir/run")?
+    netd.files.put("$dir/image/main.js", "image")?
+    let held: Box = Box { command: netd.testing.line(["node", "--max-old-space-size=100", "$dir/image/main.js"]), dir: dir.clone(), paths }
+    held.program(IMAGE, "$dir/image/main.js", .None)?
+    std.sys.Fs.symlink(IMAGE, "${held.paths.programs}/current")?
+    netd.files.put(held.paths.word, "{}")?
+    held
+}
+
+priv fn Box.program(b: Box, id: str, main: str, marker: Option<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let program: Program = Program { format: 1, id: id.clone(), version: .Some("v-$id"), main: main.clone(), environment: ["ROOT=$id"], marker: marker.clone() }
+    std.sys.Fs.make_dir_all("${b.paths.programs}/$id")?
+    netd.files.put("${b.paths.programs}/$id/program.json", jsonx.encode(program))?
+}
+
+/// One more release, whole, whose marker names the update `at`.
+priv fn Box.add(b: Box, id: str, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let main: str = "${b.paths.programs}/$id/main.js"
+    std.sys.Fs.make_dir_all("${b.paths.programs}/$id")?
+    netd.files.put(main, id)?
+    b.program(id, main, .Some(mark(at)))?
+}
+
+priv fn mark(at: u64) -> str { "{\"format\":1,\"state\":\"done\",\"at\":$at}" }
+
+priv fn Box.ask(b: Box, id: str, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } { netd.files.put(b.paths.ask(), "{\"format\":1,\"at\":$at,\"id\":\"$id\"}")? }
+
+/// A netd's clerk of its own: what a container's restart makes of what the disk says.
+priv fn Box.clerk(b: Box) -> Switching needs { std.sys.Fs } { Switching.new(b.paths.clone(), netd.records.Records.in_dir("${b.dir}/logs")) }
+
+/// What a netd started afresh starts.
+priv fn Box.starts(b: Box) -> str needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let clerk: Switching = b.clerk()
+    main_of(clerk.launch(b.command))
+}
+
+/// Whether one takes an ask up.
+priv fn Box.takes(b: Box) -> bool needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let clerk: Switching = b.clerk()
+    clerk.asked(false)
+}
+
+priv fn Box.record(b: Box) -> Switch needs { std.sys.Fs } { read_as<Switch>("${b.paths.programs}/switch.json") ?? Switch { format: 0, at: 0, id: "", from: "", running: "", state: .Dropped, began: 0 } }
+
+priv fn Box.marker(b: Box) -> str needs { std.sys.Fs } { (netd.files.text(b.paths.marker) ?? "").trim() }
+
+/// The module a launch runs.
+priv fn main_of(launch: netd.fallback.Launch) -> str {
+    let line: Vec<str> = netd.testing.texts(launch.arguments)
+    if line.is_empty() { "" } else { line[line.len() - 1].clone() }
+}
+
+priv fn told(launch: netd.fallback.Launch, name: str) -> Option<str> {
+    for one in launch.environment { if (try one.strip_prefix("$name=")) is .Ok(value) { return .Some(value.clone()) } }
+    .None
+}
+
+priv fn trying(at: u64) -> Switch { Switch { format: 1, at, id: "b", from: "a", running: "b", state: .Trying, began: at } }
+
+test "a program that ends three times before it is ready is given up, however far apart" {
+    let s: Switch = trying(0)
+    assert s.exited(MINUTE) is .None && s.exited(500 * MINUTE) is .None && s.exited(1000 * MINUTE) is .Some(_)
+}
+
+test "a program started again and again without ever being ready is given up" {
+    let s: Switch = trying(0)
+    for _ in 0..STARTS_MOST { assert s.started() is .None }
+    assert s.started() is .Some(_)
+    // One that opened may be started as often as its container is.
+    let opened: Switch = trying(0)
+    assert opened.started() is .None && opened.opened(MINUTE)
+    for _ in 0..STARTS_MOST * 3 { assert opened.started() is .None }
+}
+
+test "a program that opened is given up for crashes close together, or for many in its first day" {
+    let close: Switch = trying(0)
+    // Two ends on the way to ready are forgotten once it was.
+    assert close.exited(1) is .None && close.exited(2) is .None && close.opened(MINUTE) && !close.opened(MINUTE)
+    assert close.exited(60 * MINUTE) is .None && close.exited(65 * MINUTE) is .None && close.exited(69 * MINUTE) is .Some(_)
+
+    let apart: Switch = trying(0)
+    assert apart.opened(0)
+    for n in 1..STRIKES_APART { assert apart.exited(n * 60 * MINUTE) is .None }
+    assert apart.exited(STRIKES_APART * 60 * MINUTE) is .Some(_)
+}
+
+test "a program that stayed for a day is kept, whatever it does later" {
+    let s: Switch = trying(0)
+    assert s.opened(0) && s.trial(WATCHED_MS) == .Watched && s.trial(WATCHED_MS + 1) == .None
+    for _ in 0..10 { assert s.exited(WATCHED_MS + 1) is .None }
+    assert s.state == .Kept && s.strikes.is_empty()
+}
+
+test "a container that was never switched starts its command as it was given" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("switching-never")
+        let paths: Paths = Paths { programs: "$dir/programs", marker: "$dir/live-update.json", word: "$dir/switch.json" }
+        netd.files.put(paths.marker, mark(3))?
+        assert begin(paths, netd.testing.line(["node", "main.js"])) is .None
+        let clerk: Switching = Switching.new(paths.clone(), netd.records.Records.nowhere())
+        assert netd.testing.texts(clerk.launch(netd.testing.line(["node", "main.js"])).arguments) == ["node", "main.js"]
+        // An older update's marker is not this one's to touch.
+        assert std.sys.Fs.exists("$dir/live-update.json")? && !std.sys.Fs.exists("$dir/programs")?
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a switch starts the new program with its own words, and a restarted container starts it again" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("switch")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false) && !std.sys.Fs.exists(b.paths.ask())?
+        let launch: netd.fallback.Launch = clerk.launch(b.command)
+        assert netd.testing.texts(launch.arguments) == ["node", "--max-old-space-size=100", "${b.paths.programs}/b/main.js"]
+        assert told(launch, "ROOT") == .Some("b") && told(launch, SWITCHED_BACK_ENV) is .None && launch.trial == .Trying
+        assert b.marker() == mark(7) && std.sys.Fs.read_link("${b.paths.programs}/current")? == "b"
+        clerk.opened()
+        assert b.record().state == .Opened && b.record().running == "b" && b.record().from == IMAGE
+
+        // The container stops and starts: before the clerk is asked, and after.
+        assert main_of(begin(b.paths, b.command) ?? netd.fallback.Launch { arguments: [] }) == "${b.paths.programs}/b/main.js"
+        let later: Switching = b.clerk()
+        let again: netd.fallback.Launch = later.launch(b.command)
+        assert main_of(again) == "${b.paths.programs}/b/main.js" && again.trial == .Watched && b.record().state == .Opened
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "a program that never opens is gone back from, and the one before is told why" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("back")?
+        netd.files.put("${b.paths.programs}/reserve", "room")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        for _ in 0..STRIKES {
+            assert main_of(clerk.launch(b.command)) == "${b.paths.programs}/b/main.js"
+            clerk.exited(false)
+        }
+        let back: netd.fallback.Launch = clerk.launch(b.command)
+        assert main_of(back) == "${b.dir}/image/main.js" && back.trial == .None
+        let said: str = told(back, SWITCHED_BACK_ENV) ?? ""
+        assert said.contains("\"at\":7") && said.contains("\"from\":\"v-b\"") && said.contains("\"to\":\"v-image\"") && said.contains("before it was ready")
+        assert b.record().state == .Back && b.record().running == IMAGE && std.sys.Fs.read_link("${b.paths.programs}/current")? == IMAGE
+        // The image's program left no marker, and the room kept for this is given up.
+        assert b.marker() == "" && !std.sys.Fs.exists("${b.paths.programs}/reserve")?
+        assert std.sys.Fs.read_text("${b.dir}/logs/netd-kills.jsonl")?.contains("\"kind\":\"switched-back\"")
+        // However often that one then ends, there is nothing to go back to.
+        for _ in 0..STRIKES * 2 {
+            clerk.exited(true)
+            assert main_of(clerk.launch(b.command)) == "${b.dir}/image/main.js"
+        }
+        // And a container restarted later still runs it.
+        assert b.starts() == "${b.dir}/image/main.js"
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "a program that hangs before it is ready is gone back from at once" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("hangs")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        clerk.exited(true)
+        assert main_of(clerk.launch(b.command)) == "${b.dir}/image/main.js" && b.record().state == .Back
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "a container cut off in a switch goes on from what its disk says" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        // Cut off with the ask lying there: nobody asks any more.
+        let b: Box = box_of("cut-off")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        assert main_of(begin(b.paths, b.command) ?? netd.fallback.Launch { arguments: [] }) == "${b.dir}/image/main.js"
+        assert !b.takes()
+
+        // Written down, and `current` never moved: it did not begin.
+        netd.files.put("${b.paths.programs}/switch.json", jsonx.encode(Switch { id: "b", from: IMAGE, running: "b", ..trying(7) }))?
+        assert b.starts() == "${b.dir}/image/main.js"
+        assert b.record().state == .Dropped && b.record().running == IMAGE && b.marker() == ""
+
+        // Moved, and cut off before it was ready: it is tried again, and its strikes stand. The daemon that ran meanwhile said its word.
+        netd.files.put(b.paths.word, "{}")?
+        b.ask("b", 8)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        clerk.exited(false)
+        clerk.exited(false)
+        let next: Switching = b.clerk()
+        let launch: netd.fallback.Launch = next.launch(b.command)
+        assert main_of(launch) == "${b.paths.programs}/b/main.js" && launch.trial == .Trying && b.record().starts == 2
+        next.exited(false)
+        assert b.record().state == .Back
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "a program that is not there whole is never started, and never silently passed over" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("broken")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        clerk.opened()
+        std.sys.Fs.remove("${b.paths.programs}/b/main.js")?
+        assert begin(b.paths, b.command) is .None
+        netd.files.put(b.paths.word, "{}")?
+        assert b.starts() == "${b.dir}/image/main.js"
+        assert b.record().state == .Back && b.record().why == .Some("its files are not there whole")
+        // And it is not switched to either.
+        b.ask("b", 9)?
+        assert !b.takes()
+        assert std.sys.Fs.read_text("${b.paths.programs}/refused.json")?.contains("not there whole")
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "an ask is refused where a switch is not allowed, and says why" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("refused")?
+        b.add("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert !clerk.asked(false)
+        for (id, mounted, word, why) in [
+            ("b", true, true, "mounted from a checkout"),
+            ("b", false, false, "does not allow it"),
+            ("../b", false, true, "not there whole"),
+            ("current", false, true, "not there whole"),
+            (IMAGE, false, true, "runs already"),
+        ] {
+            if word { netd.files.put(b.paths.word, "{}")? } else { std.sys.Fs.remove(b.paths.word)? }
+            b.ask(id, 7)?
+            assert !clerk.asked(mounted)
+            assert std.sys.Fs.read_text("${b.paths.programs}/refused.json")?.contains(why)
+            assert main_of(clerk.launch(b.command)) == "${b.dir}/image/main.js"
+        }
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "files replaced in place after a switch are the newer release" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("in-place")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        clerk.opened()
+        // An older `ic` updates the image's own files, and leaves its marker.
+        netd.files.put(b.paths.marker, mark(9))?
+        let given = main_of(netd.fallback.Launch { arguments: b.command.clone() })
+        assert main_of(clerk.launch(b.command)) == given
+        assert b.record().state == .Superseded && b.record().running == IMAGE && b.marker() == mark(9)
+        // The container is one that was never switched: nothing of a program is laid over the newer files from here on.
+        assert named(b.paths) is .None && b.starts() == given
+        assert main_of(clerk.launch(b.command)) == given && b.marker() == mark(9)
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+test "going back works where nothing can be written" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("full")?
+        b.add("b", 7)?
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        // As a full disk does, `current` cannot be moved: a folder stands where the new link is made.
+        std.sys.Fs.make_dir_all("${b.paths.programs}/current.next/held")?
+        clerk.go_back("no room")
+        assert main_of(clerk.launch(b.command)) == "${b.dir}/image/main.js"
+        assert std.sys.Fs.read_link("${b.paths.programs}/current")? == "b"
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}
+
+/// Gives a program a file of its own.
+priv fn Box.owns(b: Box, id: str, files: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: str = "${b.paths.programs}/$id"
+    let program: Program = read_as<Program>("$at/program.json") ?? return
+    for (path, text) in files {
+        std.sys.Fs.make_dir_all(std.path.parent("$at$path") ?? "/")?
+        netd.files.put("$at$path", text)?
+    }
+    netd.files.put("$at/program.json", jsonx.encode(Program { files: [one.0.clone() for one in files], ..program }))?
+}
+
+test "a program's own files are put in their place, and those of the one before come back with it" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let b: Box = box_of("files")?
+        b.add("b", 7)?
+        b.owns(IMAGE, [("/etc/attributes", "old"), ("/skills/a/SKILL.md", "one"), ("/skills/gone/SKILL.md", "here")])?
+        b.owns("b", [("/etc/attributes", "new"), ("/skills/a/SKILL.md", "one"), ("/skills/came/SKILL.md", "there")])?
+        assert b.starts() == "${b.dir}/image/main.js"
+        assert std.sys.Fs.read_text("${b.dir}/root/etc/attributes")? == "old"
+        b.ask("b", 7)?
+        let clerk: Switching = b.clerk()
+        assert clerk.asked(false)
+        let _ = clerk.launch(b.command)
+        let at: str = "${b.dir}/root"
+        assert std.sys.Fs.read_text("$at/etc/attributes")? == "new" && std.sys.Fs.exists("$at/skills/came/SKILL.md")? && !std.sys.Fs.exists("$at/skills/gone/SKILL.md")?
+        clerk.go_back("a test")
+        let _ = clerk.launch(b.command)
+        assert std.sys.Fs.read_text("$at/etc/attributes")? == "old" && !std.sys.Fs.exists("$at/skills/came/SKILL.md")? && std.sys.Fs.exists("$at/skills/gone/SKILL.md")?
+        std.sys.Fs.remove_tree(b.dir)?
+    }
+}

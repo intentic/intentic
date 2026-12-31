@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { install, list, remove } from "./environment-apps.mjs";
 import { hardwareCommand } from "./environment-hardware.mjs";
 import { nixCommand } from "./environment-nix.mjs";
@@ -30,7 +31,8 @@ const CONFIG = join(".intentic", "config");
 const DRAFTS = join(CONFIG, "environment.d");
 // The image's feature packs (image-packs/*.Dockerfile, shipped beside the daemon) and the content hash the base image
 // stamps for each one it bakes (src/image/packs.ts reads the same two). Overridable so a suite can point elsewhere.
-const PACKS = process.env.INTENTIC_PACKS_DIR ?? "/opt/sandbox/image-packs";
+const SHIPPED_PACKS = fileURLToPath(new URL("../../../opt/sandbox/image-packs", import.meta.url));
+const PACKS = process.env.INTENTIC_PACKS_DIR ?? (existsSync(SHIPPED_PACKS) ? SHIPPED_PACKS : "/opt/sandbox/image-packs");
 const PACK_STAMPS = process.env.INTENTIC_PACK_STAMPS_DIR ?? "/opt/packs";
 
 const USAGE = `environment — put a tool the task needs into the sandbox image

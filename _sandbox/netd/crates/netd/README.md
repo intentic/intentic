@@ -17,6 +17,7 @@ It is the container's main process: `docker-entrypoint.sh` starts it with Node's
 - [src/proxy.blood](src/proxy.blood): how each request is relayed.
 - [src/supervise.blood](src/supervise.blood): runs Node, restarts it and ends what it left behind.
 - [src/fallback.blood](src/fallback.blood): starts the last build that booted, after three failed starts.
+- [src/switching.blood](src/switching.blood): switches to a release's program that `ic` put beside the running one, and back.
 - [src/memguard/guard.blood](src/memguard/guard.blood): kills a runaway process before the kernel picks one.
 - [src/feed.blood](src/feed.blood): tells the daemon which files of the checkouts changed.
 - [src/dials.blood](src/dials.blood): holds the tunnels to the edge.

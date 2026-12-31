@@ -66,8 +66,9 @@ export const startAutoUpdateWatch = (): void => {
     // until the daemon says it is not restarting after all (the machine answered in words).
     let updating: HeldOperation | undefined;
     const follow = (): HeldOperation => {
+        const notice = autoUpdateNotice(auto.value, clock.value);
         const what = t(`sandbox.autoUpdate.updatingTitleUnnamed`);
-        return holdOperation(`sandbox/auto-update`, { what, endsInRestart: { quiet: { title: what, detail: t(`sandbox.autoUpdate.updatingDetail`) } } });
+        return holdOperation(`sandbox/auto-update`, { what, endsInRestart: { quiet: { title: what, detail: notice?.detail ?? t(`sandbox.autoUpdate.updatingDetail`) } } });
     };
     // Another sandbox on screen: this one's restart is still to come, and its answering says so.
     onScopeDispose(() => updating?.end(new RestartUnsettled()));

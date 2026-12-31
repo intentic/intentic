@@ -1,0 +1,104 @@
+/// THE SHELL OF A SWITCH: what runs in a throwaway container of the new build, and what runs in the sandbox. Every path is handed
+/// over as an argument and was looked at before (`Release.unplaced`), so none holds a space or a pattern.
+namespace ic.sandbox.switching.scripts
+
+/// Lists, measures, packs or sums what an image has under the paths it is given: `sh -c WALK sh <root> <take|skip> <act> <paths…>`.
+/// `skip` leaves out the third-party packages the program shares with the image (the static layers of prepare-image-trees.sh, the
+/// same names left out there), and `skipped` lists those. The sum is over every path's kind, mode, owner, link and content, so the
+/// two ends of a copy have the same one only when they are the same.
+pub const WALK: str = r#"set -euf
+cd "$1"; third="$2"; act="$3"; shift 3
+there=; for p; do if [ -e "$p" ] || [ -L "$p" ]; then there="$there $p"; fi; done
+[ -n "$there" ] || { echo "none of it is there" >&2; exit 4; }
+shared() {
+    find $there -type d -regex 'opt/\(sandbox\|extensions/[^/]*\)/node_modules/[.]pnpm/[^/]*' ! -name node_modules ! -name '@intentic+*' ! -name '*@file+*' ! -name '*@link+*' "$@"
+}
+walk() {
+    if [ "$third" = skip ]; then
+        find $there -type d -regex 'opt/\(sandbox\|extensions/[^/]*\)/node_modules/[.]pnpm/[^/]*' ! -name node_modules ! -name '@intentic+*' ! -name '*@file+*' ! -name '*@link+*' -prune -o "$@"
+    else
+        find $there "$@"
+    fi
+}
+case "$act" in
+    size) walk -printf '%k\n' | awk '{ s += $1 } END { print s + 0 }' ;;
+    skipped) shared -prune -print ;;
+    pack) walk -print0 | tar -c -f - --null --no-recursion -T - --numeric-owner --xattrs --xattrs-include='*' ;;
+    sum) { walk -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; walk -printf '%y %m %U:%G %l %p\n' | LC_ALL=C sort; } | sha256sum | cut -d ' ' -f 1 ;;
+esac"#
+
+/// Takes away what earlier switches left, and says how much room there is, in KiB: `sh -c TIDY sh <programs>`. The program of now
+/// and the image's stay, and so does every other a process still runs from (an agent, a terminal's command).
+pub const TIDY: str = r#"set -eu
+p="$1"; mkdir -p "$p"; cd "$p"
+rm -rf --one-file-system .staging-* current.next
+now="$(readlink current || true)"
+for d in *; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    if [ "$d" = image ] || [ "$d" = "$now" ]; then continue; fi
+    if grep -qsaF -e "$p/$d/" /proc/[0-9]*/maps /proc/[0-9]*/cmdline /proc/[0-9]*/environ; then continue; fi
+    if [ -n "$(find /proc -mindepth 2 -maxdepth 3 \( -path '/proc/[0-9]*/fd/*' -o -path '/proc/[0-9]*/cwd' -o -path '/proc/[0-9]*/exe' \) -lname "$p/$d/*" -print -quit 2>/dev/null)" ]; then continue; fi
+    rm -rf --one-file-system -- "$d"
+done
+df -Pk "$p" | awk 'END { print $4 }'"#
+
+/// Makes a copied program whole where it lies and gives it its name: `sh -c FINISH sh <staging> <final> <own|whole|link|copy> <base>`, with
+/// the packages that were left out on its input. Links to absolute places in the program lead into its own folder. The packages
+/// are links to the image's (`link`, no base) or a second name for the files of the program before (`copy`, its folder).
+pub const FINISH: str = r#"set -eu
+stage="$1"; final="$2"; how="$3"; base="$4"
+cd "$stage"
+if [ "$how" != own ]; then
+    find . -type l -lname '/*' -printf '%P\t%l\n' > .links
+    while IFS="$(printf '\t')" read -r link to; do
+        top="/$(printf '%s' "$to" | cut -d / -f 2,3)"
+        case "$top" in /opt/*) ;; *) top="$to" ;; esac
+        if [ -e "$stage$top" ] || [ -L "$stage$top" ]; then ln -sfn -- "$final$to" "$link"; fi
+    done < .links
+    rm -f .links
+    while IFS= read -r package; do
+        [ -n "$package" ] || continue
+        if [ ! -d "$base/$package" ]; then echo "$base/$package is not there" >&2; exit 3; fi
+        if [ "$how" = link ]; then ln -s -- "$base/$package" "$package"; else cp -al -- "$base/$package" "$package"; fi
+    done
+fi
+sync -f .
+rm -rf --one-file-system -- "$final"
+mv -T -- "$stage" "$final"
+sync -f "$(dirname "$final")""#
+
+/// Leads the commands on PATH through the program that runs: `sh -c COMMANDS sh <programs> <have> <new>`, the last two names in one
+/// word each. Nothing changes for a command until `current` names another program. A name that something else in the container has
+/// already is said and nothing is touched: only a new container settles whose it is. `led` says that all of them were led there once;
+/// what a cut-off first time left undone is done by the next.
+pub const COMMANDS: str = r#"set -eu
+p="$1"; have="$2"; new="$3"
+at=/usr/local/bin
+ours() { [ "$(readlink "$at/$1" 2>/dev/null)" = "$p/current$at/$1" ]; }
+for c in $have; do
+    if ours "$c"; then continue; fi
+    if [ -e "$p/led" ]; then echo "$at/$c was replaced since the last switch" >&2; exit 3; fi
+done
+for c in $new; do
+    if ours "$c"; then continue; fi
+    case " $have " in *" $c "*) continue ;; esac
+    if [ -e "$at/$c" ] || [ -L "$at/$c" ]; then echo "$at/$c is here and not the program's" >&2; exit 3; fi
+done
+for c in $have $new; do
+    if ours "$c"; then continue; fi
+    rm -rf --one-file-system -- "$at/.$c.next"
+    ln -s -- "$p/current$at/$c" "$at/.$c.next"
+    mv -Tf -- "$at/.$c.next" "$at/$c"
+done
+: > "$p/led""#
+
+/// The first of the new program's own files (`$3…`, absolute) whose place something else has, which a new container would not keep:
+/// `sh -c TAKEN sh <programs> <id> <paths…>`.
+pub const TAKEN: str = r#"set -eu
+p="$1"; id="$2"; shift 2
+now="$(readlink "$p/current")"
+for f; do
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
+    if [ -e "$p/$now$f" ] || cmp -s -- "$f" "$p/$id$f"; then continue; fi
+    printf '%s\n' "$f"; exit 0
+done"#

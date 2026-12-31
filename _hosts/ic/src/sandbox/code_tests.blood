@@ -71,7 +71,7 @@ priv fn lab(status: u16, body: str) needs { bounded.Script, fetch.StubControl, s
     let object = "{\"Name\":\"/intentic-sandbox-lab\",\"State\":{\"Running\":true},\"Config\":{\"Env\":[\"SANDBOX_PUBLIC_URL=https://x.example\"]},\"HostConfig\":{\"PortBindings\":$ports},\"NetworkSettings\":{\"Ports\":$ports}}"
     bounded.Script.on("docker inspect", bounded.said(object))
     bounded.Script.on("docker container inspect", bounded.said(object))
-    bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(r#"{"email":"o@x.dev","token":"s3cr3t-token","expiresAt":36000000}"#))
+    bounded.Script.on("docker exec intentic-sandbox-lab sh", bounded.said(r#"{"email":"o@x.dev","token":"s3cr3t-token","expiresAt":36000000}"#))
     fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { status, body: std.bytes.of_str(body) })
 }
 

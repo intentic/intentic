@@ -12,6 +12,10 @@ pub const RUN_DIR: str = "/run/intentic"
 /// The vitals file's name in the run directory, which is browser-wire's `VITALS_FILE` under the default one.
 pub const VITALS_FILE_NAME: str = "vitals.json"
 
+/// In the container's own file system, so that they last exactly as long as it does.
+pub const PROGRAMS_DIR: str = "/opt/intentic/programs"
+pub const UPDATE_MARKER: str = "/var/lib/intentic/live-update.json"
+
 pub struct Invocation {
     pub run_dir: str
     /// Node's command line, never empty. An argument may be no text.
@@ -60,6 +64,8 @@ pub struct Places {
     /// says. A test's netd looks beside its own run directory.
     pub cast: str
     pub devices: str
+    /// The programs a release can be switched to without a new container (`netd.switching`).
+    pub programs: netd.switching.Paths
 }
 
 pub fn places(run_dir: str) -> Places needs { std.sys.Env } {
@@ -74,6 +80,12 @@ pub fn places(run_dir: str) -> Places needs { std.sys.Env } {
         logs: if own { netd.records.history_logs() } else { netd.files.join(run_dir, "logs") },
         cast: if own { browser_wire.BROWSER_MEDIA_SOCKET_DIR } else { netd.files.join(run_dir, "cast") },
         devices: if own { browser_wire.DEVICE_SOCKET_DIR } else { netd.files.join(run_dir, "devices") },
+        programs: netd.switching.Paths {
+            programs: if own { PROGRAMS_DIR } else { netd.files.join(run_dir, "programs") },
+            marker: if own { UPDATE_MARKER } else { netd.files.join(run_dir, "live-update.json") },
+            word: netd.files.join(run_dir, netd.switching.WORD_FILE),
+            root: if own { "" } else { netd.files.join(run_dir, "root") },
+        },
     }
 }
 

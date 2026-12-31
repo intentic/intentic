@@ -23,6 +23,7 @@ import { EXTENSION_CASES } from "./cases/extensions.js";
 import { forkLoop } from "./cases/fork-loop.js";
 import { MEMORY_CASES } from "./cases/memory-hog.js";
 import { netdKilled } from "./cases/netd-killed.js";
+import { PROGRAM_SWITCH_CASES } from "./cases/program-switch.js";
 import { slowSync } from "./cases/slow-sync.js";
 import { agentsTmuxKilled, tmuxKilled } from "./cases/tmux-killed.js";
 import { partsOn, type RebuiltPart } from "./parts.js";
@@ -54,6 +55,7 @@ const ALL: readonly FaultCase[] = [
     forkLoop,
     diskFull,
     slowSync,
+    ...PROGRAM_SWITCH_CASES,
 ];
 
 interface Result {

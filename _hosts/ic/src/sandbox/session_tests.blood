@@ -80,7 +80,7 @@ priv fn asked(running: bool, move answer: bounded.Captured) needs { bounded.Scri
     std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
     bounded.Script.on("docker version", bounded.said("linux\n"))
     bounded.Script.on("docker inspect", bounded.said("{\"State\":{\"Running\":$running},\"Config\":{\"Env\":[]}}"))
-    bounded.Script.on("docker exec intentic-sandbox-lab node $SCRIPT", answer)
+    bounded.Script.on("docker exec intentic-sandbox-lab sh -c $SCRIPT", answer)
 }
 
 test "a minted session is printed whole and kept and never written to the log" {

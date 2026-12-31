@@ -19,6 +19,7 @@ export const CI_BLOCKING = {
     "contract-shrink": "an undeclared shrink of the wire contract breaks every client older than the change",
     "remoted-protocol": "an agent that cannot adopt the remoted the release before started ends every open remote terminal at the upgrade",
     engines: "engines.json blessing a version the repo does not pin releases a floor nothing was tested on",
+    "system-part": "an undeclared change of the image's system part is a release that running sandboxes switch to without it, or never take",
     "tool-pins": "the image's tool pins disagreeing means two builds of one commit carry different tools",
     "daemon-indexes": "the daemon's generated indexes out of step with their source ship routes and state the code does not have",
     "scripts-kit": "the install scripts' generated regions out of step with their source ship an installer nobody wrote",

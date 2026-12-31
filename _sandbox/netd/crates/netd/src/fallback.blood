@@ -144,6 +144,8 @@ pub struct Launch {
     /// What the trees hold.
     pub build: Option<netd.builds.Build> = .None
     pub on_kept: bool = false
+    /// How closely a program that was switched to is watched.
+    pub trial: netd.switching.Trial = .None
 }
 
 /// The container's own netd's way back, for the compiled trees it found mounted.

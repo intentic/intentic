@@ -1,0 +1,155 @@
+/// What netd says of the last switch, and the ask for one.
+namespace ic.sandbox.switching
+
+/// How long netd may take to notice an ask, which it looks for four times a second.
+const NOTICED_MS: u64 = 60_000
+/// How long the whole may take: netd gives a program fifteen minutes to be ready, and the one before it comes up after that.
+const SWITCHED_MS: u64 = 20 * 60_000
+
+/// `switch.json`, as netd writes it (_sandbox/netd/crates/netd/src/switching.blood).
+@derive(Eq, Show)
+pub struct Standing {
+    /// Which update asked for it, by when its swap began.
+    pub at: u64
+    pub id: str
+    pub from: str
+    pub running: str
+    pub state: str
+    pub why: Option<str> = .None
+}
+
+/// Whether the program asked for was given up, or never came to the switch: the one before it runs.
+pub fn Standing.went_back(s: Standing) -> bool { s.state == "back" || s.state == "dropped" }
+
+/// Whether netd is still watching it.
+pub fn Standing.is_watched(s: Standing) -> bool { s.state == "trying" || s.state == "opened" }
+
+fn standing_of(text: str) -> Option<Standing> {
+    let said = ic.json.parse(text.trim())?
+    if ic.json.count(said, "/format") != .Some(1) { return .None }
+    .Some(Standing {
+        at: ic.json.count(said, "/at")?,
+        id: ic.json.text(said, "/id")?,
+        from: ic.json.text(said, "/from")?,
+        running: ic.json.text(said, "/running")?,
+        state: ic.json.text(said, "/state")?,
+        why: ic.json.text(said, "/why"),
+    })
+}
+
+/// The last switch in `container`, stopped or not; `.None` where there never was one. Fails when docker did not answer.
+pub fn standing(container: str) -> Option<Standing> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let .Some(text) = ic.sandbox.copied.text(container, "$PROGRAMS/switch.json")? else { return .None }
+    standing_of(text)
+}
+
+/// A program's own file; `.None` for a program that is not there.
+fn program_text(container: str, id: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    ic.sandbox.copied.text(container, "$PROGRAMS/$id/program.json")?
+}
+
+/// The update marker a program is started with.
+fn marker_in(program: str) -> Option<std.json.Value> {
+    ic.json.parse(ic.json.text(ic.json.parse(program)?, "/marker")?)
+}
+
+/// The program `current` names in a running container.
+fn link(container: str) -> Option<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let said = ic.docker.capture(ic.sandbox.live_apply.exec_args(container, false, ["sh", "-c", "readlink $PROGRAMS/current; true"]))?.trim()
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+/// The marker of the program that runs, when the one that was put in as `program` does not any more. `.None` when it does.
+pub fn other_than(container: str, program: str) -> Option<Option<std.json.Value>> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let .Some(standing) = standing(container)? else { return .None }
+    if standing.running == program || !(standing.id == program || standing.from == program) { return .None }
+    let .Some(text) = program_text(container, standing.running)? else { return .Some(.None) }
+    .Some(marker_in(text))
+}
+
+/// How a switch ended.
+@derive(Eq, Show)
+pub enum Switched {
+    Opened,
+    /// netd went back to the program before.
+    Back { why: str },
+    /// Nothing was ended for it.
+    Untaken { why: str },
+    /// The sandbox did not answer to the end: the watch finds out how it went.
+    Lost { why: str },
+}
+
+/// One look at what netd wrote.
+@derive(Eq, Show)
+enum Seen { Asked, Taken, Over { how: Switched } }
+
+/// `said` is `switch.json`, `refused.json` and the files of an ask that still stands, a line with `@@` between them.
+fn seen(said: str, at: u64) -> Seen {
+    let parts = said.split("@@\n")
+    if parts.len() != 3 { return .Taken }
+    if standing_of(parts[0]) is .Some(last) && last.at == at {
+        return match last.state {
+            "trying" => .Taken,
+            "back" | "dropped" => .Over { how: .Back { why: last.why ?? "it gave no reason" } },
+            _ => .Over { how: .Opened },
+        }
+    }
+    if ic.json.parse(parts[1].trim()) is .Some(refused) && ic.json.count(refused, "/at") == .Some(at) {
+        return .Over { how: .Untaken { why: ic.json.text(refused, "/why") ?? "it gave no reason" } }
+    }
+    if parts[2].contains("ask.json") { .Asked } else { .Taken }
+}
+
+/// Ends in a line of its own: docker's answer comes without its last empty lines, and the three parts are told apart by theirs.
+priv const LOOK: str = r#"cd "$1" && { cat switch.json 2>/dev/null; echo; echo @@; cat refused.json 2>/dev/null; echo; echo @@; ls ask.json 2>/dev/null; echo .; }"#
+
+/// Asks netd to switch to the program `id` for the update that began at `at`, and waits for what comes of it.
+pub fn switch_to(container: str, id: str, at: u64, log: ic.logfile.Log) -> Switched
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    keep_room(container)
+    let ask = jsonx.encode(ic.json.object([("format", ic.json.num(1)), ("at", ic.json.num(at)), ("id", ic.json.str(id))]))
+    if (try put(container, "$PROGRAMS/ask.json", ask, log)) is .Err(e) { return .Untaken { why: "the sandbox could not be asked: ${e.said}" } }
+    let begun = ic.util.now_ms()
+    // allow(product-polling): netd writes how a switch goes into a file in the container, which nothing outside it can watch; asked
+    // once a second for as long as a switch may take.
+    while true {
+        let waited = ic.util.now_ms().saturating_sub(begun)
+        let looked = ic.docker.try_capture(ic.sandbox.live_apply.exec_args(container, false, ["sh", "-c", LOOK, "sh", PROGRAMS]))
+        if looked is .Some(said) {
+            match seen(said, at) {
+                .Over { how } => return how,
+                .Asked => if waited > NOTICED_MS && take_back(container) { return .Untaken { why: "netd did not take it up" } },
+                .Taken => {},
+            }
+        }
+        if waited > SWITCHED_MS { return .Lost { why: "it did not say how the switch went within ${SWITCHED_MS / 60_000} minutes" } }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    .Lost { why: "" }
+}
+
+/// Takes back an ask nobody took up. False when netd has it: of the two, only one can move the file away.
+pub fn take_back(container: str) -> bool needs { ic.docker.Cli } {
+    ic.docker.ok(ic.sandbox.live_apply.exec_args(container, false, ["sh", "-c", "cd $PROGRAMS && [ ! -e taken.json ] && mv ask.json ask.gone && rm -f ask.gone"]))
+}
+
+/// Whether an ask of the update that began at `at` is still netd's to answer: written, or being carried out.
+pub fn is_asked(container: str, at: u64) -> bool needs { ic.docker.Cli } {
+    let said = ic.sandbox.live_apply.exec_text(container, "cd $PROGRAMS 2>/dev/null && cat ask.json taken.json 2>/dev/null; true") ?? ""
+    said.lines().any({ line => ic.json.parse(line) is .Some(ask) && ic.json.count(ask, "/at") == .Some(at) })
+}
+
+/// What ic notes of a switch that took: the build whose program runs, as a live update's record does.
+pub fn applied_of(placed: Placed, commit: ic.sandbox.live_apply.Commit) -> ic.sandbox.live_apply.applied.Applied needs { ic.docker.Cli, std.sys.Clock } {
+    ic.sandbox.live_apply.applied.Applied {
+        container: (ic.docker.inspect(commit.container, "{{.Id}}") ?? "").trim(),
+        image: commit.target.clone(),
+        image_id: placed.new_id.clone(),
+        hash: commit.hash.clone(),
+        from_image: .Some(placed.created_id.clone()),
+        base_id: commit.base_id.clone(),
+        program: .Some(placed.id.clone()),
+        at: ic.util.now_ms(),
+    }
+}

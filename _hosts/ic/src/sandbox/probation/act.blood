@@ -146,7 +146,7 @@ fn tell_gone_back(slug: str, swap: ic.record.Swap, kind: ic.sandbox.outcome.Kind
 
 /// The record of a sandbox whose parked container is back: what it was before the swap, remembering which version was
 /// given up on.
-priv fn put_back(record: ic.record.ChannelRecord, before: Option<ic.record.ChannelRecord>, swap: ic.record.Swap)
+fn put_back(record: ic.record.ChannelRecord, before: Option<ic.record.ChannelRecord>, swap: ic.record.Swap)
     -> ic.record.ChannelRecord
 {
     let gone_from = if swap.to is .Some(_) { swap.to.clone() } else { record.rolled_back_from.clone() }
@@ -154,7 +154,7 @@ priv fn put_back(record: ic.record.ChannelRecord, before: Option<ic.record.Chann
 }
 
 /// The record from before the swap; one that cannot be read counts as none.
-priv fn before_of(slug: str) -> Option<ic.record.ChannelRecord> needs { std.sys.Env, std.sys.Fs } {
+fn before_of(slug: str) -> Option<ic.record.ChannelRecord> needs { std.sys.Env, std.sys.Fs } {
     (try ic.record.read_before(slug)).ok() ?? .None
 }
 

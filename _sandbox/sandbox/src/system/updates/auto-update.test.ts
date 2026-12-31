@@ -9,6 +9,7 @@ import {
     createAutoUpdater,
     holdsOf,
     takeableVersion,
+    takingOf,
 } from "./auto-update.js";
 import type { UpdatePolicy, UpdatePolicyFile } from "./update-policy.js";
 
@@ -111,6 +112,55 @@ describe("holdsOf", () => {
     });
 });
 
+// (2026-12-31) An update that is switched to ends the daemon alone, for some seconds.
+describe("an update that keeps the container", () => {
+    const now = 10 * 24 * 60 * 60_000;
+    const busy: AutoUpdateActivity = {
+        working: ["LEDGERLY"],
+        jobs: ["DOCS (background command)"],
+        people: ["Ada"],
+        screenApp: true,
+        connected: 2,
+        terminalAt: now - 1_000,
+        dueAt: now + 5 * 60_000,
+        cut: [],
+    };
+    const facts = {
+        activity: busy,
+        breaking: false,
+        pausedUntil: undefined,
+        host: "rog",
+        retryAt: undefined,
+        waitingSince: now,
+        now,
+        way: "switch" as const,
+    };
+
+    test("waits for what ending the daemon would cut, and for nothing that goes on without it", () => {
+        expect(holdsOf(facts)).toEqual([]);
+        expect(holdsOf({ ...facts, activity: { ...busy, cut: ["web install"] } })).toEqual([{ kind: "agents", names: ["web install"] }]);
+        expect(holdsOf({ ...facts, activity: { ...busy, dueAt: now + 30_000 } })).toEqual([{ kind: "schedule", until: now + 30_000 }]);
+        // The owner's own say holds it as it holds any other.
+        expect(holdsOf({ ...facts, breaking: true, asks: true, pausedUntil: now + 1 }).map((hold) => hold.kind)).toEqual([
+            "consent",
+            "guardrails",
+            "paused",
+        ]);
+    });
+
+    test("only one the machine says is one; a restart that waits is taken once it is due and nothing newer is out", () => {
+        expect(takingOf(offer(), now)).toEqual({ version: "1.5.0", way: "replace" });
+        expect(takingOf(offer({ staged: { ...STAGED, way: "switch" } }), now)).toEqual({ version: "1.5.0", way: "switch" });
+        const current = offer({ running: "1.5.0", staged: undefined, waits: { what: "2 changes", dueAt: now } });
+        expect(takingOf(current, now)).toEqual({ version: "1.5.0", way: "restart" });
+        expect(takingOf(current, now - 1)).toBeUndefined();
+        // An update asked for moves onto the newest release: never onto one that was skipped or given up on.
+        expect(takingOf({ ...current, latest: "1.6.0", skipped: "1.6.0" }, now)).toBeUndefined();
+        expect(takingOf({ ...current, latest: undefined }, now)).toBeUndefined();
+        expect(takingOf({ ...current, preparing: true }, now)).toBeUndefined();
+    });
+});
+
 describe("createAutoUpdater", () => {
     const POLL = 15_000;
     const COUNTDOWN = { seen: 90_000, unseen: 60_000 };
@@ -124,6 +174,7 @@ describe("createAutoUpdater", () => {
     let restartAsks: boolean;
     let record: UpdatePolicyFile["applied"];
     let updater: AutoUpdater | undefined;
+    let quiet: (string | undefined)[] | undefined;
 
     const make = (): AutoUpdater => {
         updater = createAutoUpdater({
@@ -147,6 +198,7 @@ describe("createAutoUpdater", () => {
                 announce: async (intent) => void asks.push(`announce ${intent.by} ${intent.action}`),
             },
             asks: () => restartAsks,
+            ...(quiet === undefined ? {} : { tellQuiet: async (said) => void quiet?.push(said) }),
             slug: "work",
             changed: () => undefined,
             logger: { info: () => undefined, warn: () => undefined },
@@ -164,6 +216,7 @@ describe("createAutoUpdater", () => {
         relayed = [];
         asks = [];
         restartAsks = false;
+        quiet = undefined;
         record = async (applied) => void (policy = { ...policy, applied });
     });
 
@@ -249,6 +302,36 @@ describe("createAutoUpdater", () => {
         await advanceTimersByTimeAsync(COUNTDOWN.unseen + POLL);
         expect(relayed).toEqual([]);
         expect(await auto.state()).toMatchObject({ phase: "waiting", failure: "ENOSPC" });
+    });
+
+    test("a switch goes under a person and a terminal at work, tells the machine that only the daemon is idle, and takes that back when it did not happen", async () => {
+        quiet = [];
+        answer = [{ kind: "error", message: "this update takes a new container" }];
+        activity = { ...QUIET, people: ["Ada"], terminalAt: Date.now(), jobs: ["DOCS (background command)"], cut: [], connected: 1 };
+        current = offer({ staged: { ...STAGED, way: "switch" } });
+        const auto = make();
+        await advanceTimersByTimeAsync(1_000);
+        expect(await auto.state()).toMatchObject({ phase: "countdown", way: "switch" });
+        await advanceTimersByTimeAsync(COUNTDOWN.seen);
+        expect<unknown>(relayed).toEqual(HANDED);
+        expect(quiet).toEqual(["daemon", undefined]);
+        // It says what it takes now, which waits for everything.
+        current = offer({ staged: { ...STAGED, way: "replace", because: "an urgent change" } });
+        await advanceTimersByTimeAsync(POLL);
+        expect((await auto.state()).holds.map((hold) => hold.kind)).toEqual(["retry", "agents", "people", "terminal"]);
+    });
+
+    test("with nothing running at all the machine may make the restart that is due with it, and one that waits alone is asked for as an update", async () => {
+        quiet = [];
+        current = offer({ running: "1.5.0", staged: undefined, waits: { what: "2 changes", dueAt: 0 } });
+        activity = { ...QUIET, cut: [] };
+        const auto = make();
+        await advanceTimersByTimeAsync(COUNTDOWN.unseen + POLL);
+        expect<unknown>(relayed).toEqual(HANDED);
+        expect(quiet).toEqual(["all"]);
+        // No version was taken by itself: the card must not claim one.
+        expect(policy.applied).toBeUndefined();
+        expect((await auto.state()).way).toBe("restart");
     });
 
     test("now, from the owner, skips the guardrails, the wait and the countdown", async () => {

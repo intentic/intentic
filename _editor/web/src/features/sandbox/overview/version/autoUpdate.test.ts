@@ -17,6 +17,33 @@ describe(`where it stands, beside the update button`, () => {
     });
 });
 
+describe(`what it does to what runs here`, () => {
+    const said = (auto: AutoUpdate): string | undefined => autoUpdateStatus({ auto, downloading: false, me: ME, now: NOW })?.detail;
+
+    it(`a switch says that only the daemon restarts, waiting, counting and under way`, () => {
+        const phases: Partial<AutoUpdate>[] = [{}, { phase: `countdown`, startsAt: NOW + 9_000 }, { phase: `updating` }];
+        for (const over of phases) {
+            expect(said(waiting({ ...over, way: `switch` }))).toMatch(/terminals, dev servers and containers keep running/i);
+            expect(said(waiting({ ...over, way: `replace` }))).not.toMatch(/keep running/);
+            expect(said(waiting(over))).toBe(said(waiting({ ...over, way: `replace` })));
+        }
+        expect(autoUpdateNotice(waiting({ phase: `countdown`, startsAt: NOW + 9_000, way: `switch` }), NOW)?.detail).toContain(`1.5.0`);
+    });
+
+    it(`the restart that brings what earlier updates left names no version`, () => {
+        const due = waiting({ way: `restart`, waits: { what: `the tools`, dueAt: NOW - 1 } });
+        expect(autoUpdateStatus({ auto: due, downloading: false, me: ME, now: NOW })?.title).toContain(`at the next quiet moment`);
+        expect(autoUpdateNotice({ ...due, phase: `countdown`, startsAt: NOW + 9_000 }, NOW)).toMatchObject({ title: `Restarting in 0:09` });
+        expect(autoUpdateNotice({ ...due, phase: `updating` }, NOW)).toMatchObject({ title: `Restarting this sandbox` });
+    });
+
+    it(`up to date, what waits for a restart is one line, and only while updates take themselves`, () => {
+        const idle: AutoUpdate = { enabled: true, phase: `idle`, holds: [], waits: { what: `the tools`, dueAt: NOW + 3 * 24 * 60 * 60_000 } };
+        expect(autoUpdateStatus({ auto: idle, downloading: false, me: ME, now: NOW })).toMatchObject({ detail: undefined, lines: [], answer: undefined });
+        expect(autoUpdateStatus({ auto: { ...idle, enabled: false }, downloading: false, me: ME, now: NOW })).toBeUndefined();
+    });
+});
+
 describe(`the lane's card`, () => {
     it(`speaks only for a countdown or the restart itself`, () => {
         expect(autoUpdateNotice(waiting(), NOW)).toBeUndefined();

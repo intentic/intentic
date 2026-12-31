@@ -55,11 +55,14 @@ pub fn Gate.begin(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>)
 
 /// The daemon is gone. Answers whether it had been ready.
 pub fn Gate.end(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) -> bool {
-    let was_ready: bool = g.at is .Grace { .. } | .Through
+    let was_ready: bool = g.is_ready()
     g.let_go(mut l)
     g.at = .Off
     was_ready
 }
+
+/// Whether it is ready now.
+pub fn Gate.is_ready(g: Gate) -> bool { g.at is .Grace { .. } | .Through }
 
 /// Node said hello.
 pub fn Gate.said_hello(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {

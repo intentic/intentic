@@ -9,9 +9,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Beside this folder in the package; in the image this file is copied alone into /usr/local/bin, and the recipes ride the
-// sandbox package's tree at /opt/sandbox instead.
+// sandbox package's tree at /opt/sandbox instead, under the same folder as this file (src/seams/program-root.ts).
 const BESIDE = fileURLToPath(new URL("../app-recipes", import.meta.url));
-const RECIPES = existsSync(BESIDE) ? BESIDE : "/opt/sandbox/app-recipes";
+const INSTALLED = fileURLToPath(new URL("../../../opt/sandbox/app-recipes", import.meta.url));
+const RECIPES = [BESIDE, INSTALLED].find((place) => existsSync(place)) ?? "/opt/sandbox/app-recipes";
 
 let packages;
 const vendorPackages = () => {

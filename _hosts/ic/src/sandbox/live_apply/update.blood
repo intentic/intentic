@@ -184,12 +184,12 @@ priv fn new_stage() -> str needs { std.sys.Clock } {
     "${ic.sandbox.live_apply.update_decide.STAGE_PREFIX}${ic.util.now_ms()}"
 }
 
-priv fn container_mounts(container: str) -> Vec<str> needs { ic.docker.Cli } {
+pub fn container_mounts(container: str) -> Vec<str> needs { ic.docker.Cli } {
     let said = ic.docker.inspect(container, "{{range .Mounts}}{{.Destination}}\n{{end}}") ?? ""
     [line.trim() for line in said.lines() if line.trim().len() > 0]
 }
 
-priv fn container_labels(container: str) -> Vec<(str, str)> needs { ic.docker.Cli } {
+pub fn container_labels(container: str) -> Vec<(str, str)> needs { ic.docker.Cli } {
     let labels: Vec<(str, str)> = []
     let .Some(value) = ic.json.parse(ic.docker.inspect(container, "{{json .Config.Labels}}") ?? "") else { return labels }
     for one in ic.json.members(value, "") {
@@ -342,21 +342,33 @@ pub struct Commit {
 
 /// The marker's JSON (sandbox-contract LiveUpdateSchema).
 fn marker_json(ready: Ready, commit: Commit, state: str) -> str {
-    let moved: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.str(one.1)) for one in ready.plan.moved]
-    let was: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.maybe(one.1)) for one in ready.plan.was]
+    marker_of(ready.plan.moved.clone(), ready.plan.was.clone(), (ready.new_id.clone(), ready.running_id.clone(), ready.created_id.clone()), commit, state, ready.restart.word())
+}
+
+/// The marker netd leaves while a program that was switched to runs.
+pub fn switched_marker(placed: ic.sandbox.switching.Placed, commit: Commit) -> str {
+    marker_of(placed.moves.moved.clone(), placed.moves.was.clone(), (placed.new_id.clone(), placed.running_id.clone(), placed.created_id.clone()), commit, "done", "daemon")
+}
+
+/// `ids`: the new build, the one it takes over from, and the image the container was created from.
+priv fn marker_of(
+    moved: Vec<(str, str)>, was: Vec<(str, Option<str>)>, ids: (str, str, str), commit: Commit, state: str, restart: str,
+) -> str {
+    let values: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.str(one.1)) for one in moved]
+    let before: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.maybe(one.1)) for one in was]
     jsonx.encode(ic.json.object([
         ("format", ic.json.num(1)),
         ("state", ic.json.str(state)),
         ("at", ic.json.num(commit.at)),
         ("image", ic.json.str(commit.target)),
-        ("imageId", ic.json.str(ready.new_id)),
-        ("from", ic.json.str(ready.running_id)),
-        ("created", ic.json.str(ready.created_id)),
+        ("imageId", ic.json.str(ids.0)),
+        ("from", ic.json.str(ids.1)),
+        ("created", ic.json.str(ids.2)),
         ("baseId", ic.json.maybe(commit.base_id)),
         ("hash", ic.json.maybe(commit.hash)),
-        ("restart", ic.json.str(ready.restart.word())),
-        ("env", ic.json.object(move moved)),
-        ("was", ic.json.object(move was)),
+        ("restart", ic.json.str(restart)),
+        ("env", ic.json.object(move values)),
+        ("was", ic.json.object(move before)),
     ]))
 }
 
@@ -550,27 +562,32 @@ priv fn field(marker: std.json.Value, key: str) -> Option<str> {
     if said.len() > 0 { .Some(said) } else { .None }
 }
 
+/// The record of the update a marker tells of; `.None` for one that names no build.
+pub fn applied_from(marker: std.json.Value, container: str) -> Option<ic.sandbox.live_apply.applied.Applied> needs { ic.docker.Cli, std.sys.Clock } {
+    let image_id = field(marker, "imageId")?
+    .Some(ic.sandbox.live_apply.applied.Applied {
+        container: (ic.docker.inspect(container, "{{.Id}}") ?? "").trim(),
+        image: field(marker, "image")?,
+        image_id,
+        hash: field(marker, "hash"),
+        from_image: field(marker, "created"),
+        base_id: field(marker, "baseId"),
+        at: ic.util.now_ms(),
+    })
+}
+
 /// Finishes an update whose switch-over finished and whose ic run was cut off before it restarted onto it
 /// ([[ic.sandbox.probation]]): the applied record written when it is missing, and the daemon restarted when it has not
 /// started since. Best-effort: the probation's own look judges the rest.
 pub fn finish_cut_off(slug: str, container: str, marker: std.json.Value)
     needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs }
 {
-    let image_id: Option<str> = field(marker, "imageId")
     let noted = match (try ic.sandbox.live_apply.applied.of_container(slug, container)) {
-        .Ok(.Some(was)) => image_id is .Some(id) && was.image_id == id,
+        .Ok(.Some(was)) => field(marker, "imageId") == .Some(was.image_id.clone()),
         _ => false,
     }
-    if !noted && image_id is .Some(id) && field(marker, "image") is .Some(image) {
-        let _ = (try ic.sandbox.live_apply.applied.write(slug, ic.sandbox.live_apply.applied.Applied {
-            container: (ic.docker.inspect(container, "{{.Id}}") ?? "").trim(),
-            image,
-            image_id: id.clone(),
-            hash: field(marker, "hash"),
-            from_image: field(marker, "created"),
-            base_id: field(marker, "baseId"),
-            at: ic.util.now_ms(),
-        })).is_ok()
+    if !noted && applied_from(marker, container) is .Some(applied) {
+        let _ = (try ic.sandbox.live_apply.applied.write(slug, applied)).is_ok()
     }
     let at = ic.json.count(marker, "/at") ?? 0
     if ic.sandbox.probation.daemon_started(container) is .Some(started) && started >= at { return }

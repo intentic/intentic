@@ -45,8 +45,11 @@ tools_id="$(cat "$tools_iid")"
 tools_tag="$repo:tools-${tools_id#sha256:}"
 tools_tag="${tools_tag:0:$((${#repo} + 7 + 12))}"
 docker tag "$tools_id" "$tools_tag"
+# What the image's two parts are (release-parts.mjs): ic compares them to tell whether a running sandbox can be switched
+# to this build or has to be recreated from it.
+program_parts="$(node _tools/scripts/image/release-parts.mjs)"
 DOCKER_BUILDKIT=1 buildkit_retry docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard \
-    --label "dev.intentic.tools=$tools_tag" "${image_out[@]}" .
+    --label "dev.intentic.tools=$tools_tag" --label "dev.intentic.program=$program_parts" "${image_out[@]}" .
 
 # Earlier `tools` tags of this repository name nothing the new image needs: an environment built on one keeps its layers
 # whatever its tag, and every later build reads the label of the image it extends. Untagged, they free what nothing else

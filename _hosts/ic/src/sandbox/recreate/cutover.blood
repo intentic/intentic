@@ -44,7 +44,10 @@ fn install(run: Run, subject: Subject, target: Target, line: Line, log: ic.logfi
     // Before the cutover, where a failure still leaves the running container alone: a network pruned while this sandbox
     // was stopped would otherwise refuse the replacement after the old one is parked.
     ic.sandbox.ensure_network(slug)?
-    let live = live_update(run, subject, target, line, argv, log)
+    let way = way_of(run, subject, target, line, argv, log)
+    if way is .Replace { why, quiet: .Daemon } { fail not_now(subject, why) }
+    let live: Option<ic.sandbox.live_apply.Ready> = if way is .Before { live_update(run, subject, target, line, argv, log) } else { .None }
+    let switching = way is .Switch { .. }
 
     let target_version = if run.mode is .Reshape { .. } {
         line.left_version.clone()
@@ -58,7 +61,7 @@ fn install(run: Run, subject: Subject, target: Target, line: Line, log: ic.logfi
     let left_reach = ic.health.reach_state(container)
     ic.ui.Screen.stage(
         .Swap,
-        if live is .Some(_) {
+        if live is .Some(_) || switching {
             "updating the running sandbox to ${target.image}…"
         } else {
             "recreating the sandbox from ${target.image}…"
@@ -76,13 +79,29 @@ fn install(run: Run, subject: Subject, target: Target, line: Line, log: ic.logfi
         from: left,
         to: .Some((target_version ?? target.image).clone()),
         reach: left_reach,
-        live: live is .Some(_),
+        live: live is .Some(_) || switching,
     }
     let next = next_record(run.mode, subject, target, line, target_version, swap)
     ic.record.write_before(slug, subject.saved)?
     ic.record.write(slug, next)?
     ic.sandbox.mirror.push(slug)
     let swapping = Swapping { swap, next, target_version, restart: .None }
+    match way {
+        .Switch { placed } => {
+            if update_switched(run, subject, target, line, swapping, placed, log)? { return }
+            // Nothing was ended for it, so this goes on as if it had never been offered.
+            if ic.sandbox.switching.word(container) == .Some(.Daemon) {
+                rewind_record(slug, subject.saved)
+                fail not_now(subject, "the running container did not take the switch")
+            }
+            swapping.swap.live = false
+            swapping.next.swap = .Some(swapping.swap.clone())
+            ic.record.write(slug, swapping.next)?
+            ic.sandbox.mirror.push(slug)
+        },
+        .Replace { why, .. } => ic.ui.Screen.note("this update recreates the sandbox rather than switching the running one: $why."),
+        .Before => {},
+    }
     match move live {
         .Some(ready) => update_live(run, subject, target, line, swapping, ready, log)?,
         .None => replace(run, subject, target, line, swapping, argv, log)?,
@@ -110,21 +129,7 @@ priv fn live_update(run: Run, subject: Subject, target: Target, line: Line, argv
         .Dev { recreate: false } => dev_mounts(),
         _ => return .None,
     }
-    let ask = ic.sandbox.live_apply.Ask {
-        slug: subject.slug.clone(),
-        container: subject.container.clone(),
-        target: target.image.clone(),
-        running_id: if line.left_running is .Some(id) { .Some(id.trim()) } else { .None },
-        running_hash: line.left_hash.clone(),
-        new_hash: target.env_hash.clone(),
-        shape_waiting: subject.saved.desired is .Some(_),
-        env_nul: line.env_nul.clone(),
-        unsupported: line.unsupported.clone(),
-        seeds: line.seeds.clone(),
-        new_line: line.asked.clone(),
-        argv: argv.to_vec(),
-        checkout,
-    }
+    let ask = asked_of(subject, target, line, argv, checkout)
     match move (try ic.sandbox.live_apply.prepare(ask, line.request, log)) {
         .Ok(ready) => .Some(ready),
         .Err(e) => {

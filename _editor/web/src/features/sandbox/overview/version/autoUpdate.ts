@@ -59,6 +59,50 @@ export interface StatusFacts {
     readonly now: number;
 }
 
+// (2026-12-31) What it does to what runs here. A switch ends the daemon alone, for some seconds; a restart brings what
+// earlier switches left for one and changes no version. Everything else, and every older sandbox, makes a new container.
+interface WayWords {
+    readonly quiet: () => string;
+    readonly counting: () => string;
+    readonly noticed: (version: string | undefined) => string;
+    readonly updating: () => string;
+}
+
+const REPLACE: WayWords = {
+    quiet: () => t(`sandbox.autoUpdate.quietMomentDetail`),
+    counting: () => t(`sandbox.autoUpdate.countdownDetail`),
+    noticed: (version) => (version === undefined ? t(`sandbox.autoUpdate.countdownNoticeUnnamed`) : t(`sandbox.autoUpdate.countdownNotice`, { version })),
+    updating: () => t(`sandbox.autoUpdate.updatingDetail`),
+};
+const SWITCH: WayWords = {
+    quiet: () => t(`sandbox.autoUpdate.switchQuietDetail`),
+    counting: () => t(`sandbox.autoUpdate.switchCountdownDetail`),
+    noticed: (version) => (version === undefined ? t(`sandbox.autoUpdate.switchCountdownDetail`) : t(`sandbox.autoUpdate.switchCountdownNotice`, { version })),
+    updating: () => t(`sandbox.autoUpdate.switchUpdatingDetail`),
+};
+const RESTART: WayWords = {
+    quiet: () => t(`sandbox.autoUpdate.quietMomentDetail`),
+    counting: () => t(`sandbox.autoUpdate.restartCountdownDetail`),
+    noticed: () => t(`sandbox.autoUpdate.restartCountdownDetail`),
+    updating: () => t(`sandbox.autoUpdate.restartUpdatingDetail`),
+};
+const wordsOf = ({ way }: AutoUpdate): WayWords => (way === `switch` ? SWITCH : way === `restart` ? RESTART : REPLACE);
+
+const countdownTitle = ({ way }: AutoUpdate, startsAt: number, now: number): string => {
+    const time = countdownClock(startsAt, now);
+    return way === `restart` ? t(`sandbox.autoUpdate.restartCountdownTitle`, { time }) : t(`sandbox.autoUpdate.countdownTitle`, { time });
+};
+
+const updatingTitle = ({ way, version }: AutoUpdate): string => {
+    if (way === `restart`) {
+        return t(`sandbox.autoUpdate.restartUpdatingTitle`);
+    }
+    return version === undefined ? t(`sandbox.autoUpdate.updatingTitleUnnamed`) : t(`sandbox.autoUpdate.updatingTitle`, { version });
+};
+
+const waitsTitle = (dueAt: number, now: number): string =>
+    dueAt > now ? t(`sandbox.autoUpdate.waitsFrom`, { when: formatUntil(dueAt, now) }) : t(`sandbox.autoUpdate.waitsNow`);
+
 /**
  * Where an update that takes itself stands, as the update card says it beside its button; undefined when there is
  * nothing to say (turned off, which the switch already says, or nothing on offer and nothing paused).
@@ -75,8 +119,8 @@ export const autoUpdateStatus = ({ auto, downloading, me, now }: StatusFacts): A
             tone: `progress`,
             icon: `refresh`,
             spin: true,
-            title: auto.version === undefined ? t(`sandbox.autoUpdate.updatingTitleUnnamed`) : t(`sandbox.autoUpdate.updatingTitle`, { version: auto.version }),
-            detail: t(`sandbox.autoUpdate.updatingDetail`),
+            title: updatingTitle(auto),
+            detail: wordsOf(auto).updating(),
             failure: undefined,
         };
     }
@@ -85,8 +129,8 @@ export const autoUpdateStatus = ({ auto, downloading, me, now }: StatusFacts): A
             ...base,
             tone: `progress`,
             icon: `clock`,
-            title: t(`sandbox.autoUpdate.countdownTitle`, { time: countdownClock(auto.startsAt, now) }),
-            detail: t(`sandbox.autoUpdate.countdownDetail`),
+            title: countdownTitle(auto, auto.startsAt, now),
+            detail: wordsOf(auto).counting(),
             answer: `not-now`,
         };
     }
@@ -106,14 +150,18 @@ export const autoUpdateStatus = ({ auto, downloading, me, now }: StatusFacts): A
             ...base,
             tone: `info`,
             icon: `clock`,
-            title: t(`sandbox.autoUpdate.quietMoment`),
-            detail: t(`sandbox.autoUpdate.quietMomentDetail`),
+            title: auto.way === `restart` ? waitsTitle(now, now) : t(`sandbox.autoUpdate.quietMoment`),
+            detail: wordsOf(auto).quiet(),
             lines: auto.holds.filter((hold) => hold.kind !== `paused`).map((hold) => holdLine(hold, me, now)),
             answer: `not-today`,
         };
     }
     // Nothing staged yet: once the download is in, the same promise applies.
-    return downloading ? { ...base, tone: `info`, icon: `clock`, title: t(`sandbox.autoUpdate.afterDownload`), failure: undefined } : undefined;
+    if (downloading) {
+        return { ...base, tone: `info`, icon: `clock`, title: t(`sandbox.autoUpdate.afterDownload`), failure: undefined };
+    }
+    // Up to date, and earlier updates left something for the next restart.
+    return auto.waits === undefined ? undefined : { ...base, tone: `info`, icon: `clock`, title: waitsTitle(auto.waits.dueAt, now), failure: undefined };
 };
 
 /**
@@ -134,16 +182,16 @@ export const autoUpdateNotice = (auto: AutoUpdate | undefined, now: number): Aut
     }
     if (auto.phase === `countdown` && auto.startsAt !== undefined) {
         return {
-            title: t(`sandbox.autoUpdate.countdownTitle`, { time: countdownClock(auto.startsAt, now) }),
-            detail: auto.version === undefined ? t(`sandbox.autoUpdate.countdownNoticeUnnamed`) : t(`sandbox.autoUpdate.countdownNotice`, { version: auto.version }),
+            title: countdownTitle(auto, auto.startsAt, now),
+            detail: wordsOf(auto).noticed(auto.version),
             spin: false,
             counting: true,
         };
     }
     if (auto.phase === `updating`) {
         return {
-            title: auto.version === undefined ? t(`sandbox.autoUpdate.updatingTitleUnnamed`) : t(`sandbox.autoUpdate.updatingTitle`, { version: auto.version }),
-            detail: t(`sandbox.autoUpdate.updatingDetail`),
+            title: updatingTitle(auto),
+            detail: wordsOf(auto).updating(),
             spin: true,
             counting: false,
         };

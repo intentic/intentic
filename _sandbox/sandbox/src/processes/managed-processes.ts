@@ -50,6 +50,13 @@ const dependenciesThere = async (cwd: string): Promise<boolean> => !(await pathE
 const installFinished = async (cwd: string): Promise<boolean> =>
     (await pathExists(join(cwd, "node_modules", ".pnpm", "lock.yaml"))) || (await pathExists(join(cwd, "node_modules", ".package-lock.json")));
 
+// A server as its session says it, for the daemon after the one that started it.
+export interface StandingServer {
+    readonly key: string;
+    readonly port: number;
+    readonly cwd: string;
+}
+
 // The tmux side of the manager, injectable so tests need no tmux binary. `states` reports every pane's foreground
 // command in one call; absence means dead, so a listing that failed throws rather than answering empty.
 export interface ProcessRunner {
@@ -59,6 +66,8 @@ export interface ProcessRunner {
     readonly states: (recent?: boolean) => Promise<Map<string, string>>;
     // Ends what a finished one-shot left running in its session, the shell at the prompt excepted.
     readonly endLeftovers?: (session: string) => Promise<void>;
+    // The servers standing in sessions of theirs, whichever daemon started them.
+    readonly servers?: () => Promise<readonly StandingServer[]>;
 }
 
 // Sweep interval; tmux gives no exit event, so liveness is only observable by asking, not pushed.
@@ -114,14 +123,30 @@ const endPanes = async (session: string): Promise<void> => {
     await Promise.all((await sessionPanePids(session)).map((leader) => endSession(leader)));
 };
 
+// What a server's session is marked with: the port it was given.
+const SERVER_MARK = "@intentic_server";
+
 const defaultRunner: ProcessRunner = {
     launch: async (session, spec) => {
         const envFlags = Object.entries(launchEnv(spec, process.env["PATH"] ?? "")).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
+        const marked = spec.oneShot === true ? [] : [";", "set-option", "-t", `=${session}:`, SERVER_MARK, String(spec.port)];
         // A lingering same-name session is a previous run's leftover, clear it and what it left running before creating
         // fresh. `=` forces an exact target match (a bare `-t panel-x` would prefix-match `panel-x--api`).
         await endPanes(session);
         await forkedExec("tmux", ["kill-session", "-t", `=${session}`]).catch(() => undefined);
-        const created = await forkedExec("tmux", ["new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", session, "-c", spec.cwd, ...envFlags]);
+        const created = await forkedExec("tmux", [
+            "new-session",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_pid}",
+            "-s",
+            session,
+            "-c",
+            spec.cwd,
+            ...envFlags,
+            ...marked,
+        ]);
         // Once it stands: a sweep's shared listing from before would read the new session as one already gone.
         panesChanged();
         // The pane's shell hangs off the tmux server, not the daemon, so it is put in its class here, at the prompt,
@@ -150,6 +175,22 @@ const defaultRunner: ProcessRunner = {
         panesChanged();
     },
     endLeftovers: endPanes,
+    servers: async () => {
+        const { stdout } = await forkedExec("tmux", ["list-sessions", "-F", `#{session_name}\t#{${SERVER_MARK}}\t#{session_path}`]).catch(
+            (error: unknown) => {
+                if (isNoTmuxServer(error)) {
+                    return { stdout: "" };
+                }
+                throw error;
+            },
+        );
+        return stdout.split("\n").flatMap((line) => {
+            const [session = "", port = "", cwd = ""] = line.split("\t");
+            return session.startsWith(PANEL_SESSION_PREFIX) && /^\d+$/u.test(port)
+                ? [{ key: session.slice(PANEL_SESSION_PREFIX.length), port: Number(port), cwd }]
+                : [];
+        });
+    },
     // One call for all sessions; pane_current_command at the prompt is how a oneShot's completion is seen. A shell exit
     // destroys the session, reporting as absence; no tmux server means no sessions. The listing is the runtime
     // sampler's too (pane-listing.ts), parsed by paneLines.
@@ -193,6 +234,9 @@ export interface ManagedProcesses {
     readonly start: (repo: string, spec: ProcessSpec) => Promise<void>;
     // Re-tracks a session that survived a restart (a live one-shot the boot sweep spared); false if none exists.
     readonly adopt: (repo: string, spec: Pick<ProcessSpec, "oneShot">) => Promise<boolean>;
+    // The servers an earlier daemon left standing, tracked again as they were; answers their sessions, for the boot sweep to
+    // spare. Only where the program is switched without a new container (seams/restart/switch-in-place.ts).
+    readonly adoptServers: () => Promise<readonly string[]>;
     // Kills the session (including a finished oneShot's lingering shell).
     readonly stop: (repo: string) => void | Promise<void>;
     readonly running: (repo: string) => boolean;
@@ -205,6 +249,8 @@ export interface ManagedProcesses {
     // A launch hint. The live listener resolves the actual destination.
     readonly portOf: (repo: string) => number | undefined;
     readonly serverKeys: () => string[];
+    // The one-shot runs still going (an install, a check), which this daemon alone knows the end of.
+    readonly jobKeys: () => string[];
     // Start progress for a dev-server panel (PanelLaunch); undefined when not running or for a one-shot job.
     readonly launchOf: (repo: string) => Promise<PanelLaunch | undefined>;
     // SIGTERM shutdown path, kill every managed panel.
@@ -383,6 +429,26 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         started.tell(key);
     };
 
+    // Mid-life: nothing of its start to narrate.
+    const track = (key: string, command: string, spec: Pick<ProcessSpec, "oneShot">, port: number, cwd: string): void => {
+        if (current.has(key)) {
+            return;
+        }
+        // sawJob is true if the pane's current command isn't the shell, so a later prompt completes it without the boot grace.
+        current.set(key, {
+            port,
+            oneShot: spec.oneShot,
+            startedAt: Date.now(),
+            sawJob: command !== SHELL,
+            promptStreak: 0,
+            cwd,
+            installed: true,
+            lastCommand: command,
+        });
+        publishRuntimeChange("panels", "terminals");
+        ensureWatching();
+    };
+
     return withSavedPanels(options, {
         start: async (key, spec) => {
             if (current.has(key)) {
@@ -398,23 +464,20 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             if (command === undefined) {
                 return false;
             }
-            if (!current.has(key)) {
-                // sawJob is true if the pane's current command isn't the shell, so a later prompt completes it without
-                // the boot grace. Adopted mid-life: no cwd, nothing of its start to narrate.
-                current.set(key, {
-                    port: 0,
-                    oneShot: spec.oneShot,
-                    startedAt: Date.now(),
-                    sawJob: command !== SHELL,
-                    promptStreak: 0,
-                    cwd: "",
-                    installed: true,
-                    lastCommand: command,
-                });
-                publishRuntimeChange("panels", "terminals");
-                ensureWatching();
-            }
+            track(key, command, spec, 0, "");
             return true;
+        },
+        adoptServers: async () => {
+            const servers = (await runner.servers?.()) ?? [];
+            const states = servers.length === 0 ? new Map<string, string>() : await runner.states();
+            return servers.flatMap(({ key, port, cwd }) => {
+                const command = states.get(panelSession(key));
+                if (command === undefined) {
+                    return [];
+                }
+                track(key, command, {}, port, cwd);
+                return [panelSession(key)];
+            });
         },
         stop: async (key) => {
             const stopped = runner.kill(panelSession(key));
@@ -436,6 +499,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         },
         portOf: (key) => current.get(key)?.port,
         serverKeys: () => [...current].flatMap(([key, run]) => (run.oneShot === undefined ? [key] : [])),
+        jobKeys: () => [...current].flatMap(([key, run]) => (run.oneShot === undefined ? [] : [key])),
         launchOf: async (key) => {
             const entry = current.get(key);
             if (entry === undefined || entry.oneShot !== undefined) {

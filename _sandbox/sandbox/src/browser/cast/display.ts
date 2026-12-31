@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
+import { programPath } from "../../seams/program-root.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
 
@@ -75,7 +76,7 @@ const lockPath = (number: number): string => `/tmp/.X${number}-lock`;
 const XVFB_BINARY = "/usr/bin/Xvfb";
 // castd's Xvfb: the stock one with scroll axes on its XTEST pointer, so a trackpad scrolls a page as smoothly as it would
 // locally rather than in wheel notches. The stock one serves wherever it is absent (a developer's machine, CI).
-const CASTD_XVFB = "/opt/castd/bin/Xvfb";
+const CASTD_XVFB = programPath("/opt/castd/bin/Xvfb");
 
 // A claim file beside the X socket names which key owns it, so a restarted daemon adopts its own display (browsers and
 // all) instead of leaking one per restart; an exit handler can't cover a SIGKILL or a container stop.

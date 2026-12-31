@@ -1,0 +1,294 @@
+/// A release's program put into the running container, beside the one it runs. Nothing the sandbox uses changes here: the commands on
+/// PATH lead through `current` from the first switch on, and `current` names what runs.
+namespace ic.sandbox.switching
+
+/// Left free beside the program, for what its first start converts and writes.
+const ROOM_KIB: u64 = 1024 * 1024
+/// Given up by netd when it goes back on a full disk (`reserve`).
+const RESERVE_KIB: u64 = 1024
+
+/// A program in its folder, all but the file netd knows it by.
+pub struct Placed {
+    /// The folder's name.
+    pub id: str
+    pub program: Vec<(str, std.json.Value)>
+    pub moves: ic.sandbox.live_apply.update_decide.Moves
+    /// The build, by its image id, the one it takes over from, and the image the container was created from.
+    pub new_id: str
+    pub running_id: str
+    pub created_id: str
+    /// What of the release waits for the next restart of the container.
+    pub later: Option<str>
+}
+
+/// What the decision and the copy both read.
+struct Weighed {
+    way: ic.sandbox.switching.decide.Way
+    system: ic.sandbox.switching.parts.Release
+    running: ic.sandbox.switching.parts.Release
+    new: ic.sandbox.switching.parts.Release
+    system_image: ic.sandbox.live_apply.decide.Image
+    running_image: ic.sandbox.live_apply.decide.Image
+    new_image: ic.sandbox.live_apply.decide.Image
+    created_id: str
+    created_at: u64
+    moves: ic.sandbox.live_apply.update_decide.Moves
+    /// A program was switched to before.
+    again: bool
+}
+
+/// How an update of this sandbox goes. A failure is why it can only be a new container.
+pub fn weigh(ask: ic.sandbox.live_apply.Ask, request: ic.contract.RunRequest, quiet: Quiet, log: ic.logfile.Log) -> ic.sandbox.switching.decide.Way
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    weighed(ask, request, quiet, log)?.way
+}
+
+priv fn image_of(id: str, what: str) -> ic.sandbox.live_apply.decide.Image needs { ic.docker.Cli } fails { ic.Fail } {
+    let .Some(image) = ic.sandbox.live_apply.inspect_image(id) else { fail ic.Fail { said: "$what is no longer on this machine to compare the release with" } }
+    image
+}
+
+priv fn release(image: ic.sandbox.live_apply.decide.Image, what: str) -> ic.sandbox.switching.parts.Release fails { ic.Fail } {
+    let .Some(release) = ic.sandbox.switching.parts.release_of(image) else { fail ic.Fail { said: "$what does not say what its program and its system part are" } }
+    release
+}
+
+fn weighed(ask: ic.sandbox.live_apply.Ask, request: ic.contract.RunRequest, quiet: Quiet, log: ic.logfile.Log) -> Weighed
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let container = ask.container.clone()
+    let said = ic.docker.container_read(container, "{{.State.Running}} {{.Image}} {{.Created}}")? ?? ""
+    let fields = said.split_whitespace()
+    if fields.len() != 3 { fail ic.Fail { said: "docker did not say how it stands" } }
+    if fields[0] != "true" { fail ic.Fail { said: "it is not running" } }
+    let created_id = fields[1].clone()
+    let .Some(created_at) = ic.sandbox.fix.clock.rfc3339_ms(fields[2]) else { fail ic.Fail { said: "docker did not say when it was made" } }
+    let running_id = ask.running_id.clone() ?? created_id.clone()
+    let program = program_text(container, IMAGE)?
+    let again = program is .Some(_) && link(container)? is .Some(_)
+    // The files of the image itself: the release an update put in their place, else the one the container was created from.
+    let system_id = created_id.clone()
+    if again { if program is .Some(text) && marker_in(text) is .Some(marker) && ic.json.text(marker, "/imageId") is .Some(id) { system_id = id } } else { system_id = running_id.clone() }
+    let created = image_of(created_id, "the image it was created from")?
+    let system_image = image_of(system_id, "the build its system part is from")?
+    let running_image = image_of(running_id, "the build it runs")?
+    let new_image = image_of(ask.target, "the new build")?
+    let system = release(system_image, "the build it was made with")?
+    let running = release(running_image, "the build it runs")?
+    let new = release(new_image, "the new build")?
+    let without = ic.contract.Without { unsupported: ask.unsupported.clone() }
+    let old_line = (try ic.contract.run_command_asking(running_id, request, ask.env_nul, without, ask.seeds, log)).ok()
+    let .Some(table) = ic.sandbox.live_apply.mount_table(container) else { fail ic.Fail { said: "its mounts could not be read" } }
+    let protected = ic.sandbox.live_apply.whiteout.Protected.new(ic.sandbox.live_apply.whiteout.mount_points(table))
+    let places: Vec<str> = [PROGRAMS.clone()]
+    for touches in [system.touches[..], running.touches[..], new.touches[..]] { for path in touches { places.push(path.clone()) } }
+    for place in places {
+        let relative = place[1..].clone()
+        if protected.covers(relative) || !protected.under(relative).is_empty() { fail ic.Fail { said: "$place is mounted from outside the container here" } }
+    }
+    let facts = ic.sandbox.live_apply.update_decide.Facts {
+        running: running_image,
+        new: new_image,
+        running_hash: ask.running_hash.clone(),
+        new_hash: ask.new_hash.clone(),
+        shape_waiting: ask.shape_waiting,
+        old_line,
+        new_line: ask.new_line.clone(),
+        argv: ask.argv.clone(),
+        container_env: ic.sandbox.live_apply.env_entries(container)?,
+        container_mounts: ic.sandbox.live_apply.container_mounts(container),
+        container_labels: ic.sandbox.live_apply.container_labels(container),
+        protected,
+    }
+    if ic.docker.container_env_value(container, "SANDBOX_VM") == .Some("1") { fail ic.Fail { said: "a hosted sandbox's image is the platform's to change" } }
+    let moves = ic.sandbox.live_apply.update_decide.moves_of(facts, ic.sandbox.live_apply.decide.pairs(created.env()))?
+    let age = ic.util.now_ms().saturating_sub(created_at)
+    let way = if facts.new.id == facts.running.id {
+        ic.sandbox.switching.decide.Way.Replace { why: "the sandbox runs this release already, so all an update can bring is a new container" }
+    } else {
+        ic.sandbox.switching.decide.way(system, running, new, age, quiet)
+    }
+    Weighed { way, system, running, new, system_image, running_image: facts.running.clone(), new_image: facts.new.clone(), created_id, created_at, moves, again }
+}
+
+/// What every script in the sandbox starts with: docker's own mask may leave a new folder open to everybody, and the daemon runs from
+/// these.
+pub const CLOSED: str = "umask 022\n"
+
+/// Runs a script of [[ic.sandbox.switching.scripts]] in the sandbox, as root. A refusal's words are the script's own.
+priv fn inside(container: str, script: str, args: [str]) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let words = ic.sandbox.live_apply.exec_args(container, false, ["sh", "-c", "$CLOSED$script", "sh"])
+    words.append_cloned(args.to_vec())
+    ic.docker.capture(words)?
+}
+
+/// `WALK` over `paths` of an image, in a throwaway container of it without a network.
+priv fn walk_args(image: str, third: str, act: str, paths: [str]) -> Vec<str> {
+    let args: Vec<str> = ["run", "--rm", "--pull=never", "--network", "none", "--user", "0", "--entrypoint", "sh", "$image", "-c", ic.sandbox.switching.scripts.WALK.clone(), "sh", "/", "$third", "$act"]
+    args.append_move(relative(paths))
+    args
+}
+
+priv fn relative(paths: [str]) -> Vec<str> { [path[1..].clone() for path in paths] }
+
+/// Decides, and when the program can be switched to puts it in its folder. A failure is why the container is replaced instead, with
+/// what it runs untouched either way.
+pub fn place(ask: ic.sandbox.live_apply.Ask, request: ic.contract.RunRequest, quiet: Quiet, version: Option<str>, log: ic.logfile.Log) -> Placed
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let found = weighed(ask, request, quiet, log)?
+    let later = match found.way {
+        .Replace { why } => fail ic.Fail { said: why.clone() },
+        .Switch { later } => later.clone(),
+    }
+    let container = ask.container.clone()
+    if ic.sandbox.live_apply.lacking_tools(container) is .Some(why) { fail ic.Fail { said: why } }
+    let new = found.new.parts.clone()
+    let new_id = found.new_image.id.clone()
+    let short = if (try new_id.split_once(":")) is .Ok(cut) { cut.after.clone() } else { new_id.clone() }
+    let id = "${version ?? "build"}-${short[..std.num.min(short.len(), 12)]}"
+    let now = link(container)?
+    if now == .Some(id.clone()) { fail ic.Fail { said: "it runs this very program, and its record says another" } }
+
+    let paths = new.trees.clone()
+    paths.append_cloned(["/usr/local/bin/$name" for name in found.new.commands()])
+    paths.append_cloned(new.files)
+    // The packages the image has already, or the program of now, are not copied again.
+    let (third, how, base): (str, str, str) = if new.deps == found.system.parts.deps {
+        ("skip", "link", "")
+    } else if found.again && now is .Some(running) && running != IMAGE && new.deps == found.running.parts.deps {
+        ("skip", "copy", "$PROGRAMS/$running")
+    } else {
+        ("take", "whole", "")
+    }
+
+    let free = ic.util.number(inside(container, ic.sandbox.switching.scripts.TIDY, [PROGRAMS])?.trim())
+    let size = ic.util.number(ic.docker.capture(walk_args(new_id, third, "size", paths))?.trim())
+    let (.Some(free), .Some(size)) = (free, size) else { fail ic.Fail { said: "the room for the new program could not be measured" } }
+    log.section("switching: the program beside the running one")
+    log.line("$id: $size KiB with $free KiB free; packages: $how")
+    if free < size + size / 10 + ROOM_KIB {
+        fail ic.Fail { said: "there is no room for the new program beside the running one (it takes ${ic.util.human_bytes(size * 1024)}, and ${ic.util.human_bytes(free * 1024)} are free)" }
+    }
+
+    ic.ui.Screen.stage(.Check, "copying the new release's program into the sandbox beside the one it runs (it keeps running meanwhile)…")
+    if !found.again { place_image(container, found, log)? }
+    let packages: Vec<str> = if third == "skip" { ic.docker.capture(walk_args(new_id, third, "skipped", paths))?.lines() } else { [] }
+    copy_in(container, new_id, id, third, how, base, paths, packages, log)?
+    errdefer ic.docker.quiet(ic.sandbox.live_apply.exec_args(container, false, ["rm", "-rf", "--one-file-system", "$PROGRAMS/$id"]))
+    let files = files_of(container, id, new.files)?
+    let taken: Vec<str> = [PROGRAMS.clone(), id.clone()]
+    taken.append_cloned(files)
+    let other = inside(container, ic.sandbox.switching.scripts.TAKEN, taken)?.trim()
+    if other.len() > 0 { fail ic.Fail { said: "$other is here and not the program's, and the release brings one of its own" } }
+    let have = found.system.commands()
+    for name in found.running.commands() { if !have.contains(name) { have.push(name.clone()) } }
+    try { inside(container, ic.sandbox.switching.scripts.COMMANDS, [PROGRAMS, std.text.join(have, " "), std.text.join(found.new.commands(), " ")])? } catch {
+        e => fail ic.Fail { said: "the release's commands could not be put in place: ${e.said}" },
+    }
+    let folder = "$PROGRAMS/$id"
+    let environment = ic.sandbox.switching.parts.environment(found.new_image.env(), new.trees, folder)
+    if later is .Some(what) {
+        let due = found.created_at + ic.sandbox.switching.decide.RESTART_EVERY_MS
+        environment.push("INTENTIC_RESTART_WAITS=${jsonx.encode(ic.json.object([("what", ic.json.str(what)), ("dueAt", ic.json.num(due))]))}")
+    }
+    let program: Vec<(str, std.json.Value)> = [
+        ("format", ic.json.num(1)),
+        ("id", ic.json.str(id)),
+        ("main", ic.json.str("$folder${new.main}")),
+        ("environment", ic.json.strings(environment)),
+        ("files", ic.json.strings(files)),
+    ]
+    if version is .Some(name) { program.push(("version", ic.json.str(name))) }
+    Placed { id, program, moves: found.moves.clone(), new_id, running_id: found.running_image.id.clone(), created_id: found.created_id.clone(), later: later.clone() }
+}
+
+/// The program the container came with, as a folder like any other: its commands and files copied, its folders by a link each. From
+/// here on `current` names it, which changes nothing.
+priv fn place_image(container: str, found: Weighed, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let parts = found.system.parts
+    let paths: Vec<str> = ["/usr/local/bin/$name" for name in found.system.commands()]
+    paths.append_cloned(parts.files)
+    copy_in(container, found.system_image.id, IMAGE, "take", "own", "", paths, [], log)?
+    let files = files_of(container, IMAGE, parts.files)?
+    let program: Vec<(str, std.json.Value)> = [
+        ("format", ic.json.num(1)), ("id", ic.json.str(IMAGE)), ("main", ic.json.str(parts.main)), ("files", ic.json.strings(files)),
+    ]
+    let marker = ic.sandbox.live_apply.update_decide.MARKER_PATH
+    let laid = (ic.sandbox.live_apply.exec_text(container, "cat $marker 2>/dev/null; true") ?? "").trim()
+    if ic.json.parse(laid) is .Some(_) { program.push(("marker", ic.json.str(laid))) }
+    let folders = std.text.join(["mkdir -p .$(dirname $tree) && ln -sfn $tree .$tree" for tree in parts.trees], "\n")
+    let _ = inside(container, "set -eu; cd \"$$1/$IMAGE\"\n${folders.replace("$(", "$$(")}", [PROGRAMS])?
+    write_program(container, IMAGE, program, log)?
+    let _ = inside(container, "set -eu; cd \"$$1\"; ln -sfn $IMAGE current.next; mv -Tf current.next current; sync -f .", [PROGRAMS])?
+}
+
+/// Copies `paths` of `image` into a folder of their own and gives it its name once it is whole and the same as the image has them.
+priv fn copy_in(
+    container: str, image: str, id: str, third: str, how: str, base: str, paths: Vec<str>, packages: Vec<str>, log: ic.logfile.Log,
+) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let stage = "$PROGRAMS/.staging-${ic.util.now_ms()}"
+    let _ = inside(container, "mkdir -m 0755 -- \"$$1\"", [stage.clone()])?
+    errdefer ic.sandbox.live_apply.unstage(container, stage)
+    let begun = std.sys.Clock.now()
+    let source = try { bounded.Programs.start(ic.docker.command(walk_args(image, third, "pack", paths)), bounded.Streams {})? } catch {
+        e => fail ic.Fail { said: "could not run docker: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move source)
+    let sink = ic.sandbox.live_apply.unpacking_closed(container, stage)?
+    defer bounded.Programs.finish(move sink)
+    let said: Vec<u8> = []
+    let packed = false
+    while true {
+        match bounded.Programs.next(mut source, ic.sandbox.live_apply.TO_ITS_END) {
+            // One that stopped reading ends the copy: its own words, below, say why.
+            .Out { bytes } => if !bounded.Programs.write(mut sink, bytes) { break },
+            .Err { bytes } => ic.sandbox.live_apply.keep(mut said, bytes),
+            .Quiet => (),
+            .Exited { code } => { packed = code == .Some(0); break },
+        }
+    }
+    let unpacked = ic.sandbox.live_apply.end_of(mut sink, [])
+    let words = [one.clone() for one in [std.text.from_utf8_lossy(said).trim(), unpacked.said.trim()] if one.len() > 0]
+    log.line("$id copied in ${(std.sys.Clock.now() - begun) / 1_000_000_000} s ${std.text.join(words, " / ")}")
+    if !packed || !unpacked.ok { fail ic.Fail { said: "the new program could not be unpacked beside the running one: ${if words.is_empty() { "docker stopped and said nothing" } else { std.text.join(words, " / ") }}" } }
+    // Against the image, byte for byte: what netd starts later is what was released.
+    let here: Vec<str> = [stage.clone(), "take", "sum"]
+    here.append_move(relative(paths))
+    let wanted = ic.docker.capture(walk_args(image, third, "sum", paths))?.trim()
+    let has = inside(container, ic.sandbox.switching.scripts.WALK, here)?.trim()
+    if wanted.is_empty() || wanted != has { fail ic.Fail { said: "the copy of the new program is not what the release has" } }
+    let args = ic.sandbox.live_apply.exec_args(container, true, ["sh", "-c", "$CLOSED${ic.sandbox.switching.scripts.FINISH}", "sh", "$stage", "$PROGRAMS/$id", "$how", "$base"])
+    let _ = try { ic.docker.capture_with_stdin(args, "${std.text.join(packages, "\n")}\n", log)? } catch {
+        e => fail ic.Fail { said: "the new program could not be made whole: ${e.said}" },
+    }
+}
+
+/// The program's own files, by their place outside it.
+priv fn files_of(container: str, id: str, roots: Vec<str>) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["$PROGRAMS/$id"]
+    args.append_move(relative(roots))
+    let said = inside(container, r#"cd "$1"; shift; for p; do if [ -e "$p" ]; then find "$p" -type f -print; fi; done"#, args)?
+    ["/$line" for line in said.lines() if line.len() > 0]
+}
+
+/// Writes the file netd knows a program by, whole: with it the folder is one that can be started.
+pub fn write_program(container: str, id: str, program: Vec<(str, std.json.Value)>, log: ic.logfile.Log)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    put(container, "$PROGRAMS/$id/program.json", jsonx.encode(ic.json.object(program.clone())), log)?
+}
+
+/// Puts a small file in place in one step, on the disk before it answers.
+fn put(container: str, path: str, text: str, log: ic.logfile.Log) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let script = r#"set -eu; cat > "$1.next"; sync "$1.next"; mv -f "$1.next" "$1"; sync "$(dirname "$1")""#
+    let _ = ic.docker.capture_with_stdin(ic.sandbox.live_apply.exec_args(container, true, ["sh", "-c", "$CLOSED$script", "sh", "$path"]), "$text\n", log)?
+}
+
+/// Room netd gives up when it goes back with the disk full. Best-effort.
+fn keep_room(container: str) needs { ic.docker.Cli } {
+    ic.docker.quiet(ic.sandbox.live_apply.exec_args(container, false, ["sh", "-c", "${CLOSED}dd if=/dev/urandom of=$PROGRAMS/reserve bs=1024 count=$RESERVE_KIB 2>/dev/null"]))
+}

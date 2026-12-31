@@ -49,10 +49,22 @@ priv fn record_target(run: Run, mut subject: Subject, target: Target, log: ic.lo
         staged_version: version.clone(),
         ..subject.saved.clone()
     })?
-    ic.sandbox.staged.announce(subject.container, version, subject.channel, target.image, plan, log)
+    let way = way_ahead(run, subject, target, log)
+    ic.sandbox.staged.announce(subject.container, version, subject.channel, target.image, plan, way, log)
     ic.ui.Screen.note("${version ?? "the next update"} is downloaded and built, and your sandbox is still running on the old one.")
     ic.ui.Screen.plain(
         "          Applying it is now a restart of about half a minute: ic sandbox update $slug",
     )
     ic.ui.Screen.later([("apply it, a restart of about half a minute", "ic sandbox update $slug")])
+}
+
+/// How the staged update would go in, where the sandbox offers a switch; `.None` elsewhere, and where it cannot be told now.
+priv fn way_ahead(run: Run, subject: Subject, target: Target, log: ic.logfile.Log) -> Option<ic.sandbox.switching.decide.Way> needs { ic.Device } {
+    let _ = ic.sandbox.switching.word(subject.container)?
+    let decided = try {
+        let line = line_for(run, subject, target, log)?
+        if line.composed { return .None }
+        ic.sandbox.switching.weigh(asked_of(subject, target, line, ic.os.policy.sandbox_run(line.argv.clone())?, []), line.request, .Unsaid, log)?
+    } catch { e => ic.sandbox.switching.decide.Way.Replace { why: e.said } }
+    .Some(decided)
 }

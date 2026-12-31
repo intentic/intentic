@@ -1,0 +1,55 @@
+namespace ic.sandbox.switching.decide
+
+/// A release: what its system part was built of, and the changes it says are in it, needed and urgent.
+priv fn release(made_of: str, system: u64, needs: u64, urgent: u64) -> ic.sandbox.switching.parts.Release {
+    ic.sandbox.switching.parts.Release {
+        tools: "reg/x:tools@sha256:$made_of",
+        parts: ic.sandbox.switching.parts.Parts {
+            format: 1, program: "p$system", deps: "d", netd: "n", entrypoint: "e", runtime: "r", system, needs, urgent,
+            main: "/opt/sandbox/dist/main.js", trees: ["/opt/sandbox"], files: [], still: [],
+        },
+        touches: ["/opt/sandbox"],
+    }
+}
+
+priv fn why(way: Way) -> str { match way { .Replace { why } => why.clone(), .Switch { .. } => "" } }
+
+priv const DAY: u64 = 24 * 60 * 60 * 1000
+
+test "one system part is switched, whatever else is asked or due" {
+    let had = release("a", 3, 1, 0)
+    for quiet in [ic.sandbox.switching.Quiet.Unsaid, .Daemon, .All] { assert way(had, had, release("a", 3, 3, 3), 30 * DAY, quiet) == .Switch { later: .None } }
+}
+
+test "a system part that changed without saying so is a new container" {
+    let had = release("a", 3, 1, 0)
+    assert why(way(had, had, release("b", 3, 1, 0), DAY, .Unsaid)).contains("does not say what changed")
+    // Going back to an older release: what it lacks is not on its own list.
+    assert why(way(had, had, release("b", 2, 1, 0), DAY, .Unsaid)).contains("does not say what changed")
+}
+
+test "a declared change waits for the container's next restart unless the program needs it or it is urgent" {
+    let had = release("a", 3, 1, 0)
+    assert way(had, had, release("b", 5, 3, 0), DAY, .Unsaid) == .Switch { later: .Some("2 changes of the image's system part (its tools, netd or start script)") }
+    assert why(way(had, had, release("b", 5, 4, 0), DAY, .Unsaid)).contains("does not run without")
+    assert why(way(had, had, release("b", 5, 3, 5), DAY, .Unsaid)).contains("urgent")
+    // The urgent change it has already asks for nothing.
+    assert way(had, had, release("b", 5, 3, 3), DAY, .Unsaid) is .Switch { .. }
+}
+
+test "the weekly restart brings it, only when nothing at all is running" {
+    let had = release("a", 3, 1, 0)
+    let new = release("b", 4, 3, 0)
+    assert way(had, had, new, 7 * DAY - 1, .All) is .Switch { .. }
+    assert way(had, had, new, 7 * DAY, .Daemon) is .Switch { .. }
+    assert way(had, had, new, 7 * DAY, .Unsaid) is .Switch { .. }
+    assert why(way(had, had, new, 7 * DAY, .All)).contains("weekly restart is due")
+}
+
+test "a path this ic cannot place is a new container, in any of the three" {
+    let had = release("a", 3, 1, 0)
+    let odd = ic.sandbox.switching.parts.Release { touches: ["/lib/odd"], ..had.clone() }
+    assert why(way(odd, had, had, DAY, .Unsaid)).contains("/lib/odd")
+    assert why(way(had, odd, had, DAY, .Unsaid)).contains("/lib/odd")
+    assert why(way(had, had, odd, DAY, .Unsaid)).contains("/lib/odd")
+}

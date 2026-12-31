@@ -4,6 +4,8 @@
 // CI on engines.yml's PR validates the result: blessed means this repository's suite ran against that version.
 
 import { appendFileSync } from "node:fs";
+import { declareSystemChange } from "../../checks/lib/system-part.mjs";
+import { repoRoot } from "../../constants/src/node.mjs";
 import {
     ENGINE_PINS,
     blessedFor,
@@ -197,6 +199,12 @@ const body = [
     "",
     ...verdicts.map((verdict) => `- ${line(verdict)}`),
 ].join("\n");
+
+// An engine the standard image bakes is part of its system, and the daemon's SDK for it moves with it: a sandbox takes the
+// two together, in a new container (_tools/checks/lib/system-part.mjs).
+if (written.length > 0) {
+    declareSystemChange(repoRoot(import.meta.url), { why: `Newer agent engines: ${written.join(", ")}.`, needed: true });
+}
 
 if (asJson) {
     console.log(JSON.stringify({ title, verdicts, written, ok: broken.length === 0 }, undefined, 4));

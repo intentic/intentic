@@ -38,6 +38,18 @@ export interface QuietActivity {
     readonly dueAt: number;
 }
 
+// Before a switch of the daemon's program alone, which is over in seconds: what is due sooner goes first.
+const SWITCH_LEAD_MS = 60_000;
+
+/**
+ * What a switch of the program waits for (switch-in-place.ts): what ending the daemon would cut, and no more. Terminals, dev
+ * servers, background commands and people at the editor go on through it.
+ */
+export const switchHolds = (cut: readonly string[], dueAt: number, now: number): AutoUpdateHold[] => [
+    ...(cut.length > 0 ? [{ kind: "agents", names: [...cut] }] : []),
+    ...(dueAt > 0 && dueAt - now <= SWITCH_LEAD_MS ? [{ kind: "schedule", until: dueAt }] : []),
+];
+
 /** What a restart wanted since `waitingSince` waits for, the one most likely to last first; empty means now is the moment. */
 export const quietHolds = ({ working, jobs, people, screenApp, terminalAt, dueAt }: QuietActivity, waitingSince: number, now: number): AutoUpdateHold[] => {
     const holds: AutoUpdateHold[] = [];

@@ -793,6 +793,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: bash _tools/scripts/image/verify-update-survival.sh
+      # The releases that leave the container running, on a host of their own: switched to, gone back from, restarted into.
+      - if: ${{ !cancelled() }}
+        run: bash _tools/scripts/image/verify-program-switch.sh
 
   # THE STORE APPS, on the schedule as well as on their path filter. The iOS shell is a project a pinned
   # external generator writes from a checked-in manifest, which drifts with no commit of ours (a Capacitor that

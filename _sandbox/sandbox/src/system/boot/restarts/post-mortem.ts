@@ -10,6 +10,7 @@ import { type MemoryKill, type NetdKill, type PostMortem, PostMortemSchema, type
 import { bootHistoryDocument } from "./boot-history.js";
 import { epochOfKernel, type KernelLog, kernelZeroEpochMs, memcgIsDaemonLeaf, memcgIsOurs, readContainerId, readKernelLog } from "./kernel-oom.js";
 import { neverStartedBoots, readDaemonSamples, readMemoryTrail, readTrailLive } from "./memory-trail.js";
+import { switchedBackText } from "../../../seams/restart/switch-in-place.js";
 import { rolledBackText } from "./rolled-back.js";
 import { evidenceKill, evidenceText } from "./stuck-evidence.js";
 import { RESTARTS_FILE, RUN_ENDINGS, type RunEnding, spanOf } from "./restart-record.js";
@@ -314,6 +315,7 @@ const netdText = (netd: readonly NetdKill[]): string | undefined => {
     const noHello = netd.filter((kill) => kill.kind === "no-hello").length;
     const held = netd.filter((kill) => kill.kind === "restart-held").length;
     const rolled = netd.findLast((kill) => kill.kind === "rolled-back");
+    const switched = netd.findLast((kill) => kill.kind === "switched-back");
     const gaveUp = netd.some((kill) => kill.kind === "rollback-failed");
     const first = stuck[0];
     const parts = [
@@ -326,7 +328,10 @@ const netdText = (netd: readonly NetdKill[]): string | undefined => {
             ? []
             : [`${first === undefined ? "netd killed " : "then "}${times(noHello, "a daemon it restarted that", "daemons it restarted that")} never said hello`]),
         ...(held === 0 ? [] : [`held ${times(held, "a restart", "restarts")} while memory was short`]),
-        ...(rolled?.from === undefined ? [] : [rolledBackText(rolled.from, rolled.failures ?? 0, rolled.error)]),
+        ...(typeof rolled?.from !== "object" ? [] : [rolledBackText(rolled.from, rolled.failures ?? 0, rolled.error)]),
+        ...(typeof switched?.from !== "string"
+            ? []
+            : [switchedBackText(switched.from, typeof switched.to === "string" ? switched.to : undefined, switched.error)]),
         ...(gaveUp ? ["the last build that booted failed too, so netd went back to the installed build"] : []),
     ];
     const kept = evidenceText(evidenceKill(netd));

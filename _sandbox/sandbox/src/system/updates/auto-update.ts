@@ -6,7 +6,8 @@ import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import type { RestartResume } from "../restart-resume.js";
 import { askedRestart } from "../restart-resume.js";
 import { opt } from "../../opt.js";
-import { pacedPoll, type QuietActivity, quietHolds } from "../../seams/restart/quiet-holds.js";
+import { pacedPoll, type QuietActivity, quietHolds, switchHolds } from "../../seams/restart/quiet-holds.js";
+import type { RestartWaits, SwitchQuiet } from "../../seams/restart/switch-in-place.js";
 import type { UpdatePolicy, UpdatePolicyFile } from "./update-policy.js";
 import { errorMessage } from "@intentic/base/errors";
 
@@ -15,6 +16,9 @@ import { errorMessage } from "@intentic/base/errors";
 // Exclude breaking, skipped, preflight-refused, rolled-back/restored or superseded releases: automation must not download during downtime.
 // Under guardrails that ask before a restart (`sandbox.restart`), wait for the press. (2026-12-19) The machine is the
 // connected device's `ic`, or for a hosted sandbox the platform (bootstrap/update-when-quiet.ts, hosted-self-change.ts).
+// (2026-12-31) An update the machine puts in without a new container (`way: switch`) ends only this process, so it waits only for
+// what that would cut. What such updates leave for the container's next restart is taken in one restart of its own, once it is due
+// and nothing here would feel it. Off (seams/rebuilt-parts.ts `switch-in-place`), no update says it is one of those.
 
 // How often the moment is looked for while an update waits. Turns end at their own pace; a few seconds more cost nothing.
 // Only while one waits (2026-12-07): with nothing to take, a look comes from what can change that (the host's markers
@@ -55,6 +59,15 @@ export interface AutoUpdateOffer {
     readonly givenUp: string | undefined;
     // Whether any release in the gap takes something away from developers (release-notes.ts breakingNotes).
     readonly breaking: boolean;
+    // What earlier updates left for the container's next restart (switch-in-place.ts restartWaits).
+    readonly waits?: RestartWaits | undefined;
+}
+
+// What this would take now: a release, by a switch of the program or a new container, or the restart that has come due.
+interface Taking {
+    readonly way: "switch" | "replace" | "restart";
+    // The version it ends on.
+    readonly version: string;
 }
 
 /** The version a staged update would move this sandbox onto, when it is one to take by itself; undefined otherwise. */
@@ -80,8 +93,24 @@ export const takeableVersion = (offer: AutoUpdateOffer): string | undefined => {
     return latest !== undefined && isNewer(bare(latest), version) ? undefined : version;
 };
 
+/**
+ * The update to take by itself, else the restart that is due. That one is asked for as an update too, which moves onto the newest
+ * release there is: so only while that is the one that runs, and never onto one the owner skipped or the machine gave up on.
+ */
+export const takingOf = (offer: AutoUpdateOffer, now: number): Taking | undefined => {
+    const version = takeableVersion(offer);
+    if (version !== undefined) {
+        return { version, way: offer.staged?.way === "switch" ? "switch" : "replace" };
+    }
+    const { waits, running, latest, preparing } = offer;
+    const newest = running !== undefined && latest !== undefined && !isNewer(bare(latest), bare(running));
+    return waits !== undefined && waits.dueAt <= now && newest && !preparing ? { version: bare(running), way: "restart" } : undefined;
+};
+
 // What is going on in this sandbox right now, as the moment is judged (seams/restart/quiet-holds.ts).
 export interface AutoUpdateActivity extends QuietActivity {
+    // What ending this process alone would cut, by name (quiet-now.ts switchWork); absent where that is never asked.
+    readonly cut?: readonly string[];
     // Editor connections of any kind, on screen or not: whether a countdown has anyone to be seen by.
     readonly connected: number;
 }
@@ -97,10 +126,11 @@ interface HoldFacts {
     // When this update started waiting, which decides how long a busy terminal may still hold it.
     readonly waitingSince: number;
     readonly now: number;
+    readonly way?: Taking["way"];
 }
 
 /** Everything keeping a staged update waiting, the one most likely to last first; empty means now is the moment. */
-export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, waitingSince, now }: HoldFacts): AutoUpdateHold[] => {
+export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, waitingSince, now, way }: HoldFacts): AutoUpdateHold[] => {
     const holds: AutoUpdateHold[] = [];
     if (breaking) {
         holds.push({ kind: "consent" });
@@ -117,8 +147,16 @@ export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, 
     if (retryAt !== undefined && retryAt > now) {
         holds.push({ kind: "retry", until: retryAt });
     }
-    return [...holds, ...quietHolds(activity, waitingSince, now)];
+    return [
+        ...holds,
+        ...(way === "switch" ? switchHolds(activity.cut ?? activity.working, activity.dueAt, now) : quietHolds(activity, waitingSince, now)),
+    ];
 };
+
+// What the machine is told is quiet. Nothing at all lets it make a restart that is due with the update; a new container has waited
+// for that already, as long as anything holds it.
+const quietOf = (taking: Taking, activity: AutoUpdateActivity, now: number): SwitchQuiet =>
+    taking.way !== "switch" || quietHolds(activity, now, now).length === 0 ? "all" : "daemon";
 
 interface AutoUpdateDeps {
     readonly offer: () => Promise<AutoUpdateOffer>;
@@ -128,6 +166,9 @@ interface AutoUpdateDeps {
     readonly host: (fresh: boolean) => Promise<string | undefined>;
     // The swap relayed to the machine, as the Update button relays it (device-reports.ts manageDeviceSandbox).
     readonly relay: (host: string, flow: DeviceSandboxFlow) => AsyncIterable<DeviceFlowLine>;
+    // Tells the machine's `ic` what is quiet, just before the update is handed over, and takes that back when it did not happen
+    // (switch-in-place.ts offerSwitch). Absent where no program is switched.
+    readonly tellQuiet?: (quiet: SwitchQuiet | undefined) => Promise<void>;
     readonly restartResume: RestartResume;
     // Whether the owner's guardrails ask before this sandbox restarts (`sandbox.restart`), read at each look: then the
     // update waits for a person's press however quiet the sandbox is (2026-12-19, "Secure keeps asking"). Absent, never.
@@ -171,15 +212,28 @@ const appliedOf = (policy: UpdatePolicy, offer: AutoUpdateOffer): AutoUpdate["la
         ? policy.applied
         : undefined;
 
-const updateTarget = async (deps: AutoUpdateDeps, stopped: () => boolean): Promise<{ version: string; host: string } | undefined> => {
-    const version = takeableVersion(await deps.offer());
-    if (stopped()) {return undefined;}
-    if (version === undefined) {throw new Error("There is no downloaded update to take right now.");}
+const updateTarget = async (deps: AutoUpdateDeps, stopped: () => boolean): Promise<{ taking: Taking; host: string } | undefined> => {
+    const taking = takingOf(await deps.offer(), Date.now());
+    if (stopped()) {
+        return undefined;
+    }
+    if (taking === undefined) {
+        throw new Error("There is no downloaded update to take right now.");
+    }
     const host = await deps.host(true);
-    if (stopped()) {return undefined;}
-    if (host === undefined) {throw new Error("The machine that runs this sandbox is not connected, so nothing here can ask it to update.");}
-    return { version, host };
+    if (stopped()) {
+        return undefined;
+    }
+    if (host === undefined) {
+        throw new Error("The machine that runs this sandbox is not connected, so nothing here can ask it to update.");
+    }
+    return { taking, host };
 };
+
+const reasonOf = ({ way, version }: Taking): string =>
+    way === "restart"
+        ? "the restart that brings what earlier updates left for one: nothing here would feel it"
+        : `update when quiet, to ${version}: nothing here would feel the restart`;
 
 type Phase = "idle" | "waiting" | "countdown" | "updating";
 
@@ -188,6 +242,8 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
     let phase: Phase = "idle";
     let enabled = true;
     let version: string | undefined;
+    let way: Taking["way"] | undefined;
+    let waits: RestartWaits | undefined;
     let waitingSince = 0;
     let holds: AutoUpdateHold[] = [];
     let startsAt: number | undefined;
@@ -210,6 +266,8 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         ...opt("pausedUntil", pausedUntil),
         ...opt("failure", failure?.message),
         ...opt("lastApplied", lastApplied),
+        ...opt("way", deps.tellQuiet === undefined ? undefined : way),
+        ...opt("waits", waits),
     });
     const publish = (): void => {
         const next = JSON.stringify(snapshot());
@@ -254,13 +312,20 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         publish();
         // The retry lapses with no event, and the look that handed the update over left the poll off.
         pace();
-        await deps.policy.applied(undefined).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: the update that did not happen could not be forgotten"));
+        await deps.policy
+            .applied(undefined)
+            .catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: the update that did not happen could not be forgotten"));
+        await deps
+            .tellQuiet?.(undefined)
+            .catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: the machine could not be told that the moment has passed"));
     };
 
     // Hands the machine the update, as the Update button would. A stream that just stops is the cutover: this process is
     // about to be stopped, and the next boot resumes what the restart cut. One that answers in words did not restart.
-    const apply = async (target: string, host: string): Promise<void> => {
-        if (stopped) {return;}
+    const apply = async (taking: Taking, host: string, quiet: SwitchQuiet | undefined): Promise<void> => {
+        if (stopped) {
+            return;
+        }
         clearCountdown();
         phase = "updating";
         holds = [];
@@ -269,10 +334,16 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         let answered = false;
         let words: string | undefined;
         try {
-            await deps.policy.applied({ at, to: target });
-            if (stopped) {return;}
-            deps.logger.info({ host, version: target }, "auto-update: nothing here would feel the restart, the machine updates this sandbox now");
-            await deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: `update when quiet, to ${target}: nothing here would feel the restart` });
+            await deps.policy.applied(taking.way === "restart" ? undefined : { at, to: taking.version });
+            await deps.tellQuiet?.(quiet);
+            if (stopped) {
+                return;
+            }
+            deps.logger.info(
+                { host, version: taking.version, way: taking.way, quiet },
+                "auto-update: nothing here would feel the restart, the machine updates this sandbox now",
+            );
+            await deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: reasonOf(taking) });
             for await (const line of askedRestart(deps.restartResume, at, deps.relay(host, { op: "update", slug: deps.slug }))) {
                 if (line.kind !== "line") {
                     answered = true;
@@ -306,24 +377,41 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         // Read back only once it is the version that runs: an update that never came up says so through the host's own
         // outcome, and must not read as one taken by itself.
         lastApplied = appliedOf(policy, offer);
-        const target = enabled ? takeableVersion(offer) : undefined;
-        if (target === undefined) {
+        waits = offer.waits;
+        const taking = enabled ? takingOf(offer, now()) : undefined;
+        if (taking === undefined) {
             clearCountdown();
             phase = "idle";
             version = undefined;
+            way = undefined;
             holds = [];
             publish();
             return;
         }
         // A new release is a fresh start: its own wait, and none of the last one's failures.
-        if (target !== version) {
-            version = target;
-            waitingSince = now();
-            failure = undefined;
+        if (taking.version !== version || taking.way !== way) {
+            // A release that turned out to take a new container is still the same release, and waits from when it came.
+            if (taking.version !== version) {
+                waitingSince = now();
+                failure = undefined;
+            }
+            ({ version, way } = taking);
         }
         const [activity, host] = await Promise.all([deps.activity(), hostNow()]);
-        if (stopped) {return;}
-        holds = holdsOf({ activity, breaking: offer.breaking, asks: deps.asks?.(), pausedUntil, host, retryAt: failure?.retryAt, waitingSince, now: now() });
+        if (stopped) {
+            return;
+        }
+        holds = holdsOf({
+            activity,
+            breaking: offer.breaking,
+            asks: deps.asks?.(),
+            pausedUntil,
+            host,
+            retryAt: failure?.retryAt,
+            waitingSince,
+            now: now(),
+            way: taking.way,
+        });
         if (holds.length > 0 || host === undefined) {
             clearCountdown();
             phase = "waiting";
@@ -341,7 +429,9 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         }
         // A timer may fire a hair early; the moment is the moment.
         if (now() >= startsAt - TIMER_SLACK_MS) {
-            void apply(target, host).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: handing the update to the machine failed"));
+            void apply(taking, host, quietOf(taking, activity, now())).catch((error: unknown) =>
+                deps.logger.warn({ err: error }, "auto-update: handing the update to the machine failed"),
+            );
             return;
         }
         publish();
@@ -379,9 +469,12 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
                     const target = await updateTarget(deps, () => stopped);
                     if (target === undefined) {return snapshot();}
                     // A person asked: no countdown, no hold, and none of the last try's wait.
-                    version = target.version;
+                    ({ version, way } = target.taking);
                     failure = undefined;
-                    void apply(target.version, target.host).catch((error: unknown) => deps.logger.warn({ err: error }, "auto-update: taking the update now failed"));
+                    // Nothing is said to be quiet: a person's press takes whatever the update takes.
+                    void apply(target.taking, target.host, undefined).catch((error: unknown) =>
+                        deps.logger.warn({ err: error }, "auto-update: taking the update now failed"),
+                    );
                     return snapshot();
                 }
                 await look().finally(pace);

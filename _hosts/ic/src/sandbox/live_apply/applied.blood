@@ -31,6 +31,8 @@ pub struct Applied {
     /// The base image the build was made on, by id, when a live update moved it: what the container runs on now, for
     /// the rollback pin and the next update's "already current", where its own image names the old one.
     base_id: Option<str> = .None
+    /// The program netd switched the container to, by its folder's name: what netd goes back from, which it does without ic.
+    program: Option<str> = .None
     /// When, in epoch milliseconds.
     at: u64 = 0
 }
@@ -44,6 +46,7 @@ fn serialize(applied: Applied) -> str {
         ("hash", applied.hash.clone()),
         ("from_image", applied.from_image.clone()),
         ("base_id", applied.base_id.clone()),
+        ("program", applied.program.clone()),
     ] {
         if value is .Some(said) { text.push("$key=$said\n") }
     }
@@ -65,6 +68,7 @@ fn parse(text: str) -> Option<Applied> {
             "hash" => applied.hash = filled,
             "from_image" => applied.from_image = filled,
             "base_id" => applied.base_id = filled,
+            "program" => applied.program = filled,
             "at" => applied.at = ic.util.number(value) ?? 0,
             _ => (),
         }
@@ -105,11 +109,21 @@ pub fn forget(slug: str) needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } {
     ic.docker.quiet(["exec", "-u", "0", ic.sandbox.container_of(slug), "rm", "-f", "$VOLUME_DIR/$VOLUME_NAME"])
 }
 
+/// Makes the record say what the container runs after netd went back: the build of the program before, or nothing for the image's own.
+pub fn follow(slug: str, container: str) needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    match (try build_in(slug, container)) {
+        .Ok(.Some(applied)) => { let _ = (try write(slug, applied)).is_ok() },
+        .Ok(.None) => forget(slug),
+        // Read again, and corrected again, by whoever asks next.
+        .Err(_) => {},
+    }
+}
+
 /// The build put into this very container (the sandbox's container, or the one a swap parked), while it is still on this
 /// machine; `.None` when it runs the image it was made from, which every container a recreate made since does. Refused
 /// where neither can be told, or a recreate would put the container back onto the older build.
 pub fn of_container(slug: str, container: str) -> Option<Applied>
-    needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
     try { build_in(slug, container)? } catch {
         e => fail ic.Fail { said: "${e.said}, so nothing was changed. Run it again once docker answers." },
@@ -118,7 +132,7 @@ pub fn of_container(slug: str, container: str) -> Option<Applied>
 
 /// [[of_container]] for a caller that has another way on: the failure is only the reason, without a full stop.
 pub fn build_in(slug: str, container: str) -> Option<Applied>
-    needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
     let id = try { ic.docker.container_read(container, "{{.Id}}")? } catch { e => fail untold(container, e.said) }
     let .Some(id) = id else { return .None }
@@ -135,6 +149,15 @@ pub fn build_in(slug: str, container: str) -> Option<Applied>
         if !holds_for(found, id.trim()) { return .None }
     }
     let .Some(applied) = found else { return .None }
+    // netd may have gone back since from the program this record is about, and then another build runs, or the image's own.
+    if applied.program is .Some(program) {
+        let other = try { ic.sandbox.switching.other_than(container, program)? } catch { e => fail untold(container, e.said) }
+        if other is .Some(runs) {
+            let .Some(marker) = runs else { return .None }
+            let .Some(actual) = ic.sandbox.live_apply.applied_from(marker, container) else { return .None }
+            applied = actual
+        }
+    }
     if on_machine(container, applied.image_id)? { .Some(applied) } else { .None }
 }
 
@@ -158,7 +181,7 @@ priv fn untold(container: str, why: str) -> ic.Fail {
 /// The builds live applies put into this sandbox's containers, its own and one a swap parked: what tidy keeps, and what
 /// a build must not take with it. Refused where they cannot be read: a tidy that took that for none would remove the
 /// image a container runs on.
-pub fn kept(slug: str) -> Vec<Applied> needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+pub fn kept(slug: str) -> Vec<Applied> needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     let all: Vec<Applied> = []
     for container in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
         if of_container(slug, container)? is .Some(applied) { all.push(applied) }

@@ -50,10 +50,10 @@ const daemon = (manner: "plain" | "asks", holder: string = HOLDER): ChildProcess
 const text = (name: string): Promise<string> => readFile(join(dir, name), "utf8").catch(() => "");
 const saidSoFar = async (): Promise<number> => (await text(`held-${RUN}/out.log`)).split('"type":"assistant"').length - 1;
 
-const kill9 = async (child: ChildProcess): Promise<void> => {
+const end = async (child: ChildProcess, signal: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> => {
     left = JSON.parse(await text(`held/${RUN}.json`)) as HeldRecord;
     const gone = once(child, "exit");
-    child.kill("SIGKILL");
+    child.kill(signal);
     await gone;
     expect(stillRuns(left.holder)).toBe(true);
 };
@@ -84,7 +84,7 @@ describe("an agent whose daemon is killed", () => {
         for (const from of [4, 14, 26]) {
             const child = daemon("plain");
             await waitFor(async () => expect(await saidSoFar()).toBeGreaterThanOrEqual(from), SETTLES);
-            await kill9(child);
+            await end(child);
         }
         await finish();
         await goesToItsEnd(daemon("plain"));
@@ -94,10 +94,18 @@ describe("an agent whose daemon is killed", () => {
         expect(taken.at(-1)).toBeGreaterThan(0);
     });
 
+    test.skipIf(!built.runs)(built.title("goes on where its daemon stops in order, though the SDK ends what it started then"), async () => {
+        const child = daemon("plain");
+        await waitFor(async () => expect(await saidSoFar()).toBeGreaterThanOrEqual(4), SETTLES);
+        await end(child, "SIGTERM");
+        await finish();
+        await goesToItsEnd(daemon("plain"));
+    });
+
     test.skipIf(!built.runs)(built.title("waits with its question for a daemon that asks it again, and is answered once"), async () => {
         const child = daemon("asks");
         await waitFor(async () => expect(await text("daemon.log")).toContain("asked"), SETTLES);
-        await kill9(child);
+        await end(child);
         await finish();
         const next = daemon("asks");
         await waitFor(async () => expect((await text("daemon.log")).split("asked")).toHaveLength(3), SETTLES);
@@ -108,7 +116,7 @@ describe("an agent whose daemon is killed", () => {
     test.skipIf(!built.runs)(built.title("is gone on with from its logs where it ended while no daemon was there"), async () => {
         const child = daemon("plain");
         await waitFor(async () => expect(await saidSoFar()).toBeGreaterThanOrEqual(3), SETTLES);
-        await kill9(child);
+        await end(child);
         await finish();
         await waitFor(async () => expect((await stat(join(dir, `held-${RUN}/exit`))).size).toBeGreaterThan(0), SETTLES);
         // The holder waits for a daemon; one taken away meanwhile leaves the logs alone to tell.

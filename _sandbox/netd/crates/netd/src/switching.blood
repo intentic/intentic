@@ -1,0 +1,537 @@
+/// THE PROGRAM SWITCHED TO WITHOUT A NEW CONTAINER (2026-12-31). A release that changes only Intentic's own program (the daemon, its
+/// extensions, its command line programs) is put beside the running one by `ic`, whole, in a folder of its own:
+///
+///     programs/<id>/program.json   what netd starts it with, written last: a folder without one is no program
+///     programs/image/              the program the container was created with
+///     programs/current             a link to the one that runs, which the commands on PATH lead through
+///     programs/ask.json            `ic` asks for a switch
+///     programs/taken.json          the ask while netd carries it out
+///     programs/switch.json         what became of the last one, and which program runs
+///     programs/refused.json        why an ask was not taken up
+///
+/// netd then ends the daemon without stopping anything else the container runs, points `current` at the new program, starts it, and
+/// watches it. It goes back to the program before by itself:
+///
+/// - when the new one ends `STRIKES` times before it is ready, hangs, says a step of its start is overdue for `OVERDUE_FOR`, or is not
+///   ready within `OPENS_WITHIN`;
+/// - when it opened and then, in its first hours, crashes as often as `Switch.exited` allows.
+///
+/// Every step is on the container's disk before it is taken, so a container that is stopped or cut off anywhere starts the program its
+/// `current` names and goes on with the trial it was in. A trial that never got as far as `current` never began. A program whose
+/// folder is broken is not started: the one before is, or the image's. netd says each of these on one line of its log.
+///
+/// netd switches only while the daemon of now has said that it may (`WORD_FILE`, written at its start), and never with compiled trees
+/// mounted from a checkout, whose way back is `netd.fallback`'s.
+///
+/// Everything here reads or writes the disk, so it belongs on the clerk's thread, but for `begin`.
+namespace netd.switching
+
+/// The one version of the files here. They live and die with the container, and so does the netd that reads them.
+priv const FORMAT: u64 = 1
+
+pub const IMAGE: str = "image"
+priv const CURRENT: str = "current"
+priv const PROGRAM_FILE: str = "program.json"
+priv const ASK_FILE: str = "ask.json"
+priv const TAKEN_FILE: str = "taken.json"
+priv const SWITCH_FILE: str = "switch.json"
+priv const REFUSED_FILE: str = "refused.json"
+/// Room `ic` leaves here, given up for going back on a full disk.
+priv const RESERVE_FILE: str = "reserve"
+
+/// In the run directory: the daemon's word that its program may be switched. Gone before each start, so that it is always the word of
+/// the daemon that runs.
+pub const WORD_FILE: str = "switch.json"
+
+/// Told to every daemon this netd can switch. An older netd says nothing.
+pub const SWITCHES_ENV: str = "INTENTIC_NETD_SWITCHES"
+
+/// Told to a daemon that runs because the program after it was given up: what happened, as JSON (`Back`).
+pub const SWITCHED_BACK_ENV: str = "INTENTIC_SWITCHED_BACK"
+
+/// Ends before it is ready that give a program up.
+const STRIKES: u64 = 3
+/// Once it opened: this many within ten minutes, or that many within its first hours.
+const STRIKES_CLOSE: u64 = 3
+const CLOSE_MS: u64 = 10 * 60 * 1000
+const STRIKES_APART: u64 = 6
+/// Less than the day `ic` watches an update for, so that it hears of every going back.
+const WATCHED_MS: u64 = 20 * 60 * 60 * 1000
+
+/// Starts without ever being ready, those cut off with the container counted too.
+const STARTS_MOST: u64 = 6
+
+/// More than any of a program's own files holds.
+priv const FILE_MOST: u64 = 8 * 1024 * 1024
+
+/// How long a program may take to be ready. As long as `ic` waits for a recreated container and its state conversions.
+pub const OPENS_WITHIN: u64 = 15 * netd.span.MINUTE
+
+/// How long a start may say that one of its steps is past its time. Each step's time is its own, and the daemon's to set.
+pub const OVERDUE_FOR: u64 = netd.span.MINUTE
+
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(rename_all: "camelCase")
+pub enum State {
+    /// Started, and not ready yet.
+    Trying
+    /// Ready, and watched for its first hours.
+    Opened
+    /// It stays.
+    Kept
+    /// Given up: the program before runs.
+    Back
+    /// It never came to the switch.
+    Dropped
+    /// An update that replaces the image's own files came after it.
+    Superseded
+}
+
+/// The last switch, and which program runs.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Switch {
+    pub format: u64
+    /// Which update asked for it, by the time `ic` gave it.
+    pub at: u64
+    pub id: str
+    pub from: str
+    pub running: str
+    pub state: State
+    pub began: u64
+    @jsonx.Json(omit: true) pub opened_at: Option<u64> = .None
+    pub starts: u64 = 0
+    /// When it ended without being asked to. Epoch milliseconds, like every time here.
+    @jsonx.Json(default: true) pub strikes: Vec<u64> = []
+    @jsonx.Json(omit: true) pub why: Option<str> = .None
+}
+
+/// The rule: another start. Why the program is given up instead, when it is.
+fn Switch.started(mut s: Switch) -> Option<str> {
+    if s.state != .Trying { return .None }
+    s.starts += 1
+    if s.starts > STARTS_MOST { .Some("it was started $STARTS_MOST times and was never ready") } else { .None }
+}
+
+/// The rule: it ended without being asked to, or could not be started.
+fn Switch.exited(mut s: Switch, now: u64) -> Option<str> {
+    match s.state {
+        .Trying => {
+            s.strikes.push(now)
+            if s.strikes.len() < STRIKES { return .None }
+            .Some("it ended $STRIKES times before it was ready")
+        },
+        .Opened => {
+            if s.has_stayed(now) {
+                s.state = .Kept
+                return .None
+            }
+            s.strikes.push(now)
+            let close: u64 = [at for at in s.strikes if now.saturating_sub(at) <= CLOSE_MS].len()
+            if close >= STRIKES_CLOSE { return .Some("it started and then crashed $STRIKES_CLOSE times within ten minutes") }
+            if s.strikes.len() >= STRIKES_APART { return .Some("it started and then crashed $STRIKES_APART times in its first hours") }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// The rule: it is ready. What came before that no longer counts.
+fn Switch.opened(mut s: Switch, now: u64) -> bool {
+    if s.state != .Trying { return false }
+    s.state = .Opened
+    s.opened_at = .Some(now)
+    s.strikes.clear()
+    true
+}
+
+priv fn Switch.has_stayed(s: Switch, now: u64) -> bool { if s.opened_at is .Some(at) { now.saturating_sub(at) > WATCHED_MS } else { false } }
+
+/// How closely the loop watches a start.
+@derive(Copy, Eq, Show)
+pub enum Trial {
+    None
+    /// Until it is ready.
+    Trying
+    /// It was ready once, and is in its first hours.
+    Watched
+}
+
+fn Switch.trial(s: Switch, now: u64) -> Trial {
+    match s.state {
+        .Trying => .Trying,
+        .Opened => if s.has_stayed(now) { .None } else { .Watched },
+        _ => .None,
+    }
+}
+
+/// One program, as `ic` writes it down.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Program {
+    pub format: u64
+    pub id: str
+    /// The release, for a person.
+    @jsonx.Json(omit: true) pub version: Option<str> = .None
+    /// The daemon's module, an absolute path.
+    pub main: str
+    /// `NAME=value` each, beside netd's own.
+    @jsonx.Json(default: true) pub environment: Vec<str> = []
+    /// Files of its own that are read where they lie and as no link: the product's skills, git's attributes. Absolute, each in the
+    /// program's folder under the same path. netd puts them in their place before every start.
+    @jsonx.Json(default: true) pub files: Vec<str> = []
+    /// What the update marker says while it runs, as the daemon and `ic` read it. None leaves none.
+    @jsonx.Json(omit: true) pub marker: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Ask { format: u64, at: u64, id: str }
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Refused { at: u64, why: str }
+
+/// What a daemon is told that runs because the program after it was given up.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Back {
+    pub at: u64
+    @jsonx.Json(omit: true) pub from: Option<str>
+    @jsonx.Json(omit: true) pub to: Option<str>
+    pub why: str
+}
+
+/// The marker's own words that matter here.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Marker {
+    @jsonx.Json(omit: true) at: Option<u64> = .None
+    @jsonx.Json(omit: true) state: Option<str> = .None
+}
+
+/// Where all this is.
+pub struct Paths {
+    pub programs: str
+    pub marker: str
+    pub word: str
+    /// In front of the places of a program's own files: nothing, but in a test.
+    pub root: str = ""
+}
+
+pub fn Paths.ask(p: Paths) -> str { netd.files.join(p.programs, ASK_FILE) }
+priv fn Paths.of(p: Paths, name: str) -> str { netd.files.join(p.programs, name) }
+
+pub struct Switching {
+    priv paths: Paths
+    priv records: netd.records.Records
+    priv switch: Option<Switch> = .None
+    /// The program that runs, when the disk took no word of it.
+    priv running: Option<str> = .None
+    priv pending: Option<Ask> = .None
+    priv settled: bool = false
+}
+
+pub fn Switching.new(move paths: Paths, move records: netd.records.Records) -> Switching needs { std.sys.Fs } {
+    let read: Option<Switch> = read_as<Switch>(paths.of(SWITCH_FILE))
+    Switching { switch: read, paths, records }
+}
+
+priv fn read_as<T: jsonx.Json>(path: str) -> Option<T> needs { std.sys.Fs } {
+    let text: str = netd.files.text(path)?
+    (try jsonx.decode<T>(text)).ok()
+}
+
+/// What a start runs before the clerk was ever asked, and whenever it does not answer in time: the program `current` names. None in a
+/// container that was never switched. An ask from before this netd ran is forgotten, as is what a daemon before it said.
+pub fn begin(paths: Paths, arguments: Vec<std.bytes.Bytes>) -> Option<netd.fallback.Launch> needs { std.sys.Fs } {
+    for path in [paths.ask(), paths.of(TAKEN_FILE), paths.word.clone()] { let _ = try std.sys.Fs.remove(path) }
+    let id: str = named(paths)?
+    .Some(line_of(load(paths, id)?, arguments))
+}
+
+/// The program `current` names.
+priv fn named(paths: Paths) -> Option<str> needs { std.sys.Fs } {
+    let id: str = (try std.sys.Fs.read_link(paths.of(CURRENT))).ok()?
+    if is_plain(id) { .Some(id) } else { .None }
+}
+
+/// A folder's name and nothing more.
+priv fn is_plain(id: str) -> bool { id.len() > 0 && !id.starts_with(".") && !id.contains("/") && id != CURRENT }
+
+/// A program that is there whole, as far as its own word and its main module go.
+priv fn load(paths: Paths, id: str) -> Option<Program> needs { std.sys.Fs } {
+    let program: Program = read_as<Program>("${paths.of(id)}/$PROGRAM_FILE")?
+    if program.format != FORMAT || program.id != id || !program.main.starts_with("/") { return .None }
+    let main: std.sys.Stat = (try std.sys.Fs.stat(program.main)).ok()?
+    if main.kind is .File && main.len > 0 { .Some(program) } else { .None }
+}
+
+/// The command line with the program's own module in place of the image's: the first argument past the interpreter that is no option.
+priv fn line_of(program: Program, arguments: Vec<std.bytes.Bytes>) -> netd.fallback.Launch {
+    let line: Vec<std.bytes.Bytes> = []
+    let placed: bool = false
+    for i in 0..arguments.len() {
+        let text: str = std.text.from_utf8_lossy(arguments[i].view_of())
+        if i == 0 || placed || text.starts_with("-") {
+            line.push(arguments[i].clone())
+            continue
+        }
+        let main: std.bytes.Bytes = std.bytes.Bytes.new()
+        main.push_str(program.main)
+        line.push(move main)
+        placed = true
+    }
+    netd.fallback.Launch { arguments: line, environment: program.environment.clone() }
+}
+
+/// `ic` left an ask. True when the daemon is to be ended for it; the next start then runs what was asked for.
+pub fn Switching.asked(mut s: Switching, mounted: bool) -> bool needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let taken: str = s.paths.of(TAKEN_FILE)
+    // Taken in one step: `ic` takes back an ask nobody took by removing it, and only one of the two can.
+    if (try std.sys.Fs.rename(s.paths.ask(), taken)) is .Err(_) { return false }
+    let read: Option<Ask> = read_as<Ask>(taken)
+    let .Some(ask) = read else {
+        std.Log.warn("an update asked for a switch in words this netd does not know")
+        let _ = try std.sys.Fs.remove(taken)
+        return false
+    }
+    if s.refusal(ask, mounted) is .Some(why) {
+        std.Log.warn("not switching to the program an update asked for", [.Str("program", ask.id), .Str("why", why)])
+        let _ = s.write(REFUSED_FILE, jsonx.encode(Refused { at: ask.at, why }))
+        let _ = try std.sys.Fs.remove(taken)
+        return false
+    }
+    std.Log.info("switching to another program: the daemon ends for it, and nothing else does", [.Str("program", ask.id)])
+    s.pending = .Some(ask)
+    true
+}
+
+priv fn Switching.refusal(s: Switching, ask: Ask, mounted: bool) -> Option<str> needs { std.sys.Fs } {
+    if ask.format != FORMAT { return .Some("the ask is in a format this netd does not know") }
+    if mounted { return .Some("the daemon runs compiled trees mounted from a checkout") }
+    if (try std.sys.Fs.exists(s.paths.word)) != .Ok(true) { return .Some("the running daemon does not allow it") }
+    if !is_plain(ask.id) || load(s.paths, ask.id) is .None { return .Some("the program is not there whole") }
+    if s.pending is .Some(_) { return .Some("another switch is under way") }
+    if s.switch is .Some(last) && last.state == .Trying { return .Some("the last program switched to is not ready yet") }
+    if named(s.paths) == .Some(ask.id.clone()) { return .Some("it runs already") }
+    .None
+}
+
+/// How this start goes: what was asked for is switched to first.
+pub fn Switching.launch(mut s: Switching, arguments: Vec<std.bytes.Bytes>) -> netd.fallback.Launch needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    s.settle()
+    let pending: Option<Ask> = std.mem.take(mut s.pending)
+    if pending is .Some(ask) {
+        s.switch_to(ask)
+        // Whoever finds none knows that the switch file has the whole of it.
+        let _ = try std.sys.Fs.remove(s.paths.of(TAKEN_FILE))
+    }
+    if s.switch.clone() is .Some(trying) && trying.state == .Trying {
+        let next: Switch = trying.clone()
+        let given_up: Option<str> = next.started()
+        s.note(next)
+        if given_up is .Some(why) { s.go_back(why) }
+    }
+    let .Some(program) = s.runs() else { return netd.fallback.Launch { arguments: arguments.clone() } }
+    s.lay_marker(program)
+    s.lay_files(program)
+    let launch: netd.fallback.Launch = line_of(program, arguments)
+    if s.switch.clone() is .Some(last) {
+        launch.trial = last.trial(netd.records.now_ms())
+        if last.state == .Back && last.running == program.id {
+            let given: Option<str> = if load(s.paths, last.id) is .Some(gone) { gone.version.clone() } else { .None }
+            let back: Back = Back { at: last.at, from: given, to: program.version.clone(), why: (last.why ?? "it did not start").clone() }
+            launch.environment.push("$SWITCHED_BACK_ENV=${jsonx.encode(back)}")
+        }
+    }
+    launch
+}
+
+/// Once, before the first start: what a container that was cut off left half done.
+priv fn Switching.settle(mut s: Switching) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    if s.settled { return }
+    s.settled = true
+    let .Some(last) = s.switch.clone() else { return }
+    if last.state == .Trying && named(s.paths) != .Some(last.id.clone()) {
+        std.Log.warn("the container was cut off before a switch: it goes on with the program it had", [.Str("program", last.from)])
+        s.note(Switch { state: .Dropped, running: last.from.clone(), why: .Some("the container stopped before the switch"), ..last.clone() })
+    }
+}
+
+/// The program to start: the one of now, else the one before it, else the image's. None is the command as it was given.
+priv fn Switching.runs(mut s: Switching) -> Option<Program> needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let now: Option<str> = if s.running is .Some(id) { .Some(id.clone()) } else { named(s.paths) }
+    let .Some(id) = now else { return .None }
+    if s.takes_in_place(id) { return .None }
+    if load(s.paths, id) is .Some(program) { return .Some(program) }
+    // Never silently another one.
+    let before: str = if s.switch is .Some(last) && last.id == id { last.from.clone() } else { IMAGE.clone() }
+    for other in [before, IMAGE.clone()] {
+        if other == id { continue }
+        let .Some(program) = load(s.paths, other) else { continue }
+        std.Log.error("the program this container was switched to is not there whole: starting the one before it", [.Str("program", id), .Str("starting", other)])
+        s.end_at(other, .Back, "its files are not there whole")
+        return .Some(program)
+    }
+    std.Log.error("neither the program this container was switched to nor the one before it is there whole: starting the image's own", [.Str("program", id)])
+    .None
+}
+
+/// Whether an update that replaces files in place came after the program of now: then the image's own files are the newer release. An
+/// older `ic` updates that way, and so does one in a sandbox where switching is off. The marker it left stays with those files.
+priv fn Switching.takes_in_place(mut s: Switching, id: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let program: Program = load(s.paths, id) ?? return false
+    let laid: str = netd.files.text(s.paths.marker) ?? return false
+    let marker: Marker = (try jsonx.decode<Marker>(laid)).ok() ?? return false
+    let own: Marker = (try jsonx.decode<Marker>(program.marker ?? "{}")).ok() ?? Marker {}
+    if marker.state != .Some("done") || (marker.at ?? 0) <= (own.at ?? 0) { return false }
+    // The marker of a program that was given up says nothing of the image's files.
+    if s.switch is .Some(last) && marker.at == .Some(last.at) { return false }
+    std.Log.info("an update replaced the image's own files after this program was switched to: starting those")
+    if s.switch.clone() is .Some(last) { s.note(Switch { state: .Superseded, running: IMAGE.clone(), why: .Some("an update replaced the image's own files"), ..last.clone() }) }
+    // The container is one that was never switched again: the update put every command and file in its place, and the next switch makes
+    // the image's program anew from those.
+    s.running = .None
+    if (try std.sys.Fs.remove(s.paths.of(CURRENT))) is .Err(why) { std.Log.error("the program before could not be forgotten", [.Str("error", netd.native.worded_io(why))]) }
+    true
+}
+
+/// Every step on the disk before the next. A switch that cannot be written down does not happen.
+priv fn Switching.switch_to(mut s: Switching, ask: Ask) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let from: str = named(s.paths) ?? IMAGE
+    let .Some(program) = load(s.paths, ask.id) else {
+        let _ = s.write(REFUSED_FILE, jsonx.encode(Refused { at: ask.at, why: "the program is not there whole" }))
+        return
+    }
+    let next: Switch = Switch { format: FORMAT, at: ask.at, id: ask.id.clone(), from: from.clone(), running: ask.id.clone(), state: .Trying, began: netd.records.now_ms() }
+    if !s.write(SWITCH_FILE, jsonx.encode(next)) {
+        let _ = s.write(REFUSED_FILE, jsonx.encode(Refused { at: ask.at, why: "the switch could not be written down" }))
+        return
+    }
+    s.switch = .Some(next.clone())
+    s.lay_marker(program)
+    if s.point_at(ask.id) {
+        s.running = .None
+        return
+    }
+    std.Log.error("the switch could not be made: the daemon starts on the program it had", [.Str("program", from)])
+    s.note(Switch { state: .Dropped, running: from.clone(), why: .Some("the switch could not be made"), ..next })
+    if load(s.paths, from) is .Some(old) { s.lay_marker(old) }
+}
+
+/// The program ended without being asked to, or could not be started. `stuck`: it was killed for being stuck, which nothing but going
+/// back mends before it is ready.
+pub fn Switching.exited(mut s: Switching, stuck: bool) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(last) = s.switch.clone() else { return }
+    let next: Switch = last.clone()
+    let given_up: Option<str> = next.exited(netd.records.now_ms())
+    if given_up is .None && stuck && last.state == .Trying { given_up = .Some("it hung before it was ready") }
+    if next != last { s.note(next) }
+    if given_up is .Some(why) { s.go_back(why) }
+}
+
+/// The program is ready.
+pub fn Switching.opened(mut s: Switching) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(last) = s.switch.clone() else { return }
+    let next: Switch = last.clone()
+    if !next.opened(netd.records.now_ms()) { return }
+    std.Log.info("the program switched to is ready: it is gone back from if it keeps crashing in its first hours", [.Str("program", next.id)])
+    s.note(next)
+}
+
+/// Gives the program up for the one before it, which the next start runs. Works on a full disk too: what cannot be written down is
+/// kept in memory for as long as this netd runs.
+pub fn Switching.go_back(mut s: Switching, why: str) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(last) = s.switch.clone() else { return }
+    if last.state != .Trying && last.state != .Opened { return }
+    let to: str = if load(s.paths, last.from) is .Some(_) { last.from.clone() } else { IMAGE.clone() }
+    std.Log.error("giving up the program this container was switched to: the one before it starts again", [.Str("program", last.id), .Str("starting", to), .Str("why", why)])
+    s.records.append(netd.records.NETD_KILLS_FILE, WrittenBack { at: netd.records.now_ms(), kind: "switched-back", from: last.id.clone(), to: to.clone(), error: .Some(why.clone()) }, .None)
+    s.end_at(to, .Back, why)
+}
+
+/// A line of `netd-kills.jsonl`.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct WrittenBack { at: u64, kind: str, from: str, to: str, @jsonx.Json(omit: true) error: Option<str> }
+
+/// The last switch ends with `id` running.
+priv fn Switching.end_at(mut s: Switching, id: str, state: State, why: str) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let _ = try std.sys.Fs.remove(s.paths.of(RESERVE_FILE))
+    s.running = .Some(id.clone())
+    if s.point_at(id) { s.running = .None } else { std.Log.error("the program before could not be written down as the one that runs: it does while this netd does", [.Str("program", id)]) }
+    if s.switch.clone() is .Some(last) { s.note(Switch { state, running: id.clone(), why: .Some(why.clone()), ..last.clone() }) }
+}
+
+/// Points `current` at a program, in one step.
+priv fn Switching.point_at(s: Switching, id: str) -> bool needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let link: str = s.paths.of(CURRENT)
+    let next: str = "$link.next"
+    let _ = try std.sys.Fs.remove(next)
+    try {
+        std.sys.Fs.symlink(id, next)?
+        std.sys.Fs.rename(next, link)?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(s.paths.programs))?
+        true
+    } catch {
+        std.sys.IoError { kind, path } => {
+            std.Log.error("could not point at another program", [.Str("error", netd.native.worded_io(std.sys.io(kind, path)))])
+            named(s.paths) == .Some(id.clone())
+        },
+    }
+}
+
+/// Makes the update marker say what the program's own does.
+priv fn Switching.lay_marker(s: Switching, program: Program) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let laid: Option<str> = netd.files.text(s.paths.marker)
+    let refused: Option<std.sys.IoError> = match program.marker {
+        .Some(marker) => {
+            if laid is .Some(text) && text.trim() == marker.trim() { return }
+            put_whole(s.paths.marker, std.bytes.of_str("$marker\n"))
+        },
+        .None => {
+            if laid is .None { return }
+            (try std.sys.Fs.remove(s.paths.marker)).err()
+        },
+    }
+    if refused is .Some(why) { std.Log.warn("the update marker could not be written: the daemon may name the wrong release to go back to", [.Str("error", netd.native.worded_io(why))]) }
+}
+
+/// Puts the program's own files in their place, and takes away what only another program has. Each is replaced whole, and one that is
+/// right is left alone, so that a start after a cut-off one finishes what that began.
+priv fn Switching.lay_files(s: Switching, program: Program) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let refused: Option<std.sys.IoError> = .None
+    for path in program.files {
+        if !path.starts_with("/") { continue }
+        let .Some(own) = netd.files.bytes("${s.paths.of(program.id)}$path", FILE_MOST) else { continue }
+        if netd.files.bytes("${s.paths.root}$path", FILE_MOST) is .Some(laid) && std.slice.eq(laid.view_of(), own.view_of()) { continue }
+        if put_whole("${s.paths.root}$path", own.view_of()) is .Some(why) { refused = .Some(why) }
+    }
+    for entry in (try std.sys.Fs.list(s.paths.programs)).ok() ?? [] {
+        if entry.name == program.id || !is_plain(entry.name) { continue }
+        let .Some(other) = read_as<Program>("${s.paths.of(entry.name)}/$PROGRAM_FILE") else { continue }
+        for path in other.files { if path.starts_with("/") && !program.files.contains(path) { let _ = try std.sys.Fs.remove("${s.paths.root}$path") } }
+    }
+    if refused is .Some(why) { std.Log.warn("some of the program's files could not be put in their place: those of the program before stay", [.Str("error", netd.native.worded_io(why))]) }
+}
+
+priv fn Switching.note(mut s: Switching, switch: Switch) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let _ = s.write(SWITCH_FILE, jsonx.encode(switch))
+    s.switch = .Some(switch.clone())
+}
+
+priv fn Switching.write(s: Switching, name: str, text: str) -> bool needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(why) = put_whole(s.paths.of(name), std.bytes.of_str("$text\n")) else { return true }
+    std.Log.error("could not write down where a switch stands", [.Str("file", name), .Str("error", netd.native.worded_io(why))])
+    false
+}
+
+/// The whole of it or what was there before, whenever the machine stops.
+priv fn put_whole(path: str, bytes: [u8]) -> Option<std.sys.IoError> needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write(path, bytes.to_vec())?
+        .None
+    } catch { why => .Some(why) }
+}

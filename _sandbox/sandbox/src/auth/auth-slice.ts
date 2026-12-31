@@ -52,6 +52,7 @@ import {
     type PreviewGuards,
 } from "./previews/preview-guard.js";
 import { publicAddressOf } from "../env.config.js";
+import { lastingToken, PANEL_TOKEN_PATH, switchesHere } from "../seams/restart/switch-in-place.js";
 import { holdOwnDomain, type OwnDomainHolder } from "../store/platform/own-domain.js";
 import { authRootOf } from "../state-paths.js";
 
@@ -252,7 +253,7 @@ export const createAuthSlice = (
     return {
         wsTickets: createWsTickets(),
         mediaTickets: createMediaTickets(),
-        panelToken: randomBytes(32).toString("hex"),
+        panelToken: switchesHere(config) ? lastingToken(PANEL_TOKEN_PATH) : randomBytes(32).toString("hex"),
         agentToken: randomBytes(32).toString("hex"),
         controlTokens: minterBound(fileControlTokens(join(config.historyRoot, controlTokensDocument.path)), operatesSandbox(ownerStore, members)),
         doorTokens: fileDoorTokens(join(workspaceRoot, doorTokensDocument.path)),

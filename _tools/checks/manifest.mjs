@@ -81,6 +81,14 @@ export const CHECKS = [
         about: "every conversion the last release shipped in a stored document's history is still there, unchanged and in its place; new ones are appended",
     },
     {
+        id: "system-part",
+        reads: /^_sandbox\/sandbox\/(?:Dockerfile$|docker-entrypoint\.sh$|system-changes\.json$|image-packs\/|claude-policy\/)|^_sandbox\/netd\/|^_shared\/(?:awslc|jsonx|quic|reactor|relay)\/|^_tools\/blood\/|^_tools\/scripts\/image\/(?:compose-image-dockerfile|image-top|program-layout)\.mjs$|^_tools\/checks\/lib\/system-part\.mjs$/u,
+        file: "system-part.mjs",
+        needs: "checkout",
+        gate: "code",
+        about: "a change of what only a new sandbox container takes (tools, packs, start script, netd) is declared in system-changes.json, with whether the program needs it",
+    },
+    {
         id: "state-floor",
         reads: /\.(?:[cm]?[jt]s|vue|rs|blood|kt|swift|sh)$|^_sandbox\/sandbox\/src\/store\/generated\/state-shapes\.json$/u,
         file: "state-floor.mjs",

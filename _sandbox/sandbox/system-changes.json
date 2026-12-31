@@ -1,0 +1,18 @@
+{
+    "format": 1,
+    "inputs": {
+        "entrypoint": "206be8dc30c55a4e",
+        "netd": "a27de75d975db0ea",
+        "runtime": "07d5d510dd866b4b",
+        "tools": "0a80850f65e91c9b"
+    },
+    "changes": [
+        {
+            "revision": 1,
+            "date": "2026-12-31",
+            "why": "the first system part with an identity: netd can switch the program",
+            "needed": true,
+            "urgent": false
+        }
+    ]
+}

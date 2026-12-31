@@ -2,15 +2,25 @@ namespace ic.sandbox.staged
 
 test "the marker carries the staged builds plan when there is one" {
     let plan = r#"{"ok":true,"downgrade":false,"steps":[{"document":"settings.json","change":"renames a to b"}]}"#
-    let told = marker(.Some("1.320.0"), "stable", "img:1", 7, .Some(plan.clone()))
+    let told = marker(.Some("1.320.0"), "stable", "img:1", 7, .Some(plan.clone()), .None)
     assert told == "{\"version\":\"1.320.0\",\"channel\":\"stable\",\"image\":\"img:1\",\"at\":7,\"plan\":$plan}"
     assert ic.json.text(ic.fake.json(told), "/plan/steps/0/change") == .Some("renames a to b")
     // No plan, no key: the daemon reads the marker exactly as before.
-    assert marker(.None, "stable", "img:1", 7, .None) == r#"{"channel":"stable","image":"img:1","at":7}"#
+    assert marker(.None, "stable", "img:1", 7, .None, .None) == r#"{"channel":"stable","image":"img:1","at":7}"#
+}
+
+test "how the update goes in is said in keys of its own, and corrected without touching the rest" {
+    let told = marker(.Some("1.5.0"), "stable", "img:1", 7, .None, .Some(.Switch { later: .Some("2 \"changes\"") }))
+    let read = ic.fake.json(told)
+    assert ic.json.text(read, "/way") == .Some("switch")
+    assert ic.json.text(read, "/later") == .Some("2 \"changes\"")
+    let whole = ic.fake.json(marker(.None, "stable", "img:1", 7, .None, .Some(.Replace { why: "it is urgent" })))
+    assert ic.json.text(whole, "/way") == .Some("replace")
+    assert ic.json.text(whole, "/because") == .Some("it is urgent")
 }
 
 test "a plan that is not json is left out rather than breaking the marker" {
-    assert marker(.None, "stable", "img:1", 7, .Some("{not json")) == marker(.None, "stable", "img:1", 7, .None)
+    assert marker(.None, "stable", "img:1", 7, .Some("{not json"), .None) == marker(.None, "stable", "img:1", 7, .None, .None)
 }
 
 test "a version is read out of whatever shape the cli prints it in" {
@@ -40,7 +50,7 @@ test "a channel a user typed cannot break the marker open" {
     assert escape("core-stable") == "core-stable"
     assert escape("a\nb") == "ab"
     assert escape("\t\"é\"\u{1f}") == "\\\"é\\\""
-    assert ic.json.text(ic.fake.json(marker(.None, "a\"\\\n", "i", 1, .None)), "/channel") == .Some("a\"\\")
+    assert ic.json.text(ic.fake.json(marker(.None, "a\"\\\n", "i", 1, .None, .None)), "/channel") == .Some("a\"\\")
 }
 
 test "the offer goes through a rename and a container that will not take it stops nothing" {
@@ -48,9 +58,9 @@ test "the offer goes through a rename and a container that will not take it stop
         bounded.Script.on("docker exec -i c sh -c", bounded.refused(1, "container is not running"))
         let log = ic.fake.log()?
         defer log.close()
-        announce("c", .Some("1.2.3"), "stable", "img", .None, log)
+        announce("c", .Some("1.2.3"), "stable", "img", .None, .None, log)
         let sent = bounded.Script.ran()[0].cmd
         assert sent.args[5] == "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"
-        assert std.text.from_utf8_lossy(sent.input) == marker(.Some("1.2.3"), "stable", "img", 0, .None)
+        assert std.text.from_utf8_lossy(sent.input) == marker(.Some("1.2.3"), "stable", "img", 0, .None, .None)
     }
 }

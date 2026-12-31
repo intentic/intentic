@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { repoRoot } from "@intentic/constants/node";
+import { repoRoot } from "../../constants/src/node.mjs";
 import { imageTop, imageTopLabel, RUNTIME_STAGE } from "./image-top.mjs";
 
 const root = repoRoot(import.meta.url);

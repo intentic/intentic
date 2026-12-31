@@ -3,10 +3,12 @@
 /// came, and tells the loop through a `Post` what came of it.
 ///
 /// - the scribe writes down what Node said, what netd did to the daemon, and the vitals;
-/// - the clerk chooses the build Node starts with, and keeps the one that booted (`netd.fallback`);
+/// - the clerk chooses the build Node starts with, and keeps the one that booted (`netd.fallback`), or the program an update switched to
+///   (`netd.switching`);
 /// - the witness keeps what a stuck Node was doing before it is killed (`netd.evidence`);
 /// - the watcher counts the checkouts' changes (`netd.feed`), on a small loop of its own;
-/// - the keeper moves Node into its cgroup leaf and bounds the folder sync (`netd.cgroup`, `netd.synccap`);
+/// - the keeper moves Node into its cgroup leaf and bounds the folder sync (`netd.cgroup`, `netd.synccap`), and sees an update ask for a
+///   switch;
 /// - the guard frees memory when the sandbox runs out of it (`netd.memguard`).
 namespace netd.helpers
 
@@ -24,9 +26,14 @@ pub enum Errand {
     /// How is Node to be started?
     Launch { start: u64 }
     /// A start ended without being asked to, or never came about.
-    Exited { was_ready: bool }
+    Exited { was_ready: bool, stuck: bool }
     /// This build has been running long enough.
     Booted { build: netd.builds.Build }
+    /// An update may have asked for another program.
+    Asked
+    /// The program that was switched to is ready, or is to be given up.
+    Opened
+    GoBack { why: str }
 }
 
 /// Whom the witness looks at.
@@ -163,16 +170,25 @@ pub fn scribe(notes: std.sync.Channel<Note>, posts: std.sync.Channel<reactor.Pos
     let _ = post.send(.Written)
 }
 
-/// Runs the way back from a build that does not boot. `trees` are the mounted ones, none on a baked image, where nobody asks.
+/// Runs the way back from a build that does not boot, and the switch to another program. `trees` are the mounted ones, none on a baked
+/// image, where only a container that was switched asks how to start.
 pub fn clerk(errands: std.sync.Channel<Errand>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>, places: netd.startup.Places, run_dir: str, trees: Vec<str>, node: Vec<std.bytes.Bytes>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.Log, netd.native.Native } {
     let .Some(post) = take_post(posts) else { return }
     defer post.release()
     let fallback: netd.fallback.Fallback = netd.fallback.Fallback.new(trees, places.history, run_dir, netd.records.Records.in_dir(places.logs))
+    let switching: netd.switching.Switching = netd.switching.Switching.new(places.programs.clone(), netd.records.Records.in_dir(places.logs))
+    let mounted: bool = trees.len() > 0
     while (try errands.recv()).ok() is .Some(errand) {
         match errand {
-            .Launch { start } => { let _ = post.send(.Launched { start, launch: fallback.launch(node) }) },
-            .Exited { was_ready } => fallback.exited(was_ready),
+            .Launch { start } => { let _ = post.send(.Launched { start, launch: if mounted { fallback.launch(node) } else { switching.launch(node) } }) },
+            .Exited { was_ready, stuck } => if mounted { fallback.exited(was_ready) } else { switching.exited(stuck) },
             .Booted { build } => fallback.booted(build),
+            .Asked => if switching.asked(mounted) { let _ = post.send(.TurnOver) },
+            .Opened => switching.opened(),
+            .GoBack { why } => {
+                switching.go_back(why)
+                let _ = post.send(.TurnOver)
+            },
         }
     }
 }
@@ -244,13 +260,13 @@ priv fn node_of(node: std.sync.Atomic<u32>) -> Option<u32> {
 
 /// Keeps Node where it belongs, and mutagen's agent, which a device's folder sync starts here, in a leaf of its own with its disk and CPU
 /// bounded: only from the container's own daemon leaf, where the leaves it sits beside are the entrypoint's.
-pub fn keeper(node: std.sync.Atomic<u32>, ending: std.sync.Atomic<bool>, own: bool, leaves: Option<netd.cgroup.Leaves>, netd_pid: u32) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+pub fn keeper(node: std.sync.Atomic<u32>, ending: std.sync.Atomic<bool>, own: bool, leaves: Option<netd.cgroup.Leaves>, netd_pid: u32, ask: str, errands: std.sync.Channel<Errand>) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
     let govern: netd.cgroup.Govern = netd.cgroup.Govern.new(leaves, netd_pid)
     let caps: Vec<netd.synccap.Cap> = []
     if own && leaves is .Some(found) && netd.synccap.Cap.new(found) is .Some(cap) { caps.push(cap) }
     let sync_at: u64 = 0
-    // allow(product-polling): a cgroup's new members are told to nobody; looked at on a slow beat for as long as the sandbox
-    // runs.
+    // allow(product-polling): a cgroup's new members are told to nobody, nor is a file `ic` leaves from outside; looked at on a slow
+    // beat for as long as the sandbox runs.
     while !std.sync.Atomic.load(ending, .Acquire) {
         govern.look(node_of(node))
         let now: u64 = std.sys.Clock.now()
@@ -258,6 +274,8 @@ pub fn keeper(node: std.sync.Atomic<u32>, ending: std.sync.Atomic<bool>, own: bo
             for cap in mut caps { cap.look() }
             sync_at = now + netd.synccap.LOOK
         }
+        // The clerk takes it away. One it did not get to in a beat is told to it again, which finds nothing.
+        if (try std.sys.Fs.exists(ask)) == .Ok(true) { let _ = errands.try_send(.Asked) }
         std.sys.Clock.sleep(std.time.nanos(netd.cgroup.LOOK))
     }
 }

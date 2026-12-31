@@ -1,0 +1,59 @@
+/// A RELEASE'S PROGRAM PUT BESIDE THE RUNNING ONE, AND SWITCHED TO BY NETD (2026-12-31).
+///
+/// `ic sandbox update` swaps the container, which ends everything the sandbox runs. Most releases change only the image's program:
+/// the daemon, its extensions, its command line programs. For those the container can stay, when its own netd and the daemon in it
+/// say that they can do this (`WORD`):
+///
+/// 1. the release is pulled, checked and pinned exactly as for a swap ([[ic.sandbox.recreate]]), so the build of record is the same
+///    and every later recreate starts it;
+/// 2. [[ic.sandbox.switching.decide]] compares the two parts the images say they have ([[ic.sandbox.switching.parts]]): the system
+///    part has to be the one the container was made with, or one that the release does without. Anything else, and any doubt, is a new
+///    container;
+/// 3. the program is copied out of the new build into a folder of its own in the container, `programs/<id>`, and compared with the
+///    build byte for byte ([[ic.sandbox.switching.place]]). What runs is not touched, so a full disk or a broken copy stops here;
+/// 4. netd is asked to switch (`programs/ask.json`). It ends the daemon alone, starts the new program and goes back to the one before
+///    by itself when that one does not open or keeps crashing (_sandbox/netd/crates/netd/src/switching.blood). What came of it is in
+///    `programs/switch.json`, which ic waits on ([[ic.sandbox.switching.standing]]).
+///
+/// The container's file system holds all of this, so a container that is stopped and started again runs the program it ran. A container
+/// made anew runs its image's, which ic makes the switched build's: the record, the pins and what was applied name that one.
+namespace ic.sandbox.switching
+
+/// Where netd and ic keep the programs, in the container's own file system.
+pub const PROGRAMS: str = "/opt/intentic/programs"
+/// The daemon's word that its program may be switched. netd removes it before every start of a daemon.
+pub const WORD_PATH: str = "/run/intentic/switch.json"
+/// The program the container was created with.
+pub const IMAGE: str = "image"
+
+/// How much is quiet in the sandbox, when the update comes from the daemon itself at a moment of its own.
+@derive(Copy, Eq, Show)
+pub enum Quiet {
+    /// A person asked, or it did not say: a switch where it can be, else a new container.
+    Unsaid,
+    /// Only what a restart of the daemon would cut is quiet: never a new container.
+    Daemon,
+    /// Nothing at all is running: a restart of the container that is due may happen now.
+    All,
+}
+
+/// How long the daemon's word on quiet stands: long enough for the checks before the switch.
+const QUIET_STANDS_MS: u64 = 15 * 60 * 1000
+
+/// The daemon's word; `.None` where its program is not to be switched, which is today's path.
+fn word_of(text: str, now: u64) -> Option<Quiet> {
+    let said = ic.json.parse(text.trim())?
+    if ic.json.count(said, "/format") != .Some(1) { return .None }
+    let at = ic.json.count(said, "/quietAt") ?? 0
+    if now.saturating_sub(at) > QUIET_STANDS_MS { return .Some(.Unsaid) }
+    .Some(match ic.json.text(said, "/quiet") {
+        .Some("daemon") => .Daemon,
+        .Some("all") => .All,
+        _ => .Unsaid,
+    })
+}
+
+pub fn word(container: str) -> Option<Quiet> needs { ic.docker.Cli, std.sys.Clock } {
+    let text = ic.sandbox.live_apply.exec_text(container, "cat $WORD_PATH 2>/dev/null")?
+    word_of(text, ic.util.now_ms())
+}

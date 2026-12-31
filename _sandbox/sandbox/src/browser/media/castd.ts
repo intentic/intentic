@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { pathExists } from "@intentic/base/fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
+import { programPath } from "../../seams/program-root.js";
 import { askSocket } from "./castd-control.js";
 import { watchEntry } from "../events/until-ready.js";
 import { type CastdDeps, CastdProcess, type CastdSpec, isCastdProcess, killQuietly, openCastdLog, pidFilesOnDisk, spawnDetached } from "./castd-process.js";
@@ -21,7 +22,7 @@ export type { CastGeometry } from "./castd-control.js";
 export type Castd = CastdProcess;
 
 // The image installs castd here, beside its patched Xvfb and x264 (the core Dockerfile).
-export const IMAGE_CASTD = "/opt/castd/bin/castd";
+export const IMAGE_CASTD = programPath("/opt/castd/bin/castd");
 // A developer's build in the checkout (`_tools/blood/build.sh linux-x64 castd.main _sandbox/castd/dist-bin/castd`, the
 // sandbox package's sibling). An installed daemon (the image's /opt/sandbox) has no such sibling, and the path names
 // nothing there.

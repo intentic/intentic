@@ -893,7 +893,8 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
 // What composing starts on its own clock (samplers, timers, children, a loopback listener) and how each stops: the one
 // list main() registers with its shutdown and a suite runs when it is done with a composed daemon, so the two cannot
 // keep different rosters. A member that starts something when it is built gains its stop here, beside its creation.
-export const servicesTeardown = (services: Services): readonly (() => unknown)[] => [
+// `sessionsStay` is asked as it stops: whether what runs in terminals is left to the daemon after this one.
+export const servicesTeardown = (services: Services, sessionsStay: () => boolean = () => false): readonly (() => unknown)[] => [
     () => services.newsDesk.stop(),
     () => services.pushSender.stop(),
     () => services.resources.stop(),
@@ -904,7 +905,7 @@ export const servicesTeardown = (services: Services): readonly (() => unknown)[]
     // Each leaf slice's own stops, all synchronous (the org policy's poll, history's interval).
     ...leafTeardown(services),
     () => services.reach.stop(),
-    () => services.processes.stopAll(),
+    () => (sessionsStay() ? undefined : services.processes.stopAll()),
     // Extension gateways and the backend host are direct children; stopped here or they outlive the daemon (the orphan
     // sweep is only a backstop).
     () => services.serviceProcesses.stopAll(),

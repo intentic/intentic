@@ -190,5 +190,16 @@ export const detachedStamp = (kind: DetachedKind, deadlineAt?: number): Detached
 // before they are forgotten: the generation by the hello, the instance by the announce, both at boot. And netd's word that
 // this start is the last build that booted (system/boot/restarts/rolled-back.ts, read when that module loads), which a
 // second Node would otherwise put on its own owner's card. And what netd says it can do for this daemon's terminals
-// (terminal/servers/tmux-servers.ts, read before the first spawn), which is not that second Node's netd to answer for.
-export const DAEMON_ONLY_ENV = [NETD_SOCKET_ENV, NODE_SOCKET_ENV, NODE_GENERATION_ENV, INSTANCE_ENV, TMUX_SERVERS_ENV, "INTENTIC_ROLLED_BACK"] as const;
+// (terminal/servers/tmux-servers.ts, read before the first spawn), which is not that second Node's netd to answer for. The same for
+// its word on switching the program (seams/restart/switch-in-place.ts, read when that module loads).
+export const DAEMON_ONLY_ENV = [
+    NETD_SOCKET_ENV,
+    NODE_SOCKET_ENV,
+    NODE_GENERATION_ENV,
+    INSTANCE_ENV,
+    TMUX_SERVERS_ENV,
+    "INTENTIC_ROLLED_BACK",
+    "INTENTIC_NETD_SWITCHES",
+    "INTENTIC_SWITCHED_BACK",
+    "INTENTIC_RESTART_WAITS",
+] as const;

@@ -118,6 +118,19 @@ export const AutoUpdateSchema = z.object({
         .object({ at: z.number(), to: z.string().optional() })
         .optional()
         .describe("The last update this sandbox took by itself: when it began and which version it moved onto."),
+    // (2026-12-31) A string, as the phase is.
+    way: z
+        .string()
+        .optional()
+        .describe(
+            "What the update on offer, or the restart that is counting down, does to what runs here: switch (only the daemon restarts, for some seconds, and everything else keeps running), replace (a new container for the release), or restart (a new container for what earlier releases left waiting; no version changes). Absent while idle and from an older sandbox, whose every update is a new container.",
+        ),
+    waits: z
+        .object({ what: z.string(), dueAt: z.number() })
+        .optional()
+        .describe(
+            "What earlier updates left for the container's next restart (its operating system's packages and tools), and from when, in milliseconds, this sandbox makes that restart by itself at a moment when nothing is running. Absent when nothing waits.",
+        ),
 });
 export type AutoUpdate = z.infer<typeof AutoUpdateSchema>;
 

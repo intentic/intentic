@@ -43,6 +43,7 @@ import { commitDocumentWrites } from "./seams/config-commits/config-write-commit
 import { sealConfigSecrets } from "./seams/sealed-env.js";
 import { type BootAttempt, clearBootFailure, failBoot } from "./system/boot/boot-failure.js";
 import { reportRolledBack } from "./system/boot/restarts/rolled-back.js";
+import { offerSwitch, reportSwitchedBack, SWITCH_EXIT, switchesHere } from "./seams/restart/switch-in-place.js";
 import { bootFacts } from "./system/boot/restarts/boot-history.js";
 import { claimContainer, claimHolder } from "./system/boot/container-owner.js";
 import { homeDir } from "./system/home-dir.js";
@@ -104,11 +105,11 @@ interface Ready {
 // What must stand around the services before any of them writes. The document commits come first, where the main line they
 // go on is this daemon's. Then what composing started on its own clock. Registered ahead of everything built on the
 // services, so both stop last.
-const superviseServices = (services: Services, traits: ProfileTraits, shutdown: DisposableStore): void => {
+const superviseServices = (services: Services, traits: ProfileTraits, shutdown: DisposableStore, sessionsStay: () => boolean): void => {
     if (traits.ownsMainLines) {
         shutdown.push(commitDocumentWrites(services));
     }
-    for (const teardown of servicesTeardown(services)) {
+    for (const teardown of servicesTeardown(services, sessionsStay)) {
         shutdown.push(teardown);
     }
 };
@@ -159,6 +160,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     let stopping: Promise<void> | undefined;
     // Once the services are built: what its last writes are waited for by, once everything that writes has stopped.
     let database: Services["conversationsDb"] | undefined;
+    // This process alone ends, for another program to take its place: what runs in the container goes on.
+    let switching = false;
     const stop = (exitCode = 0, cause?: StopCause): void => {
         stopping ??= (async () => {
             // Says why (the signal, who asked, or what the daemon stops for), and notes it for the exit marker.
@@ -168,7 +171,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
                 // The copy that runs the sandbox speaks for it, once it is known to be that one.
                 attempt.speaks === true ? sayLastWord(config, goingReasonOf(intent), logger) : undefined,
                 // Only the container's own daemon speaks for its /tmp.
-                attempt.role?.container === true ? carryScratch(config.historyRoot, intent?.action, logger) : undefined,
+                attempt.role?.container === true && !switching ? carryScratch(config.historyRoot, intent?.action, logger) : undefined,
             ]);
             if (unstopped !== undefined) {
                 logger.error({ detail: unstopped }, "shutdown: one or more subsystems did not stop cleanly");
@@ -183,6 +186,13 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // Wrapped: a signal listener is called with the signal's name, which is no exit code.
     process.on("SIGTERM", () => stop(0, { signal: "SIGTERM" }));
     process.on("SIGINT", () => stop(0, { signal: "SIGINT" }));
+    // netd's, when it switches the program (seams/restart/switch-in-place.ts).
+    if (switchesHere(config)) {
+        process.on("SIGHUP", () => {
+            switching = stopping === undefined;
+            stop(SWITCH_EXIT, { signal: "SIGHUP" });
+        });
+    }
     // Stall detector: logs the lag and the machine's pressure numbers when the event loop freezes.
     const loopWatchdog = startLoopWatchdog(logger, config.historyRoot === "" ? undefined : join(logsRoot(config.historyRoot), "daemon.log"));
     shutdown.push(() => loopWatchdog.stop());
@@ -229,7 +239,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     database = services.conversationsDb;
     // From here a stall line names the perf spans across it, which only the services track.
     loopWatchdog.attribute(services.perf);
-    superviseServices(services, traits, shutdown);
+    superviseServices(services, traits, shutdown, () => switching);
     // The budget's verdict for heavy commands and test fan-outs, on a socket of its own; one per container, so the
     // daemon that claimed the container serves it. It prices a heavy command by its recent peak, and measures each one.
     if (role.container) {
@@ -395,6 +405,15 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, chain, started
         void clearBootFailure(config.historyRoot, logger);
         // Got here on the last build that booted, in place of one that kept failing (netd's fallback.blood): the owner is told.
         reportRolledBack(config.historyRoot, logger);
+        reportSwitchedBack(logger);
+        if (switchesHere(config) && phase.standby === undefined) {
+            void offerSwitch().catch((error: unknown) =>
+                logger.warn(
+                    { err: error },
+                    "updates: the machine could not be told that this program may be switched, so the next update makes a new container",
+                ),
+            );
+        }
     }
     // The build booted all the way on the files it converted: nothing needs undoing, and the host's update gate reads
     // the committed journal off /health.

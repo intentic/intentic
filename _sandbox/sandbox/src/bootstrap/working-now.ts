@@ -1,10 +1,12 @@
 import type { SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import { listSubagentSessions } from "../agent/subagents/subagents.js";
+import { heldRunOf } from "../agent/run/held/held-run.js";
 import { awaitingJobs } from "../agent/tools/jobs/background-jobs.js";
 import { armedWatcherCount } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
 import { runningWorkflows } from "../workflows/workflow-runner.js";
 import { subagentRunning } from "../conversations/actor/subagent-roster.js";
+import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
 import { sharedTitleOf } from "../conversations/seal/seal-family.js";
 import { holdName, workHolds } from "../seams/restart/work-holds.js";
 
@@ -32,12 +34,16 @@ interface WorkItem {
 //   clock moves on: a parked subagent's booked re-run or its start when memory frees, and an armed watch's next check.
 //   Stopping under either is how it silently never happens. A time an agent set itself is neither: it is a promised wake
 //   (promised-wakes.ts), so the machine may sleep until shortly before it.
-type WorkPurpose = "restart" | "idle-stop";
+// - switch: the daemon ends and another program takes its place, in seconds, and the container goes on (seams/restart/
+//   switch-in-place.ts). It cuts what a restart does but for a background command, whose terminal stays, and an agent held
+//   outside the daemon (agent/run/held), which the next one goes on with.
+type WorkPurpose = "restart" | "idle-stop" | "switch";
 
 const RESTART: ReadonlySet<WorkKind> = new Set<WorkKind>(["turn", "job", "land", "subagent", "workflow", "extension"]);
 const WAITS_FOR: Readonly<Record<WorkPurpose, ReadonlySet<WorkKind>>> = {
     restart: RESTART,
     "idle-stop": new Set<WorkKind>([...RESTART, "parked-subagent", "watch"]),
+    switch: new Set<WorkKind>([...RESTART].filter((kind) => kind !== "job")),
 };
 
 type WorkingNowDeps = Pick<Services, "agents" | "conversations">;
@@ -81,15 +87,15 @@ const jobNames = ({ agents, conversations }: WorkingNowDeps, except: string | un
     });
 };
 
-export const snapshotOf = (deps: WorkingNowDeps, except?: string): WorkSnapshot => ({
+export const snapshotOf = (deps: WorkingNowDeps, except?: string, goesOn: (conversationId: string) => boolean = () => false): WorkSnapshot => ({
     turns: activeNames(
         deps.agents,
-        deps.conversations.inFlightIds().filter((id) => id !== except),
+        deps.conversations.inFlightIds().filter((id) => id !== except && !goesOn(id)),
     ),
     jobs: jobNames(deps, except),
     lands: activeNames(deps.agents, deps.conversations.landingIds()),
     subagents: listSubagentSessions(deps.conversations)
-        .filter((session) => session.id !== except)
+        .filter((session) => session.id !== except && !goesOn(session.id))
         .map((session) => ({
             status: session.status,
             name: session.description ?? session.agentType ?? "a subagent",
@@ -120,7 +126,15 @@ export const workOf = (snapshot: WorkSnapshot, purpose: WorkPurpose): WorkItem[]
 };
 
 /** What is mid-flight that `purpose` must wait for, each item once per thing (a turn that is also landing is two). */
-export const workingNow = (deps: WorkingNowDeps, purpose: WorkPurpose, except?: string): WorkItem[] => workOf(snapshotOf(deps, except), purpose);
+export const workingNow = (deps: WorkingNowDeps, purpose: WorkPurpose, except?: string): WorkItem[] =>
+    workOf(
+        snapshotOf(
+            deps,
+            except,
+            purpose === "switch" ? (id) => heldRunOf(deps.conversations, turnRunOf(deps.conversations, id)) !== undefined : undefined,
+        ),
+        purpose,
+    );
 
 /** The same, by name, each name once: what a card or a countdown says it is waiting on. */
 export const workingNames = (deps: WorkingNowDeps, purpose: WorkPurpose, except?: string): string[] => [

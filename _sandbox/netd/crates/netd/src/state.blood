@@ -55,6 +55,28 @@ pub struct Start {
     pub was_ready: bool = false
     /// When the witness was asked about it.
     pub looked: Option<u64> = .None
+    /// The container was switched to another program, or is being: the clerk says how a start goes (`netd.switching`).
+    pub switched: bool = false
+    /// The last start's line, for when nobody says how the next one goes.
+    pub last: Option<netd.fallback.Launch> = .None
+    /// The program switched to that is not ready yet.
+    pub trial: Option<Trial> = .None
+    /// The last one was killed for being stuck.
+    pub was_stuck: bool = false
+}
+
+/// How long a program that was switched to still has to become ready.
+@derive(Copy)
+pub struct Trial {
+    pub until: u64
+    /// Since when its daemon says that a step of its start is past its time.
+    pub overdue_since: Option<u64> = .None
+}
+
+pub fn Trial.due(t: Trial) -> u64 {
+    let .Some(since) = t.overdue_since else { return t.until }
+    let at: u64 = since.saturating_add(netd.switching.OVERDUE_FOR)
+    if at < t.until { at } else { t.until }
 }
 
 /// netd's own end: the far ends are told, and what is still to be written down is.

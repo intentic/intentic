@@ -63,6 +63,8 @@ const least = (held: HeldRun, asked: () => Promise<void>): AgentQuery => {
         direct: () => spawn(process.execPath, ["-e", AGENT, dir, manner], { stdio: ["pipe", "pipe", "pipe"] }),
     })!;
     const say = (message: object): void => void cli.stdin.write(`${JSON.stringify(message)}\n`);
+    // As the SDK does with what it was handed.
+    process.on("exit", () => cli.kill("SIGTERM"));
     cli.once("exit", (code: number | null) => writeFileSync(join(dir, "ended"), String(code)));
     say({ type: "control_request", request_id: `open-${String(process.pid)}`, request: { subtype: "initialize" } });
     say({ type: "user", message: { role: "user", content: "go" } });
@@ -133,6 +135,7 @@ const daemon = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
+    process.on("SIGTERM", () => process.exit(0));
     await daemon();
     process.exit(0);
 }

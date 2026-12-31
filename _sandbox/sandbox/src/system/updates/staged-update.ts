@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { type PreparingUpdate, PreparingUpdateSchema, type StagedUpdate, StagedUpdateSchema } from "@intentic/sandbox-contract/schemas/system";
 import { type UpdateOutcome, UpdateOutcomeSchema } from "@intentic/sandbox-contract/schemas/updates";
 import type { z } from "zod";
+import { outcomeWithNetd } from "../../seams/restart/switch-in-place.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { watchFileChanges } from "../../store/plain-files/file-changes.js";
 import { readJsonMarker } from "../../store/plain-files/json-marker.js";
@@ -62,7 +63,8 @@ const hostMarker = async <T>(historyRoot: string, path: string, schema: z.ZodTyp
 export const stagedUpdate = (historyRoot: string): Promise<StagedUpdate | undefined> => hostMarker(historyRoot, stagedUpdateDocument.path, StagedUpdateSchema);
 
 // The host's last word on this sandbox's version, or undefined when it has said nothing this build can read.
-export const updateOutcome = (historyRoot: string): Promise<UpdateOutcome | undefined> => hostMarker(historyRoot, updateOutcomeDocument.path, UpdateOutcomeSchema);
+export const updateOutcome = async (historyRoot: string): Promise<UpdateOutcome | undefined> =>
+    outcomeWithNetd(await hostMarker(historyRoot, updateOutcomeDocument.path, UpdateOutcomeSchema));
 
 // How long the host's last word on a running download stands. ic rewrites the marker every 4 s (preparing.blood
 // HEARTBEAT); one that is killed cannot take it down, and a bar frozen at 40% forever is worse than no bar. Well past

@@ -1,0 +1,48 @@
+/// WHETHER A RELEASE NEEDS A NEW CONTAINER, or can be switched to in the one there is.
+///
+/// The image's system part (the operating system and the tools, netd, the start script, what the image sets) is a new container's
+/// alone. A release says how it stands to it: every change of the system part has a number, and the release names the newest one its
+/// program does not run without (`needs`) and the newest urgent one (_sandbox/sandbox/system-changes.json). So a container made with an
+/// older system part is switched all the same when the program does without the change, and gets it at its weekly restart.
+namespace ic.sandbox.switching.decide
+
+/// How old a container gets before the system changes that wait for a restart are reason enough for one.
+pub const RESTART_EVERY_MS: u64 = 7 * 24 * 60 * 60 * 1000
+
+@derive(Eq, Show)
+pub enum Way {
+    /// Switch the program. `later`: what of the release waits for the next restart of the container.
+    Switch { later: Option<str> },
+    Replace { why: str },
+}
+
+/// `system` is the image whose system part the container has, `running` the one whose program it runs, and `age_ms` how long ago the
+/// container was made.
+pub fn way(
+    system: ic.sandbox.switching.parts.Release,
+    running: ic.sandbox.switching.parts.Release,
+    new: ic.sandbox.switching.parts.Release,
+    age_ms: u64,
+    quiet: ic.sandbox.switching.Quiet,
+) -> Way {
+    for odd in [system.unplaced(), running.unplaced(), new.unplaced()] {
+        if odd is .Some(path) { return .Replace { why: "a release writes $path, which this ic cannot put beside the running one" } }
+    }
+    if ic.sandbox.switching.parts.same_system(system, new) { return .Switch { later: .None } }
+    let (has, asks) = (system.parts.clone(), new.parts.clone())
+    if asks.system <= has.system {
+        return .Replace { why: "the release has another system part than the container (its tools, netd or start script) and does not say what changed" }
+    }
+    if asks.needs > has.system {
+        return .Replace { why: "the release does not run without a change of the image's system part that is newer than this container" }
+    }
+    if asks.urgent > has.system { return .Replace { why: "the release brings an urgent change of the image's system part, which only a new container takes" } }
+    let waiting = asks.system - has.system
+    if is_due(age_ms) && quiet is .All {
+        return .Replace { why: "the sandbox's weekly restart is due and nothing in it is running: it brings ${ic.util.plural(waiting, "change")} of the image's system part" }
+    }
+    .Switch { later: .Some("${ic.util.plural(waiting, "change")} of the image's system part (its tools, netd or start script)") }
+}
+
+/// Whether a container of this age is due the restart that brings what waits.
+pub fn is_due(age_ms: u64) -> bool { age_ms >= RESTART_EVERY_MS }

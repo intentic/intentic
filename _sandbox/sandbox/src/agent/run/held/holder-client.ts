@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { ProcessIdentity } from "@intentic/base/proc-stat";
+import { programPath } from "../../../seams/program-root.js";
 import { spawnAs, type Workload } from "../../../workload/workload-class.js";
 import { identityOf, killIdentity } from "../../../sessions/held-files.js";
 
@@ -158,7 +159,7 @@ export const connectHolder = (path: string, events: HolderEvents, waitMs = 5_000
     });
 
 // The holder's program in the image, beside netd (_tools/scripts/image/build-netd.sh); a test names its own build.
-export const holderBinary = (): string => process.env["INTENTIC_RUN_HOLDER_BINARY"] ?? "/opt/sandbox/netd/intentic-run-holder";
+export const holderBinary = (): string => process.env["INTENTIC_RUN_HOLDER_BINARY"] ?? programPath("/opt/sandbox/netd/intentic-run-holder");
 
 /** An agent nobody listens to is ended after this long: a daemon that has not come back by then is not coming. */
 const NOBODY_CAME_MS = 10 * 60_000;

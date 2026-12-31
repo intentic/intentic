@@ -106,13 +106,13 @@ pub struct Facts {
     own: Vec<Own> = []
 }
 
-priv fn label(image: ic.sandbox.live_apply.decide.Image, name: str) -> Option<str> {
+pub fn label(image: ic.sandbox.live_apply.decide.Image, name: str) -> Option<str> {
     let value = ic.json.text(image.config, "/Labels/$name")?.trim()
     if value.len() == 0 { .None } else { .Some(value) }
 }
 
 /// The paths an image's per-commit stage writes, off its image-top label (image-top.mjs `touches`).
-priv fn touches(image: ic.sandbox.live_apply.decide.Image) -> Option<Vec<str>> {
+pub fn touches(image: ic.sandbox.live_apply.decide.Image) -> Option<Vec<str>> {
     let top = ic.json.parse(label(image, ic.sandbox.layered.IMAGE_TOP_LABEL)?)?
     if ic.json.count(top, "/format") != .Some(1) { return .None }
     let paths: Vec<str> = []
@@ -137,7 +137,7 @@ fn roots(old: [str], new: [str]) -> Vec<str> {
 
 /// Whether a path names each folder on its way by its own name: no empty one, no `.` and no `..`, which would lead
 /// `rm -rf` somewhere the checks below did not look.
-priv fn is_plain(path: str) -> bool {
+pub fn is_plain(path: str) -> bool {
     let parts = path[1..].clone().split("/")
     parts.all({ part => part.len() > 0 && part != "." && part != ".." })
 }
@@ -236,6 +236,38 @@ priv fn plan(facts: Facts) -> Plan fails { ic.Fail } {
     if changed.len() > 0 {
         fail recreate("the release changes the image's environment (${std.text.join(changed, ", ")}), which a container keeps for its life")
     }
+    let moves = moves_of(facts, was_env)?
+    let plan = Plan { roots: roots(was_top, now_top), moved: moves.moved.clone(), was: moves.was.clone() }
+    for root in plan.roots {
+        // Never a top-level directory whole (image-top.mjs refuses those too): tools and a recipe write there as well.
+        if root.count("/") < 2 {
+            fail recreate("the per-commit stage names $root whole, which tools and the environment share")
+        }
+        if !is_plain(root) { fail recreate("the per-commit stage names $root, which is no plain path") }
+        let relative = root[1..].clone()
+        if facts.protected.covers(relative) { fail mounted_over(root) }
+        for one in facts.protected.under(relative) {
+            let path = "/$one"
+            // Something mounted inside one of the checkout's trees stays with the tree.
+            if facts.own.any({ own => lies_under(path, own.at) }) { continue }
+            let .Some(own) = facts.own.find({ own => own.at == path }) else { fail mounted_over(root) }
+            if own.link is .Some(link) && lies_under(link, root) { plan.kept.push(link.clone()) }
+            plan.kept.push(path)
+        }
+    }
+    plan
+}
+
+/// The run-line values an update moves without a new container: each one's new value and what the container has.
+@derive(Eq, Show)
+pub struct Moves {
+    moved: Vec<(str, str)> = []
+    was: Vec<(str, Option<str>)> = []
+}
+
+/// Whether the container is, but for its files, the one the release would be started in: the same environment overlay, run line,
+/// mounts, labels and values. Fails with what is not. `image_env` is the environment of the image the container was created from.
+pub fn moves_of(facts: Facts, image_env: Vec<(str, str)>) -> Moves fails { ic.Fail } {
     if facts.running_hash != facts.new_hash {
         fail recreate("the release composes a different environment for this sandbox, which is built into a new container")
     }
@@ -260,42 +292,25 @@ priv fn plan(facts: Facts) -> Plan fails { ic.Fail } {
     }
     let have = ic.sandbox.live_apply.decide.pairs(facts.container_env)
     let given = run_env(facts.argv)
-    let plan = Plan { roots: roots(was_top, now_top) }
+    let moves = Moves {}
     for (name, value) in given {
         let had = ic.sandbox.live_apply.decide.value_of(have, name)
         if had == .Some(value.clone()) { continue }
         if !MOVED_ENV.any({ one => one == name }) {
             fail recreate("this update changes $name in the sandbox's environment, which a container keeps for its life")
         }
-        plan.was.push((name.clone(), had))
-        plan.moved.push((name.clone(), value.clone()))
+        moves.was.push((name.clone(), had))
+        moves.moved.push((name.clone(), value.clone()))
     }
     // The other way round: a value the container was started with (beyond its image's own) that this run line no longer
     // gives, which a new container would go without.
     for (name, value) in have {
-        let of_image = ic.sandbox.live_apply.decide.value_of(was_env, name) == .Some(value.clone())
+        let of_image = ic.sandbox.live_apply.decide.value_of(image_env, name) == .Some(value.clone())
         if !of_image && ic.sandbox.live_apply.decide.value_of(given, name) is .None {
             fail recreate("the sandbox was started with $name, which this update no longer gives it, and only a new container goes without it")
         }
     }
-    for root in plan.roots {
-        // Never a top-level directory whole (image-top.mjs refuses those too): tools and a recipe write there as well.
-        if root.count("/") < 2 {
-            fail recreate("the per-commit stage names $root whole, which tools and the environment share")
-        }
-        if !is_plain(root) { fail recreate("the per-commit stage names $root, which is no plain path") }
-        let relative = root[1..].clone()
-        if facts.protected.covers(relative) { fail mounted_over(root) }
-        for one in facts.protected.under(relative) {
-            let path = "/$one"
-            // Something mounted inside one of the checkout's trees stays with the tree.
-            if facts.own.any({ own => lies_under(path, own.at) }) { continue }
-            let .Some(own) = facts.own.find({ own => own.at == path }) else { fail mounted_over(root) }
-            if own.link is .Some(link) && lies_under(link, root) { plan.kept.push(link.clone()) }
-            plan.kept.push(path)
-        }
-    }
-    plan
+    moves
 }
 
 priv fn mounted_over(root: str) -> ic.Fail {
