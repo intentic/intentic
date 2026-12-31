@@ -27,6 +27,7 @@ pub shareable extern service Native {
     fn held_input(pid: i32, fd: i32) -> i64 = "ico_held_input";
     fn revoke_input(pin: i32, fd: i32, minor: u32) -> i32 fails { std.os.Errno } = "ico_revoke_input";
     fn guard_inputs(cgroup: [u8], minors: [u32]) -> i32 fails { std.os.Errno } = "ico_guard_inputs";
+    fn wire_read(path: [u8], address: u32, registers: [u8], mut out: [u8]) -> i32 fails { std.os.Errno } = "ico_wire_read";
     fn pin(pid: i32) -> i32 fails { std.os.Errno } = "ico_pin";
     fn pinned_runs(pin: i32) -> i32 = "ico_pinned_runs";
     fn spawn(args: [u8], vars: [u8], how: i32, mut feed: i32, mut out: i32) -> i32 fails { std.os.Errno } = "ico_spawn";
@@ -132,6 +133,9 @@ pub shareable service Kernel {
     /// the minors `keep`, whatever file it opens one through, and the two devices a program makes input devices with. It
     /// stays when this program ends, and takes the place of an earlier one at once. Answers its words when it could not.
     fn guard_inputs(cgroup: str, keep: [u32]) -> Option<str>;
+    /// What the registers `registers` of the device `address` say on the I2C bus at `bus`, a file such as `/dev/i2c-7`: the
+    /// wires on which a screen says what it is and what it makes of the signal. `.None` when any of them cannot be read.
+    fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>>;
     /// The local time `seconds` after the epoch, the machine's zone read again each time.
     fn local_time(seconds: u64) -> Option<LocalTime>;
 }
@@ -199,6 +203,13 @@ pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
         if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
         let guarded = try Native.guard_inputs(std.bytes.of_str(cgroup), keep)
         if guarded is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>> {
+        if !(std.os.target() is .Linux) { return .None }
+        let read: Vec<u8> = [0 for _ in registers]
+        let _ = (try Native.wire_read(std.bytes.of_str(bus), address, registers, mut read[..])).ok()?
+        .Some(read)
     }
 
     fn local_time(seconds: u64) -> Option<LocalTime> {

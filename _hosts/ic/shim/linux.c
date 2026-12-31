@@ -7,6 +7,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/bpf.h>
+#include <linux/i2c-dev.h>
+#include <linux/i2c.h>
 #include <linux/netlink.h>
 #include <poll.h>
 #include <pthread.h>
@@ -701,6 +703,27 @@ int64_t ico_send_fds(int32_t socket, const uint8_t *bytes, size_t len, const int
   return put;
 }
 
+int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) {
+  struct name known;
+  if (named(&known, path, path_len) < 0) return -1;
+  if (count != out_len) {
+    errno = EINVAL;
+    return -1;
+  }
+  int fd = open(known.text, O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  if (ioctl(fd, I2C_SLAVE_FORCE, (unsigned long)address) < 0) return closed(fd);
+  for (size_t i = 0; i < count; i++) {
+    // A byte at a time: NVIDIA's driver answers a write and a read in one transfer with the same wrong byte every time.
+    union i2c_smbus_data took;
+    struct i2c_smbus_ioctl_data ask = {I2C_SMBUS_READ, registers[i], I2C_SMBUS_BYTE_DATA, &took};
+    if (ioctl(fd, I2C_SMBUS, &ask) < 0) return closed(fd);
+    out[i] = took.byte;
+  }
+  close(fd);
+  return 0;
+}
+
 int32_t ico_local_time(int64_t seconds, int32_t *out, size_t out_len) {
   time_t at = (time_t)seconds;
   struct tm now;
@@ -745,6 +768,7 @@ int64_t ico_input_minor(int32_t at, const uint8_t *name, size_t name_len) NOT_HE
 int64_t ico_held_input(int32_t pid, int32_t fd) NOT_HERE
 int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor) NOT_HERE
 int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count) NOT_HERE
+int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) NOT_HERE
 int32_t ico_pin(int32_t pid) NOT_HERE
 int32_t ico_pinned_runs(int32_t pin) NOT_HERE
 int32_t ico_spawn(const uint8_t *args, size_t args_len, const uint8_t *vars, size_t vars_len, int32_t how, int32_t *in, int32_t *out) NOT_HERE

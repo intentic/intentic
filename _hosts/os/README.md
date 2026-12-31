@@ -153,6 +153,12 @@ A dark or locked screen stops nothing. Asleep, the hardware stops, and every san
 - [base/power.blood](base/power.blood) does what only root may: the sleep itself, thrift on battery, and stopping in order at 3 %.
 - [nix/sway-unseen.patch](nix/sway-unseen.patch) keeps windows drawing that a lock or a dark screen hides, and lets no program type at the lock screen. When sway is updated, `test/system.py work images windows rest` says whether it still does.
 
+## Screens on HDMI
+
+- 4K at 60 Hz needs a cable and a port for 18 Gbit/s. With a slower one the screen stays black while the driver and sway both report a good link. [ic's link task](../ic/src/os/display/link.blood) asks the screen itself, over the wires its EDID comes on, and shows a slower mode when no picture gets through. The mode the owner chose stays in the settings.
+- NVIDIA's driver leaves open whether a TV may cut the edges off, and many then do. [Our patch](kernel/nvidia/02-cut-nothing-off-on-a-tv.patch) says no, as Linux says for every other card.
+- NVIDIA's I²C adapters answer single-byte reads only. A write and a read in one transfer give the same wrong byte each time.
+
 ## The pointer at 60 Hz
 
 `max_render_time 8` halves how far the pointer trails the hand, but on a slow graphics chip it halves the frame rate too. [nix/sway-pace.patch](nix/sway-pace.patch) adds `auto`, which uses it only while pictures are quick to draw. `swaymsg -t get_outputs` shows what holds right now: 8, or 0 for off. Above 111 Hz it is always off.

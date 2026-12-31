@@ -98,6 +98,15 @@ const held = computed(() => displayChanging.value !== undefined);
         <RowGroup v-for="(display, index) in screens" :key="display.name" :label="nameOf(display, index)">
             <Row v-if="!display.enabled || !display.current" :title="t(`desktop.os.display.off`)" />
             <template v-else>
+                <Notice v-if="display.loweredFrom" tone="warning" class="m-2 text-xs">
+                    {{
+                        t(`desktop.os.display.lowered`, {
+                            width: display.loweredFrom.width,
+                            height: display.loweredFrom.height,
+                            rate: rateLabelOf(display.loweredFrom.refresh),
+                        })
+                    }}
+                </Notice>
                 <Row v-if="brightness?.panel === display.name" :title="t(`desktop.os.brightness.title`)">
                     <template #control><BrightnessSlider class="w-60 max-w-full" /></template>
                 </Row>

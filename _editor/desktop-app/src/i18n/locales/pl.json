@@ -797,6 +797,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Rozmiar tekstu i aplikacji",
             "percent": "{percent}%",
+            "lowered": "Przy {width} × {height} i {rate} Hz obraz nie docierał, więc ustawienia tego ekranu obniżono. Kabel lub port HDMI jest za wolny: spróbuj innego i ponownie wybierz tę rozdzielczość i częstotliwość.",
             "trial": "Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundę. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekundy. | Zachować to ustawienie? Ekran sam wróci do poprzedniego za {count} sekund.",
             "keep": "Zachowaj",
             "undo": "Przywróć poprzednie",

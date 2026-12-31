@@ -797,6 +797,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Taille du texte et des applications",
             "percent": "{percent} %",
+            "lowered": "Aucune image ne passait en {width} × {height} à {rate} Hz, les réglages de cet écran ont donc été baissés. Le câble ou le port HDMI est trop lent : essayez-en un autre, puis choisissez à nouveau cette résolution et cette fréquence.",
             "trial": "Garder ce réglage ? L'écran revient en arrière tout seul dans {count} seconde. | Garder ce réglage ? L'écran revient en arrière tout seul dans {count} secondes.",
             "keep": "Garder",
             "undo": "Revenir en arrière",

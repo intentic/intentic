@@ -8,10 +8,11 @@
 
 use super::tabs::Tab;
 use super::view::{self, Stood};
-use super::{apart, changed, editor, screen, Act, Browser, Host, WINDOW};
+use super::{apart, changed, editor, screen, tell, Act, Browser, Host, WINDOW};
 use crate::windows::bounds::Frame;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager, WindowEvent};
 
 /// Where the pointer is over a strip's page, in that page's own pixels, of which it is `viewport` wide: outside of it too,
@@ -85,6 +86,62 @@ pub(super) fn strips(app: &AppHandle, hosts: &HashMap<String, Host>, label: &str
     others(hosts, label).into_iter().map(named).collect()
 }
 
+/* ON ITS WAY. */
+
+/// A tab that is dragged off its strip and over another one, which shows it where it would come to stand: the window it is
+/// from knows nothing of what lies past its own edges, and nothing of its is drawn there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Carried {
+    from: String,
+    id: u32,
+    over: String,
+}
+
+static CARRIED: Mutex<Option<Carried>> = Mutex::new(None);
+
+fn carried() -> MutexGuard<'static, Option<Carried>> {
+    CARRIED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The strip what is under the pointer has, which window `from` has `at` this place of its page: a monitor's, or a window's.
+fn strip_under(app: &AppHandle, from: &str, strip: &Stood, at: Pointer) -> Option<String> {
+    crate::seams::screen()
+        .strip_at(app, from, (at.x, at.y))
+        .or_else(|| under(app, from, on_screens(strip, at)))
+}
+
+/// The pointer has tab `id` of window `from` `at` this place, or no longer anywhere past that window's edges.
+pub(super) fn carry(app: &AppHandle, from: &str, id: u32, at: Option<Pointer>) {
+    let over = at.and_then(|at| strip_under(app, from, &view::stood(app, from)?, at));
+    let now = over.map(|over| Carried {
+        from: from.to_string(),
+        id,
+        over,
+    });
+    let before = std::mem::replace(&mut *carried(), now.clone());
+    if before == now {
+        return;
+    }
+    for strip in [before, now].into_iter().flatten() {
+        tell(app, &strip.over);
+    }
+}
+
+/// What is about to come to the strip of window `label`, were it let go now.
+pub(super) fn arriving(hosts: &HashMap<String, Host>, label: &str) -> Option<Tab> {
+    let carried = carried().clone().filter(|carried| carried.over == label)?;
+    if is_private(hosts, &carried.from) != is_private(hosts, label) {
+        return None;
+    }
+    let tab = hosts.get(&carried.from)?.tabs.get(carried.id)?;
+    // By itself, whatever it stands beside where it is.
+    Some(Tab {
+        split: None,
+        pinned: false,
+        ..tab.clone()
+    })
+}
+
 /* THERE. */
 
 /// Tab `id` of window `from` to the strip of `window`, or to what is under the pointer that let go of it `at` this place of
@@ -96,15 +153,14 @@ pub(super) fn to_window(
     window: Option<String>,
     at: Option<Pointer>,
 ) {
+    let shown = carried().take();
     let Some(strip) = view::stood(app, from) else {
         return;
     };
-    let there = window.or_else(|| {
-        let at = at?;
-        crate::seams::screen()
-            .strip_at(app, from, (at.x, at.y))
-            .or_else(|| under(app, from, on_screens(&strip, at)))
-    });
+    let there = window.or_else(|| strip_under(app, from, &strip, at?));
+    if let Some(shown) = shown.filter(|shown| there.as_ref() != Some(&shown.over)) {
+        tell(app, &shown.over);
+    }
     if let Some(there) = there {
         return go(app, from, &there, id);
     }
@@ -148,7 +204,7 @@ pub(super) fn to_window(
 }
 
 /// Tab `id` of window `from` to the end of the strip of `to`, which comes to the front with it.
-fn go(app: &AppHandle, from: &str, to: &str, id: u32) {
+pub(super) fn go(app: &AppHandle, from: &str, to: &str, id: u32) {
     if from == to || !hand_over(app, from, to, id) {
         return;
     }

@@ -51,6 +51,12 @@ int32_t ico_revoke_input(int32_t pin, int32_t fd, uint32_t minor);
 // earlier call put there, whichever process made that, with no moment between them.
 int32_t ico_guard_inputs(const uint8_t *cgroup, size_t cgroup_len, const uint32_t *minors, size_t count);
 
+// Screens.
+
+// Reads the registers `registers` of the device `address` on the I2C bus at `path`, the two wires of a screen's cable that
+// say what the screen is and what it makes of the signal, one byte of `out` for each. Nothing is written to a register.
+int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len);
+
 // Processes.
 
 // A descriptor that stays with this one process, whatever happens to its number. It is readable once the process ended.

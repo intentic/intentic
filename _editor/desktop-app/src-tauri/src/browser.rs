@@ -571,6 +571,9 @@ pub struct State {
     /// The other strips a tab can go to (moving.rs).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     windows: Vec<moving::Other>,
+    /// A tab of one of those, dragged over this window: it comes to the end of this strip once it is let go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    arriving: Option<Tab>,
     /// How many tabs the private ones are, on Intentic OS's screen, where they have it to themselves (screen.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     private_tabs: Option<usize>,
@@ -623,6 +626,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         dark,
         screen: screen::is(label),
         windows: moving::strips(app, &hosts, label),
+        arriving: moving::arriving(&hosts, label),
         private_tabs: screen::private_tabs(&hosts, label),
         room: host.room_shown(),
         ..State::default()
@@ -1771,6 +1775,11 @@ pub enum Act {
         window: Option<String>,
         at: Option<Pointer>,
     },
+    /// It is held past its window's edge, `at` this place, for whichever strip is there to show; or no longer.
+    Carry {
+        id: u32,
+        at: Option<Pointer>,
+    },
     /// To the private tabs of Intentic OS's screen, or back from them (screen.rs).
     Private,
     /// On Intentic OS, to the desktop; or back from it to what it came over.
@@ -1790,6 +1799,10 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
     match act {
         Act::ToWindow { id, window, at } if is_own(app, label, id) => {
             moving::to_window(app, label, id, window, at);
+            return None;
+        }
+        Act::Carry { id, at } => {
+            moving::carry(app, label, id, at.filter(|_| is_own(app, label, id)));
             return None;
         }
         Act::Private => {
@@ -2199,6 +2212,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Stop { .. }
             | Act::Bar { .. }
             | Act::ToWindow { .. }
+            | Act::Carry { .. }
             | Act::Private
             | Act::Desktop
             | Act::Room { .. }

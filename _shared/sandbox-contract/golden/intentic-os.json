@@ -182,6 +182,23 @@
           "scale": null
         }
       ]
+    },
+    {
+      "outputs": [
+        {
+          "name": "HDMI-A-1",
+          "make": "Panasonic Industry Company",
+          "model": "Panasonic-TV",
+          "enabled": true,
+          "current": { "width": 3840, "height": 2160, "refresh": 30 },
+          "modes": [
+            { "width": 3840, "height": 2160, "refresh": 60 },
+            { "width": 3840, "height": 2160, "refresh": 30 }
+          ],
+          "scale": 2,
+          "loweredFrom": { "width": 3840, "height": 2160, "refresh": 60 }
+        }
+      ]
     }
   ],
   "keyboardStatus": [

@@ -520,6 +520,8 @@ export interface LocalBrowserState {
     readonly screen?: boolean;
     /** The other strips a tab can go to. */
     readonly windows?: readonly LocalBrowserStripElsewhere[];
+    /** A tab of one of those, dragged over this window: let go it comes to the end of this strip. */
+    readonly arriving?: LocalBrowserTab;
     /** On Intentic OS, how many private tabs there are; with none, nothing private is open. */
     readonly privateTabs?: number;
     /** The person's other accounts, and whether a page can be opened with one here: not in a private window, nor in an engine
@@ -610,6 +612,8 @@ export type LocalBrowserAct =
     | { readonly do: `share`; readonly shares: readonly (readonly [id: number, share: number])[] }
     /** To the strip `window`; to whichever is under the pointer `at`, or a new window there; or, with neither, a new window. */
     | { readonly do: `toWindow`; readonly id: number; readonly window?: string; readonly at?: LocalBrowserPointer }
+    /** It is held past this window's edge, `at` this place, for the strip there to show it; or no longer. */
+    | { readonly do: `carry`; readonly id: number; readonly at?: LocalBrowserPointer }
     /** On Intentic OS, to the private tabs, or back from them. */
     | { readonly do: `private` }
     /** There, to the desktop, from the private tabs too; or back from it to what it came over. */

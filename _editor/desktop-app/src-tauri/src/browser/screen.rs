@@ -704,6 +704,21 @@ pub fn turn(app: &AppHandle, along: Option<isize>) {
     }
 }
 
+/// The tab in front on strip `from` to that of another monitor, where it is in front with the keyboard. The desktop stays: each
+/// monitor has its own.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn send(app: &AppHandle, from: &str, to: &str) {
+    let front = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        let host = hosts.get(from).filter(|host| !host.tabs.on_desktop());
+        host.and_then(Host::tab)
+    };
+    if let Some(id) = front {
+        moving::go(app, from, to, id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

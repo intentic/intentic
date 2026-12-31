@@ -45,6 +45,11 @@ test "every screen list the contract shows is what the mapping makes" {
         let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
         assert list_value(ic.fake.json(OUTPUTS)) == ic.json.list(golden, "/displayList")[0]
         assert jsonx.encode(list_value(ic.fake.json("[]"))) == "{\"outputs\":[]}"
+        // A TV that got no picture at what it was set to.
+        let tv = ic.fake.quoted(
+            "[{'name':'HDMI-A-1','active':true,'make':'Panasonic Industry Company','model':'Panasonic-TV','modes':[{'width':3840,'height':2160,'refresh':60000},{'width':3840,'height':2160,'refresh':30000}],'current_mode':{'width':3840,'height':2160,'refresh':30000},'scale':2.0}]",
+        )
+        assert list_value(tv, [("HDMI-A-1", at(3840, 2160, 60000))]) == ic.json.list(golden, "/displayList")[1]
         assert jsonx.encode(list_value(.Null)) == "{\"outputs\":[]}"
     }
 }

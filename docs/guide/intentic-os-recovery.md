@@ -1,6 +1,6 @@
 # When Intentic OS breaks
 
-Your files, sandboxes and settings are apart from the system: putting it back leaves them alone.
+Putting the system back leaves your files, sandboxes and settings alone.
 
 Before anything breaks, keep the **recovery key**. Without it, a disk this PC cannot open is lost.
 
@@ -16,7 +16,8 @@ Before anything breaks, keep the **recovery key**. Without it, a disk this PC ca
 | --- | --- |
 | An update does not start, or shows no screen | Nothing. The version before comes back by itself. |
 | The new version works badly | **System settings ▸ System ▸ Revert**. It stays away. |
-| The screen stays dark or unreadable | Open the recovery menu and start with the settings the PC came with. |
+| The screen stays dark or unreadable | In the recovery menu, start with the original settings. |
+| A TV stays black at 4K | Use an HDMI cable marked **Premium High Speed**. |
 | It never gets as far as working | After three such starts the recovery menu opens by itself. |
 | The disk is full, and no sandbox starts | Restart: some room is kept for that. Then delete files. |
 | Only sandboxes fail | **System settings ▸ Sandboxes ▸ Repair** looks for the cause. |
@@ -32,7 +33,7 @@ It starts the other version, puts the screen settings aside, checks the disk, or
 ## Repair from the stick
 
 1. Write the [newest image](https://intentic.dev/os/) to a USB stick, as [for an install](intentic-os.md).
-2. Start the PC from the stick and pick the disk marked **Intentic OS and what you keep on it**.
+2. Start from the stick and pick the disk marked **Intentic OS and what you keep on it**.
 3. Choose **1, Put the system on it again**. Number 2 erases everything.
 4. Take the stick out. If asked, type the recovery key once.
 
@@ -40,4 +41,4 @@ It starts the other version, puts the screen settings aside, checks the disk, or
 
 Put its disk into another PC. The recovery key opens it there, in any Linux.
 
-A disk that dies takes everything with it but what was elsewhere: repositories online, a [sandbox backup](sandbox-backups.md) on another drive, a [browser backup](browser-backup.md).
+A dead disk takes everything but what was elsewhere: repositories online, a [sandbox backup](sandbox-backups.md) on another drive, a [browser backup](browser-backup.md).

@@ -1,0 +1,18 @@
+Tell a TV to show the whole picture.
+
+A TV makes a TV's picture sizes (1080p) a few per cent too large and cuts the edges off, unless what is plugged in says that
+its picture goes up to them. Linux says so for every other graphics driver (drm_hdmi_avi_infoframe_from_display_mode() sets
+HDMI_SCAN_MODE_UNDERSCAN). NVIDIA's own said nothing, and a Panasonic TV cut away the bar at the top (2026-12-31).
+
+--- a/src/nvidia-modeset/src/nvkms-hdmi.c
++++ b/src/nvidia-modeset/src/nvkms-hdmi.c
+@@ -520,6 +520,9 @@
+ 
+     CalculateVideoInfoFrameColorFormat(pDpyColor, hdTimings, pEdidInfo, &videoCtrl);
+ 
++    // INTENTIC OS: a computer's picture goes up to its edges, so a TV is asked to cut nothing off.
++    videoCtrl.scan_info = NVT_VIDEO_INFOFRAME_BYTE1_S1S0_UNDERSCANNED;
++
+     status = NvTiming_ConstructVideoInfoframe(pEdidInfo,
+                                               &videoCtrl,
+                                               NULL, &VideoInfoFrame);

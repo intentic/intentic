@@ -275,6 +275,8 @@ export type IntenticOsDisplayMode = z.infer<typeof IntenticOsDisplayModeSchema>;
 // One screen as `ic os display list --json` says it: `name` is the connector (`HDMI-A-1`, `eDP-1`) every other verb
 // names it by, `make` and `model` what the screen says it is (null where it does not), `current` the mode it shows now
 // (null while it is off), `modes` every mode it offers, `scale` how much bigger everything is drawn (null while off).
+// `loweredFrom` is the mode it was set to, there only while it shows a slower one because no picture got through in that:
+// its cable or its port does not carry it.
 export const IntenticOsDisplaySchema = z.object({
     name: z.string(),
     make: z.string().nullable(),
@@ -283,6 +285,7 @@ export const IntenticOsDisplaySchema = z.object({
     current: IntenticOsDisplayModeSchema.nullable(),
     modes: z.array(IntenticOsDisplayModeSchema),
     scale: z.number().positive().nullable(),
+    loweredFrom: IntenticOsDisplayModeSchema.optional(),
 });
 export type IntenticOsDisplay = z.infer<typeof IntenticOsDisplaySchema>;
 export const IntenticOsDisplayListSchema = z.object({ outputs: z.array(IntenticOsDisplaySchema) });

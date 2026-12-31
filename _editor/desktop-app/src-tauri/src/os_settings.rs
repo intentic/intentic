@@ -563,6 +563,9 @@ pub struct Display {
     pub current: Option<Mode>,
     pub modes: Vec<Mode>,
     pub scale: Option<f64>,
+    /// The mode it was set to, where no picture got through to it in that and it shows a slower one (ic's os/display/link.blood).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lowered_from: Option<Mode>,
 }
 
 /// `ic os display list --json`: every screen, by the connector the other verbs name it by.
@@ -575,7 +578,8 @@ pub struct DisplayList {
 impl Answer for DisplayList {
     fn valid(&self) -> bool {
         self.outputs.iter().all(|output| {
-            output.modes.iter().chain(&output.current).all(Mode::valid)
+            let shown = output.current.iter().chain(&output.lowered_from);
+            output.modes.iter().chain(shown).all(Mode::valid)
                 && output.scale.is_none_or(|scale| scale > 0.0)
         })
     }

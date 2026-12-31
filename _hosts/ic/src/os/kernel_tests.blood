@@ -93,6 +93,9 @@ test "a device is told from a file and a kernel file is written without being ma
         assert !ic.files.exists("$dir/none")
         assert Kernel.write_now("$dir/file", "abc") is .None
         assert ic.files.text("$dir/file") == .Some("abc3456789")
+        // Neither is a bus.
+        assert Kernel.wire("$dir/none", 0x50, [0, 1]) is .None
+        assert Kernel.wire("/dev/null", 0x50, [0, 1]) is .None
     }
 }
 

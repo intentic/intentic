@@ -1,0 +1,446 @@
+/// A SCREEN ON HDMI THAT STAYS BLACK. A task of `ic os devices serve` (root) that asks the screen itself whether it gets a
+/// picture, and shows it a slower one when it does not.
+///
+/// Above 340 MHz (4K at more than 30 pictures a second) a signal needs a better cable than most that lie around, and a
+/// port that takes it. Where one of them does not, nothing on this side knows: the graphics driver says the link is good,
+/// sway shows its desktop, and the screen is black. ROG G731GV on a Panasonic TV (2026-12-31): at 3840x2160 and 60 Hz the
+/// TV found the signal's clock and none of its three channels, and its error counters were full. At 30 Hz it had all
+/// three, without an error.
+///
+/// HDMI 2.0 has the screen keep account of that (SCDC, HDMI 2.0b 10.4), on the same two wires as the EDID. So every few
+/// seconds a screen on such a fast signal is asked:
+///
+/// - NOT TOLD the signal is scrambled, which a screen forgets when it is switched off and on: its output is switched off
+///   and on once, which has the driver tell it again.
+/// - TOLD, AND STILL WITHOUT A PICTURE: it gets the same size at a rate any cable carries, or the nearest size there is.
+///   When it has that at once, the cable or the port was the reason, which System settings says beside the screen
+///   ([[lowered_from]]). When it has it only later, it was asleep or showed something else, and gets its own mode back.
+///
+/// The mode the owner chose stays in the settings, so it is tried again when it is chosen again and at the next start. A
+/// screen that keeps no such account, or whose wires cannot be told from another's, is left alone.
+namespace ic.os.display.link
+
+/// Which screens show less than they were set to, for `ic os display list`.
+fn record_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/links.json") }
+
+/// What a screen makes of its signal.
+@derive(Copy, Eq, Show)
+enum Link {
+    /// It does not say, or gets no signal: it is off, or has none of this.
+    Unknown,
+    Holds,
+    /// It gets a signal and no picture. `told`: it knows how to read one this fast.
+    Lost { told: bool },
+}
+
+/// Where a screen keeps that, and what it says of itself (its EDID).
+const ACCOUNT: u32 = 0x54
+const IDENTITY: u32 = 0x50
+
+/// TMDS_Config: how it was told to read the signal. FRL_Rate: the other kind of signal HDMI 2.1 has, which has a repair of
+/// its own. Status_Flags_0: the clock and the three channels it has.
+const REGISTERS: [u8; 3] = [0x20, 0x31, 0x40]
+
+fn link_in(said: [u8]) -> Link {
+    if said.len() != REGISTERS.len() || said[1] & 0x0f != 0 || said[2] & 0x01 == 0 { return .Unknown }
+    if said[2] & 0x0e == 0x0e { return .Holds }
+    .Lost { told: said[0] & 0x03 == 0x03 }
+}
+
+/// The fastest signal every HDMI cable of the last fifteen years carries, in kHz.
+const ANY_CABLE: u64 = 340_000
+
+/// About how fast a mode's signal is, in kHz: its pixels, and a fifth more for the pauses between lines and pictures.
+fn clock(mode: ic.os.display.Mode) -> u64 {
+    mode.width.to_u64() * mode.height.to_u64() * mode.millihertz.to_u64() / 1_000_000 * 12 / 10
+}
+
+/// The mode to show where `now` does not get through: the same size at its highest rate that any cable carries, else the
+/// largest of the same shape, else the largest.
+fn slower(modes: [ic.os.display.Mode], now: ic.os.display.Mode) -> Option<ic.os.display.Mode> {
+    let best: Option<ic.os.display.Mode> = .None
+    for mode in modes {
+        if clock(mode) > ANY_CABLE || clock(mode) >= clock(now) { continue }
+        if !(best is .Some(b)) || is_nearer(mode, b, now) { best = .Some(mode) }
+    }
+    best
+}
+
+priv fn is_nearer(a: ic.os.display.Mode, b: ic.os.display.Mode, now: ic.os.display.Mode) -> bool {
+    nearness(a, now) > nearness(b, now)
+}
+
+/// How like `now` a mode is: its size, then its shape, then how much it shows and how often.
+priv fn nearness(mode: ic.os.display.Mode, now: ic.os.display.Mode) -> (u64, u64, u64) {
+    let alike: u64 = if mode.width == now.width && mode.height == now.height {
+        2
+    } else if mode.width.to_u64() * now.height.to_u64() == mode.height.to_u64() * now.width.to_u64() {
+        1
+    } else {
+        0
+    }
+    (alike, mode.width.to_u64() * mode.height.to_u64(), mode.millihertz.to_u64())
+}
+
+/// What is known of one screen.
+@derive(Eq, Show)
+struct Watched {
+    name: str
+    /// What it says it is: another one in the same port is another screen.
+    screen: str
+    /// The mode it is shown in, and the one it had before that did not get through.
+    mode: ic.os.display.Mode
+    from: Option<ic.os.display.Mode> = .None
+    /// It is the cable or the port: nothing is left to find out.
+    sure: bool = false
+    /// Its output was switched off and on.
+    relit: bool = false
+    /// Looks in a row without a picture.
+    dark: u32 = 0
+    /// The file its wires are read through, once looked for.
+    bus: Option<str> = .None
+    sought: bool = false
+}
+
+/// What to do about a screen.
+@derive(Copy, Eq, Show)
+enum Act {
+    Nothing,
+    /// Switch its output off and on.
+    Relight,
+    Show { mode: ic.os.display.Mode },
+}
+
+/// How many looks in a row find no picture before something is done: a TV takes a few seconds to take in a new signal.
+const LOOKS: u32 = 5
+/// Within how many looks a screen has the slower picture when it was the cable.
+const SOON: u32 = 10
+
+/// Takes in what the screen said, which is asked every [[Watched.pause]].
+fn Watched.hears(mut w: Watched, link: Link, modes: [ic.os.display.Mode]) -> Act {
+    let holds = link is .Holds
+    if w.from is .Some(own) {
+        if w.sure { return .Nothing }
+        if !holds {
+            w.dark = std.num.min(w.dark + 1, SOON)
+            return .Nothing
+        }
+        if w.dark < SOON {
+            w.sure = true
+            return .Nothing
+        }
+        w.mode = own
+        w.from = .None
+        w.relit = false
+        w.dark = 0
+        return .Show { mode: own }
+    }
+    let .Lost { told } = link else {
+        w.dark = 0
+        if holds { w.relit = false }
+        return .Nothing
+    }
+    w.dark += 1
+    if w.dark < LOOKS { return .Nothing }
+    w.dark = 0
+    if !told && !w.relit {
+        w.relit = true
+        return .Relight
+    }
+    let .Some(less) = slower(modes, w.mode) else { return .Nothing }
+    w.from = .Some(w.mode)
+    w.mode = less
+    .Show { mode: less }
+}
+
+/// How long until it is asked again. `.None` when there is nothing to ask.
+fn Watched.pause(w: Watched) -> Option<std.time.Duration> {
+    if w.sure || w.bus is .None { return .None }
+    let waits = if w.from is .Some(_) { w.dark < SOON } else { w.dark > 0 || w.relit }
+    .Some(if waits { SOONER } else { std.time.seconds(5) })
+}
+
+/// Between looks while something is going on, and from news of sway's to a look.
+const SOONER: std.time.Duration = std.time.seconds(1)
+
+// The wires.
+
+/// The bytes of an EDID that are compared: the maker, the model, its number and its week, and the checksum over them all.
+const TOLD_BY: [u8; 11] = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 127]
+
+/// The bus the screen on the connector `name` is asked over: the connector's own where the driver names it, or the one of
+/// the graphics card's (NVIDIA's says only what it has) on which the very screen the connector has answers. `.None` unless
+/// that is exactly one.
+fn bus_of(paths: ic.os.Paths, name: str) -> Option<str> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    let drm = paths.at("/sys/class/drm")
+    let found: Vec<str> = []
+    for card in ic.files.list(drm) {
+        // `card0-HDMI-A-1`, and none whose name only ends that way.
+        if !card.name.ends_with("-$name") || card.name[..card.name.len() - name.len() - 1].contains("-") { continue }
+        let connector = ic.files.join(drm, card.name)
+        let identity = std.sys.Fs.read("$connector/edid") ?? []
+        if identity.len() < 128 { continue }
+        let wanted: Vec<u8> = [identity[at.to_u64()] for at in TOLD_BY[..]]
+        let buses = [one.name.clone() for one in ic.files.list("$connector/ddc/i2c-dev")]
+        if buses.is_empty() { buses = [one.name.clone() for one in ic.files.list("$connector/device/device")] }
+        for bus in buses {
+            if !bus.starts_with("i2c-") { continue }
+            let file = paths.at("/dev/$bus")
+            if ic.os.kernel.Kernel.wire(file, IDENTITY, TOLD_BY[..]) == .Some(wanted.clone()) { found.push(file) }
+        }
+    }
+    if found.len() == 1 { .Some(found[0].clone()) } else { .None }
+}
+
+// The record.
+
+priv fn mode_value(mode: ic.os.display.Mode) -> std.json.Value {
+    ic.json.object([
+        ("width", ic.json.num(mode.width.to_u64())),
+        ("height", ic.json.num(mode.height.to_u64())),
+        ("refresh", ic.json.num(mode.millihertz.to_u64())),
+    ])
+}
+
+priv fn record(screens: [Watched]) -> std.json.Value {
+    let kept: Vec<std.json.Value> = []
+    for one in screens {
+        let .Some(from) = one.from else { continue }
+        kept.push(ic.json.object([
+            ("name", ic.json.str(one.name)),
+            ("screen", ic.json.str(one.screen)),
+            ("from", mode_value(from)),
+            ("to", mode_value(one.mode)),
+            ("sure", ic.json.bool(one.sure)),
+        ]))
+    }
+    ic.json.object([("screens", ic.json.items(kept))])
+}
+
+/// What an earlier run of the service found out.
+fn held_in(record: Option<std.json.Value>) -> Vec<Watched> {
+    let screens: Vec<Watched> = []
+    for one in ic.json.list(record ?? .Null, "/screens") {
+        let .Some(name) = ic.json.text(one, "/name") else { continue }
+        let .Some(from) = ic.os.display.mode_in(ic.json.find(one, "/from") ?? .Null) else { continue }
+        let .Some(mode) = ic.os.display.mode_in(ic.json.find(one, "/to") ?? .Null) else { continue }
+        screens.push(Watched { name, screen: ic.json.text(one, "/screen") ?? "", mode, from: .Some(from), sure: ic.json.flag(one, "/sure") == .Some(true) })
+    }
+    screens
+}
+
+/// The mode the screen `name` was set to, when it is shown in `now` because that did not get through.
+fn lowered_from(paths: ic.os.Paths, name: str, now: ic.os.display.Mode) -> Option<ic.os.display.Mode>
+    needs { std.sys.Fs }
+{
+    for one in held_in(ic.os.read_json(record_file(paths))) { if one.name == name && one.mode == now { return one.from } }
+    .None
+}
+
+// The task.
+
+/// The sources in its hub.
+const SWAY: u32 = 1
+const FOLDERS: u32 = 2
+
+/// How soon a sway that does not answer yet is tried again.
+const AGAIN: std.time.Duration = std.time.seconds(5)
+const MODPROBE_LIMIT: std.time.Duration = std.time.seconds(10)
+const GET_OUTPUTS: u32 = 3
+
+/// The task as it stands.
+struct Links {
+    paths: ic.os.Paths
+    screens: Vec<Watched> = []
+    /// The kernel was asked for the files the buses are read through.
+    opened: bool = false
+    said: ic.os.passes.Told = ic.os.passes.Told.new()
+}
+
+/// Looks after the screens on HDMI until `stops` is closed and `bell`, its hub's own, is rung. The hub comes through
+/// `hubs`.
+pub fn keep_shown(hubs: std.sync.Channel<ic.os.events.Hub>, paths: ic.os.Paths, stops: std.sync.Channel<()>, move vars: std.sys.EnvMap)
+    needs {
+        bounded.Programs,
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.ui.Screen,
+        std.sys.Clock,
+        std.sys.Fs,
+        sway_ipc.Compositor,
+    }
+{
+    let .Ok(hub) = try hubs.recv() else { return }
+    defer ic.os.events.Events.close(move hub)
+    let sway: Vec<ic.os.sway.Listening> = []
+    provide { std.sys.Env.Fixed(move vars) } { kept_shown(mut hub, mut sway, paths, stops) }
+    for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+}
+
+/// The task's one loop.
+fn kept_shown(
+    mut hub: ic.os.events.Hub,
+    mut sway: Vec<ic.os.sway.Listening>,
+    paths: ic.os.Paths,
+    stops: std.sync.Channel<()>,
+) needs {
+    bounded.Programs,
+    ic.os.events.Events,
+    ic.os.kernel.Kernel,
+    ic.ui.Screen,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    sway_ipc.Compositor,
+} {
+    let links = Links { paths: paths.clone(), screens: held_in(ic.os.read_json(record_file(paths))) }
+    let _ = ic.os.events.Events.folder(mut hub, FOLDERS, ic.os.tool.session_runtime_dir(ic.os.tool.uid()))
+    let due: Option<u64> = .None
+    while true {
+        let now = std.sys.Clock.now()
+        if sway.is_empty() && ic.os.sway.socket() is .Some(socket) {
+            if (try ic.os.sway.listen(mut hub, SWAY, socket, ["output"])) is .Ok(one) {
+                sway.push(move one)
+                due = .Some(now)
+            }
+        }
+        if due is .Some(at) && at <= now && !sway.is_empty() {
+            due = if links.look(sway[0].socket) is .Some(pause) { .Some(now + pause.ns.to_u64()) } else { .None }
+        }
+        let wait: Option<std.time.Duration> = if sway.is_empty() {
+            .Some(AGAIN)
+        } else if due is .Some(at) {
+            .Some(std.time.nanos(at - now))
+        } else {
+            .None
+        }
+        match ic.os.events.next(mut hub, wait) {
+            .Over => break,
+            .Rung if stops.is_closed() => break,
+            .Ready { tag: SWAY } => {
+                heard(mut hub, mut sway)
+                // What this task does to an output is news as well, and a screen is not asked more often for it.
+                let soon = std.sys.Clock.now() + SOONER.ns.to_u64()
+                if !(due is .Some(at) && at <= soon) { due = .Some(soon) }
+                for i in 0..links.screens.len() { links.screens[i].sought = links.screens[i].bus is .Some(_) }
+            },
+            _ => {},
+        }
+    }
+}
+
+/// Takes in what sway said: all of it is that something about an output is another way.
+priv fn heard(mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>) needs { ic.os.events.Events, sway_ipc.Compositor } {
+    let .Ok(one) = try sway.pop() else { return }
+    let heard = one.heard()
+    while heard.more { heard = one.heard() }
+    if heard.fell { ic.os.sway.Listening.stop(move one, mut hub) } else { sway.push(move one) }
+}
+
+/// Asks every screen it is time to ask, and does what that calls for. How long until the next look, or `.None` when only
+/// news from sway can call for one.
+fn Links.look(mut l: Links, socket: str) -> Option<std.time.Duration>
+    needs { bounded.Programs, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs, sway_ipc.Compositor }
+{
+    let .Ok(outputs) = try sway_ipc.Compositor.request(socket, GET_OUTPUTS, "") else { return .Some(AGAIN) }
+    let before = record(l.screens)
+    let old = std.mem.take(mut l.screens)
+    let soonest: Option<std.time.Duration> = .None
+    let orders: Vec<str> = []
+    for output in ic.json.list(outputs, "") {
+        let .Some(one) = shown(output, old) else { continue }
+        if !one.sure && ic.json.flag(output, "/power") != .Some(false) { orders.append_move(l.asks(output, mut one)) }
+        if one.pause() is .Some(pause) && !(soonest is .Some(s) && s <= pause) { soonest = .Some(pause) }
+        l.screens.push(one)
+    }
+    for one in old {
+        let .Some(from) = one.from else { continue }
+        match place(outputs, one) {
+            // A TV that is switched off can be gone from here until it is on again.
+            .Empty => l.screens.push(one.clone()),
+            .Another => orders.push("output ${one.name} mode ${from.sway()}"),
+            .Same => {},
+        }
+    }
+    let after = record(l.screens)
+    // Before the change, which is what has System settings read it.
+    if after != before { l.write(after) }
+    for order in orders {
+        if (try sway_ipc.command(socket, order)) is .Err(e) { l.said.warn("The screen did not take \"$order\": ${e.why}.") }
+    }
+    l.said.turn()
+    soonest
+}
+
+/// What a port has now that a screen on it was shown less.
+@derive(Copy, Eq, Show)
+enum Port {
+    Empty,
+    /// The same screen, or one that somebody chose another mode for since.
+    Same,
+    /// Another screen, in the mode that was for the last one.
+    Another,
+}
+
+fn place(outputs: std.json.Value, one: Watched) -> Port {
+    for output in ic.json.list(outputs, "") {
+        if ic.json.text(output, "/name") != .Some(one.name.clone()) || ic.json.flag(output, "/active") != .Some(true) { continue }
+        let mode = ic.os.display.mode_in(ic.json.find(output, "/current_mode") ?? .Null)
+        return if identity(output) != one.screen && mode == .Some(one.mode) { .Another } else { .Same }
+    }
+    .Empty
+}
+
+/// Which screen an output has.
+priv fn identity(output: std.json.Value) -> str {
+    std.text.join([ic.json.text(output, path) ?? "" for path in ["/make", "/model", "/serial"][..]], " ")
+}
+
+/// What is known of an output that is asked after: one on HDMI, on so fast a signal or shown less because of it.
+fn shown(output: std.json.Value, known: [Watched]) -> Option<Watched> {
+    let name = ic.json.text(output, "/name")?
+    if !name.starts_with("HDMI-") || !ic.os.display.is_output_name(name) { return .None }
+    if ic.json.flag(output, "/active") != .Some(true) { return .None }
+    let mode = ic.os.display.mode_in(ic.json.find(output, "/current_mode")?)?
+    let screen = identity(output)
+    for one in known { if one.name == name && one.screen == screen && one.mode == mode { return .Some(one.clone()) } }
+    if clock(mode) <= ANY_CABLE { return .None }
+    .Some(Watched { name, screen, mode })
+}
+
+/// Asks one screen. What sway is to be told about it, one change after the other.
+priv fn Links.asks(mut l: Links, output: std.json.Value, mut one: Watched) -> Vec<str>
+    needs { bounded.Programs, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    if !one.sought {
+        l.opens()
+        one.bus = bus_of(l.paths, one.name)
+        one.sought = true
+    }
+    let .Some(bus) = one.bus else { return [] }
+    let link: Link = if ic.os.kernel.Kernel.wire(bus, ACCOUNT, REGISTERS[..]) is .Some(said) { link_in(said) } else { .Unknown }
+    let act = one.hears(link, ic.os.display.modes_of(output))
+    if one.sure && one.from is .Some(from) {
+        ic.ui.Screen.warn(
+            "${one.name} gets no picture at ${from.sway()} and has one at ${one.mode.sway()}: its cable or its port does not carry more.",
+        )
+    }
+    match act {
+        .Nothing => [],
+        .Relight => ["output ${one.name} power off", "output ${one.name} power on"],
+        .Show { mode } => ["output ${one.name} mode ${mode.sway()}"],
+    }
+}
+
+/// Has the kernel make the files the buses are read through, which it does not by itself. Only root opens them.
+priv fn Links.opens(mut l: Links) needs { bounded.Programs, ic.ui.Screen } {
+    if l.opened { return }
+    l.opened = true
+    let loaded = try ic.os.tool.capture("modprobe", ["-q", "--", "i2c-dev"], MODPROBE_LIMIT)
+    if loaded is .Err(e) { ic.ui.Screen.warn("No screen can be asked whether it gets a picture: ${e.said}") }
+}
+
+priv fn Links.write(mut l: Links, value: std.json.Value) needs { ic.ui.Screen, std.sys.Fs } {
+    let path = record_file(l.paths)
+    if (try ic.os.write_atomic(path, std.bytes.of_str("${jsonx.encode(value)}\n"))) is .Err(e) { l.said.warn(e.said) }
+}

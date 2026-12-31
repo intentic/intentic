@@ -1,0 +1,205 @@
+namespace ic.os.display.link
+
+fn here() -> ic.os.Paths { ic.os.Paths { root: "/os" } }
+
+fn mode(width: u32, height: u32, millihertz: u32) -> ic.os.display.Mode { ic.os.display.Mode { width, height, millihertz } }
+
+/// What the TV of 2026-12-31 offers, less what is slower still.
+fn offered() -> Vec<ic.os.display.Mode> {
+    [
+        mode(3840, 2160, 60000), mode(3840, 2160, 50000), mode(3840, 2160, 30000), mode(3840, 2160, 29970),
+        mode(4096, 2160, 24000), mode(1920, 1080, 60000), mode(1280, 720, 60000),
+    ]
+}
+
+const TV: str = "Panasonic TV 0x01010101"
+const BUS: str = "/os/dev/i2c-7"
+
+/// Sway's answer about a laptop's panel and a TV in `mode`, which is `make`'s.
+fn outputs(mode: ic.os.display.Mode, make: str = "Panasonic", active: bool = true) -> str {
+    let modes = std.text.join(["{'width':${m.width},'height':${m.height},'refresh':${m.millihertz}}" for m in offered()], ",")
+    "[{'name':'eDP-1','active':true,'power':true,'current_mode':{'width':3840,'height':2160,'refresh':144000}},{'name':'HDMI-A-1','active':$active,'power':true,'make':'$make','model':'TV','serial':'0x01010101','modes':[$modes],'current_mode':{'width':${mode.width},'height':${mode.height},'refresh':${mode.millihertz}}}]".replace("'", "\"")
+}
+
+/// A graphics card that says only which buses it has: the TV answers on the last of them, a monitor on another.
+fn plugged() needs { ic.os.kernel.Script, std.sys.Fs } {
+    let edid: Vec<u8> = [(at % 251).to_u8() for at in 0..128]
+    std.sys.Fs.make_dir_all("/os/sys/class/drm/card0-HDMI-A-1") ?? ()
+    let _ = try std.sys.Fs.write("/os/sys/class/drm/card0-HDMI-A-1/edid", edid.clone())
+    ic.fake.file("/os/sys/class/drm/card1-eDP-1/edid", "")
+    for bus in ["i2c-5", "i2c-6", "i2c-7"] { ic.fake.file("/os/sys/class/drm/card0-HDMI-A-1/device/device/$bus/name", "") }
+    for at in TOLD_BY[..] {
+        ic.os.kernel.Script.wired(BUS, IDENTITY, at, edid[at.to_u64()])
+        ic.os.kernel.Script.wired("/os/dev/i2c-5", IDENTITY, at, 9)
+    }
+}
+
+/// The TV says this of its signal from now on.
+fn says(told: u8, status: u8) needs { ic.os.kernel.Script } {
+    ic.os.kernel.Script.wired(BUS, ACCOUNT, 0x20, told)
+    ic.os.kernel.Script.wired(BUS, ACCOUNT, 0x31, 0)
+    ic.os.kernel.Script.wired(BUS, ACCOUNT, 0x40, status)
+}
+
+/// The commands sway was given.
+fn commands() -> Vec<str> needs { sway_ipc.Session } {
+    [one.1.clone() for one in sway_ipc.Session.asked() if one.0 == sway_ipc.RUN_COMMAND]
+}
+
+test "a screen says whether it has a picture" {
+    let said: [([u8; 3], Link); 5] = [
+        // As the TV said it: at 60 Hz before and after its output was switched off and on, and at 30 Hz.
+        ([0x00, 0, 0x01], .Lost { told: false }),
+        ([0x03, 0, 0x05], .Lost { told: true }),
+        ([0x00, 0, 0x0f], .Holds),
+        // No clock, and a signal of HDMI 2.1's own.
+        ([0x03, 0, 0x00], .Unknown),
+        ([0x03, 3, 0x01], .Unknown),
+    ]
+    for one in said { assert link_in(one.0[..]) == one.1 }
+    assert link_in(REGISTERS[..2]) == .Unknown
+}
+
+test "the next mode is the same size at a rate any cable carries, then the same shape" {
+    assert clock(mode(3840, 2160, 60000)) > ANY_CABLE && clock(mode(3840, 2160, 30000)) < ANY_CABLE
+    assert slower(offered(), mode(3840, 2160, 60000)) == .Some(mode(3840, 2160, 30000))
+    let few = offered().filter({ m => m.width != 3840 })
+    assert slower(few, mode(3840, 2160, 60000)) == .Some(mode(1920, 1080, 60000))
+    assert slower([mode(4096, 2160, 24000), mode(1024, 768, 60000)][..], mode(3840, 2160, 60000)) == .Some(mode(4096, 2160, 24000))
+    assert slower([mode(3840, 2160, 60000)][..], mode(3840, 2160, 60000)) is .None
+}
+
+/// What comes of `looks` looks that all say `link`, but for the first `Act` that is one.
+fn looks(mut w: Watched, link: Link, looks: u32) -> Act {
+    for _ in 0..looks {
+        let act = w.hears(link, offered())
+        if act != .Nothing { return act }
+    }
+    .Nothing
+}
+
+fn fast() -> Watched {
+    Watched { name: "HDMI-A-1", screen: TV, mode: mode(3840, 2160, 60000), bus: .Some(BUS), sought: true }
+}
+
+test "a screen that was not told is told once, and then shown less" {
+    let tv = fast()
+    assert looks(mut tv, .Lost { told: false }, LOOKS - 1) == .Nothing
+    assert tv.pause() == .Some(SOONER)
+    assert looks(mut tv, .Lost { told: false }, 1) == .Relight
+    assert looks(mut tv, .Lost { told: true }, LOOKS) == .Show { mode: mode(3840, 2160, 30000) }
+    assert looks(mut tv, .Holds, 1) == .Nothing
+    assert tv.sure && tv.from == .Some(mode(3840, 2160, 60000)) && tv.pause() is .None
+    assert looks(mut tv, .Lost { told: true }, 100) == .Nothing
+}
+
+test "a picture that comes back by itself changes nothing" {
+    let tv = fast()
+    for _ in 0..4 {
+        assert looks(mut tv, .Lost { told: true }, LOOKS - 1) == .Nothing
+        assert looks(mut tv, .Holds, 1) == .Nothing
+    }
+    assert tv == fast()
+    // A TV that is off says nothing, however long.
+    assert looks(mut tv, .Unknown, 1000) == .Nothing
+    // Switched off and on it has forgotten again, and is told again.
+    for _ in 0..2 {
+        assert looks(mut tv, .Lost { told: false }, LOOKS) == .Relight
+        assert looks(mut tv, .Holds, 1) == .Nothing
+    }
+}
+
+test "a screen that was asleep gets its own mode back" {
+    let tv = fast()
+    assert looks(mut tv, .Lost { told: true }, LOOKS) == .Show { mode: mode(3840, 2160, 30000) }
+    assert looks(mut tv, .Lost { told: true }, 500) == .Nothing
+    assert tv.pause() != .Some(SOONER)
+    assert looks(mut tv, .Holds, 1) == .Show { mode: mode(3840, 2160, 60000) }
+    assert tv == fast()
+}
+
+test "the wires are those the very screen answers on" {
+    provide { ic.fake.Device } {
+        plugged()
+        assert bus_of(here(), "HDMI-A-1") == .Some(BUS)
+        assert bus_of(here(), "A-1") is .None
+        // Two that say the same cannot be told apart.
+        for at in TOLD_BY[..] { ic.os.kernel.Script.wired("/os/dev/i2c-6", IDENTITY, at, at) }
+        assert bus_of(here(), "HDMI-A-1") is .None
+        // Where the driver names the connector's own, no other is asked.
+        ic.fake.file("/os/sys/class/drm/card0-HDMI-A-1/ddc/i2c-dev/i2c-6/name", "")
+        assert bus_of(here(), "HDMI-A-1") == .Some("/os/dev/i2c-6")
+    }
+}
+
+test "a TV that has no picture is shown less, and the settings are told why" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plugged()
+        says(0x03, 0x05)
+        ic.fake.script([("modprobe -q -- i2c-dev", bounded.Captured {})], [])
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000)))
+        let links = Links { paths: here() }
+        for _ in 0..LOOKS { assert links.look("/sway.sock") == .Some(SOONER) }
+        assert commands() == ["output HDMI-A-1 mode 3840x2160@30.000Hz"]
+        assert !links.screens[0].sure
+
+        says(0x00, 0x0f)
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 30000)))
+        assert links.look("/sway.sock") is .None && links.screens[0].sure
+        assert lowered_from(here(), "HDMI-A-1", mode(3840, 2160, 30000)) == .Some(mode(3840, 2160, 60000))
+        assert lowered_from(here(), "HDMI-A-1", mode(1920, 1080, 60000)) is .None
+        // The service that starts again knows it, and a TV that is gone for a while is still that TV.
+        let again = Links { paths: here(), screens: held_in(ic.os.read_json(record_file(here()))) }
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 30000), "Panasonic", false))
+        assert again.look("/sway.sock") is .None
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 30000)))
+        assert again.look("/sway.sock") is .None
+        assert again.screens.len() == 1 && commands().len() == 1
+
+        // Chosen again, it is tried again.
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000)))
+        assert again.look("/sway.sock") is .Some(_)
+        assert again.screens[0].from is .None && lowered_from(here(), "HDMI-A-1", mode(3840, 2160, 30000)) is .None
+    }
+}
+
+test "another screen in the same port gets the mode that was chosen" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 30000), "LG"))
+        let known = fast()
+        known.from = .Some(mode(3840, 2160, 60000))
+        known.mode = mode(3840, 2160, 30000)
+        known.sure = true
+        let links = Links { paths: here(), screens: [known] }
+        assert links.look("/sway.sock") is .None
+        assert commands() == ["output HDMI-A-1 mode 3840x2160@60.000Hz"] && links.screens.is_empty()
+    }
+}
+
+test "the task asks while a fast signal is shown and is still without one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plugged()
+        says(0x03, 0x0f)
+        ic.fake.script([("modprobe -q -- i2c-dev", bounded.Captured {})], [])
+        ic.fake.file("/sway.sock", "")
+        std.sys.Env.Test.set("SWAYSOCK", "/sway.sock")
+        sway_ipc.Session.on(GET_OUTPUTS, outputs(mode(3840, 2160, 60000)))
+        sway_ipc.Session.happens(0x8000_0001, r#"{"change":"unspecified"}"#)
+        sway_ipc.Session.rests()
+        for news in [ic.os.events.News.Late, .Late, .Ready { tag: SWAY }, .Late] { ic.os.events.Happenings.happens(news.clone()) }
+        let hub = ic.os.events.Events.open()?
+        let stops = std.sync.Channel.unbounded<()>()
+        let sway: Vec<ic.os.sway.Listening> = []
+        let from = std.sys.Clock.now()
+        kept_shown(mut hub, mut sway, here(), stops)
+        for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+        ic.os.events.Events.close(move hub)
+        stops.release()
+        // At once, twice five seconds later, and a second after the news.
+        assert std.sys.Clock.now() - from == 11_000_000_000
+        assert sway_ipc.Session.asked().filter({ one => one.0 == GET_OUTPUTS }).len() == 4
+        assert commands().is_empty()
+    }
+}

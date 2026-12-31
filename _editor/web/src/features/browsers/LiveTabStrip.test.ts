@@ -1,7 +1,7 @@
 // A drag along a window's run, over the strip as mounted: where a tab lands, and that letting it go is no pick of it. What
 // each tab is and what a verb does are the caller's (stripTab.ts, tabVerbs.ts); the carry's rules are stripCarry's.
 import "@intentic/testing/dom";
-import { nextTick } from "vue";
+import { h, nextTick, shallowRef } from "vue";
 import { mounting } from "../../testing/mounting";
 import LiveTabStrip from "./LiveTabStrip.vue";
 import type { StripGroup, StripTab } from "./stripTab";
@@ -150,4 +150,20 @@ test(`what is folded into the tab in front is said to be out or not, with what c
     const out = drawn({ open: true, news: `Downloads` });
     expect(out.getAttribute(`aria-expanded`)).toBe(`true`);
     expect(out.textContent).toContain(`Downloads`);
+});
+
+test(`one held over from another window is shown where it is to come, and is this strip's once it is let go`, async () => {
+    const tabs = shallowRef<readonly StripTab[]>([tab(`p1`)]);
+    const host = mount({ setup: () => () => h(LiveTabStrip, { tabs: tabs.value, activeId: `p1` }) }, {});
+    const comes = (): (string | undefined)[] => [...host.querySelectorAll<HTMLElement>(`[data-joining]`)].map((one) => one.getAttribute(`data-tab-id`) ?? undefined);
+    await nextTick();
+    expect(comes()).toEqual([]);
+    tabs.value = [tab(`p1`), { ...tab(`p9`), movable: false, closable: false, arriving: true }];
+    await nextTick();
+    expect(comes()).toEqual([`p9`]);
+    const drawn = host.querySelector(`[data-tab-id="p9"]`);
+    tabs.value = [tab(`p1`), tab(`p9`)];
+    await nextTick();
+    expect(comes()).toEqual([]);
+    expect(host.querySelector(`[data-tab-id="p9"]`)).toBe(drawn);
 });

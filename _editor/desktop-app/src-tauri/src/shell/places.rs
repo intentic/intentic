@@ -111,6 +111,34 @@ pub(super) fn strip_at(label: &str, at: (f64, f64)) -> Option<String> {
     Some(there.label.clone())
 }
 
+/// Which of `strips`, one to a monitor and each where that is, comes `step` further to the right than `from`, or to the left:
+/// past the last it is the first again. None where there is no other. Pure.
+fn beside(mut strips: Vec<(String, Rect)>, from: &str, step: isize) -> Option<String> {
+    strips.sort_by_key(|(_, rect)| (2 * rect.x + rect.width, 2 * rect.y + rect.height));
+    let at = strips.iter().position(|(label, _)| label == from)?;
+    let to = (at as isize + step).rem_euclid(strips.len() as isize) as usize;
+    (to != at).then(|| strips.swap_remove(to).0)
+}
+
+/// What is in front on the monitor the person is at, to the one `step` along.
+fn send(app: &AppHandle, step: isize) {
+    let of_monitors: HashSet<String> = screen::all()
+        .into_iter()
+        .filter_map(|(label, _, on)| on.map(|_| label))
+        .collect();
+    let strips = strips_now()
+        .into_iter()
+        .filter(|(label, ..)| of_monitors.contains(label))
+        .map(|(label, _, rect)| (label, rect))
+        .collect();
+    let Some(from) = screen::label() else {
+        return;
+    };
+    if let Some(to) = beside(strips, &from, step) {
+        screen::send(app, &from, &to);
+    }
+}
+
 /* WHAT IS ASKED OF IT. */
 
 enum Say {
@@ -250,6 +278,8 @@ enum Key {
     Back,
     /// Super+Right and Super+Left, along the strip: a program has every other key.
     Along(isize),
+    /// Super+Shift+Right and Super+Shift+Left: the tab in front to the monitor beside this one.
+    Send(isize),
     /// Super+D: to the desktop, and back.
     Desktop,
     /// Super+T: what Ctrl+T lists, over a program too, which has that key itself.
@@ -278,6 +308,8 @@ fn key(event: &Value) -> Option<Key> {
         "tab back" => Some(Key::Back),
         "tab next" => Some(Key::Along(1)),
         "tab previous" => Some(Key::Along(-1)),
+        "tab to-next-monitor" => Some(Key::Send(1)),
+        "tab to-previous-monitor" => Some(Key::Send(-1)),
         other => match other.split_once(' ')? {
             ("capture", asked) => super::capture::Press::of(asked).map(Key::Capture),
             ("playing", asked) => playing::Press::of(asked).map(Key::Playing),
@@ -305,6 +337,7 @@ fn pressed(app: &AppHandle, key: Key) {
         Key::Place(digit) => screen::show_nth(app, digit),
         Key::Back => screen::turn(app, None),
         Key::Along(step) => screen::turn(app, Some(step)),
+        Key::Send(step) => send(app, step),
         Key::Desktop => screen::desktop(app),
         Key::NewTab => screen::new_tab(app),
         Key::Room => screen::room(app),
@@ -1063,6 +1096,14 @@ mod tests {
             ("Mod4+Tab nop intentic-tab back", Key::Back),
             ("Mod4+Right nop intentic-tab next", Key::Along(1)),
             ("Mod4+Left nop intentic-tab previous", Key::Along(-1)),
+            (
+                "Mod4+Shift+Right nop intentic-tab to-next-monitor",
+                Key::Send(1),
+            ),
+            (
+                "Mod4+Shift+Left nop intentic-tab to-previous-monitor",
+                Key::Send(-1),
+            ),
             ("Mod4+d nop intentic-desktop", Key::Desktop),
             ("Mod4+t nop intentic-new-tab", Key::NewTab),
             ("Mod4+space nop intentic-chat", Key::Room),
@@ -1098,6 +1139,31 @@ mod tests {
         ] {
             assert_eq!(pressed_as(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_tab_goes_from_monitor_to_monitor_as_they_stand() {
+        let at = |x, y| Rect {
+            x,
+            y,
+            width: 1920,
+            height: 1080,
+        };
+        // A laptop with one screen at its left and one over it, a little to the right.
+        let strips = || {
+            vec![
+                ("laptop".to_string(), at(0, 0)),
+                ("left".to_string(), at(-1920, 0)),
+                ("over".to_string(), at(10, -1080)),
+            ]
+        };
+        let to = |from: &str, step| beside(strips(), from, step);
+        assert_eq!(to("laptop", 1).as_deref(), Some("over"));
+        assert_eq!(to("laptop", -1).as_deref(), Some("left"));
+        assert_eq!(to("over", 1).as_deref(), Some("left"));
+        assert_eq!(to("left", -1).as_deref(), Some("over"));
+        assert_eq!(to("gone", 1), None);
+        assert_eq!(beside(strips()[..1].to_vec(), "laptop", 1), None);
     }
 
     /// The image binds the attention key so no window can hold it, and the app answers its nop.

@@ -415,7 +415,7 @@ const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
 const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "os_display_list",
-        description: `This device's screens, as JSON from its \`ic os display list\`: each by its connector \`name\` (\`eDP-1\`, \`HDMI-A-1\`), what it says it is (\`make\`, \`model\`), whether it is \`enabled\`, the mode it shows now (\`current\`: width, height and refresh in Hz), every mode it offers (\`modes\`) and its \`scale\`. The server edition has no screen and says so. Changes nothing. ${SEEING}`,
+        description: `This device's screens, as JSON from its \`ic os display list\`: each by its connector \`name\` (\`eDP-1\`, \`HDMI-A-1\`), what it says it is (\`make\`, \`model\`), whether it is \`enabled\`, the mode it shows now (\`current\`: width, height and refresh in Hz), every mode it offers (\`modes\`) and its \`scale\`. One with a \`loweredFrom\` was set to that mode and got no picture in it, so it shows a slower one: its cable or port does not carry more. The server edition has no screen and says so. Changes nothing. ${SEEING}`,
         input: z.object({}),
         run: async (_args, scopes) => textResult(await displayList(scopes, deps)),
     }),

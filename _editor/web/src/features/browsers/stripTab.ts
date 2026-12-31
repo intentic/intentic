@@ -46,6 +46,8 @@ export interface StripTab {
     readonly folded?: { readonly open: boolean; readonly news?: string | undefined } | undefined;
     // How much in it waits for the reader, on a tab that is not in front: a small count after the title.
     readonly waiting?: { readonly count: number; readonly note: string } | undefined;
+    // It is another window's still, held over this one, and comes here when it is let go.
+    readonly arriving?: boolean | undefined;
     // Tabs of the same one, next to each other, are shown side by side, and stand on the strip as one.
     readonly split?: string | undefined;
     // The window a web page lives in, when the strip names whose tabs are whose: its tabs run together behind one label.

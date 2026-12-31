@@ -135,6 +135,18 @@ const follow = (): void => {
 // Keeps the selected tab in view, so a crowded strip can't leave the page on screen off it: as tabs come and go, and as
 // the strip narrows under them.
 const reveal = (): void => stripEl.value?.querySelector(SELECTED)?.scrollIntoView({ block: `nearest`, inline: `nearest` });
+// One that comes from another window is shown at the strip's end, which has to be in sight for that.
+watch(
+    () => tabs.find((tab) => tab.arriving === true)?.id,
+    async (id) => {
+        await nextTick();
+        if (id === undefined) {
+            reveal();
+        } else {
+            tabEl(id)?.scrollIntoView({ block: `nearest`, inline: `end` });
+        }
+    },
+);
 
 watch(
     () => [activeId, tabs.map((tab) => `${tab.id}/${tab.split ?? ``}`).join(` `)],
@@ -388,7 +400,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         :data-compact="item.tab.compact === true ? `` : undefined"
                         :data-shared="placeInUnit(tabs, item.tab) === undefined ? undefined : ``"
                         :data-unit="shapeOf(item.tab)"
-                        :data-joining="carry.joining(item.tab.id) ? `` : undefined"
+                        :data-joining="carry.joining(item.tab.id) || item.tab.arriving === true ? `` : undefined"
                         class="browser-tab group/tab @container relative isolate flex items-center transition-colors"
                         :class="[
                             item.tab.compact === true ? 'w-10 shrink-0' : 'w-48 min-w-14 shrink',
@@ -757,7 +769,8 @@ const hoverOf = (tab: StripTab): TooltipValue => {
     background: var(--ui-plate), var(--ui-plate), var(--color-card);
 }
 
-/* About to stand as one: in the colour of a place a tab is to be let go in, as over the page (split/BrowserStage.vue). */
+/* About to stand as one, or to come here from another window: in the colour of a place a tab is to be let go in, as over the
+   page (split/BrowserStage.vue). */
 .browser-tab[data-joining] .tab-ground {
     border: 1px solid var(--color-primary-500);
     background: color-mix(in oklab, var(--color-primary-500) 16%, var(--color-card));

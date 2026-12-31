@@ -797,6 +797,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Size of text and apps",
             "percent": "{percent}%",
+            "lowered": "No picture came through at {width} × {height} and {rate} Hz, so this screen was turned down. The HDMI cable or port is too slow: try another, then pick that resolution and rate again.",
             "trial": "Keep this? The screen goes back by itself in {count} second. | Keep this? The screen goes back by itself in {count} seconds.",
             "keep": "Keep",
             "undo": "Go back",

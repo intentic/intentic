@@ -797,6 +797,7 @@
             "rateValue": "{rate} Hz",
             "scale": "Größe von Text und Apps",
             "percent": "{percent} %",
+            "lowered": "Bei {width} × {height} und {rate} Hz kam kein Bild an, deshalb wurde dieser Bildschirm heruntergestellt. Das HDMI-Kabel oder der Anschluss ist zu langsam: Probiere ein anderes Kabel oder einen anderen Anschluss und wähle Auflösung und Bildwiederholrate dann erneut.",
             "trial": "Beibehalten? Der Bildschirm wechselt in {count} Sekunde von selbst zurück. | Beibehalten? Der Bildschirm wechselt in {count} Sekunden von selbst zurück.",
             "keep": "Beibehalten",
             "undo": "Zurück",

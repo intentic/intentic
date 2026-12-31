@@ -13,6 +13,8 @@ pub shareable service Script {
     fn input(path: str, minor: u32);
     /// The process `pid` holds the input device `minor` open, and `kept` is why it cannot be taken back.
     fn holds(pid: u32, minor: u32, kept: Option<str>);
+    /// The device `address` on the bus `bus` says `value` in its register `register` from now on.
+    fn wired(bus: str, address: u32, register: u8, value: u8);
     /// The clock on the wall.
     fn show(time: Option<LocalTime>);
     /// Every folder and file handed over, oldest first: `folder <path>` and `file <path>`.
@@ -36,6 +38,7 @@ priv struct Book {
     holds: Vec<(u32, Taken)> = []
     looked: Vec<str> = []
     guarded: Vec<str> = []
+    wires: Vec<(str, u32, u8, u8)> = []
 }
 
 priv fn Book.refusal(mut b: Book, step: Step, path: str) -> Option<Unmade> {
@@ -63,6 +66,12 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
     }
     fn looked() -> Vec<str> { book.with_mutex { b => b.looked.clone() } }
     fn guarded() -> Vec<str> { book.with_mutex { b => b.guarded.clone() } }
+    fn wired(bus: str, address: u32, register: u8, value: u8) {
+        book.with_mutex { mut b =>
+            b.wires.retain({ one => !(one.0 == bus && one.1 == address && one.2 == register) })
+            b.wires.push((bus.clone(), address, register, value))
+        }
+    }
     fn show(time: Option<LocalTime>) { book.with_mutex { mut b => b.time = time } }
     fn handed() -> Vec<str> { book.with_mutex { b => b.handed.clone() } }
     fn wrote() -> Vec<str> { book.with_mutex { b => b.wrote.clone() } }
@@ -128,6 +137,18 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
         let kept: Vec<str> = ["$minor" for minor in keep]
         book.with_mutex { mut b => b.guarded.push("$cgroup but ${std.text.join(kept, " ")}") }
         .None
+    }
+
+    fn wire(bus: str, address: u32, registers: [u8]) -> Option<Vec<u8>> {
+        book.with_mutex { b =>
+            let read: Vec<u8> = []
+            for register in registers {
+                let said = [one.3 for one in b.wires if one.0 == bus && one.1 == address && one.2 == register]
+                if said.is_empty() { return .None }
+                read.push(said[0])
+            }
+            .Some(read)
+        }
     }
 
     fn local_time(seconds: u64) -> Option<LocalTime> { book.with_mutex { b => b.time } }
