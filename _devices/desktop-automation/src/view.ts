@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { defaultFrame, type Frame, type FrameLog, regionOf, shoot, type Shot, toDesktop, toImage } from "./frames.js";
+import { defaultFrame, type Frame, type FrameLog, regionOf, shoot, shootPixels, type Shot, type ShotPixels, toDesktop, toImage } from "./frames.js";
 import { type Desktop, DesktopError, type DisplayInfo, type Point, type Rect, type UiElement } from "./types.js";
 
 /* What an agent has been shown of a screen, and how its answers are read in the terms it was shown them in:
@@ -152,6 +152,10 @@ export const describeShot = (shot: Shot, what: string): string => {
         scale > 1.5 ? ` Small text here is hard to read: screenshot a display, a window or a region of this image to see it closer.` : ""}`
     );
 };
+
+// Unencoded confirming look: lets callers skip PNG encoding altogether when the pixels match the previous frame.
+export const reshootPixels = async (screen: Desktop, log: FrameLog, region?: Rect): Promise<ShotPixels> =>
+    await shootPixels(screen, log, region ?? (await reshootRegion(screen, log)));
 
 // A screenshot of the same part of the screen the newest frame showed, as an action's confirming look.
 export const reshoot = async (screen: Desktop, log: FrameLog): Promise<Shot> => await shoot(screen, log, await reshootRegion(screen, log));

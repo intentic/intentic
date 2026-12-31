@@ -96,6 +96,20 @@ export interface SessionState {
     readonly foreground: ForegroundWindow | undefined;
 }
 
+// Packed 8-bit RGB image, three bytes per pixel, rows top to bottom.
+export interface Pixels {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8Array;
+}
+
+// An active watch on screen changes, started BEFORE an action so a fast paint that lands during the action is never missed.
+export interface ChangeWatch {
+    // Waits up to `maxMs` for a change followed by `quietMs` of stillness; undefined if the watch cannot answer.
+    readonly wait: (maxMs: number, quietMs: number) => Promise<"settled" | "unchanged" | "moving" | undefined>;
+    readonly close: () => void;
+}
+
 // One object rather than free functions, so a caller can hold a fake.
 export interface Desktop {
     // Cheap where the OS answers it directly; a screenshot's own dimensions where it will not (Wayland).
@@ -103,6 +117,12 @@ export interface Desktop {
     // The screen as a PNG, or only `region` of it. A backend whose tools cannot cut a region out hands back the
     // whole screen instead; `shoot` (frames.ts) tells the two apart by size and cuts it there.
     readonly capture: (region?: Rect) => Promise<Buffer>;
+    // Optional raw-pixel capture (X11 GetImage, Windows IRAW): skips a PNG encode+decode round-trip in `shoot` and
+    // `captureDigest` when available. Callers fall back to `decodePng(await capture(region))`.
+    readonly capturePixels?: (region?: Rect) => Promise<Pixels>;
+    // Optional event-driven change watch (X11 XDamage) armed before an action runs, filtered to `region` when given.
+    // Undefined where there is no change stream, and the caller polls digests instead.
+    readonly watchChanges?: (region?: Rect) => Promise<ChangeWatch | undefined>;
     // Every monitor, primary first.
     readonly displays: () => Promise<DisplayInfo[]>;
     readonly move: (to: Point) => Promise<void>;

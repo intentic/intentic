@@ -128,9 +128,13 @@ export interface Shot {
 }
 
 // A capture of `region` (the whole desktop by default), cut and shrunk as the model is shown it, with the digest that
-// tells two such captures apart.
+// tells two such captures apart. Uses raw-pixel capture when the desktop offers it, avoiding a PNG encode+decode cycle.
 const shrunkCapture = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits) => {
-    const captured = decodePng(await desktop.capture(region));
+    // Check `in` before reading: unstubbed<Desktop> proxies return a throwing stub on any absent optional property.
+    const captured =
+        "capturePixels" in desktop && desktop.capturePixels !== undefined
+            ? await desktop.capturePixels(region)
+            : decodePng(await desktop.capture(region));
     const area: Rect = region ?? { x: 0, y: 0, width: captured.width, height: captured.height };
     // A backend that could not cut the region out itself hands back the whole screen; cut it here.
     const pixels = captured.width === area.width && captured.height === area.height ? captured : crop(captured, area);

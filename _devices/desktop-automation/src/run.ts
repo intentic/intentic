@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { errnoCode } from "@intentic/base/errors";
 import { runBounded } from "@intentic/base/process";
 import { DesktopError } from "./types.js";
@@ -53,14 +56,47 @@ export const runOutput = async (command: string, args: readonly string[], instal
 export const run = async (command: string, args: readonly string[], install?: string, timeoutMs?: number): Promise<string> =>
     (await runOutput(command, args, install, timeoutMs)).stdout;
 
-// Whether a program is on PATH at all, how a backend picks between the tools a desktop MIGHT have, without
-// making the choice by catching a failure from the real action.
-export const has = async (command: string): Promise<boolean> => {
-    const probe = process.platform === "win32" ? "where" : "which";
+const executableFile = async (candidate: string): Promise<boolean> => {
     try {
-        await run(probe, [command]);
+        const info = await stat(candidate);
+        if (!info.isFile()) {
+            return false;
+        }
+        if (process.platform !== "win32") {
+            await access(candidate, constants.X_OK);
+        }
         return true;
     } catch {
         return false;
     }
+};
+
+// Whether a program is on PATH at all, scanned directly without spawning `which`/`where`.
+export const has = async (command: string): Promise<boolean> => {
+    if (command === "") {
+        return false;
+    }
+    if (command.includes("/") || (process.platform === "win32" && command.includes("\\"))) {
+        return await executableFile(command);
+    }
+    const env = environment();
+    const rawPath = env["PATH"] ?? env["Path"] ?? "";
+    const extensions =
+        process.platform === "win32"
+            ? (env["PATHEXT"] ?? ".EXE;.CMD;.BAT;.COM")
+                  .split(";")
+                  .filter((ext) => ext !== "")
+            : [""];
+    const names = process.platform === "win32" && /\.[a-z0-9]+$/iu.test(command) ? [command] : extensions.map((ext) => `${command}${ext}`);
+    for (const dir of rawPath.split(delimiter)) {
+        if (dir === "") {
+            continue;
+        }
+        for (const name of names) {
+            if (await executableFile(join(dir, name))) {
+                return true;
+            }
+        }
+    }
+    return false;
 };

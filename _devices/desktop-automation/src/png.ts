@@ -1,16 +1,11 @@
-import { deflateSync, inflateSync } from "node:zlib";
-import { DesktopError, type Rect } from "./types.js";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
+import { DesktopError, type Pixels, type Rect } from "./types.js";
 
 /* PNG in and out with nothing but node:zlib, because this package ships inside a single-file binary that no
    native image library loads into. Enough of the format for what screenshot tools write: every colour type, bit
    depths 1–16, no interlacing. Pixels are held as 8-bit RGB: a screen has no transparency worth keeping. */
 
-export interface Pixels {
-    readonly width: number;
-    readonly height: number;
-    // Interleaved RGB, three bytes per pixel, rows top to bottom.
-    readonly data: Uint8Array;
-}
+export type { Pixels } from "./types.js";
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -64,9 +59,9 @@ const readChunks = (png: Buffer) => {
 
 const paeth = (left: number, up: number, upLeft: number): number => {
     const estimate = left + up - upLeft;
-    const toLeft = Math.abs(estimate - left);
-    const toUp = Math.abs(estimate - up);
-    const toUpLeft = Math.abs(estimate - upLeft);
+    const toLeft = estimate >= left ? estimate - left : left - estimate;
+    const toUp = estimate >= up ? estimate - up : up - estimate;
+    const toUpLeft = estimate >= upLeft ? estimate - upLeft : upLeft - estimate;
     if (toLeft <= toUp && toLeft <= toUpLeft) {
         return left;
     }
@@ -85,7 +80,8 @@ interface Row {
 }
 
 const unSub = ({ data, start, stride, bpp }: Row): void => {
-    for (let index = start + bpp; index < start + stride; index++) {
+    const end = start + stride;
+    for (let index = start + bpp; index < end; index += 1) {
         data[index] = ((data[index] ?? 0) + (data[index - bpp] ?? 0)) & 0xff;
     }
 };
@@ -94,26 +90,44 @@ const unUp = ({ data, start, previous, stride }: Row): void => {
     if (previous < 0) {
         return;
     }
-    for (let index = 0; index < stride; index++) {
+    for (let index = 0; index < stride; index += 1) {
         data[start + index] = ((data[start + index] ?? 0) + (data[previous + index] ?? 0)) & 0xff;
     }
 };
 
 const unAverage = ({ data, start, previous, stride, bpp }: Row): void => {
-    for (let index = 0; index < stride; index++) {
-        const left = index >= bpp ? (data[start + index - bpp] ?? 0) : 0;
-        const up = previous < 0 ? 0 : (data[previous + index] ?? 0);
+    const first = Math.min(bpp, stride);
+    if (previous < 0) {
+        for (let index = first; index < stride; index += 1) {
+            data[start + index] = ((data[start + index] ?? 0) + ((data[start + index - bpp] ?? 0) >> 1)) & 0xff;
+        }
+        return;
+    }
+    for (let index = 0; index < first; index += 1) {
+        data[start + index] = ((data[start + index] ?? 0) + ((data[previous + index] ?? 0) >> 1)) & 0xff;
+    }
+    for (let index = first; index < stride; index += 1) {
+        const left = data[start + index - bpp] ?? 0;
+        const up = data[previous + index] ?? 0;
         data[start + index] = ((data[start + index] ?? 0) + ((left + up) >> 1)) & 0xff;
     }
 };
 
 const unPaeth = ({ data, start, previous, stride, bpp }: Row): void => {
-    const hasUp = previous >= 0;
-    for (let index = 0; index < stride; index++) {
-        const hasLeft = index >= bpp;
-        const left = hasLeft ? (data[start + index - bpp] ?? 0) : 0;
-        const up = hasUp ? (data[previous + index] ?? 0) : 0;
-        const upLeft = hasLeft && hasUp ? (data[previous + index - bpp] ?? 0) : 0;
+    const first = Math.min(bpp, stride);
+    if (previous < 0) {
+        for (let index = first; index < stride; index += 1) {
+            data[start + index] = ((data[start + index] ?? 0) + (data[start + index - bpp] ?? 0)) & 0xff;
+        }
+        return;
+    }
+    for (let index = 0; index < first; index += 1) {
+        data[start + index] = ((data[start + index] ?? 0) + (data[previous + index] ?? 0)) & 0xff;
+    }
+    for (let index = first; index < stride; index += 1) {
+        const left = data[start + index - bpp] ?? 0;
+        const up = data[previous + index] ?? 0;
+        const upLeft = data[previous + index - bpp] ?? 0;
         data[start + index] = ((data[start + index] ?? 0) + paeth(left, up, upLeft)) & 0xff;
     }
 };
@@ -209,28 +223,8 @@ export const decodePng = (png: Buffer): Pixels => {
     return { width, height, data: out };
 };
 
-const CRC_TABLE = ((): Uint32Array => {
-    const table = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-        let c = n;
-        for (let k = 0; k < 8; k++) {
-            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-        }
-        table[n] = c >>> 0;
-    }
-    return table;
-})();
-
-const crc32 = (bytes: Uint8Array): number => {
-    let crc = 0xffffffff;
-    for (const byte of bytes) {
-        crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-};
-
 const chunk = (type: string, body: Uint8Array): Buffer => {
-    const out = Buffer.alloc(12 + body.length);
+    const out = Buffer.allocUnsafe(12 + body.length);
     out.writeUInt32BE(body.length, 0);
     out.write(type, 4, "latin1");
     out.set(body, 8);
@@ -238,66 +232,108 @@ const chunk = (type: string, body: Uint8Array): Buffer => {
     return out;
 };
 
-// The residual one filter leaves for the byte at `index` of a row (`left`, `up` and `upLeft` are its neighbours).
-const residual = (filter: number, value: number, left: number, up: number, upLeft: number): number => {
-    switch (filter) {
-        case 1:
-            return (value - left) & 0xff;
-        case 2:
-            return (value - up) & 0xff;
-        case 3:
-            return (value - ((left + up) >> 1)) & 0xff;
-        case 4:
-            return (value - paeth(left, up, upLeft)) & 0xff;
-        default:
-            return value;
+const signedAbs = (byte: number): number => (byte < 128 ? byte : 256 - byte);
+
+const rowsEqual = (data: Uint8Array, row: number, previous: number, stride: number): boolean => {
+    for (let index = 0; index < stride; index += 1) {
+        if (data[row + index] !== data[previous + index]) {
+            return false;
+        }
+    }
+    return true;
+};
+
+// Samples across a row (no allocations) to pick the filter leaving the smallest sum of signed bytes: what makes flat
+// UI screenshots compress to a fraction of their raw size without scanning every byte four times.
+const pickRowFilter = (data: Uint8Array, row: number, previous: number, stride: number, y: number): number => {
+    const step = stride > 384 ? 12 : 3;
+    if (y === 0) {
+        let scoreNone = 0;
+        let scoreSub = 0;
+        for (let index = 3; index < stride; index += step) {
+            const value = data[row + index] ?? 0;
+            scoreNone += signedAbs(value);
+            scoreSub += signedAbs((value - (data[row + index - 3] ?? 0)) & 0xff);
+        }
+        return scoreSub < scoreNone ? 1 : 0;
+    }
+    let scoreNone = 0;
+    let scoreSub = 0;
+    let scoreUp = 0;
+    let scorePaeth = 0;
+    for (let index = 3; index < stride; index += step) {
+        const value = data[row + index] ?? 0;
+        const left = data[row + index - 3] ?? 0;
+        const up = data[previous + index] ?? 0;
+        const upLeft = data[previous + index - 3] ?? 0;
+        scoreNone += signedAbs(value);
+        scoreSub += signedAbs((value - left) & 0xff);
+        scoreUp += signedAbs((value - up) & 0xff);
+        scorePaeth += signedAbs((value - paeth(left, up, upLeft)) & 0xff);
+    }
+    let best = 2;
+    let least = scoreUp;
+    if (scoreSub < least) {
+        best = 1;
+        least = scoreSub;
+    }
+    if (scorePaeth < least) {
+        best = 4;
+        least = scorePaeth;
+    }
+    return scoreNone < least ? 0 : best;
+};
+
+const writeFilteredRow = (data: Uint8Array, row: number, previous: number, stride: number, filter: number, out: Uint8Array, dst: number): void => {
+    out[dst] = filter;
+    const target = dst + 1;
+    if (filter === 0) {
+        out.set(data.subarray(row, row + stride), target);
+        return;
+    }
+    if (filter === 1) {
+        const first = Math.min(3, stride);
+        for (let index = 0; index < first; index += 1) {
+            out[target + index] = data[row + index] ?? 0;
+        }
+        for (let index = first; index < stride; index += 1) {
+            out[target + index] = ((data[row + index] ?? 0) - (data[row + index - 3] ?? 0)) & 0xff;
+        }
+        return;
+    }
+    if (filter === 2) {
+        for (let index = 0; index < stride; index += 1) {
+            out[target + index] = ((data[row + index] ?? 0) - (data[previous + index] ?? 0)) & 0xff;
+        }
+        return;
+    }
+    const first = Math.min(3, stride);
+    for (let index = 0; index < first; index += 1) {
+        out[target + index] = ((data[row + index] ?? 0) - (data[previous + index] ?? 0)) & 0xff;
+    }
+    for (let index = first; index < stride; index += 1) {
+        const left = data[row + index - 3] ?? 0;
+        const up = data[previous + index] ?? 0;
+        const upLeft = data[previous + index - 3] ?? 0;
+        out[target + index] = ((data[row + index] ?? 0) - paeth(left, up, upLeft)) & 0xff;
     }
 };
 
-// The neighbours a filter predicts the byte at `index` of row `y` from.
-const neighbours = (data: Uint8Array, row: number, previous: number, index: number, hasUp: boolean) => ({
-    left: index >= 3 ? (data[row + index - 3] ?? 0) : 0,
-    up: hasUp ? (data[previous + index] ?? 0) : 0,
-    upLeft: hasUp && index >= 3 ? (data[previous + index - 3] ?? 0) : 0,
-});
-
-// The filter that leaves row `y` the smallest sum of signed bytes, the usual heuristic: it is what makes a screenshot of
-// flat UI compress to a fraction of its raw size.
-const bestFilter = (pixels: Pixels, y: number, scores: Float64Array): number => {
-    const stride = pixels.width * 3;
-    const row = y * stride;
-    scores.fill(0);
-    for (let index = 0; index < stride; index++) {
-        const { left, up, upLeft } = neighbours(pixels.data, row, row - stride, index, y > 0);
-        const value = pixels.data[row + index] ?? 0;
-        for (let filter = 0; filter <= 4; filter++) {
-            const r = residual(filter, value, left, up, upLeft);
-            scores[filter] = (scores[filter] ?? 0) + (r < 128 ? r : 256 - r);
-        }
-    }
-    let best = 0;
-    for (let filter = 1; filter <= 4; filter++) {
-        if ((scores[filter] ?? 0) < (scores[best] ?? 0)) {
-            best = filter;
-        }
-    }
-    return best;
-};
-
-// Every row, its filter byte first, filtered the way bestFilter chose.
+// Every row, its filter byte first, filtered the way pickRowFilter chose. Rows identical to the one above short-circuit
+// straight to Up (all zeros, already zeroed in `out`).
 const filterRows = (pixels: Pixels): Uint8Array => {
     const stride = pixels.width * 3;
     const out = new Uint8Array((stride + 1) * pixels.height);
-    const scores = new Float64Array(5);
-    for (let y = 0; y < pixels.height; y++) {
+    for (let y = 0; y < pixels.height; y += 1) {
         const row = y * stride;
-        const filter = bestFilter(pixels, y, scores);
-        const into = y * (stride + 1);
-        out[into] = filter;
-        for (let index = 0; index < stride; index++) {
-            const { left, up, upLeft } = neighbours(pixels.data, row, row - stride, index, y > 0);
-            out[into + 1 + index] = residual(filter, pixels.data[row + index] ?? 0, left, up, upLeft);
+        const previous = row - stride;
+        const dst = y * (stride + 1);
+        if (y > 0 && rowsEqual(pixels.data, row, previous, stride)) {
+            out[dst] = 2;
+            continue;
         }
+        const filter = pickRowFilter(pixels.data, row, previous, stride, y);
+        writeFilteredRow(pixels.data, row, previous, stride, filter, out, dst);
     }
     return out;
 };
@@ -311,7 +347,8 @@ export const encodePng = (pixels: Pixels): Buffer => {
     return Buffer.concat([
         SIGNATURE,
         chunk("IHDR", header),
-        chunk("IDAT", deflateSync(filterRows(pixels), { level: 6 })),
+        // Level 4 keeps lazy matching (nearly level 6's size on flat UI) at ~2x deflate speed.
+        chunk("IDAT", deflateSync(filterRows(pixels), { level: 4 })),
         chunk("IEND", new Uint8Array(0)),
     ]);
 };
@@ -369,42 +406,47 @@ const contributions = (from: number, to: number): Contributions => {
     return { first, count, offset, weights };
 };
 
-// The vertical pass, into floats: it shrinks the row count first, before the horizontal pass, which reads more
-// weights per pixel, has to walk them.
-const shrinkRows = (pixels: Pixels, down: Contributions, targetHeight: number): Float32Array => {
-    const rowWidth = pixels.width * 3;
-    const tall = new Float32Array(rowWidth * targetHeight);
-    for (let y = 0; y < targetHeight; y++) {
-        const from = down.first[y] ?? 0;
-        const offset = down.offset[y] ?? 0;
-        for (let k = 0; k < (down.count[y] ?? 0); k++) {
-            const weight = down.weights[offset + k] ?? 0;
-            const source = (from + k) * rowWidth;
-            for (let x = 0; x < rowWidth; x++) {
-                tall[y * rowWidth + x] = (tall[y * rowWidth + x] ?? 0) + (pixels.data[source + x] ?? 0) * weight;
-            }
+// One vertically-shrunk row into a reusable scratch buffer, keeping working memory at one row (~45 KB for 4K)
+// instead of a full intermediate float image (~37 MB).
+const shrinkRow = (src: Uint8Array, rowWidth: number, down: Contributions, y: number, scratch: Float32Array): void => {
+    const from = down.first[y] ?? 0;
+    const count = down.count[y] ?? 0;
+    const offset = down.offset[y] ?? 0;
+    const firstWeight = down.weights[offset] ?? 0;
+    const firstSource = from * rowWidth;
+    for (let x = 0; x < rowWidth; x += 1) {
+        scratch[x] = (src[firstSource + x] ?? 0) * firstWeight;
+    }
+    for (let k = 1; k < count; k += 1) {
+        const weight = down.weights[offset + k] ?? 0;
+        const source = (from + k) * rowWidth;
+        for (let x = 0; x < rowWidth; x += 1) {
+            scratch[x] = (scratch[x] ?? 0) + (src[source + x] ?? 0) * weight;
         }
     }
-    return tall;
 };
 
-// One shrunk pixel of the horizontal pass, its three channels at `to` in `out`.
-const shrinkPixel = (tall: Float32Array, row: number, across: Contributions, x: number, out: Uint8Array, to: number): void => {
-    const from = across.first[x] ?? 0;
-    const offset = across.offset[x] ?? 0;
-    let red = 0;
-    let green = 0;
-    let blue = 0;
-    for (let k = 0; k < (across.count[x] ?? 0); k++) {
-        const weight = across.weights[offset + k] ?? 0;
-        const at = row + (from + k) * 3;
-        red += (tall[at] ?? 0) * weight;
-        green += (tall[at + 1] ?? 0) * weight;
-        blue += (tall[at + 2] ?? 0) * weight;
+// Horizontally shrinks the scratch row into `out` starting at `dstRow`.
+const shrinkRowAcross = (scratch: Float32Array, across: Contributions, targetWidth: number, out: Uint8Array, dstRow: number): void => {
+    for (let x = 0; x < targetWidth; x += 1) {
+        const from = across.first[x] ?? 0;
+        const count = across.count[x] ?? 0;
+        const offset = across.offset[x] ?? 0;
+        let red = 0;
+        let green = 0;
+        let blue = 0;
+        for (let k = 0; k < count; k += 1) {
+            const weight = across.weights[offset + k] ?? 0;
+            const at = (from + k) * 3;
+            red += (scratch[at] ?? 0) * weight;
+            green += (scratch[at + 1] ?? 0) * weight;
+            blue += (scratch[at + 2] ?? 0) * weight;
+        }
+        const to = dstRow + x * 3;
+        out[to] = red >= 254.5 ? 255 : (red + 0.5) | 0;
+        out[to + 1] = green >= 254.5 ? 255 : (green + 0.5) | 0;
+        out[to + 2] = blue >= 254.5 ? 255 : (blue + 0.5) | 0;
     }
-    out[to] = red > 255 ? 255 : Math.round(red);
-    out[to + 1] = green > 255 ? 255 : Math.round(green);
-    out[to + 2] = blue > 255 ? 255 : Math.round(blue);
 };
 
 // Down to `width`×`height`, never up: a request at or above the source size answers the source.
@@ -414,13 +456,14 @@ export const downscale = (pixels: Pixels, width: number, height: number): Pixels
     }
     const targetWidth = Math.max(1, Math.min(width, pixels.width));
     const targetHeight = Math.max(1, Math.min(height, pixels.height));
+    const down = contributions(pixels.height, targetHeight);
     const across = contributions(pixels.width, targetWidth);
-    const tall = shrinkRows(pixels, contributions(pixels.height, targetHeight), targetHeight);
+    const rowWidth = pixels.width * 3;
+    const scratch = new Float32Array(rowWidth);
     const out = new Uint8Array(targetWidth * targetHeight * 3);
-    for (let y = 0; y < targetHeight; y++) {
-        for (let x = 0; x < targetWidth; x++) {
-            shrinkPixel(tall, y * pixels.width * 3, across, x, out, (y * targetWidth + x) * 3);
-        }
+    for (let y = 0; y < targetHeight; y += 1) {
+        shrinkRow(pixels.data, rowWidth, down, y, scratch);
+        shrinkRowAcross(scratch, across, targetWidth, out, y * targetWidth * 3);
     }
     return { width: targetWidth, height: targetHeight, data: out };
 };

@@ -6,12 +6,14 @@ import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { screenshotThroughPortal } from "./linux/screenshot-portal.js";
 import { swayRunning } from "./linux/sway.js";
+import { x11CapturePixels, x11Frame } from "./linux/x11.js";
 import { parseDisplaysJson, parseSwayOutputs, parseXrandrMonitors } from "./parse.js";
+import { decodePng, encodePng } from "./png.js";
 import { environment, has, run } from "./run.js";
-import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "./types.js";
+import { DesktopError, type DisplayInfo, type Pixels, type Rect, type ScreenFrame } from "./types.js";
 import { PS_UTF8_OUTPUT } from "./windows/powershell.js";
 import { WINDOWS_DPI_AWARE } from "./windows/windows-dpi.js";
-import { nativeCapture, nativeDisplays, nativeFrame } from "./windows/native-capture.js";
+import { nativeCapture, nativeCapturePixels, nativeDisplays, nativeFrame } from "./windows/native-capture.js";
 
 // Screen capture and geometry across platforms. Windows captures through the launcher shipped beside the agent
 // (windows/native-capture.ts), never a script; Linux tries a list of candidate tools in order, since each desktop's
@@ -106,7 +108,25 @@ const remember = (png: Buffer): Buffer => {
     return png;
 };
 
-// Only Windows cuts `region` out while capturing; the Linux tools hand back the whole screen, which the caller cuts.
+// Direct raw-pixel capture (Windows IRAW, X11 GetImage) avoids a PNG encode+decode round-trip in `shoot` and
+// `captureDigest`. Wayland and fallback paths still decode their PNG capture.
+export const capturePixels = async (region?: Rect): Promise<Pixels> => {
+    if (!hasGraphicalSession()) {
+        throw new DesktopError("This device has no graphical session right now (no DISPLAY or WAYLAND_DISPLAY), so there is no screen.");
+    }
+    if (process.platform === "win32") {
+        return await nativeCapturePixels(`${pngPath()}.raw`, region);
+    }
+    if (process.platform === "linux" && !isWayland()) {
+        const direct = await x11CapturePixels(region);
+        if (direct !== undefined) {
+            return direct;
+        }
+    }
+    return decodePng(await capture(region));
+};
+
+// Windows and X11 direct cut `region` out while capturing; the CLI Linux tools hand back the whole screen, which the caller cuts.
 export const capture = async (region?: Rect): Promise<Buffer> => {
     if (!hasGraphicalSession()) {
         throw new DesktopError("This device has no graphical session right now (no DISPLAY or WAYLAND_DISPLAY), so there is no screen.");
@@ -115,6 +135,14 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
     // Windows has only the signed launcher, whose GDI calls no script scanner reads (windows/native-capture.ts).
     if (process.platform === "win32") {
         return await nativeCapture(`${out}.raw`, region);
+    }
+    // Direct X11 GetImage over the display socket avoids spawning import/ffmpeg and writing a temp file. Never used
+    // under Wayland: an X11 grabber there reaches only XWayland and returns a black frame.
+    if (process.platform === "linux" && !isWayland()) {
+        const direct = await x11CapturePixels(region);
+        if (direct !== undefined) {
+            return encodePng(direct);
+        }
     }
     // An installed tool that failed is reported as itself: the install hint below is only for a device that has none.
     const failures: string[] = [];
@@ -196,7 +224,11 @@ export const frame = async (): Promise<ScreenFrame> => {
         return { width, height, origin: { x: left ?? 0, y: top ?? 0 } };
     }
     if (!isWayland()) {
-        // X11 answers directly, faster than a screenshot.
+        // Direct X11 GetGeometry answers in ~0.03 ms; xdotool is the fallback when X11 cannot be reached directly.
+        const direct = await x11Frame();
+        if (direct !== undefined) {
+            return direct;
+        }
         const out = await run("xdotool", ["getdisplaygeometry"], "sudo apt install xdotool");
         const [width, height] = out.trim().split(/\s+/).map(Number);
         if (width !== undefined && height !== undefined && !Number.isNaN(width) && !Number.isNaN(height)) {

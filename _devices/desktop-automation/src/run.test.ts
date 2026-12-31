@@ -1,4 +1,7 @@
-import { run } from "./run.js";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { has, run, withEnvironment } from "./run.js";
 import type { DesktopError } from "./types.js";
 
 /* What `run` says when a program fails, and which of those sentences may send someone off to install something. */
@@ -34,4 +37,23 @@ test("a program that is installed and failed says what it said and does not poin
     const error = await failure(...node("console.error('no such window'); process.exit(3)"), INSTALL);
     expect(error.message).toContain("no such window");
     expect(error.install).toBeUndefined();
+});
+
+test("has resolves executable files on PATH directly and ignores directories and non-executables", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "run-has-"));
+    try {
+        await writeFile(join(dir, "tool-ok"), "#!/bin/sh\n", { mode: 0o755 });
+        await writeFile(join(dir, "tool-plain"), "not executable", { mode: 0o644 });
+        await mkdir(join(dir, "tool-dir"), { mode: 0o755 });
+        await withEnvironment({ ...process.env, PATH: dir }, async () => {
+            expect(await has("tool-ok")).toBe(true);
+            expect(await has("tool-dir")).toBe(false);
+            expect(await has("tool-missing")).toBe(false);
+            if (process.platform !== "win32") {
+                expect(await has("tool-plain")).toBe(false);
+            }
+        });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
 });

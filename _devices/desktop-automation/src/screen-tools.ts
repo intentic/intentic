@@ -3,9 +3,10 @@ import { describeInput, type InputCall, keyboardText, perform } from "./actions.
 import { actOnElement, assertActValue, assertWindowId, listElements } from "./elements.js";
 import { type FrameLog, type Shot, shoot, toImage } from "./frames.js";
 import { markedShot } from "./marks.js";
-import { settle } from "./settle.js";
-import type { Desktop } from "./types.js";
-import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshoot, type ScreenshotTarget, viewFrame } from "./view.js";
+import { encodePng } from "./png.js";
+import { DESKTOP_SETTLE, settle } from "./settle.js";
+import type { ChangeWatch, Desktop, Rect } from "./types.js";
+import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootPixels, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
 
 /* THE SCREEN TOOLS an agent drives a desktop with: screenshot, the window list, focus, the clipboard, a window's controls,
    and the pointer and keyboard. One implementation for the sandbox's own desktop and for a person's computer, which had
@@ -82,21 +83,41 @@ const shotContent = async (seat: ScreenSeat, { screen, note }: Opened, shot: Sho
     ];
 };
 
+interface ArmedWatch {
+    readonly region: Rect | undefined;
+    readonly watch: ChangeWatch | undefined;
+}
+
+// Arms an event-driven change watch (e.g. X11 XDamage) for the region the confirming look will capture, right before
+// an action executes so a sub-millisecond paint is never missed. No-op when the caller cannot see the screen.
+const armWatch = async (screen: Desktop, log: FrameLog, unseen: string | undefined): Promise<ArmedWatch> => {
+    // Check `in` before reading: unstubbed<Desktop> proxies return a throwing stub on any absent optional property.
+    if (unseen !== undefined || !("watchChanges" in screen) || screen.watchChanges === undefined) {
+        return { region: undefined, watch: undefined };
+    }
+    const region = await reshootRegion(screen, log);
+    const watch = await screen.watchChanges(region).catch(() => undefined);
+    return { region, watch };
+};
+
 // The look an action answers with: the same part of the screen the newest screenshot showed, or a sentence instead when
-// not one pixel of it changed (which is itself the news: the click did nothing visible).
-const confirmingLook = async (seat: ScreenSeat, opened: Opened, done: string, unseen: string | undefined): Promise<Answer> => {
+// not one pixel of it changed (which is itself the news: the click did nothing visible). Encoding is deferred until an
+// image will actually be sent, so an unchanged confirming look pays zero PNG compression.
+const confirmingLook = async (seat: ScreenSeat, opened: Opened, done: string, unseen: string | undefined, armed?: ArmedWatch): Promise<Answer> => {
     if (unseen !== undefined) {
         return said(`${done} ${unseen}`);
     }
-    if ((await seat.settled?.()) !== true) {
-        await settle(opened.screen, seat.frames);
+    const watched = armed?.watch === undefined ? undefined : await armed.watch.wait(DESKTOP_SETTLE.maxMs, DESKTOP_SETTLE.quietMs).catch(() => undefined);
+    if (watched === undefined && (await seat.settled?.()) !== true) {
+        await settle(opened.screen, seat.frames, armed?.region);
     }
-    const shot = await reshoot(opened.screen, seat.frames);
-    if (shot.unchanged && seat.frames.unchangedStreak() <= MAX_UNCHANGED) {
+    const { frame, pixels, unchanged } = await reshootPixels(opened.screen, seat.frames, armed?.region);
+    if (unchanged && seat.frames.unchangedStreak() <= MAX_UNCHANGED) {
         return said(
-            `${done} The screen did not change: screenshot ${shot.frame.id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
+            `${done} The screen did not change: screenshot ${frame.id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
         );
     }
+    const shot: Shot = { frame, png: encodePng(pixels), unchanged };
     return { content: [{ type: "text", text: done }, ...(await shotContent(seat, opened, shot, "the same part of the screen as before", false))], isError: false };
 };
 
@@ -194,7 +215,17 @@ const elementTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
                 gate.typed?.(call.value, ctx);
             }
             const opened = await seat.open();
-            return await confirmingLook(seat, opened, await actOnElement(opened.screen, call, seat.refs, gate.acting), gate.unseen?.(ctx));
+            const unseen = gate.unseen?.(ctx);
+            let armed: ArmedWatch | undefined;
+            try {
+                const done = await actOnElement(opened.screen, call, seat.refs, async () => {
+                    await gate.acting?.();
+                    armed = await armWatch(opened.screen, seat.frames, unseen);
+                });
+                return await confirmingLook(seat, opened, done, unseen, armed);
+            } finally {
+                armed?.watch?.close();
+            }
         },
     ),
 });
@@ -240,8 +271,14 @@ const handTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
         if (input.action !== "wait") {
             await gate.acting?.();
         }
-        const caveat = await perform(opened.screen, input, pointingFor(opened.screen, seat.frames, frame, seat.refs));
-        return await confirmingLook(seat, opened, [describeInput(input), ...(caveat === undefined ? [] : [caveat])].join(" "), gate.unseen?.(ctx));
+        const unseen = gate.unseen?.(ctx);
+        const armed = await armWatch(opened.screen, seat.frames, unseen);
+        try {
+            const caveat = await perform(opened.screen, input, pointingFor(opened.screen, seat.frames, frame, seat.refs));
+            return await confirmingLook(seat, opened, [describeInput(input), ...(caveat === undefined ? [] : [caveat])].join(" "), unseen, armed);
+        } finally {
+            armed.watch?.close();
+        }
     }),
     // Focus is the precondition for typing, so this reports what it left focused rather than answering "ok": a focus that
     // silently did not take is the most confusing way for a GUI sequence to go wrong.

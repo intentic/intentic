@@ -70,8 +70,8 @@ const ask = (launcher: string, args: readonly string[]): Promise<{ readonly code
         child.on("close", (code) => resolvePromise({ code, out, err }));
     });
 
-/** The desktop (or `region` of it, in screenshot pixels) as a PNG; a DesktopError saying why not, and never a script. */
-export const nativeCapture = async (rawPath: string, region: Rect | undefined, launcher = nativeLauncher()): Promise<Buffer> => {
+/** The desktop (or `region` of it, in screenshot pixels) as raw RGB pixels; a DesktopError saying why not, never a script. */
+export const nativeCapturePixels = async (rawPath: string, region: Rect | undefined, launcher = nativeLauncher()): Promise<Pixels> => {
     if (launcher === undefined) {
         throw new DesktopError(`Could not capture the screen: ${LAUNCHER}, which takes screenshots on Windows, is not beside this agent. ${GET_ONE}`);
     }
@@ -92,12 +92,16 @@ export const nativeCapture = async (rawPath: string, region: Rect | undefined, l
         if (pixels === undefined) {
             throw new DesktopError(`Could not capture the screen. ${LAUNCHER}: exited cleanly without writing an image`);
         }
-        return encodePng(pixels);
+        return pixels;
     } finally {
         // removing the scratch file is tidying; the capture has already answered
         await rm(rawPath, { force: true }).catch(() => undefined);
     }
 };
+
+/** The desktop (or `region` of it, in screenshot pixels) as a PNG; a DesktopError saying why not, and never a script. */
+export const nativeCapture = async (rawPath: string, region: Rect | undefined, launcher = nativeLauncher()): Promise<Buffer> =>
+    encodePng(await nativeCapturePixels(rawPath, region, launcher));
 
 /** The virtual desktop's size and top-left as the launcher reads it, or undefined (no launcher, or one without `--frame`). */
 export const nativeFrame = async (launcher = nativeLauncher()): Promise<ScreenFrame | undefined> => {

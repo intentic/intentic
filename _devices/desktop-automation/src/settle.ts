@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { captureDigest, type FrameLog } from "./frames.js";
-import type { Desktop } from "./types.js";
+import type { ChangeWatch, Desktop, Rect } from "./types.js";
 import { reshootRegion } from "./view.js";
 
 // WAITING FOR A SCREEN TO SHOW WHAT AN ACTION DID BEFORE THE CONFIRMING SCREENSHOT (2026-10-20). A fixed beat was
@@ -65,8 +65,19 @@ export const waitForScreenToSettle = async (
 // which a menu opening on a busy machine outran.
 export const DESKTOP_SETTLE: SettleTiming = { maxMs: 1_500, quietMs: 80, pollMs: 50 };
 
-// Waits for the region the confirming screenshot (reshoot) will capture to settle after an action.
-export const settle = async (screen: Desktop, log: FrameLog): Promise<SettleOutcome> => {
-    const region = await reshootRegion(screen, log);
-    return await waitForScreenToSettle(async () => await captureDigest(screen, region), log.latest()?.digest, DESKTOP_SETTLE);
+// Waits for the region the confirming screenshot (reshoot) will capture to settle after an action. Uses an active
+// event-driven watch (e.g. X11 XDamage armed before the action) when supplied, falling back to digest polling.
+export const settle = async (screen: Desktop, log: FrameLog, region?: Rect, watch?: ChangeWatch): Promise<SettleOutcome> => {
+    if (watch !== undefined) {
+        try {
+            const watched = await watch.wait(DESKTOP_SETTLE.maxMs, DESKTOP_SETTLE.quietMs);
+            if (watched !== undefined) {
+                return watched;
+            }
+        } catch {
+            // watch broke mid-wait; fall back to digest polling
+        }
+    }
+    const target = region ?? (await reshootRegion(screen, log));
+    return await waitForScreenToSettle(async () => await captureDigest(screen, target), log.latest()?.digest, DESKTOP_SETTLE);
 };

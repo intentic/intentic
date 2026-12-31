@@ -9,6 +9,7 @@ import { chordKeysyms, textKeysyms } from "./keysyms.js";
 import { portalTypingCaveat, ydotoolTypingCaveat } from "./layouts.js";
 import { type RemoteDesktop, remoteDesktop } from "./portal.js";
 import { swayRunning } from "./sway.js";
+import { x11Click, x11DoubleClick, x11Drag, x11Move, x11Scroll } from "./x11.js";
 
 /* Linux input. On X11 any client may synthesise input, and xdotool does it all. Wayland lets no client do that on its
    own, so there it goes, in order, through:
@@ -40,12 +41,29 @@ export const unknownKeyIn = (stderr: string): string | undefined => /No such key
 
 type InputMethods = Pick<Desktop, "move" | "click" | "doubleClick" | "drag" | "type" | "key" | "scroll">;
 
+// Pointer actions go straight over the X11 wire with XTEST (~0.09 ms vs ~110 ms per xdotool spawn); typing and key
+// chords stay on xdotool for layout/Unicode remapping, per-key pacing and X11 keysym name validation.
 const x11Input: InputMethods = {
-    move: async (to) => void (await xdotool(["mousemove", ...round(to)])),
-    click: async (at, button) => void (await xdotool(["mousemove", ...round(at), "click", XDOTOOL_BUTTON[button]])),
-    // xdotool's own repeat with a delay, so it registers as one double-click, not two.
-    doubleClick: async (at) => void (await xdotool(["mousemove", ...round(at), "click", "--repeat", "2", "--delay", "40", XDOTOOL_BUTTON.left])),
+    move: async (to) => {
+        if (!(await x11Move(to))) {
+            await xdotool(["mousemove", ...round(to)]);
+        }
+    },
+    click: async (at, button) => {
+        if (!(await x11Click(at, button))) {
+            await xdotool(["mousemove", ...round(at), "click", XDOTOOL_BUTTON[button]]);
+        }
+    },
+    // 40 ms between the two presses so toolkits register one double-click, matching xdotool's --delay 40.
+    doubleClick: async (at) => {
+        if (!(await x11DoubleClick(at))) {
+            await xdotool(["mousemove", ...round(at), "click", "--repeat", "2", "--delay", "40", XDOTOOL_BUTTON.left]);
+        }
+    },
     drag: async (from, to) => {
+        if (await x11Drag(from, to)) {
+            return;
+        }
         await xdotool(["mousemove", ...round(from), "mousedown", "1"]);
         await xdotool(["mousemove", ...round(to)]);
         await xdotool(["mouseup", "1"]);
@@ -62,6 +80,9 @@ const x11Input: InputMethods = {
         }
     },
     scroll: async (at, direction, amount) => {
+        if (await x11Scroll(at, direction, amount)) {
+            return;
+        }
         // X11 has no scroll axis: the wheel is buttons 4/5 (vertical) and 6/7 (horizontal).
         const button = { up: "4", down: "5", left: "6", right: "7" }[direction];
         await xdotool(["mousemove", ...round(at), "click", "--repeat", String(notches(amount)), button]);

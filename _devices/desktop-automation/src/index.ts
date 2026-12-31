@@ -4,11 +4,12 @@ import { CuaClient, CUA_INSTALL } from "./cua/cua-client.js";
 import { cuaDesktop, findCuaDriver } from "./cua/cua.js";
 import { windowsElements } from "./windows/elements-windows.js";
 import { linuxInput } from "./linux/input-linux.js";
+import { x11WatchChanges } from "./linux/x11.js";
 import { windowsInput } from "./windows/input-windows.js";
 import { windowsNotice } from "./windows/notice-windows.js";
 import { withEnvironment } from "./run.js";
-import { capture, displays, frame } from "./screen.js";
-import { type Desktop, DesktopError, type Notice, type NoticeEvents } from "./types.js";
+import { capture, capturePixels, displays, frame, isWayland } from "./screen.js";
+import { type ChangeWatch, type Desktop, DesktopError, type Notice, type NoticeEvents } from "./types.js";
 
 export { windowsSession } from "./windows/apps-windows.js";
 export { PS_UTF8_OUTPUT, psText } from "./windows/powershell.js";
@@ -18,8 +19,9 @@ export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
 export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
 export { closeRemoteDesktops } from "./linux/portal.js";
+export { closeX11 } from "./linux/x11.js";
 export { focusRefusal, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
-export { capture, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
+export { capture, capturePixels, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
 export { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
 export {
     defaultFrame,
@@ -34,9 +36,10 @@ export {
     toImage,
 } from "./frames.js";
 export { DESKTOP_SETTLE, type SettleDeps, type SettleOutcome, type SettleTiming, waitForScreenToSettle } from "./settle.js";
-export { describeDisplays, describeShot, ElementRefs, elementNow, regionFor, reshoot, reshootRegion } from "./view.js";
+export { describeDisplays, describeShot, ElementRefs, elementNow, regionFor, reshoot, reshootPixels, reshootRegion } from "./view.js";
 export { parseDisplaysJson, parseElementJson, parseElementTreeJson, parseSwayOutputs, parseXrandrMonitors, roleOf } from "./parse.js";
 export {
+    type ChangeWatch,
     DesktopError,
     type Desktop,
     type DisplayInfo,
@@ -111,11 +114,15 @@ const linuxElements = (env: NodeJS.ProcessEnv): Pick<Desktop, "elements" | "elem
     const cua = cuaDesktop(client);
     return {
         elements: async (window) => {
-            const wanted = window ?? (await linuxApps.windows()).find((candidate) => candidate.focused)?.id;
+            // Finding the focused X window and listing cua-driver windows are independent; overlap them when window is omitted.
+            const [wanted, cuaWindows] = await Promise.all([
+                window !== undefined ? Promise.resolve(window) : linuxApps.windows().then((list) => list.find((candidate) => candidate.focused)?.id),
+                cua.windows(),
+            ]);
             if (wanted === undefined) {
                 throw new DesktopError("No window has the keyboard; name one from the window list.");
             }
-            const matched = (await cua.windows()).find((candidate) => Number(candidate.id.split(":")[1]) === Number(wanted) || candidate.id === wanted);
+            const matched = cuaWindows.find((candidate) => Number(candidate.id.split(":")[1]) === Number(wanted) || candidate.id === wanted);
             if (matched === undefined) {
                 throw new DesktopError(`cua-driver does not see window ${wanted}. List the windows again.`);
             }
@@ -133,7 +140,7 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
         <Args extends readonly unknown[], Result>(method: (...args: Args) => Promise<Result>) =>
         async (...args: Args): Promise<Result> =>
             await withEnvironment(env, async () => await method(...args));
-    return {
+    let scoped: Desktop = {
         frame: within(desktop.frame),
         capture: within(desktop.capture),
         displays: within(desktop.displays),
@@ -153,6 +160,13 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
         element: within(desktop.element),
         elementAct: within(desktop.elementAct),
     };
+    if ("capturePixels" in desktop && desktop.capturePixels !== undefined) {
+        scoped = { ...scoped, capturePixels: within(desktop.capturePixels) };
+    }
+    if ("watchChanges" in desktop && desktop.watchChanges !== undefined) {
+        scoped = { ...scoped, watchChanges: within(desktop.watchChanges) };
+    }
+    return scoped;
 };
 
 export const desktop = (options: DesktopOptions = {}): Desktop => {
@@ -170,6 +184,7 @@ const platformDesktop = (env: NodeJS.ProcessEnv, remoteDesktopTokenFile: string 
         return {
             frame,
             capture,
+            capturePixels,
             displays,
             move: async (to) => await windowsInput.move(to, (await frame()).origin),
             click: async (at, button) => await windowsInput.click(at, button, (await frame()).origin),
@@ -183,7 +198,17 @@ const platformDesktop = (env: NodeJS.ProcessEnv, remoteDesktopTokenFile: string 
         };
     }
     if (process.platform === "linux") {
-        return { frame, capture, displays, ...linuxInput(remoteDesktopTokenFile), ...linuxApps, ...linuxElements(env) };
+        return {
+            frame,
+            capture,
+            capturePixels,
+            // Wayland has no XDamage stream; undefined leaves settle on digest polling (or castd when watching).
+            watchChanges: async (region): Promise<ChangeWatch | undefined> => (isWayland() ? undefined : await x11WatchChanges(region)),
+            displays,
+            ...linuxInput(remoteDesktopTokenFile),
+            ...linuxApps,
+            ...linuxElements(env),
+        };
     }
     return {
         frame,

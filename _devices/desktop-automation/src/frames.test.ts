@@ -91,3 +91,20 @@ test("a shot is cut to its region when the tool could not, fitted, recorded, and
     shade = 11;
     expect((await shoot(desktop, log, region)).unchanged).toBe(false);
 });
+
+test("shoot uses capturePixels directly when offered, skipping capture and PNG decode", async () => {
+    let pixelReads = 0;
+    const desktop = unstubbed<Desktop>("desktop", {
+        frame: async () => ({ width: 16, height: 12, origin: { x: 0, y: 0 } }),
+        capturePixels: async (region?: Rect) => {
+            pixelReads += 1;
+            const width = region?.width ?? 16;
+            const height = region?.height ?? 12;
+            return { width, height, data: new Uint8Array(width * height * 3).fill(77) };
+        },
+    });
+    const shot = await shoot(desktop, new FrameLog(), { x: 2, y: 2, width: 8, height: 6 });
+    expect(pixelReads).toBe(1);
+    expect([shot.frame.width, shot.frame.height]).toEqual([8, 6]);
+    expect(decodePng(shot.png).data[0]).toBe(77);
+});

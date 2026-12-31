@@ -50,6 +50,8 @@ const checkedId = (id: string, spelling: RegExp): string => {
     return id;
 };
 
+const readXwininfoTree = async (): Promise<string> => ((await has("xwininfo")) ? await run("xwininfo", ["-root", "-tree"]).catch(() => "") : "");
+
 export const linuxApps = {
     windows: async (): Promise<WindowInfo[]> => {
         if (isWayland()) {
@@ -58,12 +60,15 @@ export const linuxApps = {
             }
             throw new DesktopError(noWindowList());
         }
-        // The active window first, so `focused` can be filled in: wmctrl does not report it.
-        // no window holding the focus (an empty desktop) leaves `focused` unset, not the list unread
-        const active = await run("xdotool", ["getactivewindow"], XDOTOOL_INSTALL).catch(() => "");
-        const listed = parseWmctrl(await run("wmctrl", ["-lGpx"], WMCTRL_INSTALL), active.trim() === "" ? undefined : active.trim());
-        // xwininfo's tree only corrects the bounds; without it wmctrl's own stand
-        const tree = (await has("xwininfo")) ? await run("xwininfo", ["-root", "-tree"]).catch(() => "") : "";
+        // Active window, client list and xwininfo tree are independent reads; run them in parallel rather than serially.
+        const [active, wmctrlOut, tree] = await Promise.all([
+            // no window holding the focus (an empty desktop) leaves `focused` unset, not the list unread
+            run("xdotool", ["getactivewindow"], XDOTOOL_INSTALL).catch(() => ""),
+            run("wmctrl", ["-lGpx"], WMCTRL_INSTALL),
+            // xwininfo's tree only corrects the bounds; without it wmctrl's own stand
+            readXwininfoTree(),
+        ]);
+        const listed = parseWmctrl(wmctrlOut, active.trim() === "" ? undefined : active.trim());
         return withAbsoluteBounds(listed, parseXwininfoTree(tree));
     },
 

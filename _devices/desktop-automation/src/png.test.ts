@@ -91,3 +91,10 @@ test("nothing is enlarged, and a crop is clipped to the image", () => {
     expect([...corner.data]).toEqual([2, 3, 0, 3, 3, 0]);
     expect(() => crop(image, { x: 9, y: 9, width: 2, height: 2 })).toThrow(/outside the screen/);
 });
+
+test("wide frames with repeated rows and gradients encode and decode pixel-for-pixel", () => {
+    const wide = pixels(420, 24, (x, y) => (y >= 4 && y < 12 ? [30, 40, 50] : y < 4 ? [x % 256, (x * 3) % 256, 200] : [(x + y * 7) % 256, (x ^ y) % 256, 128]));
+    const decoded = decodePng(encodePng(wide));
+    expect([decoded.width, decoded.height]).toEqual([420, 24]);
+    expect(Buffer.from(decoded.data).equals(Buffer.from(wide.data))).toBe(true);
+});
