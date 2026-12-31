@@ -33,7 +33,7 @@ it(`goes to its end as the page is there, and is just gone where another tab is 
         },
     });
     try {
-        const given = shallowReactive<{ tabs: readonly LocalBrowserTab[]; shares: readonly number[] }>({
+        const given = shallowReactive<Record<string, unknown> & { tabs: readonly LocalBrowserTab[]; shares: readonly number[] }>({
             tabs: [tab(1, { moving: true })],
             shares: [1],
         });
