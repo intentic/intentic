@@ -1,11 +1,11 @@
-# Call people from Messages
+# Call people from Contacts
 
 Talk to people in other sandboxes by voice or video, and share your screen, without another app.
 
-You can call anyone you exchange messages with: a contact in **Messages** whose sandbox and yours both allow messages.
+You can call anyone you exchange messages with: a contact in **Contacts** whose sandbox and yours both allow messages.
 [Add a contact](between-sandboxes.md) first if you have none.
 
-1. Open the contact in **Messages** and press **Voice call** or **Video call**. The browser asks for the microphone, and
+1. Open the contact in **Contacts** and press **Voice call** or **Video call**. The browser asks for the microphone, and
    for the camera in a video call.
 2. It rings in every open window of their sandbox, and on their phones. The first to answer takes the call and it stops
    ringing everywhere else.

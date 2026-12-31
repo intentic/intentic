@@ -1,8 +1,8 @@
 import { opensOnWord, wordsApart } from "@intentic/sandbox-contract/schemas/agent-search";
 import { onScopeDispose, type Ref, watch } from "vue";
 import { lookedFor, type LookedFor } from "../../../models/conversations/panel/lookedFor";
-import { type FoundWords, foundWords } from "../../../models/messages/rich/foundWords";
-import { bringTo, light, unlight } from "../../../models/messages/rich/litWords";
+import { type FoundWords, foundWords } from "../../../models/contacts/rich/foundWords";
+import { bringTo, light, unlight } from "../../../models/contacts/rich/litWords";
 
 // A CHAT OPENED FROM A SEARCH OPENS AT WHAT WAS FOUND (lookedFor.ts): the words are lit wherever they stand in it, and the
 // message the board quoted is brought to the middle of the pane.

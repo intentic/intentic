@@ -107,7 +107,7 @@ class Answering(
         private fun failedWords(press: Press): Words =
             when {
                 press.act.move == Move.LAND -> Words(R.string.agents_agent_card_couldnt_send_land_request)
-                isMessage(press) -> Words(R.string.sandbox_messages_composer_failed)
+                isMessage(press) -> Words(R.string.sandbox_contacts_composer_failed)
                 else -> Words(R.string.chat_seal_asks_failed)
             }
 

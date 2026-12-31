@@ -6165,7 +6165,7 @@
             "noReport": "Terminé sans rapport.",
             "files": "{count} fichier | {count} fichiers",
             "actsFor": "pour {person}",
-            "openMessages": "Ouvrir dans Messages",
+            "openContacts": "Ouvrir dans Contacts",
             "verification": {
                 "verified": "Vérifié",
                 "failing": "Vérification en échec",
@@ -11407,7 +11407,7 @@
             "oversight": "Supervision",
             "activity": "Exécutions d’agents",
             "records": "Registres",
-            "messages": "Messages",
+            "contacts": "Contacts",
             "copy": "Copier d'un autre"
         },
         "sandboxOutdatedNotice": {
@@ -14237,7 +14237,7 @@
                 "secrets": "variables d'environnement, clés API, mots de passe, identifiants",
                 "access": "membres, inviter, partager, collaborateurs, équipe, rôles, passkeys, jetons",
                 "roles": "identités, comptes, e-mail, comptes en ligne, ajouter un rôle",
-                "messages": "contacts, boîte de réception, bloquer, débloquer, bloqué, profil public, autres sandboxes",
+                "contacts": "messages, boîte de réception, bloquer, débloquer, bloqué, profil public, autres sandboxes",
                 "map": "diagramme, vue d'ensemble, connexions, qui atteint quoi, graphe",
                 "dataProtection": "RGPD, DPO, conformité, données personnelles, AIPD, registre des traitements, AI Act, confidentialité",
                 "privacyShield": "PII, masquer, caviarder, anonymiser, données personnelles",
@@ -14268,10 +14268,10 @@
             "environmentStateCopy": "copier les conversations, transcriptions, copie locale, dossier .intentic, sur mon ordinateur",
             "rolesNewChats": "routage, attribution automatique, rôle par défaut, identité",
             "roleByVoice": "mot d'éveil, nom, voix, écouter, appeler",
-            "messagesCard": "profil, avatar, visage, adresse, à propos de moi",
-            "messagesDirectory": "me trouver, être trouvé, découvrir, public, visibilité, inconnus, inscription",
-            "messagesVouches": "confiance, attestation, réputation, recommandation, identité vérifiée",
-            "messagesSecurity": "chiffrement, renouveler la clé, empreinte, sauvegarde, restaurer l'identité, disque perdu",
+            "contactsCard": "profil, avatar, visage, adresse, à propos de moi",
+            "contactsDirectory": "me trouver, être trouvé, découvrir, public, visibilité, inconnus, inscription",
+            "contactsVouches": "confiance, attestation, réputation, recommandation, identité vérifiée",
+            "contactsSecurity": "chiffrement, renouveler la clé, empreinte, sauvegarde, restaurer l'identité, disque perdu",
             "privacyShieldPersonalData": "données personnelles, PII, masquer, caviarder, anonymiser, pseudonymiser, données sensibles, RGPD, noms, e-mails, numéros de téléphone",
             "privacyShieldAnalytics": "télémétrie, suivi, données d'usage, enregistrement de session, PostHog, désactiver",
             "guardrailsJudge": "approuver, approbation, autorisation, commandes dangereuses, demander avant, bloquer des commandes, sécurité",
@@ -15080,7 +15080,7 @@
             "on": "Activé",
             "off": "Désactivé"
         },
-        "messages": {
+        "contacts": {
             "thread": {
                 "deleteWhat": "Ses messages et fichiers quittent ce sandbox. Le contact garde sa propre copie.",
                 "deleteFailed": "Impossible de supprimer le fil",
@@ -15188,7 +15188,7 @@
                     "filesWrite": "modifier des fichiers"
                 }
             },
-            "contacts": {
+            "contact": {
                 "forPerson": "pour {person}",
                 "state": {
                     "pendingOut": "En attente d'acceptation",
@@ -15552,7 +15552,7 @@
                 "addFailed": "Impossible d'ajouter la garantie"
             },
             "view": {
-                "title": "Messages",
+                "title": "Contacts",
                 "waiting": "{count} chose vous attend | {count} choses vous attendent",
                 "add": "Ajouter un contact",
                 "pickOne": "Choisissez un contact à qui parler",
@@ -15646,7 +15646,7 @@
                 "none": "Aucune sandbox n'est bloquée."
             },
             "settings": {
-                "open": "Ouvrir Messages"
+                "open": "Ouvrir Contacts"
             },
             "owed": {
                 "domain": "Servira d'adresse dès que son enregistrement DNS sera trouvé.",

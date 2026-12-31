@@ -124,7 +124,7 @@ export const mailSender = (from: { readonly address: string; readonly name?: str
 /** Somebody writing in a site's visitor chat, by the browser's own thread: a new thread is a new visitor. */
 export const chatVisitor = (visitor: SenderFacts): InputParameter => parameter("webchat.visitor", "Visitor", "one", visitor);
 
-/** A contact in Messages: another sandbox, or a person's own route on one. */
+/** A contact, as the Contacts page has it: another sandbox, or a person's own route on one. */
 export const sandboxContact = (contact: SenderFacts): InputParameter => parameter("s2s.contact", "Contact", "one", contact);
 
 /** One problem PostHog found, by the id it keeps while it recurs. Whatever a stranger sent to make it is behind it. */

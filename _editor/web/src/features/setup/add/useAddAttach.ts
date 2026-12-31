@@ -17,7 +17,7 @@ export interface AddAttachHost {
         readonly sandbox: AttachLaneHost[`sandbox`] & Pick<SetupRowHost[`sandbox`], `create`>;
         readonly getIdToken: () => Promise<string | undefined>;
         readonly probe: typeof probeDaemon;
-        // models/messages/listedOn.ts `listHereQuietly`: started, never awaited, and never failing the attach.
+        // models/contacts/listedOn.ts `listHereQuietly`: started, never awaited, and never failing the attach.
         readonly listHere: (sandboxId: string) => void;
     };
     readonly row: SetupRow;

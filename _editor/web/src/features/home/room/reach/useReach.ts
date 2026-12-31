@@ -5,7 +5,7 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { pairContact, useContactPairingApi } from "../../../../components/contactPairing";
 import { pairableSandboxes } from "../../../../components/ownSandboxes";
-import { contactsChanged, useContacts } from "../../../../models/messages/useMessages";
+import { contactsChanged, useContacts } from "../../../../models/contacts/useMessages";
 import { useOperations } from "../../../../workbench/operations/operations";
 import { type Reach, reachAsks, reachOf } from "./reach";
 
@@ -43,7 +43,7 @@ export const useReach = () => {
         press(id, on);
         await changes.start(id, {
             tag: id,
-            what: on ? t(`sandbox.messages.pair.connectTo`, { name }) : t(`home.reach.disconnect`, { name }),
+            what: on ? t(`sandbox.contacts.pair.connectTo`, { name }) : t(`home.reach.disconnect`, { name }),
             failed: t(`home.reach.failed`, { name }),
             task: async () => {
                 for (const ask of reachAsks(each, on)) {

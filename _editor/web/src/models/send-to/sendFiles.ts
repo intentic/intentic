@@ -67,7 +67,7 @@ const placeName = (place: SendPlace): string => (place.kind === `here` ? t(`send
 
 const thereOf = (place: SendPlace, at: string, job: SendJob): Sending[`there`] => {
     if (place.kind === `contact`) {
-        return { sandbox: at, page: page.messages(place.id) };
+        return { sandbox: at, page: page.contacts(place.id) };
     }
     const [only, ...more] = job.paths ?? [];
     return { sandbox: place.kind === `sandbox` ? place.id : at, page: page.workspace(more.length === 0 && only !== undefined ? only : DOWNLOADS) };

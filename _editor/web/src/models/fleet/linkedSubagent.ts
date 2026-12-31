@@ -5,7 +5,7 @@ import { contactsHrefIn } from "../sandbox/sandboxNav";
 // lives over there. Its row opens that conversation in the other sandbox (`/?sandbox=<id>&conversation=<id>`, which the
 // router's arrival rule turns into a switch to that sandbox), in a window of its own so this one stays where it was.
 // While it waits for that sandbox's owner to let it start, there is no conversation to read yet: the row opens that
-// sandbox's Messages page instead, where its Allow and Decline are, on the contact it was handed to (`contact`,
+// sandbox's Contacts page instead, where its Allow and Decline are, on the contact it was handed to (`contact`,
 // 2026-11-27) or, over an older sandbox's link, under Older sandboxes (2026-12-19). One handed over as the person
 // (`via: "person"`, 2026-11-24) never waits there: it is that person's own conversation, which they read in that
 // sandbox, so its row always opens it.

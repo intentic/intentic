@@ -317,7 +317,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         messages: Some(4),
         // Nothing of the repository's runs, but a program on one of the owner's computers does.
         running: true,
-        // Every row somebody owes that the phone has words for, the messages aside: they are the Messages tile's.
+        // Every row somebody owes that the phone has words for, the messages aside: they are the Contacts tile's.
         more: 16,
         // Compared below, row by row.
         needs: Vec::new(),

@@ -11,8 +11,9 @@
 //! the sandbox's, a panel) is a tab too, and so is an app opened from a new tab. One whose window comes to this screen gives
 //! its tab to that ([`awaits`], programs.rs).
 //!
-//! ITS FILES HAVE ONE TAB OF THEIR OWN ([`is_files`], 2026-12-29), which every folder opens in: a folder asked for on a new tab
+//! ITS FILES HAVE ONE TAB OF THEIR OWN ([`place_at`], 2026-12-29), which every folder opens in: a folder asked for on a new tab
 //! took the sandbox's own tab off whatever was open there until then. What is pressed in it that is no file goes to that tab.
+//! Its contacts have one too (2026-12-31), which every conversation with one of them opens in.
 //!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
@@ -155,37 +156,47 @@ pub(super) fn path_of_app(sandbox: &str, key: &str, name: &str, command: &str) -
     format!("/s/{sandbox}/floating/app?{query}")
 }
 
-/// The folder of a sandbox's files that `path` shows in the tab they have to themselves (the web's `filesWindowPath`), as its
-/// address writes it: empty for all of them. Pure.
-fn files_in(path: &str) -> Option<String> {
+/// What of a sandbox has a tab to itself (the web's lib/routes/placeTab.ts), by the word its address has for it.
+const PLACES: [&str; 2] = ["files", "contacts"];
+
+/// The place of a sandbox that `path` shows in the tab it has to itself (the web's `filesTabPath`, `contactsTabPath`), and what
+/// in it as the address writes that, a folder or a contact: empty for all of them. Pure.
+fn place_in(path: &str) -> Option<(&'static str, String)> {
     let url = Url::parse("http://editor.invalid").ok()?.join(path).ok()?;
     let mut parts = url.path_segments()?.skip_while(|part| *part != "s").skip(2);
-    (parts.next() == Some("floating") && parts.next() == Some("files")).then(|| {
-        let folder: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
-        folder.join("/")
-    })
+    if parts.next() != Some("floating") {
+        return None;
+    }
+    let asked = parts.next()?;
+    let place = PLACES.into_iter().find(|place| *place == asked)?;
+    let inside: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
+    Some((place, inside.join("/")))
 }
 
-/// Whether the page at `url` is a sandbox's files in the tab they have to themselves. Pure.
-pub(super) fn is_files(url: &str) -> bool {
-    files_in(url).is_some()
+/// The place of a sandbox that the page at `url` is, in the tab that has to itself. Pure.
+pub(super) fn place_at(url: &str) -> Option<&'static str> {
+    place_in(url).map(|(place, _)| place)
 }
 
-/// Whether what `path` names is shown by the tab on it already, wherever in it the person went: a sandbox and its files are
-/// left as they were, and an app's tab is on nothing else. A page of the sandbox, or a folder, is somewhere to go. Pure.
+/// Whether what `path` names is shown by the tab on it already, wherever in it the person went: a sandbox and a place of it are
+/// left as they were, and an app's tab is on nothing else. A page of the sandbox, a folder or a contact is somewhere to go.
+/// Pure.
 fn is_come_back_to(path: &str) -> bool {
     let is_sandbox = || sandbox_in(path).is_some_and(|id| path == path_of(&id));
-    app_in(path).is_some() || files_in(path).map_or_else(is_sandbox, |folder| folder.is_empty())
+    app_in(path).is_some()
+        || place_in(path).map_or_else(is_sandbox, |(_, inside)| inside.is_empty())
 }
 
-/// The tab that is on what `path` names: the app, by its page or its window, the sandbox's files, or else the sandbox,
+/// The tab that is on what `path` names: the app, by its page or its window, the place of the sandbox, or else the sandbox,
 /// whichever page of it that is on. Pure.
 pub(super) fn tab_on<'a>(tabs: &'a Tabs, path: &str) -> Option<&'a Tab> {
     let sandbox = sandbox_in(path);
-    if is_files(path) {
+    if let Some(place) = place_at(path) {
         let mut tabs = tabs.list().iter();
         return tabs.find(|tab| {
-            tab.drawn == Some(Drawn::App) && tab.sandbox == sandbox && is_files(&tab.url)
+            tab.drawn == Some(Drawn::App)
+                && tab.sandbox == sandbox
+                && place_at(&tab.url) == Some(place)
         });
     }
     let Some((app, _)) = app_in(path) else {
@@ -214,7 +225,7 @@ fn turn_to(tabs: &mut Tabs, base: &str, path: &str, id: impl FnOnce() -> u32) ->
             title: name,
             ..Tab::drawn(id(), &url, Drawn::App, sandbox)
         },
-        None if is_files(path) => Tab::drawn(id(), &url, Drawn::App, sandbox),
+        None if place_at(path).is_some() => Tab::drawn(id(), &url, Drawn::App, sandbox),
         None => Tab::drawn(id(), &url, Drawn::Editor, sandbox),
     };
     (tabs.open_editor(tab), true)
@@ -490,7 +501,7 @@ pub fn floats(app: &AppHandle, label: &str, url: &Url) -> bool {
 
 /// The editor's own page at `url`, opened from page `opener`: a tab next to it, or side by side with it where it goes
 /// `beside` and there is room. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by
-/// on a strip. A sandbox's files have the one tab, and what is opened from that is the sandbox's own to show.
+/// on a strip. A place of a sandbox has the one tab, and what is opened from that is the sandbox's own to show.
 fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     let state = app.state::<AppState>();
     let path = path_under(url, &app_origin(&state));
@@ -498,17 +509,18 @@ fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     let browser = app.state::<Browser>();
     let from = browser.with_host_of(opener, |label, host| {
         let tab = host.tabs.get(opener);
-        let is_files = tab.is_some_and(|tab| is_files(&tab.url));
+        let is_place = tab.is_some_and(|tab| place_at(&tab.url).is_some());
         (
             label.to_string(),
             tab.and_then(|tab| tab.sandbox.clone()),
-            is_files,
+            is_place,
         )
     });
-    let Some((strip, on, from_files)) = from else {
+    let Some((strip, on, from_place)) = from else {
         return;
     };
-    if is_files(&path) || from_files && app_in(&path).is_none() && sandbox_in(&path).is_some() {
+    let is_place = place_at(&path).is_some();
+    if is_place || from_place && app_in(&path).is_none() && sandbox_in(&path).is_some() {
         open(app, &strip, &path, None);
         focus_front(app, &strip);
         return;
@@ -1021,16 +1033,26 @@ mod tests {
             (4, true)
         );
         assert_eq!(to(&mut tabs, "/s/a/floating/files/notes"), (2, false));
+        // So have its contacts, which are in neither.
+        assert_eq!(to(&mut tabs, "/s/a/floating/contacts"), (5, true));
+        assert_eq!(to(&mut tabs, "/s/a/floating/contacts/c-ada"), (5, false));
+        assert_eq!(to(&mut tabs, "/s/a/floating/files"), (2, true));
+        assert_eq!(to(&mut tabs, "/s/a/contacts"), (1, false));
     }
 
     #[test]
-    fn a_files_tab_is_known_by_its_address_alone() {
-        let folder = |url: &str| files_in(url);
-        assert_eq!(folder("/s/a/floating/files").as_deref(), Some(""));
-        assert_eq!(folder("/s/a/floating/files/").as_deref(), Some(""));
+    fn the_tab_of_a_place_is_known_by_its_address_alone() {
+        let place = |url: &str| place_in(url);
+        let at = |place, inside: &str| Some((place, inside.to_string()));
+        assert_eq!(place("/s/a/floating/files"), at("files", ""));
+        assert_eq!(place("/s/a/floating/files/"), at("files", ""));
         assert_eq!(
-            folder("https://a.test/demo/s/a/floating/files/My%20notes/x?q=1").as_deref(),
-            Some("My%20notes/x")
+            place("https://a.test/demo/s/a/floating/files/My%20notes/x?q=1"),
+            at("files", "My%20notes/x")
+        );
+        assert_eq!(
+            place("/s/a/floating/contacts/c-ada?call=1"),
+            at("contacts", "c-ada")
         );
         for other in [
             "/s/a/floating/app",
@@ -1041,7 +1063,7 @@ mod tests {
             "https://example.com/files",
             "",
         ] {
-            assert_eq!(folder(other), None, "{other}");
+            assert_eq!(place(other), None, "{other}");
         }
     }
 

@@ -16,7 +16,7 @@ interface RailSection {
 
 const SECTIONS: readonly RailSection[] = [
     { name: `workspace`, tile: `[data-tile="workspace"]`, about: `the files` },
-    { name: `messages`, tile: `[data-tile="messages"]`, about: `the contacts` },
+    { name: `contacts`, tile: `[data-tile="contacts"]`, about: `the contacts` },
     { name: `apps`, tile: `[data-tile="run"]`, about: `the apps` },
     { name: `inbox`, tile: `[data-tile="inbox"]`, about: `the findings of every source` },
     { name: `asks`, tile: `[data-tile="asks"]`, about: `what waits for an answer` },

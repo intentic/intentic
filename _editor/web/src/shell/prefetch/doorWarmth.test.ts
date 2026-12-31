@@ -60,7 +60,7 @@ const rail = (): HTMLElement => {
                             onPointerdown: pointerdown,
                             onFocusin: focusin,
                         },
-                        [h(`a`, { href: `/s/demo/ext/inbox` }, [h(`span`)]), h(`a`, { href: `/s/demo/messages` })],
+                        [h(`a`, { href: `/s/demo/ext/inbox` }, [h(`span`)]), h(`a`, { href: `/s/demo/contacts` })],
                     );
             },
         }),
@@ -85,11 +85,11 @@ afterEach(() => {
 // A press comes about a fifth of a second after the pointer does, which is what a section's first reads take.
 it(`opens a section as the pointer rests on its icon, and nothing for one swept past`, async () => {
     const registered = registerView(`builtin`, registration);
-    const [inbox, messages] = rail().querySelectorAll(`a`);
+    const [inbox, contacts] = rail().querySelectorAll(`a`);
 
     over(inbox?.firstElementChild);
     await advanceTimersByTimeAsync(20);
-    over(messages);
+    over(contacts);
     await advanceTimersByTimeAsync(200);
     expect(host).not.toHaveBeenCalled();
     expect(findings.read).not.toHaveBeenCalled();

@@ -28,8 +28,11 @@ export const SANDBOX_PAGES = {
     devices: `devices`,
     /** The paired phones the reader manages or carries, and the rules of one of them, by its card. */
     phones: `phones/:phone?`,
-    /** The sandbox's contacts, and the conversation with one of them open. */
-    messages: `messages/:contact?`,
+    /**
+     * The sandbox's contacts, and the conversation with one of them open. Its address was `messages/:contact?` until
+     * 2026-12-31, which still opens it (legacy.ts `FORMER_IN_FRAME`).
+     */
+    contacts: `contacts/:contact?`,
     /**
      * The Connections page: what the sandbox is connected to and the catalog of what it can connect to, one entry open.
      * Named `capabilities` in code, as the records it lists are; its address was `capabilities/:entry?` until 2026-12-19,
@@ -104,7 +107,7 @@ export const page = {
     /** The phones the reader manages or carries, or one phone's rules, by its card. */
     phones: (phone?: string, extras?: LinkExtras) => link(`phones`, { phone }, extras),
     /** The contacts, with the conversation with one of them open, by the contact's id here. */
-    messages: (contact?: string, extras?: LinkExtras) => link(`messages`, { contact }, extras),
+    contacts: (contact?: string, extras?: LinkExtras) => link(`contacts`, { contact }, extras),
     capabilities: (entry?: string, extras?: LinkExtras) => link(`capabilities`, { entry }, extras),
     extension: (ext: string, key?: string, extras?: LinkExtras) => link(`extension`, { ext, key }, extras),
     sandboxSettings: (tab?: string, extras?: LinkExtras) => link(`sandboxSettings`, { tab }, extras),

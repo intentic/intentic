@@ -2,7 +2,7 @@
 //! are where the person's files are, and they were only to be found inside that sandbox's tab, in place of what was open there.
 //! Only a page of the editor's can list them, so one says them (`intentic://folders`, the web's desktopFolders.ts), as it says
 //! the apps of the pinned sandboxes (pinned_apps.rs), and they are kept on disk as those are. Each opens in the one tab that
-//! sandbox's files have (editor.rs `is_files`).
+//! sandbox's files have (editor.rs `place_at`).
 
 use super::editor::retell;
 use crate::own_sandbox;

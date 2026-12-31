@@ -6,7 +6,7 @@ import { ANIMALS, DESCRIPTORS, QUALIFIERS } from "./key-face-words.js";
 /* WHO A KEY IS, AT A GLANCE: a face and a three-word name drawn from the key's hash. The name is drawn the way Atlas
    draws its identities (@app_/names), so a key wears the same name in both; the face is Intentic's own, a Cameo portrait
    (./cameo.ts) the hash picks. Two names claimed by one key wear one face. Pure and deterministic: nothing is fetched,
-   no picture comes from the network. Shared here so the Network feed (a signer's key) and the editor's Messages (a
+   no picture comes from the network. Shared here so the Network feed (a signer's key) and the editor's Contacts (a
    sandbox's fingerprint) draw one sandbox with one face. */
 
 // An Atlas key is hashed as Atlas hashes it (BLAKE3 of the base64-decoded key), a Nostr key as its 32 bytes, anything

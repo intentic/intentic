@@ -2,7 +2,7 @@
 // The in-sandbox INBOX command, kept as a name for `messages` (2026-11-27): what another sandbox drops here
 // (src/account-routing/drop.routes.ts) arrives as a message in that sender's thread, whichever way it came, so the
 // threads are where it is read. `inbox`, `inbox show <thread>` and `inbox take <message> <folder>` run the very same
-// `messages` verbs; a thread is let go on the Messages tab.
+// `messages` verbs; a thread is let go on the Contacts tab.
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -12,7 +12,7 @@ const NOTE = "inbox: drops now arrive as messages, so this runs `messages` (thre
 
 const [verb, ...args] = process.argv.slice(2);
 if (verb === "delete" || verb === "rm") {
-    process.stderr.write(`${NOTE}\ninbox: a thread is deleted on the Messages tab; \`messages\` keeps what arrived.\n`);
+    process.stderr.write(`${NOTE}\ninbox: a thread is deleted on the Contacts tab; \`messages\` keeps what arrived.\n`);
     process.exit(1);
 }
 process.stderr.write(`${NOTE}\n`);

@@ -3,9 +3,9 @@
 import type { TranscriptAgentWords } from "@intentic/sandbox-contract/events/transcript";
 import { Avatar } from "@intentic/ui";
 import { computed } from "vue";
-import { sandboxAvatar } from "../../../../../models/messages/sandboxFace";
-import { senderContact } from "../../../../../models/messages/senderContact";
-import { useContacts } from "../../../../../models/messages/useMessages";
+import { sandboxAvatar } from "../../../../../models/contacts/sandboxFace";
+import { senderContact } from "../../../../../models/contacts/senderContact";
+import { useContacts } from "../../../../../models/contacts/useMessages";
 
 const { words } = defineProps<{ words: TranscriptAgentWords }>();
 

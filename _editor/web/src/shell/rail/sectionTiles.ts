@@ -14,11 +14,11 @@ import { useChanges } from "../../models/changes/useChanges";
 import { agentsBadge } from "../../models/fleet/board/agentsTile";
 import { RUNS_RAIL_POLL_MS } from "../../models/runs/useRunTargets";
 import { useSyncHealth } from "../../models/sandbox/devices/useDevices";
-import { useMessagesBadges } from "../../models/messages/useMessages";
+import { useContactsBadges } from "../../models/contacts/useMessages";
 import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgoingWork";
 import {
     type ActiveExtension,
-    MESSAGES_VIEW_ID,
+    CONTACTS_VIEW_ID,
     railRank,
     RUN_VIEW_ID,
     sectionReachable,
@@ -99,21 +99,21 @@ export function useConnectionsBadge(): ComputedRef<ViewBadge | undefined> {
     });
 }
 
-// THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/messages/), a messenger's tile for a reader the daemon shows
+// THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/contacts/), a messenger's tile for a reader the daemon shows
 // threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting for an Allow,
 // as one count. A signal tile (registry.ts): kept by a pin, and on the rail by itself while that count is above zero. A
 // guest is shown no thread: no tile then.
-function useMessagesTile(): ComputedRef<SectionTile | undefined> {
+function useContactsTile(): ComputedRef<SectionTile | undefined> {
     const t = useT();
     const { isGuest } = useTier();
-    const { tab } = useMessagesBadges();
+    const { tab } = useContactsBadges();
     return computed<SectionTile | undefined>(() => {
         if (isGuest.value) {
             return undefined;
         }
-        const tile: SectionTile = { id: MESSAGES_VIEW_ID, to: here(page.messages()), label: t(`sandbox.messages.view.title`), icon: `users` };
+        const tile: SectionTile = { id: CONTACTS_VIEW_ID, to: here(page.contacts()), label: t(`sandbox.contacts.view.title`), icon: `users` };
         const waiting = tab.value;
-        return waiting === 0 ? tile : { ...tile, badge: { count: waiting, tooltip: t(`sandbox.messages.view.waiting`, { count: waiting }, waiting) } };
+        return waiting === 0 ? tile : { ...tile, badge: { count: waiting, tooltip: t(`sandbox.contacts.view.waiting`, { count: waiting }, waiting) } };
     });
 }
 
@@ -126,7 +126,7 @@ function useRunBadge(shown: Ref<boolean>): ComputedRef<ViewBadge | undefined> {
     return computed(() => (shown.value ? runBadgeOf(lanes.value) : undefined));
 }
 
-// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Messages), then
+// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Contacts), then
 // one tile per rail-surface extension activation, less whatever this reader cannot open. `leading` is a shell's own
 // extra (the desktop's docked Chat tile), ranked with the rest. Which of these a rail draws is the rail's business: the
 // desktop's and the phone's both keep only what is pinned, permanent or badging (railSplit.ts), the rest behind More.
@@ -137,7 +137,7 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
     // The audience's words for the core tiles that have maker names (Files); Agents keeps its own.
     const words = useVocabulary();
     const workspaceBadge = useWorkspaceBadge();
-    const messagesTile = useMessagesTile();
+    const contactsTile = useContactsTile();
     // Run is ship-tier work (it starts programs on the owner's computers), so only that tier pays for its count.
     const runShown = computed(() => canShip.value && sections.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
     const runBadge = useRunBadge(runShown);
@@ -158,7 +158,7 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
                 ...leading(),
                 agents,
                 workspaceBadge.value === undefined ? workspace : { ...workspace, badge: workspaceBadge.value },
-                ...(messagesTile.value === undefined ? [] : [messagesTile.value]),
+                ...(contactsTile.value === undefined ? [] : [contactsTile.value]),
                 ...sections.value.map(railTile),
             ]
                 // A section this reader cannot open belongs on no rail and in no menu.

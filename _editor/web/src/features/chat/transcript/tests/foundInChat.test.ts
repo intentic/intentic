@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { effectScope, type EffectScope, nextTick, ref } from "vue";
 import { lookedFor } from "../../../../models/conversations/panel/lookedFor";
-import { foundWords } from "../../../../models/messages/rich/foundWords";
+import { foundWords } from "../../../../models/contacts/rich/foundWords";
 import { quotedMatch, useFoundInChat, wordsOnPage } from "../foundInChat";
 
 // Pins where a chat opened from a search goes: to the message the board quoted, as soon as its row is drawn; to the newest

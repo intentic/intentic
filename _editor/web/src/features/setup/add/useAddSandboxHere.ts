@@ -12,7 +12,7 @@ import { apiClient } from "../../../lib/useApi";
 import { useHostedPlan } from "../../../models/hosted-plan/useHostedPlan";
 import { POLL_EVERY_MS, RETURN_WAIT_MS } from "../../settings/hosted-plan/stripeErrand";
 import { useStripeErrand } from "../../settings/hosted-plan/useStripeErrand";
-import { listHereQuietly } from "../../../models/messages/listedOn";
+import { listHereQuietly } from "../../../models/contacts/listedOn";
 import { markJustSetUp } from "../../../models/sandbox/live/justSetUp";
 import { onScreen } from "../../../workbench/window/onScreen";
 import { useDesktopSetup } from "../desktopSetup";

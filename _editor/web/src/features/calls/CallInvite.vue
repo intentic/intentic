@@ -4,7 +4,7 @@ import { Avatar, ResponsiveOverlay, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { callableInto, type CurrentCall, inviteToCall } from "../../models/calls/useCalls";
-import { sandboxAvatar } from "../../models/messages/sandboxFace";
+import { sandboxAvatar } from "../../models/contacts/sandboxFace";
 
 const { call, anchor } = defineProps<{ anchor: HTMLElement | undefined; call: CurrentCall }>();
 const open = defineModel<boolean>({ required: true });

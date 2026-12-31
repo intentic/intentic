@@ -10,7 +10,7 @@ import { homeTalkQuery } from "../../../lib/routes/homeTalk";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import type { HomeLane } from "../../../models/home/requests/homeLanes";
 import type { RequestView } from "../../../models/home/requests/useHomeRequests";
-import { plainLine } from "../../../models/messages/rich/messageMarkdown";
+import { plainLine } from "../../../models/contacts/rich/messageMarkdown";
 import ChatTurnStatus from "../../chat/transcript/ChatTurnStatus.vue";
 import LaneReceipt from "./LaneReceipt.vue";
 import LaneRow from "./LaneRow.vue";

@@ -55,7 +55,9 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     // Newer than frames: a page a notification or the app's bridge names in the old form (`legacyPathOf`), which has to
     // read back as itself or its press ends on Home.
     { pattern: `phones/:phone?`, to: (p, q, h) => inside(page.phones(p[`phone`], extras(q, h))) },
-    { pattern: `messages/:contact?`, to: (p, q, h) => inside(page.messages(p[`contact`], extras(q, h))) },
+    { pattern: `contacts/:contact?`, to: (p, q, h) => inside(page.contacts(p[`contact`], extras(q, h))) },
+    // The Contacts page was called Messages until 2026-12-31, and the installed apps still say so (`OLD_PATTERNS`).
+    { pattern: `messages/:contact?`, to: (p, q, h) => inside(page.contacts(p[`contact`], extras(q, h))) },
     { pattern: `capabilities/:entry?`, to: (p, q, h) => inside(page.capabilities(p[`entry`], extras(q, h))) },
     // Not an address from before frames: the Connections page by its own name (2026-12-19) in the same short form, as the
     // agents' skill names the views, so `/connections` opens it in the sandbox open last as `/capabilities` does.
@@ -113,6 +115,8 @@ export const FORMER_IN_FRAME: readonly string[] = [
     `ext/operations/:key?`,
     // The Connections page was called Capabilities until 2026-12-19: a bookmark, a push or a link an agent wrote before.
     `capabilities/:entry?`,
+    // The Contacts page was called Messages until 2026-12-31: a bookmark, a push, a call's link.
+    `messages/:contact?`,
 ];
 
 /** The patterns of every old address, for a router to route them to `legacyTarget`. */
@@ -158,7 +162,7 @@ const OLD_PATTERNS = {
     browsers: `browsers/:tab(.*)?`,
     devices: `devices`,
     phones: `phones/:phone?`,
-    messages: `messages/:contact?`,
+    contacts: `messages/:contact?`,
     capabilities: `capabilities/:entry?`,
     extension: `ext/:ext/:key?`,
     sandboxSettings: `sandbox/:tab?`,

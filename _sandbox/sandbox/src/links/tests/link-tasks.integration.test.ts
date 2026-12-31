@@ -139,7 +139,7 @@ test("a contact whose terms want the owner holds each task, tells the owner, and
     // Nor does a boot start it.
     expect(await startUnstartedTasks(deps, async () => link)).toBe(0);
     expect(said).toHaveLength(0);
-    // Answered on the Messages page, on the contact it came from.
+    // Answered on the Contacts page, on the contact it came from.
     const url = `/sandbox/messages?${new URLSearchParams({ section: "contacts", open: link.id }).toString()}`;
     expect(notices[0]).toMatchObject({ title: "dev asks to run a task here", url, requireInteraction: true });
     const started = await decideTask(deps, link, "r1", true);

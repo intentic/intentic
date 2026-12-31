@@ -39,7 +39,7 @@ const PAGE_KEYS: Partial<Record<PageName, AddressKeys>> = {
     agentPage: { open: [`sandbox`], narrow: [], find: [] },
     // A phone's alone (`remembers` below).
     workspace: { open: [`dir`, `diff`], narrow: [`panel`, `agent`, `branch`, `repo`], find: [] },
-    messages: { open: [`info`], narrow: [], find: [] },
+    contacts: { open: [`info`], narrow: [], find: [] },
     capabilities: { open: [`edit`], narrow: [`category`], find: [`q`] },
     devices: { open: [`device`, `part`], narrow: [`view`], find: [] },
     sandboxSettings: { open: [`section`, `view`, `open`, `ext`, `step`], narrow: [], find: [`window`, `source`, `q`, `agent`] },

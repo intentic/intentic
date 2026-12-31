@@ -69,7 +69,7 @@ export interface S2sDaemon {
     readonly heard: S2sHeard[];
     // Every outgoing request's URL, in order.
     readonly sent: string[];
-    // How many times it said what the Messages page shows moved (the daemon pushes each as the `messages` domain).
+    // How many times it said what the Contacts page shows moved (the daemon pushes each as the `messages` domain).
     readonly changes: number;
     // Answers an outgoing request instead of the network when it returns a response.
     intercept: Intercept | undefined;

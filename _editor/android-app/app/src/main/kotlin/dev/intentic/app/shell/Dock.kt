@@ -24,13 +24,14 @@ import kotlin.math.abs
  * The root screens the dock moves between: the web phone's rail (`MobileRail.vue`, `sectionTiles.ts`) turned along the
  * foot, its tiles in a fixed order. The web keeps a reader's pins (`railPins.ts`) in the page's own storage, which the
  * app cannot read without the page up, so the order is the rail's default one. A web tab's [path] is the page's route,
- * on the open sandbox. [picked] is the glyph the picked tab wears: its outline with the closed shapes filled. [label] is
+ * on the open sandbox, in the form the page tells the app addresses in (`legacyPathOf`), where Contacts is still
+ * `/messages`. [picked] is the glyph the picked tab wears: its outline with the closed shapes filled. [label] is
  * its name in the open sandbox's words: Agents and Workspace, or Assistants and Files.
  */
 enum class Tab(val glyph: Int, val picked: Int, val path: String?, val label: (Vocabulary) -> Int) {
     AGENTS(R.drawable.glyph_robot, R.drawable.glyph_robot_picked, null, Vocabulary::agents),
     WORKSPACE(R.drawable.glyph_folder, R.drawable.glyph_folder_picked, "/workspace", Vocabulary::workspace),
-    MESSAGES(R.drawable.glyph_envelope, R.drawable.glyph_envelope_picked, "/messages", { R.string.sandbox_messages_view_title }),
+    CONTACTS(R.drawable.glyph_users, R.drawable.glyph_users_picked, "/messages", { R.string.sandbox_contacts_view_title }),
     RUN(R.drawable.glyph_apps, R.drawable.glyph_apps_picked, "/ext/run", { R.string.run_view_title }),
     MORE(R.drawable.glyph_ellipsis, R.drawable.glyph_ellipsis_picked, null, { R.string.browsers_browsers_more }),
     ;
@@ -39,7 +40,7 @@ enum class Tab(val glyph: Int, val picked: Int, val path: String?, val label: (V
 }
 
 /**
- * The tabs this reader has on the open sandbox: none but Agents and More with none open; Workspace and Messages past a
+ * The tabs this reader has on the open sandbox: none but Agents and More with none open; Workspace and Contacts past a
  * guest, whose business is its own conversations; Run for a tier that may ship.
  */
 fun tabsFor(snapshot: Snapshot): Set<Tab> {
@@ -48,7 +49,7 @@ fun tabsFor(snapshot: Snapshot): Set<Tab> {
         add(Tab.AGENTS)
         if (role != "guest") {
             add(Tab.WORKSPACE)
-            add(Tab.MESSAGES)
+            add(Tab.CONTACTS)
         }
         if (SandboxSheet.atLeast(role, "maintainer")) add(Tab.RUN)
         add(Tab.MORE)
@@ -191,7 +192,7 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit, write: () -> Uni
         reveal()
     }
 
-    /** Which tiles this reader has: Run for one who may run things, Messages for one shown threads. */
+    /** Which tiles this reader has: Run for one who may run things, Contacts for one shown threads. */
     fun shown(tabs: Set<Tab>) {
         for ((tab, tile) in tiles) {
             // Out of sight while folded is the row's to say; which there are at all is said here.
@@ -206,11 +207,11 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit, write: () -> Uni
         counts = next
         tiles.getValue(Tab.AGENTS).count = next?.agents?.toInt() ?: 0
         tiles.getValue(Tab.WORKSPACE).count = next?.workspace?.toInt() ?: 0
-        tiles.getValue(Tab.MESSAGES).count = next?.messages?.toInt() ?: 0
+        tiles.getValue(Tab.CONTACTS).count = next?.messages?.toInt() ?: 0
         tiles.getValue(Tab.RUN).running = next?.running == true
         tiles.getValue(Tab.MORE).count = next?.more?.toInt() ?: 0
         // Folded, the board's tile says for the ones behind it that something waits there.
-        tiles.getValue(Tab.AGENTS).others = listOf(Tab.WORKSPACE, Tab.MESSAGES, Tab.MORE).any { tiles.getValue(it).count > 0 }
+        tiles.getValue(Tab.AGENTS).others = listOf(Tab.WORKSPACE, Tab.CONTACTS, Tab.MORE).any { tiles.getValue(it).count > 0 }
     }
 
     /** The tabs and the line in the open sandbox's words. */

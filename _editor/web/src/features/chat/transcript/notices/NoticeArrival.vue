@@ -26,7 +26,7 @@ import SandboxSenderMark from "./sandbox/SandboxSenderMark.vue";
    failing check stays on the folded line: the rest is the common case, which an alarm on every report would bury.
    ANOTHER SANDBOX'S WORDS are one of these too (2026-12-22): a contact's task and its follow-ups stood in the owner's own
    bubble, a screenful each, closing on a line written for the agent. They wear that sandbox's face, are named as a task or
-   a message from a sandbox, and lead to the contact on the Messages page rather than to a chat here. They are what the
+   a message from a sandbox, and lead to the contact on the Contacts page rather than to a chat here. They are what the
    conversation was asked, so a column too narrow for the preview beside the name keeps it on a line of its own under it:
    without it, a chat a contact drives read as answers to nothing.
    A fleet that reported back to back is one card, a row per sender in the same grammar. */

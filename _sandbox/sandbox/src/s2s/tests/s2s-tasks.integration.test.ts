@@ -332,7 +332,7 @@ test("a task the contact's owner must allow waits as pending here; their Allow o
     await until("the child waits, pending", () => a.roster()[0]?.status === "pending" && a.roster()[0]?.linked?.conversationId !== "");
     expect(b.said).toEqual([]);
 
-    // On the taking side, the Messages tab lists it waiting, to the owner; a collaborator may not use the contact.
+    // On the taking side, the Contacts tab lists it waiting, to the owner; a collaborator may not use the contact.
     const call = routesOf(b);
     const listed = S2sContactTasksSchema.parse((await call(OWNER_B, "GET", "/s2s/tasks")).body);
     expect(listed.tasks).toEqual([expect.objectContaining({ contact: takingContact, contactName: "a", requestId: id, state: "held", task: "Rotate the staging key." })]);

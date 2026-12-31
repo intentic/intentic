@@ -65,7 +65,7 @@ export const s2sContactsDocument = defineDocument({
     // Keys this sandbox pinned and the grants its owner gave: trust decisions, made again by the target's own owner, whose
     // sandbox has a key of its own that these contacts never saw.
     portability: "identity",
-    note: "Add your contacts again from the Messages tab: the new sandbox has a key of its own.",
+    note: "Add your contacts again from the Contacts tab: the new sandbox has a key of its own.",
     schema: z.object({ contacts: z.array(ContactRowSchema) }),
 });
 

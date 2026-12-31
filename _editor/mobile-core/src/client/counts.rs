@@ -160,7 +160,7 @@ impl Tally {
     }
 }
 
-/// Whether More's badge counts the row: one somebody owes, the messages aside, which the Messages tile counts.
+/// Whether More's badge counts the row: one somebody owes, the messages aside, which the Contacts tile counts.
 fn counts_on_more(row: &NeedsRow) -> bool {
     row.owed && !matches!(row.kind, NeedsKind::Unread | NeedsKind::Contacts)
 }
@@ -842,7 +842,7 @@ mod tests {
                 workspace: Some(6),
                 messages: Some(2),
                 running: true,
-                // The rebuild: a build under way is owed by nobody, and the threads are the Messages tile's.
+                // The rebuild: a build under way is owed by nobody, and the threads are the Contacts tile's.
                 more: 1,
                 needs: rows,
                 // A writer is shown no Devices and may not change what agents do while the owner is away.

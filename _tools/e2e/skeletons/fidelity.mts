@@ -79,7 +79,7 @@ const HUB_SECTIONS = [
     // tab a browser that has never picked one opens on.
     [`access`, `AccessPeople`],
     [`roles`, `SandboxRoles`],
-    [`messages`, `SandboxMessages`],
+    [`contacts`, `SandboxContacts`],
     [`models`, `SandboxModels`],
     // Its category tabs are drawn for real too; what waits is Jobs' code, the category it opens on.
     [`agent`, `AgentModels`],
@@ -92,7 +92,7 @@ const PART: Readonly<Record<string, string>> = { activity: `commands` };
 // The sections whose code wait draws the outline their own first read draws, not the generic one: scored and failed.
 const OWN_OUTLINE: ReadonlySet<string> = new Set([
     `overview`, `usage`, `secrets`, `data-protection`, `privacy-shield`, `guardrails`, `retention`, `activity`, `environment`,
-    `map`, `access`, `roles`, `messages`, `models`, `agent`, `extensions`,
+    `map`, `access`, `roles`, `contacts`, `models`, `agent`, `extensions`,
 ]);
 
 const SURFACES: readonly Surface[] = [

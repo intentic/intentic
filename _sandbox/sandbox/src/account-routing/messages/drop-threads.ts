@@ -7,7 +7,7 @@ import { defineStep } from "../../store/evolution/state-steps.js";
 
 /* DROPS FROM BEFORE CONTACTS, AS MESSAGES. A sandbox from before contacts had no key, so it was no contact; what it sent
  * came as a drop, and is kept as a message in one thread per (sending sandbox, person) that names the sender itself
- * (threads-store.ts LegacySender), shown on the Messages tab to that person and to maintainers. A message's id is derived
+ * (threads-store.ts LegacySender), shown on the Contacts tab to that person and to maintainers. A message's id is derived
  * from its drop's own id, so moving one twice files it once. Nothing goes back over such a thread: an answer is a message
  * to that person's contact there.
  *
@@ -78,7 +78,7 @@ const threadWith = (held: ThreadBody | undefined, drops: readonly ReceivedDrop[]
 // move under `s2s-files/<message>/` as they are (renamed, so a rollback puts them back). Settles once no manifest waits.
 export const dropsIntoThreadsStep = defineStep({
     id: "account-inbox-into-threads",
-    describe: "moves the drops waiting in the account inbox into the Messages tab's threads",
+    describe: "moves the drops waiting in the account inbox into the Contacts tab's threads",
     plan: async ({ roots: { history: historyRoot }, kind, list, read }) => {
         // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
         const inboxRoot = join(historyRoot, "account-inbox");

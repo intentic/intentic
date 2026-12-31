@@ -110,8 +110,8 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             // Who this box acts as outward; not beside `agent` in Configuration, easy to conflate, opposite in stakes.
             // Devices was the last row here until 2026-10-01; it is a rail view of its own now (/devices).
             { slug: `roles`, label: t(`shared.roles`), icon: `id-card`, maintainer: true },
-            // This sandbox's identity and whom it blocked; the conversations are the rail's Messages page.
-            { slug: `messages`, label: t(`sandbox.sandboxNav.messages`), icon: `envelope`, maintainer: true, route: `messages.threads` },
+            // This sandbox's identity and whom it blocked; the conversations are the rail's Contacts page.
+            { slug: `contacts`, label: t(`sandbox.sandboxNav.contacts`), icon: `users`, maintainer: true, route: `messages.threads` },
             // The whole of the group on one drawing: who gets in, the box, and everything it reaches, each line drawn from
             // what the daemon enforces. Last, not first: it sets nothing, and every line on it is changed on one of the
             // rows above (or Models, Secrets, Devices), which its caption links to. It was the group's first row until
@@ -270,11 +270,11 @@ export const MEMBER_ACCESS_PARTS: readonly AccessPart[] = [`people`, `ways-in`];
 /** The parts drawn below maintainer for someone given People & access: who has access, and the shared access it is built from. */
 export const PEOPLE_ACCESS_PARTS: readonly AccessPart[] = [`people`, `shared`, `ways-in`];
 
-/** The Messages page (features/messages/), with the conversation with one contact open, by the contact's id here. */
-export const messagesPath = (contact?: string): string => here(page.messages(contact));
+/** The Contacts page (features/contacts/), with the conversation with one contact open, by the contact's id here. */
+export const contactsPath = (contact?: string): string => here(page.contacts(contact));
 
-/** The Messages page on the named sandbox, inside it: where a task handed to it as a contact waits for its owner's Allow. */
-export const contactsHrefIn = (sandboxId: string): string => toInside(sandboxId, page.messages());
+/** The Contacts page on the named sandbox, inside it: where a task handed to it as a contact waits for its owner's Allow. */
+export const contactsHrefIn = (sandboxId: string): string => toInside(sandboxId, page.contacts());
 
 /** One part of Access by address; People, the first, writes no param. */
 export const accessPath = (part: AccessPart = `people`): string =>
@@ -301,5 +301,5 @@ export const accessReviewPath = (email: string, want: AccessWant): string =>
     here(page.sandboxSettings(`access`, { query: { open: email }, hash: accessWantHash(want) }));
 
 // Where Access held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
-// Access page sends a reader who comes by it on to Messages, where Older sandboxes answer that task now.
+// Access page sends a reader who comes by it on to Contacts, where Older sandboxes answer that task now.
 export const LINKED_SANDBOXES_ANCHOR = `linked-sandboxes`;

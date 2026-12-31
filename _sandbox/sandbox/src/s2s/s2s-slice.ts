@@ -72,7 +72,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
                 roster: rosterReader(whole),
                 now: Date.now,
                 logger,
-                // Every open window's Messages page and badge read again the moment a message or a contact moves, and each
+                // Every open window's Contacts page and badge read again the moment a message or a contact moves, and each
                 // contact is weighed against its mirror (a share granted, changed or withdrawn).
                 changed: () => {
                     publishRuntimeChange("messages");

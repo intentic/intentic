@@ -5,7 +5,7 @@ import { DEMO_USER } from "../../world/account";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 
 // A CONVERSATION ANOTHER SANDBOX DRIVES: the research desk's running task (daemon/s2s/s2sTasks.ts, whose line on the
-// Messages page opens this chat), its follow-ups, the owner's own words among them, and a note queued from the owner's
+// Contacts page opens this chat), its follow-ups, the owner's own words among them, and a note queued from the owner's
 // laptop. Each is stored as the daemon stores it, a prompt with its message id, and the chat draws it as that sandbox's
 // words (sandbox-words.ts asSandboxWords, NoticeArrival.vue). Dev builds only, beside the specimen.
 export const CONTACT_TASK_CHAT_ID = `link-carrier-delays`;

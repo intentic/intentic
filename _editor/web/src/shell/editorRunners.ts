@@ -33,7 +33,7 @@ import { startQueuedCommits } from "../features/workspace/changes/commit/queuedC
 import { windowRole } from "../lib/windows/windowRole";
 import { startDownloadPasses } from "../models/home/downloadPasses";
 import { startOwnSandboxListing } from "../models/home/ownSandboxListed";
-import { startMessageReads } from "../models/messages/messageReads";
+import { startMessageReads } from "../models/contacts/messageReads";
 import { startRecordedFailures } from "../models/changes/actionRuns";
 import { startPushVerdicts } from "../models/changes/pushVerdicts";
 import { pushSandboxOf } from "../models/workspace/push/pushOperation";

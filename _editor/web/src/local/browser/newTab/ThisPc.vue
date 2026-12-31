@@ -1,5 +1,5 @@
 <!-- THIS PC, on a new tab of Intentic OS: the apps in the sandbox it came with, and beside them what a desktop always has, its
-     files, what was downloaded, the folders the person goes to, the way to more apps, its passwords and its settings. So there
+     files, what was downloaded, the person's contacts, the folders they go to, the way to more apps, its passwords and its settings. So there
      is something to do from the first minute, while that sandbox is still being made and for a person who has none here. Under
      them how far the making is, or why it stopped, and until there is an app, the way to have those of the sandbox the person
      uses. -->
@@ -10,7 +10,7 @@ import { computed } from "vue";
 import type { LocalBrowserListed } from "../../../app/environments/localHost";
 import { openSystemSettings } from "../../../app/environments/osScreen";
 import { plateRowsWidth } from "../../../components/rail/plateRows";
-import { appPath, copyPath, filesPath, getAppsPath, sandboxPath } from "../sandboxPaths";
+import { appPath, contactsPath, copyPath, filesPath, getAppsPath, sandboxPath } from "../sandboxPaths";
 import AppOnTab from "./AppOnTab.vue";
 import PlaceOnTab from "./PlaceOnTab.vue";
 import { type AppBand, isRunning } from "./tabApps";
@@ -34,7 +34,7 @@ const t = useT();
 const there = computed(() => (box?.making === undefined ? box : undefined));
 const folders = computed(() => foldersOnTab(there.value));
 const width = computed(() => {
-    const places = [there.value, there.value, downloads, true, true].filter(Boolean);
+    const places = [there.value, there.value, there.value, downloads, true, true].filter(Boolean);
     return plateRowsWidth((there.value === undefined ? 0 : (band?.apps.length ?? 0)) + folders.value.length + places.length);
 });
 </script>
@@ -61,6 +61,7 @@ const width = computed(() => {
                 @open="(newTab) => emit(`open`, downloads ?? ``, newTab)"
             />
             <template v-if="there">
+                <PlaceOnTab icon="users" :name="t(`sandbox.contacts.view.title`)" @open="emit(`go`, contactsPath(there))" />
                 <PlaceOnTab
                     v-for="folder in folders"
                     :key="folder.path"

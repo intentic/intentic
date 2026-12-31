@@ -95,14 +95,14 @@ const LABELS = computed<Record<AccessPart, string>>(() => ({
 // A tab's chip is drawn only above zero, so the parts with nothing to count carry none.
 const options = computed(() => parts.value.map((value) => ({ label: LABELS.value[value], value, badge: COUNTS.value[value] ?? 0 })));
 
-// Linked sandboxes moved to Messages ▸ Older sandboxes (2026-12-19). Two addresses still name where they were: a waiting
+// Linked sandboxes moved to Contacts ▸ Older sandboxes (2026-12-19). Two addresses still name where they were: a waiting
 // linked task's row named the section's anchor, and an older daemon's push about a task waiting for its owner's yes names
-// `?section=links`. Both open the Messages page, where that task is answered now.
+// `?section=links`. Both open the Contacts page, where that task is answered now.
 watch(
     () => route.hash === `#${LINKED_SANDBOXES_ANCHOR}` || route.query[`section`] === `links`,
     (moved) => {
         if (moved) {
-            void router.replace(here(page.messages(), route));
+            void router.replace(here(page.contacts(), route));
         }
     },
     { immediate: true },

@@ -11,7 +11,7 @@ import { activeLocale, useT } from "@intentic/ui/i18n";
 import { formatBytes } from "@intentic/ui/format";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { LocalBrowserHost, LocalBrowserTranslate, LocalBrowserTranslating, LocalBrowserTranslation } from "../../../app/environments/localHost";
-import { languageName } from "../../../models/messages/directory";
+import { languageName } from "../../../models/contacts/directory";
 import { translatePages } from "./translator";
 
 const { host, tab, state, menu } = defineProps<{

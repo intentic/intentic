@@ -4,7 +4,7 @@ import type { LocalBrowserFolder, LocalBrowserListed } from "../../../app/enviro
 // THE FOLDERS OF THIS PC'S OWN SANDBOX THAT STAND ON A NEW TAB, and under the + with it (2026-12-29): the ones the person pinned
 // there from Files, then the ones they open files out of. The rest are found by typing (opener/openThings.ts).
 
-/** With Files and Downloads before them, what a person takes in at a glance. */
+/** With Files, Downloads and Contacts before them, what a person takes in at a glance. */
 const MOST = 4;
 
 export const foldersOnTab = (own: LocalBrowserListed | undefined): readonly LocalBrowserFolder[] =>

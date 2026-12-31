@@ -33,17 +33,7 @@ import { useSwitchable } from "../useSwitchable";
 import OpenLegend from "./OpenLegend.vue";
 import OpenMark from "./OpenMark.vue";
 import OpenRow from "./OpenRow.vue";
-import {
-    folderThings,
-    namedThings,
-    type OpenSection,
-    openSections,
-    type OpenThing,
-    placeThings,
-    siteThing,
-    stepOver,
-    thingOfRow,
-} from "./openThings";
+import { foundThings, namedThings, type OpenSection, openSections, type OpenThing, placeThings, siteThing, stepOver, thingOfRow } from "./openThings";
 import { useOpener } from "./useOpener";
 import { useThingCarry } from "./useThingCarry";
 
@@ -108,11 +98,12 @@ const bands = computed(() => appBands(boxes.value));
 const own = computed(() => ownOf(boxes.value));
 const ownThere = computed(() => (own.value?.making === undefined ? own.value : undefined));
 const ownHasApps = computed(() => bands.value.some((band) => band.box === own.value));
+const placeWords = computed(() => ({ files: t(`shared.files`), contacts: t(`sandbox.contacts.view.title`) }));
 // Until it has an app its places are what is drawn of this PC, as large as on a new tab (ThisPc.vue); from then on they are
 // rows over the apps. They were gone from here with the first app until 2026-12-29, and the way to a folder with them.
 const places = computed(() =>
     ownThere.value !== undefined && ownHasApps.value
-        ? placeThings(ownThere.value, roster?.downloads, { files: t(`shared.files`), downloads: t(`browsers.tools.downloads`) })
+        ? placeThings(ownThere.value, roster?.downloads, { ...placeWords.value, downloads: t(`browsers.tools.downloads`) })
         : [],
 );
 const sections = computed(() => openSections(bands.value, boxes.value, frequentSites(history.value.entries), iconOf, places.value));
@@ -120,7 +111,7 @@ const things = computed(() => sections.value.flatMap((section) => section.things
 const firstOf = computed(() => sections.value.map((_, nth) => sections.value.slice(0, nth).reduce((sum, section) => sum + section.things.length, 0)));
 
 /* WHAT IS FOUND, as the address bar finds it, by name first. */
-const named = computed(() => namedThings(sections.value, ownThere.value === undefined ? [] : folderThings(ownThere.value, t(`shared.files`))));
+const named = computed(() => namedThings(sections.value, ownThere.value === undefined ? [] : foundThings(ownThere.value, placeWords.value)));
 const byName = computed(() => new Map(named.value.map(({ id, thing }) => [id, thing])));
 const { switchable, look } = useSwitchable(host, () => state);
 const choice = useSearchEngineChoice();

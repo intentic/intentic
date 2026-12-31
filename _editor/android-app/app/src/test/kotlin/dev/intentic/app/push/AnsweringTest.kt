@@ -81,7 +81,7 @@ class AnsweringTest {
         assertEquals(listOf<Settled>(Settled.Answered(Words(R.string.shell_phone_notifications_sent_with, arg = "Ship it"))), done)
         // A message the daemon has no conversation for is a failure to say, not an ask answered elsewhere.
         val (_, refused) = run(Press(news, message, text = "Ship it"), Outcome.Failed(OutcomeFailedInner("gone", "NOT_FOUND")))
-        assertEquals(listOf<Settled>(Settled.Failed(Words(R.string.sandbox_messages_composer_failed), "gone")), refused)
+        assertEquals(listOf<Settled>(Settled.Failed(Words(R.string.sandbox_contacts_composer_failed), "gone")), refused)
     }
 
     @Test

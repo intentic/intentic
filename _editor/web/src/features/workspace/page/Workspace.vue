@@ -4,7 +4,7 @@ import { useDevice } from "@intentic/ui";
 import { basename } from "@intentic/ui/path";
 import { useRoute } from "vue-router";
 import { asyncView, warmView } from "../../../components/asyncView";
-import { isFilesTab } from "../../../lib/routes/filesTab";
+import { isFilesTab } from "../../../lib/routes/placeTab";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { useOwnTitle } from "../../../workbench/browser-tab/ownTitle";
@@ -20,7 +20,7 @@ warmView(useDevice().mobile.value ? WorkspaceMobile : WorkspaceDesktop);
 
 <script setup lang="ts">
 const { mobile } = useDevice();
-// In a tab of its own (lib/routes/filesTab.ts) it is found among the others by the folder or the file it is on.
+// In a tab of its own (lib/routes/placeTab.ts) it is found among the others by the folder or the file it is on.
 const route = useRoute();
 const { activeTab } = useWorkspaceTabs();
 const { homeDir } = useHome();

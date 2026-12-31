@@ -6,7 +6,7 @@ import { openDirectory } from "../../store/open-document.js";
 
 /* WHAT THIS SANDBOX REMEMBERS OF EACH MIRROR (2026-12-14), the mirroring side: one file per contact, on the history
  * volume, never in the mirror itself (where an agent could change it). It holds where the mirror is, the grant it was
- * last synced under, its status as the Messages tab shows it, and each file as this sandbox wrote it: its hash and the
+ * last synced under, its status as the Contacts tab shows it, and each file as this sandbox wrote it: its hash and the
  * stat it had right after, so a sync re-reads only what changed since (mirror-sync.ts).
  *
  * It is a cache's index: a file that does not parse is read as no file, and the next sync starts over from what is on

@@ -9,7 +9,7 @@ import { fetchModules, modulesKey } from "../../../features/workspace/health/use
 import { S2S_CONTACTS } from "../../../lib/queryKeys";
 import type { PageLink, PageName } from "../../../lib/routes/links";
 import { capabilitiesKey, fetchCapabilities } from "../../../models/capabilities/useCapabilities";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { useMessagesApi } from "../../../models/contacts/messagesApi";
 import { type PeerDoor, HOST_DOOR, WEBEXT_DOOR } from "../../../models/sandbox/devices/usePeerConnect";
 import { fetchWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
 import { workspaceTreeKey } from "../../../models/workspace/tree/workspaceTreeKey";
@@ -70,7 +70,7 @@ const PAGE_READS: Partial<Record<PageName, () => readonly WarmTask[]>> = {
         ...served(`settings.repoChecks`, rpcQuery(`settings.repoChecks`)),
     ],
     // The threads and the tasks are the tile's own badge's; the contacts it reads only once there is a thread.
-    messages: () => [read({ queryKey: S2S_CONTACTS.of(), queryFn: async () => (await useMessagesApi().contacts()).contacts })],
+    contacts: () => [read({ queryKey: S2S_CONTACTS.of(), queryFn: async () => (await useMessagesApi().contacts()).contacts })],
     browsers: () => [
         read({ queryKey: browsersKey, queryFn: fetchBrowsers }),
         ...served(`bookmarks.list`, rpcQuery(`bookmarks.list`, { profile: OWN_BROWSING_PROFILE })),
@@ -100,7 +100,7 @@ const viewReads = (owner: string, id: string, warm: (() => readonly HostQuery[])
 
 /** The reads of the pages the rail always leads to, in the order it draws them. */
 export const railPageReads = (): readonly WarmTask[] =>
-    ([`workspace`, `messages`, `capabilities`, `browsers`, `sandboxSettings`] as const).flatMap((name) => PAGE_READS[name]?.() ?? []);
+    ([`workspace`, `contacts`, `capabilities`, `browsers`, `sandboxSettings`] as const).flatMap((name) => PAGE_READS[name]?.() ?? []);
 
 /** The reads of every registered view, whichever tile stands for it. */
 export const everyViewReads = (): readonly WarmTask[] =>

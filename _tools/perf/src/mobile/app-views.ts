@@ -26,7 +26,7 @@ const VIEWS: readonly AppView[] = [
     { name: `history`, path: `/workspace?panel=history`, about: `what was merged` },
     { name: `agent-changes`, path: `/agents/cnv_soft_deletes?view=changes`, about: `one agent's changes, from its conversation` },
     { name: `terminal`, path: `/terminal`, about: `the terminal` },
-    { name: `messages`, path: `/messages`, about: `the contacts` },
+    { name: `contacts`, path: `/contacts`, about: `the contacts` },
     { name: `browsers`, path: `/browsers`, about: `the sandbox's live windows` },
     { name: `devices`, path: `/devices`, about: `the computers` },
     { name: `connections`, path: `/capabilities`, about: `what is connected, and the catalog` },
@@ -46,7 +46,7 @@ const VIEWS: readonly AppView[] = [
 ];
 
 const FILES = `/workspace`;
-const ELSEWHERE = `/messages`;
+const ELSEWHERE = `/contacts`;
 const IDLE_MS = 3_000;
 
 const start = async (options: RunOptions): Promise<Phone> => {

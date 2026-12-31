@@ -133,7 +133,7 @@ test("messages both ways in one thread, with a file, its read state and a receip
         ["in", "On it."],
     ]);
     expect((await threadsOf(a, OWNER_A)).threads).toHaveLength(1);
-    // Whoever has a's Messages page open is told it moved.
+    // Whoever has a's Contacts page open is told it moved.
     expect(a.changes).toBeGreaterThan(told);
 
     expect((await b.http(OWNER_B, "POST", `/s2s/threads/${summary?.id ?? ""}/read`)).status).toBe(200);
@@ -252,7 +252,7 @@ test("a key that changes with no proof is held as key-changed, both ways, until 
     // Held both ways: b's own message waits instead of going.
     const held = await send(b, OWNER_B, { to: bToA, text: "Held for now." });
     expect(held.state).toBe("queued");
-    await until("b holds it", async () => (await b.s2s.outbox.list())[0]?.lastError === "its key changed with no proof: trust the new one on the Messages tab first");
+    await until("b holds it", async () => (await b.s2s.outbox.list())[0]?.lastError === "its key changed with no proof: trust the new one on the Contacts tab first");
     expect((await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/trust-key`, { fingerprint: `isk2:${"a".repeat(52)}` })).status).toBe(409);
 
     const trusted = contactOf((await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/trust-key`, { fingerprint: fresh })).body);

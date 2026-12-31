@@ -1,6 +1,6 @@
 import type { S2sContact, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { type MemberTier, MemberTierSchema, tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { contactAt, typedAddress } from "../messages/newContact";
+import { contactAt, typedAddress } from "../contacts/newContact";
 
 // Where "Send to…" can take a file (sendToAsk.ts), in the order the panel lists it: what the person used last leads.
 

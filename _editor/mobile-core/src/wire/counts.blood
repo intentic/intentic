@@ -1,5 +1,5 @@
 /// What the bottom bar's tiles count, read from the open sandbox's daemon (the web's `sectionTiles.ts`,
-/// `messagesView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
+/// `contactsView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
 namespace mobile.wire
 
 /// The conversations with contacts: `S2sThreads`. A guest is shown none.
@@ -333,7 +333,7 @@ pub fn AudienceRead.hands_off(a: AudienceRead) -> bool { a.mode == .Some("hands-
 /// `RUNS_ACTIVE`'s query (`DeviceRunsQuerySchema`): `?device=<id>`.
 pub fn runs_query(device: str) -> str { query([("device", .Some(device.clone()))]) }
 
-/// Threads with something unread in them, not the messages (`unreadThreads`, messagesView.ts).
+/// Threads with something unread in them, not the messages (`unreadThreads`, contactsView.ts).
 pub fn S2sThreads.unread_threads(t: S2sThreads) -> u32 {
     let n: u32 = 0
     for thread in t.threads { if thread.unread > 0 { n += 1 } }
@@ -341,7 +341,7 @@ pub fn S2sThreads.unread_threads(t: S2sThreads) -> u32 {
 }
 
 /// The Messages tile's badge: unread threads, contact requests and contacts' tasks held for an Allow (`messagesBadge`,
-/// messagesView.ts).
+/// contactsView.ts).
 pub fn S2sThreads.waiting(t: S2sThreads, tasks: Option<S2sTasks>) -> u32 {
     let n: u32 = t.unread_threads()
     if tasks is .Some(held) {

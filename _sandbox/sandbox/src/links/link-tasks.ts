@@ -324,7 +324,7 @@ const startTurn = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkT
     return running ?? deps.links.task(link.id, { conversationId: task.conversationId });
 };
 
-// Where a held task's Allow and Decline are: on the Messages page, the contact it came from. Written as every notification
+// Where a held task's Allow and Decline are: on the Contacts page, the contact it came from. Written as every notification
 // writes a page of the sandbox, which the sender places in this one (push/push.ts `placedIn`), and as the editor's router
 // still takes from an older daemon (pageRoutes.ts `formerMessages`).
 const allowedAt = (link: TaskOrigin): string => legacyPathOf(page.sandboxSettings(`messages`, { query: { section: `contacts`, open: link.id } }));

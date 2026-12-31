@@ -4,8 +4,8 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
-import { grantsLine } from "../../../models/messages/grantWords";
-import { accessPath, messagesPath } from "../../../models/sandbox/sandboxNav";
+import { grantsLine } from "../../../models/contacts/grantWords";
+import { accessPath, contactsPath } from "../../../models/sandbox/sandboxNav";
 import { contactId, type GroupKey, type MapNode, type Principal } from "./reachModel";
 
 // The map's words and marks for the model's ids: the model stays language-free, and every surface of the map (the stage,
@@ -109,7 +109,7 @@ export const principalName = (principal: Principal): string => {
 
 /** Where what a principal may do is changed: a contact's grants beside its conversation, everyone else's under Access. */
 export const principalPath = (principal: Principal): string =>
-    principal.kind === `contact` ? messagesPath(principal.id.slice(contactId(``).length)) : here(page.sandboxSettings(`access`));
+    principal.kind === `contact` ? contactsPath(principal.id.slice(contactId(``).length)) : here(page.sandboxSettings(`access`));
 
 /**
  * Where a node is changed, for the caption's one action, in the reader's own frame and sandbox; undefined where nothing

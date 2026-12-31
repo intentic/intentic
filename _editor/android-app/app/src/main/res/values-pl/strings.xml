@@ -298,7 +298,7 @@
     <string name="sandbox_sandbox_access_guest">Gość</string>
     <string name="sandbox_sandbox_switcher_starting">uruchamia się: za chwilę gotowa</string>
     <string name="sandbox_sandbox_switcher_not_answering">Nie odpowiada</string>
-    <string name="sandbox_messages_view_title">Wiadomości</string>
+    <string name="sandbox_contacts_view_title">Kontakty</string>
     <string name="run_view_title">Aplikacje</string>
     <string name="shared_terminal">Terminal</string>
     <string name="sandbox_words_recently_deleted">Ostatnio usunięte</string>
@@ -654,7 +654,7 @@
     <string name="chat_card_status_denied">Odmówiono</string>
     <string name="chat_seal_asks_failed">Nie udało się wysłać odpowiedzi.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Nie udało się wysłać prośby o scalenie.</string>
-    <string name="sandbox_messages_composer_failed">Nie udało się wysłać</string>
+    <string name="sandbox_contacts_composer_failed">Nie udało się wysłać</string>
     <string name="needs_card_switch_off">Zablokowane</string>
     <string name="chat_chat_quick_bar_agent_waiting_for_you">Twój agent na Ciebie czeka</string>
     <string name="shell_desktop_signal_finished">Tura się skończyła</string>

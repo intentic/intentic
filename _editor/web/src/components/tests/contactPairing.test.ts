@@ -3,7 +3,7 @@ import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { pairContact } from "../contactPairing";
-import type { MessagesApi, S2sPairedInput, S2sPairingRequestInput } from "../../models/messages/messagesApi";
+import type { MessagesApi, S2sPairedInput, S2sPairingRequestInput } from "../../models/contacts/messagesApi";
 
 // Pairing two of the reader's sandboxes as contacts: this sandbox's document read here, posted there under the reader's
 // session, and the far answer handed back here, with each side's grants going to the side that enforces them.

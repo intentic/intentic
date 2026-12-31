@@ -61,7 +61,7 @@ export const inputHistoryKey = sandboxKeys(`intentic.inputHistory.`);
 export const recentFilesKey = sandboxKeys(`intentic.recentFiles.`);
 // This browser's copy of every unsent message, per sandbox (models/conversations/drafts/composerDrafts.ts).
 export const composerDraftsKey = sandboxKeys(`intentic.composerDrafts.`);
-// What is written to each contact and not sent, per sandbox (models/messages/messageDrafts.ts).
+// What is written to each contact and not sent, per sandbox (models/contacts/messageDrafts.ts).
 export const messageDraftsKey = sandboxKeys(`intentic.messageDrafts.`);
 // Where a chat closed unsent kept its words before the sandbox held drafts: read once into the copy above, then removed.
 export const closedDraftsKey = sandboxKeys(`intentic.closedDrafts.`);

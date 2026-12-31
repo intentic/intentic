@@ -536,8 +536,8 @@ class MoreView(
                 NeedsKind.Update, NeedsKind.UpdateReady ->
                     Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action") { R.string.sandbox_access_profiles_sandbox }
                 NeedsKind.Access -> Answered(R.drawable.glyph_users, "/sandbox/access") { R.string.sandbox_words_access }
-                NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages") { R.string.sandbox_messages_view_title }
-                NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages") { R.string.sandbox_messages_view_title }
+                NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages") { R.string.sandbox_contacts_view_title }
+                NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages") { R.string.sandbox_contacts_view_title }
             }
     }
 }

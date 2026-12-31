@@ -206,11 +206,11 @@ const headings = (): (string | undefined)[] =>
 const button = (words: string): HTMLElement | undefined =>
     [...document.querySelectorAll<HTMLElement>(`[data-opener] button`)].find((one) => one.ariaLabel === words || one.textContent?.trim() === words);
 
-it(`keeps this PC's files, folders, settings and apps to get a press away once it has an app`, async () => {
+it(`keeps this PC's files, contacts, folders, settings and apps to get a press away once it has an app`, async () => {
     window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true };
     const { opens, went, row } = await opened({ roster: ON_PC });
     expect(headings().slice(0, 2)).toEqual([`Places`, `On this PC`]);
-    expect([`Files`, `Downloads`, `2026`, `GIMP`].map((name) => row(name) !== undefined)).toEqual([true, true, true, true]);
+    expect([`Files`, `Downloads`, `Contacts`, `2026`, `GIMP`].map((name) => row(name) !== undefined)).toEqual([true, true, true, true, true]);
     // One nobody goes to is found by typing.
     expect(row(`holiday`)).toBeUndefined();
     expect(button(`Settings`)?.closest(`header`)?.textContent).toContain(`On this PC`);
@@ -221,6 +221,13 @@ it(`keeps this PC's files, folders, settings and apps to get a press away once i
     const again = await opened({ roster: ON_PC });
     button(`Get apps`)?.click();
     expect([went, again.went]).toEqual([[], [`/s/own1/ext/run?get=apps`]]);
+});
+
+it(`finds the contacts by name, and goes to them`, async () => {
+    const { opens, key, type } = await opened({ roster: ON_PC });
+    await type(`conta`);
+    await key(`Enter`);
+    expect(opens).toEqual([[`Contacts`, undefined]]);
 });
 
 it(`finds any folder of this PC's by name, and goes by itself only to one the person goes to`, async () => {

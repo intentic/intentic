@@ -1,7 +1,7 @@
 import { onBeforeUnmount, watch } from "vue";
 import type { LocalBrowserFind } from "../../../app/environments/localHost";
-import { type FoundWords, foundWords } from "../../../models/messages/rich/foundWords";
-import { bringTo, light, unlight } from "../../../models/messages/rich/litWords";
+import { type FoundWords, foundWords } from "../../../models/contacts/rich/foundWords";
+import { bringTo, light, unlight } from "../../../models/contacts/rich/litWords";
 
 // WORDS LOOKED FOR IN A DOCUMENT, which this page draws and so looks through itself: the app says for what, and which of them
 // is shown, as it does of a page of the web's (its browser/find.rs), and is told how many there are.

@@ -109,19 +109,20 @@ it(`leads to this PC's files and apps, then the web, and last to an agent`, () =
     onIntenticOs();
     const tab = newTab({ downloads: DOWNLOADS, sandboxes: [OWN] });
     const all = named(tab.place);
-    expect(all.slice(0, 5)).toEqual([`Files`, `Downloads`, `Get apps`, `Passwords`, `Settings`]);
+    expect(all.slice(0, 6)).toEqual([`Files`, `Downloads`, `Contacts`, `Get apps`, `Passwords`, `Settings`]);
     expect(all.at(-1)).toBe(`Ask an agent to do something`);
     tab.press(`Files`);
+    tab.press(`Contacts`);
     tab.press(`Get apps`);
     tab.press(`Ask an agent`);
-    expect(tab.went).toEqual([`/s/own1/floating/files`, `/s/own1/ext/run?get=apps`, `/s/own1/chat`]);
+    expect(tab.went).toEqual([`/s/own1/floating/files`, `/s/own1/floating/contacts`, `/s/own1/ext/run?get=apps`, `/s/own1/chat`]);
 });
 
 it(`has the folders the person goes to beside this PC's files, and each opens where the files do`, () => {
     onIntenticOs();
     const folders = [{ path: `notes/2026`, pinned: true as const }, { path: `shop`, often: true as const }, { path: `seldom` }];
     const tab = newTab({ downloads: DOWNLOADS, sandboxes: [{ ...OWN, folders }] });
-    expect(named(tab.place).slice(0, 5)).toEqual([`Files`, `Downloads`, `2026`, `shop`, `Get apps`]);
+    expect(named(tab.place).slice(0, 6)).toEqual([`Files`, `Downloads`, `Contacts`, `2026`, `shop`, `Get apps`]);
     tab.press(`Files`);
     tab.press(`2026`);
     expect(tab.went).toEqual([`/s/own1/floating/files`, `/s/own1/floating/files/notes/2026`]);

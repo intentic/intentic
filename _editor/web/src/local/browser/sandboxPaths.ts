@@ -1,6 +1,6 @@
 import { insidePath, page, topPath } from "@intentic/sandbox-contract/app-routes";
 import type { LocalBrowserListed, LocalBrowserSandboxApp } from "../../app/environments/localHost";
-import { appWindowPath, filesTabPath } from "../../lib/routes/windowPaths";
+import { appWindowPath, contactsTabPath, filesTabPath } from "../../lib/routes/windowPaths";
 import { type CopyAsk, copyPage } from "../../models/copies/copyFrom";
 import { RUN_VIEW_ID } from "../../workbench/views/registry";
 
@@ -13,9 +13,22 @@ export const sandboxPath = (id: string): string => `/?${new URLSearchParams({ sa
 /** Its files, or a folder of them, in the tab they have to themselves. */
 export const filesPath = ({ id }: Pick<LocalBrowserListed, `id`>, folder?: string): string => filesTabPath(id, folder);
 
-/** Whether the page at `url` is that tab's (the app's browser/editor.rs `is_files`). */
-export const isFilesAddress = (url: string): boolean =>
-    /\/s\/[^/]+\/floating\/files(?:\/|$)/u.test(URL.parse(url, `http://editor.invalid`)?.pathname ?? ``);
+/** Its contacts, in the tab they have to themselves. */
+export const contactsPath = ({ id }: Pick<LocalBrowserListed, `id`>): string => contactsTabPath(id);
+
+const PLACES = [`files`, `contacts`] as const;
+/** What of a sandbox has a tab to itself (lib/routes/placeTab.ts). */
+export type PlaceWithTab = (typeof PLACES)[number];
+
+/** Which of them the page at `url` is the tab of, whatever it is on there (the app's browser/editor.rs `place_in`). */
+export const placeAt = (url: string): PlaceWithTab | undefined => {
+    const place = /\/s\/[^/]+\/floating\/([^/]+)/u.exec(URL.parse(url, `http://editor.invalid`)?.pathname ?? ``)?.[1];
+    return PLACES.find((each) => each === place);
+};
+
+/** Whether `path` is the tab place `place` of sandbox `id`'s has, on anything in it. */
+export const isPlaceOf = (path: string, id: string, place: PlaceWithTab): boolean =>
+    placeAt(path) === place && path.startsWith(place === `files` ? filesPath({ id }) : contactsPath({ id }));
 
 /** A conversation with its agents, the whole of the view. */
 export const chatPath = (id: string): string => insidePath(id, page.chat());

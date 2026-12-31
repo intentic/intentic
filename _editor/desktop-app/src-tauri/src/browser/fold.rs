@@ -142,12 +142,14 @@ fn key_of(tab: &Tab) -> Option<String> {
             let app = editor::app_at(&tab.url).unwrap_or_default();
             Some(of_sandbox("app", &programs::own_name(&app)))
         }
-        // Whichever folder it is on.
-        (None, Some(_)) if editor::is_files(&tab.url) => Some(of_sandbox("files", "")),
-        (None, Some(_)) => {
-            let url = Url::parse(&tab.url).ok()?;
-            Some(of_sandbox("page", url.path()))
-        }
+        (None, Some(_)) => match editor::place_at(&tab.url) {
+            // Whichever folder or conversation it is on.
+            Some(place) => Some(of_sandbox(place, "")),
+            None => {
+                let url = Url::parse(&tab.url).ok()?;
+                Some(of_sandbox("page", url.path()))
+            }
+        },
         (None, None) => by_site::site_of(&tab.url),
     }
 }

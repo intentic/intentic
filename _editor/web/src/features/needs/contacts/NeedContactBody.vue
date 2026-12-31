@@ -10,10 +10,10 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { useTier } from "../../../client/sandbox/useTier";
-import Fingerprint from "../../../parts/messages/Fingerprint.vue";
-import { grantsLine } from "../../../models/messages/grantWords";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
-import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
+import Fingerprint from "../../../parts/contacts/Fingerprint.vue";
+import { grantsLine } from "../../../models/contacts/grantWords";
+import { useMessagesApi } from "../../../models/contacts/messagesApi";
+import { contactsChanged, useContacts } from "../../../models/contacts/useMessages";
 import { useNeedYes } from "../needAnswer";
 
 const t = useT();

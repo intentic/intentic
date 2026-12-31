@@ -287,7 +287,7 @@
     <string name="sandbox_sandbox_access_guest">Invité</string>
     <string name="sandbox_sandbox_switcher_starting">démarrage : prêt dans un instant</string>
     <string name="sandbox_sandbox_switcher_not_answering">Ne répond pas</string>
-    <string name="sandbox_messages_view_title">Messages</string>
+    <string name="sandbox_contacts_view_title">Contacts</string>
     <string name="run_view_title">Apps</string>
     <string name="shared_terminal">Terminal</string>
     <string name="sandbox_words_recently_deleted">Supprimés récemment</string>
@@ -631,7 +631,7 @@
     <string name="chat_card_status_denied">Refusé</string>
     <string name="chat_seal_asks_failed">Impossible d’envoyer votre réponse.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Impossible d\'envoyer la demande d\'intégration.</string>
-    <string name="sandbox_messages_composer_failed">Impossible d\'envoyer</string>
+    <string name="sandbox_contacts_composer_failed">Impossible d\'envoyer</string>
     <string name="needs_card_switch_off">Bloqué</string>
     <string name="chat_chat_quick_bar_agent_waiting_for_you">Votre agent vous attend</string>
     <string name="shell_desktop_signal_finished">Tour terminé</string>

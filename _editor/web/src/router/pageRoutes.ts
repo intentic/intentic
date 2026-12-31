@@ -18,9 +18,9 @@ import { z } from "zod";
 import type { NavigationGuardWithThis, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
 import { asyncView } from "../components/asyncView";
 import { heldView } from "../components/heldPlace";
-import { FILES_TAB } from "../lib/routes/filesTab";
 import { here, routeName } from "../lib/routes/links";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
+import { CONTACTS_TAB, FILES_TAB } from "../lib/routes/placeTab";
 import { useVocabulary } from "../workbench/views/vocabulary";
 import { sandboxSectionGroups } from "../models/sandbox/sandboxNav";
 import { accountSettingsView, hubOutline, settingsPartRoutes } from "./routeParts";
@@ -62,17 +62,23 @@ const chatEntry = async (to: RouteLocationNormalized): Promise<RouteLocationRaw>
 // terminal and puts the menu's contents on the rail, so a desktop hit lands on the workspace of the same frame instead.
 const mobileOnly = (to: RouteLocationNormalized): boolean | RouteLocationRaw => (useDevice().mobile.value ? true : here(page.workspace(), to));
 
-// The Roles section was called Personas until 2026-11-18: an address from before (a bookmark, a daemon's message, an
-// extension's link) still opens it.
-const formerSection = (to: RouteLocationNormalized): boolean | RouteLocationRaw =>
-    to.params[`tab`] === `personas` ? { name: to.name ?? undefined, params: { ...to.params, tab: `roles` }, query: to.query, hash: to.hash } : true;
+// The sections under the name they had: Roles was called Personas until 2026-11-18, Contacts Messages until 2026-12-31. An
+// address from before (a bookmark, a daemon's message, an extension's link) still opens it.
+const FORMER_SECTIONS: ReadonlyMap<string, string> = new Map([
+    [`personas`, `roles`],
+    [`messages`, `contacts`],
+]);
+const formerSection = (to: RouteLocationNormalized): boolean | RouteLocationRaw => {
+    const tab = FORMER_SECTIONS.get([to.params[`tab`]].flat()[0] ?? ``);
+    return tab === undefined ? true : { name: to.name ?? undefined, params: { ...to.params, tab }, query: to.query, hash: to.hash };
+};
 
 const FORMER_OPEN = z.string().min(1);
 
-// Settings ▸ Messages held the inbox and the contacts until 2026-11-30; they are the Messages page now. An address from
-// before (a bookmark, a push saying a contact's task waits, an older daemon's link) opens the page, on the contact it named.
-// Bare, the address is Settings ▸ Messages itself, which the hub's row links to; only the inbox's and the contacts' parts
-// (`?section=inbox|contacts`) and an open thread (`?open=`) were the conversations.
+// Settings ▸ Contacts, under its former name, held the inbox and the contacts until 2026-11-30; they are the Contacts page
+// now. An address from before (a bookmark, a push saying a contact's task waits, an older daemon's link) opens the page, on
+// the contact it named. Only the inbox's and the contacts' parts (`?section=inbox|contacts`) and an open thread (`?open=`)
+// were the conversations: any other address of it is the section's own (`formerSection`).
 const formerMessages = (to: RouteLocationNormalized): boolean | RouteLocationRaw => {
     const section = to.query[`section`];
     const open = FORMER_OPEN.safeParse(to.query[`open`]).data;
@@ -80,7 +86,7 @@ const formerMessages = (to: RouteLocationNormalized): boolean | RouteLocationRaw
         return true;
     }
     // A contact the contacts part named is the conversation with it; a thread the inbox named has no contact in its address.
-    return here(page.messages(section === `contacts` ? open : undefined), to);
+    return here(page.contacts(section === `contacts` ? open : undefined), to);
 };
 
 // The Agents board: its own page, and where a desktop's /chat lands.
@@ -142,9 +148,9 @@ const SANDBOX_VIEWS = {
     // A paired phone's rules, for whoever manages it and for whoever carries it, who may be a guest with a home and nothing
     // else (guestPaths.ts), so held for nobody: the daemon answers each reader about their own phones alone.
     phones: { title: () => t(`phoneRules.page.title`), component: asyncView(() => import(`../features/phones/PhonesView.vue`)) },
-    // The contacts and the conversation with one of them (`messages/<contact>`), a messenger beside the agents: its contact
+    // The contacts and the conversation with one of them (`contacts/<contact>`), a messenger beside the agents: its contact
     // list is the split's index, the conversation its document.
-    messages: { title: () => t(`sandbox.messages.view.title`), component: asyncView(() => import(`../features/messages/MessagesView.vue`)) },
+    contacts: { title: () => t(`sandbox.contacts.view.title`), component: asyncView(() => import(`../features/contacts/ContactsView.vue`)) },
     // The Connections page (Capabilities until 2026-12-19, its name in code).
     capabilities: {
         title: () => t(`shared.capabilities`),
@@ -160,7 +166,7 @@ const SANDBOX_VIEWS = {
     // hub retitles itself with the sandbox's name once mounted; the outline just says what the page is.
     sandboxSettings: {
         title: () => t(`shared.sandboxHub`),
-        beforeEnter: [formerSection, formerMessages],
+        beforeEnter: [formerMessages, formerSection],
         component: asyncView(
             () => import(`../features/sandbox/SandboxHub.vue`),
             hubOutline(
@@ -213,13 +219,22 @@ const record = (frame: FrameKind, base: string, name: PageName, pattern: string,
     return view.beforeEnter === undefined ? routed : { ...routed, beforeEnter: [...view.beforeEnter] };
 };
 
-// Its files again, in the tab Intentic Browser has for them (lib/routes/filesTab.ts): the same page, inside its sandbox.
-const filesTabRecord = (): RouteRecordRaw => ({
-    path: `${SANDBOX_SEGMENT}/:sandbox/floating/files/:path(.*)*`,
-    name: FILES_TAB,
-    meta: { frame: `inside`, page: `workspace`, title: () => t(`shared.files`) },
-    component: SANDBOX_VIEWS.workspace.component,
-});
+// Its files and its contacts again, in the tabs Intentic Browser has for them (lib/routes/placeTab.ts): the same pages, inside
+// their sandbox.
+const placeTabRecords = (): RouteRecordRaw[] => [
+    {
+        path: `${SANDBOX_SEGMENT}/:sandbox/floating/files/:path(.*)*`,
+        name: FILES_TAB,
+        meta: { frame: `inside`, page: `workspace`, title: () => t(`shared.files`) },
+        component: SANDBOX_VIEWS.workspace.component,
+    },
+    {
+        path: `${SANDBOX_SEGMENT}/:sandbox/floating/contacts/:contact?`,
+        name: CONTACTS_TAB,
+        meta: { frame: `inside`, page: `contacts`, title: SANDBOX_VIEWS.contacts.title },
+        component: SANDBOX_VIEWS.contacts.component,
+    },
+];
 
 const FRAME_BASES = { inside: `${SANDBOX_SEGMENT}/:sandbox`, home: `${HOME_SEGMENT}/:sandbox` } as const satisfies Record<FrameKind, string>;
 
@@ -237,7 +252,7 @@ export const pageRoutes = (): RouteRecordRaw[] => {
     const frames: FrameKind[] = [`inside`, `home`];
     return [
         ...frames.flatMap((frame) => sandboxPages.map(([name, pattern]) => record(frame, FRAME_BASES[frame], name, pattern, SANDBOX_VIEWS[name]))),
-        filesTabRecord(),
+        ...placeTabRecords(),
         ...frames.flatMap((frame) => FORMER_IN_FRAME.map((pattern) => formerRecord(frame, FRAME_BASES[frame], pattern))),
         ...settingsPartRoutes(`${FRAME_BASES.inside}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`inside`, `account`)),
         ...settingsPartRoutes(`${HOME_SEGMENT}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`home`, `account`)),

@@ -85,7 +85,7 @@ export const contactNeed = (deps: ContactNeedDeps): NeedKindHandler => ({
         }
         return ask.action === "add" ? resolveAdd(deps, ask) : resolveAccept(deps, ask, context);
     },
-    // Done elsewhere (on the Messages tab) counts: the request went, or the contact was accepted.
+    // Done elsewhere (on the Contacts tab) counts: the request went, or the contact was accepted.
     check: async (need) => {
         const contact = subjectOf(need.subject);
         const row = contact === undefined ? undefined : contact.contactId === undefined ? await deps.byAddress(contact.address) : await deps.contact(contact.contactId);

@@ -8,7 +8,7 @@ import { linkedConversationHref } from "./linkedSubagent";
 const linked = { link: `ops`, sandbox: `ops`, sandboxId: `sbx 1`, conversationId: `link-brave-otter-1` };
 
 const conversation = `/?sandbox=sbx+1&conversation=link-brave-otter-1`;
-const messages = insidePath(`sbx 1`, page.messages());
+const messages = insidePath(`sbx 1`, page.contacts());
 
 it.each([
     [`a running task`, { kind: `linked`, status: `running`, linked }, conversation],

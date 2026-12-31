@@ -12,8 +12,8 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
 import { farSandboxNote } from "../../components/ownSandboxes";
 import { here, hereIn, page } from "../../lib/routes/links";
-import { sandboxAvatar } from "../../models/messages/sandboxFace";
-import { useContacts, useThreads } from "../../models/messages/useMessages";
+import { sandboxAvatar } from "../../models/contacts/sandboxFace";
+import { useContacts, useThreads } from "../../models/contacts/useMessages";
 import { forgetEnded, type Sending, sendingTo, startSend, stopSend, whatIsSent } from "../../models/send-to/sendFiles";
 import { contactsToSendTo, named, sandboxesToSendTo, type SendPlace } from "../../models/send-to/sendPlaces";
 import { closeSendTo, type SendToAsk } from "../../models/send-to/sendToAsk";
@@ -65,7 +65,7 @@ const link = (): void => {
 };
 const addContact = (): void => {
     closeSendTo();
-    void router.push(here(page.messages(undefined, { query: { add: `1` } })));
+    void router.push(here(page.contacts(undefined, { query: { add: `1` } })));
 };
 </script>
 

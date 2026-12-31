@@ -36,7 +36,7 @@ export const sealableContactOf =
         const change = classifyIdentityChange(pinnedOf(row), resolved.document);
         if (change.kind === "unproven") {
             await hold(core.deps, row, resolved.document);
-            return { ok: false, reason: "its key changed with no proof: trust the new one on the Messages tab first" };
+            return { ok: false, reason: "its key changed with no proof: trust the new one on the Contacts tab first" };
         }
         if (change.kind === "invalid") {
             return { ok: false, reason: `${row.address} now serves an identity this sandbox cannot follow from the s2s/1 key it pinned (${change.reason})` };

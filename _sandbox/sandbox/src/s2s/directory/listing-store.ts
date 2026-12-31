@@ -41,7 +41,7 @@ export const s2sListingDocument = defineDocument({
     // A card is signed by this sandbox's key and names its address: a copy elsewhere has neither, and is listed, or not, by
     // its own owner.
     portability: "identity",
-    note: "List the sandbox again from Settings ▸ Messages ▸ Identity if you want it found: the new sandbox has a key of its own.",
+    note: "List the sandbox again from Settings ▸ Contacts ▸ Identity if you want it found: the new sandbox has a key of its own.",
     schema: ListingFileSchema,
 });
 

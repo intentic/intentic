@@ -61,7 +61,7 @@ describe(`a door from another section`, () => {
 
     it.each<[string, PageLink, PageLink]>([
         [`the agent under review`, page.agents(), page.agent(`fix-login`)],
-        [`the conversation with a contact`, page.messages(), page.messages(`ana`)],
+        [`the conversation with a contact`, page.contacts(), page.contacts(`ana`)],
         [`the connection being edited, in its category`, page.capabilities(), page.capabilities(`github`, { query: { category: `code`, edit: `gh-1` } })],
         [`the computer open on Devices, which the Connections door holds`, page.capabilities(), page.devices({ query: { device: `rog`, part: `disk` } })],
         [`the part of a settings section`, page.sandboxSettings(), page.sandboxSettings(`agent`, { query: { section: `tools` } })],
@@ -78,7 +78,7 @@ describe(`a door from another section`, () => {
     // Each of these runs something: a dialog, a sign-in, a computer's live screen or camera. A press that asked for a place
     // must not run it again.
     it.each<[string, PageLink, LinkQuery]>([
-        [`an add dialog`, page.messages(), { add: `1` }],
+        [`an add dialog`, page.contacts(), { add: `1` }],
         [`a provider's sign-in`, page.sandboxSettings(`models`), { provider: `openai` }],
         [`a setup walk`, page.capabilities(`github`), { setup: `1`, new: `1` }],
         [`a computer's screen, camera and microphone`, page.devices(), { device: `rog`, screen: `1`, watching: `s1`, transcript: `s2` }],
@@ -106,10 +106,10 @@ describe(`a door from another section`, () => {
     });
 
     it(`is judged again when the window comes back from the tray, so a door drawn last week is not still last week's`, async () => {
-        await go(page.messages(`ana`));
+        await go(page.contacts(`ana`));
         await elsewhere();
-        const drawn = computed(() => doorTo(at(page.messages())));
-        expect(drawn.value).toBe(at(page.messages(`ana`)));
+        const drawn = computed(() => doorTo(at(page.contacts())));
+        expect(drawn.value).toBe(at(page.contacts(`ana`)));
 
         receiveDesktopShown(false);
         await nextTick();
@@ -117,7 +117,7 @@ describe(`a door from another section`, () => {
         receiveDesktopShown(true);
         await nextTick();
 
-        expect(drawn.value).toBe(at(page.messages()));
+        expect(drawn.value).toBe(at(page.contacts()));
     });
 
     it(`counts from when the reader left, however long they stayed`, async () => {

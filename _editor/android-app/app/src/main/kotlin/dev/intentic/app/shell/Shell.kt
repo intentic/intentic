@@ -37,7 +37,7 @@ import dev.intentic.app.web.sandboxOfSegment
 
 /**
  * The signed-in app (redesign area 3): the root screens under the [Dock], in the one activity. Agents is the board;
- * Workspace, Messages and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
+ * Workspace, Contacts and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
  * route change inside the page (no activity, no reload, the board's list alive under it); More is native. A web place
  * opened from More or a sheet (Terminal, Account, Add sandbox) shows in the same WebView under a bar with its name, the
  * one name and way back on the screen (the page's head leaves both to it), the dock still under it with More picked,
@@ -463,7 +463,7 @@ class Shell(
     private fun stepAside() {
         val window = resources.configuration
         val alone = takesTurns(window.screenWidthDp, window.smallestScreenWidthDp) && pastList(webRoute.orEmpty())
-        dock.aside = place == null && tab == Tab.MESSAGES && alone
+        dock.aside = place == null && tab == Tab.CONTACTS && alone
     }
 
     // A foldable opened or shut: the list stands beside the conversation, or not.
@@ -698,7 +698,7 @@ internal fun tileFor(tab: Tab, over: Boolean): Tab = if (over) Tab.MORE else tab
  */
 internal fun takesTurns(width: Int, short: Int): Boolean = width < 768 || short < 600
 
-/** Whether Messages' page on [path] is past its list: a contact, or adding one. */
+/** Whether Contacts' page on [path] is past its list: a contact, or adding one. */
 internal fun pastList(path: String): Boolean {
     val route = path.substringBefore('#')
     val page = route.substringBefore('?').trim('/')

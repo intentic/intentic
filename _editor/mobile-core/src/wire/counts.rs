@@ -1,5 +1,5 @@
 //! What the bottom bar's tiles count, read from the open sandbox's daemon (the web's `sectionTiles.ts`,
-//! `messagesView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
+//! `contactsView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
 
 use super::endpoint::{Endpoint, query};
 use super::lenient::{Millis, open_enum};
@@ -45,7 +45,7 @@ pub struct S2sThreads {
 }
 
 impl S2sThreads {
-    /// Threads with something unread in them, not the messages (`unreadThreads`, messagesView.ts).
+    /// Threads with something unread in them, not the messages (`unreadThreads`, contactsView.ts).
     pub fn unread_threads(&self) -> u32 {
         self.threads
             .iter()
@@ -59,7 +59,7 @@ impl S2sThreads {
     }
 
     /// The Messages tile's badge: unread threads, contact requests and contacts' tasks held for an Allow
-    /// (`messagesBadge`, messagesView.ts).
+    /// (`messagesBadge`, contactsView.ts).
     pub fn waiting(&self, tasks: Option<&S2sTasks>) -> u32 {
         let held = tasks.map_or(0, |tasks| {
             tasks

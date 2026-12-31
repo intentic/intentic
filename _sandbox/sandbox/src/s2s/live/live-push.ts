@@ -15,7 +15,7 @@ const kindOf = (call: LiveRinging): string => (call.video ? "video call" : "voic
 const callRings = (sandbox: string, call: LiveRinging): PushNotification => ({
     title: call.by,
     body: `${call.video ? "Video" : "Voice"} call from ${sandbox}`,
-    url: legacyPathOf(page.messages(call.contact, { query: { call: call.id } })),
+    url: legacyPathOf(page.contacts(call.contact, { query: { call: call.id } })),
     tag: tagOf(call),
     requireInteraction: true,
     call: { id: call.id, video: call.video, until: call.until },
@@ -24,7 +24,7 @@ const callRings = (sandbox: string, call: LiveRinging): PushNotification => ({
 const callStopped = (call: LiveRinging, how: "answered" | "missed" | "declined"): PushNotification & { readonly tag: string } => ({
     title: call.by,
     body: how === "missed" ? `Missed ${kindOf(call)}` : how === "answered" ? "Answered" : "Declined",
-    url: legacyPathOf(page.messages(call.contact)),
+    url: legacyPathOf(page.contacts(call.contact)),
     tag: tagOf(call),
     silent: true,
 });

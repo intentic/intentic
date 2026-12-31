@@ -5,8 +5,8 @@ import { Avatar, Button, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { declineCall, joinCall, useCalls } from "../../models/calls/useCalls";
-import { sandboxAvatar } from "../../models/messages/sandboxFace";
-import { useContacts } from "../../models/messages/useMessages";
+import { sandboxAvatar } from "../../models/contacts/sandboxFace";
+import { useContacts } from "../../models/contacts/useMessages";
 
 const t = useT();
 const { rings, served } = useCalls();

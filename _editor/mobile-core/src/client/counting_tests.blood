@@ -55,7 +55,7 @@ test "counts the bar and the other sandboxes only in sight" {
             assert bar.messages == .Some(4)
             // Nothing of the repository's runs, but a program on one of the owner's computers does.
             assert bar.running
-            // Every row somebody owes that the phone has words for, the messages aside: they are the Messages tile's.
+            // Every row somebody owes that the phone has words for, the messages aside: they are the Contacts tile's.
             assert bar.more == 16
             // The computer seen through its two sides answers; the one away does not.
             assert bar.live == .Some(1)

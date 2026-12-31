@@ -276,7 +276,7 @@
     <string name="sandbox_sandbox_access_guest">Guest</string>
     <string name="sandbox_sandbox_switcher_starting">starting: ready in a moment</string>
     <string name="sandbox_sandbox_switcher_not_answering">Not answering</string>
-    <string name="sandbox_messages_view_title">Messages</string>
+    <string name="sandbox_contacts_view_title">Contacts</string>
     <string name="run_view_title">Apps</string>
     <string name="shared_terminal">Terminal</string>
     <string name="sandbox_words_recently_deleted">Recently deleted</string>
@@ -608,7 +608,7 @@
     <string name="chat_card_status_denied">Denied</string>
     <string name="chat_seal_asks_failed">Couldn\'t send your answer.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Couldn\'t send the land request.</string>
-    <string name="sandbox_messages_composer_failed">Couldn\'t send</string>
+    <string name="sandbox_contacts_composer_failed">Couldn\'t send</string>
     <string name="needs_card_switch_off">Blocked</string>
     <string name="chat_chat_quick_bar_agent_waiting_for_you">Your agent is waiting for you</string>
     <string name="shell_desktop_signal_finished">Turn finished</string>

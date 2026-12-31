@@ -100,6 +100,7 @@ const SHOP = { id: `shop`, name: `Shop` };
 const EDITOR = tab(4, { drawn: `editor`, sandbox: `shop`, title: `Agents` });
 const BLENDER = tab(6, { drawn: `app`, sandbox: `shop`, title: `Blender` });
 
+const CONTACTS = tab(10, { drawn: `app`, sandbox: `shop`, title: `Contacts`, url: `https://app.example/s/shop/floating/contacts/c-ada` });
 const FILES = tab(7, { drawn: `app`, sandbox: `shop`, title: `notes`, url: `https://app.example/s/shop/floating/files/notes` });
 
 const named = (one: LocalBrowserTab, box?: Parameters<typeof stripTabOf>[2]) => stripTabOf(one, WORDS, box, false);
@@ -121,6 +122,7 @@ it.each([
     [`one that runs here`, named(BLENDER, { ...SHOP, here: true }), `Blender`, `Shop · Here`],
     [`one of a sandbox no longer listed`, named(BLENDER), `Blender`, undefined],
     [`a sandbox's files by the folder they are at, and whose they are`, named(FILES, SHOP), `notes`, `Shop`],
+    [`its contacts by their name, and whose they are`, named(CONTACTS, SHOP), `Contacts`, `Shop`],
     [`a program's window, never by its address`, named(PROGRAM, SHOP), `Doom`, `Shop · Here`],
     [`a page of the app's own`, named(tab(9, { url: `intentic-window:7`, program: `own`, page: `passwords`, title: `Hasła` })), `Hasła`, undefined],
     [

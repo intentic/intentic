@@ -10,7 +10,7 @@ import { clearMirror, type MirrorSyncDeps, stalled, type Synced, syncMirror } fr
 import { MIRRORS_DIR } from "./mirror-tree.js";
 
 /* EVERY CONTACT'S MIRROR, kept (2026-12-14), the mirroring side: which contacts get one, when each syncs, and what the
- * Messages tab and the contact's tools are told of it.
+ * Contacts tab and the contact's tools are told of it.
  * - A contact gets a mirror while it is accepted and says it shares files with this sandbox (`theirGrants.files`); a
  *   person-scoped contact only while that person owns this sandbox, since a mirror on the reference shelf is read by
  *   every unfenced turn here and those files are that person's alone to read (else `held-back`, and its tools reach the
@@ -33,7 +33,7 @@ export interface ContactMirrorsDeps extends MirrorSyncDeps {
     readonly contacts: () => Pick<ContactsStore, "list" | "get">;
     readonly ownerEmail: () => Promise<string | undefined>;
     readonly logger: Pick<Logger, "info" | "warn">;
-    // Told whenever a mirror's status moved, for the Messages tab.
+    // Told whenever a mirror's status moved, for the Contacts tab.
     readonly changed: () => void;
 }
 

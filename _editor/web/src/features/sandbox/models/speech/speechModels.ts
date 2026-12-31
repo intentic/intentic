@@ -1,7 +1,7 @@
 import type { SpeechModelInfo, SpeechModelUse } from "@intentic/sandbox-contract/schemas/speech";
 import { formatBytes, type IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import { languageName } from "../../../../models/messages/directory";
+import { languageName } from "../../../../models/contacts/directory";
 
 // What a row of a speech model says (SpeechModelRows.vue): what the model is for, in which languages, and how big it is or
 // where its download stands.

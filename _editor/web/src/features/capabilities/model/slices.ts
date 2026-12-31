@@ -20,7 +20,7 @@ export interface CatalogTile {
 }
 
 // Not a tile: what is no connection (models/capabilities/connections.ts `isConnection`), an older sandbox's link card,
-// which the Messages page lists with the contacts, and the two git installs, which Sandbox ▸ Extensions lists and adds
+// which the Contacts page lists with the contacts, and the two git installs, which Sandbox ▸ Extensions lists and adds
 // (2026-12-19). Their entries stay in the catalog: the chat card that pairs two of the owner's sandboxes, an agent's ask
 // and an older link still open them.
 export const catalogTiles = (

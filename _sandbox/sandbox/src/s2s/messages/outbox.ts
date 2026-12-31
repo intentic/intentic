@@ -85,7 +85,7 @@ export interface OutboxDeps {
     // Hands a contact the large files a message names, ahead of it (messages/send-ahead.ts): undefined once it has them all,
     // or what stopped it. Absent, no message here names any.
     readonly ahead?: (row: ContactRow, id: string, files: readonly S2sLargeFile[]) => Promise<Attempted | undefined>;
-    // Told after every write to an entry (filed, tried, delivered, let go), for the Messages page's push (announced.ts).
+    // Told after every write to an entry (filed, tried, delivered, let go), for the Contacts page's push (announced.ts).
     readonly changed?: () => void;
 }
 
@@ -128,7 +128,7 @@ const standingOf = (row: ContactRow | undefined, entry: OutboxEntry): Standing =
         return { end: "it is blocked here" };
     }
     if (row.state === "key-changed") {
-        return { hold: "its key changed with no proof: trust the new one on the Messages tab first" };
+        return { hold: "its key changed with no proof: trust the new one on the Contacts tab first" };
     }
     if (row.state !== "accepted" && !HANDSHAKE_KINDS.has(entry.payload.kind)) {
         return { hold: row.state === "pending-out" ? "waiting for it to accept this sandbox as a contact" : "accept it as a contact first" };

@@ -57,7 +57,7 @@ oldest line kept says nothing about that time.
 A bug the owner met in ANOTHER of their sandboxes is read from here, never by `docker exec` into its container:
 
 - **From a contact that grants its records.** That sandbox's owner turns on the records grant for this sandbox (on the
-  contact, in their Messages ▸ Contacts). `contacts` says which do. Then `agents ls|find|show|bundle … --on <contact>`
+  contact, on their Contacts page). `contacts` says which do. Then `agents ls|find|show|bundle … --on <contact>`
   and `diagnostics … --on <contact>` read its conversations, transcripts, log and diagnostics as its own agents would,
   starting nothing and changing nothing. Each read is logged there, and private conversations stay sealed. No contact
   yet: `contacts add <sandbox>` for one of the owner's own.

@@ -12,7 +12,7 @@ import type { FrequentSite } from "../localTabs";
 import type { AppBand, AppOnTab } from "../newTab/tabApps";
 import { isRunning } from "../newTab/tabApps";
 import { folderIn, folderName, foldersOnTab } from "../newTab/tabFolders";
-import { appPath, filesPath, isFilesAddress, sandboxPath } from "../sandboxPaths";
+import { appPath, contactsPath, filesPath, isPlaceOf, placeAt, sandboxPath } from "../sandboxPaths";
 
 /* WHAT THE + HAS TO OPEN, AND WHERE IT GOES (2026-12-27). The + used to put a new tab in front, so the way to something else
    led away from what was being looked at, and to have the two side by side took a second trip: open it, go back, drag its tab
@@ -92,22 +92,34 @@ const filesThing = (own: LocalBrowserListed, name: string): OpenThing => ({
     opens: { kind: `page`, path: filesPath(own) },
 });
 
-/** Where this PC's files are: all of them, what was downloaded, and the folders the person goes to. */
-export const placeThings = (
-    own: LocalBrowserListed,
-    downloads: string | undefined,
-    words: { readonly files: string; readonly downloads: string },
-): readonly OpenThing[] => [
+const contactsThing = (own: LocalBrowserListed, name: string): OpenThing => ({
+    id: `contacts:${own.id}`,
+    face: { label: name, icon: `users` },
+    opens: { kind: `page`, path: contactsPath(own) },
+});
+
+/** What the places on this PC are called. */
+export interface PlaceWords {
+    readonly files: string;
+    readonly downloads: string;
+    readonly contacts: string;
+}
+
+/** Where this PC's files are, all of them and what was downloaded, whom its person talks with, and the folders they go to. */
+export const placeThings = (own: LocalBrowserListed, downloads: string | undefined, words: PlaceWords): readonly OpenThing[] => [
     filesThing(own, words.files),
     ...(downloads === undefined
         ? []
         : [{ ...siteThing(downloads, words.downloads, undefined), face: { label: words.downloads, icon: `download` as const } }]),
+    contactsThing(own, words.contacts),
     ...foldersOnTab(own).map((folder) => folderThing(own, folder)),
 ];
 
-/** Every folder of them, and the way to all: what the field finds by name. What was downloaded is found as the browser's own. */
-export const folderThings = (own: LocalBrowserListed, files: string): readonly OpenThing[] => [
-    filesThing(own, files),
+/** Every folder of them, the way to all, and the contacts: what the field finds by name. What was downloaded is found as the
+ *  browser's own. */
+export const foundThings = (own: LocalBrowserListed, words: Pick<PlaceWords, `files` | `contacts`>): readonly OpenThing[] => [
+    filesThing(own, words.files),
+    contactsThing(own, words.contacts),
     ...(own.folders ?? []).map((folder) => folderThing(own, folder)),
 ];
 
@@ -131,12 +143,12 @@ export const openSections = (
     return sections.filter(({ things }) => things.length > 0);
 };
 
-/** The apps, the sandboxes and after them the `folders`, as the field finds them by name. */
+/** The apps, the sandboxes and after them the `places`, as the field finds them by name. */
 export const namedThings = (
     sections: readonly OpenSection[],
-    folders: readonly OpenThing[] = [],
+    places: readonly OpenThing[] = [],
 ): readonly (PlaceCandidate & { readonly thing: OpenThing })[] =>
-    [...sections.filter(({ kind }) => kind === `apps` || kind === `sandboxes`).flatMap(({ things }) => things), ...folders].map((thing) => ({
+    [...sections.filter(({ kind }) => kind === `apps` || kind === `sandboxes`).flatMap(({ things }) => things), ...places].map((thing) => ({
         id: thing.id,
         name: thing.face.label,
         image: thing.box?.image,
@@ -191,14 +203,13 @@ export const actOf = (opens: Opens, front: Front, beside: LocalBrowserBeside | u
     }
 };
 
-/** Whether page `path` is of tab `tab`: the sandbox's own, or the one its files have, whichever folder either is on. */
+/** Whether page `path` is of tab `tab`: the sandbox's own, or the one a place of it has, whatever either is on. */
 const isOfTab = (path: string, { drawn, sandbox, url }: LocalBrowserTab): boolean => {
     if (sandbox === undefined || drawn === undefined) {
         return false;
     }
-    return drawn === `editor`
-        ? path === sandboxPath(sandbox)
-        : isFilesAddress(url) && isFilesAddress(path) && path.startsWith(filesPath({ id: sandbox }));
+    const place = placeAt(url);
+    return drawn === `editor` ? path === sandboxPath(sandbox) : place !== undefined && isPlaceOf(path, sandbox, place);
 };
 
 /** Whether `opens` is on screen already, so that there is nothing to put beside it. */

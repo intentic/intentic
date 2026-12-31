@@ -5,7 +5,7 @@ import { computed } from "vue";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { desktopApp } from "../../app/environments/desktop";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
-import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, MESSAGES, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
+import { ACCOUNT, AGENTS, BROWSERS, CHAT, CONTACTS, GO_TO, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
 import { type CommandRegistration, commands, registerCommand } from "./useCommands";
 import { inAppWindow } from "./windowKind";
 import { terminalRefused } from "../../components/heldPlace";
@@ -336,8 +336,8 @@ export const BUILTIN_COMMANDS = {
     // A conversation with a contact (useConversationFind.ts), while one is on screen: its messages are searched, not the page.
     // From inside the agent chat beside it, or a terminal, the chord is theirs or the browser's.
     "messages.find": {
-        title: () => t(`sandbox.messages.chat.find`),
-        category: MESSAGES,
+        title: () => t(`sandbox.contacts.chat.find`),
+        category: CONTACTS,
         icon: `search`,
         keybinding: `Mod+F`,
         when: `conversationOnScreen && ${onSurface(`workspace`)}`,

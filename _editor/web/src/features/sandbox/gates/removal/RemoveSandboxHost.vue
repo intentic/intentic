@@ -6,7 +6,7 @@ import { onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { NOTHING_TO_OPEN_PATH } from "../../../../app/environments/nothingToOpen";
-import { withdrawHereQuietly } from "../../../../models/messages/listedOn";
+import { withdrawHereQuietly } from "../../../../models/contacts/listedOn";
 import { closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removal/removeSandbox";
 import RemoveSandboxDialog from "./RemoveSandboxDialog.vue";
 

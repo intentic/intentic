@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useHomeCommand } from "./commands/useHomeCommand";
 import { masterRail, sandboxBeside } from "../models/home/masterRail";
-import { isFilesTab } from "../lib/routes/filesTab";
+import { isPlaceTab } from "../lib/routes/placeTab";
 import { here, isPage, page, sameScreen } from "../lib/routes/links";
 import { tileShows } from "./rail/tileShows";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
@@ -246,9 +246,9 @@ const onTileContextMenu = (tile: RailTile, event: MouseEvent): void => {
     showBesideRail(tileMenu.value, event);
 };
 
-// The rail's own measures, shared with a desktop window on a local folder (railFrame.ts, iconRail.css). The tab Intentic Browser
-// has for the sandbox's files draws none: its sections are the sandbox's own tab's (lib/routes/filesTab.ts).
-const hasRail = computed(() => !isFilesTab(route));
+// The rail's own measures, shared with a desktop window on a local folder (railFrame.ts, iconRail.css). The tabs Intentic Browser
+// has for the sandbox's files and its contacts draw none: its sections are the sandbox's own tab's (lib/routes/placeTab.ts).
+const hasRail = computed(() => !isPlaceTab(route));
 const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame(), "--icon-rail-width": `0px`, "--icon-rail-round": `0px` }));
 
 // THE SIDE COLUMN'S WIDTH IS WRITTEN ONTO THE GRID, NOT DRAWN BY THIS TEMPLATE. It moves on every frame of a drag of the

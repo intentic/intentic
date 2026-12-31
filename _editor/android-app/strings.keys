@@ -260,7 +260,7 @@ sandbox.sandboxAccess.viewer
 sandbox.sandboxAccess.guest
 sandbox.sandboxSwitcher.starting
 sandbox.sandboxSwitcher.notAnswering
-sandbox.messages.view.title
+sandbox.contacts.view.title
 run.view.title
 shared.terminal
 sandbox.words.recentlyDeleted
@@ -572,7 +572,7 @@ chat.cardStatus.denied
 # channels and group summary, and This phone's Notifications row. (Deny and the card statuses are area 5's, above.)
 chat.seal.asks.failed
 agents.agentCard.couldntSendLandRequest
-sandbox.messages.composer.failed
+sandbox.contacts.composer.failed
 needs.card.switchOff
 chat.chatQuickBar.agentWaitingForYou
 shell.desktopSignal.finished

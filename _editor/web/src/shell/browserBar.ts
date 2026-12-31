@@ -3,8 +3,8 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { browserHasBar } from "../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../app/storage/activeSandbox";
-import { isFilesTab } from "../lib/routes/filesTab";
 import { here, isPage, page } from "../lib/routes/links";
+import { isPlaceTab } from "../lib/routes/placeTab";
 import { type BarControl, barControls, barHasControls, useBarOver } from "../workbench/bar/barControls";
 import type { BuiltinCommand } from "../workbench/commands/builtinCommands";
 import { runCommand } from "../workbench/commands/useCommands";
@@ -32,8 +32,8 @@ export const useBrowserBar = (): void => {
             return [];
         }
         const own = barControls.value;
-        if (isFilesTab(route)) {
-            // Its files' search is all of it: the rest is over the sandbox's own tab.
+        if (isPlaceTab(route)) {
+            // The search of its files, or of its contacts, is all of it: the rest is over the sandbox's own tab.
             return own;
         }
         const isMiddle = barHasControls() && !own.some((control) => control.centre === true);

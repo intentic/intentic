@@ -59,7 +59,7 @@ const S2S_SOURCE: TriggerSource = {
     provider: S2S_LISTENER_PROVIDER,
     label: "Messages from sandboxes",
     icon: "envelope",
-    // Nothing to connect: every sandbox has an address, and its contacts are made on the Messages tab.
+    // Nothing to connect: every sandbox has an address, and its contacts are made on the Contacts tab.
     requires: [],
     enabled: true,
     strangers: "contact",
@@ -69,7 +69,7 @@ const S2S_SOURCE: TriggerSource = {
         { value: "contact.request", label: "Contact request" },
         { value: "task.request", label: "Task request" },
     ],
-    channel: { label: "Contact (optional)", placeholder: "every contact", hint: "The contact's address, as its row on the Messages tab shows it. It still matches after the contact moves." },
+    channel: { label: "Contact (optional)", placeholder: "every contact", hint: "The contact's address, as its row on the Contacts tab shows it. It still matches after the contact moves." },
     branchField: {
         label: "Scope (optional)",
         placeholder: "every scope",

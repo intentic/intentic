@@ -24,7 +24,7 @@ import { openWorkspaceRef, sharedStatePath } from "../../models/workspace/files/
 import { resolveWorkspaceRef } from "../../models/workspace/files/resolveFileRef";
 import { agentScope } from "../../app/workspaceScope";
 import { picture } from "../../models/workspace/home/thumbnails";
-import { pictureType } from "../../models/messages/messagePictures";
+import { pictureType } from "../../models/contacts/messagePictures";
 
 // One card per surface, raised by every file link inside `host` through delegated listeners (the links live in v-html,
 // so no link carries a listener of its own). The pointer opens it after a dwell, keyboard focus at once; the pointer

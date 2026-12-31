@@ -39,7 +39,7 @@ const maintains = ref(true);
 jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes: ref([FAR, HERE]), activeSandboxId: ref(`here`) }) }));
 jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => maintains.value) }) }));
-jest.doMock(`../../../models/messages/useMessages`, () => ({ contactsChanged: async () => undefined }));
+jest.doMock(`../../../models/contacts/useMessages`, () => ({ contactsChanged: async () => undefined }));
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxes = { ...actualSandboxes };
 const rolesAt = jest.fn(async (_id: string) => [{ id: `reviewer`, label: `Reviewer` }]);

@@ -527,15 +527,16 @@ const comesUp = (page: number, title: string): void => {
         }, after);
     }
 };
-const FILES_TAB = /\/floating\/files(?:\/|$)/u;
+const PLACE_TAB = /\/floating\/(files|contacts)(?:\/|$)/u;
+const placeIn = (url: string): string | undefined => PLACE_TAB.exec(url)?.[1];
 const goInto = (path: string, beside?: LocalBrowserBeside): void => {
     const url = new URL(path, EDITOR);
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
     const app = url.searchParams.get(`app`);
-    // A sandbox's files have the one tab, whichever folder it is on.
-    const isFiles = FILES_TAB.test(url.pathname);
+    // A sandbox's files have the one tab, whichever folder it is on, and so have its contacts.
+    const place = placeIn(url.pathname);
     const isThere = (tab: LocalBrowserTab): boolean =>
-        isFiles ? FILES_TAB.test(tab.url) : app === null ? tab.drawn === `editor` : tab.url === url.href;
+        place !== undefined ? placeIn(tab.url) === place : app === null ? tab.drawn === `editor` : tab.url === url.href;
     const there = state.tabs.find((tab) => tab.sandbox === sandbox && isThere(tab));
     const isNew = state.tabs.some((tab) => tab.id === state.active && tab.url === ``);
     if (there === undefined && !isNew) {
@@ -549,9 +550,9 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
         setTabs(broughtBeside(state.tabs, id, beside.by, beside.side, () => next++));
     }
     state = { ...state, active: id };
-    if (isFiles) {
-        const folder = decodeURIComponent(url.pathname.split(`/floating/files/`)[1] ?? ``);
-        put(id, { drawn: `app`, sandbox, url: url.href, title: folder.split(`/`).at(-1) || `Files` });
+    if (place !== undefined) {
+        const folder = place === `files` ? decodeURIComponent(url.pathname.split(`/floating/files/`)[1] ?? ``) : ``;
+        put(id, { drawn: `app`, sandbox, url: url.href, title: folder.split(`/`).at(-1) || (place === `files` ? `Files` : `Contacts`) });
         return;
     }
     if (app !== null) {

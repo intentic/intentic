@@ -66,7 +66,7 @@ export interface S2sDeps {
     readonly now: () => number;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly random?: RandomBytes;
-    // Told whenever what the Messages page shows moved: a message filed or changed, a thread read or removed, a contact
+    // Told whenever what the Contacts page shows moved: a message filed or changed, a thread read or removed, a contact
     // changed, an outbox entry moved, an envelope taken. The daemon pushes it to every open window (s2s-slice.ts).
     readonly changed?: () => void;
     // Told when a contact began or stopped writing to this sandbox (messages/typing.ts), which moves nothing stored.
@@ -340,7 +340,7 @@ interface ReceiverDeps {
     readonly contacts: ContactsStore;
     readonly typing: Pick<Typing, "heard">;
     readonly logger: S2sDeps["logger"];
-    // Told once an envelope is taken, whatever its kind stored (a task, a vouch): the Messages page reads again.
+    // Told once an envelope is taken, whatever its kind stored (a task, a vouch): the Contacts page reads again.
     readonly changed: () => void;
 }
 

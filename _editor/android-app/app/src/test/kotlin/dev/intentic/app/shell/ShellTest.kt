@@ -16,7 +16,7 @@ class ShellTest {
     fun theDockHoldsTheTabsTheReadersTierCanOpen() {
         assertEquals(setOf(Tab.AGENTS, Tab.MORE), tabsFor(Snapshot()))
         assertEquals(setOf(Tab.AGENTS, Tab.MORE), tabsFor(on("guest")))
-        assertEquals(setOf(Tab.AGENTS, Tab.WORKSPACE, Tab.MESSAGES, Tab.MORE), tabsFor(on("writer")))
+        assertEquals(setOf(Tab.AGENTS, Tab.WORKSPACE, Tab.CONTACTS, Tab.MORE), tabsFor(on("writer")))
         assertEquals(Tab.entries.toSet(), tabsFor(on("maintainer")))
         assertEquals(Tab.entries.toSet(), tabsFor(on("owner")))
     }
@@ -59,23 +59,23 @@ class ShellTest {
         // Ten units a character at size 11.
         val wide = { text: String -> text.length * 10f }
         assertEquals("Agents" to 11f, fitName("Agents", room = 60f, base = 11f, least = 9.5f, wide = wide))
-        assertEquals("Messages" to 11f * 60 / 80, fitName("Messages", room = 60f, base = 11f, least = 8f, wide = wide))
+        assertEquals("Contacts" to 11f * 60 / 80, fitName("Contacts", room = 60f, base = 11f, least = 8f, wide = wide))
         assertEquals("Espacio" to 11f * 60 / 70, fitName("Espacio de trabajo", room = 60f, base = 11f, least = 9.5f, wide = wide))
         assertEquals("Przestrzeń" to 11f * 60 / 100, fitName("Przestrzeń robocza", room = 60f, base = 11f, least = 9.5f, wide = wide))
     }
 
     @Test
     fun aDockNameIsWholeAtEveryTextSize() {
-        // "Messages" is 48 wide at 11, a tile's room 54: whole up to 12.4.
+        // "Contacts" is 48 wide at 11, a tile's room 54: whole up to 12.4.
         val room = 54f
         for (scale in listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 2f)) {
             val base = dockType(11f * scale, 11f, most = 1.3f)
             val least = dockType(9.5f * scale, 9.5f, most = 1f)
-            val (words, size) = fitName("Messages", room, base, least) { it.length * 6f * base / 11f }
+            val (words, size) = fitName("Contacts", room, base, least) { it.length * 6f * base / 11f }
             // What the dock draws it at (fitNames), and how wide that is.
             val drawn = maxOf(size, least)
-            assertEquals("Messages", words)
-            assertTrue("cut short at $scale", "Messages".length * 6f * drawn / 11f <= room + 0.01f)
+            assertEquals("Contacts", words)
+            assertTrue("cut short at $scale", "Contacts".length * 6f * drawn / 11f <= room + 0.01f)
             assertTrue("above its cap at $scale", drawn <= base)
         }
     }
@@ -83,7 +83,7 @@ class ShellTest {
     @Test
     fun aPathThatIsATabsOwnOpensInThatTab() {
         val all = Tab.entries.toSet()
-        assertEquals(Tab.MESSAGES, tabFor("/messages", all))
+        assertEquals(Tab.CONTACTS, tabFor("/messages", all))
         assertEquals(Tab.WORKSPACE, tabFor("/workspace?panel=changes&sandbox=a", all))
         assertEquals(Tab.WORKSPACE, tabFor("/workspace/src/a.ts#L3", all))
         assertEquals(Tab.RUN, tabFor("/ext/run", all))

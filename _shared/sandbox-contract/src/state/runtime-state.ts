@@ -101,7 +101,7 @@ const RUNTIME_DOMAINS = [
     // A message between this sandbox and a contact moved: one arrived, one sent was filed, delivered, refused or read on
     // the far side, a thread was read or removed, a contact changed, or anything else a contact sent was taken (a task, a
     // receipt). All of it lives in s2s.db and the contacts file under /history, which no file push watches, so the
-    // Messages page and its badge heard of it only on their next poll, up to a minute late (2026-12-07). The frame carries
+    // Contacts page and its badge heard of it only on their next poll, up to a minute late (2026-12-07). The frame carries
     // no words or names: each window reads back only the threads, contacts and tasks it may see.
     { domain: "messages", invalidates: [["s2s-threads"], ["s2s-thread"], ["s2s-outbox"], ["s2s-contacts"], ["s2s-tasks"]] },
 

@@ -4,7 +4,7 @@ import type { StripTab } from "../../features/browsers/stripTab";
 import { type IconName, iconForEntry } from "@intentic/ui";
 import { sectionIcon } from "@intentic/ui/icons";
 import { primaryHeld } from "@intentic/ui/keys";
-import { isFilesAddress } from "./sandboxPaths";
+import { placeAt, type PlaceWithTab } from "./sandboxPaths";
 
 // This computer's tabs, as the app keeps them, said in the words the sandbox browser's own parts draw (its strip, its address
 // bar, its tab menu), and the keys a browser answers to while the app's page has the keyboard.
@@ -45,6 +45,9 @@ export interface TabWords {
     readonly streamed: string;
 }
 
+/** A tab of a place of a sandbox's, among the tabs a place and not a second one of the sandbox's: its logo is that one's. */
+const PLACE_ICONS: Readonly<Record<PlaceWithTab, IconName>> = { files: `folder`, contacts: `users` };
+
 const placeOf = (box: LocalBrowserListed | undefined): StripTab[`place`] =>
     box === undefined ? undefined : { name: box.name, image: box.image ?? null };
 
@@ -61,9 +64,9 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
         if (tab.drawn === `editor`) {
             return { label: box?.name ?? tab.title ?? words.intentic, note: box === undefined ? undefined : tab.title, icon, place: placeOf(box) };
         }
-        if (isFilesAddress(tab.url)) {
-            // A folder among the tabs, not a second one of the sandbox's: its logo is that one's.
-            return { label: tab.title ?? box?.name ?? ``, note: box?.name, icon: tab.loading ? `spinner` : `folder` };
+        const place = placeAt(tab.url);
+        if (place !== undefined) {
+            return { label: tab.title ?? box?.name ?? ``, note: box?.name, icon: tab.loading ? `spinner` : PLACE_ICONS[place] };
         }
         const where = box?.here === true ? words.runsHere : words.streamed;
         return { label: tab.title ?? box?.name ?? ``, note: box === undefined ? undefined : `${box.name} · ${where}`, icon, place: placeOf(box) };

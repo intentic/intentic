@@ -17,7 +17,7 @@ import { problemSentence } from "../../../models/changes/backup/backupWords";
 import { syncRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
-import { messagesPath } from "../../../models/sandbox/sandboxNav";
+import { contactsPath } from "../../../models/sandbox/sandboxNav";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 import { readNeeds } from "./needsYouRead";
 import { STORAGE_ANCHOR } from "./storage/storageAnchor";
@@ -207,10 +207,10 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
         ...(staged ? { badges: true } : {}),
         ...(environment === true ? { action: `update` as const } : {}),
     }),
-    // Errands read on the Messages page, so each may badge, worded as the count of what waits. Drops arrive as
+    // Errands read on the Contacts page, so each may badge, worded as the count of what waits. Drops arrive as
     // messages, which is why the Overview's Received card that held them is gone.
-    unread: ({ count }) => ({ icon: `envelope`, tone: `info`, message: t(`sandbox.sandboxAttention.messagesUnread`, { count }, count), to: messagesPath(), count }),
-    contacts: ({ count }) => ({ icon: `users`, tone: `info`, message: t(`sandbox.sandboxAttention.contactRequests`, { count }, count), to: messagesPath(), count }),
+    unread: ({ count }) => ({ icon: `envelope`, tone: `info`, message: t(`sandbox.sandboxAttention.messagesUnread`, { count }, count), to: contactsPath(), count }),
+    contacts: ({ count }) => ({ icon: `users`, tone: `info`, message: t(`sandbox.sandboxAttention.contactRequests`, { count }, count), to: contactsPath(), count }),
 };
 const drawingOf = <Kind extends NeedsYouRow["kind"]>(kind: Kind, row: RowOf<Kind>, reading: Reading): Drawing | undefined => DRAWINGS[kind]?.(row, reading);
 

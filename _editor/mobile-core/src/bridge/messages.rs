@@ -1327,7 +1327,7 @@ pub struct BarCounts {
     pub more: u32,
     // Redesign area 3 (shell): More's "Needs you" rows.
     /// What the sandbox needs from this reader, worst first, as its daemon judged it (`GET /system/needs-you`): the ones
-    /// [`BarCounts::more`] counts, the messages waiting (which the Messages tile counts) and what is only worth knowing
+    /// [`BarCounts::more`] counts, the messages waiting (which the Contacts tile counts) and what is only worth knowing
     /// ([`NeedsRow::owed`]). Empty for a guest.
     #[serde(default)]
     pub needs: Vec<NeedsRow>,

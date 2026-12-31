@@ -435,7 +435,7 @@ export const SubagentSessionSchema = z.object({
                 .string()
                 .optional()
                 .describe(
-                    "Handed to a contact, not over a link card: the contact's id here. A task waiting for its owner is allowed on this sandbox's contact over there, on its Messages tab; `conversationId` is empty until the far side says which conversation it opened.",
+                    "Handed to a contact, not over a link card: the contact's id here. A task waiting for its owner is allowed on this sandbox's contact over there, on its Contacts tab; `conversationId` is empty until the far side says which conversation it opened.",
                 ),
             landing: LinkLandingSchema.optional().describe("Where what it changed stands over there, once it said. Absent while it runs, and when it changed nothing."),
             workers: LinkWorkersSchema.optional().describe("The subagents it started over there, as it last said."),

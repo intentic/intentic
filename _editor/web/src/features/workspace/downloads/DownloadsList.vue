@@ -14,7 +14,7 @@ import { saveAddress, saveBlob } from "../../../lib/files/saveBlob";
 import { here, page } from "../../../lib/routes/links";
 import { useDownloads } from "../../../models/downloads/useDownloads";
 import { DOWNLOADS, taughtLine, useFiling } from "../../../models/downloads/useFiling";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { useMessagesApi } from "../../../models/contacts/messagesApi";
 import { askSendTo } from "../../../models/send-to/sendToAsk";
 import { workspaceSend } from "../../../models/send-to/workspaceFiles";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
@@ -63,7 +63,7 @@ const open = ({ path, from }: DownloadedFile): void => {
     if (path !== undefined) {
         goTo(here(page.workspace(path)));
     } else if (from?.kind === `contact`) {
-        goTo(here(page.messages(from.contact)));
+        goTo(here(page.contacts(from.contact)));
     }
 };
 const send = ({ name, path, message, size }: DownloadedFile): void => {

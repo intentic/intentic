@@ -91,8 +91,9 @@ const always = (id: string): RailItem => ({ id, policy: `always` });
 const signal = (id: string): RailItem => ({ id, policy: `signal` });
 
 const WORKSPACE_VIEW_ID = `workspace`;
-// The contacts and the conversation with each, tiled by the shell itself (sectionTiles.ts), a page of its own (/messages).
-export const MESSAGES_VIEW_ID = `messages`;
+// The contacts and the conversation with each, tiled by the shell itself (sectionTiles.ts), a page of its own (/contacts).
+// Called Messages until 2026-12-31: a pin kept from then still holds, its address reading as this page (railMemory.ts `railKey`).
+export const CONTACTS_VIEW_ID = `contacts`;
 // Apps: every app the repositories declare, what runs where and what can be started where, the sandbox and each of the
 // owner's computers as lanes, a built-in view (core-views/coreViews.ts). Its id is the Run view's, which it was until
 // 2026-12-19, so a pinned tile and a link made before keep opening it.
@@ -126,7 +127,7 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 // app runs (its count), starts (its turning mark) or stopped with an error (its count in danger, held until it is run
 // again: runLanes.ts), which is when it is worth a look. Starting one is asked where the files are, by the ▷ on a
 // repository's row in the Workspace tree and an app preview's Run on computer; a reader who opens it all day pins it. A
-// workspace of documents alone detects no Apps tile at all (core-views/coreViews.ts). Messages stands after the Workspace: the contacts and a conversation with each, a
+// workspace of documents alone detects no Apps tile at all (core-views/coreViews.ts). Contacts stands after the Workspace: everyone this sandbox talks with and the conversation with each, a
 // messenger rather than a settings page. A signal tile like Run (2026-11-30, the owner's call: always there for a few hours
 // before): a reader who messages all day pins it, and it comes onto the rail by itself while something waits on the reader
 // there (an unread message, a contact request, a contact's task waiting for an Allow), which is its badge.
@@ -145,7 +146,7 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 const work = (): RailGroup => ({
     id: `work`,
     label: t(`views.registry.work`),
-    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(INBOX_VIEW_ID)],
+    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(CONTACTS_VIEW_ID), signal(RUN_VIEW_ID), signal(INBOX_VIEW_ID)],
 });
 
 // THE RAIL, one table for every sandbox: a hands-off sandbox reads the same tiles in plainer words (useVocabulary). Until

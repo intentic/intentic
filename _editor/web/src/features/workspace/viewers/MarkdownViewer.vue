@@ -18,7 +18,7 @@ import { useMarkdownOutline } from "./markdownOutline";
 import { CHROME_SCOPE, viewerActionsTarget } from "../files/viewerChrome";
 import { takeCaret } from "../files/caretRequest";
 import { flashElement } from "@intentic/ui/motion";
-import { light, unlight } from "../../../models/messages/rich/litWords";
+import { light, unlight } from "../../../models/contacts/rich/litWords";
 import { onceShown } from "../files/editorLayout";
 import { glides, owedJump, restingTop, spendJump, spotOf, untilReaderMoves } from "./landing";
 import { useT } from "@intentic/ui/i18n";

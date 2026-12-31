@@ -399,7 +399,7 @@ const attach = async (id: string, url: string): Promise<void> => {
 };
 
 // Pins a sandbox whose home is another platform to its s2s identity here, on its signed consent, so this platform's
-// directory takes its card (models/messages/listedOn.ts); the row comes back saying so (`identityPinned`).
+// directory takes its card (models/contacts/listedOn.ts); the row comes back saying so (`identityPinned`).
 const pinIdentity = async (input: Parameters<typeof apiClient.sandbox.pinIdentity>[0]): Promise<SandboxSummary> => {
     const updated = await apiClient.sandbox.pinIdentity(input);
     await landOnList(updated);

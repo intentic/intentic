@@ -24,7 +24,7 @@ import PrivacyShieldOutline from "./privacy-shield/PrivacyShieldOutline.vue";
 import EnvironmentOutline from "./environment/EnvironmentOutline.vue";
 import MapOutline from "./map/MapOutline.vue";
 import RolesOutline from "./roles/RolesOutline.vue";
-import MessagesOutline from "./messages/MessagesOutline.vue";
+import ContactsOutline from "./contacts/ContactsOutline.vue";
 import ModelsOutline from "./models/ModelsOutline.vue";
 import CopyOutline from "./copy/CopyOutline.vue";
 
@@ -41,7 +41,7 @@ const SandboxAudit = lazySection(`SandboxAudit`, () => import("./audit/SandboxAu
 const SandboxEnvironment = lazySection(`SandboxEnvironment`, () => import("./environment/SandboxEnvironment.vue"), EnvironmentOutline);
 const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"), MapOutline);
 const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"), RolesOutline);
-const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/SandboxMessages.vue"), MessagesOutline);
+const SandboxContacts = lazySection(`SandboxContacts`, () => import("./contacts/SandboxContacts.vue"), ContactsOutline);
 const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"), ModelsOutline);
 const SandboxCopy = lazySection(`SandboxCopy`, () => import("./copy/SandboxCopy.vue"), CopyOutline);
 // The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
@@ -61,7 +61,7 @@ const SECTIONS = new Map<string, Component>([
     [`environment`, SandboxEnvironment],
     [`map`, SandboxMap],
     [`roles`, SandboxRoles],
-    [`messages`, SandboxMessages],
+    [`contacts`, SandboxContacts],
     [`models`, SandboxModels],
 ]);
 hubOpensOn(`sandboxSettings`, (tab = SANDBOX_DEFAULT_SECTION) => SECTIONS.get(tab));
@@ -131,7 +131,7 @@ const t = useT();
 provide(AGENT_RUN_JOBS, AgentRunJobs);
 
 const DEFAULT = SANDBOX_DEFAULT_SECTION;
-// A role a link names (`?open=<id>`, the chat rail's Edit role), or a thread on Messages, handed to its page to land on open.
+// A role a link names (`?open=<id>`, the chat rail's Edit role), or a thread on Contacts, handed to its page to land on open.
 const route = useRoute();
 const openRole = computed(() => (typeof route.query[`open`] === `string` ? route.query[`open`] : undefined));
 
@@ -407,7 +407,7 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxMap v-else-if="slug === `map`" :models="sources" />
                 <SandboxAccess v-else-if="slug === `access`" :open="openRole" />
                 <SandboxRoles v-else-if="slug === `roles`" :open="openRole" />
-                <SandboxMessages v-else-if="slug === `messages`" />
+                <SandboxContacts v-else-if="slug === `contacts`" />
                 <SandboxModels v-else-if="slug === `models`" />
                 <SandboxAgent v-else-if="slug === `agent`" />
                 <SandboxExtensions v-else-if="slug === `extensions`" />

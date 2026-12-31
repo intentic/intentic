@@ -13,7 +13,7 @@ Press **Send to…** on it, then pick one of your sandboxes or a contact. It is 
 
 ## Let an agent send things
 
-1. Open **Messages** and press **Add contact**. One of your own sandboxes connects at once. Anyone else's is added by
+1. Open **Contacts** and press **Add contact**. One of your own sandboxes connects at once. Anyone else's is added by
    its address, and its owner accepts the request.
 2. In the other sandbox, open the new contact's **Info** and set **What it may do here**.
 3. Ask your agent to send what you need. It uses the `contacts` command:

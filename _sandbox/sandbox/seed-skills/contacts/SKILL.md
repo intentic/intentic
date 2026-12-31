@@ -82,7 +82,7 @@ How a task runs:
 - Your role must **delegate**; a turn started by outside content, or a conversation another one spawned, may not hand
   work on.
 
-A task waiting for that sandbox's owner shows as pending under your card; its row opens that sandbox's Messages, where
+A task waiting for that sandbox's owner shows as pending under your card; its row opens that sandbox's Contacts, where
 the Allow is. Nothing here can start it sooner: say where the Allow is.
 
 A task that **failed** over there may not be over. When its turn stopped on a wall that sandbox re-runs past by itself (a

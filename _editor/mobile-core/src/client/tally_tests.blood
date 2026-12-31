@@ -32,7 +32,7 @@ test "the bar counts what this reader is shown" {
         when_away: .Some(moon),
     }
     tally.threads = .Some(true)
-    // Rows somebody owes, the messages aside: they are the Messages tile's. A writer is shown no Devices and may not change what agents do
+    // Rows somebody owes, the messages aside: they are the Contacts tile's. A writer is shown no Devices and may not change what agents do
     // while the owner is away.
     assert tally.counts() == mobile.bridge.BarCounts { agents: 3, workspace: .Some(6), messages: .Some(2), running: true, more: 2, needs: rows, hands_off: false }
     tally.tier = .Some(.Owner)

@@ -93,7 +93,7 @@ pub fn Tally.counts(t: Tally) -> mobile.bridge.BarCounts {
     }
 }
 
-/// The rows More's badge counts: those somebody owes, the messages aside, which the Messages tile counts.
+/// The rows More's badge counts: those somebody owes, the messages aside, which the Contacts tile counts.
 priv fn counted_on_more(rows: [mobile.bridge.NeedsRow]) -> u32 {
     let count: u32 = 0
     for row in rows { if row.owed && !(row.kind is .Unread | .Contacts) { count += 1 } }

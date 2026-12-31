@@ -59,17 +59,23 @@ describe(`an old address arriving`, () => {
         [`/settings`, homePath(undefined, page.account())],
         [`/deleted-sandboxes`, homePath(undefined, page.deletedSandboxes())],
         [`/sandbox/deleted`, homePath(undefined, page.deletedSandboxes())],
-        // Settings ▸ Messages kept the inbox and the contacts until they became the Messages page (2026-11-30).
+        // The Contacts page was called Messages, at `messages/` (2026-12-31).
+        [`/s/${BOX}/messages`, insidePath(BOX, page.contacts())],
+        [`/s/${BOX}/messages/c-ops?call=c1&answer=1`, insidePath(BOX, page.contacts(`c-ops`, { query: { call: `c1`, answer: `1` } }))],
+        [`/home/other/messages/c-ops`, homePath(`other`, page.contacts(`c-ops`))],
+        [`/messages/c-ops`, insidePath(BOX, page.contacts(`c-ops`))],
+        [`/contacts/c-ops`, insidePath(BOX, page.contacts(`c-ops`))],
+        // So was the section of Settings, which kept the inbox and the contacts until 2026-11-30.
         [
             insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts`, open: `c-ops` } })),
-            insidePath(BOX, page.messages(`c-ops`)),
+            insidePath(BOX, page.contacts(`c-ops`)),
         ],
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), insidePath(BOX, page.messages())],
-        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { open: `t-1` } })), insidePath(BOX, page.messages())],
-        [insidePath(BOX, page.sandboxSettings(`messages`)), insidePath(BOX, page.sandboxSettings(`messages`))],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), insidePath(BOX, page.contacts())],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { open: `t-1` } })), insidePath(BOX, page.contacts())],
+        [insidePath(BOX, page.sandboxSettings(`messages`)), insidePath(BOX, page.sandboxSettings(`contacts`))],
         [
             insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })),
-            insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })),
+            insidePath(BOX, page.sandboxSettings(`contacts`, { query: { section: `identity` } })),
         ],
         // The Connections page was called Capabilities, at `capabilities/` (2026-12-19).
         [`/s/${BOX}/capabilities`, insidePath(BOX, page.capabilities())],

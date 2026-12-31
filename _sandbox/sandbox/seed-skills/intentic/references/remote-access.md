@@ -86,7 +86,7 @@ tokens (**New token**) and a count of the other ways in (webhooks, gated chains 
 **Allowed** lists what conversations were allowed past their role or folders and the sandbox-wide
 yeses, each with Revoke.
 
-Other sandboxes reach this one as contacts, on **Messages ▸ Contacts**, never on Access (the `contacts` skill).
+Other sandboxes reach this one as contacts, on the **Contacts** page, never on Access (the `contacts` skill).
 
 ## Private conversations
 

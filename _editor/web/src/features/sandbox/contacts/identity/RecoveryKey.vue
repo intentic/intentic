@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import { S2S_RECOVERY_SECRET_PREFIX, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
+import { Button, ConfirmDialog, CopyButton, LeaveAsk, Notice, Row, RowNote, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { ref } from "vue";
+import { useRecovery } from "./useIdentityWrite";
+
+// THE RECOVERY KEY, the owner's alone, as rows of the Security section: whether one is kept and what it is worth to keep
+// one, made on request with its secret shown this once to go off the sandbox (only its fingerprint is published); and
+// the rarely needed way back, pasting it on a sandbox whose volume was lost, which then makes a new key vouched for by it.
+// Replacing it makes the old one useless.
+
+const props = defineProps<{ me: S2sMe }>();
+
+const t = useT();
+const { busy, notice, minted, mint: issue, recover: restore } = useRecovery();
+const replacing = ref(false);
+const mint = (): void => {
+    replacing.value = false;
+    void issue();
+};
+const ask = (): void => {
+    if (props.me.recovery) {
+        replacing.value = true;
+        return;
+    }
+    void mint();
+};
+
+const recovering = ref(false);
+const confirmRecover = ref(false);
+const secret = ref(``);
+const stopRecovering = (): void => {
+    secret.value = ``;
+    recovering.value = false;
+};
+const recover = async (): Promise<void> => {
+    const pasted = secret.value.trim();
+    if (pasted !== `` && (await restore(pasted))) {
+        secret.value = ``;
+        recovering.value = false;
+    }
+    confirmRecover.value = false;
+};
+</script>
+
+<template>
+    <Row :title="t(`sandbox.contacts.recovery.key`)" :description="me.recovery ? t(`sandbox.contacts.recovery.set`) : t(`sandbox.contacts.recovery.none`)" data-recovery>
+        <template #control>
+            <Button
+                :label="me.recovery ? t(`sandbox.contacts.recovery.replace`) : t(`sandbox.contacts.recovery.make`)"
+                size="small"
+                tier="boring"
+                :loading="busy === `mint`"
+                :disabled="busy !== undefined"
+                @click="ask"
+            />
+        </template>
+    </Row>
+
+    <!-- Shown this once: the secret, its copy, and where it must go. -->
+    <RowNote v-if="minted" variant="block">
+        <div class="flex flex-col gap-2 rounded-lg bg-canvas p-3" data-recovery-secret>
+            <p class="text-xs font-medium text-warning">{{ t(`sandbox.contacts.recovery.keepOff`) }}</p>
+            <div class="flex items-center gap-2">
+                <code class="min-w-0 flex-1 break-all font-mono text-xs text-content">{{ minted.secret }}</code>
+                <CopyButton :text="minted.secret" :label="t(`ui.action.copy`)" cta />
+            </div>
+            <div class="flex justify-end">
+                <Button :label="t(`sandbox.contacts.recovery.kept`)" size="small" tier="quiet" @click="minted = undefined" />
+            </div>
+        </div>
+    </RowNote>
+
+    <Row :title="t(`sandbox.contacts.recovery.recoverTitle`)" data-recover>
+        <template #control>
+            <Button v-if="!recovering" :label="t(`sandbox.contacts.recovery.recover`)" size="small" tier="quiet" @click="recovering = true" />
+        </template>
+    </Row>
+    <RowNote v-if="recovering" variant="block">
+        <form class="flex flex-col gap-2" @submit.prevent="confirmRecover = true">
+            <LeaveAsk :when="secret !== `` && busy === undefined" @leave="secret = ``" />
+            <textarea
+                v-model="secret"
+                rows="2"
+                autocomplete="off"
+                spellcheck="false"
+                :placeholder="`${S2S_RECOVERY_SECRET_PREFIX}…`"
+                :aria-label="t(`sandbox.contacts.recovery.paste`)"
+                :class="ui.input({ size: `sm` }, `w-full resize-none font-mono`)"
+            />
+            <div class="flex items-center justify-end gap-2">
+                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy !== undefined" @click="stopRecovering" />
+                <Button tier="accent" tone="danger" type="submit" size="small" :label="t(`sandbox.contacts.recovery.recover`)" :disabled="busy !== undefined || secret.trim() === ``" />
+            </div>
+        </form>
+    </RowNote>
+    <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
+
+    <ConfirmDialog
+        :open="replacing"
+        :header="t(`sandbox.contacts.recovery.replaceAsk`)"
+        :description="t(`sandbox.contacts.recovery.replaceWhat`)"
+        :confirm-label="t(`sandbox.contacts.recovery.replace`)"
+        tone="warning"
+        @confirm="mint"
+        @cancel="replacing = false"
+    />
+    <ConfirmDialog
+        :open="confirmRecover"
+        :header="t(`sandbox.contacts.recovery.recoverAsk`)"
+        :description="t(`sandbox.contacts.recovery.recoverWhat`)"
+        :confirm-label="t(`sandbox.contacts.recovery.recover`)"
+        destructive
+        :loading="busy === `recover`"
+        @confirm="recover"
+        @cancel="confirmRecover = false"
+    />
+</template>

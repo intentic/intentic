@@ -65,7 +65,7 @@ watch(
         }
         for (const call of looked ? [] : now.filter((each) => !noticed.has(each.id))) {
             noticed.add(call.id);
-            postDesktopNotice({ key: noticeKey(call.id), kind: `asks`, title: call.by, body: t(call.video ? `calls.videoCall` : `calls.voiceCall`), path: here(page.messages(call.contact)), silent: true });
+            postDesktopNotice({ key: noticeKey(call.id), kind: `asks`, title: call.by, body: t(call.video ? `calls.videoCall` : `calls.voiceCall`), path: here(page.contacts(call.contact)), silent: true });
         }
     },
     { immediate: true },

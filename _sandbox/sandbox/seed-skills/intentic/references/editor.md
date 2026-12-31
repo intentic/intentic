@@ -25,7 +25,7 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Posts & actions** (`/ext/approvals`) | what agents prepared for the owner's yes: edit, schedule, look back (`automations-and-extensions.md`) |
 | Acceptance, Deployments, Documentation | extensions, there once installed |
 
-A tile that only signals (Messages, Apps and the extensions') waits behind **More** until it has something to show, and
+A tile that only signals (Contacts, Apps and the extensions') waits behind **More** until it has something to show, and
 the Inbox waits there unless pinned. At the rail's foot: the **Connections** door, the terminal (developers) and **Browsers**: the agents'
 browser windows, the sandbox's desktop and an app's preview, as tabs. The status bar at the foot of the desktop window
 shows only what is live (Browsers, an open port, a VPN), each chip opening its page. The command palette reaches every

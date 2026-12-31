@@ -6165,7 +6165,7 @@
             "noReport": "It ended without a report.",
             "files": "{count} file | {count} files",
             "actsFor": "for {person}",
-            "openMessages": "Open in Messages",
+            "openContacts": "Open in Contacts",
             "verification": {
                 "verified": "Verified",
                 "failing": "Check failing",
@@ -11407,7 +11407,7 @@
             "oversight": "Oversight",
             "activity": "Agent runs",
             "records": "Records",
-            "messages": "Messages",
+            "contacts": "Contacts",
             "copy": "Copy from another"
         },
         "sandboxOutdatedNotice": {
@@ -14237,7 +14237,7 @@
                 "secrets": "env vars, environment variables, api keys, passwords, credentials",
                 "access": "members, invite, share, collaborators, team, roles, passkeys, tokens, sign in, permissions, allowed",
                 "roles": "identities, accounts, email, online accounts, add role",
-                "messages": "contacts, inbox, block, unblock, blocked, public profile, other sandboxes",
+                "contacts": "messages, inbox, block, unblock, blocked, public profile, other sandboxes",
                 "map": "diagram, overview, connections, who can reach, graph",
                 "dataProtection": "gdpr, dpo, compliance, personal data, dpia, ropa, ai act, privacy",
                 "privacyShield": "pii, mask, redact, anonymize, personal data",
@@ -14268,10 +14268,10 @@
             "environmentStateCopy": "copy conversations, transcripts, local copy, .intentic folder, keep on my computer",
             "rolesNewChats": "routing, auto assign, default role, identity",
             "roleByVoice": "wake word, name, voice, listen, call",
-            "messagesCard": "profile, avatar, face, address, about me",
-            "messagesDirectory": "find me, be found, discover, public, visibility, strangers, listing",
-            "messagesVouches": "trust, attestation, reputation, endorsement, verified identity",
-            "messagesSecurity": "encryption, rotate key, fingerprint, backup, restore identity, lost disk",
+            "contactsCard": "profile, avatar, face, address, about me",
+            "contactsDirectory": "find me, be found, discover, public, visibility, strangers, listing",
+            "contactsVouches": "trust, attestation, reputation, endorsement, verified identity",
+            "contactsSecurity": "encryption, rotate key, fingerprint, backup, restore identity, lost disk",
             "privacyShieldPersonalData": "pii, personal data, mask, masking, redact, anonymize, pseudonymize, sensitive data, gdpr, names, emails, phone numbers",
             "privacyShieldAnalytics": "telemetry, tracking, usage data, session recording, posthog, opt out",
             "guardrailsJudge": "approve, approval, permission, dangerous commands, ask before running, block commands, safety",
@@ -15080,7 +15080,7 @@
             "on": "On",
             "off": "Off"
         },
-        "messages": {
+        "contacts": {
             "thread": {
                 "deleteWhat": "Its messages and files go from this sandbox. The contact keeps its own copy.",
                 "deleteFailed": "Couldn't delete the thread",
@@ -15188,7 +15188,7 @@
                     "filesWrite": "change files"
                 }
             },
-            "contacts": {
+            "contact": {
                 "forPerson": "for {person}",
                 "state": {
                     "pendingOut": "Waiting for their accept",
@@ -15552,7 +15552,7 @@
                 "addFailed": "Couldn't add the vouch"
             },
             "view": {
-                "title": "Messages",
+                "title": "Contacts",
                 "waiting": "{count} thing waits for you | {count} things wait for you",
                 "add": "Add contact",
                 "pickOne": "Pick a contact to talk with",
@@ -15646,7 +15646,7 @@
                 "none": "No sandbox is blocked."
             },
             "settings": {
-                "open": "Open Messages"
+                "open": "Open Contacts"
             },
             "owed": {
                 "domain": "Works as an address once its DNS record is found.",

@@ -3,7 +3,7 @@ import { extensionOf, formatOf } from "@intentic/ui/file-format";
 import { type MaybeRefOrGetter, onScopeDispose, shallowRef, toValue, watch } from "vue";
 import { readFailure } from "../../client/sandbox/useDaemonRoutes";
 import { type RegisteredViewer, renderViewerForExtension } from "../../workbench/views/viewerRegistry";
-import { setOut, wordsIn } from "../messages/rich/messageFiles";
+import { setOut, wordsIn } from "../contacts/rich/messageFiles";
 import { resolveFile } from "../workspace/tree/fileType";
 import type { PickedComputerFile } from "./computerFiles";
 import { computerFileAddress, readComputerFile, readComputerFileStart } from "./computerFileBytes";

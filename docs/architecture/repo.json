@@ -927,8 +927,8 @@
                 "_sandbox/sandbox/src/peers",
                 "_sandbox/sandbox/src/sandboxes",
                 "_sandbox/sandbox/src/account-routing",
-                "_editor/web/src/features/messages",
-                "_editor/web/src/models/messages",
+                "_editor/web/src/features/contacts",
+                "_editor/web/src/models/contacts",
                 "_editor/web/src/features/calls",
                 "_editor/web/src/models/calls"
             ],

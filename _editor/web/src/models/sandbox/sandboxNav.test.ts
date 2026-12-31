@@ -23,8 +23,8 @@ it(`gives an extension's page a row for a member, and none for a guest`, () => {
 
 it(`lists the built-in sections a reader can open`, () => {
     expect(sandboxSections(true).map((section) => section.slug)).toContain(`activity`);
-    // Below maintainer: Activity is their own turns; every privacy and safety page is refused by the daemon, and Messages'
-    // settings (the identity, the blocked contacts) are a maintainer's, the conversations being the rail's Messages page.
+    // Below maintainer: Activity is their own turns; every privacy and safety page is refused by the daemon, and Contacts'
+    // settings (the identity, the blocked contacts) are a maintainer's, the conversations being the rail's Contacts page.
     expect(sandboxSections(false).map((section) => section.slug)).toEqual([`overview`, `environment`, `extensions`, `access`, `activity`]);
     expect(sandboxSections(false, true).map((section) => section.slug)).toEqual([`access`]);
 });

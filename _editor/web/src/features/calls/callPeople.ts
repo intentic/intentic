@@ -3,7 +3,7 @@ import type { TypedT } from "@intentic/ui/i18n";
 import { identityHue } from "../../lib/identityHue";
 import type { CallPerson } from "../../models/calls/callSession";
 import type { CallTrouble } from "../../models/calls/useCalls";
-import { sandboxAvatar } from "../../models/messages/sandboxFace";
+import { sandboxAvatar } from "../../models/contacts/sandboxFace";
 
 // WHO IS IN A CALL, as its tiles, its card and its notices name and draw them. Pure, so tested by value (callPeople.test.ts).
 

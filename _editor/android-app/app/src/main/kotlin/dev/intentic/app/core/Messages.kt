@@ -316,7 +316,7 @@ data class BarCounts (
 	/// More: what "Needs you" holds beside these, the rows somebody owes something.
 	val more: UInt,
 	/// What the sandbox needs from this reader, worst first, as its daemon judged it (`GET /system/needs-you`): the ones
-	/// [`BarCounts::more`] counts, the messages waiting (which the Messages tile counts) and what is only worth knowing
+	/// [`BarCounts::more`] counts, the messages waiting (which the Contacts tile counts) and what is only worth knowing
 	/// ([`NeedsRow::owed`]). Empty for a guest.
 	val needs: List<NeedsRow>? = null,
 	/// How many of the owner's computers answer (`machinePresence` online), for More's Devices row; absent until read,

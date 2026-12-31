@@ -8,7 +8,7 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useTier } from "../../../client/sandbox/useTier";
 import { type PairContactAsk, pairContact, useContactPairingApi } from "../../../components/contactPairing";
-import { contactsChanged } from "../../../models/messages/useMessages";
+import { contactsChanged } from "../../../models/contacts/useMessages";
 import { useNeeds } from "../../../models/needs/useNeeds";
 import { useNeedAnswer } from "../needAnswer";
 import ContactPairing from "./ContactPairing.vue";

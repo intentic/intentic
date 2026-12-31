@@ -3,7 +3,7 @@ import type { S2sContactScope } from "@intentic/sandbox-contract/schemas/s2s";
 import type { OrpcContext } from "../app-env.js";
 import { provesOwner } from "../seams/workload-stamp.js";
 
-// WHO ASKS, at the Messages tab's routes and the `messages` command's: a person signed in, or a turn proving which
+// WHO ASKS, at the Contacts tab's routes and the `messages` command's: a person signed in, or a turn proving which
 // conversation it is (its people from its principal chain, the owner when it names none, as account-routing/who-asks.ts
 // reads them), or nobody: a shell naming no conversation, which sees nothing. What each may see and use:
 // - a sandbox-scoped contact, and its threads: the owner and maintainers, and a turn acting for one of them;

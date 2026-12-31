@@ -39,6 +39,7 @@ const get = (path: string, params: Record<string, string>): GatewayRequest => ({
 type CommandSpec = readonly [number, (rest: readonly string[]) => GatewayRequest];
 const COMMANDS = new Map<string, CommandSpec>([
     ["chats", [0, (rest) => get("/chats", { q: rest.join(" ") })]],
+    // allow(route-literal): the gateway's own HTTP route, not the Contacts page.
     ["contacts", [1, (rest) => get("/contacts", { q: rest.join(" ") })]],
     // "/history" is the gateway's own HTTP route, not the daemon's history root
     ["history", [1, ([chat = "", count = ""]) => get("/history", { chat, limit: count })]],

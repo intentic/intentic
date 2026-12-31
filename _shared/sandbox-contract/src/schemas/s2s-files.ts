@@ -6,7 +6,7 @@ import { WorkspaceSearchResultSchema } from "./workspace/workspace-search.js";
 // search and change them, held to the contact's `files` grant and, for a person-scoped contact, to that person's own
 // folders there; the contact's side keeps a read-only mirror of what it may read, and changes the files only by calling.
 // Here: the grant's terms, the four calls' shapes, the mirror's status as the
-// Messages tab reads it, and every limit. Re-exported from schemas/s2s.ts.
+// Contacts tab reads it, and every limit. Re-exported from schemas/s2s.ts.
 
 /* THE GRANT */
 

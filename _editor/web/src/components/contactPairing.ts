@@ -9,10 +9,10 @@ import { type ProcedureInput, sandboxRpc } from "../client/sandbox/sandboxRpc";
 // It reads this sandbox's document here, posts it to the other sandbox under the reader's session there (POST
 // /s2s/pairings), which files an accepted contact and answers its own document and grants, and hands that answer back
 // here (POST /s2s/contacts/paired). No message crosses: each side pins the other's key from a document read over the
-// reader's own sessions. Here among the components rather than with the Messages tab, since the contact and route cards
+// reader's own sessions. Here among the components rather than with the Contacts tab, since the contact and route cards
 // of a conversation (features/needs) pair contacts too.
 
-/** The four daemon calls a pairing makes, here and on the other sandbox; the Messages tab's seam carries the same ones. */
+/** The four daemon calls a pairing makes, here and on the other sandbox; the Contacts tab's seam carries the same ones. */
 export interface ContactPairingApi {
     readonly me: () => Promise<S2sMe>;
     /** The public document alone (GET /s2s/identity), which needs no floor: what a reader below maintainer pairs with. */
