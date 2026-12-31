@@ -11,6 +11,7 @@
 #             the owner of a PC with Secure Boot confirms, OS_BOOT_SIGNING_KEY. They are secrets of the environment
 #             `os-release` and not of the repository, so no other workflow can read them. It signs what the build handed over
 #             and nothing that ran is anywhere near it (_hosts/os/image/sign.sh, _tools/scripts/release/publish-os.sh).
+#   page      has intentic.dev built again: /os/ asks for the newest release as it is built, and offers no download until then.
 #
 # Their public halves are in _hosts/os/keys and in every image, and a machine takes only what both release keys signed.
 name: OS release
@@ -198,3 +199,16 @@ jobs:
           done
           version=$(jq -r .release.version fetched.json)
           for file in root.img kernel.efi; do curl -fsSLI --retry 5 --retry-all-errors "$feed/$version/$file" > /dev/null; done
+
+  page:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The page that offers it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run site-publish.yml --ref main
