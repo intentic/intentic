@@ -62,6 +62,7 @@ import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useConnectionsBadge, useSectionTiles } from "./rail/sectionTiles";
 import { railMarks, useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
+import { usePageTurn } from "./turn/pageTurn";
 import { appOpening, onThisComputer } from "../models/home/thisComputerAway";
 import ThisComputerHold from "./ThisComputerHold.vue";
 import { onScreen } from "../workbench/window/onScreen";
@@ -72,6 +73,7 @@ import { RUNNING_MARK_CLASS } from "../workbench/views/viewBadge";
 import PresenceAvatars from "../workbench/presence/PresenceAvatars.vue";
 import QuickOpen from "./commands/QuickOpen.vue";
 import ShortcutSheet from "./commands/ShortcutSheet.vue";
+import LastLight from "../skins/LastLight.vue";
 import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -260,6 +262,7 @@ const railStyle = computed(() => (hasRail.value ? railFrame() : { ...railFrame()
 // `--side-width` is registered non-inherited (below): an inherited custom property changed on this root restyled every
 // element in the app on every move, most of what a drag cost.
 const shellEl = ref<HTMLElement>();
+const { picture: turnsOnPicture } = usePageTurn(shellEl);
 // Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue). In a window
 // narrower than the one its width was set in, it gives way to the page's pane (useLayout's chatFitWidth).
 const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
@@ -342,6 +345,10 @@ useGettingStarted();
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
         :style="railStyle"
     >
+        <!-- The board's ground, on under the chat while the board and the assistant turn into each other (turn/pageTurn.ts). -->
+        <div v-if="turnsOnPicture" class="board-cover icon-rail-page relative overflow-hidden" style="grid-area: 1 / 2 / 2 / -1" aria-hidden="true">
+            <LastLight />
+        </div>
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
              folded, the template below: one sandbox's sections, the others in the cluster under its switcher. -->
         <!-- `data-area` and a tile's `data-tile` say where a click was, in the product's own words

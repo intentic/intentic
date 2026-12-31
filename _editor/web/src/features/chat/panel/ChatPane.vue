@@ -687,6 +687,8 @@ defineExpose({ listen: toggleVoice });
                                 :class="[sheet ? `` : `ui-field-shell composer-frame rounded-2xl border-line-strong bg-overlay shadow-lg`, { 'composer-voice': voiceAgent }]"
                                 @submit.prevent="submit()"
                             >
+                                <!-- `data-turn-part`, here and in the presses' own files: what keeps its size while the box travels from one page
+                                     to the next (shell/turn/pageTurn.ts). One without it is drawn out with the box's frame. -->
                                 <!-- The getting-started mark for the first agent, on the composer that sends it; the board's slot outranks it when both are on screen. -->
                                 <slot name="ear" />
                                 <TourMark v-if="!strip" step="agent" place="composer" :priority="2" side="top" class="absolute -top-2 right-3 z-10" />
@@ -701,6 +703,7 @@ defineExpose({ listen: toggleVoice });
                                 <ChatCommandPopover v-if="commandOpen" ref="commandPopover" :commands="commandMatches" @pick="pickCommand" />
                                 <ChatAttachmentStrip
                                     v-if="chipRow"
+                                    data-turn-part="files"
                                     :attachments="attachments"
                                     staged
                                     class="flex-wrap px-3 pt-3 pb-2"
@@ -723,9 +726,9 @@ defineExpose({ listen: toggleVoice });
                                     </button>
                                 </ChatAttachmentStrip>
                                 <!-- A new chat on several models: each start by its model, over the words they all get. A press opens its settings. -->
-                                <StartChips v-if="starts > 1" :conversation="conversation" class="px-3" :class="chipRow ? `pb-2` : `pt-3 pb-2`" @open="openModelAt" />
+                                <StartChips v-if="starts > 1" data-turn-part="starts" :conversation="conversation" class="px-3" :class="chipRow ? `pb-2` : `pt-3 pb-2`" @open="openModelAt" />
                                 <!-- The composer uses transcript body sizing on desktop; sent @-mentions are marked behind its words. -->
-                                <div class="relative">
+                                <div class="relative" data-turn-part="words">
                                     <ComposerMentionMarks v-if="draft.includes('@')" :text="draft" :input="input" />
                                     <textarea
                                         ref="input"
@@ -742,7 +745,7 @@ defineExpose({ listen: toggleVoice });
                                         @click="syncCaret"
                                         @paste="staging.onPaste"
                                     ></textarea>
-                                    <ComposerSandboxMark :box="conversation.box.value" :class="chipRow || starts > 1 ? `top-1` : `top-3`" />
+                                    <ComposerSandboxMark :box="conversation.box.value" data-turn-part="mark" :class="chipRow || starts > 1 ? `top-1` : `top-3`" />
                                 </div>
 
                                 <!-- The control row keeps model controls and actions in separate groups. -->
@@ -763,6 +766,7 @@ defineExpose({ listen: toggleVoice });
                                         <ComposerModelPill
                                             v-if="!isGuest"
                                             ref="modelPill"
+                                            data-turn-part="model"
                                             :conversation="conversation"
                                             :class="{
                                                 'composer-steered': pickedWorkflow !== undefined,
@@ -782,6 +786,7 @@ defineExpose({ listen: toggleVoice });
 
                                         <ComposerEffort
                                             v-if="!isGuest && !modelReading.unset && starts === 1"
+                                            data-turn-part="effort"
                                             :conversation="conversation"
                                             :class="{ 'composer-steered': pickedWorkflow !== undefined, 'composer-flash': flashed === 'effort' }"
                                             :disabled="pickedWorkflow !== undefined"
@@ -803,7 +808,7 @@ defineExpose({ listen: toggleVoice });
                                             <ComposerNextPill :next="nextStart" :steered="steered" :plain="plainWords" />
 
                                             <!-- A home's landing, which is nobody's to answer: said on the row, never pressed. -->
-                                            <ComposerLandPill v-if="landing.home.value !== undefined && !inRoom" :home="landing.home.value" :plain="plainWords" />
+                                            <ComposerLandPill v-if="landing.home.value !== undefined && !inRoom" data-turn-part="land" :home="landing.home.value" :plain="plainWords" />
                                         </div>
 
                                         <!-- Files from this device or a connected computer; the same chips as a drop or a paste. -->
@@ -820,6 +825,7 @@ defineExpose({ listen: toggleVoice });
                                         <ComposerSettingsButton
                                             v-if="setControls.length > 0 || (moreRows.length > 0 && !strip)"
                                             ref="settings"
+                                            data-turn-part="settings"
                                             :said="saidControls"
                                             :label="plainWords ? t(`chat.chatPane.plain.moreSettings`) : t(`chat.chatPane.moreComposerSettings`)"
                                             :hint="settingsHint"
@@ -836,6 +842,7 @@ defineExpose({ listen: toggleVoice });
                                             v-if="!strip && voiceOffered"
                                             type="button"
                                             data-composer-mic
+                                            data-turn-part="mic"
                                             class="composer-ghost h-8 w-8 shrink-0 max-md:h-11 max-md:w-10"
                                             :class="{ 'composer-active': voiceOn, 'composer-yields': staged && !voiceOn }"
                                             :disabled="voice.unsupported !== undefined || (!reachable && !voiceOn)"

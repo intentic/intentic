@@ -5,9 +5,8 @@ import { Button, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { areaReachable } from "../../client/sandbox/wake/sandboxAway";
-import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import type { Conversation } from "../../models/conversations/session/conversation";
-import { homeConversation, homeConversationFor, homeShownFor, homeTalking, workConversationFor } from "../../models/home/homeChat";
+import { askHome, homeConversation, homeConversationFor, homeShownFor, homeTalking, knownHome, workConversationFor } from "../../models/home/homeChat";
 import { registry } from "../../models/fleet/useAgents-registry";
 import ChatPane from "../chat/panel/ChatPane.vue";
 import HomeChatSlot from "./HomeChatSlot.vue";
@@ -106,6 +105,9 @@ const held = useGateHold(
 // offered for it; its call fails and says why like any other.
 const homeMissing = computed(() => !folderSurface.value && !supportsRoute(`agents.home`));
 const tooOldForHome = computed(() => daemonTooOld.value || homeMissing.value);
+const waiting = computed(
+    () => conversation.value === undefined && homeTalking.value === undefined && shownView.value === undefined && !tooOldForHome.value && opening.value,
+);
 const enter = (): void => {
     const id = sandbox.activeSandboxId.value;
     if (id !== undefined) {
@@ -147,8 +149,10 @@ watch(
         if (homeShownFor.value !== id) {
             homeShownFor.value = undefined;
         }
+        // Drawn at once from what is known, and asked again: the page arrives with its text area on it.
+        conversation.value ??= knownHome(id, t(`home.title`));
         try {
-            const home = await sandboxRpc.agents.home(undefined, { context: { at: id, background: true } });
+            const home = await askHome(id);
             if (!current) {
                 return;
             }
@@ -165,7 +169,7 @@ watch(
 
 <template>
     <HomeNoSandbox v-if="noSandbox" />
-    <section v-else class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+    <section v-else class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <!-- No top bar over the chat (a sandbox name, status, Open button), by the owner's decision (it came back once already): the
              rail's tile already names the sandbox, double-click or Enter on it goes inside, and the line under the composer
              names it again with the same way in (chat/panel/pane/HomeDoor.vue). -->
@@ -198,11 +202,7 @@ watch(
                 <Button tier="boring" size="small" :label="t(`chat.homeDoor.openNamed`, { name: sandbox.active.value?.name ?? `` })" @click="enter" />
             </div>
         </div>
-        <!-- On the chat's own surface, so nothing but the scene changes when the chat takes its place. -->
-        <div v-else-if="!shownView && opening" class="ground-card flex min-h-0 flex-1 bg-card" :data-gate-held="held ? `` : undefined">
-            <SandboxConnecting :held="held" />
-        </div>
-        <div v-else-if="!shownView" class="flex flex-1 items-start justify-center p-6">
+        <div v-else-if="!shownView && !opening" class="flex flex-1 items-start justify-center p-6">
             <div class="max-w-md text-sm text-muted" role="status">
                 <p>
                     {{ t(`home.failed`) }}
@@ -211,5 +211,16 @@ watch(
                 <p class="mt-1 text-xs">{{ failure }}</p>
             </div>
         </div>
+        <!-- Over the room and on the room's own picture, as a sandbox's gate lies over its board (SandboxGate.vue): the picture
+             is there from the first frame, and what lifts off it shows a room already drawn. -->
+        <Transition leave-active-class="gate-leaving pointer-events-none transition-opacity ease-out" leave-to-class="opacity-0">
+            <div
+                v-if="waiting"
+                class="absolute inset-0 z-30 flex min-h-0 min-w-0 flex-col delay-200 duration-300 data-[gate-held]:delay-0 data-[gate-held]:duration-200"
+                :data-gate-held="held ? `` : undefined"
+            >
+                <SandboxConnecting ground :held="held" />
+            </div>
+        </Transition>
     </section>
 </template>

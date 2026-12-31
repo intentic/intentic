@@ -1,0 +1,126 @@
+/* ONE PAGE TURNING INTO THE NEXT: pageTurn.ts says what stays and what moves, and moves it; here is how the rest gives way.
+   One page fades over the other, which stays at full strength under it, so whatever both show, the picture above all, keeps
+   its exact colour all the way. Two half-drawn pages laid over each other would dip toward the canvas halfway. */
+:root {
+    /* Two pages of words are not read through each other: over in a few frames. */
+    --turn-fade: 120ms;
+}
+/* Over one picture only what stands on it comes and goes. */
+:root:is([data-page-turn="to-assistant"], [data-page-turn="from-assistant"]) {
+    --turn-fade: 200ms;
+}
+:root[data-page-turn] {
+    /* A press on the page arriving is that page's. */
+    &::view-transition {
+        pointer-events: none;
+    }
+    /* What a page does to announce itself, it has done by the time the turn shows it. */
+    & .ui-enter {
+        transition: none;
+    }
+
+    /* ONE THING STAYS ONE THING: of what both pages have, the opened page's own is drawn all the way, at its own size. The
+       browser's way is to fade each thing into its other self, stretched to one size. */
+    &::view-transition-group(*) {
+        z-index: 3;
+        animation: none;
+        transform-origin: 0 0;
+    }
+    &::view-transition-old(*),
+    &::view-transition-new(*) {
+        inline-size: auto;
+        block-size: auto;
+        animation: none;
+        mix-blend-mode: normal;
+    }
+    &::view-transition-old(*) {
+        opacity: 0;
+    }
+    &::view-transition-old(root) {
+        opacity: 1;
+    }
+    /* The page, the chat over it, the box to write in over the chat, and what is in the box over its frame. */
+    &::view-transition-group(root) {
+        z-index: 0;
+    }
+    &::view-transition-group(turn-chat) {
+        z-index: 1;
+    }
+    &::view-transition-group(turn-composer) {
+        z-index: 2;
+    }
+
+    /* What is said in it differs. The words change one after the other, never read through each other. */
+    &::view-transition-old(turn-words) {
+        animation: turn-out 50ms linear both;
+    }
+    &::view-transition-new(turn-words) {
+        animation: turn-in 110ms 50ms linear both;
+    }
+    /* Send is lit where there is something to send, and split where it can wait: one into the other, by the edge it keeps to. */
+    &::view-transition-old(turn-send),
+    &::view-transition-new(turn-send) {
+        inset-inline: auto 0;
+        mix-blend-mode: plus-lighter;
+    }
+    &::view-transition-old(turn-send) {
+        animation: turn-out 120ms linear both;
+    }
+    &::view-transition-new(turn-send) {
+        animation: turn-in 120ms linear both;
+    }
+    /* The wider box has the names of the model and the effort: written once the bars are out of their way, gone before the
+       bars are back. The marks and the bars themselves are the same in both, so they stay lit under it. */
+    &[data-page-turn="to-assistant"] {
+        &::view-transition-old(turn-model),
+        &::view-transition-old(turn-effort) {
+            animation: turn-out 60ms 180ms linear both;
+        }
+        &::view-transition-new(turn-model),
+        &::view-transition-new(turn-effort) {
+            animation: turn-in 100ms 80ms linear both;
+        }
+    }
+    &[data-page-turn="from-assistant"] {
+        &::view-transition-old(turn-model),
+        &::view-transition-old(turn-effort) {
+            animation: turn-out 50ms linear both;
+        }
+    }
+    &::view-transition-old(*):only-child,
+    &::view-transition-new(*):only-child {
+        opacity: 1;
+        animation: none;
+        mix-blend-mode: normal;
+    }
+}
+
+/* The page left lies over the one opened, up to where the chat stood: behind the chat there is only the page opened. Where
+   the picture runs on behind the chat (pageTurn.ts `picture`), it is all one page and nothing is cut. */
+:root:is([data-page-turn="page"], [data-page-turn="to-assistant"])::view-transition-old(root) {
+    z-index: 1;
+    clip-path: inset(0 var(--turn-chat, 0) 0 0);
+    animation: turn-out var(--turn-fade) ease-out both;
+}
+/* And back: the page opened is the narrower, so it comes up over the assistant's, which reaches under the chat coming in. */
+:root[data-page-turn="from-assistant"]::view-transition-new(root) {
+    clip-path: inset(0 var(--turn-chat, 0) 0 0);
+    animation: turn-in var(--turn-fade) ease-out both;
+}
+
+@keyframes turn-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+@keyframes turn-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}

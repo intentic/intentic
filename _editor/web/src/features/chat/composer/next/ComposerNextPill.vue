@@ -39,6 +39,7 @@ const measured = computed(() => next.rows.value.some((row) => row.tokens !== und
         :aria-expanded="open"
         :aria-label="`${t(`chat.nextMessage.title`)}: ${next.label.value}`"
         data-next-message
+        data-turn-part="next"
         v-tooltip.top="open ? undefined : next.hint(plain)"
         @click="open = !open"
     >

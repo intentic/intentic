@@ -9,6 +9,7 @@ import { fetchModules, modulesKey } from "../../../features/workspace/health/use
 import { S2S_CONTACTS } from "../../../lib/queryKeys";
 import type { PageLink, PageName } from "../../../lib/routes/links";
 import { capabilitiesKey, fetchCapabilities } from "../../../models/capabilities/useCapabilities";
+import { homeQuery } from "../../../models/home/homeChat";
 import { useMessagesApi } from "../../../models/contacts/messagesApi";
 import { type PeerDoor, HOST_DOOR, WEBEXT_DOOR } from "../../../models/sandbox/devices/usePeerConnect";
 import { fetchWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
@@ -58,6 +59,7 @@ const connections = (): readonly WarmTask[] => [
 ];
 
 const PAGE_READS: Partial<Record<PageName, () => readonly WarmTask[]>> = {
+    assistant: () => served(`agents.home`, homeQuery()),
     workspace: () => [
         // The tree comes first: the rail's other permanent surface, and what the whole view is built from.
         read({ queryKey: workspaceTreeKey(), queryFn: fetchWorkspaceTree }),
@@ -100,7 +102,7 @@ const viewReads = (owner: string, id: string, warm: (() => readonly HostQuery[])
 
 /** The reads of the pages the rail always leads to, in the order it draws them. */
 export const railPageReads = (): readonly WarmTask[] =>
-    ([`workspace`, `contacts`, `capabilities`, `browsers`, `sandboxSettings`] as const).flatMap((name) => PAGE_READS[name]?.() ?? []);
+    ([`assistant`, `workspace`, `contacts`, `capabilities`, `browsers`, `sandboxSettings`] as const).flatMap((name) => PAGE_READS[name]?.() ?? []);
 
 /** The reads of every registered view, whichever tile stands for it. */
 export const everyViewReads = (): readonly WarmTask[] =>

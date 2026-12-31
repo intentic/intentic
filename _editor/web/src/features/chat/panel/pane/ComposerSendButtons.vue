@@ -71,6 +71,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
         v-if="stopShown"
         tier="boring"
         class="composer-send composer-stop shrink-0"
+        data-turn-part="stop"
         @click="emit('stop')"
         v-tooltip.top="stopHint"
         :aria-label="stopLabel"
@@ -85,6 +86,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
         :ref="holdCaret"
         tier="boring"
         class="composer-send composer-scheduled shrink-0"
+        data-turn-part="send"
         :disabled="held"
         v-tooltip.top="sendHint"
         :aria-expanded="laterOpen"
@@ -96,7 +98,7 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
         <span class="max-w-32 truncate text-xs tabular-nums">{{ scheduledLabel }}</span>
         <Icon name="chevron-down" class="text-2xs" />
     </Button>
-    <div v-else-if="sendShown" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
+    <div v-else-if="sendShown" data-turn-part="send" class="flex shrink-0 items-center" :class="{ 'composer-yields': micShares && !scheduledLabel }">
         <Button
             type="submit"
             tier="accent"

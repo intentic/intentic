@@ -144,6 +144,11 @@ onMounted(() => {
     }
     changed.observe(listened, attribute === undefined ? { childList: true, subtree: true } : { childList: true, subtree: true, attributeFilter: [attribute] });
     listened.addEventListener(`scroll`, look, { capture: true, passive: true });
+    // Drawn with what stands on it already there and no cover over them: lit in its first frame, or the evening goes out
+    // on the way to a page of the same picture and comes up again once it is there.
+    if (!covered.value && listened.querySelector(plates) !== null) {
+        read();
+    }
 });
 onBeforeUnmount(() => {
     listened?.removeEventListener(`scroll`, look, { capture: true });

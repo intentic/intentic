@@ -77,6 +77,7 @@ const pick = (event: Event): void => {
             :aria-label="label"
             v-tooltip.top="label"
             data-attach
+            data-turn-part="attach"
             @click="press"
         >
             <Icon name="paperclip" class="text-xs max-md:text-base" />

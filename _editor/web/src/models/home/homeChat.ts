@@ -1,5 +1,7 @@
 import type { HomeConversation } from "@intentic/sandbox-contract/schemas/agents-list";
 import { shallowRef } from "vue";
+import { rpcQuery } from "../../client/sandbox/rpcQuery";
+import { queryClient } from "../../lib/queryPersistence";
 import type { HomeTalk } from "../../lib/routes/homeTalk";
 import { agentById, type FleetAgent } from "../fleet/useAgents-fleet";
 import { agentSeed } from "../fleet/useAgents-actions";
@@ -33,14 +35,14 @@ export const homeShownFor = shallowRef<string | undefined>();
 // Each sandbox's home kept for this page load, so coming back to a sandbox finds its home as it was left.
 const held = new Map<string, Conversation>();
 
+const keyOf = (sandboxId: string, conversationId: string): string => `${sandboxId}:${conversationId}`;
+
+const keptHome = (sandboxId: string, conversationId: string): Conversation | undefined =>
+    useChat().conversations.value.find((conversation) => conversation.conversationId === conversationId) ?? held.get(keyOf(sandboxId, conversationId));
+
 /** The live conversation for a sandbox's home, opened (an existing one replayed from its card) on first ask. */
 export const homeConversationFor = (sandboxId: string, home: HomeConversation, title: string): Conversation => {
-    const open = useChat().conversations.value.find((conversation) => conversation.conversationId === home.conversationId);
-    if (open !== undefined) {
-        return open;
-    }
-    const key = `${sandboxId}:${home.conversationId}`;
-    const kept = held.get(key);
+    const kept = keptHome(sandboxId, home.conversationId);
     if (kept !== undefined) {
         return kept;
     }
@@ -51,8 +53,31 @@ export const homeConversationFor = (sandboxId: string, home: HomeConversation, t
     // Its first turn opens it in a copy of its own (the daemon refuses a home on the shared tree), named as the home.
     conversation.isolated.value = true;
     conversation.title.value ??= title;
-    held.set(key, conversation);
+    held.set(keyOf(sandboxId, home.conversationId), conversation);
     return conversation;
+};
+
+/** Which conversation is the reader's home in a sandbox (the open one, unless named): read ahead of the page that shows it. */
+export const homeQuery = (at?: string) => rpcQuery(`agents.home`, undefined, { at, background: true, unpersisted: true });
+
+/** Asks a sandbox which conversation is the reader's home, whatever it answered before. */
+export const askHome = (sandboxId: string): Promise<HomeConversation> => {
+    const { queryKey, queryFn } = homeQuery(sandboxId);
+    return queryClient.fetchQuery({ queryKey: queryKey.value, queryFn, staleTime: 0, retry: false });
+};
+
+/**
+ * A sandbox's home as an earlier answer has it, for the frame the page opens in: until it was asked for, every visit stood
+ * an empty page between two that share a picture (2026-12-31). None when that answer is from before the home was started and
+ * its card is on the board by now, since only a new one brings the card it is replayed from.
+ */
+export const knownHome = (sandboxId: string, title: string): Conversation | undefined => {
+    const home = queryClient.getQueryData<HomeConversation>(homeQuery(sandboxId).queryKey.value);
+    if (home === undefined) {
+        return undefined;
+    }
+    const startedSince = home.agent === undefined && agentById(home.conversationId) !== undefined;
+    return startedSince ? keptHome(sandboxId, home.conversationId) : homeConversationFor(sandboxId, home, title);
 };
 
 // The conversations Home has shown at work, each kept for this page load, so going back to one finds it as it was left.

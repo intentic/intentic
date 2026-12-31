@@ -30,13 +30,16 @@ const connection = ref<{ failure?: { kind: string } }>({});
 jest.doMock(`../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ sandboxes, activeSandboxId, reachable, connection, active: computed(() => box) }),
 }));
-const home = jest.fn<(input: undefined, options: unknown) => Promise<HomeConversation>>();
-jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { home } } }));
+const home = jest.fn<(sandboxId: string) => Promise<HomeConversation>>();
+// The home an earlier visit left behind.
+const known = shallowRef<{ conversationId: string } | undefined>();
 const homeTalking = shallowRef<{ conversationId: string } | undefined>();
 jest.doMock(`../../models/home/homeChat`, () => ({
     homeConversation: shallowRef(),
     homeShownFor: shallowRef(),
     homeTalking,
+    askHome: home,
+    knownHome: () => known.value,
     workConversationFor: async (sandboxId: string, talk: { conversationId: string; sandboxId?: string }) => ({ conversationId: `${talk.sandboxId ?? sandboxId}/${talk.conversationId}` }),
     homeConversationFor: (_sandboxId: string, answer: { conversationId: string }) => ({ conversationId: answer.conversationId }),
 }));
@@ -75,6 +78,7 @@ beforeEach(() => {
     setDaemonVersion(undefined);
     setDaemonRoutes(undefined);
     home.mockReset();
+    known.value = undefined;
 });
 
 afterEach(() => {
@@ -119,6 +123,18 @@ it(`says why any other failure happened, and opens the room on a Retry that answ
     expect(el.textContent).toContain(`sign in as a member to open yours`);
     await press(el, `Try again`);
     expect(el.querySelector(`[data-home-room]`)).not.toBeNull();
+});
+
+it(`opens on the room it already knows, with no wait drawn over it, while it asks again`, async () => {
+    setDaemonRoutes([`agents.home`]);
+    home.mockReturnValue(new Promise(() => undefined));
+    const waits = await mount();
+    expect([`[data-connecting]`, `[data-home-room]`].map((part) => waits.querySelector(part) !== null)).toEqual([true, false]);
+    app?.unmount();
+    known.value = { conversationId: `home-abc` };
+    const opens = await mount();
+    expect([`[data-connecting]`, `[data-home-room]`].map((part) => opens.querySelector(part) !== null)).toEqual([false, true]);
+    expect(home).toHaveBeenCalledTimes(2);
 });
 
 it.each([

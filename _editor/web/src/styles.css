@@ -19,6 +19,7 @@
 @import "./features/chat/panel/line/barLine.css";
 /* The icon rail, which the sandbox shell and a desktop window on a local folder both draw; before the skins that repaint it. */
 @import "./shell/rail/iconRail.css";
+@import "./shell/turn/pageTurn.css";
 
 /* SKINS — whole-interface looks, each scoped to a `data-skin` attribute on <html> and therefore inert until one is selected in Appearance. */
 @import "./skins/sanctum.css";
