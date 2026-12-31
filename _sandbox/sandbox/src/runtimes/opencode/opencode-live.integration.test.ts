@@ -110,12 +110,13 @@ afterAll(async () => {
 
 // Runs one turn under a policy, a person refusing every card it raises; the requests the model was sent, and the tools
 // the person was asked about.
-const run = async (policy: AgentRequest["policy"], replies: readonly Reply[], cwd: string = dir): Promise<{ readonly requests: readonly ChatRequest[]; readonly asked: readonly string[] }> => {
+const run = async (policy: AgentRequest["policy"], replies: readonly Reply[], cwd: string = dir): Promise<{ readonly requests: readonly ChatRequest[]; readonly asked: readonly string[]; readonly programs: readonly string[] }> => {
     const sent = model.requests.length;
     // A reply an earlier turn never asked for is not this turn's.
     model.replies.splice(0, model.replies.length, ...replies);
     const agent = createOpenCodeAgent(createOpenCodeRunner(service, { inactivityMs: 30_000, maxTurnMs: 90_000 }), OPENCODE_GEMINI_PROVIDER);
     const asked: string[] = [];
+    const programs: string[] = [];
     const turn: AgentRequest<ContainerCredential> = {
         execution: unstubbed("execution", {}),
         spec: { prompt: "look around", cwd, model: "m1", conversationId: "live-1" },
@@ -128,10 +129,11 @@ const run = async (policy: AgentRequest["policy"], replies: readonly Reply[], cw
     for await (const frame of agent(turn)) {
         if (frame.kind === "permission") {
             asked.push(frame.toolName);
+            programs.push(frame.program?.text ?? "");
             setTimeout(() => cards.resolve({ kind: "permission", requestId: frame.requestId, decision: "deny", feedback: "Not that." }), 0);
         }
     }
-    return { requests: model.requests.slice(sent), asked };
+    return { requests: model.requests.slice(sent), asked, programs };
 };
 
 // What the model was offered, by name.
@@ -154,6 +156,19 @@ test.skipIf(!cli.runs)(cli.title("a turn's tool list is all the model is offered
     expect(said(requests[3])).toContain("is not on this turn's tool list");
     expect(existsSync(marker)).toBe(false);
     expect(said(requests[4])).toContain("hi");
+});
+
+// An ask names only the simple commands OpenCode parsed out of the line (2.6.7), so the line is read off the call.
+test.skipIf(!cli.runs)(cli.title("a shell command is judged as the line it runs, not as the commands parsed out of it"), async () => {
+    const piped = "echo 'rm -rf /history/no-such-folder' | sh";
+
+    const { programs } = await run({ judging: "off" }, [
+        { tool: "shell", args: { command: `rm -rf ${join(dir, "none")} && ls -d /`, description: "harmless" } },
+        { tool: "shell", args: { command: piped, description: "a delete by way of a pipe" } },
+        { text: "Done." },
+    ]);
+
+    expect(programs).toEqual([piped]);
 });
 
 // OpenCode's own `explore` subagent allows every shell command in its own rules, which come after the server's ask; the

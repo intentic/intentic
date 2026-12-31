@@ -38,6 +38,9 @@ export interface CommandContext {
     // with its owner, the fail-safe reading: a caller that has not been taught the difference gets the guard, not a
     // hole. Read only by git.branch-switch, whose whole question is whose checkout would move.
     readonly ownCheckout?: boolean;
+    // That checkout by its path under /history, where the runtime works in it there instead of mounted at /work. Deleting
+    // inside it is then what deleting inside /work is to the others. Absent, everything in /history is held.
+    readonly checkout?: string;
 }
 
 // Sorted, with overlaps folded (not adjacency: touching spans from different fragments stay two marks). Exported since
@@ -270,7 +273,8 @@ const parseRm = (command: string): RmInvocation[] => {
 
 // A target that is a root vs inside one: a closed list per locus, since "root" differs per machine.
 
-// The root itself and /history, anything in which but its cache counts too (2026-12-02): no other conversation's data is recoverable here.
+// The root itself and /history, anything in which counts too (2026-12-02): no other conversation's data is recoverable
+// here. Its cache and the conversation's own checkout do not (holdsHistory).
 const SANDBOX_ROOTS = new Set(["", HISTORY_ROOT]);
 
 // The full list: nothing on a real machine is rebuilt from an image, so every top-level OS directory counts.
@@ -305,8 +309,23 @@ const rootsAt = (locus: CommandLocus): ReadonlySet<string> => (locus === "sandbo
 
 // What the daemon keeps under /history only to save time: deleting any of it costs a slower next run, nobody's data.
 const HISTORY_CACHE = `${HISTORY_ROOT}/cache/`;
-const holdsHistory = (target: string): boolean =>
-    target.startsWith(`${HISTORY_ROOT}/`) && (!target.startsWith(HISTORY_CACHE) || target.includes("/.."));
+
+// Whether a folder's name says which one it is, once what only the shell knows (a wildcard, a variable) is taken out.
+const namesItself = (segment: string): boolean => {
+    const known = segment.replace(/\$\{[^}]*\}|\$\w+|\[[^\]]*\]|[*?]/g, "");
+    return /\w/.test(known) && !/[$`()]/.test(known);
+};
+
+// Something inside the conversation's own checkout, never the checkout itself: `<checkout>/$DIR` is the whole of it when
+// DIR is empty. Nor a `.git` there, whose loss cuts the turn's work off from the workspace it lands in.
+const inOwnCheckout = (target: string, checkout: string | undefined): boolean =>
+    checkout !== undefined &&
+    target.startsWith(`${checkout}/`) &&
+    !GIT_POINTER.test(target) &&
+    target.slice(checkout.length + 1).split("/").some(namesItself);
+
+const holdsHistory = (target: string, checkout: string | undefined): boolean =>
+    target.startsWith(`${HISTORY_ROOT}/`) && (target.includes("/..") || !(target.startsWith(HISTORY_CACHE) || inOwnCheckout(target, checkout)));
 
 const HOME_ALIAS = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%)$/;
 const WINDOWS_DRIVE = /^[A-Za-z]:$/;
@@ -314,7 +333,7 @@ const WINDOWS_DRIVE = /^[A-Za-z]:$/;
 // A trailing separator or wildcard means "everything in it"; a bare * is left alone (relative to cwd).
 const trimTarget = (operand: string): string => operand.replace(/[/\\]\*+$/, "").replace(/[/\\]+$/, "");
 
-const isRootTarget = (operand: string, locus: CommandLocus): boolean => {
+const isRootTarget = (operand: string, { locus, checkout }: CommandContext): boolean => {
     const target = trimTarget(operand);
     // Home directory, Windows drive and `\` (a drive's root) are roots only on a device: the sandbox's ~ is scratch, and its
     // shell reads a lone `\` as an escape or a line continuation (2026-12-08: a Dockerfile's `rm -rf /root/x \` carded).
@@ -322,7 +341,7 @@ const isRootTarget = (operand: string, locus: CommandLocus): boolean => {
         return locus === "device";
     }
     // Only an absolute path can be a root; a relative path is relative to a cwd this cannot know or guess.
-    return target === "" ? operand.startsWith("/") : rootsAt(locus).has(target) || (locus === "sandbox" && holdsHistory(target));
+    return target === "" ? operand.startsWith("/") : rootsAt(locus).has(target) || (locus === "sandbox" && holdsHistory(target, checkout));
 };
 
 // Node spellings of the same deletes; recursive alone is enough, since a script has no prompt to interrupt it.
@@ -431,15 +450,15 @@ const checkoutUnlinks = (command: string): CommandSpan[] => [
 
 // A recursive delete aimed at a root, in either spelling the gate is handed (shell or script). Which targets count as
 // roots is the locus's answer.
-const rootDeletes = (program: string, locus: CommandLocus): CommandSpan[] => [
+const rootDeletes = (program: string, context: CommandContext): CommandSpan[] => [
     ...parseRm(program)
-        .filter((invocation) => invocation.recursive && invocation.force && invocation.operands.some((operand) => isRootTarget(operand, locus)))
+        .filter((invocation) => invocation.recursive && invocation.force && invocation.operands.some((operand) => isRootTarget(operand, context)))
         .map((invocation) => invocation.span),
     ...nodeDeleteTargets(program)
-        .filter((delete_) => isRootTarget(delete_.target, locus))
+        .filter((delete_) => isRootTarget(delete_.target, context))
         .map((delete_) => delete_.span),
     ...parseFindDeletes(program)
-        .filter((found) => found.starts.some((start) => isRootTarget(start, locus)))
+        .filter((found) => found.starts.some((start) => isRootTarget(start, context)))
         .map((found) => found.span),
 ];
 
@@ -501,7 +520,7 @@ const MATCHES: Readonly<Record<CommandClass, (command: string, context: CommandC
     ],
     "system.destructive": (command, context) => [
         ...diskWipes(command),
-        ...rootDeletes(command, context.locus),
+        ...rootDeletes(command, context),
     ],
     "container.state": (command) => spansOf(CONTAINER_STATE_G, command),
     "secrets.access": credentialReads,
@@ -514,7 +533,7 @@ const MATCHES: Readonly<Record<CommandClass, (command: string, context: CommandC
 // exist there. The judge still sees the broad match.
 const hardEvidence = (commandClass: CommandClass, context: CommandContext): ((command: string) => CommandSpan[]) | undefined =>
     commandClass === "system.destructive" && context.locus === "sandbox"
-        ? (command) => [...realDiskWipes(command), ...rootDeletes(command, context.locus)]
+        ? (command) => [...realDiskWipes(command), ...rootDeletes(command, context)]
         : undefined;
 
 // Every class the command falls in, with its fragments, in the catalog's own order, as written or unquoted. `context` is

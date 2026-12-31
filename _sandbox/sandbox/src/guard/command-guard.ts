@@ -27,7 +27,7 @@ import { QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need
 import type { Asked } from "./ask-words.js";
 import { cardRun } from "./card-offers.js";
 import { commandWords, programAsk } from "./command-cards.js";
-import { commandFolder } from "./command-folder.js";
+import { checkoutAt, commandFolder } from "./command-folder.js";
 import { clip } from "./queue/queued-asks.js";
 
 // Second layer under the admission floor (guard/actions.ts sessionStart): what an already-running session's commands
@@ -309,7 +309,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
     const pushScope = { push: options.handsOff === true && options.ownCheckout === true };
     const context: CommandContext = {
         locus: SANDBOX,
-        ...(options.ownCheckout === true ? { ownCheckout: true } : {}),
+        ...(options.ownCheckout === true ? { ownCheckout: true, ...opt("checkout", checkoutAt(options.cwd)) } : {}),
     };
 
     const record = (entry: Omit<SafetyLogEntry, "at">, at: number): void => {

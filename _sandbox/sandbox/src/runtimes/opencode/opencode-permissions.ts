@@ -62,13 +62,22 @@ export interface PermissionAsk {
     readonly kind: string;
     // What the ask is about, as OpenCode names it: the command line, the files, the URL, a search's pattern.
     readonly resources: readonly string[];
-    // What the classifier reads: the command the metadata names, else the resources the ask is about.
+    // What the classifier reads: the command the metadata names, else the resources the ask is about. A shell ask's is only
+    // OpenCode's split of the command, replaced by the call's own before anything is judged (`wholeAsk`).
     readonly program: string | undefined;
+    // The tool call that raised it, by its message and its id there.
+    readonly call?: { readonly messageID: string; readonly id: string };
     // Where it runs: the directory the metadata names, else the one the session runs in.
     readonly cwd?: string;
     // The folder or file a search is pointed at, which its metadata names; absent, it searches where it runs.
     readonly path?: string;
 }
+
+// The rulebook reads commands, and only a shell ask is about one: an edit's resources are paths, which read as a command
+// would be judged as nonsense.
+const RULEBOOK_READS = "shell";
+// OpenCode's own name for the tool whose call is one command.
+const SHELL_TOOL = "shell";
 
 const SearchMetadataSchema = z.object({ path: z.string().min(1).optional().catch(undefined) }).catch({});
 
@@ -77,28 +86,51 @@ export const permissionAskOf = (event: OpenCodeEvent): PermissionAsk | undefined
     if (event.type !== "permission.asked") {
         return undefined;
     }
-    const { id, sessionID, action, resources, metadata } = event.data;
+    const { id, sessionID, action, resources, metadata, source } = event.data;
     const input = VendorToolInputSchema.parse(metadata);
-    // A shell ask's one resource is the command line it would run (checked against 2.0.26).
     return {
         id,
         sessionID,
         kind: action,
         resources,
-        program: askProgramOf(input, resources.join(" ")),
+        // A shell ask's resources are the commands OpenCode parsed out of the line, one each, so a line apart here.
+        program: askProgramOf(input, resources.join(action === RULEBOOK_READS ? "\n" : " ")),
+        ...opt("call", source === undefined ? undefined : { messageID: source.messageID, id: source.id }),
         ...opt("cwd", askCwdOf(input, event.location?.directory)),
         ...opt("path", SearchMetadataSchema.parse(metadata).path),
     };
+};
+
+/**
+ * A shell ask with the command its call would really run, and where, read from the call itself. 2026-12-31: since some
+ * version after 2.0.26 the ask only lists the simple commands in the line (seen in 2.6.7), without the pipes, `&&`,
+ * assignments and `cd` between them. Joined by spaces, `rm -rf /tmp/x && ls -d /` asked as a delete of `/`, while
+ * `echo 'rm -rf /history/x' | sh` asked nobody. The list is what is left to judge where the call cannot be read, or is
+ * not the shell's own (a script that runs commands).
+ */
+const wholeAsk = async (client: OpenCodeClient, ask: PermissionAsk): Promise<PermissionAsk> => {
+    const { call } = ask;
+    if (ask.kind !== RULEBOOK_READS || call === undefined) {
+        return ask;
+    }
+    try {
+        const message = await client.session.message.get({ sessionID: ask.sessionID, messageID: call.messageID });
+        const part = message.type === "assistant" ? message.content.find((each) => each.type === "tool" && each.id === call.id) : undefined;
+        if (part?.type !== "tool" || part.name !== SHELL_TOOL || typeof part.state.input === "string") {
+            return ask;
+        }
+        const input = VendorToolInputSchema.parse(part.state.input);
+        return { ...ask, program: input.command ?? ask.program, ...opt("cwd", askCwdOf(input, ask.cwd)) };
+    } catch {
+        // a call that cannot be read is judged by the commands the ask lists
+        return ask;
+    }
 };
 
 // One answer as OpenCode takes it. A refusal carries its reason, which OpenCode hands the model as the call's failure
 // and keeps the turn going. Never `always`, even where no rule is watching: OpenCode 2 turns it into a saved rule for
 // the whole project, which every later ask there would then skip, the owner's rulebook included once a turn enforces it.
 type PermissionReply = { readonly decision: "once" } | { readonly decision: "reject"; readonly message: string };
-
-// The rulebook reads commands, and only a shell ask is about one: an edit's resources are paths, which read as a command
-// would be judged as nonsense.
-const RULEBOOK_READS = "shell";
 
 // A shell command off the turn's list: the sentence it is refused with, before the rulebook or a person is asked. A shell
 // ask with no command to read is refused too, since nothing could be checked against the list.
@@ -166,7 +198,8 @@ const NOBODY_ANSWERS = "Not run: the turn this call belongs to has ended in the 
  * like Codex's: the turn's watchdog is held for the whole consult, and the card's frames reach the turn's stream through
  * the judge. A consult that fails is a refusal: an unanswered ask would stall the turn instead.
  */
-export const answerPermission = async (client: OpenCodeClient, judge: SessionJudge | undefined, ask: PermissionAsk): Promise<void> => {
+export const answerPermission = async (client: OpenCodeClient, judge: SessionJudge | undefined, asked: PermissionAsk): Promise<void> => {
+    const ask = judge === undefined ? asked : await wholeAsk(client, asked);
     const program = ask.kind === RULEBOOK_READS ? ask.program : undefined;
     const listed = listRefusal(judge, ask, program) ?? (await askRoleRefusal(judge, ask));
     if (listed !== undefined) {

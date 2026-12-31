@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { WORKTREES } from "../safety/shared-sandbox-hazards.js";
 import type { CommandWhere, GuardSubject } from "./command-guard.js";
 
 // THE FOLDER A COMMAND RUNS IN, one answer for everything the command gate (guard/command-guard.ts) does with it: what the
@@ -25,3 +26,7 @@ export const commandFolder = (program: string, { language }: GuardSubject, where
     const named = language === "bash" ? (goesTo(program) ?? where?.cwd) : undefined;
     return turn === undefined ? named : resolve(turn, named ?? "");
 };
+
+/** The checkout a turn's folder is in, by its path under /history; undefined for one mounted at /work, or none. */
+export const checkoutAt = (turn: string | undefined): string | undefined =>
+    turn?.startsWith(`${WORKTREES}/`) === true ? turn.split("/", WORKTREES.split("/").length + 1).join("/") : undefined;

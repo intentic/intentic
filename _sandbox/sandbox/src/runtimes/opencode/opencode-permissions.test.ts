@@ -19,9 +19,9 @@ const cards = parkedCards(memoryFleet().conversations);
 
 type ReplyInput = Parameters<OpenCodeClient["permission"]["reply"]>[0];
 
-// A shell ask as OpenCode 2.0.26 publishes it (shape recorded off a real server): the command line it would run is its
-// one resource, and `save` is the rule an `always` would have filed.
-const shellAsked = (id: string, sessionID: string, command: string): OpenCodeEvent => ({
+// A shell ask as OpenCode 2.6.7 publishes it (shape recorded off a real server): each simple command it parsed out of the
+// line is a resource, and `save` is the rule an `always` would have filed. The line itself is only in the call.
+const shellAsked = (id: string, sessionID: string, command: string, parsed: readonly string[] = [command]): OpenCodeEvent => ({
     id: `evt_${id}`,
     created: 1_791_493_689_599,
     type: "permission.asked",
@@ -30,8 +30,8 @@ const shellAsked = (id: string, sessionID: string, command: string): OpenCodeEve
         id,
         sessionID,
         action: "shell",
-        resources: [command],
-        save: [`${command.split(" ").slice(0, 2).join(" ")} *`],
+        resources: [...parsed],
+        save: parsed.map((each) => `${each.split(" ").slice(0, 2).join(" ")} *`),
         source: { type: "tool", messageID: "msg_11d5850a20014MivT3Xm7tr4RD", id: "call_2" },
     },
 });
@@ -51,10 +51,33 @@ const askOf = (event: OpenCodeEvent): PermissionAsk => {
     return ask;
 };
 
-// The server's side of an answer: every reply, as OpenCode received it.
-const server = () => {
+type Message = Awaited<ReturnType<OpenCodeClient["session"]["message"]["get"]>>;
+
+// The message a call sits in while its ask waits, as OpenCode 2.6.7 answers for it.
+const messageOf = (name: string, input: Record<string, string>): Message => ({
+    id: "msg_11d5850a20014MivT3Xm7tr4RD",
+    type: "assistant",
+    agent: "build",
+    model: { id: "m1", providerID: "p1" },
+    time: { created: 1 },
+    content: [{ type: "tool", id: "call_2", name, state: { status: "running", input, metadata: {} }, time: { created: 1 } }],
+});
+
+// The server's side of an answer: every reply, as OpenCode received it, and the message an ask's call is read from. With
+// none, the message cannot be read.
+const server = (message?: Message) => {
     const replies: ReplyInput[] = [];
     const client = unstubbed<OpenCodeClient>("client", {
+        session: unstubbed<OpenCodeClient["session"]>("session", {
+            message: {
+                get: async () => {
+                    if (message === undefined) {
+                        throw new Error("no such message");
+                    }
+                    return message;
+                },
+            },
+        }),
         permission: unstubbed<OpenCodeClient["permission"]>("permission", {
             reply: async (input) => {
                 replies.push(input);
@@ -120,6 +143,47 @@ test.each<[what: string, event: OpenCodeEvent, program: string | undefined]>([
     ["nothing where there is none", asked({ resources: [" "] }), undefined],
 ])("an ask is read as %s", (_what, event, program) => {
     expect(permissionAskOf(event)?.program).toBe(program);
+});
+
+// 2026-12-31: the parsed commands were joined by spaces and judged as one, which merged one command's words into the next
+// and lost the pipe that runs what another prints.
+describe("the command an ask is judged by", () => {
+    const judgedAs = async (message: Message | undefined, event: OpenCodeEvent) => {
+        const programs: { readonly program: string; readonly cwd: string | undefined }[] = [];
+        const gate = unstubbed<CommandGuard>("gate", {
+            enforcing: true,
+            // eslint-disable-next-line require-yield -- a consult that raises no card
+            async *consult(program, _subject, where) {
+                programs.push({ program, cwd: where?.cwd });
+                return { allow: true };
+            },
+        });
+        await answerPermission(server(message).client, judgeOf(gate).judge, askOf(event));
+        return programs;
+    };
+    const PIPED = "echo 'rm -rf /history/x' | sh";
+    const piped = shellAsked("per_30", "ses_1", PIPED, ["echo 'rm -rf /history/x'", "sh"]);
+
+    test("is the whole line its call would run, in the folder the call names", async () => {
+        expect(await judgedAs(messageOf("shell", { command: PIPED }), piped)).toEqual([{ program: PIPED, cwd: WORKSPACE_ROOT }]);
+        expect(await judgedAs(messageOf("shell", { command: PIPED, workdir: "app" }), piped)).toEqual([{ program: PIPED, cwd: `${WORKSPACE_ROOT}/app` }]);
+    });
+
+    test("is what OpenCode parsed, a line each, where the call cannot be read or is a script's", async () => {
+        const parsed = [{ program: "echo 'rm -rf /history/x'\nsh", cwd: WORKSPACE_ROOT }];
+
+        expect(await judgedAs(undefined, piped)).toEqual(parsed);
+        expect(await judgedAs(messageOf("execute", { code: "await tools.shell(…)" }), piped)).toEqual(parsed);
+    });
+
+    test("is what the turn's tool list is checked against, so a listed command vouches for nothing chained to it", async () => {
+        const chained = "git log --oneline && git push origin main";
+        const { client, replies } = server(messageOf("shell", { command: chained }));
+
+        await answerPermission(client, { ...judgeOf(unconsulted(true)).judge, allowedTools: ["Bash(git log:*)"] }, askOf(shellAsked("per_31", "ses_1", chained, chained.split(" && "))));
+
+        expect(replies).toMatchObject([{ decision: "reject", message: expect.stringContaining("is not on this turn's tool list") }]);
+    });
 });
 
 // A session whose turn has settled, or a delegation nobody registered, is where it always was: the standing yes. Never

@@ -34,7 +34,7 @@ export interface CommandRule {
 }
 
 const ROOT_NOTES: Readonly<Record<CommandLocus, string>> = {
-    sandbox: `/, and /history or anything in it but its cache. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
+    sandbox: `/, and /history or anything in it but its cache and the conversation's own checkout. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
     device: `/, a home directory, a Windows drive, and the top-level directories an OS keeps.`,
 };
 
@@ -161,7 +161,7 @@ A connected device is not disposable and its files are not in any worktree. Ask 
 
 ## The hard rule
 
-In this sandbox: wiping a block device, deleting /, or deleting anything under /history always asks. Nothing else here is un-waivable — the container comes back from its image, and /history is the one tree holding work that no turn can recreate.
+In this sandbox: wiping a block device, deleting /, or deleting anything under /history (other than its cache and this conversation's own checkout) always asks. Nothing else here is un-waivable — the container comes back from its image, and /history is the one tree holding work that no turn can recreate.
 
 On my devices: wiping a block device, any recursive delete, and removing a container volume always ask.
 

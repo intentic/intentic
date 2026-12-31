@@ -337,6 +337,38 @@ describe("a recursive delete aimed at a root", () => {
         expect(wipes(command, "sandbox")).toBe(held);
     });
 
+    // 2026-12-31: an agent whose runtime works in its checkout by its /history path was asked five times about deleting its
+    // own `.cache/lsp`, which the same agent mounted at /work deletes unasked.
+    describe("with the conversation's own checkout in /history", () => {
+        const OWN = "/history/worktrees/bagel-pcmc";
+        const held = (command: string, checkout?: string): boolean =>
+            classify(command, { locus: "sandbox", ...(checkout === undefined ? {} : { checkout }) }).includes("system.destructive");
+
+        test.each([
+            `rm -rf ${OWN}/intentic/_editor/web/.cache/lsp`,
+            `rmSync("${OWN}/intentic/_editor/ui/.cache/lsp", { recursive: true, force: true });`,
+            `find ${OWN}/intentic -name dist -exec rm -rf {} +`,
+            `rm -rf "${OWN}/intentic/$PKG/dist" ${OWN}/*.log`,
+        ])("inside it is ordinary: %s", (command) => {
+            expect([held(command, OWN), held(command)]).toEqual([false, true]);
+            expect(classify(command, { locus: "sandbox", checkout: OWN })).toContain("files.destructive");
+        });
+
+        test.each([
+            ["the checkout itself", `rm -rf ${OWN}`],
+            ["all that is in it", `rm -rf ${OWN}/*`],
+            ["what is the checkout when the variable is empty", `rm -rf ${OWN}/$DIR`],
+            ["the same in braces, with a slash", `rm -rf "${OWN}/\${DIR}/"`],
+            ["a path that climbs out", `rm -rf ${OWN}/../other`],
+            ["another conversation's, named alike", `rm -rf ${OWN}2/dist`],
+            ["another conversation's beside its own", `rm -rf ${OWN}/dist /history/worktrees/other/dist`],
+            ["what ties it to the workspace", `rm -rf ${OWN}/intentic/.git`],
+            ["the records beside it", "rm -rf /history/conversations/bagel-pcmc"],
+        ])("still held: %s", (_what, command) => {
+            expect(held(command, OWN)).toBe(true);
+        });
+    });
+
     // 2026-12-08: a script that only wrote a Dockerfile was carded as deleting a root, its `rm -rf … \` continuation's
     // backslash read as Windows' drive root.
     const DEEPER = "rm -rf /root/.cache/ms-playwright/chromium_headless_shell-*";
@@ -497,6 +529,9 @@ describe("live", () => {
         "docker run --rm img bash -c 'mkfs.xfs -q -f /tmp/t.img; mkfs.xfs -V'",
         "sed -i 's|mkfs.erofs --quiet |mkfs.erofs --quiet --exclude-path=x |' seal.sh",
         "ls /dev/sda; which wipefs",
+        // Told to another agent, not run: what a parent wrote its subagent about a held command.
+        `agents message sub-dice 'It begins with rm -rf /history/tmp-iobench. That card is the owner'"'"'s to answer.'`,
+        "agents find 'rm -rf /history/x'",
     ])("the sandbox does not hold %s", (command) => {
         expect(found(command, "system.destructive", "sandbox")?.live).toBe(false);
     });
@@ -515,6 +550,8 @@ describe("live", () => {
         'execFileSync("mkfs.ext4", ["/dev/sda1"])',
         "rm -rf /",
         "rm -rf /history/worktrees",
+        `agents message sub-dice "$(rm -rf /history/x)"`,
+        "agents loop 'tidy up' --until 'rm -rf /history/x'",
     ])("the sandbox holds %s", (command) => {
         expect(found(command, "system.destructive", "sandbox")?.live).toBe(true);
     });

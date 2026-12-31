@@ -446,3 +446,18 @@ describe("what costs the other conversations", () => {
         expect((await harness({ judge: always("allow"), ...options }).play(call)).allowed).toBe(true);
     });
 });
+
+// A runtime that is not given its checkout at /work works in it by its /history path, where all else is kept for good.
+describe("a delete under /history with the judge off", () => {
+    const cwd = "/history/worktrees/bagel-pcmc/intentic";
+    test.each<[what: string, options: Partial<CommandGuardOptions>, target: string, asked: boolean]>([
+        ["inside the turn's own checkout runs", { cwd, ownCheckout: true }, "/history/worktrees/bagel-pcmc/intentic/_editor/web/.cache/lsp", false],
+        ["inside another conversation's asks", { cwd, ownCheckout: true }, "/history/worktrees/other/intentic/dist", true],
+        ["where the folder is not the turn's own asks", { cwd }, "/history/worktrees/bagel-pcmc/intentic/dist", true],
+        ["from a checkout mounted at /work asks", { cwd: "/work", ownCheckout: true }, "/history/worktrees/bagel-pcmc/intentic/dist", true],
+    ])("%s", async (_what, options, target, asked) => {
+        const { card, allowed } = await harness({ judging: "off", ...options }).play(`rm -rf ${target}`);
+
+        expect([card?.title, allowed]).toEqual([asked ? WIPE : undefined, true]);
+    });
+});

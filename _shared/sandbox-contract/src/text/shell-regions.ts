@@ -21,6 +21,12 @@ const QUOTING_VERBS: ReadonlySet<string> = new Set([
 // The quoting verbs whose argument is what they send down the pipe.
 const PRINTING_VERBS: ReadonlySet<string> = new Set(["echo", "printf"]);
 
+// The `agents` CLI's own words for telling another conversation something, or looking for what one said: the text is read
+// by an agent, never run. Not `loop`, whose `--until` is a command. 2026-12-31: a parent telling its subagent to drop a
+// held `rm -rf` was held for quoting it.
+const AGENTS_CLI = "agents";
+const TELLING_WORDS: ReadonlySet<string> = new Set(["message", "send", "answer", "find"]);
+
 // A message flag (git's -m, etc.): the quoted argument is prose, whatever verb precedes it.
 const MESSAGE_FLAGS: ReadonlySet<string> = new Set(["-m", "--message", "-am", "--body", "-b"]);
 
@@ -364,12 +370,13 @@ export const inertRegions = (command: string): CommandSpan[] => {
     const regions: CommandSpan[] = heredocs.flatMap((heredoc) => heredocRegions(command, heredoc, commands, feeds));
     // Found again here, where quoting state lives: a `#` inside a quoted string isn't a comment.
     let quotingVerb = false;
+    let verb = "";
     let previous: ShellWord | undefined;
     let at = -1;
     for (const word of commands.flat()) {
         if (word.opensCommand) {
             at += 1;
-            const verb = bareVerb(word.text);
+            verb = bareVerb(word.text);
             quotingVerb = QUOTING_VERBS.has(verb) && !(PRINTING_VERBS.has(verb) && feeds[at] === true);
             previous = undefined;
         }
@@ -379,6 +386,7 @@ export const inertRegions = (command: string): CommandSpan[] => {
             previous = undefined;
             continue;
         }
+        quotingVerb ||= verb === AGENTS_CLI && previous?.opensCommand === true && TELLING_WORDS.has(word.text);
         const afterMessageFlag = previous !== undefined && MESSAGE_FLAGS.has(previous.text);
         if (quotingVerb || afterMessageFlag) {
             regions.push(...word.quoted.filter((segment) => !segment.expands).map((segment) => segment.span));
