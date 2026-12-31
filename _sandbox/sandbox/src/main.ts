@@ -50,7 +50,7 @@ import { bootFacts } from "./system/boot/restarts/boot-history.js";
 import { claimContainer, claimHolder } from "./system/boot/container-owner.js";
 import { homeDir } from "./system/home-dir.js";
 import { carryScratch, putScratchBack } from "./system/boot/restarts/carried-scratch.js";
-import { announceStop, type StopCause, tearDown } from "./system/boot/restarts/daemon-stop.js";
+import { announceStop, flushLast, type StopCause, tearDown } from "./system/boot/restarts/daemon-stop.js";
 import { standbyForBoot } from "./system/standby/standby.js";
 import { opt } from "./opt.js";
 import { type BootFault, bootFault, CRASH_AFTER_READY_MS } from "./system/boot/fault.js";
@@ -154,6 +154,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // Once, however many signals arrive: a second SIGTERM while the first teardown runs changes nothing. Keeps going
     // past a stop that throws or hangs and names it; the exit happens whatever the teardown did.
     let stopping: Promise<void> | undefined;
+    // Once the services are built: what its last writes are waited for by, once everything that writes has stopped.
+    let database: Services["conversationsDb"] | undefined;
     const stop = (exitCode = 0, cause?: StopCause): void => {
         stopping ??= (async () => {
             // Says why (the signal, who asked, or what the daemon stops for), and notes it for the exit marker.
@@ -166,6 +168,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
             if (unstopped !== undefined) {
                 logger.error({ detail: unstopped }, "shutdown: one or more subsystems did not stop cleanly");
             }
+            await flushLast(database, logger);
             // Fires the exit hook in daemon-env.ts, stamping the marker exited so the next boot reads a deliberate stop.
         })().finally(() => process.exit(exitCode));
     };
@@ -176,7 +179,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     process.on("SIGTERM", () => stop(0, { signal: "SIGTERM" }));
     process.on("SIGINT", () => stop(0, { signal: "SIGINT" }));
     // Stall detector: logs the lag and the machine's pressure numbers when the event loop freezes.
-    const loopWatchdog = startLoopWatchdog(logger);
+    const loopWatchdog = startLoopWatchdog(logger, config.historyRoot === "" ? undefined : join(logsRoot(config.historyRoot), "daemon.log"));
     shutdown.push(() => loopWatchdog.stop());
     // What most of those stalls were: the daemon's heap paged back in from swap, which its own cgroup leaf is meant to
     // forbid. Kept as the entrypoint meant it, and said when it was not (daemon-cgroup.ts).
@@ -218,6 +221,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     attempt.stage = "Building the services";
     const services = createServices(config, logger);
     attempt.services = services;
+    database = services.conversationsDb;
     // From here a stall line names the perf spans across it, which only the services track.
     loopWatchdog.attribute(services.perf);
     superviseServices(services, traits, shutdown);

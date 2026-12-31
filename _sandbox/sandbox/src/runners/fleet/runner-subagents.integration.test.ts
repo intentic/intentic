@@ -16,7 +16,8 @@ import { type ChildSpawnAsk, type ChildSupervisor, childSupervisor, resetChildre
 import { openSpawnedChild, settleSpawnedChild } from "../../agent/subagents/subagents.js";
 import { type ServerTool, subagentMoves } from "../../agent/subagents/waiting/moves.js";
 import { subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
-import { backgroundJobSessions, noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
+import { backgroundJobSessions, noteJobShell } from "../../agent/tools/jobs/background-jobs.js";
+import { openJobNow } from "../../agent/tools/jobs/background-jobs.testing.js";
 import { callDeadlineMs, parentRoute } from "../../agent/subagents/waiting/parent-forward.js";
 import { parentSubagentCall } from "./parent-subagents.js";
 import { receiptedSupervisor } from "../../agent/subagents/retries/call-receipts.js";
@@ -338,7 +339,7 @@ test("a wait outlives a proxy that gives up on a silent parent, and one hung up 
 
 // A background command this runner's turn runs, by the id its Bash call returned; finish() writes its exit.
 const commandOn = (runner: RunnerTurn, id: string) => {
-    const job = openBackgroundJob({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: `${id}-call` });
+    const job = openJobNow({ conversationId: PLACED, profile: {}, conversations: runner.fleet.conversations }, { command: "build", session: "agent-x", toolUseId: `${id}-call` });
     if (job === undefined) {
         throw new Error("job not filed");
     }

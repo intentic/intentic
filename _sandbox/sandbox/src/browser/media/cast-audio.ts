@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
+import { pathExists } from "@intentic/base/fs";
 import { untilReady, watchEntry } from "../events/until-ready.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { CAST_DIR } from "./media-token.js";
@@ -55,7 +56,7 @@ const startServer = async (dir: string): Promise<boolean> => {
     if (await serverAnswers(server)) {
         return true;
     }
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     // -n: no default script, so nothing reaches for a sound card, D-Bus or X; anonymous auth on a socket only the
     // sandbox's root reaches; no exit when idle, since a window opened tomorrow plays into it too.
     const child = spawnAs(
@@ -88,7 +89,7 @@ const ensureServer = async (dir: string): Promise<boolean> => starting.joined(di
 
 // The display's sink, made if it is not there yet; undefined when the sandbox has no PulseAudio or it would not start.
 export const ensureWindowSound = async (display: string, dir: string = CAST_DIR): Promise<WindowSound | undefined> => {
-    if (!existsSync(PULSEAUDIO) || !existsSync(PACTL) || !(await ensureServer(dir))) {
+    if (!(await pathExists(PULSEAUDIO)) || !(await pathExists(PACTL)) || !(await ensureServer(dir))) {
         return undefined;
     }
     const server = soundServerOf(dir);
@@ -114,19 +115,19 @@ const ensureMicrophone = async (server: string): Promise<void> => {
 };
 
 // The sound a display's window would play into, without making it: for a reader that only passes it on.
-export const windowSoundOf = (display: string, dir: string = CAST_DIR): WindowSound | undefined =>
-    existsSync(soundSocketOf(dir)) ? { server: soundServerOf(dir), sink: sinkOf(display), source: `${sinkOf(display)}.monitor`, microphone: MICROPHONE } : undefined;
+export const windowSoundOf = async (display: string, dir: string = CAST_DIR): Promise<WindowSound | undefined> =>
+    (await pathExists(soundSocketOf(dir))) ? { server: soundServerOf(dir), sink: sinkOf(display), source: `${sinkOf(display)}.monitor`, microphone: MICROPHONE } : undefined;
 
 // Ends the sandbox's sound server: for a test that started one in a directory of its own. Best-effort.
 export const stopSoundServer = async (dir: string = CAST_DIR): Promise<void> => {
-    if (existsSync(soundSocketOf(dir))) {
+    if (await pathExists(soundSocketOf(dir))) {
         await pactl(soundServerOf(dir), "exit");
     }
 };
 
 // Unloads the display's sink once the display is gone. Best-effort: a server that is not running holds no sink.
 export const releaseWindowSound = async (display: string, dir: string = CAST_DIR): Promise<void> => {
-    if (!existsSync(soundSocketOf(dir))) {
+    if (!(await pathExists(soundSocketOf(dir)))) {
         return;
     }
     const server = soundServerOf(dir);

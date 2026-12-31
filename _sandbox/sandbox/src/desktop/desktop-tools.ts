@@ -29,8 +29,8 @@ export interface DesktopSeat {
 
 const SANDBOX_SEAT: DesktopSeat = { desk: agentDesktop, frames: new FrameLog(), refs: new ElementRefs() };
 
-const where = (desk: AgentDesktop): string =>
-    `This is the sandbox's own desktop, X display ${desk.display.name}: start a GUI program on it from your shell with \`${desk.shellPrefix} <command> &\`, or with \`open\`.${onScreenGuidance()}`;
+const where = async (desk: AgentDesktop): Promise<string> =>
+    `This is the sandbox's own desktop, X display ${desk.display.name}: start a GUI program on it from your shell with \`${desk.shellPrefix} <command> &\`, or with \`open\`.${await onScreenGuidance()}`;
 
 // The screen tools over this desktop. A look is never refused, since it changes nothing; everything else is, while the owner
 // is driving the desktop from their view.
@@ -39,7 +39,7 @@ const screenOf = ({ desk, frames, refs }: DesktopSeat) =>
         {
             open: async () => {
                 const opened = await desk();
-                return { screen: opened.screen, note: where(opened) };
+                return { screen: opened.screen, note: await where(opened) };
             },
             frames,
             refs,
@@ -136,10 +136,11 @@ const desktopMessageHandler = (screenNote: string, seat: DesktopSeat) => createM
 // The in-process server a turn's lease mounts; nothing to close, since the desktop outlives every turn.
 export const desktopRouter = (screenSocket: string = SCREEN_SOCKET, seat: DesktopSeat = SANDBOX_SEAT): InProcessServer => {
     // A router is mounted for each turn, so its tool description notices a newly available host display.
-    const handleDesktopMessage = desktopMessageHandler(onScreenGuidance(screenSocket), seat);
+    let handler: Promise<ReturnType<typeof desktopMessageHandler>> | undefined;
     return {
         handle: async (message: RpcMessage) => {
-            const answer = await handleDesktopMessage(message, undefined);
+            handler ??= onScreenGuidance(screenSocket).then((note) => desktopMessageHandler(note, seat));
+            const answer = await (await handler)(message, undefined);
             // SAFETY: createMcpServer answers a JSON-RPC 2.0 object ({ jsonrpc, id, result | error }) or nothing for a
             // notification, which is the shape RpcMessage names.
             return answer as RpcMessage | undefined;

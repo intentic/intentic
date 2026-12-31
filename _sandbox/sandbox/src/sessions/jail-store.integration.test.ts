@@ -41,10 +41,10 @@ test("a session's own files are its transcript, the directory beside it, its che
 
 test("into the jail the current session moves to the conversation's own store, and the daemon reads it there", async () => {
     const { workspace, history, shared } = await tree();
-    expect(claudeStoreOf(workspace, history, owner)).toBe(shared);
+    expect(await claudeStoreOf(workspace, history, owner)).toBe(shared);
     const store = await enterJailStore(workspace, history, owner);
     expect(store).toBe(jailStoreDir(history, owner.id));
-    expect(claudeStoreOf(workspace, history, owner)).toBe(store);
+    expect(await claudeStoreOf(workspace, history, owner)).toBe(store);
     expect(await readFile(join(store, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe(`{"sessionId":"${SESSION}"}\n`);
     expect(await readdir(join(store, "projects", "-work", SESSION, "subagents"))).toEqual(["agent-1.jsonl"]);
     // Gone from the shared store, where every jailed turn's view is covered anyway; the other conversation's untouched.
@@ -63,7 +63,7 @@ test("out of the jail everything the store holds goes back to the shared one, an
     // The copy a crash on the way in leaves shared never stands over what the jail wrote since.
     await writeFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "from before\n");
     await leaveJailStore(workspace, history, owner);
-    expect(claudeStoreOf(workspace, history, owner)).toBe(shared);
+    expect(await claudeStoreOf(workspace, history, owner)).toBe(shared);
     expect(await readFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe("written in the jail\n");
     expect(await readdir(join(history, "conversations", owner.id))).toEqual([]);
 });
@@ -87,9 +87,9 @@ test("out of the jail a link the store holds stays behind, its own files go back
 test("a fenced conversation keeps its own store for life and is never moved", async () => {
     const { workspace, history, shared } = await tree();
     const fenced = { ...owner, identity: { areas: ["support/"] } };
-    expect(claudeStoreOf(workspace, history, fenced)).toBe(sessionsDir(history, owner.id));
+    expect(await claudeStoreOf(workspace, history, fenced)).toBe(sessionsDir(history, owner.id));
     await enterJailStore(workspace, history, fenced);
     await leaveJailStore(workspace, history, fenced);
     expect((await sessionPaths(shared, SESSION)).length).toBe(4);
-    expect(claudeStoreOf(workspace, history, fenced)).toBe(sessionsDir(history, owner.id));
+    expect(await claudeStoreOf(workspace, history, fenced)).toBe(sessionsDir(history, owner.id));
 });

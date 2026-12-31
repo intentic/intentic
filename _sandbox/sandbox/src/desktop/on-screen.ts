@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 
 /* THE OWNER'S SCREEN, WHEREVER THIS SANDBOX RUNS (2026-12-22). One path in every sandbox: a Wayland socket on the computer
@@ -17,9 +17,9 @@ const ON_SCREEN_BROWSER =
     "The one exception is a browser this sandbox shows there (`on-screen chromium`, or google-chrome, brave, microsoft-edge; the owner can also open it from their screen's launcher): `on-screen --devtools` prints its DevTools port, and the `browser` server's browser_connect with that port drives the window the owner sees, by ref, on the sites the owner lets agents use (in Intentic, under Sandbox ▸ Access ▸ Allowed): nothing until they allow one, and a refused site is not retried. It keeps what the owner signs into there, so act in it only for what they asked. Nothing else on their screen can be seen or driven.";
 
 // Read when the desktop is described, not at daemon startup: sway can restart while the sandbox keeps running.
-export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {
+export const onScreenGuidance = async (socket: string = SCREEN_SOCKET): Promise<string> => {
     try {
-        return statSync(socket).isSocket()
+        return (await stat(socket)).isSocket()
             ? ` When the owner asks to have an app on their own screen, run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`
             : "";
     // a missing or inaccessible host screen is not offered to the agent

@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { errorMessage } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { WebExtCookie, WebExtSessionImport } from "@intentic/sandbox-contract/schemas/webext";
 import { acquireProfileLock, isProfileOpen, launchSessionDir, markConnected, profileOwner, releaseProfileLock } from "../browser/sessions/session-store.js";
@@ -70,7 +70,7 @@ export const importBrowserSession = async (
     }
     try {
         const { chromium } = await import("playwright").catch(() => ({ chromium: undefined }));
-        if (chromium === undefined || !existsSync(chromium.executablePath())) {
+        if (chromium === undefined || !(await pathExists(chromium.executablePath()))) {
             return {
                 ok: false,
                 message: `This sandbox has no browser installed yet: add the browser feature pack and rebuild, then hand the session over again.`,

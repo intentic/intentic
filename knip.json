@@ -163,6 +163,8 @@
                 "src/fences/*.ts",
                 // Started by path, as a process of its own, by the copy tier (_tools/e2e/copies/copies-boot.ts).
                 "src/copies/two-daemons.testing.ts",
+                // Built and run as a process of its own by the suite beside it, which has to see its loop stand still.
+                "src/system/resources/loop/loop-witness.testing.ts",
                 // Generators run by hand, and hooks Claude Code runs by path.
                 "claude-policy/plugins/*/hooks/*.mjs",
                 "bin/*.mjs",

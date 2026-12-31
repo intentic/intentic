@@ -27,9 +27,23 @@ import { priorityOf } from "./workload-class.js";
 // turns. Not used by terminal-run.ts's runner, which is single user-triggered ops, not repeated builds.
 export const QUEUE_RUN_BIN = "/usr/local/bin/queue-run";
 
+// Files of the image, which stay as they are while the daemon runs: each looked at the first time it is asked for.
+const inImage = new Map<string, boolean>();
+
+const imageHas = (path: string): boolean => {
+    const known = inImage.get(path);
+    if (known !== undefined) {
+        return known;
+    }
+    // allow(daemon-sync-io): a path of the image, looked at once and remembered; the lines and environments built from it are built in place
+    const there = existsSync(path);
+    inImage.set(path, there);
+    return there;
+};
+
 // Off when the wrapper isn't baked in or the operator opts out; the caller that builds the agent's hooks checks this,
 // same fail-open shape as tmuxRunEnabled.
-export const queueRunEnabled = (): boolean => process.env["INTENTIC_AGENT_QUEUE"] !== "0" && existsSync(QUEUE_RUN_BIN);
+export const queueRunEnabled = (): boolean => process.env["INTENTIC_AGENT_QUEUE"] !== "0" && imageHas(QUEUE_RUN_BIN);
 
 // Which programs are heavy enough to take turns: the shipped table (@intentic/constants/heavy-rules, which the scripts
 // read too) with the owner's overrides on top. A program is judged as it starts, by what it is and the arguments it got
@@ -180,7 +194,7 @@ export const heavyEnvPrefix = (config: HeavyCommands, options: HeavyEnvOptions):
     const words = interpreterWords(config);
     const dirs = words === undefined ? HEAVY_SHIMS_DIR : `${INTERPRETER_SHIMS_DIR}:${HEAVY_SHIMS_DIR}`;
     const declared = words === undefined ? "" : `INTENTIC_HEAVY_WORDS=${shellQuote(words)} `;
-    const shims = existsSync(HEAVY_SHIMS_DIR) ? `PATH=${dirs}:"$PATH" INTENTIC_HEAVY_EXEC=${shellQuote(HEAVY_EXEC)} ${declared}` : "";
+    const shims = imageHas(HEAVY_SHIMS_DIR) ? `PATH=${dirs}:"$PATH" INTENTIC_HEAVY_EXEC=${shellQuote(HEAVY_EXEC)} ${declared}` : "";
     return `env INTENTIC_HEAVY=${shellQuote(JSON.stringify(heavySpec(config, options)))} NODE_OPTIONS="--require ${HEAVY_HOOK} \${NODE_OPTIONS:-}" ${shims}`;
 };
 
@@ -188,7 +202,7 @@ export const heavyEnvPrefix = (config: HeavyCommands, options: HeavyEnvOptions):
 // declares a class or the image has no wrappers for them, and then they stay off the PATH.
 const interpreterWords = (config: HeavyCommands): string | undefined => {
     const words = heavyWords(config);
-    return words.length === 0 || !existsSync(INTERPRETER_SHIMS_DIR) ? undefined : words.join(":");
+    return words.length === 0 || !imageHas(INTERPRETER_SHIMS_DIR) ? undefined : words.join(":");
 };
 
 /**
@@ -206,7 +220,7 @@ export const heavyEnvVariables = (config: HeavyCommands, options: HeavyEnvOption
         INTENTIC_HEAVY: JSON.stringify(heavySpec(config, options)),
         NODE_OPTIONS: nodeOptions === undefined || nodeOptions === "" ? `--require ${HEAVY_HOOK}` : `--require ${HEAVY_HOOK} ${nodeOptions}`,
     };
-    if (!existsSync(HEAVY_SHIMS_DIR)) {
+    if (!imageHas(HEAVY_SHIMS_DIR)) {
         return judged;
     }
     const wrapped = { ...judged, PATH: path === undefined || path === "" ? dirs : `${dirs}:${path}`, INTENTIC_HEAVY_EXEC: HEAVY_EXEC };

@@ -105,7 +105,7 @@ test("an identity goes with its accounts, passkeys, limits and the machine its s
     expect(await read(passkeyPath(to.root, "me"))).toBe("keys");
     expect(await to.services.capabilities.get("reddit-shop")).toEqual(REDDIT);
     expect((await to.services.secretHostGuards.list())[0]).toMatchObject({ subject: "reddit-shop", hosts: ["www.reddit.com"] });
-    expect([hasSession(to.root, "me"), hasSession(to.root, "reddit-shop")]).toEqual([true, true]);
+    expect([await hasSession(to.root, "me"), await hasSession(to.root, "reddit-shop")]).toEqual([true, true]);
     expect(await read(join(to.root, ".agents/skills/reddit/SKILL.md"))).toContain("reddit-shop");
     expect(await browserDevice(to.root, "me")).toEqual(await browserDevice(from.root, "me"));
     expect((await to.kind.measure?.("browser:me", LISTING))?.fingerprint).toBe((await from.kind.measure?.("browser:me", LISTING))?.fingerprint ?? "");

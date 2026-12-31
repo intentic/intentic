@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
@@ -9,6 +8,7 @@ import { namespaceTargetOf, nsenterPrefix } from "../../workload/namespace-entry
 import { AGENT_SESSION_ENV } from "../../system/boot/container-owner.js";
 import { TURN_PROOF_ENV, turnProof, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 import { redirectCommand } from "../../conversations/worktrees/worktree-redirect.js";
+import { imageCarries } from "../../image/image-file.js";
 import { resolveCommandSecrets, type SecretAccess } from "../../secrets/secret-access.js";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { TMUX_RUN_BIN } from "../../terminal/terminal-run.js";
@@ -27,12 +27,13 @@ import {
     fileOverrunCommand,
     jobCommandLine,
     jobOutputPath,
+    jobWritten,
     makeJobDir,
     openBackgroundJob,
     stopBackgroundJob,
 } from "./jobs/background-jobs.js";
 import { jobJailOf } from "./jobs/jailed/jail.js";
-import { followRun } from "./jobs/input-wait-follow.js";
+import { followRun, inputWaitAt, inputWaitWords } from "./jobs/input-wait-follow.js";
 import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
 import { writeAgentFile } from "./pane/command-file.js";
 import { makeRunDir, writeRunFiles } from "./jobs/run-files.js";
@@ -49,7 +50,7 @@ import { mountedServers } from "./agent-tools.js";
 // (background-jobs.ts says how).
 
 // Off when the wrapper isn't baked into the image (local dev, tests) or the operator opts out.
-export const tmuxRunEnabled = (): boolean => process.env["INTENTIC_AGENT_TMUX"] !== "0" && existsSync(TMUX_RUN_BIN);
+export const tmuxRunEnabled = (): boolean => process.env["INTENTIC_AGENT_TMUX"] !== "0" && imageCarries(TMUX_RUN_BIN);
 
 // A live (non-dead) pane means a command has not returned: a background job, a lingering build, or the user typing. No
 // session or no tmux server means not busy; any other failed listing rejects, since it answered neither way.
@@ -153,9 +154,8 @@ const startJob = async (
         },
         place,
     );
-    if (job !== undefined) {
-        noteJob(seed, job, call.command);
-    }
+    noteJob(seed, job, call.command);
+    await jobWritten(job);
     return job;
 };
 
@@ -292,19 +292,14 @@ const holdForeground = (
     return waitThroughQueue ? maxMs : call.timeoutMs;
 };
 
-// The prompt a call came back at, from the line tmux-run printed or, where its output never passed the daemon, the
-// marker it returned on (input-wait.ts writes it beside the capture).
+// The prompt a call came back at, from the line tmux-run printed or, where its output never passed the daemon, what the
+// marker it returned on was written from (input-wait-follow.ts).
 const waitingOf = (call: ForegroundCall, result: string | undefined): string | undefined => {
     if (result !== undefined) {
         return WAITING_FOR_INPUT.exec(result)?.[1];
     }
-    try {
-        const line = readFileSync(join(call.dir, "input-wait"), "utf8").split("\n")[0]?.trim();
-        return line === "" ? undefined : line;
-    } catch {
-        // no marker is the ordinary case, a call that came back at its soft timeout
-        return undefined;
-    }
+    const wait = inputWaitAt(call.dir);
+    return wait === undefined ? undefined : inputWaitWords(wait);
 };
 
 /**
@@ -369,6 +364,8 @@ const overrunHooks = (jobs: BackgroundJobSeed, foreground: Map<string, Foregroun
                 return {};
             }
             const note = settleForeground(jobs, call, input.tool_use_id, ShellResultTextSchema.parse(input.tool_response));
+            // The job its note names is written down before the agent reads of it.
+            await jobWritten(call);
             return note === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: note } };
         },
     ],

@@ -1,7 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
 import { basename, join } from "node:path";
+import { keyedLock } from "@intentic/base/async";
+import { pathExists } from "@intentic/base/fs";
 import { readHistorySpace } from "../../system/resources/storage/checkout-admission.js";
 import { GIB, gigabytes } from "../../system/resources/storage/checkout-space.js";
 import { diskLedger, type DiskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
@@ -66,6 +68,7 @@ export const treeSlotPath = (offloadRoot: string, repo: string, slot: number): s
 // The memory this container may use (cgroup v2's memory.max), else the machine's.
 const memoryCeiling = (): number => {
     try {
+        // allow(daemon-sync-io): one line of cgroupfs, answered from kernel memory, and once as the daemon is composed
         const limit = readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim();
         if (/^\d+$/u.test(limit)) {
             return Number(limit);
@@ -192,6 +195,8 @@ interface RepoTrees {
     readonly busy: Set<number>;
     readonly lastUsed: Map<number, number>;
     readonly waiters: Array<() => void>;
+    // How many times a slot was given back, so a line that found every one busy knows whether one came free as it looked.
+    freed: number;
 }
 
 // The disk as the pool reads it, or undefined where it cannot be read: a pool that cannot see its disk behaves as it did
@@ -249,7 +254,7 @@ const waitForTree = (state: RepoTrees, signal: AbortSignal): Promise<void> =>
 const repoStateOf = (repos: Map<string, RepoTrees>, repo: string): RepoTrees => {
     let state = repos.get(repo);
     if (state === undefined) {
-        state = { busy: new Set(), lastUsed: new Map(), waiters: [] };
+        state = { busy: new Set(), lastUsed: new Map(), waiters: [], freed: 0 };
         repos.set(repo, state);
     }
     return state;
@@ -259,12 +264,14 @@ const repoStateOf = (repos: Map<string, RepoTrees>, repo: string): RepoTrees => 
 // stopped meanwhile, and the slot would stand free with the others still waiting for it.
 const giveBack = (state: RepoTrees, slot: number): void => {
     state.busy.delete(slot);
+    state.freed += 1;
     for (const wake of state.waiters.splice(0)) {
         wake();
     }
 };
 
-const madeTree = (offloadRoot: string, repo: string, slot: number): boolean => existsSync(join(treeSlotPath(offloadRoot, repo, slot), ".git"));
+const madeTree = async (offloadRoot: string, repo: string, slot: number): Promise<boolean> =>
+    await pathExists(join(treeSlotPath(offloadRoot, repo, slot), ".git"));
 
 // no offload folder is a runner that never ran a line, which holds no tree
 const namesIn = async (offloadRoot: string): Promise<string[]> => await readdir(offloadRoot).catch((): string[] => []);
@@ -273,7 +280,7 @@ const listTrees = async (offloadRoot: string, repos: ReadonlyMap<string, RepoTre
     const found: TreeState[] = [];
     for (const name of await namesIn(offloadRoot)) {
         const at = slotOfName(offloadRoot, name);
-        if (at === undefined || !madeTree(offloadRoot, at.repo, at.slot)) {
+        if (at === undefined || !(await madeTree(offloadRoot, at.repo, at.slot))) {
             continue;
         }
         const state = repos.get(at.repo);
@@ -293,15 +300,19 @@ const removeDropped = async (offloadRoot: string): Promise<void> => {
 const dropTree = async (offloadRoot: string, repos: Map<string, RepoTrees>, tree: string): Promise<boolean> => {
     const name = tree.slice(offloadRoot.length + 1);
     const at = tree.startsWith(`${offloadRoot}/`) ? slotOfName(offloadRoot, name) : undefined;
-    if (at === undefined || !madeTree(offloadRoot, at.repo, at.slot)) {
+    if (at === undefined) {
         return false;
     }
     const state = repoStateOf(repos, at.repo);
     if (state.busy.has(at.slot)) {
         return false;
     }
+    // Held before the disk is asked, so neither a line nor a second drop can take the tree in between.
     state.busy.add(at.slot);
     try {
+        if (!(await madeTree(offloadRoot, at.repo, at.slot))) {
+            return false;
+        }
         await rename(tree, join(offloadRoot, `${DROPPED_PREFIX}${name}-${String(Date.now())}`));
     } finally {
         state.lastUsed.delete(at.slot);
@@ -318,7 +329,14 @@ interface Pool {
     readonly room: TreeRoom | undefined;
     readonly ledger: DiskLedger;
     readonly growth: GrowthBook | undefined;
+    // One look for a slot at a time per repo, so waiting lines still take their turn in the order they came.
+    readonly picking: ReturnType<typeof keyedLock<string>>;
 }
+
+const madeSlots = async (pool: Pool, repo: string): Promise<ReadonlySet<number>> => {
+    const made = await Promise.all(pool.slots.map(async (slot) => await madeTree(pool.offloadRoot, repo, slot)));
+    return new Set(pool.slots.filter((_, at) => made[at]));
+};
 
 // a book that cannot be read sizes nothing; the tree's own stamp and the parent's figure still do
 const expectedOf = async (pool: Pool, kind: "tree" | "tree-run", repo: string): Promise<number | undefined> => await pool.growth?.expected(kind, repo).catch(() => undefined);
@@ -327,14 +345,20 @@ const expectedOf = async (pool: Pool, kind: "tree" | "tree-run", repo: string): 
 const observe = async (pool: Pool, kind: "tree" | "tree-run", repo: string, bytes: number): Promise<void> => await pool.growth?.record(kind, repo, bytes).catch(() => undefined);
 
 // The free tree to use: one already made over a new one (its outputs are warm), the most recently used of those, then the
-// lowest slot. Only made ones when `warmOnly`. Undefined when every slot it may use is busy.
-const pickSlot = (pool: Pool, repo: string, state: RepoTrees, warmOnly: boolean): number | undefined => {
-    const made = (slot: number): boolean => madeTree(pool.offloadRoot, repo, slot);
-    return pool.slots
-        .filter((slot) => !state.busy.has(slot) && (!warmOnly || made(slot)))
+// lowest slot. Only made ones when `warmOnly`. Undefined when every slot it may use is busy. The slot is held as it is
+// picked, with nothing awaited in between.
+const holdSlot = async (pool: Pool, repo: string, state: RepoTrees, warmOnly: boolean): Promise<number | undefined> => {
+    const made = await madeSlots(pool, repo);
+    const slot = pool.slots
+        .filter((free) => !state.busy.has(free) && (!warmOnly || made.has(free)))
         .toSorted(
-            (left, right) => Number(made(right)) - Number(made(left)) || (state.lastUsed.get(right) ?? 0) - (state.lastUsed.get(left) ?? 0) || left - right,
+            (left, right) =>
+                Number(made.has(right)) - Number(made.has(left)) || (state.lastUsed.get(right) ?? 0) - (state.lastUsed.get(left) ?? 0) || left - right,
         )[0];
+    if (slot !== undefined) {
+        state.busy.add(slot);
+    }
+    return slot;
 };
 
 // `fresh`: the tree is new, so what it measures after its run is all growth; else its growth is that less `before`, its
@@ -388,19 +412,18 @@ const tryWarm = async (pool: Pool, at: { readonly repo: string; readonly state: 
 // neither. The slot is held before the disk is read, so a line starting meanwhile cannot take it, and given back on a
 // refusal.
 const tryLease = async (pool: Pool, repo: string, state: RepoTrees, warmOnly: boolean, needBytes: number | undefined): Promise<LeaseTry> => {
-    const slot = pickSlot(pool, repo, state, warmOnly);
+    const slot = await pool.picking(repo, async () => await holdSlot(pool, repo, state, warmOnly));
     if (slot === undefined) {
         return { kind: "busy" };
     }
-    state.busy.add(slot);
     const disk = await roomOf(pool.room);
-    const made = (other: number): boolean => madeTree(pool.offloadRoot, repo, other);
-    if (made(slot)) {
+    const made = await madeSlots(pool, repo);
+    if (made.has(slot)) {
         return await tryWarm(pool, { repo, state, slot }, disk);
     }
-    const others = pool.slots.filter(made).map((other) => treeSlotPath(pool.offloadRoot, repo, other));
+    const others = pool.slots.filter((other) => made.has(other)).map((other) => treeSlotPath(pool.offloadRoot, repo, other));
     const { bytes, sized } = await workSize(others, needBytes, await expectedOf(pool, "tree", repo));
-    const sibling = pool.slots.some((other) => other !== slot && (made(other) || state.busy.has(other)));
+    const sibling = pool.slots.some((other) => other !== slot && (made.has(other) || state.busy.has(other)));
     const short = shortOfRoom(disk, pool.ledger, repo, bytes, !sized && sibling);
     if (short === undefined) {
         return { kind: "lease", lease: leaseOf(pool, { repo, state, slot }, { promised: bytes, fresh: true }) };
@@ -413,7 +436,14 @@ export const createTreePool = (offloadRoot: string, maxTrees: number, room?: Tre
     const repos = new Map<string, RepoTrees>();
     // What the trees in use are expected to grow goes in the ledger every disk job on this runner promises in, so two
     // lines starting at once, or a line and a checkout, cannot both spend the same room.
-    const pool: Pool = { offloadRoot, slots: Array.from({ length: maxTrees }, (_, slot) => slot), room, ledger: room?.ledger ?? diskLedger, growth: room?.growth };
+    const pool: Pool = {
+        offloadRoot,
+        slots: Array.from({ length: maxTrees }, (_, slot) => slot),
+        room,
+        ledger: room?.ledger ?? diskLedger,
+        growth: room?.growth,
+        picking: keyedLock<string>(),
+    };
 
     const acquire = async (repo: string, signal: AbortSignal, say: (text: string) => void, needBytes?: number): Promise<TreeLease> => {
         const state = repoStateOf(repos, repo);
@@ -421,11 +451,12 @@ export const createTreePool = (offloadRoot: string, maxTrees: number, room?: Tre
         let told = false;
         for (;;) {
             signal.throwIfAborted();
+            const { freed } = state;
             const next = await tryLease(pool, repo, state, warmOnly, needBytes);
             if (next.kind === "lease") {
                 return next.lease;
             }
-            if (next.kind === "refused" || (next.kind === "short" && !pool.slots.some((slot) => madeTree(offloadRoot, repo, slot)))) {
+            if (next.kind === "refused" || (next.kind === "short" && (await madeSlots(pool, repo)).size === 0)) {
                 throw new TreeSpaceRefused(next.why);
             }
             if (next.kind === "short") {
@@ -439,7 +470,9 @@ export const createTreePool = (offloadRoot: string, maxTrees: number, room?: Tre
                 say(`every offload tree of ${repo} here is busy (${String(maxTrees)}); waiting for one to come free`);
                 told = true;
             }
-            await waitForTree(state, signal);
+            if (state.freed === freed) {
+                await waitForTree(state, signal);
+            }
         }
     };
 

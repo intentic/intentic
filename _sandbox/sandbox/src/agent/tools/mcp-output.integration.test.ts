@@ -55,15 +55,15 @@ const hooked = async (tool_name: string, tool_response: unknown, opts: McpOutput
     return outsideResultHooks(() => {}, opts, mask).PostToolUse?.[0]?.hooks[0]?.(input, "t", { signal: new AbortController().signal });
 };
 
-test("strict threshold; only text changes, with original retention and accounted footer", () => {
+test("strict threshold; only text changes, with original retention and accounted footer", async () => {
     const opts = options();
     const small = result("x".repeat(16_384));
-    expect(cleanMcpResult("mcp__diagnostics__logs", small, opts)).toBe(small);
+    expect(await cleanMcpResult("mcp__diagnostics__logs", small, opts)).toBe(small);
     const image = { type: "image", data: long, mimeType: "image/png" };
     const resource = { type: "resource", resource: { text: long } };
     const input = { content: [...result(long).content, image, resource], isError: true };
     // SAFETY: the cleaner preserves non-text parts and result metadata.
-    const output = cleanMcpResult("mcp__diagnostics__logs", input, opts) as typeof input;
+    const output = await cleanMcpResult("mcp__diagnostics__logs", input, opts) as typeof input;
     expect(output.content[1]).toBe(image);
     expect(output.content[2]).toBe(resource);
     expect(output.isError).toBe(true);
@@ -78,11 +78,11 @@ test("strict threshold; only text changes, with original retention and accounted
     expect(stat.tool).toBe("mcp__diagnostics__logs");
 });
 
-test("multi-part text shares the result's ceiling instead of applying it to every part", () => {
+test("multi-part text shares the result's ceiling instead of applying it to every part", async () => {
     const opts = options();
     const input = { content: Array.from({ length: 5 }, (_, index) => ({ type: "text", text: `${index}:${"x".repeat(9_998)}` })) };
     // SAFETY: the cleaner preserves the text-part envelope; only each part's text changes.
-    const output = cleanMcpResult("mcp__device__run_command", input, opts) as typeof input;
+    const output = await cleanMcpResult("mcp__device__run_command", input, opts) as typeof input;
     const chars = (value: typeof input) => value.content.reduce((sum, part) => sum + part.text.length, 0);
     expect(chars(input)).toBe(50_000);
     expect(chars(input)).toBeGreaterThan(MCP_RESULT_CHARS);
@@ -90,26 +90,26 @@ test("multi-part text shares the result's ceiling instead of applying it to ever
     expect(output).not.toBe(input);
 });
 
-test("off, holdout and structural tools return the same reference", () => {
+test("off, holdout and structural tools return the same reference", async () => {
     const opts = options();
     const input = result(long);
     for (const tool of ["Bash", "mcp__ui__show_page", "mcp__watch__start", "mcp__code__run", "mcp__secrets__list", "mcp__subagents__wait"]) {
-        expect(cleanMcpResult(tool, input, opts)).toBe(input);
+        expect(await cleanMcpResult(tool, input, opts)).toBe(input);
     }
-    expect(cleanMcpResult("mcp__diagnostics__logs", input, { ...opts, spec: "off" })).toBe(input);
-    expect(cleanMcpResult("mcp__diagnostics__logs", input, { ...opts, holdout: 1 })).toBe(input);
+    expect(await cleanMcpResult("mcp__diagnostics__logs", input, { ...opts, spec: "off" })).toBe(input);
+    expect(await cleanMcpResult("mcp__diagnostics__logs", input, { ...opts, holdout: 1 })).toBe(input);
     expect(mcpHeldOut({ ...opts, holdout: 0 })).toBe(false);
     expect(mcpHeldOut({ ...opts, holdout: 1 })).toBe(true);
     expect(readdirSync(opts.logsDir)).toEqual(["filter-stats.jsonl"]);
     expect(JSON.parse(readFileSync(join(opts.logsDir, "filter-stats.jsonl"), "utf8")).heldOut).toBe(true);
 });
 
-test("snapshots keep refs at both ends and name browser_find", () => {
+test("snapshots keep refs at both ends and name browser_find", async () => {
     const opts = options();
     const tree = Array.from({ length: 1800 }, (_, i) => `  - button "Open item ${i}" [ref=e${i}]`).join("\n");
     const under = result(tree.slice(0, 49_152));
-    expect(cleanMcpResult("mcp__web__browser_snapshot", under, opts)).toBe(under);
-    const output = textOf(cleanMcpResult("mcp__browser__browser_click", result(tree), opts));
+    expect(await cleanMcpResult("mcp__web__browser_snapshot", under, opts)).toBe(under);
+    const output = textOf(await cleanMcpResult("mcp__browser__browser_click", result(tree), opts));
     expect(output).toContain("[ref=e0]");
     expect(output).toContain("[ref=e1799]");
     expect(output).not.toContain("[ref=e900]");
@@ -117,11 +117,11 @@ test("snapshots keep refs at both ends and name browser_find", () => {
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(tree);
 });
 
-test("omitted errors survive; failed storage leaves the original", () => {
+test("omitted errors survive; failed storage leaves the original", async () => {
     const opts = options();
     const input = result(long.replace("line 400:", "fatal error at line 400:"));
-    expect(textOf(cleanMcpResult("mcp__device__run_command", input, opts))).toContain("fatal error at line 400:");
-    expect(cleanMcpResult("mcp__device__run_command", input, { ...opts, logsDir: "/dev/null/cannot-write" })).toBe(input);
+    expect(textOf(await cleanMcpResult("mcp__device__run_command", input, opts))).toContain("fatal error at line 400:");
+    expect(await cleanMcpResult("mcp__device__run_command", input, { ...opts, logsDir: "/dev/null/cannot-write" })).toBe(input);
 });
 
 test("the hook and the daemon's own door apply the same rule, without changing the result they were given", async () => {
@@ -146,14 +146,14 @@ test("a secret is masked before the result is cut and its original kept", async 
 
 test("the HTTP door cleans a device's result, unless the turn's own hook will", async () => {
     const opts = options();
-    expect(textOf(await throughDoor(long, { cleanOutput: true }, opts))).toBe(textOf(cleanMcpResult("mcp__devices__run_command", result(long), opts)));
+    expect(textOf(await throughDoor(long, { cleanOutput: true }, opts))).toBe(textOf(await cleanMcpResult("mcp__devices__run_command", result(long), opts)));
     expect(textOf(await throughDoor(long, { cleanOutput: false }, opts))).toBe(long);
 });
 
-test("MCP retention saves a complete original beyond the shell per-file ceiling", () => {
+test("MCP retention saves a complete original beyond the shell per-file ceiling", async () => {
     const opts = options();
     const original = `start\n${"x".repeat(2_100_000)}\nend`;
-    const output = cleanMcpResult("mcp__diagnostics__logs", result(original), opts);
+    const output = await cleanMcpResult("mcp__diagnostics__logs", result(original), opts);
     expect(textOf(output)).toContain("retrieve-output");
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(original);
 });
@@ -193,10 +193,10 @@ test("a small-window turn's door cuts a result under the default ceiling but ove
     expect(readFileSync(/retrieve-output (\S+)/u.exec(shown)?.[1] ?? "", "utf8")).toBe(output);
 });
 
-test("the held-out arm, a cleaner set without the cap and cleaners off still come back under the limit, with the handle", () => {
+test("the held-out arm, a cleaner set without the cap and cleaners off still come back under the limit, with the handle", async () => {
     for (const arm of [{ holdout: 1 }, { spec: "dedup,wide" }, { spec: "off" }]) {
         const opts = { ...options(), ...arm };
-        const shown = textOf(cleanMcpResult("mcp__devices__run_command", result(deviceOutput), opts));
+        const shown = textOf(await cleanMcpResult("mcp__devices__run_command", result(deviceOutput), opts));
         expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
         expect(shown).toContain(`full: retrieve-output ${join(opts.logsDir, "raw-output", "mcp-conversation-test.log")} [pattern]`);
         expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-conversation-test.log"), "utf8")).toBe(deviceOutput);

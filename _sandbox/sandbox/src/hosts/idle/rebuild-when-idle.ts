@@ -101,7 +101,7 @@ export const createRebuildWhenIdle = (deps: RebuildWhenIdleDeps): RebuildWhenIdl
         }
         wait.move(request, { ...request, phase: "rebuilding" });
         deps.logger.info({ host: request.host, hash: request.hash }, "rebuild when idle: nothing is in the way, the device rebuilds this sandbox now");
-        deps.restartResume.announce?.({ by: "daemon", host: request.host, action: "rebuild", reason: "environment rebuild the owner asked for, started once nothing was in flight" });
+        await deps.restartResume.announce?.({ by: "daemon", host: request.host, action: "rebuild", reason: "environment rebuild the owner asked for, started once nothing was in flight" });
         const { answered, failure } = await followed(askedRestart(deps.restartResume, now(), deps.relay(request.host, { op: "rebuild", slug, hash: request.hash })));
         if (answered) {
             settle(request, failure);

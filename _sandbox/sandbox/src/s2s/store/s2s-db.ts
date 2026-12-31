@@ -17,6 +17,10 @@ import { defineStep } from "../../store/evolution/state-steps.js";
 // its own: read out of the envelope, one file of a few hundred bytes meant opening every other file sent with it, over half a
 // second on the thread that serves every request (2026-12-23). With no at-rest key configured, values are stored as
 // they are, as every at-rest store does.
+//
+// Read and written on its file, unlike the conversations' database (store/memory/memory-database.ts): it keeps every
+// envelope, file and picture for good, so memory would hold them all for as long as the daemon runs, and it promises that
+// what was deleted is zeroed in the file and gone from its log, which a file written from memory a moment later is not yet.
 
 // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
 export const s2sDbPath = (historyRoot: string): string => join(historyRoot, "s2s.db");

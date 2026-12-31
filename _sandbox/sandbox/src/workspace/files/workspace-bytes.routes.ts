@@ -94,7 +94,7 @@ const uploadTarget = async (
     if (resolved.kind === "controlPlane") {
         return { error: "not found", status: 404 };
     }
-    if (insideArchive(root, relPath ?? "")) {
+    if (await insideArchive(root, relPath ?? "")) {
         return { error: "an archive's contents are read-only; extract it to change them", status: 400 };
     }
     if (!fenceOpens(fence, relPath ?? "") || !fenceOpens(fence, resolved.realRel)) {

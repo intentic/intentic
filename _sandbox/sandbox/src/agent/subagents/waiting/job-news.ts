@@ -124,13 +124,13 @@ const cleanRunning = (lines: readonly string[], command: string): readonly strin
 
 // The mark just past what the early return showed: tmux-run writes the capture's size as it returns (`shown`), cut back to
 // the last whole line, which is said again rather than lost. The capture's start where it wrote none.
-const shownMarkOf = (dir: string): OutputMark => {
+const shownMarkOf = async (dir: string): Promise<OutputMark> => {
     try {
-        const offset = Number(readRunFile(dir, SHOWN_FILE).text.trim());
+        const offset = Number((await readRunFile(dir, SHOWN_FILE)).text.trim());
         if (!Number.isInteger(offset) || offset <= 0) {
             return captureStart(dir);
         }
-        const head = readRunFileAt(dir, OUTPUT_FILE, 0, offset).data;
+        const head = (await readRunFileAt(dir, OUTPUT_FILE, 0, offset)).data;
         const cut = head.lastIndexOf(10) + 1;
         return { path: captureStart(dir).path, offset: cut, lines: newlines(head, cut) };
     } catch {
@@ -143,9 +143,9 @@ const shownMarkOf = (dir: string): OutputMark => {
 export const SHOWN_FILE = "shown";
 
 // Whether the capture can be read at all: one that cannot is said as the elapsed time alone.
-const readable = (dir: string): boolean => {
+const readable = async (dir: string): Promise<boolean> => {
     try {
-        readRunFileAt(dir, OUTPUT_FILE, 0, 0);
+        await readRunFileAt(dir, OUTPUT_FILE, 0, 0);
         return true;
     } catch {
         // a capture swept or never written is exactly what this asks
@@ -202,7 +202,7 @@ interface WakePlan {
  * the conversation moves, undefined once it stopped.
  */
 export interface JobNews {
-    readonly wake: (now: number) => number | typeof HELD | undefined;
+    readonly wake: (now: number) => Promise<number | typeof HELD | undefined>;
     readonly stop: () => void;
 }
 
@@ -218,7 +218,8 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
     }
     const filedIn = run.id;
     const clean = deps.clean ?? cleanRunning;
-    let mark = shownMarkOf(job.dir);
+    // Read with the first news: what the early return showed stands beside the capture for as long as the capture does.
+    let mark: OutputMark | undefined;
     let stopped = false;
     // The tool calls in flight when the last news went: until each has its result, that news is still on its way.
     let carriers: readonly string[] = [];
@@ -249,21 +250,28 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
         return flying.length === 0 || carriers.some((id) => flying.includes(id));
     };
     // From the farther of its own mark and the last look a wait filed on the same capture.
-    const readFrom = (): OutputMark => {
+    const readFrom = (own: OutputMark): OutputMark => {
         const look = outputLookOf(actors, job);
-        return look !== undefined && look.path === mark.path && look.offset > mark.offset ? look : mark;
+        return look !== undefined && look.path === own.path && look.offset > own.offset ? look : own;
     };
-    const say = (at: number, forced: boolean): boolean | undefined => {
+    // What was printed since, or undefined for a capture that cannot be read.
+    const readNew = async (): Promise<OutputRead | undefined> => {
+        if (!(await readable(job.dir))) {
+            return undefined;
+        }
+        mark ??= await shownMarkOf(job.dir);
+        return readOutputOn(job.dir, readFrom(mark), { last: NEWS_LINES });
+    };
+    const say = (read: OutputRead | undefined, at: number, forced: boolean): boolean | undefined => {
         const news: JobNewsFields = {
             job: jobHandle(actors, job),
             label: job.label,
             elapsed: briefDuration(Math.round((at - job.startedAt) / 1000)),
             waiting: jobInputWait(job)?.program,
         };
-        if (!readable(job.dir)) {
+        if (read === undefined) {
             return forced ? steerTurn(actors, job.conversationId, { text: jobNewsPrompt(news), voice: "sandbox" }) : undefined;
         }
-        const read = readOutputOn(job.dir, readFrom(), { last: NEWS_LINES });
         if (read.bytes === 0 && !forced) {
             return undefined;
         }
@@ -277,19 +285,30 @@ export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): J
         }
         return said;
     };
-    const wake = (at: number): number | typeof HELD | undefined => {
+    // What keeps a wake from saying anything, asked before its output is read and again once it was: a wait may have
+    // parked, or the turn ended, in between.
+    const barred = (at: number): { readonly answer: number | typeof HELD | undefined } | undefined => {
         if (stopped || !live()) {
             stopped = true;
-            return undefined;
+            return { answer: undefined };
         }
         if (at < plan.at) {
-            return plan.at;
+            return { answer: plan.at };
         }
-        if (held()) {
-            return HELD;
+        return held() ? { answer: HELD } : undefined;
+    };
+    const wake = async (at: number): Promise<number | typeof HELD | undefined> => {
+        const before = barred(at);
+        if (before !== undefined) {
+            return before.answer;
+        }
+        const read = await readNew();
+        const since = barred(at);
+        if (since !== undefined) {
+            return since.answer;
         }
         const forced = plan.byGap || (plan.byCacheAt !== undefined && deps.cacheClock(job.conversationId)?.at === plan.byCacheAt);
-        const said = say(at, forced);
+        const said = say(read, at, forced);
         if (said === false) {
             // No steerable turn took the words: the runtime takes none mid-turn, or the turn is closing.
             stopped = true;
@@ -341,15 +360,17 @@ const followJobNews = (deps: JobNewsDeps, job: BackgroundJob): void => {
                 }
                 unhear?.();
                 unhear = undefined;
-                setImmediate(() => next(news.wake(Date.now())));
+                setImmediate(look);
             });
             return;
         }
         // allow(product-polling): a schedule, not a look for a change: news each time the job has run twice as long, at most five minutes apart and before the prompt cache lapses (nextWake).
-        timer = setTimeout(() => next(news.wake(Date.now())), Math.max(0, answer - Date.now()));
+        timer = setTimeout(look, Math.max(0, answer - Date.now()));
         timer.unref();
     };
-    next(news.wake(Date.now()));
+    // A look never rejects: what it reads answers for a file it cannot.
+    const look = (): void => void news.wake(Date.now()).then(next);
+    look();
 };
 
 // The clock a conversation's cache keeps: the TTL its last measured request was written under, from the later of that

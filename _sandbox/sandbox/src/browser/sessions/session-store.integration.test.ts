@@ -26,11 +26,11 @@ const tempRoot = (): string => mkdtempSync(join(tmpdir(), "browser-sess-"));
 
 test("accounts of the same site connect, and disconnect, independently", async () => {
     const root = tempRoot();
-    expect(hasSession(root, "reddit-work")).toBe(false);
+    expect(await hasSession(root, "reddit-work")).toBe(false);
     await markConnected(root, "reddit-work");
-    expect(hasSession(root, "reddit-work")).toBe(true);
+    expect(await hasSession(root, "reddit-work")).toBe(true);
     // Not born connected off the first account's login.
-    expect(hasSession(root, "reddit-personal")).toBe(false);
+    expect(await hasSession(root, "reddit-personal")).toBe(false);
 
     await markConnected(root, "reddit-personal");
     await writeFile(passkeyPath(root, "reddit-work"), JSON.stringify({ credentials: [] }));
@@ -38,9 +38,9 @@ test("accounts of the same site connect, and disconnect, independently", async (
 
     // Disconnecting one leaves the other signed in, passkey included.
     await clearSession(root, "reddit-work");
-    expect(hasSession(root, "reddit-work")).toBe(false);
+    expect(await hasSession(root, "reddit-work")).toBe(false);
     expect(existsSync(passkeyPath(root, "reddit-work"))).toBe(false);
-    expect(hasSession(root, "reddit-personal")).toBe(true);
+    expect(await hasSession(root, "reddit-personal")).toBe(true);
     expect(existsSync(passkeyPath(root, "reddit-personal"))).toBe(true);
 });
 
@@ -122,9 +122,9 @@ test("clearMarker disconnects one entry without touching the shared profile", as
     await writeFile(passkeyPath(root, "main"), JSON.stringify({ credentials: [] }));
 
     await clearMarker(root, "reddit-main");
-    expect(hasSession(root, "reddit-main")).toBe(false);
-    expect(hasSession(root, "main")).toBe(true);
-    expect(hasSession(root, "x-main")).toBe(true);
+    expect(await hasSession(root, "reddit-main")).toBe(false);
+    expect(await hasSession(root, "main")).toBe(true);
+    expect(await hasSession(root, "x-main")).toBe(true);
     expect(existsSync(passkeyPath(root, "main"))).toBe(true);
 });
 

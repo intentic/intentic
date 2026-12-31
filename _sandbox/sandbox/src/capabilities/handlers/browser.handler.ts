@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import { pathExists } from "@intentic/base/fs";
 import type { BrowserConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { clearMarker, clearSession, hasSession, moveMarker, moveSession } from "../../browser/sessions/session-store.js";
 import { packFragment } from "../../image/packs.js";
@@ -13,12 +14,12 @@ import { browserUrls, contributionKey, contributionRegistry, hostOf } from "../c
 
 // True only if the whole browser pack (Chromium, Xvfb, ffmpeg, xdotool) is present: a half-present pack is unusable,
 // not merely reduced. Exported for the identity handler, which shares this machinery.
-export const browserPackInstalled = (): boolean => {
-    if (!["/usr/bin/Xvfb", "/usr/bin/ffmpeg", "/usr/bin/xdotool"].every((tool) => existsSync(tool))) {
+export const browserPackInstalled = async (): Promise<boolean> => {
+    if ((await Promise.all(["/usr/bin/Xvfb", "/usr/bin/ffmpeg", "/usr/bin/xdotool"].map(pathExists))).includes(false)) {
         return false;
     }
     try {
-        return readdirSync("/root/.cache/ms-playwright").some((entry) => entry.startsWith("chromium-"));
+        return (await readdir("/root/.cache/ms-playwright")).some((entry) => entry.startsWith("chromium-"));
     } catch {
         return false;
     }
@@ -100,10 +101,10 @@ export const browserHandler: CapabilityHandler = {
         if (!accountSkillNames(await ctx.files.read(loadedSkillFile(ctx.workspace.root, group.name)), id)) {
             return { state: "inactive" };
         }
-        if (!browserPackInstalled()) {
+        if (!(await browserPackInstalled())) {
             return { state: "pending", detail: "rebuild the sandbox to finish browser setup (Environment entry)" };
         }
-        if (!hasSession(ctx.workspace.root, id)) {
+        if (!(await hasSession(ctx.workspace.root, id))) {
             return { state: "pending", detail: "log in to connect your account, or ask the agent to sign in for you" };
         }
         return { state: "active" };

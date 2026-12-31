@@ -30,6 +30,7 @@ const StampFile = z.object({ commit: Stamp, builtAt: Stamp }).catch({});
 
 const stamped = (): z.infer<typeof StampFile> => {
     try {
+        // allow(daemon-sync-io): one file of the image, read once and kept; the boot marker claims with it before anything is served
         return StampFile.parse(JSON.parse(readFileSync(join(packageRoot(import.meta.url), "dist", BUILD_INFO_FILE), "utf8")));
     } catch {
         // only an image build writes the stamp; a checkout without one, or a stamp it cannot read, is an unstamped build.

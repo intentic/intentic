@@ -98,10 +98,10 @@ const siteLabel = (config: BrowserConfig): string => {
 };
 
 // One account's roster line: what, where, signed-in state, and what it's for and when, to decide whether to reuse it.
-const accountLine = (root: string, capability: Capability): string => {
+const accountLine = async (root: string, capability: Capability): Promise<string> => {
     const config = capability.config as BrowserConfig;
     const notes = [
-        hasSession(root, capability.id) ? "signed in" : "not signed in yet",
+        (await hasSession(root, capability.id)) ? "signed in" : "not signed in yet",
         ...(config.purpose === undefined || config.purpose === "" ? [] : [config.purpose]),
         ...(config.openedAt === undefined || config.openedAt === "" ? [] : [`opened ${config.openedAt}`]),
     ];
@@ -477,24 +477,24 @@ export const accountsServer =
                         );
                         const identities = entries.filter((capability) => capability.kind === "identity");
                         const accounts = entries.filter((capability) => capability.kind === "browser");
-                        const sections = identities.map((identity) => {
+                        const sections = await Promise.all(identities.map(async (identity) => {
                             const config = identity.config as IdentityConfig;
                             const held = accounts.filter((account) => (account.config as BrowserConfig).identity === identity.id);
                             const head = `${identity.id} · ${config.email} · ${
-                                hasSession(deps.root, identity.id) ? "provider signed in" : "provider NOT signed in yet"
+                                (await hasSession(deps.root, identity.id)) ? "provider signed in" : "provider NOT signed in yet"
                             } · ${config.openAccounts === "on" ? "may open accounts" : "may NOT open accounts"}`;
                             // "no accounts yet" stated outright, not left as an absence.
                             return held.length === 0
                                 ? `${head}\n  no accounts yet`
-                                : [head, ...held.map((account) => accountLine(deps.root, account))].join("\n");
-                        });
+                                : [head, ...(await Promise.all(held.map((account) => accountLine(deps.root, account))))].join("\n");
+                        }));
                         // Accounts with no identity behind them: the owner's own hand-connected logins, listed
                         // regardless of origin.
                         const standalone = accounts.filter((account) => (account.config as BrowserConfig).identity === undefined);
                         const tail =
                             standalone.length === 0
                                 ? []
-                                : [["standalone accounts (no identity)", ...standalone.map((account) => accountLine(deps.root, account))].join("\n")];
+                                : [["standalone accounts (no identity)", ...(await Promise.all(standalone.map((account) => accountLine(deps.root, account))))].join("\n")];
                         const all = [...sections, ...tail];
                         const first = entries[0]?.id;
                         return ok(

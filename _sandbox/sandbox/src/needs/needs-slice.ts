@@ -4,9 +4,9 @@ import { opt } from "../opt.js";
 import { childActor } from "../auth/principal.js";
 import { turnOperates } from "../auth/scope/turn-reader.js";
 import { changeConnection, uninstallConnection } from "../hub/connection-install.js";
-import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 import { orgNeedRefusal } from "@intentic/sandbox-contract/policy/org-locks";
@@ -128,9 +128,9 @@ const usableNow = async (services: Services, capability: Capability): Promise<re
 
 // The repository an AGENTS.md on the main tree belongs to, and its path there: a top-level folder that is a repository
 // of its own (agentWorktrees.mainDir), else the workspace root's.
-const repoOfFile = (workspaceRoot: string, file: string): { readonly repo: string; readonly path: string } => {
+const repoOfFile = async (workspaceRoot: string, file: string): Promise<{ readonly repo: string; readonly path: string }> => {
     const [top = "", ...rest] = file.split("/");
-    return rest.length > 0 && existsSync(join(workspaceRoot, top, ".git")) ? { repo: top, path: rest.join("/") } : { repo: "root", path: file };
+    return rest.length > 0 && (await pathExists(join(workspaceRoot, top, ".git"))) ? { repo: top, path: rest.join("/") } : { repo: "root", path: file };
 };
 
 // An AGENTS.md on the main tree, through the escape guard: a path, or a symlinked folder, that leads out of the
@@ -147,7 +147,7 @@ const mainTreeFiles = (workspaceRoot: string, whole: NeedsSliceDeps["whole"]): I
         read: async (file) => readFile(await within(file), "utf8").catch(undefinedIfMissing),
         write: async (file, text, subject) => {
             const at = await within(file);
-            const { repo, path } = repoOfFile(workspaceRoot, file);
+            const { repo, path } = await repoOfFile(workspaceRoot, file);
             return versionedRepoWrite(whole(), repo, path, subject, () => writeFile(at, text));
         },
         // The root itself is no path inside it (resolveWithin), so it is named here.

@@ -13,7 +13,7 @@ let home: string;
 let hosts: string;
 let outside: string;
 const owner = process.getuid?.() ?? 0;
-const provision = (gitconfig: [string, string][] = []): void =>
+const provision = (gitconfig: [string, string][] = []): Promise<void> =>
     provisionAgentHome({ home, workspaceRoot: WORKSPACE_ROOT, gitconfig, sshHosts: hosts, owner });
 
 beforeEach(async () => {
@@ -32,7 +32,7 @@ test("a fresh HOME gets the session store links, retention, the restore mount po
     await writeFile(join(hosts, "box.pub"), "ssh-ed25519 AAAA box\n");
     await writeFile(join(hosts, "pw.pass"), "hunter2\n");
     await writeFile(join(hosts, "locked.key"), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
-    provision([["user.name", "Agent Owner"], ["credential.helper", "store"]]);
+    await provision([["user.name", "Agent Owner"], ["credential.helper", "store"]]);
     for (const name of SESSION_STATE) {
         expect(await readlink(join(home, ".claude", name))).toBe(`/work/.intentic/records/sessions/claude/${name}`);
     }
@@ -56,7 +56,7 @@ test("never writes through a link the agent left: each is replaced, and what it 
     await mkdir(join(home, ".ssh"));
     await symlink(outside, join(home, ".ssh", "intentic-hosts"));
     await symlink(target, join(home, ".ssh", "config"));
-    provision();
+    await provision();
     expect((await lstat(join(home, ".claude"))).isDirectory()).toBe(true);
     expect((await lstat(join(home, ".gitconfig"))).isFile()).toBe(true);
     expect((await lstat(join(home, ".ssh", "intentic-hosts"))).isDirectory()).toBe(true);
@@ -71,14 +71,14 @@ test("replaces a real directory where a store link belongs, keeps the agent's ow
     await mkdir(join(home, ".ssh", "intentic-hosts"), { recursive: true });
     await writeFile(join(home, ".ssh", "config"), "Host mine\n    HostName example.org\n");
     await writeFile(join(home, ".ssh", "intentic-hosts", "gone.conf"), "Host gone\n");
-    provision();
+    await provision();
     expect(await readlink(join(home, ".claude", "projects"))).toBe("/work/.intentic/records/sessions/claude/projects");
     expect(await readFile(join(home, ".ssh", "config"), "utf8")).toBe("Include intentic-hosts/*.conf\nHost mine\n    HostName example.org\n");
     expect(await readdir(join(home, ".ssh", "intentic-hosts"))).toEqual([]);
 });
 
-test("refuses a HOME that is not its expected owner's", () => {
-    expect(() => provisionAgentHome({ home, workspaceRoot: WORKSPACE_ROOT, gitconfig: [], sshHosts: hosts, owner: owner + 1 })).toThrow("agent HOME is not root's own on disk");
+test("refuses a HOME that is not its expected owner's", async () => {
+    await expect(provisionAgentHome({ home, workspaceRoot: WORKSPACE_ROOT, gitconfig: [], sshHosts: hosts, owner: owner + 1 })).rejects.toThrow("agent HOME is not root's own on disk");
 });
 
 test("the git config keeps identity, rewrites and drivers, drops credentials, includes and ssh commands, and quotes values", () => {

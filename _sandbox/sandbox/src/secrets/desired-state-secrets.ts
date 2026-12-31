@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import { SECRET_KEY_MAX, SECRET_KEY_RE } from "@intentic/sandbox-contract/schemas/secrets";
 import { z } from "zod";
 import type { SandboxSecrets } from "./sandbox-secrets.js";
@@ -50,7 +50,7 @@ export const moveDesiredStateSecrets = async (
     store: Pick<SandboxSecrets, "all" | "set">,
 ): Promise<MovedSecrets | undefined> => {
     const marker = join(historyRoot, "desired-state-secrets.moved");
-    if (existsSync(marker)) {
+    if (await pathExists(marker)) {
         return undefined;
     }
     const envPath = join(workspaceRoot, REPO, ENV_FILE);

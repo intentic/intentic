@@ -43,7 +43,7 @@ export const createPrivacySlice = ({ authRoot, workspaceRoot, capabilities, spea
     let textReader: Promise<TextReader | undefined> | undefined;
     return {
         privacyShield: createPrivacyShield({
-            policyStore: filePrivacyPolicy(join(authRoot, privacyShieldDocument.path), pin?.(async () => nerInstalled()), warn),
+            policyStore: filePrivacyPolicy(join(authRoot, privacyShieldDocument.path), pin?.(() => nerInstalled()), warn),
             vault: filePrivacyVault(join(authRoot, privacyVaultDocument.path)),
             ledger: filePrivacyLedger(join(workspaceRoot, privacyLedgerDocument.path)),
             // The pictures before masking hold what the vault holds, so they sit beside it rather than beside the log.
@@ -56,7 +56,7 @@ export const createPrivacySlice = ({ authRoot, workspaceRoot, capabilities, spea
             loopbackBase,
             // Loaded once, on the first request that asks for it: a sandbox that never does pays nothing.
             recognizer: () => (recognizer ??= loadRecognizer(undefined, warn)),
-            recognizerInstalled: async () => nerInstalled(),
+            recognizerInstalled: () => nerInstalled(),
             warn: (message) => warn(message, undefined),
         }),
         privacyLeaks: filePrivacyLeaks(join(authRoot, privacyLeaksDocument.path)),

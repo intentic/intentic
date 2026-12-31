@@ -93,7 +93,7 @@ const land = async (source: Volumes): Promise<{ target: Volumes; told: Record<st
         { items: bundleItems(held.index).map((item) => item.id), includeSecrets: true },
         BUNDLE_LIMIT,
         async (snapshot) => {
-            openConversationsDb(join(target.history, "conversations.db")).adopt(snapshot);
+            await openConversationsDb(join(target.history, "conversations.db")).adopt(snapshot);
         },
         async () => undefined,
     );

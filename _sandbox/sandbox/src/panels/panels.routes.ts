@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { STATE_DIR } from "@intentic/constants";
 import { panelsContract } from "@intentic/sandbox-contract/contracts/panels.contract";
 import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
@@ -67,15 +67,19 @@ const detectServers = async (
 };
 
 // Facts computed once so the browser never N+1-scans /work; each extension reads its own presence here.
-const contentFacts = (dir: string) => ({
-    directoryUi: existsSync(join(dir, STATE_DIR, "ui", "index.html")),
-    monorepo: existsSync(join(dir, "pnpm-workspace.yaml")) && existsSync(join(dir, "turbo.json")),
-    tests: testRunnerOf(dir) !== undefined,
-    userStories: existsSync(join(dir, USER_STORIES_DIR)),
-    docs: existsSync(join(dir, ARCHITECTURE_DIR)),
-});
+const contentFacts = async (dir: string) => {
+    const [directoryUi, workspaceFile, turbo, runner, userStories, docs] = await Promise.all([
+        pathExists(join(dir, STATE_DIR, "ui", "index.html")),
+        pathExists(join(dir, "pnpm-workspace.yaml")),
+        pathExists(join(dir, "turbo.json")),
+        testRunnerOf(dir),
+        pathExists(join(dir, USER_STORIES_DIR)),
+        pathExists(join(dir, ARCHITECTURE_DIR)),
+    ]);
+    return { directoryUi, monorepo: workspaceFile && turbo, tests: runner !== undefined, userStories, docs };
+};
 
-const NO_CONTENT: ReturnType<typeof contentFacts> = {
+const NO_CONTENT: Awaited<ReturnType<typeof contentFacts>> = {
     directoryUi: false,
     monorepo: false,
     tests: false,
@@ -121,7 +125,7 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                     // `launch` matters only until upstream serves or a window opens; the iframe or the window is the
                     // state after that, so no lingering "starting".
                     const launch =
-                        key !== undefined && upstream.state !== "serving" && opened.length === 0 ? services.processes.launchOf(key) : undefined;
+                        key !== undefined && upstream.state !== "serving" && opened.length === 0 ? await services.processes.launchOf(key) : undefined;
                     return {
                         repo,
                         hasPanel: plan !== undefined,
@@ -134,7 +138,7 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                         installed: plan?.installed ?? true,
                         // The workspace root is listed to be run, never as a folder extensions act on: their routes
                         // name a repository's folder, which the root has none of.
-                        ...(repo === ROOT_REPO ? NO_CONTENT : contentFacts(dir)),
+                        ...(repo === ROOT_REPO ? NO_CONTENT : await contentFacts(dir)),
                         // Each of these is there only when it applies.
                         ...opt("launch", launch),
                         ...opt("start", plan === undefined ? undefined : { from: plan.source, command: plan.shown }),
@@ -142,7 +146,7 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                         ...opt("port", port),
                         ...opt("previewUrl", url),
                         // Its run.json's sandbox targets are its apps; said only when it has some.
-                        ...opt("sandboxTargets", sandboxTargetsAt(dir).length === 0 ? undefined : (true as const)),
+                        ...opt("sandboxTargets", (await sandboxTargetsAt(dir)).length === 0 ? undefined : (true as const)),
                     };
                 }),
             );

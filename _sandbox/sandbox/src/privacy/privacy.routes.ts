@@ -83,7 +83,7 @@ const policySaver =
     async (input: PrivacyShieldPolicy): Promise<void> => {
         const shield = services.privacyShield;
         // The organisation's pins hold whatever is saved; a save that would undo one is refused with it named.
-        const pinned = await privacyPinRefusal(services.orgPolicy, input, async () => nerInstalled());
+        const pinned = await privacyPinRefusal(services.orgPolicy, input, () => nerInstalled());
         if (pinned !== undefined) {
             throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
         }

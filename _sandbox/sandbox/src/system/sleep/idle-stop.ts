@@ -113,7 +113,9 @@ const suspended = async (probes: IdleStopProbes, logger: Logger): Promise<boolea
 export const startIdleStop = (
     args: { minutes: number; logger: Logger },
     probes: IdleStopProbes,
-    stop: () => void = () => process.kill(process.pid, "SIGTERM"),
+    stop: () => void | Promise<void> = () => {
+        process.kill(process.pid, "SIGTERM");
+    },
 ): (() => void) => {
     const windowMs = args.minutes * 60 * 1000;
     let quietSince = Date.now();
@@ -175,7 +177,7 @@ export const startIdleStop = (
                 return;
             }
             disposed = true;
-            stop();
+            await stop();
         } finally {
             if (!stopping && wakeAt > 0) {
                 await probes.cancelSleep?.(personAt);

@@ -1,3 +1,4 @@
+import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { DisposeOutcome } from "@intentic/base/lifecycle";
 import type { Logger } from "pino";
@@ -29,6 +30,18 @@ export const tearDown = async (teardown: Teardown): Promise<string | undefined> 
         ...(unfinished > 0 ? [`${unfinished} still stopping after ${STOP_DEADLINE_MS} ms`] : []),
     ];
     return problems.length === 0 ? undefined : problems.join("; ");
+};
+
+// How long the last of the conversation database may take to reach the disk, after the teardown and with it still inside
+// netd's 25 s. What is owed past it is tried once more as the process exits (store/memory/memory-database.ts).
+const FLUSH_DEADLINE_MS = 5_000;
+
+// Puts on disk what the stops themselves wrote, and says so when the disk did not take it in time. Never throws.
+export const flushLast = async (database: { readonly flushed: () => Promise<void> } | undefined, logger: Pick<Logger, "error">): Promise<void> => {
+    const problem = await within(async () => await database?.flushed(), FLUSH_DEADLINE_MS, `not done after ${FLUSH_DEADLINE_MS} ms`, { unref: true }).catch(errorMessage);
+    if (problem !== undefined) {
+        logger.error({ detail: problem }, "shutdown: the disk had not taken every write to the conversation database");
+    }
 };
 
 // Why this stop: the signal that asked for it, or what the daemon itself is stopping for (written as the restart

@@ -103,11 +103,12 @@ export const fakeCastd = (overrides: Partial<CastdDeps> = {}): FakeCastd => {
             }
         },
         pids: {
-            read: (path) => pidFiles.get(path),
-            write: (path, pid) => pidFiles.set(path, pid),
-            remove: (path) => pidFiles.delete(path),
+            read: async (path) => pidFiles.get(path),
+            write: async (path, pid) => void pidFiles.set(path, pid),
+            remove: async (path) => void pidFiles.delete(path),
         },
-        mediaKey: () => ({ key: FAKE_KEY, path: "/fake/cast/key" }),
+        mediaKey: async () => ({ key: FAKE_KEY, path: "/fake/cast/key" }),
+        openLog: async () => ({ fd: -1, close: async () => undefined }),
         recordDir: "/fake/recordings",
         droppedAt: () => 0,
         log: (_fields: LogFields, message) => logs.push(message),

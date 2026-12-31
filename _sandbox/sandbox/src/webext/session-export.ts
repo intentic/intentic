@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { errorMessage } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { WebExtCookie } from "@intentic/sandbox-contract/schemas/webext";
 import { type ChromiumCookie, SESSION_COOKIE } from "./session-import.js";
@@ -52,11 +52,11 @@ export const exportBrowserSession = async (
     }
     try {
         const { chromium } = await import("playwright").catch(() => ({ chromium: undefined }));
-        if (chromium === undefined || !existsSync(chromium.executablePath())) {
+        if (chromium === undefined || !(await pathExists(chromium.executablePath()))) {
             return { ok: false, message: `This sandbox has no browser installed yet, so there is no session in it to lend.` };
         }
         const dir = await launchSessionDir(context.workspaceRoot, owner);
-        if (!existsSync(dir)) {
+        if (!(await pathExists(dir))) {
             return { ok: false, message: `"${request.account}" has no browser profile yet: sign it in first.` };
         }
         // Reads through Chromium rather than parsing the SQLite cookie jar by hand, which is encrypted with an

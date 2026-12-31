@@ -18,7 +18,7 @@ const minutes = `${String(BACKGROUND_WAIT_MS / 60_000)} minutes`;
 export const HANDED_BACK = `Your turn waited ${minutes} on this background command after its own work ended, the longest it waits on one, so the sandbox took the command over instead of stopping it.`;
 
 /** Asks the pane commands of a turn's shells back as jobs; none where its shell is not routed through a pane. */
-export const handBack = (route: ShellRoute | undefined): readonly string[] => route?.release(HANDED_BACK) ?? [];
+export const handBack = async (route: ShellRoute | undefined): Promise<readonly string[]> => (await route?.release(HANDED_BACK)) ?? [];
 
 // Why the turn let go of its shells: its wait on them ran out, or it ended first (stopped, failed, timed out).
 type LeftBecause = "waited" | "cut";

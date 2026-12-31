@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
-import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
+import { readJsonMarker } from "../../store/plain-files/json-marker.js";
 
 /* THE FIRST TURN A PERSON GOT DONE HERE (2026-11-26). The platform's funnel counted a sandbox as activated once its
  * daemon announced, which says a container came up, not that anybody got anything done in it, and product analytics
@@ -42,11 +42,11 @@ export const firstTurnDocument = defineDocument({
 export const firstTurnCounts = (settled: DomainEventMap["run.settled"]): boolean =>
     spokenByPerson(settled.speaker) && settled.errand === undefined && settled.failure === undefined && settled.stopped !== true;
 
-// The recorded moment, for the announce, which goes out at boot before anything is awaited: read through the document's
-// own schema without waiting, as the takeover marker beside it is. Undefined before one is recorded, for a daemon with no
-// history volume (a headless run's), and for a file that cannot be read.
-export const readFirstTurnNow = (historyRoot: string): number | undefined =>
-    historyRoot === "" ? undefined : readJsonMarkerSync(join(historyRoot, firstTurnDocument.path), firstTurnDocument.schema)?.at;
+// The recorded moment, for the announce: read through the document's own schema, as the takeover marker beside it is.
+// Undefined before one is recorded, for a daemon with no history volume (a headless run's), and for a file that cannot
+// be read.
+export const readFirstTurn = async (historyRoot: string): Promise<number | undefined> =>
+    historyRoot === "" ? undefined : (await readJsonMarker(join(historyRoot, firstTurnDocument.path), firstTurnDocument.schema))?.at;
 
 // Records `at` unless a moment is already recorded; answers whether this call recorded it.
 const recordFirstTurn = async (historyRoot: string, at: number): Promise<boolean> => {
@@ -70,11 +70,11 @@ interface FirstTurnDeps {
     readonly now?: () => number;
 }
 
-// The `run.settled` listener that records the first run that counts. Once one is known, read at boot or recorded since,
-// every later run costs a flag. One that could not be written is tried again at the next run that counts.
+// The `run.settled` listener that records the first run that counts. Once one is known, found on file by the first run
+// after a boot or recorded since, every later run costs a flag. One that could not be written is tried again at the next run that counts.
 export const firstTurnRecorder = (deps: FirstTurnDeps): ((settled: DomainEventMap["run.settled"]) => Promise<void>) => {
     const now = deps.now ?? Date.now;
-    let known = deps.historyRoot === "" || readFirstTurnNow(deps.historyRoot) !== undefined;
+    let known = deps.historyRoot === "";
     return async (settled) => {
         if (known || !firstTurnCounts(settled)) {
             return;

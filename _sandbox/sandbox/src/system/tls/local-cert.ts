@@ -1,5 +1,5 @@
 import { createPrivateKey, generateKeyPairSync, type KeyObject, X509Certificate } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import type { Config } from "../../env.config.js";
@@ -31,11 +31,11 @@ const pathsFor = (config: Config): { dir: string; cert: string; key: string; acc
 
 // Certificate on disk if it still has life and matches `hostname`; undefined means whatever it was issued for, since
 // boot must not wait on the network to serve TLS it already has.
-const readUsable = (config: Config, hostname: string | undefined, now: number): LocalCertificate | undefined => {
+const readUsable = async (config: Config, hostname: string | undefined, now: number): Promise<LocalCertificate | undefined> => {
     const paths = pathsFor(config);
     try {
-        const certificate = readFileSync(paths.cert, "utf8");
-        const privateKey = readFileSync(paths.key, "utf8");
+        const certificate = await readFile(paths.cert, "utf8");
+        const privateKey = await readFile(paths.key, "utf8");
         const parsed = new X509Certificate(certificate);
         if (Date.parse(parsed.validTo) - now < RENEW_BEFORE_MS) {
             return undefined;
@@ -53,15 +53,15 @@ const readUsable = (config: Config, hostname: string | undefined, now: number): 
 };
 
 // Reused across issuances, so the CA sees one account per sandbox, not a new registration each renewal.
-const accountKeyOf = (config: Config): KeyObject => {
+const accountKeyOf = async (config: Config): Promise<KeyObject> => {
     const paths = pathsFor(config);
     try {
-        return createPrivateKey(readFileSync(paths.account, "utf8"));
+        return createPrivateKey(await readFile(paths.account, "utf8"));
     } catch {
         // allow(crypto-primitives): the loopback certificate's ACME account key: ACME's JWS is ES256, which the CA fixes
         const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-        mkdirSync(paths.dir, { recursive: true });
-        writeFileSync(paths.account, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), { mode: 0o600 });
+        await mkdir(paths.dir, { recursive: true });
+        await writeFile(paths.account, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), { mode: 0o600 });
         return privateKey;
     }
 };
@@ -99,7 +99,7 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
     if (hostname === undefined) {
         return undefined;
     }
-    const existing = readUsable(config, hostname, Date.now());
+    const existing = await readUsable(config, hostname, Date.now());
     if (existing !== undefined) {
         return existing;
     }
@@ -109,7 +109,7 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
     logger.info({ hostname }, "requesting the loopback certificate");
     const { certificate } = await obtainCertificate({
         directoryUrl: config.acmeDirectoryUrl === "" ? LETS_ENCRYPT_DIRECTORY : config.acmeDirectoryUrl,
-        accountKey: accountKeyOf(config),
+        accountKey: await accountKeyOf(config),
         certificateKey,
         hostnames: [hostname],
         publishChallenge: async (_recordName, value) => void (await relayChallenge(config, value)),
@@ -118,19 +118,19 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
         warn: (message) => logger.warn({ hostname }, `loopback certificate: ${message}`),
     });
     const privateKey = certificateKey.export({ type: "pkcs8", format: "pem" }).toString();
-    mkdirSync(paths.dir, { recursive: true });
+    await mkdir(paths.dir, { recursive: true });
     // Key first, and 0600: a cert without its key is useless, but the reverse risks a mismatched concurrent read.
-    writeFileSync(paths.key, privateKey, { mode: 0o600 });
-    writeFileSync(paths.cert, certificate);
+    await writeFile(paths.key, privateKey, { mode: 0o600 });
+    await writeFile(paths.cert, certificate);
     logger.info({ hostname }, "loopback certificate issued");
     return { hostname, certificate, privateKey };
 };
 
 // Whatever is already on disk, without waiting on the network: issuance is slow, and the listener must be up long
 // before a CA validates. `onIssued` hands the listener whatever issuance later produces.
-export const readLocalCertificate = (config: Config): LocalCertificate | undefined =>
+export const readLocalCertificate = async (config: Config): Promise<LocalCertificate | undefined> =>
     // No name to check on purpose: the authoritative one is the platform's, not worth a network wait at boot.
-    readUsable(config, undefined, Date.now());
+    await readUsable(config, undefined, Date.now());
 
 // Keeps the certificate fresh in the background, daily once issued and sooner if not; never rejects, so a failure just
 // means plain HTTP. `onIssued` fires for every certificate this is satisfied with, including one already on disk.

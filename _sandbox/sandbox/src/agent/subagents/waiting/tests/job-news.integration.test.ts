@@ -1,11 +1,12 @@
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
-import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { type LiveRun, RUNS } from "../../../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
-import { type BackgroundJob, openBackgroundJob, settledBackgroundJobs } from "../../../tools/jobs/background-jobs.js";
+import { type BackgroundJob, settledBackgroundJobs } from "../../../tools/jobs/background-jobs.js";
+import { openJobNow } from "../../../tools/jobs/background-jobs.testing.js";
 import { openSpawnedChild, resetSubagents, settleSpawnedChild } from "../../subagents.js";
 import {
     CACHE_MARGIN_MS,
@@ -60,7 +61,7 @@ const stage = (conversationId: string, options: { readonly out?: string; readonl
             return true;
         },
     };
-    const job = openBackgroundJob({ conversationId, profile: {}, conversations: fleet }, { command: "pnpm test", session: `agent-${conversationId}`, description: "Run the tests" });
+    const job = openJobNow({ conversationId, profile: {}, conversations: fleet }, { command: "pnpm test", session: `agent-${conversationId}`, description: "Run the tests" });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }
@@ -114,57 +115,57 @@ describe("the schedule", () => {
         expect(cacheLeftMs(undefined, now)).toBe(Number.POSITIVE_INFINITY);
     });
 
-    it("a wake the cache pulled forward says so even with nothing new, unless a request warmed the cache since", () => {
+    it("a wake the cache pulled forward says so even with nothing new, unless a request warmed the cache since", async () => {
         let clock: CacheClock | undefined;
         const { news, steered, at, rows } = stage("conv-news-cache", { clock: () => clock });
         // Armed at filing with no clock: its first wake is paced, at 40 s. Then the clock says the cache lapses at 100 s.
         clock = { at: at(0), ttlMs: 100_000 };
-        expect(news.wake(at(40_000))).toBe(at(100_000 - CACHE_MARGIN_MS));
+        expect(await news.wake(at(40_000))).toBe(at(100_000 - CACHE_MARGIN_MS));
         expect(steered).toEqual([]);
-        expect(news.wake(at(70_000))).toBe(at(140_000));
+        expect(await news.wake(at(70_000))).toBe(at(140_000));
         expect(steered).toEqual([expect.stringContaining("(no new output)")]);
         // Pulled forward again by the clock as it stands, then a request warms the cache: the wake goes back to paced.
         nextCall(rows, "tu-2");
         clock = { at: at(100_000), ttlMs: 100_000 };
-        expect(news.wake(at(140_000))).toBe(at(200_000 - CACHE_MARGIN_MS));
+        expect(await news.wake(at(140_000))).toBe(at(200_000 - CACHE_MARGIN_MS));
         clock = { at: at(165_000), ttlMs: 100_000 };
-        news.wake(at(170_000));
+        await news.wake(at(170_000));
         expect(steered).toHaveLength(1);
     });
 });
 
 describe("what a piece of news says", () => {
-    it("only what was printed since the agent last saw the output, with the elapsed time, as the sandbox's words", () => {
+    it("only what was printed since the agent last saw the output, with the elapsed time, as the sandbox's words", async () => {
         const { job, news, steered, rows, out, at } = stage("conv-news-unseen", { out: "compiling a\ncompiling b\n", shown: true });
         appendFileSync(out, "test 1 ok\ntest 2 ok\n");
-        expect(news.wake(at(40_000))).toBe(at(80_000));
+        expect(await news.wake(at(40_000))).toBe(at(80_000));
         expect(steered).toHaveLength(1);
         expect(steered[0]).toBe(
             `[sandbox: background job ${job.id} ("Run the tests") still running after 40s; automatic progress, not the user's words]\ntest 1 ok\ntest 2 ok`,
         );
         nextCall(rows, "tu-2");
         appendFileSync(out, "test 3 ok\n");
-        news.wake(at(80_000));
+        await news.wake(at(80_000));
         expect(steered[1]).toContain("test 3 ok");
         expect(steered[1]).not.toContain("test 1 ok");
     });
 
-    it("skips a paced wake with nothing new, and says `(no new output)` at the five-minute cap", () => {
+    it("skips a paced wake with nothing new, and says `(no new output)` at the five-minute cap", async () => {
         const { news, steered, at } = stage("conv-news-quiet");
-        let next = news.wake(at(40_000));
+        let next = await news.wake(at(40_000));
         while (next !== undefined && next !== HELD && next < at(620_000)) {
-            next = news.wake(next);
+            next = await news.wake(next);
         }
         expect(steered).toEqual([]);
         expect(next).toBe(at(620_000));
-        news.wake(at(620_000));
+        await news.wake(at(620_000));
         expect(steered).toEqual([expect.stringMatching(/still running after 10m; .*\]\n\(no new output\)$/u)]);
     });
 
-    it("keeps the last lines within the bound and says how many earlier ones it left in the capture", () => {
+    it("keeps the last lines within the bound and says how many earlier ones it left in the capture", async () => {
         const { job, news, steered, out, at } = stage("conv-news-long");
         appendFileSync(out, Array.from({ length: 200 }, (_, line) => `line ${String(line).padStart(3, "0")} ${"x".repeat(40)}\n`).join(""));
-        news.wake(at(40_000));
+        await news.wake(at(40_000));
         const [header, first, ...rest] = (steered[0] ?? "").split("\n");
         expect(header).toContain("still running after 40s");
         expect(first).toMatch(new RegExp(`^… \\d+ earlier new lines in ${join(job.dir, "out")}$`, "u"));
@@ -179,22 +180,22 @@ describe("when nothing is said", () => {
         appendFileSync(out, "progress\n");
         const parked = new AbortController();
         const onJob = waitForWork(fleet, job.conversationId, { target: job.id, until: ["finished"], timeoutMs: 30_000, signal: parked.signal });
-        expect(news.wake(at(40_000))).toBe(HELD);
+        expect(await news.wake(at(40_000))).toBe(HELD);
         parked.abort();
         await onJob;
         openSpawnedChild({ conversationId: job.conversationId, conversations: fleet, subagentsDir: undefined }, { id: "sub-news", description: "port it" });
         const other = new AbortController();
         const onChild = waitForWork(fleet, job.conversationId, { target: "sub-news", until: ["finished"], timeoutMs: 30_000, signal: other.signal });
-        expect(news.wake(at(45_000))).toBe(HELD);
+        expect(await news.wake(at(45_000))).toBe(HELD);
         expect(steered).toEqual([]);
         other.abort();
         await onChild;
         settleSpawnedChild(fleet, "sub-news", { status: "completed", report: "ported" });
-        news.wake(at(50_000));
+        await news.wake(at(50_000));
         expect(steered).toEqual([expect.stringContaining("progress")]);
     });
 
-    it("while no tool call is in flight, and not twice behind the same call", () => {
+    it("while no tool call is in flight, and not twice behind the same call", async () => {
         const { news, steered, rows, out, at } = stage("conv-news-flight");
         appendFileSync(out, "one\n");
         const call = rows[0]?.tools?.[0];
@@ -202,35 +203,35 @@ describe("when nothing is said", () => {
             throw new Error("no call staged");
         }
         call.status = "completed";
-        expect(news.wake(at(40_000))).toBe(HELD);
+        expect(await news.wake(at(40_000))).toBe(HELD);
         call.status = "in_progress";
-        news.wake(at(45_000));
+        await news.wake(at(45_000));
         expect(steered).toHaveLength(1);
         appendFileSync(out, "two\n");
-        expect(news.wake(at(90_000))).toBe(HELD);
+        expect(await news.wake(at(90_000))).toBe(HELD);
         nextCall(rows, "tu-2");
-        news.wake(at(95_000));
+        await news.wake(at(95_000));
         expect(steered).toHaveLength(2);
     });
 
-    it("once the job exited: its end is the exit path's to report", () => {
+    it("once the job exited: its end is the exit path's to report", async () => {
         const { job, news, steered, out, at } = stage("conv-news-exit");
         appendFileSync(out, "done\n");
         writeFileSync(join(job.dir, "status"), "0\n");
-        expect(news.wake(at(40_000))).toBeUndefined();
-        expect(news.wake(at(80_000))).toBeUndefined();
+        expect(await news.wake(at(40_000))).toBeUndefined();
+        expect(await news.wake(at(80_000))).toBeUndefined();
         expect(steered).toEqual([]);
     });
 
-    it("once the turn that filed it ended, or another run took its place", () => {
+    it("once the turn that filed it ended, or another run took its place", async () => {
         const ended = stage("conv-news-ended");
         appendFileSync(ended.out, "more\n");
         settledBackgroundJobs(fleet, ended.job.conversationId);
-        expect(ended.news.wake(ended.at(40_000))).toBeUndefined();
+        expect(await ended.news.wake(ended.at(40_000))).toBeUndefined();
         const replaced = stage("conv-news-replaced");
         appendFileSync(replaced.out, "more\n");
         fleet.holdings(RUNS).hold(replaced.job.conversationId, replaced.job.conversationId, unstubbed<LiveRun>("run", { id: "a-later-run", rows: replaced.rows, done: false, expired: () => false }));
-        expect(replaced.news.wake(replaced.at(40_000))).toBeUndefined();
+        expect(await replaced.news.wake(replaced.at(40_000))).toBeUndefined();
         expect([...ended.steered, ...replaced.steered]).toEqual([]);
     });
 });
@@ -251,7 +252,7 @@ describe("the follower of a filed job", () => {
                 return true;
             },
         };
-        const job = openBackgroundJob({ conversationId, profile: {}, conversations: fleet }, { command: "pnpm build", session: `agent-${conversationId}`, description: "Build" });
+        const job = openJobNow({ conversationId, profile: {}, conversations: fleet }, { command: "pnpm build", session: `agent-${conversationId}`, description: "Build" });
         if (job === undefined) {
             throw new Error("the job dir could not be minted");
         }
@@ -270,6 +271,6 @@ describe("the follower of a filed job", () => {
         // The wait's own tool result is what the conversation hears next.
         fleet.send(conversationId, { kind: "jobs-shown", jobs: [] });
         await advanceTimersByTimeAsync(1);
-        expect(steered).toEqual([expect.stringContaining("compiling")]);
+        await waitFor(() => expect(steered).toEqual([expect.stringContaining("compiling")]), SETTLES);
     });
 });

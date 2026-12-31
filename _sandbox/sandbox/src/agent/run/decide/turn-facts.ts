@@ -33,6 +33,7 @@ import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import { routingFor } from "../../../conversations/registry/routing.js";
 import { type DeclaredWindow, servedEndpointModel, windowOf } from "../../prompt/window/context-budget.js";
 import { workspaceMapNote } from "@intentic/agent-context/workspace-map";
+import { refreshEgressFence } from "../../prompt/guidance/egress-fence.js";
 import { workspaceMemoryFiles, workspaceMemoryNote } from "../../prompt/workspace-memory.js";
 import { pinnedAccount } from "../../../conversations/registry/agents-store.js";
 import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
@@ -219,11 +220,11 @@ const startOf = (context: TurnContext, premise: TurnPremise): string | undefined
     premise.startIn === undefined || premise.startIn === "" ? context.localCwd : resolveWithin(context.localCwd, premise.startIn);
 
 // A refused start folder maps nothing and reads rules from the root.
-const treeReads = (context: TurnContext, premise: TurnPremise): Pick<AdmittedTurnFacts, "memoryNote" | "mapNote"> => {
+const treeReads = async (context: TurnContext, premise: TurnPremise): Promise<Pick<AdmittedTurnFacts, "memoryNote" | "mapNote">> => {
     const root = context.localCwd;
     const start = startOf(context, premise);
     return {
-        memoryNote: workspaceMemoryNote({ root, cwd: start ?? root }),
+        memoryNote: await workspaceMemoryNote({ root, cwd: start ?? root }),
         mapNote: premise.send.map && start !== undefined ? workspaceMapNote({ root, cwd: start }) : undefined,
     };
 };
@@ -485,9 +486,11 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     const landingChecksNote = premise.send.landingChecks && turnChecks ? LANDING_CHECKS_NOTE : undefined;
     const card = premise.role.role;
     // Only a card that asked for its own prompt is read, so an ordinary turn pays nothing for it.
-    const [rolePrompt, childNote] = await Promise.all([
+    const [rolePrompt, childNote, treeNotes] = await Promise.all([
         card?.systemPromptMode === "custom" ? readRolePrompt(services.workspace.root, card.id) : Promise.resolve(undefined),
         childNoteOf(services, input, context, premise, { runtime, settings }),
+        treeReads(context, premise),
+        refreshEgressFence(),
     ]);
     return {
         root: services.workspace.root,
@@ -522,8 +525,8 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         accessCeiling,
         rolePrompt,
         landingChecksNote,
-        ...treeReads(context, premise),
-        sessionStore: services.agentWorktrees.sessionStore(entry),
+        ...treeNotes,
+        sessionStore: await services.agentWorktrees.sessionStore(entry),
         copies: { history: services.config.historyRoot, auth: authRootOf(services.config) },
         proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
         ...opt("posture", guardrails.posture),

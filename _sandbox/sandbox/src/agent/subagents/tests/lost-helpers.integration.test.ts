@@ -16,7 +16,7 @@ const history: TranscriptRow[] = [{ role: "assistant", text: "", run: "cut-turn"
 
 const servicesAt = (store: string): Pick<Services, "agents" | "agentWorktrees" | "transcripts"> => ({
     agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
-    agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+    agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
     transcripts: unstubbed<Services["transcripts"]>("transcripts", { page: async () => transcriptPageOf(history) }),
 });
 

@@ -1,5 +1,4 @@
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { processIdentity, sameProcess, type ProcessIdentity } from "@intentic/base/proc-stat";
 import { pidsOf } from "../../seams/session-processes.js";
@@ -19,7 +18,7 @@ import { untilReady, watchEntry } from "../events/until-ready.js";
 import { ensureWindowSound } from "../media/cast-audio.js";
 import { castdDir } from "../media/castd.js";
 import { parseJsonWith } from "@intentic/base/json";
-import { readTextIfExists } from "@intentic/base/fs";
+import { pathExists, readTextIfExists } from "@intentic/base/fs";
 
 // The owner's own sign-in window: Chromium started as a plain process, with Playwright attached afterwards over CDP.
 // Not launchPersistentContext: X's sign-in risk check refused a Google sign-in from every Playwright-launched window
@@ -251,7 +250,7 @@ const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
 
 export const launchOwnerBrowser = async (playwright: typeof import("playwright"), asked: OwnerBrowserOptions): Promise<OwnerBrowser> => {
     const options: OwnerBrowserOptions = { ...asked, gpu: asked.gpu ?? windowGpu() };
-    if (!existsSync(options.executablePath)) {
+    if (!(await pathExists(options.executablePath))) {
         throw new Error("browser not installed, rebuild the sandbox (Environment card) first");
     }
     // A file a previous run left behind would name a port nobody answers on any more.

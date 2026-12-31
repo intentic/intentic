@@ -66,16 +66,16 @@ test("launchOf narrates a start: launching until the command is seen, starting w
     await panels.start("app", { ...SPEC, cwd: app });
     // A directory with no package.json (a Cargo crate) has nothing to install: its run is starting from the first sight.
     await panels.start("game", { command: "cargo run", cwd: mkdtempSync(join(tmpdir(), "launch-")) });
-    expect(panels.launchOf("app")).toBe("launching");
+    expect(await panels.launchOf("app")).toBe("launching");
     await advanceTimersByTimeAsync(2_000);
-    expect(panels.launchOf("app")).toBe("installing");
-    expect(panels.launchOf("game")).toBe("starting");
+    expect(await panels.launchOf("app")).toBe("installing");
+    expect(await panels.launchOf("game")).toBe("starting");
     cmd.set("panel-app", "zsh");
     await advanceTimersByTimeAsync(2_000);
-    expect(panels.launchOf("app")).toBe("exited");
+    expect(await panels.launchOf("app")).toBe("exited");
     // Not running at all, and a one-shot job, both answer nothing.
-    expect(panels.launchOf("site")).toBeUndefined();
+    expect(await panels.launchOf("site")).toBeUndefined();
     await panels.start("job", { ...SPEC, oneShot: true });
-    expect(panels.launchOf("job")).toBeUndefined();
+    expect(await panels.launchOf("job")).toBeUndefined();
     panels.stopAll();
 });

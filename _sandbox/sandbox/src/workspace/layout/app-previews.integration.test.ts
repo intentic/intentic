@@ -11,15 +11,15 @@ const MANIFEST: TemplateManifest = {
     templates: { api: { label: "API", description: "", instance: ["_apps/api"], previews: [API] } },
 };
 
-test("an app's spec names its real package, routes {port} to the variable it reads, and links its siblings' previews", () => {
+test("an app's spec names its real package, routes {port} to the variable it reads, and links its siblings' previews", async () => {
     const at = { repo: "shop", repoDir: "/work/shop", pkg: "@shop/admin-api", app: "admin-api", preview: API };
-    const spec = buildAppSpec({ ...at, zone: "z.dev", sandboxId: "abc123def456" });
+    const spec = await buildAppSpec({ ...at, zone: "z.dev", sandboxId: "abc123def456" });
     expect(spec.cwd).toBe("/work/shop");
     expect(spec.command).toContain("pnpm --filter @shop/admin-api dev");
     expect(spec.portEnv).toEqual(["API_PORT"]);
     expect(spec.env).toEqual({ WEB_ORIGIN: "https://preview-shop--web-abc123def456.z.dev" });
     // With no zone or sandbox id there is no address to give.
-    expect(buildAppSpec({ ...at, zone: undefined, sandboxId: undefined }).env["WEB_ORIGIN"]).toBe("");
+    expect((await buildAppSpec({ ...at, zone: undefined, sandboxId: undefined })).env["WEB_ORIGIN"]).toBe("");
 });
 
 // astro dev ignores the daemon-injected PORT and vite 403s an unrecognized preview Host, so a known framework is passed
@@ -32,7 +32,7 @@ test("the apps of a repo are its scaffolded instances and whatever else under _a
         "_apps/empty/": "",
         "_apps/site/package.json": JSON.stringify({ name: "@shop/site", scripts: { dev: "astro dev" }, dependencies: { astro: "^6" }, devDependencies: { vite: "^7" } }),
     });
-    expect(discoverApps(repo, MANIFEST).toSorted((left, right) => left.app.localeCompare(right.app))).toEqual([
+    expect((await discoverApps(repo, MANIFEST)).toSorted((left, right) => left.app.localeCompare(right.app))).toEqual([
         { app: "api", kind: "api", pkg: "@shop/api", preview: API },
         { app: "daemon", kind: undefined, pkg: "@shop/daemon", preview: { dev: "pnpm --filter {pkg} dev" } },
         { app: "site", kind: "astro", pkg: "@shop/site", preview: { dev: `pnpm --filter {pkg} dev --port "$PORT" --host --allowed-hosts` } },

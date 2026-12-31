@@ -62,14 +62,14 @@ test("remove refuses while accounts still name this identity, then tears the who
     await markConnected(root, "main");
 
     await expect(identityHandler.remove?.(ctx, "main", config())).rejects.toThrow(/reddit-main/);
-    expect(hasSession(root, "main")).toBe(true);
+    expect(await hasSession(root, "main")).toBe(true);
 
     // No account this time: removing the last identity takes the shared skill and session with it.
     const empty = tempCtx();
     await drain(identityHandler.apply(empty.ctx, "main", config()));
     await markConnected(empty.root, "main");
     await identityHandler.remove?.(empty.ctx, "main", config());
-    expect(hasSession(empty.root, "main")).toBe(false);
+    expect(await hasSession(empty.root, "main")).toBe(false);
     expect(await readWorkspaceFile(identitiesSkillPath(empty.root))).toBeUndefined();
 });
 

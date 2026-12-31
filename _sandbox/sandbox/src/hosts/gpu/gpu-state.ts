@@ -1,7 +1,5 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
-import { pathExists, writeFileAtomicSync } from "@intentic/base/fs";
+import { pathExists, queueOnFile, writeFileAtomic } from "@intentic/base/fs";
 import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../opt.js";
 import type { GpuPause } from "./gpu-pause.js";
@@ -106,11 +104,11 @@ export const gpuShellsAll = (): boolean => shellsAll;
 export const gpuShellPrefix = (here: () => boolean = gpuHere): string => (shellsAll && here() ? `${GPU_RUN_BIN} --if-available -- ` : "");
 
 /** Writes the state file whole (a reader never sees half of one) and remembers the shells mode. Never throws. */
-export const writeGpuState = (gpu: GpuNow, warn: (message: string) => void, path: string = gpuStateFile()): void => {
+export const writeGpuState = async (gpu: GpuNow, warn: (message: string) => void, path: string = gpuStateFile()): Promise<void> => {
     shellsAll = gpu.shells === "all";
     try {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileAtomicSync(path, gpuStateText(gpu), 0o644);
+        // One write after another, so the file ends on what was settled last.
+        await queueOnFile(path, () => writeFileAtomic(path, gpuStateText(gpu), 0o644));
     } catch (error) {
         warn(`gpu: the state gpu-run reads could not be written, so it runs as if nothing were paused: ${errorMessage(error)}`);
     }

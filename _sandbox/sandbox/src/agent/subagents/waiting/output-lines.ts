@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { serialLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import { OUTPUT_FILE } from "../../tools/jobs/job-files.js";
@@ -65,7 +66,7 @@ const NEWLINE = 10;
 export const captureStart = (dir: string): OutputMark => ({ path: join(dir, OUTPUT_FILE), offset: 0, lines: 0 });
 
 // The capture through run-files.ts, never a link planted in a fenced turn's dir; a redirect is the job's own file.
-const readAt = (dir: string, path: string, offset: number, bytes: number): FileRange =>
+const readAt = (dir: string, path: string, offset: number, bytes: number): Promise<FileRange> =>
     path === join(dir, OUTPUT_FILE) ? readRunFileAt(dir, OUTPUT_FILE, offset, bytes) : readFileAt(path, offset, bytes);
 
 const lineText = (bytes: Buffer): string => plainText(bytes.toString("utf8"));
@@ -119,12 +120,12 @@ interface OutputWindow {
 }
 
 // Everything since the mark, or past the cap the newest bytes from a line's start.
-const readWindow = (dir: string, from: OutputMark, cap: number): OutputWindow => {
-    const first = readAt(dir, from.path, from.offset, cap);
+const readWindow = async (dir: string, from: OutputMark, cap: number): Promise<OutputWindow> => {
+    const first = await readAt(dir, from.path, from.offset, cap);
     if (first.size - from.offset <= cap) {
         return { data: first.data, start: from.offset, size: first.size };
     }
-    const tail = readAt(dir, from.path, first.size - cap, cap);
+    const tail = await readAt(dir, from.path, first.size - cap, cap);
     const cut = tail.data.indexOf(NEWLINE) + 1;
     return { data: tail.data.subarray(cut), start: first.size - cap + cut, size: tail.size };
 };
@@ -148,14 +149,14 @@ const countedRead = (from: OutputMark, window: OutputWindow, whole: number, unfi
  * `last` is how many lines a read without a pattern keeps from its end. Never throws: a file gone or unreadable reads as
  * nothing new.
  */
-export const readOutputOn = (
+export const readOutputOn = async (
     dir: string,
     from: OutputMark,
     options: { readonly until?: RegExp; readonly final?: boolean; readonly cap?: number; readonly last?: number } = {},
-): OutputRead => {
+): Promise<OutputRead> => {
     let read: OutputWindow;
     try {
-        read = readWindow(dir, from, options.cap ?? READ_CAP);
+        read = await readWindow(dir, from, options.cap ?? READ_CAP);
     } catch {
         // a capture swept or a log removed since has nothing more to read, which the read says as nothing new.
         return nothing(from);
@@ -249,11 +250,11 @@ export const followOutput = (dir: string, from: OutputMark | undefined, pattern:
     let seen: readonly OutputLine[] = [];
     let empty = false;
     const capture = join(dir, OUTPUT_FILE);
-    const look = async (final: boolean): Promise<OutputMatch | undefined> => {
+    const readOn = async (final: boolean): Promise<OutputMatch | undefined> => {
         if (matched !== undefined) {
             return matched;
         }
-        const read = readOutputOn(dir, mark, { until: pattern, final });
+        const read = await readOutputOn(dir, mark, { until: pattern, final });
         mark = read.mark;
         matched = read.matched === undefined ? undefined : { ...read.matched, before: [...seen, ...read.matched.before].slice(-CONTEXT_LINES) };
         seen = [...seen, ...read.last].slice(-CONTEXT_LINES);
@@ -263,10 +264,12 @@ export const followOutput = (dir: string, from: OutputMark | undefined, pattern:
             const redirect = await redirectedOutput(dir, procRoot);
             if (redirect !== undefined) {
                 mark = { path: redirect.path, offset: 0, lines: 0 };
-                return look(final);
+                return readOn(final);
             }
         }
         return matched;
     };
-    return { look, mark: () => mark, seeking: () => empty && mark.path === capture };
+    // One look at a time: the look at an ended command reads on from where one still running left the mark.
+    const inTurn = serialLock();
+    return { look: (final) => inTurn(() => readOn(final)), mark: () => mark, seeking: () => empty && mark.path === capture };
 };

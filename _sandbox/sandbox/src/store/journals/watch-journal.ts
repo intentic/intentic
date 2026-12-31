@@ -3,7 +3,8 @@ import { WatchOutcomeSchema } from "@intentic/sandbox-contract/events/transcript
 import { z } from "zod";
 import type { ConversationsDb } from "../conversations-db.js";
 
-// One row per armed or firing watch, deleted only once its wake landed; env var names only, never a credential.
+// One row per armed or firing watch, deleted only once its wake landed; env var names only, never a credential. A change
+// answers once it is on disk (ConversationsDb.flushed): the agent is told its watch is armed on the strength of the row.
 
 const JournalledWatchSchema = z.object({
     id: z.string(),
@@ -55,11 +56,12 @@ const watchOf = (id: string, conversationId: string, raw: string): JournalledWat
     return parsed.success ? [parsed.data] : [];
 };
 
-export const sqliteWatchJournal = ({ db }: ConversationsDb): WatchJournal => {
+export const sqliteWatchJournal = ({ db, flushed }: ConversationsDb): WatchJournal => {
     const upsert = db.prepare(
         "INSERT INTO watch(id, conversation_id, entry) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, entry = excluded.entry",
     );
-    const selectAll = db.prepare("SELECT id, conversation_id, entry FROM watch ORDER BY rowid");
+    // In the order they were armed. The row's own place says nothing of it: rows written to disk together may land in any order.
+    const selectAll = db.prepare("SELECT id, conversation_id, entry FROM watch ORDER BY json_extract(entry, '$.armedAt'), rowid");
     const remove = db.prepare("DELETE FROM watch WHERE id = ?");
     return {
         list: async () =>
@@ -68,10 +70,12 @@ export const sqliteWatchJournal = ({ db }: ConversationsDb): WatchJournal => {
             ),
         record: async ({ id, conversationId, ...entry }) => {
             upsert.run(id, conversationId, JSON.stringify(entry));
+            await flushed();
         },
         // A drop that finds nothing has nothing to do: the watch ended twice, or a boot pass already took it.
         drop: async (id) => {
             remove.run(id);
+            await flushed();
         },
     };
 };

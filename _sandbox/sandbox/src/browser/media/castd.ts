@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { pathExists } from "@intentic/base/fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { askSocket } from "./castd-control.js";
 import { watchEntry } from "../events/until-ready.js";
-import { type CastdDeps, CastdProcess, type CastdSpec, isCastdProcess, killQuietly, pidFilesOnDisk, spawnDetached } from "./castd-process.js";
+import { type CastdDeps, CastdProcess, type CastdSpec, isCastdProcess, killQuietly, openCastdLog, pidFilesOnDisk, spawnDetached } from "./castd-process.js";
 import { CAST_DIR, ensureMediaKey } from "./media-token.js";
 
 /* castd, one per X display that has a watched window: the media daemon that captures the display, encodes it and serves
@@ -54,16 +55,20 @@ let droppedAt = 0;
 
 export const castdDroppedAt = (): number => droppedAt;
 
+// Kept once found: the image's castd stays where it is. One not there yet may still be built (devCastd).
+let found: string | undefined;
+
 const defaultDeps = (): CastdDeps => ({
     dir: CAST_DIR,
     // The daemon names the workspace's own directory at boot (netd-door.ts); this one serves a test.
     recordDir: join(CAST_DIR, "recordings"),
     droppedAt: () => castdDroppedAt(),
-    binary: () => castdBinary(),
+    binary: () => (found ??= castdBinary()),
+    openLog: openCastdLog,
     spawn: spawnDetached,
     ask: askSocket,
     // The display's socket file: an X server gone with its display leaves none (display.ts removes a stale one).
-    displayUp: async (display) => existsSync(`/tmp/.X11-unix/X${display.replace(/^:/u, "")}`),
+    displayUp: (display) => pathExists(`/tmp/.X11-unix/X${display.replace(/^:/u, "")}`),
     isCastd: isCastdProcess,
     kill: killQuietly,
     watchSocket: watchEntry,
@@ -113,7 +118,7 @@ export const ensureCastd = (spec: CastdSpec): CastdProcess | undefined => {
 export const castdDir = (): string => depsNow().dir;
 
 // The key this sandbox's castds check media tokens with.
-export const castdMediaKey = (): Buffer => depsNow().mediaKey().key;
+export const castdMediaKey = async (): Promise<Buffer> => (await depsNow().mediaKey()).key;
 
 // Where castd writes recordings (`--record-dir`), which the daemon moves them out of once they stop.
 export const castdRecordDir = (): string => depsNow().recordDir;

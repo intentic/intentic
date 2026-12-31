@@ -49,6 +49,7 @@ export type RestartAction = ContractRestartAction;
 export const readRestartIntent = (logsDir: string): ReadIntent | undefined => readJsonMarkerSync(join(logsDir, RESTART_INTENT_FILE), ReadRestartIntentSchema);
 
 export const removeRestartIntent = (logsDir: string): void => {
+    // allow(daemon-sync-io): boot-only, inside the boot-marker claim, before the daemon serves anything
     rmSync(join(logsDir, RESTART_INTENT_FILE), { force: true });
 };
 

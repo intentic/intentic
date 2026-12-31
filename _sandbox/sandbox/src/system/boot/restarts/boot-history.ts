@@ -8,7 +8,7 @@ import { recordStandingProblem } from "../../../store/manifest/manifest-problems
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openDocument } from "../../../store/open-document.js";
 import { NETD_KILLS_FILE, NetdKillSchema } from "../../resources/memory-records.js";
-import { neverStartedBoots, readTrail } from "./memory-trail.js";
+import { neverStartedBoots, readTrailLive } from "./memory-trail.js";
 
 // WHEN THIS SANDBOX'S DAEMON BOOTED, FOR TELLING A RESTART STORM FROM A RESTART (2026-10-05). Every boot that owns the
 // history root writes its time here before anything else on it runs, a boot that fails before the gate included. A
@@ -116,7 +116,7 @@ export const recordBoot = (
         } catch (error) {
             logger.warn({ err: error }, "boot: this boot could not be recorded, so a restart storm cannot be told from a restart");
         }
-        const netd = readTrail(logsRoot(historyRoot), NETD_KILLS_FILE, NetdKillSchema);
+        const netd = await readTrailLive(logsRoot(historyRoot), NETD_KILLS_FILE, NetdKillSchema);
         if (netd.unreadable !== undefined) {
             logger.warn({ reason: netd.unreadable }, "boot: netd's record of the daemons it killed could not be read, so every boot counts towards a restart storm");
         }

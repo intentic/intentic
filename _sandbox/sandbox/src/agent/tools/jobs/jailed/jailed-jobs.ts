@@ -5,7 +5,6 @@ import type { SparedJail } from "../../../../system/boot/generation-sweep.js";
 import type { JailedJobShields } from "../../../../system/boot/reaper.js";
 import type { ScannedProcess } from "../../../../system/resources/process-scan.js";
 import {
-    endInPlace,
     forgetJob,
     type Holders,
     jobExpired,
@@ -13,10 +12,12 @@ import {
     type JobRecord,
     JOBS,
     jobStarted,
+    jobWritten,
     leftJailedJobs,
     STOPPED_STATUS,
     sweepJobEnds,
 } from "../background-jobs.js";
+import { publishEnd } from "../job-files.js";
 import { markJobStopped } from "../job-stop-reasons.js";
 import { endJail, jailedRunners, jailNamespace, jailTmuxOf, type JobJail, membersOf } from "./jail.js";
 import { type JailAccessDeps, jailAccessOf, stillCovers } from "./jail-access.js";
@@ -66,23 +67,21 @@ export const jailedJobProcesses = async (actors: Holders, now: number = Date.now
 // its watch fires; undefined for a conversation that is over, which nobody is left to tell.
 const endJails = async (actors: Actors, jobs: readonly Jailed[], why: string | undefined): Promise<void> => {
     if (why !== undefined) {
-        for (const { job } of jobs) {
-            markJobStopped(job.dir, why);
-        }
+        await Promise.all(jobs.map(({ job }) => markJobStopped(job.dir, why)));
     }
     for (const jail of new Map(jobs.map((record) => [record.jail.dir, record.jail])).values()) {
         await endJail(jail);
     }
     for (const record of jobs) {
-        if (!jobFinished(record.job)) {
-            endInPlace(record.job, STOPPED_STATUS);
-        }
+        await publishEnd(record.job.dir, STOPPED_STATUS);
         // Nobody holds it any more once its conversation was disposed of meanwhile (JOBS.dropped).
         if (why === undefined && actors.holdings(JOBS).get(record.job.id) === record) {
             forgetJob(actors, record);
         }
     }
     sweepJobEnds(actors);
+    // Their records are gone before a restart could take them for jobs still to look after.
+    await Promise.all(jobs.map(({ job }) => jobWritten(job)));
 };
 
 /**

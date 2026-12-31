@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonValue } from "@intentic/base/fetch-json";
-import { writeFileAtomic } from "@intentic/base/fs";
+import { pathExists, writeFileAtomic } from "@intentic/base/fs";
 import { forkedExec } from "@intentic/base/git";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
@@ -14,7 +13,7 @@ import type { BackgroundJobSeed } from "../../../agent/tools/jobs/background-job
 import { maskDeep, maskTargets, withheld } from "../../../agent/tools/agent-redaction.js";
 import { writeAgentFile } from "../../../agent/tools/pane/command-file.js";
 import { STATUS_FILE } from "../../../agent/tools/jobs/job-files.js";
-import { makeRunDir, writeRunFile, writeRunFiles } from "../../../agent/tools/jobs/run-files.js";
+import { makeRunDir, writeRunFiles } from "../../../agent/tools/jobs/run-files.js";
 import { resolveCommandSecrets, type SecretAccess } from "../../../secrets/secret-access.js";
 import { opt } from "../../../opt.js";
 import { nativeBuilt } from "../../../seams/native-accel.js";
@@ -58,7 +57,7 @@ export interface ShellRoute {
     // Asks every pane command of this route still running back from its call now (bin/tmux-run's `release`), so the
     // shell it runs in ends and the command runs on as a job, its note opening with `why`; answers the commands asked
     // back. None where nothing could be filed as a job (no pane, no job seed).
-    readonly release: (why: string) => readonly string[];
+    readonly release: (why: string) => Promise<readonly string[]>;
     // Whether a command still running when its call comes back is filed as a job: run in a pane, with a job seed.
     readonly adopts: boolean;
 }
@@ -126,12 +125,12 @@ const paneArgv = async (pane: ShellPane, said: string, executed: string, runRoot
 export const RELEASE_FILE = "release";
 
 // Asks one pane call back; false where its command already finished (or its dir is gone with it).
-const askBack = (call: ForegroundCall): boolean => {
-    if (existsSync(join(call.dir, STATUS_FILE))) {
+const askBack = async (call: ForegroundCall): Promise<boolean> => {
+    if (await pathExists(join(call.dir, STATUS_FILE))) {
         return false;
     }
     try {
-        writeRunFile(call.dir, RELEASE_FILE, "");
+        await writeRunFiles(call.dir, [{ name: RELEASE_FILE, content: "" }]);
         return true;
     } catch {
         // a dir tmux-run already removed is a command that finished, with nothing to ask back
@@ -171,14 +170,24 @@ export const shellRouteOf = (options: ShellRouteOptions): ShellRoute => {
             const note = options.jobs === undefined ? undefined : settleForeground(options.jobs, pane, run, undefined);
             return note === undefined || why === undefined ? note : `${why} ${note}`;
         },
-        release: (why) =>
-            [...live.entries()].flatMap(([call, asked]) => {
-                if (asked !== undefined || !askBack(call)) {
-                    return [];
-                }
+        release: async (why) => {
+            const calls = [...live.entries()].flatMap(([call, asked]) => (asked === undefined ? [call] : []));
+            // Marked before the first is asked, so a second release meanwhile names none of them again.
+            for (const call of calls) {
                 live.set(call, why);
-                return [call.command];
-            }),
+            }
+            const back = await Promise.all(calls.map(askBack));
+            return calls.flatMap((call, at) => {
+                if (back[at] === true) {
+                    return [call.command];
+                }
+                // Finished after all; one settled meanwhile is no longer held here.
+                if (live.has(call)) {
+                    live.set(call, undefined);
+                }
+                return [];
+            });
+        },
         // Read per call, so a credential stored mid-turn masks from the next stretch of output on.
         mask: async (text) => {
             if (options.secrets === undefined) {

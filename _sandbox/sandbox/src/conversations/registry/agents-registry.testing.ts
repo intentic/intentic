@@ -13,6 +13,7 @@ export const fleetStoreOver = (db: ConversationsDb, units: Pick<ConversationUnit
     agents: sqliteAgentsStore(db),
     journal: turnJournalRows(db),
     transaction: db.transaction,
+    flushed: db.flushed,
     units,
 });
 

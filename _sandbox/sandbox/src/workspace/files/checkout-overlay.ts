@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import type { Logger } from "pino";
 import type { IsolatedAgent, RepoRecord } from "../../conversations/registry/agents-store.js";
@@ -108,9 +108,9 @@ const pathIn = (dir: string, relPath: string): string | undefined => {
     return abs === undefined || isControlPlanePath(dir, abs) ? undefined : abs;
 };
 
-const presentIn = (dir: string, relPath: string): boolean => {
+const presentIn = async (dir: string, relPath: string): Promise<boolean> => {
     const abs = pathIn(dir, relPath);
-    return abs !== undefined && existsSync(abs);
+    return abs !== undefined && (await pathExists(abs));
 };
 
 const heldIn = async (dir: string, relPath: string): Promise<"file" | "folder" | undefined> => {
@@ -133,17 +133,18 @@ export const searchIn =
  * shared tree's file search answering for every file the conversation did not touch, and its own change list for the ones it
  * did. With `checkout` equal to `shared` and no overlay, it is the shared tree alone.
  */
-export const overlaidView = (deps: {
+export const overlaidView = async (deps: {
     readonly checkout: string;
     readonly shared: string;
     readonly overlay: CheckoutOverlay;
     // Every shared-tree file a glob matches, from the search box's file search.
     readonly matching: (glob: string) => Promise<readonly string[]>;
-}): ReferenceView => {
+}): Promise<ReferenceView> => {
     const { checkout, shared, overlay, matching } = deps;
     const own = (keep: (path: string) => boolean): string[] => overlay.added.filter(keep);
     const fromShared = async (glob: string): Promise<string[]> => (await matching(glob)).filter((path) => !overlay.gone.has(path));
     const merged = (first: readonly string[], second: readonly string[], limit: number): string[] => [...new Set([...first, ...second])].slice(0, limit);
+    const renames = await Promise.all([...overlay.renamed].map(async (rename) => ({ rename, back: await presentIn(checkout, rename[0]) })));
     return {
         // The checkout first: a file just written there exists nowhere else. The shared tree after, as reads fall back.
         holds: async (relPath) => (await heldIn(checkout, relPath)) ?? (checkout === shared ? undefined : heldIn(shared, relPath)),
@@ -151,6 +152,6 @@ export const overlaidView = (deps: {
         inFolder: async (folder, limit) =>
             merged(own((path) => endsWithPath(folderOf(path), folder)), await fromShared(`**/${literalGlob(folder)}/*`), limit),
         // A name the checkout holds again is that file, not a pointer to where the old one went.
-        renamed: new Map([...overlay.renamed].filter(([from]) => !presentIn(checkout, from))),
+        renamed: new Map(renames.filter(({ back }) => !back).map(({ rename }) => rename)),
     };
 };

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { pathExists } from "@intentic/base/fs";
 import { errorMessage } from "@intentic/base/errors";
 import type { GitRunner } from "@intentic/base/git";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
@@ -39,7 +39,7 @@ export const lockfileInstall =
 // spent a status of its own over every file of the checkout right before the capture asked for the same one.
 const lockfileBehind = async (dir: string, from: string, tip: string, git: GitRunner): Promise<boolean> => {
     // Most repos of a composition stand on the commit they are measured from.
-    if (from === tip || !existsSync(join(dir, LOCKFILE))) {
+    if (from === tip || !(await pathExists(join(dir, LOCKFILE)))) {
         return false;
     }
     const changed = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, tip])

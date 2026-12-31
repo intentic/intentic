@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { type Dirent, mkdirSync, readdirSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { queueOnFile } from "@intentic/base/fs";
 import { oneLine } from "@intentic/base/one-line";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { profileOf, type TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
@@ -18,12 +19,12 @@ import { opt } from "../../../opt.js";
 import { outsideLogContext } from "../../../logger.js";
 import { followRun, inputWaitAt } from "./input-wait-follow.js";
 import type { TerminalHandoff } from "../../../terminal/terminal-handoff.js";
-import { makeNamedRunDir, readRunFile, renameRunFile, runFileThere, writeRunFile } from "./run-files.js";
+import { makeNamedRunDir, readRunFile, readRunFileNow, replaceRunFile, runDirSettled, runDirThereNow, runFileThere, runFileThereNow } from "./run-files.js";
 import { endJail, jailedRunners, type JobJail } from "./jailed/jail.js";
 import { forgetJailedJob, jailedJobRecords, rememberJailedJob } from "./jailed/jailed-job-records.js";
 import { JobFileSchema } from "./job-file-schema.js";
 import { forgetKeptJob, rememberKeptJob } from "./kept-job-records.js";
-import { COMMAND_FILE, JOB_FILE, NEVER_RAN, OUTPUT_FILE, settleRunnerlessJobs, STATUS_BYTES, STATUS_FILE } from "./job-files.js";
+import { COMMAND_FILE, JOB_FILE, NEVER_RAN, OUTPUT_FILE, publishEnd, settleRunnerlessJobs, STATUS_BYTES, STATUS_FILE } from "./job-files.js";
 import { jobRunnerPids } from "./job-processes.js";
 
 export { settleLostRuns } from "./job-files.js";
@@ -158,9 +159,7 @@ export const JOBS: Holding<JobRecord> = {
             // a refused signal leaves the jail standing; the next boot finds no record sparing it and ends it.
             void endJail(record.jail).catch(() => undefined);
         }
-        if (record.jail !== undefined && record.historyRoot !== undefined) {
-            forgetJailedJob(record.historyRoot, record.job.id);
-        }
+        forgetJailRecord(record);
     },
 };
 // How its recent jobs ended, by job id, newest last, for its card only: apart from JOBS, which forgets a job the moment
@@ -177,11 +176,14 @@ export type Holders = Pick<ConversationActors, "holdings">;
 export const jobStatusPath = (job: BackgroundJob): string => join(job.dir, STATUS_FILE);
 export const jobOutputPath = (job: BackgroundJob): string => join(job.dir, OUTPUT_FILE);
 
-/** Whether the command has exited; never half-true, since the status file is renamed into place last. */
-export const jobFinished = (job: BackgroundJob): boolean => runFileThere(job.dir, STATUS_FILE);
+/**
+ * Whether the command has exited; never half-true, since the status file is renamed into place last. Answered in this
+ * step, as jobStarted is, because what a caller does next to the job's record holds only while the answer does.
+ */
+export const jobFinished = (job: BackgroundJob): boolean => runFileThereNow(job.dir, STATUS_FILE);
 
 /** Whether its command reached a terminal: either file is tmux-run's first act, the pane path writing `cmd` and the no-tmux fallback `out`. */
-export const jobStarted = (job: BackgroundJob): boolean => runFileThere(job.dir, COMMAND_FILE) || runFileThere(job.dir, OUTPUT_FILE);
+export const jobStarted = (job: BackgroundJob): boolean => runFileThereNow(job.dir, COMMAND_FILE) || runFileThereNow(job.dir, OUTPUT_FILE);
 
 // Longest a stopped job's runner gets to publish its own status, once its command has been signalled.
 const END_WAIT_MS = 2_000;
@@ -189,22 +191,26 @@ const END_WAIT_MS = 2_000;
 // The status a SIGTERMed command leaves (128 + 15), for a stopped job whose runner could not write its own.
 export const STOPPED_STATUS = "143";
 
-// Ends a job no runner will end, the way tmux-run ends one: `output` replaces what it printed, then the status lands by
-// the same atomic rename, so the card, the watch and `wait` all see it end.
-export const endInPlace = (job: BackgroundJob, status: string, output?: string): void => {
-    try {
-        if (output !== undefined) {
-            writeRunFile(job.dir, OUTPUT_FILE, output);
-        }
-        writeRunFile(job.dir, `${STATUS_FILE}.part`, `${status}\n`);
-        renameRunFile(job.dir, `${STATUS_FILE}.part`, STATUS_FILE);
-    } catch {
-        // a dir that cannot be written is one the tmp sweep already took, with nobody left to read the end.
+/* A JOB'S OWN FILES ARE WRITTEN BEHIND ITS RECORD. What a job is changes in memory, in one step, and its files follow in
+   the order of the changes: each write waits for the disk's journal, which held the daemon's one thread as making a run's
+   files did (run-files.ts). Whoever answers somebody on the strength of a change waits for it first (jobWritten). */
+const inJobOrder = <T>(dir: string, task: () => Promise<T>): Promise<T> => queueOnFile(join(dir, JOB_FILE), task);
+
+/** Resolves once all that was written down of the job so far, its end included, is in its files. */
+export const jobWritten = (job: Pick<BackgroundJob, "dir">): Promise<void> => inJobOrder(job.dir, () => runDirSettled(job.dir));
+
+// Whether its command never reached a terminal; a dir that is gone does not say.
+const unstarted = (job: BackgroundJob): boolean => runDirThereNow(job.dir) && !jobStarted(job);
+
+// A job whose command never ran: ended in its files as tmux-run ends one, so the watch and `wait` see it end.
+const endNeverRan = (job: BackgroundJob): Promise<void> => publishEnd(job.dir, NEVER_RAN, "--- intentic: this command never reached a terminal, so it never ran\n");
+
+// The record of a job in a jail, taken off once the job is over or nothing depends on it.
+const forgetJailRecord = ({ jail, historyRoot, job }: JobRecord): void => {
+    if (jail !== undefined && historyRoot !== undefined) {
+        void inJobOrder(job.dir, () => forgetJailedJob(historyRoot, job.id));
     }
 };
-
-// A job whose command never ran.
-const endNeverRan = (job: BackgroundJob): void => endInPlace(job, NEVER_RAN, "--- intentic: this command never reached a terminal, so it never ran\n");
 
 const cardOf = (record: JobRecord): AgentJob => {
     const { job } = record;
@@ -228,7 +234,7 @@ const endOf = (record: JobRecord): AgentJob => {
     // What it was waiting on, or left running for, is over once it ends; who stopped it is what stays worth saying.
     const { watch: _watch, handed: _handed, inputWait: _inputWait, ...card } = cardOf(record);
     try {
-        const status = readRunFile(job.dir, STATUS_FILE, STATUS_BYTES);
+        const status = readRunFileNow(job.dir, STATUS_FILE, STATUS_BYTES);
         const code = Number(status.text.trim());
         // Clamped to the start: a filesystem clock coarser than Date.now() can date a quick exit before it began.
         const endedAt = Math.max(job.startedAt, Math.round(status.mtimeMs));
@@ -256,9 +262,7 @@ const leaveJail = (actors: Actors, record: JobRecord): void => {
     if (jail === undefined) {
         return;
     }
-    if (record.historyRoot !== undefined) {
-        forgetJailedJob(record.historyRoot, record.job.id);
-    }
+    forgetJailRecord(record);
     const others = actors
         .holdings(JOBS)
         .entries()
@@ -276,7 +280,7 @@ const noteEnded = (actors: Actors, record: JobRecord): boolean => {
         return false;
     }
     record.ended = true;
-    forgetKeptJob(record.historyRoot, job.id);
+    void inJobOrder(job.dir, () => forgetKeptJob(record.historyRoot, job.id));
     leaveJail(actors, record);
     const endings = actors.holdings(ENDINGS);
     endings.hold(job.conversationId, job.id, endOf(record));
@@ -365,11 +369,12 @@ const followJob = (actors: Actors, record: JobRecord): void => {
     followEnds(actors);
 };
 
-// Every path out of JOBS comes through here, so a job that exited is written down before it is forgotten.
-export const forgetJob = (actors: Actors, record: JobRecord): void => {
+// Every path out of JOBS comes through here, so a job that exited is written down before it is forgotten. `ended` for one
+// whose end is on its way to its files (endNeverRan).
+export const forgetJob = (actors: Actors, record: JobRecord, ended = jobFinished(record.job)): void => {
     actors.holdings(JOBS).drop(record.job.id);
     stopFollowing(record);
-    if (jobFinished(record.job)) {
+    if (ended) {
         noteEnded(actors, record);
     } else {
         leaveJail(actors, record);
@@ -380,7 +385,11 @@ export const forgetJob = (actors: Actors, record: JobRecord): void => {
     publish(actors, record.job.conversationId);
 };
 
-// Sibling temp plus rename, so a reader after a crash finds one whole version or the other.
+// Left running for the person, or kept to be.
+const forPerson = (record: JobRecord): boolean => record.fate === "handed" || record.kept !== undefined;
+
+// The record as it stands in this step, written behind the changes before it; sibling temp plus rename, so a reader after
+// a crash finds one whole version or the other.
 const persist = (record: JobRecord): void => {
     const { dir, profile, ...job } = record.job;
     const file: z.infer<typeof JobFileSchema> = {
@@ -395,64 +404,55 @@ const persist = (record: JobRecord): void => {
         ...(record.watch === undefined ? {} : { watch: record.watch }),
         ...(record.overran ? { overran: true } : {}),
     };
-    try {
-        if (record.kept !== undefined || record.fate === "handed") {
-            rememberKeptJob(record.historyRoot, record.job);
+    const { historyRoot, jail, ended } = record;
+    const receipt = forPerson(record);
+    void inJobOrder(dir, async () => {
+        try {
+            if (receipt) {
+                await rememberKeptJob(historyRoot, record.job);
+            }
+            if (jail !== undefined && historyRoot !== undefined && !ended) {
+                await rememberJailedJob(historyRoot, { ...file, dir, jail });
+            }
+            await replaceRunFile(dir, JOB_FILE, JSON.stringify(file), `${JOB_FILE}.tmp`);
+        } catch {
+            // the record lives on in memory; only a restart under the job (or a recreate, for the receipt) would miss what this write carried.
         }
-        if (record.jail !== undefined && record.historyRoot !== undefined && !record.ended) {
-            rememberJailedJob(record.historyRoot, { ...file, dir, jail: record.jail });
-        }
-        writeRunFile(dir, `${JOB_FILE}.tmp`, JSON.stringify(file));
-        renameRunFile(dir, `${JOB_FILE}.tmp`, JOB_FILE);
-    } catch {
-        // the record lives on in memory; only a restart under the job (or a recreate, for the receipt) would miss what this write carried.
-    }
+    });
 };
 
-// A job's id and its capture dir.
 interface JobPlace {
     readonly id: string;
     readonly dir: string;
 }
 
-const newJobPlace = (seed: BackgroundJobSeed): JobPlace => {
+/** A new job's id and the capture dir it is to have, not made yet. */
+export const newJobPlace = (seed: BackgroundJobSeed): JobPlace => {
     const id = randomUUID();
     return { id, dir: join(seed.tmp ?? tmpdir(), `${JOB_DIR_PREFIX}${id}`) };
 };
 
-/** A new job's dir made off the event loop, for openBackgroundJob to file it in; undefined when it cannot be made. */
+/** A new job's dir, for openBackgroundJob to file it in; undefined when it cannot be made, which leaves the command an ordinary one. */
 export const makeJobDir = async (seed: BackgroundJobSeed): Promise<JobPlace | undefined> => {
     const place = newJobPlace(seed);
     try {
         await makeNamedRunDir(place.dir);
         return place;
     } catch {
-        // a dir that cannot be made leaves the command an ordinary one, as openBackgroundJob promises; it still runs.
+        // a dir that cannot be made leaves the command an ordinary one, as promised above; it still runs.
         return undefined;
     }
 };
 
 /**
- * Undefined when the dir cannot be made, leaving the command an ordinary one; `toolUseId` pairs it with its shell id later.
- * `place` is a dir already made for it (makeJobDir).
+ * Files a job in the dir made for it (makeJobDir): made before the pane, since a watch on a dir that does not exist yet
+ * reads as broken. `toolUseId` pairs it with its shell id later.
  */
 export const openBackgroundJob = (
     seed: BackgroundJobSeed,
     spec: { readonly command: string; readonly session: string; readonly description?: string; readonly toolUseId?: string },
-    place?: JobPlace,
-): BackgroundJob | undefined => {
-    const { id, dir } = place ?? newJobPlace(seed);
-    try {
-        // Made before the pane, since a watch on a dir that does not exist yet reads as broken.
-        if (place === undefined) {
-            mkdirSync(dir, { recursive: true, mode: 0o700 });
-        }
-    } catch {
-        // a dir that cannot be made leaves the command an ordinary one, as the doc above promises; it still runs.
-        return undefined;
-    }
-    return fileJob(seed, { ...spec, id, dir, startedAt: Date.now() }, false);
-};
+    { id, dir }: JobPlace,
+): BackgroundJob => fileJob(seed, { ...spec, id, dir, startedAt: Date.now() }, false);
 
 const fileJob = (
     seed: BackgroundJobSeed,
@@ -557,9 +557,10 @@ const recordFrom = (file: z.infer<typeof JobFileSchema>, dir: string): JobRecord
 };
 
 // Undefined for anything that is not a job file; never throws, so a bad entry cannot fail a boot.
-const recordOf = (dir: string): JobRecord | undefined => {
+const recordOf = async (dir: string): Promise<JobRecord | undefined> => {
     try {
-        const parsed = JobFileSchema.safeParse(JSON.parse(readRunFile(dir, JOB_FILE).text));
+        const { text } = await inJobOrder(dir, () => readRunFile(dir, JOB_FILE));
+        const parsed = JobFileSchema.safeParse(JSON.parse(text));
         return parsed.success ? recordFrom(parsed.data, dir) : undefined;
     } catch {
         // an entry whose file is unreadable or torn is not a job this can adopt, and a bad entry must not fail a boot.
@@ -576,22 +577,25 @@ export const leftJailedJobs = async (historyRoot: string): Promise<readonly JobR
 export const jobExpired = (record: JobRecord, now: number): boolean => record.fate !== "handed" && record.kept === undefined && now - record.job.startedAt > JOB_MAX_MS;
 
 // Each job capture dir among a listing of `root`, with the record its own file holds; a dir with none is left out.
-const jobRecordsIn = (root: string, entries: readonly Dirent[]): readonly JobRecord[] =>
-    entries.flatMap((entry) => (entry.isDirectory() && entry.name.startsWith(JOB_DIR_PREFIX) ? (recordOf(join(root, entry.name)) ?? []) : []));
+const jobRecordsIn = async (root: string, entries: readonly Dirent[]): Promise<readonly JobRecord[]> => {
+    const dirs = entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(JOB_DIR_PREFIX)).map((entry) => join(root, entry.name));
+    return (await Promise.all(dirs.map(recordOf))).flatMap((record) => record ?? []);
+};
 
-// A job left running for the person, and still running.
-const keptRunning = (record: JobRecord): boolean => (record.fate === "handed" || record.kept !== undefined) && !jobFinished(record.job);
+// Of these records, the jobs whose status file has not landed.
+const unfinishedOf = async (records: readonly JobRecord[]): Promise<readonly JobRecord[]> => {
+    const ended = await Promise.all(records.map((record) => runFileThere(record.job.dir, STATUS_FILE)));
+    return records.filter((_, index) => ended[index] === false);
+};
 
 /**
  * The capture dirs of jobs left running for the person and still running, read from their own files: the boot sweep
  * spares their sessions (bootstrap/boot-chain.ts) and the tmp sweep their dirs (system/boot/reaper.ts), before any
  * daemon has taken them back. Never throws.
  */
-export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
+export const keptJobDirs = async (root: string = tmpdir()): Promise<readonly string[]> => {
     try {
-        return leftJobs(root)
-            .filter(keptRunning)
-            .map((record) => record.job.dir);
+        return (await unfinishedOf((await leftJobs(root)).filter(forPerson))).map((record) => record.job.dir);
     } catch {
         // a tmp that cannot be listed holds no job dir the sweeps could spare, and this runs at boot, where it must not throw.
         return [];
@@ -604,21 +608,22 @@ export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
  */
 export const restorableJobSessions = async (root: string = tmpdir(), now = Date.now()): Promise<readonly string[]> => {
     // an unlistable tmp holds no record to spare by, and boot must not throw.
-    const records = jobRecordsIn(root, await readdir(root, { withFileTypes: true }).catch(() => []));
-    const unfinished = records.filter((record) => jobStarted(record.job) && !jobFinished(record.job) && !jobExpired(record, now));
-    return [...new Set([...records.filter(keptRunning), ...unfinished].map((record) => record.job.session))];
+    const records = await unfinishedOf(await jobRecordsIn(root, await readdir(root, { withFileTypes: true }).catch(() => [])));
+    const unfinished = records.filter((record) => jobStarted(record.job) && !jobExpired(record, now));
+    return [...new Set([...records.filter(forPerson), ...unfinished].map((record) => record.job.session))];
 };
 
 /** Every job's record as its capture dir holds it, read before the gate opens: what a daemon before this one left. */
-export const leftJobs = (root: string = tmpdir()): readonly JobRecord[] => jobRecordsIn(root, readdirSync(root, { withFileTypes: true }));
+export const leftJobs = async (root: string = tmpdir()): Promise<readonly JobRecord[]> => jobRecordsIn(root, await readdir(root, { withFileTypes: true }));
 
 /** Once at boot: re-files the still-running jobs a dead daemon left, each as adopted as its own file says. */
 export const restoreBackgroundJobs = (actors: Actors, left: readonly JobRecord[], now: number = Date.now()): readonly BackgroundJob[] => {
     // The old CLI cannot dispatch an unstarted call; a resumed turn issues a fresh call.
-    for (const record of left.filter((candidate) => !jobStarted(candidate.job))) {
-        endNeverRan(record.job);
+    const neverRan = new Set(left.filter((record) => unstarted(record.job)));
+    for (const record of neverRan) {
+        void endNeverRan(record.job);
     }
-    const restored = left.filter((record) => !jobFinished(record.job) && !jobExpired(record, now));
+    const restored = left.filter((record) => !neverRan.has(record) && !jobFinished(record.job) && !jobExpired(record, now));
     for (const record of restored) {
         record.unhold = record.jail === undefined ? undefined : holdSandboxDir(record.jail.dir);
         actors.holdings(JOBS).hold(record.job.conversationId, record.job.id, record);
@@ -678,18 +683,20 @@ export interface SettledJobs {
 /**
  * A settled turn's jobs, each handed out once; a job whose completion the model read retires here. Only a job its
  * turn's ending left undecided is handed out: one left running for the person, or being stopped, wakes nothing. `cut`
- * is whether that turn was cut off rather than ended (JobRecord.cut).
+ * is whether that turn was cut off rather than ended (JobRecord.cut). What it decided is on its way to the jobs' files
+ * (jobWritten).
  */
 export const settledBackgroundJobs = (actors: Actors, conversationId: string, cut = false): SettledJobs => {
     const running: BackgroundJob[] = [];
     const unseen: BackgroundJob[] = [];
     for (const record of actors.holdings(JOBS).of(conversationId)) {
         // The turn's CLI is gone, so a call that had not reached tmux-run by now never will.
-        if (!jobStarted(record.job)) {
-            endNeverRan(record.job);
+        const neverRan = unstarted(record.job);
+        if (neverRan) {
+            void endNeverRan(record.job);
         }
-        if (jobFinished(record.job)) {
-            forgetJob(actors, record);
+        if (neverRan || jobFinished(record.job)) {
+            forgetJob(actors, record, true);
             // One that ended early with no notice of it is under a runtime that sends none, and wakes nobody: its agent
             // worked on past the end, with the command's output there to read.
             const told = record.notice === "read" || (record.endedEarly && record.notice === "none");
@@ -855,15 +862,15 @@ export const stopBackgroundJob = async (
     if (watch !== undefined && disarm !== undefined) {
         await disarm(job.conversationId, watch);
     }
+    // What was said of the job up to here, the reason it is stopped for included, is there to read before it ends.
+    await jobWritten(job);
     const leader = (record.jail === undefined ? await jobRunnerPids([job.dir]) : await jailedRunners([{ dir: job.dir, jail: record.jail }])).get(job.dir);
     if (leader !== undefined && (await endSession(leader))) {
         await untilFileAppears(jobStatusPath(job), END_WAIT_MS);
     }
     // No pane left to run it (a tmux-less run, a pane already closed): its end is written down on its runner's behalf,
     // with the code a SIGTERM leaves.
-    if (!jobFinished(job)) {
-        endInPlace(job, STOPPED_STATUS);
-    }
+    await publishEnd(job.dir, STOPPED_STATUS);
     sweepJobEnds(actors);
     return true;
 };

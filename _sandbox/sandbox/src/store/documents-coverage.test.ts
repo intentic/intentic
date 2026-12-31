@@ -92,7 +92,7 @@ const callArguments = (text: string, callee: string): string[] =>
 // cannot see, each named with why it stands. The list only shrinks.
 const RAW_JSON_WRITERS = [
     // Which home folders this container gave to the history volume, in the container's own layer beside its claim and gone
-    // with it: written synchronously before the first of them is moved, before any store is open.
+    // with it: written before the first of them is moved, before any store is open.
     "app-state/homes/app-homes.ts",
     // A note in the audit inbox, left by `host-session-cli.js` (a root process beside the daemon, with no store of its
     // own) under a name of its own, and deleted by the daemon's next audit tick once it has parsed it with the trail's
@@ -106,9 +106,9 @@ const RAW_JSON_WRITERS = [
     // its shape fixed in the module (FiledSchema) and one that does not read counted as none.
     "filing/pc/pc-notes.ts",
     // The record of what used a GPU from here (gpu-use.json, 2026-12-21), beside the boot marker in the logs directory
-    // and kept with it (logs/log-files.ts KEPT): written synchronously on each sample that finds use, so a computer that
-    // powers off mid-span leaves the span's last moment on disk, read synchronously at the next boot, its shape fixed in
-    // the module (GpuUseFileSchema).
+    // and kept with it (logs/log-files.ts KEPT): written on each sample that finds use, so a computer that powers off
+    // mid-span leaves the span's last moment on disk, read synchronously at the next boot, its shape fixed in the module
+    // (GpuUseFileSchema).
     "hosts/gpu/gpu-use.ts",
     // A connected computer's uplink token and media key, one owner-only (0600) file per device on the history volume
     // since 2026-12-08: secrets written with their own mode, their shape fixed in the module (KeysSchema), and moved

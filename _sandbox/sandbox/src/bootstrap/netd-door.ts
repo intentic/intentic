@@ -1,6 +1,7 @@
 import { daemonListenerPorts, seenOf, vetEndpoint } from "../ports/port-vet.js";
 import { once } from "node:events";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer as createHttpServer, type RequestListener, Server as HttpServer } from "node:http";
 import { createAdaptorServer, getRequestListener, type WebSocketServerLike } from "@hono/node-server";
 import { shareHostApp } from "@intentic/api-contract/share-host";
@@ -99,6 +100,7 @@ const ownerControlPath = (): string | null | undefined => {
     }
     try {
         const prefix = `${NETD_SOCKET_ENV}=`;
+        // allow(daemon-sync-io): /proc comes from kernel memory, and this is asked once, before the daemon serves
         const entry = readFileSync(`/proc/${owner.pid}/environ`, "utf8")
             .split("\0")
             .find((variable) => variable.startsWith(prefix));
@@ -313,12 +315,12 @@ const certificateMessage = (certificate: LocalCertificate | undefined): FromNode
 });
 
 // Hands netd its loopback certificate now and after every renewal; the listener swaps it without a restart.
-const handCertificate = (phase: BootPhase, link: NetdLink): void => {
+const handCertificate = async (phase: BootPhase, link: NetdLink): Promise<void> => {
     const { config, logger, role, traits, shutdown } = phase;
     if (!traits.extraListeners) {
         return;
     }
-    link.tell(certificateMessage(readLocalCertificate(config)));
+    link.tell(certificateMessage(await readLocalCertificate(config)));
     // Never on a hosted machine: no same-machine browser exists, and issuing spends a shared cert quota.
     if (!role.container || config.sandbox.vm) {
         return;
@@ -464,7 +466,7 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
                 case "preview":
                     return { answer: "preview", route: await previewRoute(question.host, question.probe, preview) };
                 case "terminal": {
-                    const answer = heldTerminal(planTerminal(terminal, question.query), await services.orgPolicy.current());
+                    const answer = heldTerminal(await planTerminal(terminal, question.query), await services.orgPolicy.current());
                     return answer.plan.plan === "session" ? jailedTerminal(phase, answer) : answer;
                 }
                 // A person's view of one of this sandbox's runners, admitted only by a ticket minted for it.
@@ -522,13 +524,13 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
         void services.remoteAccess.dropViewers("a member's access was revoked");
     });
     shutdown.push(() => undrop?.());
-    rmSync(httpPath, { force: true });
+    await rm(httpPath, { force: true });
     server.listen(httpPath);
     await once(server, "listening");
     shutdown.push(() => server.close());
 
     await handListen(phase, host, link);
-    handCertificate(phase, link);
+    await handCertificate(phase, link);
     const door = handTunnel(phase, link);
     const generation = generationOf(process.env);
     link.tell({ kind: "hello", build: buildId(), pid: process.pid, ...(generation === undefined ? {} : { generation }) });

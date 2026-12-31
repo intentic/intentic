@@ -248,19 +248,22 @@ export const claimRun = (
     run: LiveRun,
     words: Pick<Extract<ConversationEvent, { kind: "claim" }>, "words" | "opening"> = {},
 ): ClaimOutcome => {
-    const { reply, settled } = actors.send(conversationId, { kind: "claim", run: run.id, ...words });
-    if (reply === "claimed") {
-        run.stored = settled;
+    const claim = actors.send(conversationId, { kind: "claim", run: run.id, ...words });
+    if (claim.reply === "claimed") {
+        run.stored = claim.settled;
         actors.holdings(RUNS).hold(conversationId, conversationId, run);
     }
-    return reply;
+    return claim.reply;
 };
 
-/** The run is over with no turn stored for its words, and none of them on their way back to the queue: nothing keeps them on disk any more. */
-export const wordsOver = (actors: Pick<ConversationActors, "send" | "state">, conversationId: string, run: LiveRun): void => {
+/**
+ * The run is over with no turn stored for its words, and none of them on their way back to the queue: nothing keeps them on
+ * disk any more. Answers once they are off it.
+ */
+export const wordsOver = async (actors: Pick<ConversationActors, "send" | "state">, conversationId: string, run: LiveRun): Promise<void> => {
     // Disposed under its run, as `freeRun` below.
     if (actors.state(conversationId) !== undefined) {
-        actors.send(conversationId, { kind: "words-over", run: run.id });
+        await actors.send(conversationId, { kind: "words-over", run: run.id }).settled;
     }
 };
 

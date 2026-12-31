@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import type { TemplateManifest, TemplatePreview } from "@intentic/scaffold";
 import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
 
@@ -67,13 +68,13 @@ const detectFramework = (pkg: AppManifest): (typeof FRAMEWORKS)[number] | undefi
 // - scaffolded: package.json resolves to a manifest template, which owns the preview spec (one result per preview)
 // - convention: any dir with a `dev` script previews via `pnpm --filter <pkg> dev` plus its framework's flags
 // Skips a dir with no parseable, named package.json, or no `dev` script.
-export const discoverApps = (repoDir: string, manifest: TemplateManifest): AppPreview[] => {
+export const discoverApps = async (repoDir: string, manifest: TemplateManifest): Promise<AppPreview[]> => {
     const appsDir = join(repoDir, "_apps");
-    if (!existsSync(appsDir)) {
+    if (!(await pathExists(appsDir))) {
         return [];
     }
     const result: AppPreview[] = [];
-    for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
+    for (const entry of await readdir(appsDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) {
             continue;
         }
@@ -81,7 +82,7 @@ export const discoverApps = (repoDir: string, manifest: TemplateManifest): AppPr
         // A real app instance has a package.json with a name; missing or unparseable disqualifies it as an app.
         let pkg: AppManifest;
         try {
-            pkg = JSON.parse(readFileSync(join(appsDir, appName, "package.json"), "utf8")) as AppManifest;
+            pkg = JSON.parse(await readFile(join(appsDir, appName, "package.json"), "utf8")) as AppManifest;
         } catch {
             continue;
         }
@@ -113,7 +114,7 @@ export const discoverApps = (repoDir: string, manifest: TemplateManifest): AppPr
 // Resolves an app's preview into spec fields: dev command ({pkg} → real package name), env ({previewUrl:*}), and
 // portEnv.
 // portEnv names which env vars mirror the daemon-injected PORT (e.g. the Hono API's API_PORT).
-export const buildAppSpec = (opts: {
+export const buildAppSpec = async (opts: {
     repo: string;
     repoDir: string;
     pkg: string;
@@ -121,7 +122,7 @@ export const buildAppSpec = (opts: {
     preview: AppRun;
     zone: string | undefined;
     sandboxId: string | undefined;
-}): { command: string; cwd: string; env: Record<string, string>; portEnv: string[] } => {
+}): Promise<{ command: string; cwd: string; env: Record<string, string>; portEnv: string[] }> => {
     // {pkg} is the app's real package.json name, not the template author's scope, so --filter matches the monorepo.
     const fill = (value: string): string =>
         value
@@ -142,13 +143,13 @@ export const buildAppSpec = (opts: {
     }
     // `&&` runs dev only after install succeeds; no `exec`, so the shell survives for Ctrl+C and history. A repository
     // with no package.json (a Cargo one declaring its run in run.json) has nothing for pnpm to install.
-    const install = existsSync(join(opts.repoDir, "package.json")) ? "test -d node_modules || pnpm install && " : "";
+    const install = (await pathExists(join(opts.repoDir, "package.json"))) ? "test -d node_modules || pnpm install && " : "";
     return { command: `${install}${fill(opts.preview.dev)}`, cwd: opts.repoDir, env, portEnv };
 };
 
 // Every app the repository at `repoDir` runs in the sandbox: the targets its .intentic/run.json declares with a command,
 // then its `_apps/`; a name both use is the run file's, since that is where the repository says how it runs.
-export const repoApps = (repoDir: string, manifest: TemplateManifest, declared: readonly AppPreview[]): AppPreview[] => {
+export const repoApps = async (repoDir: string, manifest: TemplateManifest, declared: readonly AppPreview[]): Promise<AppPreview[]> => {
     const names = new Set(declared.map(({ app }) => app));
-    return [...declared, ...discoverApps(repoDir, manifest).filter(({ app }) => !names.has(app))];
+    return [...declared, ...(await discoverApps(repoDir, manifest)).filter(({ app }) => !names.has(app))];
 };

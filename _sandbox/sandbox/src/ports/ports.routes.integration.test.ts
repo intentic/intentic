@@ -13,7 +13,8 @@ import { testConfig } from "../env.config.testing.js";
 import { errorCode, proven, routesClient } from "../harness/route-client.testing.js";
 import { authSliceFake } from "../auth/auth-slice.testing.js";
 import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
-import { handJobOver, openBackgroundJob } from "../agent/tools/jobs/background-jobs.js";
+import { handJobOver } from "../agent/tools/jobs/background-jobs.js";
+import { openJobNow } from "../agent/tools/jobs/background-jobs.testing.js";
 import { portClaims } from "../agent/tools/jobs/port-owners.js";
 import { createPortForwards } from "./port-forwards.js";
 import { marksOf, seenOf, unambiguousListeners, vetEndpoint } from "./port-vet.js";
@@ -276,7 +277,7 @@ test("ports.list names the job left on a port, and the conversation behind every
     // A tmp of its own: a restart's sweep in another file ends every job dir it finds that never ran.
     const tmp = mkdtempSync(join(tmpdir(), "ports-routes-test-"));
     const jobIn = (conversationId: string, session: string, description: string) => {
-        const job = openBackgroundJob({ conversationId, profile: {}, conversations, tmp }, { command: "pnpm dev", session, description });
+        const job = openJobNow({ conversationId, profile: {}, conversations, tmp }, { command: "pnpm dev", session, description });
         if (job === undefined) {
             throw new Error("the job dir could not be minted");
         }

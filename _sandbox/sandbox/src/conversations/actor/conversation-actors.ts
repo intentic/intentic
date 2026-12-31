@@ -50,6 +50,8 @@ export interface ConversationBooks {
     readonly stageJournal: (id: string, entry: JournalledTurn) => void;
     readonly unjournal: (id: string) => Promise<void>;
     readonly persist: () => Promise<void>;
+    // Once everything written so far is on disk, and rejects where the disk refuses it (store/conversations-db.ts).
+    readonly flushed: () => Promise<void>;
     readonly reprobe: () => Promise<unknown>;
     readonly broadcast: () => void;
     // A broadcast a running turn's progress raises, naming the conversation whose card it moved: it may ride the next
@@ -64,8 +66,9 @@ export interface ConversationBooks {
     readonly hold: (id: string, hold: StoredLimitHold | undefined) => void;
 }
 
-// A sent event's answer at once, and again once the effects that outlive the send (a write, a probe) have run, for a
-// caller that must wait for them.
+// A sent event's answer at once, and again once the effects that outlive the send (a write, a probe) have run and what they
+// wrote is on disk, for a caller that must wait for them: a turn before its provider is called, a message before its
+// sender lets go of it. Only the caller waits for the disk; the effects themselves and the board never do.
 export interface Delivered<R> {
     readonly reply: R;
     readonly settled: Promise<R>;
@@ -77,6 +80,8 @@ export interface ConversationActors {
     // run; answers the unsubscribe. What a pass that waits on a conversation reacts to instead of polling it (the resume
     // pass, a paused child's look, 2026-10-20). A listener must only note or schedule: it runs inside `send`.
     readonly observe: (listener: ConversationObserver) => () => void;
+    // Once everything every conversation has written so far is on disk; rejects where the disk refuses it.
+    readonly flushed: () => Promise<void>;
     // The actor's state, or undefined for a conversation this daemon has not heard from.
     readonly state: (conversationId: string) => ConversationState | undefined;
     // Every conversation with a state, so with anything held beside it either.
@@ -361,7 +366,13 @@ export const createConversationActors = (books: ConversationBooks): Conversation
         }
         indexStranded(id, decision.state);
         observing.told(id, event, before, decision.state);
-        return { reply: decision.reply, settled: run(id, decision.effects, now).then(() => decision.reply) };
+        const done = run(id, decision.effects, now);
+        return {
+            reply: decision.reply,
+            get settled() {
+                return done.then(books.flushed).then(() => decision.reply);
+            },
+        };
     };
 
     const running = (id: string): boolean => actors.get(id)?.state.phase.kind === "running";
@@ -371,6 +382,7 @@ export const createConversationActors = (books: ConversationBooks): Conversation
     return {
         send,
         observe: observing.observe,
+        flushed: books.flushed,
         state: (id) => actors.get(id)?.state,
         heardFrom: () => actors.keys(),
         queued: queuedIn(actors, books, actorOf),

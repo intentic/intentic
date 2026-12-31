@@ -21,17 +21,18 @@ test("fires once for its own file, whether it is there already or renamed into p
     const watch = (name: string, as = name) => whenFileAppears(join(dir, name), () => seen.push(as));
     publish("there");
     watch("there");
-    expect(seen).toEqual(["there"]);
+    await waitFor(() => expect(seen).toEqual(["there"]));
     watch("status");
     watch("status", "stopped")?.();
     watch("last");
     writeFileSync(join(dir, "other"), "x");
     publish("status");
     publish("status", "1\n");
-    // Heard after everything written before it, so what has not fired by now never will.
+    // Heard after everything written before it, so what is not on its way by now never will be.
     publish("last");
-    await waitFor(() => expect(seen).toContain("last"));
-    expect(seen).toEqual(["there", "status", "last"]);
+    await waitFor(() => expect(seen).toHaveLength(3));
+    await untilFileAppears(join(dir, "last"), 1_000);
+    expect(seen.toSorted()).toEqual(["last", "status", "there"]);
 });
 
 test("answers undefined for a directory it cannot watch, leaving the caller's clock to notice", () => {

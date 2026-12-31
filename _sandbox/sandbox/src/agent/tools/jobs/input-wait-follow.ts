@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { outsideLogContext } from "../../../logger.js";
 import { type InputWait, inputWaitOf, type RunStillness, type RunToSample, sampleRuns, stillnessAfter } from "./input-wait.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { removeRunFile, runDirThere, runFileThere, writeRunFile } from "./run-files.js";
+import { removeRunFile, replaceRunFile, runDirThere, runFileThere } from "./run-files.js";
 
 // The runs the daemon is watching for an input wait (input-wait.ts says how one is told), by capture dir: every agent
 // command still in its pane (agent-terminals.ts follows a foreground call until it returns) and every background job
@@ -65,32 +65,33 @@ export const onInputWaitStarted = (listener: StartedListener | undefined): void 
 const same = (left: InputWait | undefined, right: InputWait | undefined): boolean =>
     left === right || (left !== undefined && right !== undefined && left.pid === right.pid && left.since === right.since);
 
-// The marker tmux-run reads, written or taken away; a dir the tmp sweep already took has nothing to mark.
-const mark = (dir: string, wait: InputWait | undefined): void => {
+/** What is waiting, as the marker and the agent's note name it. */
+export const inputWaitWords = (wait: InputWait): string => `${wait.program} (pid ${String(wait.pid)})`;
+
+// The marker tmux-run reads, written whole or taken away; a dir the tmp sweep already took has nothing to mark.
+const mark = async (dir: string, wait: InputWait | undefined): Promise<void> => {
     try {
-        if (wait === undefined) {
-            removeRunFile(dir, INPUT_WAIT_FILE);
-        } else {
-            writeRunFile(dir, INPUT_WAIT_FILE, `${wait.program} (pid ${String(wait.pid)})\n`);
-        }
+        await (wait === undefined ? removeRunFile(dir, INPUT_WAIT_FILE) : replaceRunFile(dir, INPUT_WAIT_FILE, `${inputWaitWords(wait)}\n`));
     } catch {
         // the run's dir is gone with the run, so there is no reader left for the marker.
     }
 };
 
-const settle = (dir: string, entry: Followed, wait: InputWait | undefined): void => {
+// Answers once the marker says so too.
+const settle = (dir: string, entry: Followed, wait: InputWait | undefined): Promise<void> => {
     if (same(entry.wait, wait)) {
-        return;
+        return Promise.resolve();
     }
     const began = entry.wait === undefined && wait !== undefined;
     entry.wait = wait;
-    mark(dir, wait);
+    const marked = mark(dir, wait);
     if (began && wait !== undefined) {
         started?.(dir, wait, entry.owner);
     }
     for (const listener of entry.listeners) {
         listener(wait);
     }
+    return marked;
 };
 
 const stop = (): void => {
@@ -131,7 +132,7 @@ export const followRun = (dir: string, listener?: Listener, options: { readonly 
         held.listeners.delete(own);
         if (held.listeners.size === 0 && followed.get(dir) === held) {
             followed.delete(dir);
-            mark(dir, undefined);
+            void mark(dir, undefined);
             stop();
         }
     };
@@ -152,13 +153,9 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
     try {
         const due = [...followed].filter(([, entry]) => lookDue(entry, now));
         // A run that has finished or whose dir was swept waits on nobody; its followers let go in their own time.
-        const live = due.filter(([dir, entry]) => {
-            const over = runFileThere(dir, "status") || !runDirThere(dir);
-            if (over) {
-                settle(dir, entry, undefined);
-            }
-            return !over;
-        });
+        const over = await Promise.all(due.map(async ([dir]) => (await runFileThere(dir, "status")) || !(await runDirThere(dir))));
+        const marks = due.filter((_, index) => over[index] === true).map(([dir, entry]) => settle(dir, entry, undefined));
+        const live = due.filter((_, index) => over[index] === false);
         const unresolved = live.filter(([, entry]) => entry.leader === undefined).map(([dir]) => dir);
         if (unresolved.length > 0) {
             const leaders = await jobRunnerPids(unresolved, procRoot);
@@ -186,12 +183,13 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
             if (sample === undefined) {
                 // Its runner is gone: the status is on its way, and nothing is reading a terminal.
                 entry.stillness = undefined;
-                settle(dir, entry, undefined);
+                marks.push(settle(dir, entry, undefined));
                 continue;
             }
             entry.stillness = stillnessAfter(entry.stillness, sample);
-            settle(dir, entry, inputWaitOf(entry.stillness));
+            marks.push(settle(dir, entry, inputWaitOf(entry.stillness)));
         }
+        await Promise.all(marks);
     } catch {
         // a look that failed (a /proc that could not be listed) finds nothing; the next one tries again.
     } finally {

@@ -1,10 +1,10 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineDocument } from "../../../../store/evolution/documents.js";
 import { openDirectory } from "../../../../store/open-document.js";
 import { JobFileSchema } from "../job-file-schema.js";
-import { renameRunFile, writeRunFile } from "../run-files.js";
+import { replaceRunFile } from "../run-files.js";
 import { JobJailSchema } from "./jail.js";
 
 /* A JAILED JOB'S RECORD, KEPT WHERE ITS JAIL CANNOT WRITE (2026-12-29). A job says what it is in its own dir, and a job in a
@@ -26,19 +26,16 @@ export const jailedJobRecordsDocument = defineDocument({
 const recordsDir = (historyRoot: string): string => join(historyRoot, jailedJobRecordsDocument.path);
 
 /** Writes down a jailed job as it stands; throws when it cannot, as the job's own file does. */
-export const rememberJailedJob = (historyRoot: string, job: JailedJob): void => {
+export const rememberJailedJob = async (historyRoot: string, job: JailedJob): Promise<void> => {
     const dir = recordsDir(historyRoot);
-    // allow(daemon-sync-io): written with the job's own file and before the tool that filed it answers, a few times per job
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     const file = `${job.id}.json`;
-    writeRunFile(dir, `${file}.tmp`, JSON.stringify(job));
-    renameRunFile(dir, `${file}.tmp`, file);
+    await replaceRunFile(dir, file, JSON.stringify(job), `${file}.tmp`);
 };
 
-export const forgetJailedJob = (historyRoot: string, id: string): void => {
+export const forgetJailedJob = async (historyRoot: string, id: string): Promise<void> => {
     try {
-        // allow(daemon-sync-io): one small file, once per job, before anything can file it again
-        rmSync(join(recordsDir(historyRoot), `${id}.json`), { force: true });
+        await rm(join(recordsDir(historyRoot), `${id}.json`), { force: true });
     } catch {
         // a record left behind names a job the next boot finds ended, and retires.
     }

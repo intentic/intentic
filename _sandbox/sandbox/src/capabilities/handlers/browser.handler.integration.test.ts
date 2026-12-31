@@ -101,8 +101,8 @@ test("an identity-born account's roster line names its identity, and its removal
     await markConnected(harness.root, "main");
     await markConnected(harness.root, "reddit");
     await removed(harness, born);
-    expect(hasSession(harness.root, "reddit")).toBe(false);
-    expect(hasSession(harness.root, "main")).toBe(true);
+    expect(await hasSession(harness.root, "reddit")).toBe(false);
+    expect(await hasSession(harness.root, "main")).toBe(true);
 
     const dangling: Capability = { id: "x", kind: "browser", config: { platform: "x", identity: "ghost" } };
     await expect(drain(browserHandler.apply(harness.ctx, "x", dangling.config))).rejects.toThrow(/no identity "ghost"/);
@@ -183,6 +183,6 @@ test("a second account of the same site is its own connection on the shared site
     const remaining = await readWorkspaceFile(skillPath(harness.root));
     expect(remaining).not.toContain("- `reddit-work`");
     expect(remaining).toContain("- `reddit-personal`");
-    expect(hasSession(harness.root, "reddit-work")).toBe(false);
-    expect(hasSession(harness.root, "reddit-personal")).toBe(true);
+    expect(await hasSession(harness.root, "reddit-work")).toBe(false);
+    expect(await hasSession(harness.root, "reddit-personal")).toBe(true);
 });

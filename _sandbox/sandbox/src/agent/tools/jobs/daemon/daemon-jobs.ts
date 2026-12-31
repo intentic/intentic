@@ -7,14 +7,14 @@ import {
     type BackgroundJob,
     type BackgroundJobSeed,
     jobCommandLine,
-    jobFinished,
     jobStatusPath,
+    makeJobDir,
     OUTPUT_TAIL_BYTES,
     openBackgroundJob,
     sweepJobEnds,
 } from "../background-jobs.js";
-import { holdDaemonRun, OUTPUT_FILE, STATUS_FILE } from "../job-files.js";
-import { appendRunFile, renameRunFile, writeRunFile } from "../run-files.js";
+import { holdDaemonRun, OUTPUT_FILE, publishEnd } from "../job-files.js";
+import { appendRunFile, writeRunFile } from "../run-files.js";
 
 /* WORK THE DAEMON CARRIES ITSELF, FILED AS A BACKGROUND JOB (2026-11-17, the shinobi-society audit). A ChatGPT image made
    in the owner's browser held the agent's turn for minutes per call (four calls averaged 345 s there), so an agent making
@@ -89,34 +89,25 @@ export const fittedOutput = (output: string, budget = OUTPUT_TAIL_BYTES - CUT_MA
 };
 
 // Never through a link (run-files.ts); a dir the tmp sweep already took has nobody left to read it.
-const tryWrite = (write: () => void): void => {
-    try {
-        write();
-    } catch {
+const tryWrite = (write: Promise<void>): Promise<void> =>
+    write.catch(() => {
         // a capture dir that cannot be written is one the tmp sweep took, with nobody left to read the job.
-    }
-};
-
-// Its end, as a runner writes one: the output first, then the status by the atomic rename that is the end.
-const endWith = (job: BackgroundJob, end: DaemonJobEnd): void =>
-    tryWrite(() => {
-        writeRunFile(job.dir, OUTPUT_FILE, `${fittedOutput(end.output.trimEnd())}\n`);
-        writeRunFile(job.dir, `${STATUS_FILE}.part`, end.ok ? "0\n" : "1\n");
-        renameRunFile(job.dir, `${STATUS_FILE}.part`, STATUS_FILE);
     });
 
 /**
  * Files `spec` as a job of the seed's conversation and runs it in this process; answers the job at once, or undefined
  * when its capture dir cannot be made (the caller then does the work in the call, as before).
  */
-export const startDaemonJob = (seed: BackgroundJobSeed, spec: DaemonJobSpec): BackgroundJob | undefined => {
-    const job = openBackgroundJob(seed, { command: spec.command, session: "", description: spec.description });
-    if (job === undefined) {
+export const startDaemonJob = async (seed: BackgroundJobSeed, spec: DaemonJobSpec): Promise<BackgroundJob | undefined> => {
+    const place = await makeJobDir(seed);
+    if (place === undefined) {
         return undefined;
     }
-    const release = holdDaemonRun(job.dir);
-    // Written before anything else can look: a job with no output yet reads as one that never started (job-files.ts).
-    tryWrite(() => writeRunFile(job.dir, OUTPUT_FILE, `${spec.started.trimEnd()}\n`));
+    const release = holdDaemonRun(place.dir);
+    // Written before the job is filed, so before anything else can look: a job with no output yet reads as one that never
+    // started (job-files.ts).
+    await tryWrite(writeRunFile(place.dir, OUTPUT_FILE, `${spec.started.trimEnd()}\n`));
+    const job = openBackgroundJob(seed, { command: spec.command, session: "", description: spec.description }, place);
     turnRunOf(seed.conversations, job.conversationId)?.note({
         role: "notice",
         text: `Background job: ${job.label}`,
@@ -125,7 +116,7 @@ export const startDaemonJob = (seed: BackgroundJobSeed, spec: DaemonJobSpec): Ba
     const stopped = new AbortController();
     // Its own end lands here too, after `run` settled, when nothing is listening any more.
     const unwatch = whenFileAppears(jobStatusPath(job), () => stopped.abort());
-    const running: RunningDaemonJob = { job, say: (line) => tryWrite(() => appendRunFile(job.dir, OUTPUT_FILE, `${line.trimEnd()}\n`)) };
+    const running: RunningDaemonJob = { job, say: (line) => void tryWrite(appendRunFile(job.dir, OUTPUT_FILE, `${line.trimEnd()}\n`)) };
     const ran = async (): Promise<DaemonJobEnd> => {
         try {
             return await spec.run(stopped.signal, running);
@@ -133,12 +124,10 @@ export const startDaemonJob = (seed: BackgroundJobSeed, spec: DaemonJobSpec): Ba
             return { ok: false, output: `The job failed in the sandbox: ${errorMessage(error)}` };
         }
     };
-    void ran().then((end) => {
+    void ran().then(async (end) => {
         unwatch?.();
         // A stopped job's end is already written (143): what the work came to after that is read by nobody.
-        if (!jobFinished(job)) {
-            endWith(job, end);
-        }
+        await publishEnd(job.dir, end.ok ? "0" : "1", `${fittedOutput(end.output.trimEnd())}\n`);
         release();
         sweepJobEnds(seed.conversations);
     });

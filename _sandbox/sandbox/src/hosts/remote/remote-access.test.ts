@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { remoteContract } from "@intentic/sandbox-contract/contracts/remote.contract";
 import { unstubbed } from "@intentic/testing";
 import { ORPCError } from "@orpc/server";
@@ -257,6 +258,7 @@ test("what an earlier daemon left registered without keys here is withdrawn, and
     await remote.openScreen("rog", undefined, owner);
     netd.up("stale");
     netd.down("omen");
+    await setImmediate();
     expect(netd.told.filter((message) => message.kind === "deviceWithdraw")).toEqual([
         { kind: "deviceWithdraw", device: "stale" },
         { kind: "deviceWithdraw", device: "stale" },
@@ -267,7 +269,7 @@ test("what an earlier daemon left registered without keys here is withdrawn, and
     expect(remoted.drops).toEqual(["a member's access was revoked", "a member's access was revoked"]);
 });
 
-test("netd's first report has held keys it does not name registered again; one it names, and later reports, are left alone", () => {
+test("netd's first report has held keys it does not name registered again; one it names, and later reports, are left alone", async () => {
     const keys = memoryKeys();
     const rog = keys.of("rog");
     keys.of("omen");
@@ -283,10 +285,12 @@ test("netd's first report has held keys it does not name registered again; one i
     remote.useNetd(netd.uplinks);
     // A daemon that restarted alone: netd still holds omen's registration, whose digest it is not told again.
     netd.down("omen");
+    await setImmediate();
     expect(netd.told).toEqual([{ kind: "deviceUplink", device: "rog", tokenSha256: digestOf(rog.uplinkToken) }]);
     // A device gone away is withdrawn (the sweep), and a later report does not bring it back.
     netd.uplinks.withdraw("rog");
     netd.down("stale");
+    await setImmediate();
     expect(netd.told.filter((message) => message.kind === "deviceUplink")).toHaveLength(1);
     remote.stop();
 });

@@ -18,7 +18,8 @@ import { sweepEarlierGenerations } from "../../../../system/boot/generation-swee
 import { watchCheck } from "../../../verification/watch-check.js";
 import { restoreWatchers, startWatcherRuntime } from "../../../verification/watchers.js";
 import { adoptBackgroundJobs } from "../background-adoption.js";
-import { type BackgroundJob, jobFinished, JOBS, keepBackgroundJob, openBackgroundJob } from "../background-jobs.js";
+import { type BackgroundJob, jobFinished, JOBS, keepBackgroundJob } from "../background-jobs.js";
+import { openJobNow } from "../background-jobs.testing.js";
 import { jailedJobsInFlight } from "../jobs-in-flight.js";
 import { keptJobReceipts, reportLostKeptJobs } from "../kept-job-records.js";
 import { jobJailOf } from "./jail.js";
@@ -98,7 +99,7 @@ const conversation = async ({ services }: Daemon, id: string, owner = OWNER): Pr
 const jobIn = async ({ services }: Daemon, anchor: IsolationAnchor, command: string, conversationId = CONVERSATION): Promise<BackgroundJob> => {
     const jail = jobJailOf(anchor, await jailAccessOf(services, conversationId));
     const seed = { conversationId, profile: {}, conversations: services.conversations, historyRoot: world.history, ...opt("tmp", anchor.sandbox?.tmp), ...opt("jail", jail) };
-    const job = openBackgroundJob(seed, { command, session: `agent-${conversationId}` });
+    const job = openJobNow(seed, { command, session: `agent-${conversationId}` });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }

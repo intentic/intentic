@@ -100,7 +100,7 @@ const jobProgress = async (actors: Actors, job: BackgroundJob, seen: LaneSeen | 
     const source = report.outputTailFrom ?? jobOutputPath(job);
     const before = outputLookOf(actors, job);
     const looked = before?.path === source;
-    const read = readOutputOn(job.dir, looked ? before : { path: source, offset: 0, lines: 0 }, { final: !report.running });
+    const read = await readOutputOn(job.dir, looked ? before : { path: source, offset: 0, lines: 0 }, { final: !report.running });
     noteOutputLook(actors, job, read.mark);
     const since = looked ? "since your last look" : "so far";
     const queued = report.running ? queueWords(await jobQueueNow(job, seen), seen) : undefined;

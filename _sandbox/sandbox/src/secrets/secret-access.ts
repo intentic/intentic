@@ -147,6 +147,24 @@ const fetchDeviceValues = async (
     return { values };
 };
 
+// The command with every reference turned into its value. Each `|file` reference gets a file of its own, written in the
+// order they stand before the text that names them is made.
+const substituted = async (command: string, values: readonly NamedSecret[], fileRoot: string | undefined): Promise<string> => {
+    if (fileRoot === undefined) {
+        return resolveSecretReferences(command, values).text;
+    }
+    const filed: string[] = [];
+    resolveSecretReferences(command, values, (value) => {
+        filed.push(value);
+        return "";
+    });
+    const paths: string[] = [];
+    for (const value of filed) {
+        paths.push(await writeSecretFile(fileRoot, value));
+    }
+    return resolveSecretReferences(command, values, () => paths.shift() ?? "").text;
+};
+
 // Skips the registry read when the command has no reference at all. An unreadable registry refuses rather than passing
 // the token through. In this order, so nothing is asked of anybody for a use that cannot happen and no value exists
 // before the gates said yes: every name known, then the gates (named approvers, the host guard), then each value a
@@ -198,7 +216,7 @@ export const resolveCommandSecrets = async (
     }
     let text: string;
     try {
-        ({ text } = resolveSecretReferences(command, [...holdings.held, ...fetched], fileRoot === undefined ? undefined : (value) => writeSecretFile(fileRoot, value)));
+        text = await substituted(command, [...holdings.held, ...fetched], fileRoot);
     } catch (error) {
         return { refusal: `a secret's file could not be written, so the command was not run: ${errorMessage(error)}` };
     }

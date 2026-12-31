@@ -10,7 +10,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { unstubbed } from "@intentic/testing";
 import { stubEnv, unstubAllEnvs, waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { type BackgroundJob, keepBackgroundJob, openBackgroundJob, runningJobsOf } from "../../agent/tools/jobs/background-jobs.js";
+import { type BackgroundJob, keepBackgroundJob, runningJobsOf } from "../../agent/tools/jobs/background-jobs.js";
+import { openJobNow } from "../../agent/tools/jobs/background-jobs.testing.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { TMUX_RUN_BIN } from "../../terminal/terminal-run.js";
@@ -215,7 +216,7 @@ describe.each<[string, Turn]>([
     test("stopped leaves a command that outlived its window, a kept job, the person's terminal and another conversation's run", async () => {
         const conversationId = `open-${runtime}-spared`;
         const stop = new AbortController();
-        const jobOf = (owner: string): BackgroundJob => openBackgroundJob({ conversationId: owner, profile: {}, conversations: actors }, { command: COMMAND, session: "agent-3f2a9b1c" })!;
+        const jobOf = (owner: string): BackgroundJob => openJobNow({ conversationId: owner, profile: {}, conversations: actors }, { command: COMMAND, session: "agent-3f2a9b1c" })!;
         const kept = jobOf(conversationId);
         expect(keepBackgroundJob(actors, conversationId, kept.id, "their dev server")).toBe("kept");
         const others = mkdtempSync(join(tmpdir(), "intentic-run-"));

@@ -166,6 +166,7 @@ const createIsolatedWorkspaceWatch = (root: string, logger: Logger): IsolatedWor
 
 export const createWorkspaceWatch = (root: string, logger?: Logger): ArmedWorkspaceWatch => {
     // @parcel/watcher refuses a symlink root; resolved only for the backend, paths stay relative to the given root.
+    // allow(daemon-sync-io): once, on the watcher's own thread as it starts (workspace-watch-worker.ts); the daemon's loop never waits for it
     const watchedRoot = realpathSync(root);
     const listeners = new Set<(paths: string[]) => void>();
     const batcher = createPathBatcher((paths) => {

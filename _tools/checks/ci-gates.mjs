@@ -28,6 +28,7 @@ export const CI_BLOCKING = {
     "publish-retry": "which publish failures a release rides out decides whether a half-published release can happen",
     "release-api": "a release script's GitHub write that fails quietly leaves a release half made",
     "quote-splices": "a value spliced into a command between bare quotes is a shell injection",
+    "daemon-sync-io": "a blocking call on the daemon's one loop freezes every conversation, terminal and button behind a slow disk",
     "extension-kit": "an extension importing what its engines floor lacks fails to load on the hosts it says it supports",
 };
 
@@ -49,7 +50,6 @@ export const CI_REPORTED = {
     i18n: "translation catalog hygiene; a missing translation falls back to English",
     "i18n-keys": "i18n key hygiene: a missing key renders its own path, a wording bug rather than a broken product",
     "reduced-motion": "an accessibility style rule",
-    "daemon-sync-io": "event-loop blocking the daemon already carries; a new call is charged to the change that adds it",
     "timing-hazards": "a flake risk in test code, not a broken product; a new one is charged to the change that adds it",
     "product-polling": "an idle cost, not a broken product; a new poll is charged to the change that adds it",
     "process-tiers": "which helper starts a process",

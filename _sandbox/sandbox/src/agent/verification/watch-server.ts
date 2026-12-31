@@ -10,7 +10,7 @@ import type { ConversationActors } from "../../conversations/actor/conversation-
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { z } from "zod";
 import { commandRun } from "../../guard/actions.js";
-import { createCredentialOracle } from "../../guard/credential-files.js";
+import { classifiedWithSecrets } from "../../guard/credential-files.js";
 import { guard } from "../../guard/guard.js";
 import { markConversationTaint } from "../../guard/turn-taint.js";
 import { loadedTools, type ToolLoading } from "../../engines/tool-loading.js";
@@ -53,9 +53,9 @@ const answer = (payload: Record<string, unknown>): { content: [{ type: "text"; t
 // A watch check is judged only against the hard rule, never the safety judge: every judge input is a property of a turn
 // that won't exist when the check fires, and `ask` has nobody to answer it at 3am. Everything else arms; the refusal
 // reports that constraint.
-const ruleRefusal = (command: string, cwd: string): string | undefined => {
+const ruleRefusal = async (command: string, cwd: string): Promise<string | undefined> => {
     // Same fact-check the command gate runs, at the sandbox locus, so a `.env` of ports isn't refused as secret.
-    for (const match of matchCommand(command, { locus: "sandbox", holdsSecret: createCredentialOracle(cwd) })) {
+    for (const match of await classifiedWithSecrets(cwd, (holdsSecret) => matchCommand(command, { locus: "sandbox", holdsSecret }))) {
         const verdict = guard(commandRun, { commandClass: match.commandClass, locus: "sandbox", live: match.live });
         if (verdict.effect !== "allow") {
             return `${verdict.reason}: a watch check runs unattended, so it cannot ask. The check requires a permission that is unavailable to an unattended watch.`;
@@ -104,7 +104,7 @@ const startTool = (deps: WatchServerDeps) =>
                     reason: "This turn has no conversation, so a watch would have nowhere to deliver its wake.",
                 });
             }
-            const refusal = ruleRefusal(args.command, deps.cwd);
+            const refusal = await ruleRefusal(args.command, deps.cwd);
             if (refusal !== undefined) {
                 return answer({ outcome: "refused", reason: refusal });
             }

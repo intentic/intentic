@@ -28,11 +28,13 @@ export const maskScript = (): string =>
         `const file = process.argv[2] ?? "";`,
         `let spec;`,
         `try {`,
+        // allow(daemon-sync-io): text of the script the command runs under, a process of its own; this process never makes the call
         `    spec = JSON.parse(readFileSync(file, "utf8"));`,
         `} catch {`,
         `    process.stdout.write("[Not run: this command's sandbox wrapper could not read it.]\\n");`,
         `    process.exit(1);`,
         `} finally {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `    rmSync(file, { force: true });`,
         `}`,
         `const targets = Array.isArray(spec.targets) ? spec.targets : [];`,
@@ -66,6 +68,7 @@ export const maskScript = (): string =>
         `        },`,
         `    };`,
         `};`,
+        // allow(daemon-sync-io): as above, the script's own process
         `const shell = ["/bin/bash", "/usr/bin/bash", "/bin/sh"].find((path) => existsSync(path)) ?? "/bin/sh";`,
         // allow(process-tiers): the script runs outside the daemon, as Codex's own child, where no runCheck or spawnAs exists.
         `const child = spawn(shell, ["-c", String(spec.command ?? "")], { stdio: ["inherit", "pipe", "pipe"] });`,

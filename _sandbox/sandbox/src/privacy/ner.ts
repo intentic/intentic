@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { serialLock } from "@intentic/base/async";
 import type { PersonalDataSpan } from "@intentic/privacy-detect";
 import type { EntityRecognizer } from "./masker.js";
@@ -15,7 +15,7 @@ import type { EntityRecognizer } from "./masker.js";
 export const NER_MODEL_ID = "herbert-ner-pl";
 export const nerModelDir = (): string => process.env["PRIVACY_NER_MODEL_DIR"] ?? "/opt/privacy-models";
 
-export const nerInstalled = (dir: string = nerModelDir()): boolean => existsSync(join(dir, NER_MODEL_ID, "config.json"));
+export const nerInstalled = (dir: string = nerModelDir()): Promise<boolean> => pathExists(join(dir, NER_MODEL_ID, "config.json"));
 
 // BERT's own limit is 512 pieces with its two markers; words are packed into windows below it.
 const WINDOW_PIECES = 480;
@@ -93,7 +93,7 @@ export const loadRecognizer = async (
     dir: string = nerModelDir(),
     warn: (message: string, error: unknown) => void = () => undefined,
 ): Promise<EntityRecognizer | undefined> => {
-    if (!nerInstalled(dir)) {
+    if (!(await nerInstalled(dir))) {
         return undefined;
     }
     try {

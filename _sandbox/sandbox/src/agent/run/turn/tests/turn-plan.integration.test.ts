@@ -74,7 +74,7 @@ test("a Claude turn gets the readiness tools instead of the paragraph, however f
     // And the daemon's own records, so "why did that fail" is a tool call, not a rebuild of the instrumentation.
     expect(Object.keys(tools.sdkServers ?? {})).toEqual(expect.arrayContaining(["deps", "diagnostics"]));
     // Daemon-side readers still need the real tree: the isolated turn's cwd names a worktree with empty mounts.
-    expect(spec.sessionStore).toBe(claudeStoreOf(root, testConfig.historyRoot, undefined));
+    expect(spec.sessionStore).toBe(await claudeStoreOf(root, testConfig.historyRoot, undefined));
 });
 
 // A role that can't read the workspace can't read the daemon's log either: withheld whole, since half an answer

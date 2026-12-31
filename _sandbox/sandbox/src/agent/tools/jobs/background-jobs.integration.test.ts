@@ -16,17 +16,18 @@ import {
     jobLabel,
     JOB_MAX_MS,
     jobStatusPath,
+    jobWritten,
     keptJobDirs,
     noteJobNotice,
     noteJobShell,
     noteModelRequest,
-    openBackgroundJob,
     leftJobs,
     restoreBackgroundJobs,
     settledBackgroundJobs,
     stopBackgroundJob,
     sweepJobEnds,
 } from "./background-jobs.js";
+import { openJobNow } from "./background-jobs.testing.js";
 import { jobReport } from "./job-report.js";
 import { fakeTurns } from "../../../seams/turn-starter.testing.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
@@ -60,7 +61,7 @@ afterEach(() => {
 });
 
 const opened = (conversationId: string, command = "pnpm build", toolUseId?: string, description?: string): BackgroundJob => {
-    const job = openBackgroundJob(seedOf(conversationId), {
+    const job = openJobNow(seedOf(conversationId), {
         command,
         session: `agent-${conversationId}`,
         ...(toolUseId === undefined ? {} : { toolUseId }),
@@ -223,12 +224,12 @@ describe("background job registry", () => {
         });
     });
 
-    it("takes a still-running job back after a restart, adopted exactly as its own file says", () => {
+    it("takes a still-running job back after a restart, adopted exactly as its own file says", async () => {
         // A dir with no entry in this process's registry is exactly what a container recreate leaves behind.
         const adopted = planted("conv-restart", { adopted: true });
         const never = planted("conv-restart");
         expect(backgroundJobSessions(actors)).not.toContain(adopted.session);
-        const restored = restoreBackgroundJobs(actors, leftJobs(ROOT)).map((job) => job.id);
+        const restored = restoreBackgroundJobs(actors, await leftJobs(ROOT)).map((job) => job.id);
         expect(restored).toContain(adopted.id);
         expect(restored).toContain(never.id);
         expect(backgroundJobSessions(actors)).toContain(adopted.session);
@@ -236,20 +237,22 @@ describe("background job registry", () => {
         expect(settledBackgroundJobs(actors, "conv-restart").running.map((job) => job.id)).toEqual([never.id]);
     });
 
-    it("writes the adoption and the model's id to the job's own file, for the next daemon to read", () => {
+    it("writes the adoption and the model's id to the job's own file, for the next daemon to read", async () => {
         const job = opened("conv-persist", "pnpm build", "tu-persist");
         noteJobShell(actors, "tu-persist", "bsh-persist");
         settledBackgroundJobs(actors, "conv-persist");
+        await jobWritten(job);
         expect(JSON.parse(readFileSync(join(job.dir, "job.json"), "utf8"))).toMatchObject({ id: job.id, shellId: "bsh-persist", adopted: true });
     });
 
     it("ends a job whose command never reached a terminal once its turn settles, and hands it out as unseen", async () => {
-        const job = openBackgroundJob(seedOf("conv-never"), { command: "pnpm build", session: "agent-conv-never" });
+        const job = openJobNow(seedOf("conv-never"), { command: "pnpm build", session: "agent-conv-never" });
         if (job === undefined) {
             throw new Error("the job dir could not be minted");
         }
         dirs.push(job.dir);
         expect(settledBackgroundJobs(actors, "conv-never")).toEqual({ running: [], unseen: [job] });
+        await jobWritten(job);
         expect(listed("conv-never")?.map((entry) => ({ id: entry.id, ended: entry.endedAt !== undefined, exitCode: entry.exitCode }))).toEqual([
             { id: job.id, ended: true, exitCode: undefined },
         ]);
@@ -257,44 +260,45 @@ describe("background job registry", () => {
         expect(backgroundJobSessions(actors)).not.toContain(job.session);
     });
 
-    it("ends a restored job whose command never ran rather than taking it back", () => {
+    it("ends a restored job whose command never ran rather than taking it back", async () => {
         const job = planted("conv-restart-never", { adopted: true });
         rmSync(join(job.dir, "cmd"));
-        expect(restoreBackgroundJobs(actors, leftJobs(ROOT)).map((entry) => entry.id)).not.toContain(job.id);
+        expect(restoreBackgroundJobs(actors, await leftJobs(ROOT)).map((entry) => entry.id)).not.toContain(job.id);
+        await jobWritten(job);
         expect(readFileSync(jobStatusPath(job), "utf8")).toBe("never-ran\n");
     });
 
-    it("leaves a finished or expired job where it lies on a restart", () => {
+    it("leaves a finished or expired job where it lies on a restart", async () => {
         const done = planted("conv-restart-done");
         finish(done);
         const old = planted("conv-restart-old");
-        restoreBackgroundJobs(actors, leftJobs(ROOT), old.startedAt + JOB_MAX_MS + 1);
+        restoreBackgroundJobs(actors, await leftJobs(ROOT), old.startedAt + JOB_MAX_MS + 1);
         expect(backgroundJobSessions(actors)).not.toContain(done.session);
         expect(backgroundJobSessions(actors)).not.toContain(old.session);
     });
 
     // 2026-10-05: a server the agent kept for the person was forgotten six hours in, and its session killed at the next
     // restart, though the comment on the job said it outlives both.
-    it("keeps a job left running for the person past the ceiling and across a restart, and spares its dir until it exits", () => {
+    it("keeps a job left running for the person past the ceiling and across a restart, and spares its dir until it exits", async () => {
         const kept = planted("conv-kept", { handed: true, ports: [5173], startedAt: Date.now() - JOB_MAX_MS - 60_000 });
         const awaited = planted("conv-kept-awaited", { adopted: true });
-        expect(keptJobDirs(ROOT)).toContain(kept.dir);
-        expect(keptJobDirs(ROOT)).not.toContain(awaited.dir);
-        expect(restoreBackgroundJobs(actors, leftJobs(ROOT), Date.now()).map((job) => job.id)).toContain(kept.id);
+        expect(await keptJobDirs(ROOT)).toContain(kept.dir);
+        expect(await keptJobDirs(ROOT)).not.toContain(awaited.dir);
+        expect(restoreBackgroundJobs(actors, await leftJobs(ROOT), Date.now()).map((job) => job.id)).toContain(kept.id);
         expect(backgroundJobSessions(actors, Date.now())).toContain(kept.session);
         // Once it exits it is an ordinary ending, and nothing spares its session any more.
         finish(kept);
-        expect(keptJobDirs(ROOT)).not.toContain(kept.dir);
+        expect(await keptJobDirs(ROOT)).not.toContain(kept.dir);
         expect(backgroundJobSessions(actors, Date.now())).not.toContain(kept.session);
     });
 
-    it("ignores a dir that carries no readable job of its own, or one whose routing is not a routing", () => {
+    it("ignores a dir that carries no readable job of its own, or one whose routing is not a routing", async () => {
         const stray = join(ROOT, `intentic-run-job-${randomUUID()}`);
         mkdirSync(stray, { recursive: true });
         dirs.push(stray);
         writeFileSync(join(stray, "job.json"), "{ not json");
         const malformed = planted("conv-malformed", { turn: { agent: 42 } });
-        expect(restoreBackgroundJobs(actors, leftJobs(ROOT)).map((job) => job.id)).not.toContain(malformed.id);
+        expect(restoreBackgroundJobs(actors, await leftJobs(ROOT)).map((job) => job.id)).not.toContain(malformed.id);
     });
 
     it.each([

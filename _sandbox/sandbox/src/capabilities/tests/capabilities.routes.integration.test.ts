@@ -100,8 +100,8 @@ test("capabilities.rename carries the browser profile and repoints everything th
     expect(capabilities.find((capability) => capability.id === "reddit")?.config["identity"]).toBe("ada");
     expect((await roles.get("front"))?.capabilities).toEqual(["ada", "reddit"]);
     // Still signed in, under the new name: profile and marker both followed.
-    expect(hasSession(workspace.root, "ada")).toBe(true);
-    expect(hasSession(workspace.root, "me")).toBe(false);
+    expect(await hasSession(workspace.root, "ada")).toBe(true);
+    expect(await hasSession(workspace.root, "me")).toBe(false);
     expect(existsSync(sessionDir(workspace.root, "ada"))).toBe(true);
 });
 

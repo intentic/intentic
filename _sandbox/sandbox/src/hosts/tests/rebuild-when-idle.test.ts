@@ -28,7 +28,7 @@ const make = (over: Partial<RebuildWhenIdleDeps> = {}): RebuildWhenIdle => {
             ask: async () => void asks.push("ask"),
             withdraw: async () => void asks.push("withdraw"),
             take: async () => false,
-            announce: () => void asks.push("announce"),
+            announce: async () => void asks.push("announce"),
         },
         slug: () => "work",
         logger: { info: () => undefined, warn: () => undefined },

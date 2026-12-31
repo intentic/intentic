@@ -53,3 +53,5 @@ export const conversationHeldOut: (conversationId: string | undefined, holdout: 
 
 // Shared raw-output retention: newest 500 files within 200 MB, at most two million characters per file.
 export const retainIn: (dir: string, name: string, values: readonly SecretValue[], maxChars?: number) => (text: string) => string | undefined;
+// The same, the text whole, without the caller's thread waiting for the disk.
+export const retainOffLoop: (dir: string, name: string, values: readonly SecretValue[], text: string) => Promise<string | undefined>;

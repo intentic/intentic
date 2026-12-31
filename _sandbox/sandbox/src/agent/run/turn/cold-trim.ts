@@ -157,7 +157,7 @@ export const coldSessionOf = async (
         if (live !== undefined && !cacheExpired(live.promptCache, Date.now()) && !(await goesElsewhere(services, turn, entry))) {
             return undefined;
         }
-        const read = await readSessionChain(services.agentWorktrees.sessionStore(entry), turn.sessionId!, false);
+        const read = await readSessionChain(await services.agentWorktrees.sessionStore(entry), turn.sessionId!, false);
         const basis = read === undefined ? undefined : (live ?? (await coldByFile(services, turn, entry, read.chain)));
         const estimate = read === undefined || basis === undefined ? undefined : estimateCopy(read.chain, basis.contextTokens);
         return basis === undefined || estimate === undefined || estimate.cleared === 0 ? undefined : { basis, estimate };

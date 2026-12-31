@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import pino from "pino";
 import { createServices, type Services, servicesTeardown } from "./composition.js";
 import { NO_LOG_FILES } from "./logger.js";
@@ -91,4 +92,29 @@ test("composed without log files, the services open none under the history root"
             await stop();
         }
     }
+});
+
+// Switched on and off again as an owner would, over one history volume: neither way of keeping the conversation database
+// leaves the other a file it cannot read.
+test("the conversation database is written by its own thread only where that part is switched on, on the same file either way", async () => {
+    const history = join(base, "history-store-thread");
+    mkdirSync(history);
+    const fires: string[][] = [];
+    const written: number[] = [];
+    try {
+        for (const [run, parts] of ["", "store-thread", "-store-thread"].entries()) {
+            stubEnv("INTENTIC_REBUILT_PARTS", parts);
+            const composer = createServices({ ...testConfig, workspaceRoot, historyRoot: history }, pino({ level: "silent" }), NO_LOG_FILES);
+            await composer.turnJournal.recordFire({ kind: "automation", automationId: "nightly", conversationId: `run-${run}`, startedAt: run, attempts: 0 });
+            fires.push((await composer.turnJournal.list()).map((entry) => (entry.kind === "automation" ? entry.conversationId : "")).toSorted());
+            written.push(composer.perf.ranked().filter(({ op }) => op === "store.write").length);
+            for (const stop of servicesTeardown(composer)) {
+                await stop();
+            }
+        }
+    } finally {
+        unstubAllEnvs();
+    }
+    expect(fires).toEqual([["run-0"], ["run-0", "run-1"], ["run-0", "run-1", "run-2"]]);
+    expect(written).toEqual([0, 1, 0]);
 });

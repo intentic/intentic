@@ -272,7 +272,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
             await deps.policy.applied({ at, to: target });
             if (stopped) {return;}
             deps.logger.info({ host, version: target }, "auto-update: nothing here would feel the restart, the machine updates this sandbox now");
-            deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: `update when quiet, to ${target}: nothing here would feel the restart` });
+            await deps.restartResume.announce?.({ by: "daemon", host, action: "update", reason: `update when quiet, to ${target}: nothing here would feel the restart` });
             for await (const line of askedRestart(deps.restartResume, at, deps.relay(host, { op: "update", slug: deps.slug }))) {
                 if (line.kind !== "line") {
                     answered = true;

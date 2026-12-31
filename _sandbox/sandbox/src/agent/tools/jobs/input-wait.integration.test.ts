@@ -6,7 +6,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { waitForWork, workWaitAnswer } from "../../subagents/waiting/work-wait.js";
-import { openBackgroundJob } from "./background-jobs.js";
+import { openJobNow } from "./background-jobs.testing.js";
 import { INPUT_WAIT_MS, sampleRuns } from "./input-wait.js";
 import { logContext } from "../../../logger.js";
 import { followRun, INPUT_WAIT_FILE, inputWaitAt, lookAtRuns, onInputWaitStarted } from "./input-wait-follow.js";
@@ -158,7 +158,7 @@ describe("waiting on a job at a prompt", () => {
 
     // A background job of conversation `conversationId` running `command` on a terminal.
     const jobAt = async (conversationId: string, command: string) => {
-        const job = openBackgroundJob({ conversationId, profile: {}, conversations: actors }, { command, session: `agent-${conversationId}` });
+        const job = openJobNow({ conversationId, profile: {}, conversations: actors }, { command, session: `agent-${conversationId}` });
         if (job === undefined) {
             throw new Error("the job dir could not be minted");
         }

@@ -283,7 +283,14 @@ const ensure = async (
     const uplinkId = uplinkIdOf(device);
     // The setting is read before anything is registered: two opens racing still register the uplink once.
     const iceServers = iceUrlsOf(await held.deps.iceServers());
-    const keys = held.deps.keys.of(uplinkId);
+    await held.deps.keys.load();
+    // On disk before anything is registered: a pair the next daemon could not read back would leave the device dialling a
+    // token nobody knows. One a failed start took back meanwhile is made anew.
+    let keys: RemoteKeys;
+    do {
+        keys = held.deps.keys.of(uplinkId);
+        await held.deps.keys.saved(uplinkId);
+    } while (held.deps.keys.of(uplinkId) !== keys);
     uplinks.register(uplinkId, digestOf(keys.uplinkToken));
     const said = uplinks.connected(uplinkId) ? await held.deps.control(uplinkId).info() : undefined;
     const info = said ?? (await startOnce(held, link, device, uplinkId, keys, uplinks, iceServers));
@@ -292,8 +299,9 @@ const ensure = async (
 };
 
 // The device's keys, for a token on a session it already serves; none is a device remote access never ran on.
-const keysFor = (held: Held, device: string): RemoteKeys => {
+const keysFor = async (held: Held, device: string): Promise<RemoteKeys> => {
     const uplinkId = uplinkIdOf(device);
+    await held.deps.keys.load();
     if (!held.deps.keys.has(uplinkId)) {
         throw notFound(`remote access has not run on "${device}"`);
     }
@@ -400,14 +408,14 @@ const attachTerminal = async (held: Held, device: string, session: string, calle
         throw notFound(`no terminal "${session}" is open on "${device}"`);
     }
     record(held, caller, "terminal.attach", device, { session });
-    return attached(held, uplinkId, session, keysFor(held, device));
+    return attached(held, uplinkId, session, await keysFor(held, device));
 };
 
 // A fresher token for an open socket: a terminal's for Full access only, a screen's read-only as an open would mint it.
 const refresh = async (held: Held, device: string, session: string, caller: RemoteCaller): Promise<RemoteToken> => {
     if (session.startsWith(TERMINAL_PREFIX)) {
         requireFull(caller, "use a terminal");
-        return tokenOf(held, keysFor(held, device), `terminal/${session}`, false);
+        return tokenOf(held, await keysFor(held, device), `terminal/${session}`, false);
     }
     if (!session.startsWith(SCREEN_PREFIX)) {
         throw notFound(`no screen or terminal "${session}"`);
@@ -418,7 +426,7 @@ const refresh = async (held: Held, device: string, session: string, caller: Remo
     // After a daemon restart nothing is remembered of the device yet: remoted, whose uplink outlived it, says.
     const uplinkId = uplinkIdOf(device);
     const said = held.running.get(device)?.info ?? (held.netd?.connected(uplinkId) === true ? await held.deps.control(uplinkId).info() : undefined);
-    return tokenOf(held, keysFor(held, device), `media/${session}`, !(caller.full && said?.allow.control === true));
+    return tokenOf(held, await keysFor(held, device), `media/${session}`, !(caller.full && said?.allow.control === true));
 };
 
 const closeTerminal = async (held: Held, device: string, session: string, caller: RemoteCaller): Promise<void> => {
@@ -556,12 +564,21 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             if (uplinks !== undefined) {
                 // Only the first report restores: a later one leaves out what this daemon withdrew (a device gone away).
                 let restored = false;
-                unreport = uplinks.onReport((devices) => {
+                const heardOf = (devices: readonly string[]): void => {
+                    if (held.netd !== uplinks) {
+                        return;
+                    }
                     if (!restored) {
                         restored = true;
                         restore(held, devices);
                     }
                     reconcile(held, devices);
+                };
+                unreport = uplinks.onReport((devices) => {
+                    void deps.keys.load().then(
+                        () => heardOf(devices),
+                        (error: unknown) => deps.logger.warn({ err: error }, "remote access: the devices' keys could not be read, so no uplink is registered again"),
+                    );
                 });
                 // allow(product-polling): a device gone away is withdrawn after a lapse (a deadline); only while netd's link is up, and every report reconciles at once.
                 sweeping = setInterval(() => sweep(held), SWEEP_MS);

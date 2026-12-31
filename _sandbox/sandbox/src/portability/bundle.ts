@@ -181,7 +181,7 @@ const packSnapshot = async (packer: Pack, name: string, database: Pick<Services[
     const scratch = await mkdtemp(join(tmpdir(), "intentic-bundle-"));
     try {
         const snapshot = join(scratch, "snapshot.db");
-        database.snapshot(snapshot);
+        await database.snapshot(snapshot);
         if ((await packFile(packer, name, snapshot)) === undefined) {
             throw new Error(`the ${name} snapshot was gone before it could be packed`);
         }
@@ -197,7 +197,7 @@ const messagesSnapshot = async (s2s: Services["s2s"]): Promise<Pick<Services["co
     const rows = (table: string): number => Number(s2s.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.["n"] ?? 0);
     return {
         empty: () => rows("thread") + rows("outbox") + rows("seen") === 0,
-        snapshot: (target) => snapshotS2sOpened(s2s.store, sealer, target),
+        snapshot: async (target) => snapshotS2sOpened(s2s.store, sealer, target),
     };
 };
 

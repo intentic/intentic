@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { SingleFlight } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { BoundedMap } from "@intentic/base/held";
-import { archiveFormat, archivePrefixOf, archiveRootOf, archiveStem, isBrowsableArchive } from "@intentic/sandbox-contract/formats/archives";
+import { archiveFormat, type ArchivePath, archivePrefixOf, archiveRootOf, archiveStem, isBrowsableArchive } from "@intentic/sandbox-contract/formats/archives";
 import type { WorkspaceChildren } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { tidyUnpacked, unpack } from "./workspace-extract.js";
 import { resolveWithin } from "../workspace-files-paths.js";
@@ -195,15 +195,37 @@ export const unpackedArchiveDir = async (absArchive: string, options?: { maxByte
 };
 
 /** Whether an absolute path is an archive file that can be opened as a folder, rather than a folder named like one. */
-export const isBrowsableArchiveFile = (abs: string): boolean =>
-    isBrowsableArchive(basename(abs)) && statSync(abs, { throwIfNoEntry: false })?.isFile() === true;
+export const isBrowsableArchiveFile = async (abs: string): Promise<boolean> =>
+    isBrowsableArchive(basename(abs)) && (await stat(abs).catch(undefinedIfMissing))?.isFile() === true;
+
+/**
+ * `archivePrefixOf` or `archiveRootOf` with the disk saying which prefix is an archive file: the prefixes named like one
+ * are asked about in the order the split tries them, so a path with no such name costs nothing.
+ */
+export const archiveSplitOf = async (
+    split: typeof archivePrefixOf,
+    relPath: string,
+    isArchiveFile: (path: string) => Promise<boolean>,
+): Promise<ArchivePath | undefined> => {
+    const named: string[] = [];
+    split(relPath, (path) => {
+        named.push(path);
+        return false;
+    });
+    for (const path of named) {
+        if (await isArchiveFile(path)) {
+            return split(relPath, (candidate) => candidate === path);
+        }
+    }
+    return undefined;
+};
 
 // Whether a browsable archive exists at a path inside `dir`, for splitting a path against an unpacked tree.
 const memberProbe =
     (dir: string) =>
-    (path: string): boolean => {
+    async (path: string): Promise<boolean> => {
         const abs = resolveWithin(dir, path);
-        return abs !== undefined && isBrowsableArchiveFile(abs);
+        return abs !== undefined && (await isBrowsableArchiveFile(abs));
     };
 
 /**
@@ -212,7 +234,7 @@ const memberProbe =
  */
 export const archiveMemberPath = async (absArchive: string, inside: string): Promise<string | undefined> => {
     const dir = await unpackedArchiveDir(absArchive);
-    const nested = archivePrefixOf(inside, memberProbe(dir));
+    const nested = await archiveSplitOf(archivePrefixOf, inside, memberProbe(dir));
     if (nested === undefined) {
         return resolveWithin(dir, inside);
     }
@@ -234,7 +256,7 @@ export const archiveChildrenOf = async (
     options?: { depth?: number },
 ): Promise<WorkspaceChildren> => {
     const dir = await unpackedArchiveDir(absArchive);
-    const nested = inside === "" ? undefined : archiveRootOf(inside, memberProbe(dir));
+    const nested = inside === "" ? undefined : await archiveSplitOf(archiveRootOf, inside, memberProbe(dir));
     if (nested !== undefined) {
         const abs = resolveWithin(dir, nested.archive);
         if (abs === undefined) {

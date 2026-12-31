@@ -260,7 +260,7 @@ export const subagentTranscriptOf = (
             },
             toolCard: (agent, toolId) => services.transcripts.toolCard(agent, toolId),
             findSdkRecord: async (toolUseId) =>
-                sessionId === undefined ? undefined : findSubagentRecord(services.agentWorktrees.sessionStore(parent), sessionId, toolUseId),
+                sessionId === undefined ? undefined : findSubagentRecord(await services.agentWorktrees.sessionStore(parent), sessionId, toolUseId),
             childAsk: (id) => services.conversations.holdings(CHILDREN).get(id)?.spec.prompt,
         },
         parent.id,

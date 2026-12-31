@@ -62,7 +62,7 @@ export const startDomainAnchor = async (options: DomainAnchorOptions): Promise<I
     // identity, its machines' public halves and the session store's links, read fresh so a change shows next turn.
     const home = join(historyRoot, "agent-home");
     await mkdir(home, { recursive: true, mode: 0o700 });
-    provisionAgentHome({ home, workspaceRoot: plan.root, gitconfig: await daemonGitConfig(), sshHosts: hostsDir() });
+    await provisionAgentHome({ home, workspaceRoot: plan.root, gitconfig: await daemonGitConfig(), sshHosts: hostsDir() });
     const door = await openPaneDoor({ owner: options.conversationId, logger: options.logger });
     const release = async (cleanup: () => Promise<void>): Promise<void> => {
         const results = await Promise.allSettled([cleanup(), door.close(), ...(run.own ? [rm(run.dir, { recursive: true, force: true })] : [])]);

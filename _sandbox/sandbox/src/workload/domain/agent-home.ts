@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeSync } from "node:fs";
+import { constants } from "node:fs";
+import { type FileHandle, lstat, mkdir, open, readdir, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import { keyedLock } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 import { exec } from "@intentic/base/git";
 import { withManagedInclude } from "@intentic/base/ssh-config";
@@ -17,17 +19,17 @@ import { SESSION_STATE } from "../worktree-paths.js";
 export const RESTORE_MOUNT_POINTS = [".claude/skills", ".cache/ms-playwright"] as const;
 
 const NO_FOLLOW_DIR = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-const at = (fd: number, name: string): string => `/proc/self/fd/${String(fd)}/${name}`;
+const at = (dir: FileHandle, name: string): string => `/proc/self/fd/${String(dir.fd)}/${name}`;
 
 // Takes away whatever is at `name` in the directory: a link (never followed), a file, or a tree the agent made.
-const removeAt = (dir: number, name: string): void => {
-    rmSync(at(dir, name), { recursive: true, force: true });
+const removeAt = async (dir: FileHandle, name: string): Promise<void> => {
+    await rm(at(dir, name), { recursive: true, force: true });
 };
 
 // Makes `name` in `dir`; one made by someone else meanwhile is the next open's to judge.
-const makeAt = (dir: number, name: string, mode: number): void => {
+const makeAt = async (dir: FileHandle, name: string, mode: number): Promise<void> => {
     try {
-        mkdirSync(at(dir, name), { mode });
+        await mkdir(at(dir, name), { mode });
     } catch (error) {
         if (errnoCode(error) !== "EEXIST") {
             throw error;
@@ -36,19 +38,19 @@ const makeAt = (dir: number, name: string, mode: number): void => {
 };
 
 // The directory `name` in `dir`, opened without following a link; made if absent, and remade if something else stood
-// there. The caller closes the descriptor.
-const directoryAt = (dir: number, name: string, mode = 0o755): number => {
+// there. The caller closes the handle.
+const directoryAt = async (dir: FileHandle, name: string, mode = 0o755): Promise<FileHandle> => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-            return openSync(at(dir, name), NO_FOLLOW_DIR);
+            return await open(at(dir, name), NO_FOLLOW_DIR);
         } catch (error) {
             const code = errnoCode(error);
             if (code === "ENOENT") {
-                makeAt(dir, name, mode);
+                await makeAt(dir, name, mode);
                 continue;
             }
             if (code === "ELOOP" || code === "ENOTDIR") {
-                removeAt(dir, name);
+                await removeAt(dir, name);
                 continue;
             }
             throw error;
@@ -58,68 +60,69 @@ const directoryAt = (dir: number, name: string, mode = 0o755): number => {
 };
 
 // Opens `rel` under the HOME root, one component at a time.
-const openPath = (root: number, rel: string): number => {
+const openPath = async (root: FileHandle, rel: string): Promise<FileHandle> => {
     let current = root;
     for (const part of rel.split("/")) {
-        const next = directoryAt(current, part);
-        if (current !== root) {
-            closeSync(current);
-        }
-        current = next;
+        const held = current;
+        current = await directoryAt(held, part).finally(async () => {
+            if (held !== root) {
+                await held.close();
+            }
+        });
     }
     return current;
 };
 
-const withPath = <T>(root: number, rel: string, use: (dir: number) => T): T => {
-    const dir = rel === "" ? root : openPath(root, rel);
+const withPath = async <T>(root: FileHandle, rel: string, use: (dir: FileHandle) => Promise<T>): Promise<T> => {
+    const dir = rel === "" ? root : await openPath(root, rel);
     try {
-        return use(dir);
+        return await use(dir);
     } finally {
         if (dir !== root) {
-            closeSync(dir);
+            await dir.close();
         }
     }
 };
 
 // Written beside its name and renamed over it, so a link standing at the name is replaced rather than written through.
-const writeAt = (dir: number, name: string, content: string, mode: number): void => {
+const writeAt = async (dir: FileHandle, name: string, content: string, mode: number): Promise<void> => {
     const temp = `.${name}.${randomBytes(6).toString("hex")}`;
-    const fd = openSync(at(dir, temp), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+    const file = await open(at(dir, temp), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
     try {
-        writeSync(fd, content);
+        await file.writeFile(content);
     } finally {
-        closeSync(fd);
+        await file.close();
     }
     try {
-        renameSync(at(dir, temp), at(dir, name));
+        await rename(at(dir, temp), at(dir, name));
     } catch (error) {
-        removeAt(dir, temp);
+        await removeAt(dir, temp);
         if (errnoCode(error) !== "EISDIR" && errnoCode(error) !== "ENOTEMPTY") {
             throw error;
         }
         // A directory the agent put at the name: taken away, and the file written again.
-        removeAt(dir, name);
-        writeAt(dir, name, content, mode);
+        await removeAt(dir, name);
+        await writeAt(dir, name, content, mode);
     }
 };
 
 // A link at `name` naming `target`, whatever stood there before.
-const linkAt = (dir: number, name: string, target: string): void => {
+const linkAt = async (dir: FileHandle, name: string, target: string): Promise<void> => {
     try {
-        if (lstatSync(at(dir, name)).isSymbolicLink() && readlinkSync(at(dir, name)) === target) {
+        if ((await lstat(at(dir, name))).isSymbolicLink() && (await readlink(at(dir, name))) === target) {
             return;
         }
-        removeAt(dir, name);
+        await removeAt(dir, name);
     } catch (error) {
         if (errnoCode(error) !== "ENOENT") {
             throw error;
         }
     }
     try {
-        symlinkSync(target, at(dir, name));
+        await symlink(target, at(dir, name));
     } catch (error) {
         // Another domain starting at the same moment made the same link.
-        if (errnoCode(error) !== "EEXIST" || readlinkSync(at(dir, name)) !== target) {
+        if (errnoCode(error) !== "EEXIST" || (await readlink(at(dir, name))) !== target) {
             throw error;
         }
     }
@@ -201,28 +204,34 @@ export interface AgentHomeOptions {
     readonly owner?: number;
 }
 
-export const provisionAgentHome = (options: AgentHomeOptions): void => {
-    const root = openSync(options.home, NO_FOLLOW_DIR);
+// Every domain shares the one HOME: two starting at once make it ready one after the other, or the sweep of stale host
+// files below would take away the file the other is halfway through writing.
+const inTurn = keyedLock<string>();
+
+export const provisionAgentHome = (options: AgentHomeOptions): Promise<void> => inTurn(options.home, async () => await provision(options));
+
+const provision = async (options: AgentHomeOptions): Promise<void> => {
+    const root = await open(options.home, NO_FOLLOW_DIR);
     try {
-        if (fstatSync(root).uid !== (options.owner ?? 0)) {
+        if ((await root.stat()).uid !== (options.owner ?? 0)) {
             throw new Error(`agent HOME is not root's own on disk: ${options.home}`);
         }
         const store = statePath(options.workspaceRoot, ".intentic/records/sessions/claude/");
-        withPath(root, ".claude", (claude) => {
+        await withPath(root, ".claude", async (claude) => {
             for (const name of SESSION_STATE) {
-                linkAt(claude, name, join(store, name));
+                await linkAt(claude, name, join(store, name));
             }
-            writeAt(claude, "settings.json", `${JSON.stringify({ cleanupPeriodDays: 3650 }, undefined, 2)}\n`, 0o644);
+            await writeAt(claude, "settings.json", `${JSON.stringify({ cleanupPeriodDays: 3650 }, undefined, 2)}\n`, 0o644);
         });
         for (const rel of RESTORE_MOUNT_POINTS) {
-            withPath(root, rel, () => undefined);
+            await withPath(root, rel, async () => undefined);
         }
-        writeAt(root, ".gitconfig", renderAgentGitconfig(options.gitconfig), 0o644);
+        await writeAt(root, ".gitconfig", renderAgentGitconfig(options.gitconfig), 0o644);
         const agentHosts = join(AGENT_HOME, ".ssh", "intentic-hosts");
-        withPath(root, ".ssh", (ssh) => {
-            const current = (() => {
+        await withPath(root, ".ssh", async (ssh) => {
+            const current = await (async () => {
                 try {
-                    return lstatSync(at(ssh, "config")).isFile() ? readFileSync(at(ssh, "config"), "utf8") : "";
+                    return (await lstat(at(ssh, "config"))).isFile() ? await readFile(at(ssh, "config"), "utf8") : "";
                 } catch (error) {
                     if (errnoCode(error) === "ENOENT") {
                         return "";
@@ -230,12 +239,12 @@ export const provisionAgentHome = (options: AgentHomeOptions): void => {
                     throw error;
                 }
             })();
-            writeAt(ssh, "config", withManagedInclude(current, `Include ${INCLUDED}`, (path) => path === INCLUDED), 0o600);
+            await writeAt(ssh, "config", withManagedInclude(current, `Include ${INCLUDED}`, (path) => path === INCLUDED), 0o600);
         });
         const wanted = new Map<string, string>();
         let names: string[] = [];
         try {
-            names = readdirSync(options.sshHosts);
+            names = await readdir(options.sshHosts);
         } catch (error) {
             if (errnoCode(error) !== "ENOENT") {
                 throw error;
@@ -243,21 +252,21 @@ export const provisionAgentHome = (options: AgentHomeOptions): void => {
         }
         for (const name of names.filter((entry) => PUBLIC_HOST_FILE.test(entry))) {
             const source = join(options.sshHosts, name);
-            if (!lstatSync(source).isFile()) {
+            if (!(await lstat(source)).isFile()) {
                 continue;
             }
-            const text = readFileSync(source, "utf8");
+            const text = await readFile(source, "utf8");
             wanted.set(name, name.endsWith(".conf") ? agentSshConf(text, options.sshHosts, agentHosts) : text);
         }
-        withPath(root, ".ssh/intentic-hosts", (hosts) => {
-            for (const stale of readdirSync(at(hosts, ".")).filter((entry) => !wanted.has(entry))) {
-                removeAt(hosts, stale);
+        await withPath(root, ".ssh/intentic-hosts", async (hosts) => {
+            for (const stale of (await readdir(at(hosts, "."))).filter((entry) => !wanted.has(entry))) {
+                await removeAt(hosts, stale);
             }
             for (const [name, text] of wanted) {
-                writeAt(hosts, name, text, 0o644);
+                await writeAt(hosts, name, text, 0o644);
             }
         });
     } finally {
-        closeSync(root);
+        await root.close();
     }
 };

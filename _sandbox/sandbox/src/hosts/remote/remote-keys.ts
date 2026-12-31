@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomicSync } from "@intentic/base/fs";
+import { undefinedIfMissing } from "@intentic/base/errors";
+import { queueOnFile, readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
 import { z } from "zod";
 
@@ -14,7 +15,7 @@ import { z } from "zod";
    registered, while remoted on the computer keeps dialling with the token it was started with. A pair that outlives the
    container lets the next daemon register that same token with the new netd (remote-access.ts `restore`), so the
    computer's uplink comes back by itself instead of being refused (401) until someone opens its screen. A pair an
-   earlier build left in the run directory is moved here the first time the store is used. */
+   earlier build left in the run directory is moved here as the store is loaded. */
 
 // Where builds before 2026-12-08 kept the pairs: emptied by every container restart, so only moved from.
 export const RUN_DIR_REMOTE_KEYS = "/run/intentic/remote";
@@ -47,8 +48,13 @@ export const uplinkIdOf = (key: string): string => {
 };
 
 export interface RemoteKeyStore {
-    // The device's pair, made on first ask and read back after a restart.
+    // Resolves once the pairs on disk are in memory. All below answers from memory at once, so a pair looked up and the
+    // uplink registered or withdrawn with it are one step no other open comes between.
+    readonly load: () => Promise<void>;
+    // The device's pair, made on first ask and read back after a restart; a made one is on disk once `saved` resolves.
     readonly of: (uplinkId: string) => RemoteKeys;
+    // Rejects with why the device's pair could not be written; it is then no longer held.
+    readonly saved: (uplinkId: string) => Promise<void>;
     // Whether a pair is held for it, without making one.
     readonly has: (uplinkId: string) => boolean;
     readonly forget: (uplinkId: string) => void;
@@ -59,70 +65,91 @@ const fresh = (): RemoteKeys => ({ uplinkToken: randomBytes(KEY_BYTES).toString(
 
 const SUFFIX = ".json";
 
-const namesIn = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(SUFFIX)) : []);
+const namesIn = async (dir: string): Promise<string[]> => ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => name.endsWith(SUFFIX));
 
-const readKeys = (path: string): RemoteKeys | undefined => (existsSync(path) ? parseJsonWith(readFileSync(path, "utf8"), KeysSchema) : undefined);
+const readKeys = async (path: string): Promise<RemoteKeys | undefined> => {
+    const text = await readTextIfExists(path);
+    return text === undefined ? undefined : parseJsonWith(text, KeysSchema);
+};
 
-const writeKeys = (dir: string, uplinkId: string, keys: RemoteKeys): void => {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileAtomicSync(join(dir, `${uplinkId}${SUFFIX}`), JSON.stringify(keys), 0o600);
+const writeKeys = async (dir: string, uplinkId: string, keys: RemoteKeys): Promise<void> => {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFileAtomic(join(dir, `${uplinkId}${SUFFIX}`), JSON.stringify(keys), 0o600);
 };
 
 // Each pair `from` holds is written into `dir` unless `dir` already has one for that device, and removed from `from`.
 // A file that is not a pair is left where it is.
-const moveKeys = (from: string, dir: string): void => {
-    for (const name of namesIn(from)) {
+const moveKeys = async (from: string, dir: string): Promise<void> => {
+    for (const name of await namesIn(from)) {
         const path = join(from, name);
-        const keys = readKeys(path);
+        const keys = await readKeys(path);
         if (keys === undefined) {
             continue;
         }
         const uplinkId = name.slice(0, -SUFFIX.length);
-        if (readKeys(join(dir, name)) === undefined) {
-            writeKeys(dir, uplinkId, keys);
+        if ((await readKeys(join(dir, name))) === undefined) {
+            await writeKeys(dir, uplinkId, keys);
         }
-        rmSync(path, { force: true });
+        await rm(path, { force: true });
     }
 };
 
 // The pairs in `dir`, made owner-only (the directory 0700, each file 0600). `movedFrom`, where an earlier build kept
-// them, is emptied into `dir` on the store's first use; only the daemon names it, so a test never touches the real one.
+// them, is emptied into `dir` as they are loaded; only the daemon names it, so a test never touches the real one.
 export const fileRemoteKeys = (dir: string, options: { readonly movedFrom?: string } = {}): RemoteKeyStore => {
     const pathOf = (uplinkId: string): string => join(dir, `${uplinkId}${SUFFIX}`);
-    const cache = new Map<string, RemoteKeys>();
-    let movedFrom = options.movedFrom;
-    const ready = (): void => {
-        if (movedFrom !== undefined) {
-            const from = movedFrom;
-            movedFrom = undefined;
-            moveKeys(from, dir);
+    // Undefined for a device whose file holds no pair.
+    const pairs = new Map<string, RemoteKeys | undefined>();
+    const writes = new Map<string, Promise<void>>();
+    let loading: Promise<void> | undefined;
+    const readAll = async (): Promise<void> => {
+        if (options.movedFrom !== undefined) {
+            await moveKeys(options.movedFrom, dir);
+        }
+        for (const name of await namesIn(dir)) {
+            pairs.set(name.slice(0, -SUFFIX.length), await readKeys(join(dir, name)));
         }
     };
-    const read = (uplinkId: string): RemoteKeys | undefined => {
-        ready();
-        return readKeys(pathOf(uplinkId));
+    // Behind any write or removal of the same file still going.
+    const save = async (uplinkId: string, keys: RemoteKeys): Promise<void> => {
+        try {
+            await queueOnFile(pathOf(uplinkId), () => writeKeys(dir, uplinkId, keys));
+        } catch (error) {
+            if (pairs.get(uplinkId) === keys) {
+                pairs.delete(uplinkId);
+            }
+            throw error;
+        }
     };
     return {
+        load: () => {
+            loading ??= readAll().catch((error: unknown) => {
+                loading = undefined;
+                throw error;
+            });
+            return loading;
+        },
         of: (uplinkId) => {
-            const known = cache.get(uplinkId) ?? read(uplinkId);
+            const known = pairs.get(uplinkId);
             if (known !== undefined) {
-                cache.set(uplinkId, known);
                 return known;
             }
             const made = fresh();
-            writeKeys(dir, uplinkId, made);
-            cache.set(uplinkId, made);
+            pairs.set(uplinkId, made);
+            const write = save(uplinkId, made);
+            // `saved` is who hears it failed.
+            write.catch(() => undefined);
+            writes.set(uplinkId, write);
             return made;
         },
-        has: (uplinkId) => cache.has(uplinkId) || read(uplinkId) !== undefined,
+        saved: (uplinkId) => writes.get(uplinkId) ?? Promise.resolve(),
+        has: (uplinkId) => pairs.get(uplinkId) !== undefined,
         forget: (uplinkId) => {
-            ready();
-            cache.delete(uplinkId);
-            rmSync(pathOf(uplinkId), { force: true });
+            pairs.delete(uplinkId);
+            writes.delete(uplinkId);
+            // a file that stays names a pair no computer runs with; the next one made for the device replaces it.
+            void queueOnFile(pathOf(uplinkId), () => rm(pathOf(uplinkId), { force: true })).catch(() => undefined);
         },
-        held: () => {
-            ready();
-            return namesIn(dir).map((name) => name.slice(0, -SUFFIX.length));
-        },
+        held: () => [...pairs.keys()],
     };
 };

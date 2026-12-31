@@ -32,7 +32,7 @@ test("a turn starting in a nested repo is told the workspace's rules and that re
         [`shop/checkout/${MEMORY_FILE}`]: "Never log a card number.",
     });
 
-    const note = workspaceMemoryNote({ root, cwd: join(root, "shop") });
+    const note = await workspaceMemoryNote({ root, cwd: join(root, "shop") });
 
     expect(note).toContain("No legacy support.");
     expect(note).toContain("Prices are integers, in cents.");
@@ -46,14 +46,14 @@ test("a turn starting in a nested repo is told the workspace's rules and that re
 test("a start folder outside the workspace gets the workspace's own rules, not nothing", async () => {
     const root = await scaffold({ [MEMORY_FILE]: "Ask before deleting anything." });
 
-    expect(workspaceMemoryNote({ root, cwd: join(root, "..") })).toContain("Ask before deleting anything.");
+    expect(await workspaceMemoryNote({ root, cwd: join(root, "..") })).toContain("Ask before deleting anything.");
 });
 
 // `..drafts` is a folder name, not a climb: a `startsWith("..")` test once read it as outside and dropped its rules.
 test("a start folder whose name starts with two dots is inside the workspace", async () => {
     const root = await scaffold({ [MEMORY_FILE]: "Ask before deleting anything.", [`..drafts/${MEMORY_FILE}`]: "Drafts are never published." });
 
-    const note = workspaceMemoryNote({ root, cwd: join(root, "..drafts") });
+    const note = await workspaceMemoryNote({ root, cwd: join(root, "..drafts") });
     expect(note).toContain("Ask before deleting anything.");
     expect(note).toContain("Drafts are never published.");
 });
@@ -64,14 +64,14 @@ test.each([
 ])("%s is nothing to say", async (_what, files) => {
     const root = await scaffold(files);
 
-    expect(workspaceMemoryNote({ root, cwd: root })).toBeUndefined();
+    expect(await workspaceMemoryNote({ root, cwd: root })).toBeUndefined();
 });
 
 test("a file over the budget is dropped whole and named, whether or not the workspace has rules of its own", async () => {
     for (const own of [{ [MEMORY_FILE]: "Keep it short." }, {}]) {
         const root = await scaffold({ ...own, [`shop/${MEMORY_FILE}`]: "x".repeat(MEMORY_MAX_CHARS + 1) });
 
-        const note = workspaceMemoryNote({ root, cwd: join(root, "shop") });
+        const note = await workspaceMemoryNote({ root, cwd: join(root, "shop") });
 
         expect(note?.includes("Keep it short.")).toBe(MEMORY_FILE in own);
         expect(note).not.toContain("x".repeat(100));

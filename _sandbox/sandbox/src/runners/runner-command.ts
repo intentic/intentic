@@ -1,5 +1,4 @@
 import { type ChildProcessByStdio, execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import { whenAborted } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import type { RunnerCommand, RunnerCommandAttach, RunnerCommandFrame, RunnerCommandStart } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { readTreeOnCopy } from "../git/git.js";
 import { endSession } from "../seams/session-processes.js";
@@ -144,7 +144,14 @@ const setupLine = (cwd: string, line: string, say: (text: string) => void, signa
     });
 
 // The lockfile a tree installs from, at its root, first found.
-const lockfileOf = (tree: string): (typeof LOCKFILES)[number] | undefined => LOCKFILES.find((name) => existsSync(join(tree, name)));
+const lockfileOf = async (tree: string): Promise<(typeof LOCKFILES)[number] | undefined> => {
+    for (const name of LOCKFILES) {
+        if (await pathExists(join(tree, name))) {
+            return name;
+        }
+    }
+    return undefined;
+};
 
 const readStamp = async (path: string): Promise<string> => ((await readFile(path, "utf8").catch(undefinedIfMissing)) ?? "").trim();
 
@@ -152,7 +159,7 @@ const readStamp = async (path: string): Promise<string> => ((await readFile(path
 // untracked files cleaned but ignored ones kept; then installed and prepared when what they depend on moved.
 const prepareTree = async (deps: RunnerCommandDeps, tree: string, input: RunnerCommand, say: (text: string) => void, signal: AbortSignal): Promise<string> => {
     await mkdir(tree, { recursive: true });
-    if (!existsSync(join(tree, ".git"))) {
+    if (!(await pathExists(join(tree, ".git")))) {
         say(`${input.repo}: first offloaded run here, fetching the whole repository once`);
         await gitIn(deps, tree, ["init", "--quiet"]);
     }
@@ -162,7 +169,7 @@ const prepareTree = async (deps: RunnerCommandDeps, tree: string, input: RunnerC
     await gitIn(deps, tree, ["clean", "-fd", "--quiet"]);
     const gitDir = (await gitIn(deps, tree, ["rev-parse", "--absolute-git-dir"])).trim();
 
-    const lockfile = lockfileOf(tree);
+    const lockfile = await lockfileOf(tree);
     if (lockfile !== undefined) {
         // What an install depends on: the lockfile and every manifest, by their blob ids in the snapshot.
         const listing = await gitIn(deps, tree, ["ls-tree", "-r", "HEAD"]);
@@ -171,7 +178,7 @@ const prepareTree = async (deps: RunnerCommandDeps, tree: string, input: RunnerC
             .filter((line) => line.endsWith(`\t${lockfile}`) || /(?:^|\/)package\.json$/u.test(line.split("\t")[1] ?? ""))
             .join("\n");
         const installed = await readStamp(join(gitDir, INSTALLED_STAMP));
-        if (installed !== inputs || !existsSync(join(tree, "node_modules"))) {
+        if (installed !== inputs || !(await pathExists(join(tree, "node_modules")))) {
             say(`${input.repo}: installing dependencies (${INSTALLS[lockfile]})…`);
             await setupLine(tree, INSTALLS[lockfile], say, signal);
             await writeFile(join(gitDir, INSTALLED_STAMP), inputs);

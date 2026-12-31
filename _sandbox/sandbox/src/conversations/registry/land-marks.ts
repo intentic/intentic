@@ -73,6 +73,8 @@ export interface LandMarkBooks {
     readonly entryOf: (id: string) => PersistedAgent | undefined;
     readonly replace: (next: PersistedAgent) => void;
     readonly persist: () => Promise<void>;
+    // Once that is on disk (store/conversations-db.ts).
+    readonly flushed: () => Promise<void>;
 }
 
 // The record as a land leaves it: one that reached the main tree owes its version commit from that write on, so a
@@ -106,4 +108,5 @@ export const landMarksAmender =
         }
         books.replace(withLandMarks(entry, after));
         await books.persist();
+        await books.flushed();
     };

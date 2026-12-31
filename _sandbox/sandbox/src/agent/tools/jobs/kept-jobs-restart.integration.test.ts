@@ -9,14 +9,15 @@ import {
     backgroundJobSessions,
     JOB_MAX_MS,
     jobStatusPath,
+    jobWritten,
     keepBackgroundJob,
     keptJobDirs,
-    openBackgroundJob,
     restorableJobSessions,
     leftJobs,
     restoreBackgroundJobs,
     settledBackgroundJobs,
 } from "./background-jobs.js";
+import { openJobNow } from "./background-jobs.testing.js";
 import { keptJobReceipts, reportLostKeptJobs } from "./kept-job-records.js";
 
 // A restart between the agent's `keep` and its turn's end used to lose the keep (it lived only in memory), so the boot
@@ -40,7 +41,7 @@ interface Daemon {
 }
 
 const opened = (daemon: Daemon, tmp: string, historyRoot: string, conversationId: string, command = "pnpm dev"): BackgroundJob => {
-    const job = openBackgroundJob({ conversationId, profile: {}, conversations: daemon.actors, tmp, historyRoot }, { command, session: `agent-${conversationId}` });
+    const job = openJobNow({ conversationId, profile: {}, conversations: daemon.actors, tmp, historyRoot }, { command, session: `agent-${conversationId}` });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }
@@ -67,13 +68,14 @@ describe("a kept job across a restart", () => {
         const before = freshDaemon();
         const job = opened(before, tmp, history, "conv-kept-restart");
         expect(keepBackgroundJob(before.actors, "conv-kept-restart", job.id, "dev server for the person")).toBe("kept");
+        await jobWritten(job);
         expect(JSON.parse(readFileSync(join(job.dir, "job.json"), "utf8"))).toMatchObject({ id: job.id, kept: "dev server for the person" });
 
         // The daemon restarts before the turn's ending hands the job over: nothing in memory survives.
         const after = freshDaemon();
-        expect(keptJobDirs(tmp)).toContain(job.dir);
+        expect(await keptJobDirs(tmp)).toContain(job.dir);
         expect(await restorableJobSessions(tmp)).toContain(job.session);
-        expect(restoreBackgroundJobs(after.actors, leftJobs(tmp)).map((entry) => entry.id)).toEqual([job.id]);
+        expect(restoreBackgroundJobs(after.actors, await leftJobs(tmp)).map((entry) => entry.id)).toEqual([job.id]);
         expect(backgroundJobSessions(after.actors)).toContain(job.session);
         // Adoption at boot settles unjudged jobs into completion watches; a kept one waits for its resumed turn instead.
         expect(settledBackgroundJobs(after.actors, "conv-kept-restart").running).toEqual([]);
@@ -92,7 +94,7 @@ describe("a kept job across a restart", () => {
         expect(sessions).toContain(building.session);
         expect(sessions).not.toContain(done.session);
         expect(await restorableJobSessions(tmp, building.startedAt + JOB_MAX_MS + 1)).not.toContain(building.session);
-        expect(restoreBackgroundJobs(freshDaemon().actors, leftJobs(tmp)).map((entry) => entry.id)).toEqual([building.id]);
+        expect(restoreBackgroundJobs(freshDaemon().actors, await leftJobs(tmp)).map((entry) => entry.id)).toEqual([building.id]);
     });
 
     it("tells the conversation a kept job was lost when the container's /tmp went with it, once", async () => {
@@ -101,6 +103,7 @@ describe("a kept job across a restart", () => {
         const before = freshDaemon();
         const job = opened(before, tmp, history, "conv-kept-lost");
         keepBackgroundJob(before.actors, "conv-kept-lost", job.id, "dev server");
+        await jobWritten(job);
         expect(readdirSync(join(history, "kept-jobs"))).toEqual([`${job.id}.json`]);
 
         // A container recreate: /tmp and every process are gone, /history stays.
@@ -121,7 +124,9 @@ describe("a kept job across a restart", () => {
         const live = opened(before, tmp, history, "conv-kept-live");
         const ended = opened(before, tmp, history, "conv-kept-ended");
         keepBackgroundJob(before.actors, "conv-kept-live", live.id, "dev server");
+        await jobWritten(live);
         keepBackgroundJob(before.actors, "conv-kept-ended", ended.id, "dev server");
+        await jobWritten(ended);
         writeFileSync(jobStatusPath(ended), "0\n");
         const appended: unknown[] = [];
         await reportLostKeptJobs(history, await keptJobReceipts(history), { append: async (entry: unknown) => void appended.push(entry) }, procWithRunner(live.dir));
@@ -142,6 +147,7 @@ describe("a kept job across a restart", () => {
             const before = freshDaemon();
             const job = opened(before, tmp, history, "conv-kept-sweep");
             keepBackgroundJob(before.actors, "conv-kept-sweep", job.id, "dev server");
+        await jobWritten(job);
             tmux("new-session", "-d", "-s", job.session, "sleep 60");
             tmux("new-session", "-d", "-s", "agent-orphan", "sleep 60");
 

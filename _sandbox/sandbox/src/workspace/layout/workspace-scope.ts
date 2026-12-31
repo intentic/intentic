@@ -6,7 +6,7 @@ import { ConversationIdSchema } from "@intentic/sandbox-contract/schemas/agent";
 import type { WorkspaceChildren } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { ORPCError } from "@orpc/server";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
-import { archiveChildrenOf, archiveMemberPath, isBrowsableArchiveFile } from "../files/archive/workspace-archive-browse.js";
+import { archiveChildrenOf, archiveMemberPath, archiveSplitOf, isBrowsableArchiveFile } from "../files/archive/workspace-archive-browse.js";
 import { holdsControlPlane, isControlPlanePath, resolveWithin, resolveWorkspacePath } from "../files/workspace-files-paths.js";
 import { branchRegion, branchScopeOf, type BranchViews, branchViewRoot, type ReadScope } from "./branch-view.js";
 
@@ -101,14 +101,15 @@ export const workspaceWriteRootFor = async (deps: WorkspaceScopeDeps, scope: Rea
 // an ordinary path costs no syscall.
 const archiveHere =
     (root: string) =>
-    (relPath: string): boolean => {
+    async (relPath: string): Promise<boolean> => {
         const abs = resolveWithin(root, relPath);
-        return abs !== undefined && !isControlPlanePath(root, abs) && isBrowsableArchiveFile(abs);
+        return abs !== undefined && !isControlPlanePath(root, abs) && (await isBrowsableArchiveFile(abs));
     };
 
 // Where a path that reads THROUGH an archive really points, and which archive that is; undefined for an ordinary path,
 // and for one that names the archive itself.
-const archiveSplit = (root: string, relPath: string): ArchivePath | undefined => archivePrefixOf(relPath, archiveHere(root));
+const archiveSplit = (root: string, relPath: string): Promise<ArchivePath | undefined> =>
+    archiveSplitOf(archivePrefixOf, relPath, archiveHere(root));
 
 // An archive that can't be opened (too large, no tool for it, corrupt) answers with the account of why, since that is
 // the only thing a reader can act on.
@@ -117,11 +118,11 @@ const asBadRequest = (failure: unknown): never => {
 };
 
 /** Whether this path reads through an archive, and so may be read but never written. */
-export const insideArchive = (root: string, relPath: string): boolean => archiveSplit(root, relPath) !== undefined;
+export const insideArchive = async (root: string, relPath: string): Promise<boolean> => (await archiveSplit(root, relPath)) !== undefined;
 
 /** `containedIn`, plus the redirect into an archive's unpacked copy. Every read route resolves through this. */
 const containedForRead = async (root: string, relPath: string): Promise<string> => {
-    const split = archiveSplit(root, relPath);
+    const split = await archiveSplit(root, relPath);
     if (split === undefined) {
         return containedIn(root, relPath);
     }
@@ -137,7 +138,7 @@ const containedForRead = async (root: string, relPath: string): Promise<string> 
  * caller should list the real tree.
  */
 export const childrenForRead = async (root: string, relPath: string, options?: { depth?: number }): Promise<WorkspaceChildren | undefined> => {
-    const split = archiveRootOf(relPath, archiveHere(root));
+    const split = await archiveSplitOf(archiveRootOf, relPath, archiveHere(root));
     if (split === undefined) {
         return undefined;
     }

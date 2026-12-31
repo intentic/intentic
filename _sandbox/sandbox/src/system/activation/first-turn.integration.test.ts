@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DomainEventMap } from "../../seams/domain-events.js";
-import { firstTurnCounts, firstTurnDocument, firstTurnRecorder, readFirstTurnNow } from "./first-turn.js";
+import { firstTurnCounts, firstTurnDocument, firstTurnRecorder, readFirstTurn } from "./first-turn.js";
 
 // The first turn a person started that finished without failing, recorded once on the history volume for the platform's
 // funnel (first-turn.ts). Real files in a temp history root.
@@ -57,14 +57,14 @@ describe("the first-turn recorder", () => {
 
         await note(settled({ speaker: { kind: "sandbox" }, actor: undefined }));
         await note(settled({ failure: "boom" }));
-        expect(readFirstTurnNow(root)).toBeUndefined();
+        expect(await readFirstTurn(root)).toBeUndefined();
         expect(recorded).not.toHaveBeenCalled();
 
         await note(settled());
         now += 60_000;
         await note(settled({ conversationId: "c2" }));
         expect(JSON.parse(readFileSync(join(root, firstTurnDocument.path), "utf8"))).toEqual({ at: 1_764_150_000_000 });
-        expect(readFirstTurnNow(root)).toBe(1_764_150_000_000);
+        expect(await readFirstTurn(root)).toBe(1_764_150_000_000);
         expect(recorded).toHaveBeenCalledTimes(1);
     });
 
@@ -74,7 +74,7 @@ describe("the first-turn recorder", () => {
         const recorded = jest.fn();
         const note = firstTurnRecorder({ historyRoot: root, logger: logger(), recorded, now: () => 1_764_150_000_000 });
         await note(settled());
-        expect(readFirstTurnNow(root)).toBe(1_700_000_000_000);
+        expect(await readFirstTurn(root)).toBe(1_700_000_000_000);
         expect(recorded).not.toHaveBeenCalled();
     });
 

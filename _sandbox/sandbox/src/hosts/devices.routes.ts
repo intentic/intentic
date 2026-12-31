@@ -130,7 +130,7 @@ export const createDeviceSystemRoutes = (services: Services) => {
             const resume = fileRestartResume(services.config.historyRoot);
             const action = STOPPING_ACTION.get(input.op);
             if (thisSandbox && action !== undefined) {
-                resume.announce?.({ by: "owner", host: input.id, action, reason: `the owner's ${input.op} from the Devices card` });
+                await resume.announce?.({ by: "owner", host: input.id, action, reason: `the owner's ${input.op} from the Devices card` });
             }
             if (restartsThis && input.resumeTurns !== true) {
                 // An ask left standing by an earlier restart whose refusal nobody stayed to relay is not this one's.

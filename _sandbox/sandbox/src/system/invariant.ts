@@ -1,5 +1,5 @@
 import type { InvariantCheck } from "../invariants/invariants.js";
-import { claimHolder, type ContainerRole } from "./boot/container-owner.js";
+import { claimHolderNow, type ContainerRole } from "./boot/container-owner.js";
 import { processIdentity, type ProcessIdentity } from "@intentic/base/proc-stat";
 
 // Re-checks at runtime whether the boot-time container claim (container-owner.ts) still holds: HOME convergence, the
@@ -20,8 +20,8 @@ export const checks = ({ role, home, identity = processIdentity() }: ContainerCl
         name: "container-claim-matches-role",
         // Boot too, not only the sweep: a claim taken during startup is the tightest race there is.
         on: ["boot", "sweep"],
-        run: ({ fail }) => {
-            const held = claimHolder(home);
+        run: async ({ fail }) => {
+            const held = await claimHolderNow(home);
             if (role.container) {
                 if (identity === undefined) {
                     return fail("this daemon holds the container role but its procfs identity is unavailable");

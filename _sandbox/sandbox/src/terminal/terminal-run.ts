@@ -81,6 +81,7 @@ export const terminalExec =
 export const directExec: ExecInTerminal = (file, args) => execFileAsync(file, [...args]);
 
 export const createTerminalRunner = (): TerminalRunner => {
+    // allow(daemon-sync-io): a file of the image, looked at once as the daemon is composed
     const visible = existsSync(TMUX_RUN_BIN);
     const inFlight = new Map<string, number>();
     // A session is a FIFO queue of the runner's own windows, one command at a time: a caller's choice of session is a choice of whose commands it waits behind.

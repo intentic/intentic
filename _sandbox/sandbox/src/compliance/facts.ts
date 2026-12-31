@@ -1,4 +1,5 @@
-import { accessSync, constants } from "node:fs";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
 import { type KindsWhere, traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import { evaluateWhen, parseWhen } from "@intentic/base/when";
 import { z } from "zod";
@@ -101,13 +102,13 @@ export interface ComplianceFacts {
     readonly version: string;
 }
 
-const atRestKeyReadable = (): boolean => {
+const atRestKeyReadable = async (): Promise<boolean> => {
     const path = process.env[AT_REST_KEY_FILE_ENV];
     if (path === undefined || path.trim() === "") {
         return false;
     }
     try {
-        accessSync(path, constants.R_OK);
+        await access(path, constants.R_OK);
         return true;
     } catch {
         // an unreadable key file is exactly what `false` reports.
@@ -271,7 +272,7 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
         agentDomain: domain.agentDomain,
         credentialGates: gates.length,
         hostGuards: guards.filter((guard) => guard.guard).length,
-        atRestKey: atRestKeyReadable(),
+        atRestKey: await atRestKeyReadable(),
         version: services.info?.version ?? "",
     };
 };

@@ -126,7 +126,7 @@ export interface ImagesToolDeps {
     // The conversation the call came from; undefined draws in the call, with nobody to wake.
     readonly conversationId: string | undefined;
     readonly seed: (conversationId: string) => BackgroundJobSeed | undefined;
-    readonly startJob: (seed: BackgroundJobSeed, spec: DaemonJobSpec) => BackgroundJob | undefined;
+    readonly startJob: (seed: BackgroundJobSeed, spec: DaemonJobSpec) => Promise<BackgroundJob | undefined>;
     readonly draw: (ask: PictureAsk, signal: AbortSignal, say?: (line: string) => void) => Promise<PictureEnd>;
     readonly view: ReferenceView;
     // The turn's own cancel, for a picture drawn in the call.
@@ -201,7 +201,7 @@ const makeImage = (deps: ImagesToolDeps) =>
             }
             const lanes = deps.lanes ?? SANDBOX_LANES;
             const ahead = lanes.held(LANE);
-            const job = deps.startJob(seed, {
+            const job = await deps.startJob(seed, {
                 command: `${MAKE_IMAGE} ${JSON.stringify(oneLine(args.prompt, 100))}`,
                 description: `Picture: ${oneLine(args.prompt, 80)}`,
                 started: startedWords(args.prompt),

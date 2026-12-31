@@ -12,12 +12,12 @@ test.each([
     expect(cliStopSentence(ranMs, summary)).toMatch(sentence);
 });
 
-test("the reason is written once and said once in the output", () => {
+test("the reason is written once and said once in the output", async () => {
     const dir = mkdtempSync(join(tmpdir(), "intentic-run-stop-"));
     try {
         writeFileSync(join(dir, "out"), "frame 41\n");
-        expect(markJobStopped(dir, "first")).toBe(true);
-        expect(markJobStopped(dir, "second")).toBe(false);
+        expect(await markJobStopped(dir, "first")).toBe(true);
+        expect(await markJobStopped(dir, "second")).toBe(false);
         expect(readFileSync(join(dir, "stop-reason"), "utf8")).toBe("first\n");
         expect(readFileSync(join(dir, "out"), "utf8")).toBe("frame 41\n\n--- intentic: first\n");
     } finally {

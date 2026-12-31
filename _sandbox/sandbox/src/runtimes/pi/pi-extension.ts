@@ -33,10 +33,12 @@ export const PI_EXTENSION_SOURCE = [
     `        return { mcp: [] };`,
     `    }`,
     `    try {`,
+    // allow(daemon-sync-io): text of the extension Pi loads in a process of its own; this process never makes the call
     `        return JSON.parse(readFileSync(file, "utf8"));`,
     `    } catch {`,
     `        return { mcp: [] };`,
     `    } finally {`,
+    // allow(daemon-sync-io): as above, Pi's own process
     `        rmSync(file, { force: true });`,
     `    }`,
     `};`,

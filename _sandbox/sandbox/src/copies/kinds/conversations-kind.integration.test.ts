@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { CopyPlan } from "@intentic/sandbox-contract/schemas/sandbox-copies";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import { conversationEntry } from "../../conversations/registry/agents-store.testing.js";
-import { conversationsDbPath } from "../../store/conversations-db.js";
+import { conversationsDbPath, openConversationsDb } from "../../store/conversations-db.js";
 import { type CopyDaemon, copyDaemon, jobEnded } from "../copies.testing.js";
 import { until } from "../engine/engine.testing.js";
 import { write } from "./content-kinds.testing.js";
@@ -37,10 +37,12 @@ const said = (text: string, output?: string): TranscriptRow[] => [
 
 const talk = async (daemon: CopyDaemon, entry: Partial<PersistedAgent> & { readonly id: string }, rows: readonly TranscriptRow[]): Promise<void> => {
     const whole = conversationEntry({ createdAt: 1000, updatedAt: 2000, ...entry });
-    const db = new DatabaseSync(conversationsDbPath(daemon.history));
+    // Landed as an arrival is: the daemon has its database open, and may hold it in memory.
+    const arriving = conversationsDbPath(await mkdtemp(join(tmpdir(), "conversations-kind-")));
+    const { db } = openConversationsDb(arriving);
     db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?)").run(whole.id, JSON.stringify(whole));
     db.close();
-    daemon.services.agents.adopted([whole.id]);
+    await daemon.services.conversationsDb.adopt(arriving, (ids) => daemon.services.agents.adopted(ids));
     await daemon.services.transcripts.append(whole, rows);
 };
 

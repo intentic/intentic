@@ -39,6 +39,7 @@ import { logContext } from "./logger.js";
 import { appRawRoutes } from "./app-raw-routes.js";
 import { DEVTOOLS_PATH } from "./browser/devtools/devtools-proxy.js";
 import { PREVIEW_PATH } from "./workspace/files/workspace-preview.js";
+import { answersOnDisk } from "./http/answers-on-disk.js";
 import { serveRawRoutes } from "./http/raw-route-server.js";
 import { dispatchStreamMux } from "./http/stream-mux/stream-mux.routes.js";
 
@@ -325,6 +326,9 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     // What a request writes to the tracked config files is committed before it is answered (seams/config-commits/config-write-commits.ts),
     // below authentication and the locks, so a refused request costs no git call.
     app.use("*", commitConfigWrites(services));
+
+    // Innermost, so all a request changed is inside it.
+    app.use("*", answersOnDisk(services));
 
     // Every raw route, each under its declaration and in RAW_ROUTES order, so none exists without a policy and the
     // contract alone decides which of two overlapping routes answers (raw-routes.ts); app-raw-routes.ts is every table.

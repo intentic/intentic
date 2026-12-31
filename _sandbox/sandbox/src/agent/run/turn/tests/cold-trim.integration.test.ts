@@ -50,7 +50,7 @@ const transcript = (lastAt?: number): string => {
 const services = (ledger: readonly UsageTurn[] = [], entry: Partial<PersistedAgent> = {}) =>
     unstubbed<Services>("services", {
         agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ sessionId: "session", ...entry }) }),
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
         usage: unstubbed<Services["usage"]>("usage", { turns: async () => [...ledger] }),
     });
@@ -179,7 +179,7 @@ test("the streamed follow-up retains the pre-begin cache clock, discloses the tr
     let resumed: string | undefined;
     const deps = routeServices({
         ...recorded.overrides,
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
         async *agent(request): AsyncGenerator<AgentEvent> {
             resumed = request.spec.sessionId;
             yield { kind: "session", sessionId: resumed ?? "new" };

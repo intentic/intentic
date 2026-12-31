@@ -52,8 +52,15 @@ export const createRolesRoutes = (services: Services, everyJob: EveryJob) => {
             // owner's own browser is a role's account too (policy/role-capability.ts), connected while its
             // extension publishes tools here.
             const ownBrowsers = new Set(((await services.webextReach(capabilities))?.browsers ?? []).map((browser) => browser.id));
+            const signedIn = new Set(
+                (
+                    await Promise.all(
+                        capabilities.map(async ({ kind, id }) => (kind === "browser" && (await hasSession(services.workspace.root, id)) ? [id] : [])),
+                    )
+                ).flat(),
+            );
             const connected = capabilities
-                .filter((capability) => (capability.kind === "browser" && hasSession(services.workspace.root, capability.id)) || ownBrowsers.has(capability.id))
+                .filter((capability) => signedIn.has(capability.id) || ownBrowsers.has(capability.id))
                 .filter((capability) => reachable === undefined || reachable.has(capability.id))
                 .map((capability) => capability.id);
             return { roles: roles.map(revised), connected };

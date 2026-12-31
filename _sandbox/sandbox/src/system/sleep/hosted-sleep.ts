@@ -72,10 +72,14 @@ type Wait = (ms: number) => Promise<unknown>;
 // The pauses before a resume's retraction is asked again.
 const RESUME_RETRIES_MS = [1_000, 3_000, 10_000];
 
-// Read and removed once, at construction: a boot that fails after this is not an alarm's to grace again.
+// Read and removed once, at construction: a boot that fails after this is not an alarm's to grace again. Once more as
+// the machine wakes from a suspend, where what it finds is asked in the same step (hosted-suspend.ts carryOn): waiting
+// here would let an extension hear of the sleep before this one.
 const consumeMarker = (path: string, logger: Pick<Logger, "warn">): boolean => {
     try {
+        // allow(daemon-sync-io): once per boot and once per wake, read in the same step as it is asked, as above
         const found = existsSync(path);
+        // allow(daemon-sync-io): as above
         rmSync(path, { force: true });
         return found;
     } catch (error) {

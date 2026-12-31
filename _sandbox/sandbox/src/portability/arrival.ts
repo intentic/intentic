@@ -136,7 +136,7 @@ const readAll = async (body: ReadableStream<Uint8Array>, limit: number): Promise
 const adoptConversationsInto =
     (services: Services) =>
     async (snapshot: string): Promise<void> => {
-        services.agents.adopted(services.conversationsDb.adopt(snapshot));
+        await services.conversationsDb.adopt(snapshot, (ids) => services.agents.adopted(ids));
     };
 
 // The messages land sealed under this sandbox's own at-rest key (s2s/store/s2s-db.ts).

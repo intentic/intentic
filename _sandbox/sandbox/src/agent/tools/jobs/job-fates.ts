@@ -8,6 +8,7 @@ import {
     type BackgroundJob,
     handJobOver,
     jobInputWait,
+    jobWritten,
     type JobStopper,
     jobsToJudge,
     type JudgedJob,
@@ -138,6 +139,7 @@ const carryOut = async (
     const { conversationId } = job;
     if (verdict === "handed") {
         const watch = handJobOver(deps.conversations, job, ports);
+        await jobWritten(job);
         if (watch !== undefined) {
             await disarmWith(deps.logger)(conversationId, watch);
         }

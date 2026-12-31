@@ -270,8 +270,8 @@ export const startPlatformSleep = ({ config, logger, role, services, shutdown }:
                     suspend: async () => inCharge && suspend !== undefined && (await suspend()),
                 },
                 // Named as the initiator before the SIGTERM main.ts answers, so the stop and the next boot say why.
-                () => {
-                    fileRestartResume(config.historyRoot).announce?.({
+                async () => {
+                    await fileRestartResume(config.historyRoot).announce?.({
                         by: "daemon",
                         action: "stop",
                         reason: `idle-stop: nobody connected and nothing running for ${String(config.idleStopMinutes)} minutes`,

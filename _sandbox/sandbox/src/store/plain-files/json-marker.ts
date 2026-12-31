@@ -47,14 +47,18 @@ const cappedBytes = async (path: string, maxBytes: number): Promise<Buffer | und
 };
 
 const cappedBytesSync = (path: string, maxBytes: number): Buffer | undefined => {
+    // allow(daemon-sync-io): only the boot and exit paths ask this one, before anything is served or where nothing can be awaited
     const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
+        // allow(daemon-sync-io): as above
         if (fstatSync(fd).size > maxBytes) {
             return undefined;
         }
+        // allow(daemon-sync-io): as above, and at most MARKER_MAX_BYTES
         const bytes = readFileSync(fd);
         return bytes.length > maxBytes ? undefined : bytes;
     } finally {
+        // allow(daemon-sync-io): as above
         closeSync(fd);
     }
 };

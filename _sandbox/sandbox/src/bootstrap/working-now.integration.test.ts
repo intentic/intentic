@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import { adoptBackgroundJobs } from "../agent/tools/jobs/background-adoption.js";
-import { type BackgroundJob, JOB_MAX_MS, jobStatusPath, keepBackgroundJob, openBackgroundJob } from "../agent/tools/jobs/background-jobs.js";
+import { type BackgroundJob, JOB_MAX_MS, jobStatusPath, keepBackgroundJob } from "../agent/tools/jobs/background-jobs.js";
+import { openJobNow } from "../agent/tools/jobs/background-jobs.testing.js";
 import { armedWatcherCount, armWatcher, startWatcherRuntime } from "../agent/verification/watchers.js";
 import { beginTurn } from "../conversations/actor/conversation-actors.testing.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -40,7 +41,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const leaving = async (conversationId: string, title: string, leave: (job: BackgroundJob) => void = () => undefined): Promise<BackgroundJob> => {
     const turn = { conversationId, isolated: false, prompt: "build it", profile: {}, title };
     expect(await beginTurn(fleet.conversations, turn, Date.now())).toBe("begun");
-    const job = openBackgroundJob({ conversationId, profile: {}, conversations: fleet.conversations, tmp: root }, { command: "pnpm build", session: `agent-${conversationId}` });
+    const job = openJobNow({ conversationId, profile: {}, conversations: fleet.conversations, tmp: root }, { command: "pnpm build", session: `agent-${conversationId}` });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }

@@ -15,9 +15,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const print = (text: string): void => appendFileSync(join(dir, "out"), text);
 
 describe("reading a job's output on from a mark", () => {
-    it("counts and keeps complete lines only, and the next read starts on the line still being written", () => {
+    it("counts and keeps complete lines only, and the next read starts on the line still being written", async () => {
         print("one\ntwo\nthr");
-        const first = readOutputOn(dir, captureStart(dir));
+        const first = await readOutputOn(dir, captureStart(dir));
         expect([first.lines, first.bytes, first.last.map((line) => [line.number, line.text]), first.unfinished]).toEqual([
             2,
             11,
@@ -28,7 +28,7 @@ describe("reading a job's output on from a mark", () => {
             "thr",
         ]);
         print("ee\nfour\n");
-        const second = readOutputOn(dir, first.mark);
+        const second = await readOutputOn(dir, first.mark);
         expect([second.lines, second.last.map((line) => [line.number, line.text])]).toEqual([
             2,
             [
@@ -36,41 +36,41 @@ describe("reading a job's output on from a mark", () => {
                 [4, "four"],
             ],
         ]);
-        expect(readOutputOn(dir, second.mark)).toMatchObject({ lines: 0, bytes: 0 });
+        expect(await readOutputOn(dir, second.mark)).toMatchObject({ lines: 0, bytes: 0 });
     });
 
-    it("reads the unfinished last line too once the command has exited", () => {
+    it("reads the unfinished last line too once the command has exited", async () => {
         print("built\nexit without a newline");
-        expect(readOutputOn(dir, captureStart(dir), { final: true }).last.map((line) => line.text)).toEqual(["built", "exit without a newline"]);
+        expect((await readOutputOn(dir, captureStart(dir), { final: true })).last.map((line) => line.text)).toEqual(["built", "exit without a newline"]);
     });
 
-    it("stops at the first line a pattern matches, past that line, with the lines around it", () => {
+    it("stops at the first line a pattern matches, past that line, with the lines around it", async () => {
         print("Compiling a\nCompiling b\nerror[E0425]: cannot find value\n  --> src/main.rs:3:5\nCompiling c\nerror: aborting\n");
-        const read = readOutputOn(dir, captureStart(dir), { until: /^error/u });
+        const read = await readOutputOn(dir, captureStart(dir), { until: /^error/u });
         expect(read.matched === undefined ? undefined : matchShown(read.matched)).toEqual({
             line: "error[E0425]: cannot find value",
             lineNumber: 3,
             context: "  1: Compiling a\n  2: Compiling b\n> 3: error[E0425]: cannot find value\n  4:   --> src/main.rs:3:5\n  5: Compiling c\n  6: error: aborting",
         });
         // Read on from the match, the next one is found, not the same one again.
-        expect(readOutputOn(dir, read.mark, { until: /^error/u }).matched?.line).toEqual({ number: 6, text: "error: aborting" });
+        expect((await readOutputOn(dir, read.mark, { until: /^error/u })).matched?.line).toEqual({ number: 6, text: "error: aborting" });
     });
 
-    it("matches what was on screen: colours removed, a progress bar's redraws folded to its last frame", () => {
+    it("matches what was on screen: colours removed, a progress bar's redraws folded to its last frame", async () => {
         print("\u001b[32mPASS\u001b[0m src/a.test.ts\rRUNS 3/3\r\u001b[1mDone in 4.2s\u001b[0m\n");
-        expect(readOutputOn(dir, captureStart(dir), { until: /^Done in/u }).matched?.line.text).toBe("Done in 4.2s");
+        expect((await readOutputOn(dir, captureStart(dir), { until: /^Done in/u })).matched?.line.text).toBe("Done in 4.2s");
     });
 
-    it("reads a file rewritten shorter than the mark from its start", () => {
+    it("reads a file rewritten shorter than the mark from its start", async () => {
         print("a long first run of the log\nand more\n");
-        const mark = readOutputOn(dir, captureStart(dir)).mark;
+        const mark = (await readOutputOn(dir, captureStart(dir))).mark;
         writeFileSync(join(dir, "out"), "fresh\n");
-        expect(readOutputOn(dir, mark).last.map((line) => line.text)).toEqual(["fresh"]);
+        expect((await readOutputOn(dir, mark)).last.map((line) => line.text)).toEqual(["fresh"]);
     });
 
-    it("past its cap, reads the newest lines and counts the rest as skipped bytes", () => {
+    it("past its cap, reads the newest lines and counts the rest as skipped bytes", async () => {
         print(`${"x".repeat(50)}\n`.repeat(10));
-        const read = readOutputOn(dir, captureStart(dir), { cap: 120 });
+        const read = await readOutputOn(dir, captureStart(dir), { cap: 120 });
         expect([read.bytes, read.skipped > 0, read.last.at(-1)?.text]).toEqual([510, true, "x".repeat(50)]);
         expect(read.mark.offset).toBe(510);
     });

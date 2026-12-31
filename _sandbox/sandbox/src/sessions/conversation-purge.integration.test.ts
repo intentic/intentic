@@ -63,8 +63,8 @@ test("a fenced conversation's session files are its unit's to take: the shared s
     const { workspace, history } = await places();
     // Where a fenced conversation's transcripts actually are: its own store in its unit. The shared store holds a file
     // under the same session id that belongs to nobody fenced, and must survive.
-    const mine = claudeStoreOf(workspace, history, { id: "removed", identity: { areas: ["finance/"] } });
-    const shared = claudeStoreOf(workspace, history, undefined);
+    const mine = await claudeStoreOf(workspace, history, { id: "removed", identity: { areas: ["finance/"] } });
+    const shared = await claudeStoreOf(workspace, history, undefined);
     await Promise.all([mkdir(join(mine, "projects"), { recursive: true }), mkdir(join(shared, "projects", "-work"), { recursive: true })]);
     await Promise.all([
         writeFile(join(mine, "projects", "removed-session.jsonl"), "removed"),
@@ -106,7 +106,7 @@ test("a removed conversation that names no upload leaves every other transcript 
 
 test("purge also takes the transcript backup, Claude's per-session todos and environment, and a Codex thread's rollout", async () => {
     const { root, workspace, history } = await places();
-    const store = claudeStoreOf(workspace, history, undefined);
+    const store = await claudeStoreOf(workspace, history, undefined);
     const codexHome = join(root, "codex");
     const rollouts = join(codexHome, "sessions", "2026", "01", "02");
     await Promise.all([

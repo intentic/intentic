@@ -181,7 +181,12 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         say: async (said, where) => {
             const waited = wordsComing(services(), said);
             try {
-                return (where === "here" ? undefined : await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said));
+                const answer = (where === "here" ? undefined : await services().runnerParent.current?.wake?.(said)) ?? (await admission.say(said));
+                // Its sender lets go of its copy at this answer (another sandbox's task, a channel's message, an automation's
+                // wake), so whatever became of the words is on disk before it is given. Where the disk refuses, words that wait
+                // or were taken in are here all the same and still being written; one that opened a turn was refused above.
+                await services().conversations.flushed().catch(() => undefined);
+                return answer;
             } finally {
                 waited?.();
             }

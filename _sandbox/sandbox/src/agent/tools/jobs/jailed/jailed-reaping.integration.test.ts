@@ -7,7 +7,8 @@ import type { IsolationAnchor } from "../../../../conversations/worktrees/isolat
 import { opt } from "../../../../opt.js";
 import { workloadStamp } from "../../../../seams/workload-stamp.js";
 import { createResourceReaper, type ReaperDeps, type ResourceReaper } from "../../../../system/boot/reaper.js";
-import { type BackgroundJob, jobFinished, JOBS, keepBackgroundJob, openBackgroundJob, stopBackgroundJob } from "../background-jobs.js";
+import { type BackgroundJob, jobFinished, JOBS, keepBackgroundJob, stopBackgroundJob } from "../background-jobs.js";
+import { openJobNow } from "../background-jobs.testing.js";
 import { readJobEnd } from "../job-end.js";
 import { jobJailOf } from "./jail.js";
 import { alive, jailRuns, type JailWorld, jailWorld, until } from "./jail-world.testing.js";
@@ -45,7 +46,7 @@ afterEach(async () => {
 
 const jobIn = async (anchor: IsolationAnchor, command: string, conversationId = CONVERSATION, access: JailAccess = []): Promise<BackgroundJob> => {
     const seed = { conversationId, profile: {}, conversations: actors, historyRoot: world.history, ...opt("tmp", anchor.sandbox?.tmp), ...opt("jail", jobJailOf(anchor, access)) };
-    const job = openBackgroundJob(seed, { command, session: `agent-${conversationId}` });
+    const job = openJobNow(seed, { command, session: `agent-${conversationId}` });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }

@@ -5,6 +5,7 @@ import { sayMachineWoke } from "../../../seams/sleep/machine-woke.js";
 import { readPressure } from "../cgroup.js";
 import { ioPoolState, startIoPoolProbe } from "./io-pool-probe.js";
 import { loopTicked } from "./loop-deaf.js";
+import { type LoopSighting, type LoopWitness, startLoopWitness } from "./loop-witness.js";
 import type { PerfTracker, SpanActivity } from "../perf.js";
 
 // Detects why the event loop stalled: in-process (CPU burns, PSI quiet), environmental (PSI screams, no daemon fault),
@@ -13,7 +14,8 @@ import type { PerfTracker, SpanActivity } from "../perf.js";
 // names what the daemon was doing (`attribute`): the perf spans running across the stall or ending inside it, longest
 // first (perf.ts `during`). A span that ended inside the stall is the likeliest culprit of an in-process one, since the
 // blocking work is usually the last thing it did; one still running only says the stall caught it waiting. It runs the
-// thread pool's probe beside it (io-pool-probe.ts), whose state each stall line carries.
+// thread pool's probe beside it (io-pool-probe.ts), whose state each stall line carries, and a thread that looks at this
+// one while it is stuck (loop-witness.ts), whose sightings each line carries as `caught`: the stack of what held the loop.
 
 const TICK_MS = 500;
 
@@ -66,6 +68,7 @@ export const parseDnsSocketInodes = (text: string): string[] =>
 // exceptional.
 const socketInode = (fd: string): string | undefined => {
     try {
+        // allow(daemon-sync-io): procfs, answered from kernel memory, and only as a stall is said, when the thread pool may be what hangs
         return readlinkSync(`/proc/self/fd/${fd}`).match(/^socket:\[(\d+)]$/)?.[1];
     } catch {
         // an fd that closed between the listing and this read has no socket to count.
@@ -78,12 +81,15 @@ const socketInode = (fd: string): string | undefined => {
 const dnsQueriesInFlight = (): number | undefined => {
     try {
         const inodes = new Set([
+            // allow(daemon-sync-io): as above
             ...parseDnsSocketInodes(readFileSync("/proc/net/udp", "utf8")),
+            // allow(daemon-sync-io): as above
             ...parseDnsSocketInodes(readFileSync("/proc/net/udp6", "utf8")),
         ]);
         if (inodes.size === 0) {
             return 0;
         }
+        // allow(daemon-sync-io): as above
         return readdirSync("/proc/self/fd").filter((fd) => {
             const inode = socketInode(fd);
             return inode !== undefined && inodes.has(inode);
@@ -125,9 +131,11 @@ interface Stall {
     // What the late timer was armed for, so the spans are read from when the loop last ticked.
     readonly armedMs: number;
     readonly perf: Pick<PerfTracker, "during"> | undefined;
+    // What the thread beside it saw it in the middle of (loop-witness.ts).
+    readonly caught: readonly LoopSighting[];
 }
 
-const sayStall = (logger: Logger, { lagMs, cpu, suppressed, armedMs, perf }: Stall): void => {
+const sayStall = (logger: Logger, { lagMs, cpu, suppressed, armedMs, perf, caught }: Stall): void => {
     const memory = process.memoryUsage();
     const resources = process.getActiveResourcesInfo().reduce<Record<string, number>>((counts, resource) => {
         counts[resource] = (counts[resource] ?? 0) + 1;
@@ -154,13 +162,14 @@ const sayStall = (logger: Logger, { lagMs, cpu, suppressed, armedMs, perf }: Sta
     // Taken at recovery: thrash that stalled the loop is usually still measurable the instant after.
     void readPressure().then((psi) =>
         logger.warn(
-            { ...stall, psi, spans },
-            "event loop stalled: high PSI means the sandbox (builds/tests/swap), dnsInFlight means a blocking resolver lookup, quiet both means this process; spans names what the daemon was doing, a span that ended inside the stall being the likeliest culprit",
+            { ...stall, psi, spans, caught },
+            "event loop stalled: caught is where the main thread was while it stood still, high PSI means the sandbox (builds/tests/swap), dnsInFlight means a blocking resolver lookup, quiet both means this process; spans names what the daemon was doing, a span that ended inside the stall being the likeliest culprit",
         ),
     );
 };
 
-export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
+/** `log`: the daemon's log file, for what a stall that never ends is in the middle of (loop-witness.ts). */
+export const startLoopWatchdog = (logger: Logger, log?: string): LoopWatchdog => {
     let last = process.hrtime.bigint();
     let lastWall = Date.now();
     let lastCpu = process.cpuUsage();
@@ -173,6 +182,16 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
     let stopped = false;
     // Its twin for libuv's thread pool, which a hung network mount fills while the loop still turns.
     const ioPool = startIoPoolProbe(logger);
+    // Started with the first tick, so the start of the daemon waits for no thread; one that cannot start costs its stacks.
+    let witness: LoopWitness | undefined;
+    const startWitness = (): LoopWitness | undefined => {
+        try {
+            return startLoopWitness(logger, log);
+        } catch (error) {
+            logger.warn({ err: error }, "loop witness: its thread could not start, so a stall is reported without what the daemon was in the middle of");
+            return undefined;
+        }
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // What the timer in flight was armed for: the tick is late by however much longer it took.
     let armedMs = TICK_MS;
@@ -198,13 +217,16 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
             suppressedCount += 1;
             return;
         }
-        sayStall(logger, { lagMs, cpu, suppressed: suppressedCount, armedMs, perf });
+        // Since the last tick: what was seen of an earlier stall was said, or was not to be.
+        const caught = witness?.seen(wall - tickMs) ?? [];
+        sayStall(logger, { lagMs, cpu, suppressed: suppressedCount, armedMs, perf, caught });
         suppressedSince = Date.now();
         suppressedCount = 0;
     };
     const arm = (): void => {
         armedMs = busy === undefined || busy.active() ? TICK_MS : IDLE_TICK_MS;
         loopTicked(armedMs);
+        witness?.ticked(armedMs === TICK_MS ? armedMs : undefined);
         // allow(product-polling): a watchdog: the event loop's own lag, and a host that slept, are measured only by a timer that fires late; every 500 ms while work runs or an editor is connected, every 30 s otherwise.
         timer = setTimeout(tick, armedMs);
         // The watchdog must never be what keeps the daemon alive.
@@ -212,6 +234,7 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
     };
     const tick = (): void => {
         look();
+        witness ??= startWitness();
         arm();
     };
     arm();
@@ -222,6 +245,7 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
             loopTicked(undefined);
             unfollow?.();
             ioPool.stop();
+            witness?.stop();
         },
         attribute: (tracker) => {
             perf = tracker;

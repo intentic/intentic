@@ -1,9 +1,9 @@
 import { procFields } from "@intentic/base/proc-stat";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { pathExists } from "@intentic/base/fs";
 import { cachedAsync } from "@intentic/base/held";
 import type { EnvironmentDrift, RuntimeInstall } from "@intentic/sandbox-contract/schemas/environment";
 import { z } from "zod";
@@ -158,7 +158,8 @@ const pathDrift = async (bornAtMs: number): Promise<string[]> => {
     // Compared against the birth time itself (GNU find's `-newermt @<seconds>`), not a sentinel file stamped with it: that
     // file sat at a fixed name in /tmp, which the agents share, and a link planted there turned its write into root's.
     const bornAt = `@${(bornAtMs / 1000).toFixed(3)}`;
-    const roots = DRIFT_ROOTS.filter((root) => existsSync(root));
+    const there = await Promise.all(DRIFT_ROOTS.map(pathExists));
+    const roots = DRIFT_ROOTS.filter((_, index) => there[index] === true);
     if (roots.length === 0) {
         return [];
     }
@@ -238,7 +239,7 @@ export const installLive = async (entry: Pick<RuntimeInstall, "tool" | "kind">, 
                 drift.bornAt,
             );
         case "rustup-target": {
-            for (const root of RUSTUP_TOOLCHAINS.filter((dir) => existsSync(dir))) {
+            for (const root of RUSTUP_TOOLCHAINS) {
                 const toolchains = await readdir(root).catch(() => []);
                 if (
                     await anyNewer(

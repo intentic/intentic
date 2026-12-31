@@ -572,6 +572,8 @@ export interface FleetStore {
     readonly agents: AgentsStore;
     readonly journal: TurnJournalRows;
     readonly transaction: <T>(work: () => T) => T;
+    // Once every write made before it is on disk (store/conversations-db.ts).
+    readonly flushed: () => Promise<void>;
     readonly units: Pick<ConversationUnits, "remove">;
 }
 
@@ -820,6 +822,8 @@ export const createFleet = (
 
     // Every entry changed since the last write and every journal row owed with them, one transaction. Synchronous
     // underneath, so writes land in the order they were asked for; async only so a caller can await it like any write.
+    // On disk only once `store.flushed` says so: whoever changes the registry and waits for it (every asynchronous change
+    // below) waits for that too, after the board is told, which waits for no disk.
     const persist = async (): Promise<void> => {
         if (dirty.size === 0 && journalled.size === 0 && !openings.owing()) {
             return;
@@ -1053,11 +1057,12 @@ export const createFleet = (
             }
         },
         persist,
+        flushed: store.flushed,
         reprobe,
         broadcast,
         progress: sends.progress,
-        // The actors' own half, watch timers included, went first, in dispose. Rows before the directories: a directory
-        // left behind by a failed removal is one the boot sweep finds unowned.
+        // The actors' own half, watch timers included, went first, in dispose. Rows before the directories, on disk too: a
+        // directory left behind by a failed removal is one the boot sweep finds unowned.
         remove: async (ids) => {
             for (const id of ids) {
                 deleteEntry(id);
@@ -1070,6 +1075,7 @@ export const createFleet = (
             standings.forget(ids);
             presences.forget(ids);
             store.agents.remove(ids);
+            await store.flushed();
             await store.units.remove(ids);
             broadcast();
         },
@@ -1243,6 +1249,7 @@ export const createFleet = (
         const next = replace(changed);
         await persist();
         broadcast();
+        await store.flushed();
         return cardOf(next);
     };
 
@@ -1335,6 +1342,7 @@ export const createFleet = (
             const started = branches === undefined || branches.length === 0 ? {} : { branches: [...branches] };
             replace({ ...entry, placement: { ...entry.placement, repos: [...repos], ...opt("composition", composition), ...opt("parent", parent), ...started } });
             await persist();
+            await store.flushed();
         },
         dropRepos: async (repos) => {
             const gone = new Set(repos);
@@ -1350,6 +1358,7 @@ export const createFleet = (
             // repo that's gone.
             await persist();
             broadcast();
+            await store.flushed();
             return touched.map((entry) => entry.id);
         },
         setTitle: async (id, title, source, reading) => {
@@ -1359,6 +1368,7 @@ export const createFleet = (
             if (promoteTitle(id, title, source, reading)) {
                 await persist();
                 broadcast();
+                await store.flushed();
             }
             const entry = entryOf(id);
             return entry === undefined ? undefined : cardOf(entry);
@@ -1392,6 +1402,7 @@ export const createFleet = (
             });
             broadcast();
             await persist();
+            await store.flushed();
         },
         // The draft's whole story, re-sent complete on every beat, so a browser that missed one frame is merely late,
         // never wrong. Runtime only, never persisted.
@@ -1418,6 +1429,7 @@ export const createFleet = (
             replaceMany([...entries.values()].filter(shown).map((entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })));
             await persist();
             broadcast();
+            await store.flushed();
         },
         setUnsent: (id, at) =>
             amend(id, (entry) => {
@@ -1445,6 +1457,7 @@ export const createFleet = (
             if (moving.length > 0) {
                 await persist();
                 broadcast();
+                await store.flushed();
             }
             return moving.length;
         },
@@ -1531,6 +1544,7 @@ export const createFleet = (
             await persist();
             // landedTips just moved, half of what every standing is measured against.
             await standAfterLand(entryOf(id), { standings, presences, reprobe, broadcast });
+            await store.flushed();
         },
         recordLandFailure: async (id, failure) => {
             await amend(id, (entry) => withLandFailure(entry, failure));
@@ -1559,7 +1573,7 @@ export const createFleet = (
                 const { freshPending: _cleared, ...rest } = entry;
                 return why === undefined ? rest : { ...rest, freshPending: why };
             }),
-        amendLandMarks: landMarksAmender({ entryOf, replace, persist }),
+        amendLandMarks: landMarksAmender({ entryOf, replace, persist, flushed: store.flushed }),
         noteRemover: presences.note,
         markLandingAbsorbed: async (id, repo, landedHead, landedTip, size) => {
             const entry = entryOf(id);
@@ -1579,6 +1593,7 @@ export const createFleet = (
                 placement: { ...entry.placement, repos: repos.map((composed) => (composed === row ? { ...row, absorbed: size } : composed)) },
             });
             await persist();
+            await store.flushed();
         },
         setArchived: async (ids, now) => {
             const filing = [...new Set(ids)].flatMap((id) => {
@@ -1594,6 +1609,7 @@ export const createFleet = (
             // Excluding them from this broadcast's roster is how every connected surface learns the cards left the
             // board.
             broadcast();
+            await store.flushed();
         },
         clearArchived: async (ids) => {
             // The stamp goes with the marker: back on the board, the live probe answers for it again.
@@ -1609,6 +1625,7 @@ export const createFleet = (
             replaceMany(restoring);
             await persist();
             broadcast();
+            await store.flushed();
         },
         subscribe: sends.subscribe,
         onMoved: sends.onMoved,
@@ -1621,6 +1638,7 @@ export const createFleet = (
             );
             await persist();
             broadcast();
+            await store.flushed();
         },
         revision: sends.revision,
     };

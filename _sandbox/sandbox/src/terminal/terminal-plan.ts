@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { pathExists } from "@intentic/base/fs";
 import type { Answer, TerminalPlan } from "@intentic/sandbox-contract/netd-wire";
 import { orgTerminalRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
@@ -27,18 +27,18 @@ const attachOnly = (session: string): boolean =>
     [PANEL_SESSION_PREFIX, AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX].some((prefix) => session.startsWith(prefix));
 
 // `cwd` is workspace-relative; one that escapes the workspace or does not exist opens at the root instead.
-const directoryOf = (root: string, cwd: string | null): string => {
+const directoryOf = async (root: string, cwd: string | null): Promise<string> => {
     const requested = cwd === null || cwd === "" ? undefined : resolveWithin(root, cwd);
-    return requested !== undefined && existsSync(requested) ? requested : root;
+    return requested !== undefined && (await pathExists(requested)) ? requested : root;
 };
 
 // A `svc-<key>` session is no tmux session: it is its service's log, followed from the first line.
-const planOf = (deps: TerminalPlanDeps, session: string, cwd: string | null): TerminalPlan => {
+const planOf = async (deps: TerminalPlanDeps, session: string, cwd: string | null): Promise<TerminalPlan> => {
     if (session.startsWith(SERVICE_SESSION_PREFIX)) {
         const path = deps.logPathOf(session.slice(SERVICE_SESSION_PREFIX.length));
         return path === undefined ? { plan: "exit", code: 0, reason: "no such service" } : { plan: "tail", path };
     }
-    return attachOnly(session) ? { plan: "session", name: session } : { plan: "session", name: session, createIn: directoryOf(deps.root, cwd) };
+    return attachOnly(session) ? { plan: "session", name: session } : { plan: "session", name: session, createIn: await directoryOf(deps.root, cwd) };
 };
 
 /**
@@ -50,7 +50,7 @@ export const heldTerminal = (answer: TerminalAnswer, policy: OrgPolicy | undefin
         ? { ...answer, plan: { plan: "refused", code: 1008, reason: "your organisation keeps terminals to its admins" } }
         : answer;
 
-export const planTerminal = (deps: TerminalPlanDeps, query: string): TerminalAnswer => {
+export const planTerminal = async (deps: TerminalPlanDeps, query: string): Promise<TerminalAnswer> => {
     const params = new URLSearchParams(query);
     let member: string | undefined;
     try {
@@ -64,7 +64,7 @@ export const planTerminal = (deps: TerminalPlanDeps, query: string): TerminalAns
     const session = params.get("session") ?? "";
     // The name reaches netd's tmux argv: checked, so a name like `-C` is never read as a flag.
     const plan: TerminalPlan = isValidSessionName(session)
-        ? planOf(deps, session, params.get("cwd"))
+        ? await planOf(deps, session, params.get("cwd"))
         : { plan: "refused", code: 1008, reason: "invalid session" };
     return { answer: "terminal", plan, ...(member === undefined ? {} : { member }) };
 };

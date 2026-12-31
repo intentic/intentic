@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { exec } from "@intentic/base/git";
 import { type Desktop, DesktopError, desktop } from "@intentic/desktop-automation";
 import type { DesktopState, DesktopWindow } from "@intentic/sandbox-contract/schemas/terminal";
 import { adoptDisplay, type Display, displayOf, ensureDisplay } from "../browser/cast/display.js";
 import { watchXEvents } from "../browser/events/x-events.js";
+import { imageCarries } from "../image/image-file.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { desktopShellPrefix, ensureDesktopBus, screenEnv } from "./desktop-bus.js";
 
@@ -24,7 +24,7 @@ export const DESKTOP_SIZE = { width: 1280, height: 800 } as const;
 // three decide whether the tools are offered at all; the rest degrade one tool each, with a sentence saying so.
 const REQUIRED = ["/usr/bin/Xvfb", "/usr/bin/ffmpeg", "/usr/bin/xdotool"] as const;
 
-export const desktopAvailable = (): boolean => REQUIRED.every((path) => existsSync(path));
+export const desktopAvailable = (): boolean => REQUIRED.every(imageCarries);
 
 // The window manager, per display it was started on. Without one, windows open undecorated at (0,0), focus follows
 // nothing and wmctrl has nothing to ask: it is what makes the display a desktop.
@@ -162,7 +162,7 @@ const readRoot = async (display: Display, watch: () => void): Promise<void> => {
 };
 
 const watchWindows = (display: Display): void => {
-    if (watcher !== undefined || !existsSync(XPROP)) {
+    if (watcher !== undefined || !imageCarries(XPROP)) {
         return;
     }
     const stop = watchXEvents(

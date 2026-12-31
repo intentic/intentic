@@ -1,5 +1,5 @@
-import { existsSync, writeFileSync } from "node:fs";
-import { readTextIfExistsSync } from "@intentic/base/fs";
+import { writeFile } from "node:fs/promises";
+import { pathExists, readTextIfExists } from "@intentic/base/fs";
 import { join } from "node:path";
 import type { CastGeometry } from "./castd-control.js";
 import { signalGroup } from "../../workload/process-group.js";
@@ -46,7 +46,7 @@ const browserWindows = async (display: string): Promise<string[]> => {
 
 // Makes every browser window on the display cover its screen, as a window manager does for a fullscreen one.
 export const fitWindows = async (display: string, size: { readonly width: number; readonly height: number }): Promise<number> => {
-    if (!existsSync(XDOTOOL) || !existsSync(XPROP)) {
+    if (!(await pathExists(XDOTOOL)) || !(await pathExists(XPROP))) {
         return 0;
     }
     const env = { ...process.env, DISPLAY: display };
@@ -61,23 +61,25 @@ export const fitWindows = async (display: string, size: { readonly width: number
 // One xsettingsd per display, its config and pid beside castd's socket; detached like the display, so a daemon
 // restart finds it serving and keeps it.
 export interface ScaleSetting {
-    readonly set: (scale: number) => void;
+    readonly set: (scale: number) => Promise<void>;
     readonly stop: () => void;
 }
 
 // A process that is gone has no /proc entry, which reads as no argv.
-const alive = (pid: number, conf: string): boolean => (readTextIfExistsSync(`/proc/${pid}/cmdline`) ?? "").split("\0").includes(conf);
+const alive = async (pid: number, conf: string): Promise<boolean> => ((await readTextIfExists(`/proc/${pid}/cmdline`)) ?? "").split("\0").includes(conf);
 
-export const startScaleSetting = (display: string, name: string, dir: string, scale: number): ScaleSetting | undefined => {
-    if (!existsSync(XSETTINGSD)) {
+export const startScaleSetting = async (display: string, name: string, dir: string, scale: number): Promise<ScaleSetting | undefined> => {
+    if (!(await pathExists(XSETTINGSD))) {
         return undefined;
     }
     const conf = join(dir, `${name}.xsettings`);
     const pidFile = join(dir, `${name}.xsettings.pid`);
     let current = scale;
-    writeFileSync(conf, xsettingsConfOf(scale), { mode: 0o600 });
-    let pid = Number(readTextIfExistsSync(pidFile)?.trim() ?? Number.NaN);
-    if (Number.isInteger(pid) && pid > 0 && alive(pid, conf)) {
+    // Its config is written one change at a time, so the last one asked for is the one it ends on.
+    let written: Promise<unknown> = writeFile(conf, xsettingsConfOf(scale), { mode: 0o600 });
+    await written;
+    let pid = Number((await readTextIfExists(pidFile))?.trim() ?? Number.NaN);
+    if (Number.isInteger(pid) && pid > 0 && (await alive(pid, conf))) {
         // An earlier daemon's: told to read the config again, which now says this scale.
         signalGroup(pid, "SIGHUP");
     } else {
@@ -85,19 +87,21 @@ export const startScaleSetting = (display: string, name: string, dir: string, sc
         child.on("error", () => undefined);
         child.unref();
         pid = child.pid ?? Number.NaN;
-        writeFileSync(pidFile, String(pid), { mode: 0o600 });
+        await writeFile(pidFile, String(pid), { mode: 0o600 });
     }
     // xsettingsd leads a group of its own (spawned detached); one gone with its display is the outcome asked for.
     const signal = (sent: NodeJS.Signals): void => {
         signalGroup(pid, sent);
     };
     return {
-        set: (next) => {
+        set: async (next) => {
             if (next === current || !Number.isFinite(next) || next <= 0) {
                 return;
             }
             current = next;
-            writeFileSync(conf, xsettingsConfOf(next), { mode: 0o600 });
+            const write = written.then(() => writeFile(conf, xsettingsConfOf(next), { mode: 0o600 }));
+            written = write.catch(() => undefined);
+            await write;
             signal("SIGHUP");
         },
         stop: () => signal("SIGTERM"),

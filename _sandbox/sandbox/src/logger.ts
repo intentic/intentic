@@ -59,6 +59,7 @@ const logFile = (historyRoot: string, name: string): DestinationStream | undefin
         return undefined;
     }
     try {
+        // allow(daemon-sync-io): once, at boot, before anything is served: the first line logged needs its file
         mkdirSync(join(historyRoot, "logs"), { recursive: true });
         return destination(join(historyRoot, "logs", name));
     } catch {

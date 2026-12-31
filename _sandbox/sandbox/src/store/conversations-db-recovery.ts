@@ -15,6 +15,7 @@ import {
     openCheckedConversationsDb,
     openConversationsDb,
 } from "./conversations-db.js";
+import { setAside, SIDECARS } from "./memory/kept-file.js";
 import { type ManifestProblem, recordStandingProblem } from "./manifest/manifest-problems.js";
 
 // How the daemon opens its conversation database at boot, where a file that is missing or damaged must never keep it
@@ -53,13 +54,10 @@ export interface BootOpen {
     readonly now?: () => number;
 }
 
-// The database file's own name beside its two sidecars, which a copy or a move must take together: a WAL database is
-// the three of them.
-const SIDECARS = ["-wal", "-shm"] as const;
-
 // Directories on the volume a conversation owned, whatever the database says.
 const directoriesOn = (historyRoot: string): number => {
     try {
+        // allow(daemon-sync-io): boot opens the database before anything is served, and nothing can be until it is open.
         return readdirSync(conversationsRoot(historyRoot), { withFileTypes: true }).filter((entry) => entry.isDirectory() && isConversationId(entry.name)).length;
     } catch {
         // no directory there is exactly a volume with no conversations on it
@@ -67,28 +65,9 @@ const directoriesOn = (historyRoot: string): number => {
     }
 };
 
-// Moves the file and its sidecars aside under one name, the sidecars first so that a failure never leaves a stale WAL
-// beside the new file. The sidecars keep their suffixes, so the set-aside copy opens as the database it was. A file
-// that will not move takes its sidecars back, so it is never parted from its log.
-const setAside = (path: string, at: number): string => {
-    const aside = `${path}.corrupt-${String(at)}`;
-    const moved = SIDECARS.filter((suffix) => existsSync(`${path}${suffix}`));
-    for (const suffix of moved) {
-        renameSync(`${path}${suffix}`, `${aside}${suffix}`);
-    }
-    try {
-        renameSync(path, aside);
-    } catch (error) {
-        for (const suffix of moved) {
-            renameSync(`${aside}${suffix}`, `${path}${suffix}`);
-        }
-        throw error;
-    }
-    return aside;
-};
-
 const removeScratch = (paths: readonly string[]): void => {
     for (const path of paths) {
+        // allow(daemon-sync-io): as above, before anything is served.
         rmSync(path, { force: true });
     }
 };
@@ -103,8 +82,11 @@ const salvage = (aside: string, path: string): string | undefined => {
     const leftovers = [scratch, ...SIDECARS.map((suffix) => `${scratch}${suffix}`), copy];
     removeScratch(leftovers);
     try {
+        // allow(daemon-sync-io): as above, before anything is served.
         copyFileSync(aside, scratch);
+        // allow(daemon-sync-io): as above, before anything is served.
         if (existsSync(`${aside}-wal`)) {
+            // allow(daemon-sync-io): as above, before anything is served.
             copyFileSync(`${aside}-wal`, `${scratch}-wal`);
         }
         const source = new DatabaseSync(scratch);
@@ -123,6 +105,7 @@ const salvage = (aside: string, path: string): string | undefined => {
         if (damage !== undefined) {
             return `the copy failed the integrity check too: ${damage}`;
         }
+        // allow(daemon-sync-io): as above, before anything is served.
         renameSync(copy, path);
         return undefined;
     } catch (error) {
@@ -139,6 +122,7 @@ const conversationCount = (db: ConversationsDb): number => {
 };
 
 // A file of no bytes is no database: what a crash between creating the file and its first write leaves, read as gone.
+// allow(daemon-sync-io): as above, before anything is served.
 const absent = (path: string): boolean => !existsSync(path) || statSync(path).size === 0;
 
 const openOnDisk = (path: string, historyRoot: string, check: boolean, now: () => number): OpenedConversationsDb => {
@@ -155,7 +139,8 @@ const openOnDisk = (path: string, historyRoot: string, check: boolean, now: () =
         }
         reason = errorMessage(error);
     }
-    const aside = setAside(path, now());
+    const aside = `${path}.corrupt-${String(now())}`;
+    setAside(path, aside);
     const failed = salvage(aside, path);
     const db = openConversationsDb(path);
     return {
@@ -199,6 +184,15 @@ const problemOf = (recovery: ConversationsDbRecovery): ManifestProblem => {
             };
     }
 };
+
+/** Tells the owner of a file found damaged while the sandbox ran, whose rows were all in memory (memory/memory-database.ts). */
+export const reportRemade = (path: string, aside: string, reason: string): void =>
+    recordStandingProblem(path, {
+        kind: "unreadable",
+        reason: "io",
+        detail: `It was found damaged while the sandbox ran (${reason}), so it was set aside and written again from memory. No conversation was lost.`,
+        fix: `The damaged file is kept at ${volumePath(aside)} and can be deleted. If this happens again, check the disk the sandbox is on.`,
+    });
 
 // Throws only ConversationsUpgradeError, for a sound file this build could not upgrade; for anything else the last resort
 // is a database in memory, which serves this run and keeps nothing.

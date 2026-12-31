@@ -4,7 +4,7 @@ import type { ConversationActors } from "../../../../conversations/actor/convers
 import type { Holding } from "../../../../conversations/actor/conversation-holdings.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { logsRoot } from "../../../../seams/logs-root.js";
-import { readTrail } from "../../../../system/boot/restarts/memory-trail.js";
+import { readTrailLive } from "../../../../system/boot/restarts/memory-trail.js";
 import { killSentence } from "../../../../system/resources/memory-kill-words.js";
 import { MEMORY_KILLS_FILE, type MemoryKill, MemoryKillSchema } from "../../../../system/resources/memory-records.js";
 import { withClause } from "../../frames/frame-clause.js";
@@ -36,11 +36,10 @@ const TAIL_BYTES = 256 * 1024;
 /**
  * Every process killed for memory in the `windowMs` before `now` (and a moment after, for a clock read just before the
  * line landed), as netd recorded it under `<history>/logs`. Nothing on file reads as nothing killed; a file that is there
- * and cannot be read throws, for the caller to say. Read through the boot's own reader (memory-trail.ts), synchronously:
- * it is a bounded tail, read once on a runtime's death.
+ * and cannot be read throws, for the caller to say. A bounded tail, read as the boot reads it (memory-trail.ts).
  */
 export const recentMemoryKills = async (historyRoot: string, now: number, windowMs: number = MEMORY_KILL_WINDOW_MS): Promise<readonly MemoryKill[]> => {
-    const trail = readTrail(logsRoot(historyRoot), MEMORY_KILLS_FILE, MemoryKillSchema, TAIL_BYTES);
+    const trail = await readTrailLive(logsRoot(historyRoot), MEMORY_KILLS_FILE, MemoryKillSchema, TAIL_BYTES);
     if (trail.unreadable !== undefined) {
         throw new Error(`the memory kills on record could not be read: ${trail.unreadable}`);
     }

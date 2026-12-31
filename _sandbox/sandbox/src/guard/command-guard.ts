@@ -13,7 +13,7 @@ import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { opt } from "../opt.js";
 import { commandRun } from "./actions.js";
-import { createCredentialOracle } from "./credential-files.js";
+import { classifiedWithSecrets } from "./credential-files.js";
 import { guard } from "./guard.js";
 import { sharedSandboxOutcome } from "../safety/shared-sandbox-refusals.js";
 import { excerptProgram } from "../safety/safety-log.js";
@@ -307,12 +307,10 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
     // Whether a push of the sandbox's own repositories is refused, read once: the mode and the placement are the turn's,
     // fixed as it was planned.
     const pushScope = { push: options.handsOff === true && options.ownCheckout === true };
-    // Fact-check for secrets.access; re-read every command since a watched file's contents can change mid-turn.
-    const contextIn = (folder: string | undefined): CommandContext => ({
+    const context: CommandContext = {
         locus: SANDBOX,
         ...(options.ownCheckout === true ? { ownCheckout: true } : {}),
-        holdsSecret: createCredentialOracle(folder),
-    });
+    };
 
     const record = (entry: Omit<SafetyLogEntry, "at">, at: number): void => {
         options.log?.({ at, ...entry });
@@ -400,9 +398,10 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         };
     };
 
-    async function* safetyTiers(held: Held, context: CommandContext, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome> {
-        // Matched, not merely classified, so the fired fragments are in hand if this ends on a card.
-        const matches = matchCommand(held.program, context);
+    async function* safetyTiers(held: Held, ask: PersonAsker): AsyncGenerator<AgentEvent, GuardOutcome> {
+        // Matched, not merely classified, so the fired fragments are in hand if this ends on a card. The files it names
+        // are read for secrets.access at every command, since a watched file's contents can change mid-turn.
+        const matches = await classifiedWithSecrets(held.folder, (holdsSecret) => matchCommand(held.program, { ...context, holdsSecret }));
         // Tier 1: nothing matched, nothing to judge; the overwhelming majority of commands stop here for free.
         if (matches.length === 0) {
             return ALLOWED;
@@ -432,7 +431,6 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             const ask = askerFor(options, Date.now());
             const folder = commandFolder(program, subject, where, options.cwd);
             const held: Held = { program, subject, folder };
-            const context = contextIn(folder);
             // A walk of a shared root, a change to the shared stash or a kill of everything running is refused before any
             // policy or person is asked, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
             // So is a push from a hands-off sandbox's own checkout, which would send work nobody accepted yet.
@@ -444,7 +442,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             if (installed?.allow === false) {
                 return installed;
             }
-            const safety = yield* safetyTiers(held, context, ask);
+            const safety = yield* safetyTiers(held, ask);
             // The install's note rides an allowed command; a command the safety tiers refused is refused whatever it
             // installs.
             return safety.allow && installed?.allow === true && installed.context !== undefined ? installed : safety;

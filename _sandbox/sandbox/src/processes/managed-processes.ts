@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { portCandidate } from "../ports/port-candidate.js";
 import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, panelSession } from "@intentic/sandbox-contract/session-names";
 import { forkedExec } from "@intentic/base/git";
@@ -41,12 +41,12 @@ export type PanelLaunch = "launching" | "installing" | "starting" | "exited";
 
 // Whether a run in `cwd` has its dependencies: a directory with no package.json has nothing for pnpm to install (a Cargo
 // build fetches its own as it compiles), so only a Node directory without node_modules reads as an install to wait out.
-const dependenciesThere = (cwd: string): boolean => !existsSync(join(cwd, "package.json")) || existsSync(join(cwd, "node_modules"));
+const dependenciesThere = async (cwd: string): Promise<boolean> => !(await pathExists(join(cwd, "package.json"))) || (await pathExists(join(cwd, "node_modules")));
 
 // The file the package manager writes last (pnpm/npm lockfile); node_modules itself appears within the first second, so
 // it says nothing about completion.
-const installFinished = (cwd: string): boolean =>
-    existsSync(join(cwd, "node_modules", ".pnpm", "lock.yaml")) || existsSync(join(cwd, "node_modules", ".package-lock.json"));
+const installFinished = async (cwd: string): Promise<boolean> =>
+    (await pathExists(join(cwd, "node_modules", ".pnpm", "lock.yaml"))) || (await pathExists(join(cwd, "node_modules", ".package-lock.json")));
 
 // The tmux side of the manager, injectable so tests need no tmux binary. `states` reports every pane's foreground
 // command in one call; absence means dead, so a listing that failed throws rather than answering empty.
@@ -204,7 +204,7 @@ export interface ManagedProcesses {
     readonly portOf: (repo: string) => number | undefined;
     readonly serverKeys: () => string[];
     // Start progress for a dev-server panel (PanelLaunch); undefined when not running or for a one-shot job.
-    readonly launchOf: (repo: string) => PanelLaunch | undefined;
+    readonly launchOf: (repo: string) => Promise<PanelLaunch | undefined>;
     // SIGTERM shutdown path, kill every managed panel.
     readonly stopAll: () => void;
     // Calls `listener` with the key of every panel started from here on; answers the unsubscribe. What the workspace
@@ -362,6 +362,8 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         finishedRuns.delete(key);
         const ready = await withDesktop(key, spec, options);
         const port = await portCandidate();
+        // Looked at before the install its command opens with can have made the directory.
+        const installed = await dependenciesThere(spec.cwd);
         await runner.launch(panelSession(key), { ...ready, port });
         current.set(key, {
             port,
@@ -370,7 +372,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             sawJob: false,
             promptStreak: 0,
             cwd: spec.cwd,
-            installed: dependenciesThere(spec.cwd),
+            installed,
             lastCommand: undefined,
         });
         // The session exists but isn't serving yet; the port sampler's later frame is what turns the row healthy.
@@ -432,7 +434,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
         },
         portOf: (key) => current.get(key)?.port,
         serverKeys: () => [...current].flatMap(([key, run]) => (run.oneShot === undefined ? [key] : [])),
-        launchOf: (key) => {
+        launchOf: async (key) => {
             const entry = current.get(key);
             if (entry === undefined || entry.oneShot !== undefined) {
                 return undefined;
@@ -443,7 +445,7 @@ export const createManagedProcesses = (runner: ProcessRunner = defaultRunner, op
             if (entry.lastCommand === SHELL) {
                 return "exited";
             }
-            return entry.installed || entry.cwd === "" || installFinished(entry.cwd) ? "starting" : "installing";
+            return entry.installed || entry.cwd === "" || (await installFinished(entry.cwd)) ? "starting" : "installing";
         },
         stopAll: () => {
             for (const key of current.keys()) {

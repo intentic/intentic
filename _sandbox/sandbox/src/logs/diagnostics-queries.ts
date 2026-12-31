@@ -224,7 +224,7 @@ const restarts = async (deps: DiagnosticsDeps, now: number, ask: QueryOf<"restar
     const window = windowOf(now, ask.sinceMinutes);
     const shown = ask.limit ?? DEFAULT_LINES;
     const boots = renderRestarts(await readRestarts(deps.historyRoot, { sinceMs: window.sinceMs }), window, shown);
-    return [boots, ...postMortemLines(readFiledPostMortems(logsRoot(deps.historyRoot), window.sinceMs), shown)].join("\n");
+    return [boots, ...postMortemLines(await readFiledPostMortems(logsRoot(deps.historyRoot), window.sinceMs), shown)].join("\n");
 };
 
 const timeline = async (deps: DiagnosticsDeps, now: number, ask: QueryOf<"timeline">): Promise<string> => {

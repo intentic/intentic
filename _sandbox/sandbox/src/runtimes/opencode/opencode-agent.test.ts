@@ -1361,7 +1361,7 @@ const panedRoute = (released: string[], commands: readonly string[]): ShellRoute
     prepare: async () => ({ refused: "not in this test" }),
     mask: async (text) => text,
     settle: () => undefined,
-    release: (why) => {
+    release: async (why) => {
         released.push(why);
         return commands;
     },

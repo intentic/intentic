@@ -24,7 +24,8 @@ import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
 import { systemPromptText } from "../../prompt/system-prompt.js";
 import { composeWirePrompt } from "../../prompt/turn-preamble.js";
 import { noteSubagentTask, resetSubagents } from "../../subagents/subagents.js";
-import { backgroundJobOf, jobsToJudge, openBackgroundJob, settledBackgroundJobs } from "../../tools/jobs/background-jobs.js";
+import { backgroundJobOf, jobsToJudge, settledBackgroundJobs } from "../../tools/jobs/background-jobs.js";
+import { openJobNow } from "../../tools/jobs/background-jobs.testing.js";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { sdkServerDoor } from "../../../runtimes/daemon-tools/sdk-door.js";
@@ -1626,7 +1627,7 @@ describe("a steered turn's input", () => {
     describe("a background command", () => {
         const opened: string[] = [];
         const openJob = (conversationId: string) => {
-            const job = openBackgroundJob({ conversationId, profile: {}, conversations: actors }, { command: "pnpm build", session: "agent-x", toolUseId: `tu-${conversationId}` });
+            const job = openJobNow({ conversationId, profile: {}, conversations: actors }, { command: "pnpm build", session: "agent-x", toolUseId: `tu-${conversationId}` });
             opened.push(job!.dir);
             return job!;
         };
@@ -1773,7 +1774,7 @@ describe("the document a card carries", () => {
 describe("the inline MCP document", () => {
     const document = JSON.stringify({ mcpServers: { rog: { type: "http", url: "https://example.test", headers: { Authorization: "Bearer s3cret" } } } });
 
-    test("moves off argv into a file only this user reads, gone once disposed", () => {
+    test("moves off argv into a file only this user reads, gone once disposed", async () => {
         // A value already a path stays one, and past the next flag nothing is rewritten, whatever it looks like.
         const moved = mcpConfigOffArgv(["--model", "opus", "--mcp-config", "/etc/servers.json", document, "--strict-mcp-config", "{not-a-value}"]);
         const path = moved.args[4] ?? "";
@@ -1781,14 +1782,14 @@ describe("the inline MCP document", () => {
         expect(moved.args.join(" ")).not.toContain("s3cret");
         expect(readFileSync(path, "utf8")).toBe(document);
         expect(statSync(path).mode & 0o077).toBe(0);
-        moved.dispose();
+        await moved.dispose();
         expect(existsSync(path)).toBe(false);
     });
 
-    test("is not missed where there is none", () => {
+    test("is not missed where there is none", async () => {
         const moved = mcpConfigOffArgv(["--model", "opus"]);
         expect(moved.args).toEqual(["--model", "opus"]);
-        expect(() => moved.dispose()).not.toThrow();
+        await moved.dispose();
     });
 });
 

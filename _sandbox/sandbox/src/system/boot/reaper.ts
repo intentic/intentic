@@ -99,7 +99,7 @@ export interface ReaperDeps {
     // Fires when tmux says a session, pane or attached client changed; the daemon's watch by default (tmux-watch.ts).
     readonly onTmuxChange?: (listener: () => void) => () => void;
     // The /tmp capture dirs of jobs kept running for the person, which the tmp sweep leaves however quiet they are.
-    readonly keptJobDirs?: (root: string) => readonly string[];
+    readonly keptJobDirs?: (root: string) => Promise<readonly string[]>;
     // The processes on this machine; procfs's (resources/process-scan.ts) by default.
     readonly scan?: () => Promise<ScannedProcess[]>;
     // Told once a forced reap (an archive, a discard) has ended what the conversation ran: what the daemon only kept open

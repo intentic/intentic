@@ -524,7 +524,7 @@ export const landAgent = async (
                     wrote?.();
                 }
                 // Every write went through: the main tree derives its own files from them, after this land (rederive.ts).
-                const rederive = opt("rederive", into === undefined ? rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);
+                const rederive = opt("rederive", into === undefined ? await rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);
                 const wholeBranch = plannings.flatMap(({ plan, wholeFrom }) => (wholeFrom === undefined || plan.write === undefined ? [] : [{ repo: plan.write.repo, from: wholeFrom }]));
                 const whole = opt("wholeBranch", wholeBranch.length > 0 ? wholeBranch : undefined);
                 return { landed: !held, changed, repos: written.repos, diff, ...advanced, ...resolving, ...(held ? { held: true } : {}), ...rederive, ...unhidden, ...whole, ...target };

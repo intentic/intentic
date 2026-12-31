@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { keyedLock, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
@@ -66,12 +66,16 @@ export interface RederiveWrite {
 }
 
 // What the derived writers are handed for a land into the main tree: each patch it wrote, never a three-way write, which
-// left markers for a person. Undefined when there is none. A child's land into its parent's checkout hands nothing: the
-// parent's own land reaches the main tree with the child's work in its delta.
-export const rederiveWrites = (writes: readonly ((RederiveWrite & { readonly kind: string }) | undefined)[]): RederiveWrite[] | undefined => {
-    const handed = writes.flatMap((write) =>
+// left markers for a person, and none for a repository that ships no fixers. Undefined when there is none. A child's land
+// into its parent's checkout hands nothing: the parent's own land reaches the main tree with the child's work in its delta.
+export const rederiveWrites = async (writes: readonly ((RederiveWrite & { readonly kind: string }) | undefined)[]): Promise<RederiveWrite[] | undefined> => {
+    const patches = writes.flatMap((write) =>
         write === undefined || write.kind === "merge" ? [] : [{ repo: write.repo, main: write.main, from: write.from, tip: write.tip }],
     );
+    // Looked at here, inside the land: scheduling them must not wait, or a Commit right behind the land would find
+    // nothing owed yet.
+    const ships = await Promise.all(patches.map(({ main }) => pathExists(join(main, REPO_FIXERS))));
+    const handed = patches.filter((_, index) => ships[index] === true);
     return handed.length > 0 ? handed : undefined;
 };
 
@@ -112,7 +116,7 @@ const defaultRunner: FixersRunner = async (dir, pathsFile, pass) => {
 
 // Runs one half of the derived writers in `main` over `paths`. Undefined where the repository ships no fixers; never throws.
 const rederive = async (main: string, repo: string, paths: readonly string[], run: FixersRunner, pass: FixersPass): Promise<Rederived | undefined> => {
-    if (!existsSync(join(main, REPO_FIXERS))) {
+    if (!(await pathExists(join(main, REPO_FIXERS)))) {
         return undefined;
     }
     const scratch = await mkdtemp(join(tmpdir(), "intentic-rederive-"));
@@ -343,9 +347,6 @@ export const scheduleRederive = (
     run: FixersRunner = defaultRunner,
 ): void => {
     for (const write of writes) {
-        if (!existsSync(join(write.main, REPO_FIXERS))) {
-            continue;
-        }
         const queue = queueOf(write.main, write.repo);
         const handed = handOver(deps, id, write, queue, git, run);
         queue.handed.add(handed);

@@ -140,10 +140,10 @@ test("the diagnostics tool reads every filed post-mortem in its window, newest f
             { at: "2026-11-05T05:00:00.000Z", boot: {}, previous: { ended: "some-ending-from-the-future", postMortem: one } },
         ]),
     );
-    expect(readFiledPostMortems(logs, undefined).map(({ at: when, ended, postMortem }) => [new Date(when).toISOString(), ended, postMortem.cause])).toEqual([
+    expect((await readFiledPostMortems(logs, undefined)).map(({ at: when, ended, postMortem }) => [new Date(when).toISOString(), ended, postMortem.cause])).toEqual([
         ["2026-11-05T05:00:00.000Z", undefined, "netd-stuck"],
         [new Date(BOOT_AT).toISOString(), "netd-stuck", "memory"],
         ["2026-11-04T10:00:00.000Z", "netd-stuck", "netd-stuck"],
     ]);
-    expect(readFiledPostMortems(logs, at("00:00:00"))).toHaveLength(2);
+    expect(await readFiledPostMortems(logs, at("00:00:00"))).toHaveLength(2);
 });

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { pathExists } from "@intentic/base/fs";
 import type { EnvironmentContents, EnvironmentItem } from "@intentic/sandbox-contract/schemas/environment";
 import { rebuildPending } from "@intentic/sandbox-contract/state/sandbox-build";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
@@ -34,7 +34,7 @@ const playwrightChromium = async (logger: Services["logger"]): Promise<string | 
     try {
         const { chromium } = await import("playwright");
         const path = chromium.executablePath();
-        return existsSync(path) ? path : undefined;
+        return (await pathExists(path)) ? path : undefined;
     } catch (error) {
         logger.warn({ err: error }, "environment: Playwright's Chromium path could not be read");
         return undefined;

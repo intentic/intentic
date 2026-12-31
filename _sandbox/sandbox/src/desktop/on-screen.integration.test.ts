@@ -80,10 +80,10 @@ afterAll(async () => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-test("the screen is offered to an agent only while its socket is there, and refused plainly otherwise, whatever display was inherited", () => {
-    expect(onScreenGuidance(socket)).toContain("on-screen <command>");
-    expect(onScreenGuidance(gpuState)).toBe("");
-    expect(onScreenGuidance(join(noDri, "renderD128"))).toBe("");
+test("the screen is offered to an agent only while its socket is there, and refused plainly otherwise, whatever display was inherited", async () => {
+    expect(await onScreenGuidance(socket)).toContain("on-screen <command>");
+    expect(await onScreenGuidance(gpuState)).toBe("");
+    expect(await onScreenGuidance(join(noDri, "renderD128"))).toBe("");
     const refused = run(noScreen, ["true"], { DISPLAY: ":88", WAYLAND_DISPLAY: "wayland-unrestricted" });
     expect(refused.status).toBe(1);
     expect(refused.stderr).toContain("its screen socket is unavailable");

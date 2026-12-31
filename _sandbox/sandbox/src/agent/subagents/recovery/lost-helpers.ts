@@ -29,7 +29,7 @@ export const lostHelperNote = async (
     if (helpers.length === 0) {
         return undefined;
     }
-    const store = services.agentWorktrees.sessionStore(services.agents.entry(params.conversationId));
+    const store = await services.agentWorktrees.sessionStore(services.agents.entry(params.conversationId));
     const worktrees = (await readdir(join(params.localCwd, ".claude/worktrees"), { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
     const lines = await Promise.all(helpers.map(async (tool) => {
         const sdk = tool.subagent?.sdk ?? (params.sessionId === undefined ? undefined : await findSubagentRecord(store, params.sessionId, tool.id));

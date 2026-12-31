@@ -118,6 +118,7 @@ const factsClause = (facts: NamespaceSetupFacts): string => {
 
 const readProc = (path: string): string | undefined => {
     try {
+        // allow(daemon-sync-io): a holder's own few lines of /proc, answered from kernel memory
         return readFileSync(path, "utf8");
     } catch {
         // a process that ended between two reads has nothing more to say.

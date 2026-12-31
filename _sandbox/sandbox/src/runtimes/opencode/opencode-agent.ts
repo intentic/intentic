@@ -247,7 +247,7 @@ interface Consumed {
     readonly progress: TurnProgress;
     readonly family: ReturnType<typeof sessionFamily>;
     // Asks the pane commands of the family's shells back as jobs (opencode-turn.ts backgroundWaitOver).
-    readonly handBack: () => readonly string[];
+    readonly handBack: () => Promise<readonly string[]>;
     readonly steering: TurnSteering | undefined;
     // Re-prompts on one of xAI's suggested models after a rejection naming them; undefined once spent or never offered.
     heal: ((suggestions: string[]) => Promise<void>) | undefined;

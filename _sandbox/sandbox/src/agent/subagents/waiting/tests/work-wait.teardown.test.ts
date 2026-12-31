@@ -34,7 +34,8 @@ jest.doMock("../../../tools/jobs/background-jobs.js", () => ({
     jobInputWait: (job: backgroundJobsOriginal.BackgroundJob) => (job.dir === prompting ? { since: 0, pid: 4242, program: "npx create-thing" } : realJobInputWait(job)),
 }));
 
-const { noteJobShell, openBackgroundJob } = await import("../../../tools/jobs/background-jobs.js");
+const { noteJobShell } = await import("../../../tools/jobs/background-jobs.js");
+const { openJobNow } = await import("../../../tools/jobs/background-jobs.testing.js");
 const { openSpawnedChild, resetSubagents, settleSpawnedChild } = await import("../../subagents.js");
 const { waitForWork } = await import("../work-wait.js");
 
@@ -53,7 +54,7 @@ afterEach(() => {
 });
 
 const job = (conversationId: string, toolUseId: string, shellId: string): backgroundJobsOriginal.BackgroundJob => {
-    const opened = openBackgroundJob({ conversationId, profile: {}, conversations: actors }, { command: "npx create-thing", session: `agent-${conversationId}`, toolUseId });
+    const opened = openJobNow({ conversationId, profile: {}, conversations: actors }, { command: "npx create-thing", session: `agent-${conversationId}`, toolUseId });
     if (opened === undefined) {
         throw new Error("the job dir could not be minted");
     }

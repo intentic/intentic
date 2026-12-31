@@ -40,7 +40,7 @@ const machine = (withGpu: boolean, manifests: readonly string[] = []) => {
     const run = (args: readonly string[], env: Record<string, string> = {}) => spawn(["bash", GPU_RUN, ...args], env);
     // A whole shell line, as a terminal pane runs an agent's: the environment given whole, the stand-in's paths added.
     const line = (text: string, env: Record<string, string | undefined>) => spawn(["bash", "-c", text], env);
-    const settle = (over: Partial<ServedSettings["gpu"]>): void => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
+    const settle = (over: Partial<ServedSettings["gpu"]>): Promise<void> => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
     return { run, line, settle, libs, icds, base };
 };
 
@@ -76,9 +76,9 @@ test("without the GPU it says so, and how to ask for it", () => {
     expect(answer.stderr).toContain("capabilities request docker --set gpu=on");
 });
 
-test("while GPU work is paused after a GPU reset it refuses, naming the event", () => {
+test("while GPU work is paused after a GPU reset it refuses, naming the event", async () => {
     const { run, settle } = machine(true);
-    settle({ pausedFor: "rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141)." });
+    await settle({ pausedFor: "rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141)." });
     const answer = run(["true"]);
     expect(answer.code).toBe(75);
     expect(answer.stderr).toContain("(LiveKernelEvent 141)");
@@ -90,10 +90,10 @@ test("a browser flag that overrides the GPU safety list is refused", () => {
 });
 
 // settings gpu.shells = "all": the daemon puts gpu-run --if-available in front of every agent command.
-test("--if-available runs the command either way, with the GPU only while it may be had", () => {
+test("--if-available runs the command either way, with the GPU only while it may be had", async () => {
     const { run, settle, libs } = machine(true);
     expect(run(["--if-available", "--", ...printLibraryPath]).stdout).toBe(`${libs}|1`);
-    settle({ pausedFor: "a GPU reset" });
+    await settle({ pausedFor: "a GPU reset" });
     expect(run(["--if-available", "--", ...printLibraryPath])).toEqual({ code: 0, stdout: "|", stderr: "" });
     expect(machine(false).run(["--if-available", "--", ...printLibraryPath])).toEqual({ code: 0, stdout: "|", stderr: "" });
 });
@@ -101,7 +101,7 @@ test("--if-available runs the command either way, with the GPU only while it may
 // rog, 2026-12-08: shinobi-society's agents saw /usr/lib/wsl/lib on every command while its owner's terminal had no
 // LD_LIBRARY_PATH at all. The container's environment as an older engine hands it over (the WSL libraries on the path),
 // cleaned the way the entrypoint and the daemon clean it, then an agent's line built as agent-terminals.ts builds it.
-test("on a WSL GPU sandbox an agent's command gets the driver libraries only through gpu-run, or with gpu.shells all", () => {
+test("on a WSL GPU sandbox an agent's command gets the driver libraries only through gpu-run, or with gpu.shells all", async () => {
     const { line, settle, libs } = machine(true);
     const daemon: NodeJS.ProcessEnv = { LD_LIBRARY_PATH: `${WSL_GPU_LIBRARY_PATH}:/opt/own`, INTENTIC_GPU_LIBRARY_PATH: libs };
     expect(forgetGpuLibraryPath(daemon)).toBe(true);
@@ -111,18 +111,18 @@ test("on a WSL GPU sandbox an agent's command gets the driver libraries only thr
     const gpuRun = `bash ${GPU_RUN}`;
 
     // on-request, the default: nothing in front, so no GPU, unless the command itself asks through gpu-run.
-    settle({ shells: "on-request" });
+    await settle({ shells: "on-request" });
     expect(line(agentLine(print), env)).toEqual({ code: 0, stdout: "/opt/own|", stderr: "" });
     expect(line(agentLine(`${gpuRun} -- ${print}`), env).stdout).toBe(`${libs}:/opt/own|1`);
     // all: every agent command has it, and `gpu-run --cpu` takes it back for one.
-    settle({ shells: "all" });
+    await settle({ shells: "all" });
     expect(line(agentLine(print), env).stdout).toBe(`${libs}:/opt/own|1`);
     expect(line(agentLine(`${gpuRun} --cpu -- ${print}`), env).stdout).toBe("/opt/own|");
     // A pause holds in both modes: an agent command runs without the GPU, and asking for it is refused.
-    settle({ shells: "all", pausedFor: "rog reported a GPU reset" });
+    await settle({ shells: "all", pausedFor: "rog reported a GPU reset" });
     expect(line(agentLine(print), env).stdout).toBe("/opt/own|");
     expect(line(agentLine(`${gpuRun} -- ${print}`), env).code).toBe(75);
-    settle({ shells: "on-request" });
+    await settle({ shells: "on-request" });
 });
 
 // The entrypoint evaluates `gpu-run --software-env` for the whole container (docker-entrypoint.sh): the variables as
@@ -134,7 +134,7 @@ const exportsOf = (text: string): Record<string, string> =>
 
 // shinobi-society, 2026-11-15..17: scripts/soft.sh (LD_LIBRARY_PATH unset, Vulkan on lavapipe, OpenGL on llvmpipe)
 // wrapped 316 commands, and gpu-run with the project's own GPU switch still rendered on llvmpipe.
-test("every other command is pinned to software rendering, and gpu-run takes back only what the sandbox pinned", () => {
+test("every other command is pinned to software rendering, and gpu-run takes back only what the sandbox pinned", async () => {
     const { run, settle, icds } = machine(true, ["lvp_icd.x86_64.json", "dzn_icd.x86_64.json"]);
     const lavapipe = join(icds, "lvp_icd.x86_64.json");
     const pins = exportsOf(run(["--software-env"]).stdout);
@@ -150,7 +150,7 @@ test("every other command is pinned to software rendering, and gpu-run takes bac
     // A pin someone changed since is theirs, and stays.
     expect(run(printRendering, { ...pins, VK_DRIVER_FILES: "/own/icd.json" }).stdout).toBe("||/own/icd.json|");
     // With the GPU paused, --if-available runs the command as it is: pinned.
-    settle({ pausedFor: "a GPU reset" });
+    await settle({ pausedFor: "a GPU reset" });
     expect(run(["--if-available", "--", ...printRendering], pins).stdout).toBe(`1|llvmpipe|${lavapipe}|${lavapipe}`);
 });
 
@@ -181,11 +181,11 @@ test("a value the image or the project already sets is left out of the pins, and
     });
 });
 
-test("--on hands the run to `devices exec`, and is refused while GPU work is paused", () => {
+test("--on hands the run to `devices exec`, and is refused while GPU work is paused", async () => {
     const { run, settle } = machine(false);
     const help = run(["--on", "rog", "--help"]);
     expect([help.code, help.stdout]).toEqual([0, expect.stringContaining("devices exec <device>")]);
-    settle({ pausedFor: "rog reported a GPU reset" });
+    await settle({ pausedFor: "rog reported a GPU reset" });
     const paused = run(["--on", "rog", "--", "cargo", "run"]);
     expect(paused.code).toBe(75);
     expect(paused.stderr).toContain("devices exec rog -- <command>");

@@ -4,7 +4,7 @@ import { isOver } from "../../../conversations/registry/archive.js";
 import { sandboxPathOf } from "../../../conversations/worktrees/sandbox-dirs.js";
 import { defineInFlight } from "../../../seams/restart/in-flight.js";
 import { adoptBackgroundJobs } from "./background-adoption.js";
-import { type JobRecord, leftJailedJobs, leftJobs, restoreBackgroundJobs } from "./background-jobs.js";
+import { type JobRecord, jobWritten, leftJailedJobs, leftJobs, restoreBackgroundJobs } from "./background-jobs.js";
 import { settleLost, settleLostRuns } from "./job-files.js";
 import { letGoOfJail } from "./jailed/jail.js";
 import { forgetJailedJob } from "./jailed/jailed-job-records.js";
@@ -21,7 +21,7 @@ import { keptJobReceipts, reportLostKeptJobs } from "./kept-job-records.js";
  */
 export const backgroundJobsInFlight = defineInFlight({
     name: "background jobs",
-    read: async () => leftJobs(),
+    read: () => leftJobs(),
     recover: async (services: Pick<Services, "conversations" | "logger">, left) => {
         const lost = await settleLostRuns().catch((error: Error) => {
             services.logger.warn({ err: error }, "agent commands the restart took down could not be written down, their watches wait out their deadlines");
@@ -31,6 +31,8 @@ export const backgroundJobsInFlight = defineInFlight({
             services.logger.warn({ dirs: lost }, "agent commands the restart took down were written down as lost, their watches report it now");
         }
         const jobs = restoreBackgroundJobs(services.conversations, left);
+        // The end of one that never started is there before the watches come back to look for it.
+        await Promise.all(left.map(({ job }) => jobWritten(job)));
         if (jobs.length > 0) {
             services.logger.info({ jobs: jobs.length }, "background jobs still running were taken back, their terminals are spared");
         }
@@ -69,7 +71,7 @@ export const jailedJobsInFlight = defineInFlight({
             logger.warn({ dirs: lost }, "agent commands the restart took down in jails were written down as lost, their watches report it now");
         }
         for (const record of left.filter(({ job }) => !alive.has(job.id))) {
-            forgetJailedJob(config.historyRoot, record.job.id);
+            await forgetJailedJob(config.historyRoot, record.job.id);
         }
         const jobs = restoreBackgroundJobs(conversations, standing);
         await Promise.all(standing.map((record) => letGoOfJail(record.jail)));

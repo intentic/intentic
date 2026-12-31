@@ -1,11 +1,11 @@
-import { readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import { endWholeSession } from "../../../seams/session-processes.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { appendRunFile, renameRunFile, runDirThere, runFileThere, writeRunFile } from "./run-files.js";
+import { inRunDir, runFileThere } from "./run-files.js";
 
 // The files bin/tmux-run and the daemon keep in an agent run's capture dir, and the boot pass over the ones a restart cut.
 
@@ -36,6 +36,31 @@ export const STOP_REASON_FILE = "stop-reason";
 // time (`intentic-run-`), under the tmp sweep's prefix.
 const RUN_DIR_PREFIX = "intentic-run-";
 
+const having = async (dirs: readonly string[], test: (dir: string) => Promise<boolean>): Promise<readonly string[]> => {
+    const answers = await Promise.all(dirs.map(test));
+    return dirs.filter((_, index) => answers[index] === true);
+};
+
+/**
+ * Publishes the end of a run no runner will: its output first, `output` in place of what it printed, then the status by
+ * the atomic rename that is the end. Nothing where an end already stands. Never throws.
+ */
+export const publishEnd = async (dir: string, status: string, output?: string): Promise<void> => {
+    try {
+        await inRunDir(dir, async (run) => {
+            if (await run.there(STATUS_FILE)) {
+                return;
+            }
+            if (output !== undefined) {
+                await run.write(OUTPUT_FILE, output);
+            }
+            await run.replace(STATUS_FILE, `${status}\n`);
+        });
+    } catch {
+        // a dir that cannot be written is one the tmp sweep already took, with nobody left to read the end.
+    }
+};
+
 /**
  * Once at boot, before the watches come back: every run filed as a job that has no status and no runner left was taken
  * down by the restart, so nothing will ever publish its end. Its end is written down for it (status `lost`, never run
@@ -44,14 +69,12 @@ const RUN_DIR_PREFIX = "intentic-run-";
  * `npm exec` that had died with the container: re-armed for two and a half more hours, to wake a conversation whose
  * work had already landed. A runner still alive (the daemon restarted, the panes did not) is left to run.
  */
-export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"): Promise<readonly string[]> =>
-    settleLost(
-        readdirSync(root, { withFileTypes: true })
-            .filter((entry) => entry.isDirectory() && entry.name.startsWith(RUN_DIR_PREFIX))
-            .map((entry) => join(root, entry.name))
-            .filter((dir) => runFileThere(dir, JOB_FILE)),
-        procRoot,
-    );
+export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"): Promise<readonly string[]> => {
+    const runs = (await readdir(root, { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith(RUN_DIR_PREFIX))
+        .map((entry) => join(root, entry.name));
+    return settleLost(await having(runs, (dir) => runFileThere(dir, JOB_FILE)), procRoot);
+};
 
 /**
  * The same for the job dirs named, for the jobs of jailed turns (2026-12-29): their dirs are in their jails' temp dirs on
@@ -60,7 +83,12 @@ export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"
  * agent's to fill; an end is all that is written there, through no link (run-files.ts).
  */
 export const settleLost = async (dirs: readonly string[], procRoot = "/proc"): Promise<readonly string[]> => {
-    const unfinished = dirs.filter((dir) => runDirThere(dir) && !runFileThere(dir, STATUS_FILE));
+    const unfinished = await having(dirs, (dir) =>
+        inRunDir(dir, async (run) => !(await run.there(STATUS_FILE))).catch(
+            // a dir no longer there, or reached only through a link, has no end to write.
+            () => false,
+        ),
+    );
     return unfinished.length === 0
         ? []
         : endRunnerless(unfinished, await jobRunnerPids(unfinished, procRoot), "\n--- intentic: the sandbox restarted while this ran, and the command did not survive the restart\n");
@@ -79,20 +107,26 @@ export const holdDaemonRun = (dir: string): (() => void) => {
 };
 
 // Writes the end of every run in `dirs` with no runner in `alive`, which none is left to publish; answers those dirs.
-const endRunnerless = (dirs: readonly string[], alive: ReadonlyMap<string, number>, why: string): readonly string[] => {
-    const lost = dirs.filter((dir) => !alive.has(dir) && !DAEMON_HELD.has(dir) && !runFileThere(dir, STATUS_FILE));
-    for (const dir of lost) {
-        const started = runFileThere(dir, COMMAND_FILE) || runFileThere(dir, OUTPUT_FILE);
-        try {
-            appendRunFile(dir, OUTPUT_FILE, started ? why : "--- intentic: this command never reached a terminal, so it never ran\n");
-            writeRunFile(dir, `${STATUS_FILE}.part`, `${started ? LOST : NEVER_RAN}\n`);
-            renameRunFile(dir, `${STATUS_FILE}.part`, STATUS_FILE);
-        } catch {
-            // a dir that cannot be written is one the tmp sweep is already taking; its watch reads that as broken.
-        }
-    }
-    return lost;
-};
+const endRunnerless = (dirs: readonly string[], alive: ReadonlyMap<string, number>, why: string): Promise<readonly string[]> =>
+    having(
+        dirs.filter((dir) => !alive.has(dir) && !DAEMON_HELD.has(dir)),
+        async (dir) => {
+            try {
+                return await inRunDir(dir, async (run) => {
+                    if (await run.there(STATUS_FILE)) {
+                        return false;
+                    }
+                    const started = (await run.there(COMMAND_FILE)) || (await run.there(OUTPUT_FILE));
+                    await run.append(OUTPUT_FILE, started ? why : "--- intentic: this command never reached a terminal, so it never ran\n");
+                    await run.replace(STATUS_FILE, `${started ? LOST : NEVER_RAN}\n`);
+                    return true;
+                });
+            } catch {
+                // a dir that cannot be written is one the tmp sweep is already taking; its watch reads that as broken.
+                return true;
+            }
+        },
+    );
 
 // How long a job is given for its pane's runner to appear before a look that finds none reads it as gone.
 const RUNNER_GRACE_MS = 60_000;
@@ -108,9 +142,12 @@ let runners: ReadonlyMap<string, number> = new Map();
    too: every unfinished job past its grace whose runner is gone has its end written, as boot writes it. Never throws. */
 export const settleRunnerlessJobs = async (jobs: readonly { readonly dir: string; readonly startedAt: number }[], now = Date.now(), procRoot = "/proc"): Promise<readonly string[]> => {
     try {
-        const due = jobs.filter((job) => now - job.startedAt >= RUNNER_GRACE_MS && !runFileThere(job.dir, STATUS_FILE)).map((job) => job.dir);
+        const due = await having(
+            jobs.filter((job) => now - job.startedAt >= RUNNER_GRACE_MS).map((job) => job.dir),
+            async (dir) => !(await runFileThere(dir, STATUS_FILE)),
+        );
         runners = await jobRunnerPids(due, procRoot, runners);
-        return endRunnerless(due, runners, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
+        return await endRunnerless(due, runners, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
     } catch {
         // /proc or a run's dir unreadable for one look leaves every job as it was; the next poll looks again.
         return [];
@@ -133,10 +170,7 @@ export const endOpenRuns = async (dirs: readonly string[], stopped: boolean): Pr
         const [started, finished, shown] = await Promise.all([COMMAND_FILE, STATUS_FILE, SHOWN_FILE].map((name) => pathExists(join(dir, name))));
         return started === true && finished !== true && (stopped || shown !== true);
     };
-    const openOf = async (runs: readonly string[]): Promise<readonly string[]> => {
-        const answers = await Promise.all(runs.map(isOpen));
-        return runs.filter((_, index) => answers[index] === true);
-    };
+    const openOf = (runs: readonly string[]): Promise<readonly string[]> => having(runs, isOpen);
     const endThose = async (runs: readonly string[]): Promise<readonly string[]> => {
         const leaders = await jobRunnerPids(runs);
         await Promise.all([...leaders.values()].map((leader) => endWholeSession(leader)));

@@ -155,6 +155,8 @@ export const spendAttempt = async (services: JournalDeps, entry: JournalEntry): 
     });
 };
 
+// Every change is on disk before it answers (ConversationsDb.flushed): an attempt is spent before its turn runs again, and a
+// fire is admitted before what set it off is let go.
 export interface TurnJournal {
     // Everything still in flight; after a boot, everything the daemon died under.
     readonly list: () => Promise<JournalEntry[]>;
@@ -284,7 +286,7 @@ const fireOf = (row: FireRow): JournalledFire[] => {
 };
 
 export const sqliteTurnJournal = (conversations: ConversationsDb): TurnJournal => {
-    const { db } = conversations;
+    const { db, flushed } = conversations;
     const rows = turnJournalRows(conversations);
     const selectTurns = db.prepare("SELECT * FROM turn_journal ORDER BY started_at");
     const selectFires = db.prepare("SELECT * FROM fire_journal_by_conversation ORDER BY started_at");
@@ -308,10 +310,14 @@ export const sqliteTurnJournal = (conversations: ConversationsDb): TurnJournal =
             ...(selectFires.all() as unknown as FireRow[]).flatMap(fireOf),
             ...admissions(),
         ],
-        recordTurn: async (turn) => rows.putTurn(turn),
+        recordTurn: async (turn) => {
+            rows.putTurn(turn);
+            await flushed();
+        },
         recordFire: async (fire) => {
             if (fire.id !== undefined) {
                 putAdmission.run(fire.id, JSON.stringify(fire));
+                await flushed();
                 return;
             }
             upsertFire.run(
@@ -326,11 +332,16 @@ export const sqliteTurnJournal = (conversations: ConversationsDb): TurnJournal =
                 fire.thread ?? null,
                 fire.sessionId ?? null,
             );
+            await flushed();
         },
-        clearTurn: async (conversationId) => rows.deleteTurn(conversationId),
+        clearTurn: async (conversationId) => {
+            rows.deleteTurn(conversationId);
+            await flushed();
+        },
         clearFire: async (conversationId) => {
             deleteAdmission.run(conversationId);
             deleteFire.run(conversationId);
+            await flushed();
         },
     };
 };

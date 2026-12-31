@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { MEMORY_KILLS_FILE, type MemoryKill } from "../../../system/resources/memory-records.js";
 import { completionCheck } from "./background-adoption.js";
-import { type BackgroundJob, openBackgroundJob } from "./background-jobs.js";
+import { type BackgroundJob } from "./background-jobs.js";
+import { openJobNow } from "./background-jobs.testing.js";
 import { MEMORY_KILL_FILE, OUTPUT_FILE, STATUS_FILE } from "./job-files.js";
 import { jobReport } from "./job-report.js";
 import { killSentence } from "../../../system/resources/memory-kill-words.js";
@@ -21,7 +22,7 @@ const ROOT = mkdtempSync(join(tmpdir(), "memory-kills-test-"));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 const opened = (conversationId: string, command = "./integra --headless"): BackgroundJob => {
-    const job = openBackgroundJob({ conversationId, profile: {}, conversations: actors, tmp: ROOT }, { command, session: `agent-${conversationId}`, description: "game client" });
+    const job = openJobNow({ conversationId, profile: {}, conversations: actors, tmp: ROOT }, { command, session: `agent-${conversationId}`, description: "game client" });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }

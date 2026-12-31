@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errnoCode, errorMessage, isMissing, undefinedIfMissing } from "@intentic/base/errors";
@@ -34,10 +33,10 @@ export const readRunFile = async (root: string, repo: string): Promise<RepoRunTa
 };
 
 // The targets of the file at `dir` that the sandbox serves as apps, a job not being one; none for a missing or broken file, which the dialog reports.
-export const sandboxTargetsAt = (dir: string): RunTarget[] => {
+export const sandboxTargetsAt = async (dir: string): Promise<RunTarget[]> => {
     let text: string;
     try {
-        text = readFileSync(join(dir, RUN_TARGETS_FILE), "utf8");
+        text = await readFile(join(dir, RUN_TARGETS_FILE), "utf8");
     } catch (error) {
         // No file, or a `.intentic` that is a file rather than a folder: nothing declared.
         if (isMissing(error) || errnoCode(error) === "ENOTDIR") {
@@ -49,8 +48,8 @@ export const sandboxTargetsAt = (dir: string): RunTarget[] => {
 };
 
 /** The repository's sandbox targets as apps: run from its root, its `env` filled like an app's ({previewUrl:<sibling>}). */
-export const runFileApps = (dir: string): AppPreview[] =>
-    sandboxTargetsAt(dir).map((target) => ({
+export const runFileApps = async (dir: string): Promise<AppPreview[]> =>
+    (await sandboxTargetsAt(dir)).map((target) => ({
         app: target.name,
         kind: undefined,
         pkg: "",

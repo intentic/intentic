@@ -16,7 +16,8 @@ import { whenAborted } from "@intentic/base/async";
 import { refreshClaudeSdk } from "../../../engines/claude-sdk.js";
 import { type CliStderr, cliStderr } from "./claude-code-stderr.js";
 import { spawnAs } from "../../../workload/workload-class.js";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { RequestDocument } from "@intentic/sandbox-contract/events/requests";
@@ -294,10 +295,10 @@ const sessionTitle = (request: HarnessRequest): Pick<Options, "title"> =>
 const MCP_CONFIG_FLAG = "--mcp-config";
 
 // `tmp` is where the file goes: a fenced turn's sandbox sees only its own temp dir, so its document must be written there.
-export const mcpConfigOffArgv = (args: readonly string[], tmp: string = tmpdir()): { readonly args: string[]; readonly dispose: () => void } => {
+export const mcpConfigOffArgv = (args: readonly string[], tmp: string = tmpdir()): { readonly args: string[]; readonly dispose: () => Promise<void> } => {
     const at = args.indexOf(MCP_CONFIG_FLAG);
     if (at === -1) {
-        return { args: [...args], dispose: () => {} };
+        return { args: [...args], dispose: async () => {} };
     }
     const rewritten = [...args];
     let dir: string | undefined;
@@ -310,16 +311,18 @@ export const mcpConfigOffArgv = (args: readonly string[], tmp: string = tmpdir()
         if (!value.startsWith("{")) {
             continue;
         }
+        // allow(daemon-sync-io): the SDK takes the process from this call's return, so nothing here can wait; reached only where it puts the document on argv, which its own default (over stdin, `mcpServersDelivery`) does not
         dir ??= mkdtempSync(join(tmp, "intentic-run-mcp-"));
         const path = join(dir, `${index - at}.json`);
+        // allow(daemon-sync-io): as above
         writeFileSync(path, value, { mode: 0o600 });
         rewritten[index] = path;
     }
     if (dir === undefined) {
-        return { args: rewritten, dispose: () => {} };
+        return { args: rewritten, dispose: async () => {} };
     }
     const scratch = dir;
-    return { args: rewritten, dispose: () => rmSync(scratch, { recursive: true, force: true }) };
+    return { args: rewritten, dispose: () => rm(scratch, { recursive: true, force: true }) };
 };
 
 // The CLI's spawn for every turn, in the agentRuntime class at this turn's spawn depth (workload-class.ts); an anchored
@@ -344,8 +347,10 @@ const runtimeSpawn =
         child.stderr.setEncoding("utf8");
         child.stderr.on("data", onStderr);
         // The CLI reads the file at startup; outliving the process would leave the document on disk for the tmp sweep.
-        child.once("exit", config.dispose);
-        child.once("error", config.dispose);
+        // What cannot be removed is that sweep's to take.
+        const dispose = (): void => void config.dispose().catch(() => undefined);
+        child.once("exit", dispose);
+        child.once("error", dispose);
         return child;
     };
 

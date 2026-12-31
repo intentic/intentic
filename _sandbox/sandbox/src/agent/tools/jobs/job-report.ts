@@ -14,7 +14,7 @@ import { fileTail, redirectedOutput } from "./job-redirects.js";
 // Through run-files.ts, never a link: what this returns is handed to the agent as its job's output.
 const tailOf = async (job: BackgroundJob, name: string, bytes: number): Promise<string> => {
     try {
-        return readRunFile(job.dir, name, bytes).text;
+        return (await readRunFile(job.dir, name, bytes)).text;
     } catch {
         // a capture not yet written, already swept or refused as a link has nothing this may show, which the report reads as empty.
         return "";
@@ -44,9 +44,9 @@ export interface JobReport {
 }
 
 // When the capture last grew; the start when it never printed, undefined once the tmp sweep took it.
-const capturedAt = (job: BackgroundJob): number | undefined => {
+const capturedAt = async (job: BackgroundJob): Promise<number | undefined> => {
     try {
-        return Math.max(job.startedAt, readRunFile(job.dir, OUTPUT_FILE, 0).mtimeMs);
+        return Math.max(job.startedAt, (await readRunFile(job.dir, OUTPUT_FILE, 0)).mtimeMs);
     } catch {
         // a capture the tmp sweep already took has no silence to measure.
         return undefined;
@@ -61,7 +61,7 @@ const REDIRECT_LOOK_MS = 15_000;
 // moved more recently than the capture (an empty capture never moved).
 const runningOutput = async (job: BackgroundJob, now: number, procRoot: string) => {
     const tail = await tailOf(job, OUTPUT_FILE, OUTPUT_TAIL_BYTES);
-    const at = capturedAt(job);
+    const at = await capturedAt(job);
     const quietFor = (since: number): number => Math.max(0, Math.round((now - since) / 1000));
     if (tail === "" || at === undefined || now - at >= REDIRECT_LOOK_MS) {
         const redirect = await redirectedOutput(job.dir, procRoot);

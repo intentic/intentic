@@ -47,6 +47,7 @@ interface KernelLogReader {
 // oldest one kept.
 const readOne = (fd: number, buffer: Buffer): readonly KernelLine[] | "end" | "broken" => {
     try {
+        // allow(daemon-sync-io): one record of the kernel's ring, from its memory, opened so as never to wait for the next
         const length = readSync(fd, buffer, 0, buffer.length, null);
         return length === 0 ? "end" : kernelLinesOf(buffer.toString("utf8", 0, length));
     } catch (error) {
@@ -63,6 +64,7 @@ export const openKernelLog = (path = "/dev/kmsg"): KernelLogReader => {
     const buffer = Buffer.alloc(16 * KIB);
     const read: KernelLog = () => {
         try {
+            // allow(daemon-sync-io): a device of the kernel's own memory, opened once
             fd ??= unreadable ? undefined : openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
         } catch {
             // a container without CAP_SYSLOG or /dev/kmsg is one where kills are told by the processes that vanished instead.
@@ -79,6 +81,7 @@ export const openKernelLog = (path = "/dev/kmsg"): KernelLogReader => {
             }
             if (one === "broken") {
                 unreadable = true;
+                // allow(daemon-sync-io): of that device, which has nothing to flush
                 closeSync(fd);
                 fd = undefined;
                 return undefined;
@@ -91,6 +94,7 @@ export const openKernelLog = (path = "/dev/kmsg"): KernelLogReader => {
         read,
         close: () => {
             if (fd !== undefined) {
+                // allow(daemon-sync-io): as above, as the daemon stops
                 closeSync(fd);
                 fd = undefined;
             }

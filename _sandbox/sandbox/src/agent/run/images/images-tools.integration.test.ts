@@ -71,7 +71,7 @@ const setup = async (over: Partial<ImagesToolDeps> = {}) => {
     const deps: ImagesToolDeps = {
         conversationId: "conv-1",
         seed: (conversationId) => unstubbed<BackgroundJobSeed>("seed", { conversationId }),
-        startJob: (seed, spec) => {
+        startJob: async (seed, spec) => {
             filed.push(spec);
             return unstubbed<BackgroundJob>("job", { id: `job-${String(filed.length)}`, conversationId: seed.conversationId });
         },
@@ -127,7 +127,7 @@ test("without a conversation to file a job in, the picture is drawn in the call 
 });
 
 test("a job that could not be filed draws in the call instead", async () => {
-    const { deps, asked } = await setup({ startJob: () => undefined });
+    const { deps, asked } = await setup({ startJob: async () => undefined });
     expect(await call(deps, { prompt: "a fox" })).toEqual({ text: MADE.output, error: false });
     expect(asked).toHaveLength(1);
 });

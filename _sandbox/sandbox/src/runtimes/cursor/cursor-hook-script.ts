@@ -112,6 +112,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `const pathOf = (raw, cwd) => (typeof raw !== "string" || raw === "" ? undefined : isAbsolute(raw) ? raw : resolve(typeof cwd === "string" ? cwd : process.cwd(), raw));`,
         `const sizeOf = (path) => {`,
         `    try {`,
+        // allow(daemon-sync-io): text of the script Cursor runs as a process of its own; this process never makes the call
         `        const stat = statSync(path);`,
         `        return stat.isFile() ? stat.size : undefined;`,
         `    } catch {`,
@@ -121,11 +122,14 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `// What Cursor's read tool sends its model as raw bytes, telling the read hook only content "": a PDF (by its extension,`,
         `// as Cursor decides, or its signature) and a picture (by its signature, as Cursor decides, or a listed extension).`,
         `const headOf = (path) => {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `    const fd = openSync(path, "r");`,
         `    try {`,
         `        const head = Buffer.alloc(16);`,
+        // allow(daemon-sync-io): as above, the script's own process
         `        return head.subarray(0, readSync(fd, head, 0, 16, 0));`,
         `    } finally {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `        closeSync(fd);`,
         `    }`,
         `};`,
@@ -148,8 +152,10 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `    }`,
         `    const kind = size === undefined ? "opaque" : kindOf(path, headOf(path));`,
         `    if (kind === "image") {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `        payload.image_base64 = size > MAX_IMAGE ? "" : readFileSync(path).toString("base64");`,
         `    } else if (kind === "document") {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `        payload.document_base64 = size > MAX_DOCUMENT ? "" : readFileSync(path).toString("base64");`,
         `    } else {`,
         `        payload.opaque = true;`,
@@ -158,6 +164,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `// Whether the daemon lists this payload's turn as live: read only when the daemon did not answer.`,
         `const live = (payload) => {`,
         `    try {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `        const ids = JSON.parse(readFileSync(LIVE, "utf8"));`,
         `        return Array.isArray(ids) && typeof payload.conversation_id === "string" && ids.includes(payload.conversation_id);`,
         `    } catch {`,
@@ -166,6 +173,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `};`,
         `const textOf = (path) => {`,
         `    const size = sizeOf(path);`,
+        // allow(daemon-sync-io): as above, the script's own process
         `    return size === undefined || size > MAX_TEXT ? undefined : readFileSync(path, "utf8");`,
         `};`,
         ``,
@@ -186,6 +194,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `                attachUnread(payload, path);`,
         `            } else if (path !== undefined && IMAGE.has(extname(path).toLowerCase())) {`,
         `                const size = sizeOf(path);`,
+        // allow(daemon-sync-io): as above, the script's own process
         `                payload.image_base64 = size === undefined || size > MAX_IMAGE ? "" : readFileSync(path).toString("base64");`,
         `            }`,
         `        }`,
@@ -227,6 +236,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `    try {`,
         `        const reply = await ask("/edited", { conversation_id: payload.conversation_id, file_path: path, content, edits: payload.edits ?? [] });`,
         `        if (typeof reply.content === "string" && reply.content !== content) {`,
+        // allow(daemon-sync-io): as above, the script's own process
         `            writeFileSync(path, reply.content);`,
         `        }`,
         `    } catch {`,
@@ -284,6 +294,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         `    // A command naming credential material has its output masked by shape too; the daemon said so with the command.`,
         `    const aimed = fetched.aimed === true;`,
         `    // bash first, as every agent writes its commands for it; the owner's own shell only where there is no bash.`,
+        // allow(daemon-sync-io): as above, the script's own process
         `    const shell = ["/bin/bash", "/usr/bin/bash", process.env.SHELL, "/bin/sh"].find((path) => typeof path === "string" && path !== "" && existsSync(path)) ?? "/bin/sh";`,
         `    const options = { stdio: ["inherit", "pipe", "inherit"], ...(typeof fetched.cwd === "string" ? { cwd: fetched.cwd } : {}) };`,
         // allow(process-tiers): the script runs outside the daemon, as Cursor's own child, where no runCheck or spawnAs exists.

@@ -155,15 +155,19 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
     // Append fd for stdout+stderr, rotated past the cap. An fd, not a stream, so the kernel does the writing and a slow
     // disk backpressures the child, not the daemon.
     const openLog = (key: string): number => {
+        // allow(daemon-sync-io): once per start of a service, never per request, and its child is there when the call that started it returns, which `leader` is read on
         mkdirSync(logsDir, { recursive: true });
         const path = logPath(key);
         try {
+            // allow(daemon-sync-io): as above
             if (statSync(path).size > LOG_ROTATE_BYTES) {
+                // allow(daemon-sync-io): as above
                 renameSync(path, `${path}.1`);
             }
         } catch {
             // no log yet
         }
+        // allow(daemon-sync-io): as above
         return openSync(path, "a");
     };
 
@@ -243,6 +247,7 @@ export const createServiceProcesses = (logsDir: string, logger: Logger, timing: 
             detached: true,
             stdio: ["ignore", fd, fd],
         });
+        // allow(daemon-sync-io): lets go of this process's copy of a descriptor it wrote nothing to
         closeSync(fd);
         entry.child = child;
         entry.state = "running";

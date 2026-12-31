@@ -39,32 +39,32 @@ test.each<[what: string, path: string, write: string | Buffer | undefined, answe
     // A DER key is unreadable, never "nothing in here".
     ["a file that is not text", "id_rsa", Buffer.from([0x30, 0x82, 0x00, 0x04, 0xa1]), undefined],
     ["a file too large to be one of these", ".env", "PORT=3000\n".repeat(40_000), undefined],
-])("%s", (_what, path, write, answer) => {
+])("%s", async (_what, path, write, answer) => {
     if (write !== undefined) {
         writeFileSync(join(root, path), write);
     }
     if (path.includes("/")) {
         writeFileSync(join(root, ".npmrc"), REGISTRY_ONLY);
     }
-    expect(createCredentialOracle()(join(root, path))).toBe(answer);
-    expect(createCredentialOracle(root)(path)).toBe(answer);
+    expect(await createCredentialOracle()(join(root, path))).toBe(answer);
+    expect(await createCredentialOracle(root)(path)).toBe(answer);
 });
 
-test("a home path is read under $HOME, as a shell expands it", () => {
+test("a home path is read under $HOME, as a shell expands it", async () => {
     process.env["HOME"] = root;
     writeFileSync(join(root, ".npmrc"), TOKEN);
-    expect(createCredentialOracle()("~/.npmrc")).toBe(true);
+    expect(await createCredentialOracle()("~/.npmrc")).toBe(true);
     writeFileSync(join(root, ".npmrc"), REGISTRY_ONLY);
-    expect(createCredentialOracle()("$HOME/.npmrc")).toBe(false);
+    expect(await createCredentialOracle()("$HOME/.npmrc")).toBe(false);
 });
 
-test("a directory, a path the shell has not finished with, one on another host and one with no tree to stand in are not guessed at", () => {
+test("a directory, a path the shell has not finished with, one on another host and one with no tree to stand in are not guessed at", async () => {
     mkdirSync(join(root, ".ssh"));
     const oracle = createCredentialOracle(root);
     for (const path of [".ssh", "/tmp/*/.env", "$CONFIG_DIR/.npmrc", "$(pwd)/.env", "/tmp/{a,b}/.env", "host:~/.ssh/id_rsa", "deploy@host:/home/deploy/.npmrc"]) {
-        expect(oracle(path), path).toBeUndefined();
+        expect(await oracle(path), path).toBeUndefined();
     }
-    expect(createCredentialOracle()(".env")).toBeUndefined();
+    expect(await createCredentialOracle()(".env")).toBeUndefined();
 });
 
 // Read against the turn's folder, a file only the command's own has reads as absent, so nobody looked at the command.

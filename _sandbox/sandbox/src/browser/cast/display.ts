@@ -1,9 +1,10 @@
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
+import { pathExists } from "@intentic/base/fs";
 import { spawnAs } from "../../workload/workload-class.js";
 import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
 
@@ -83,15 +84,18 @@ const claimPath = (number: number): string => join(tmpdir(), `.intentic-display-
 
 // The claim's first line is the key; its second the screen's size, for a display started at a size of its own (the
 // agent desktop's), so the one adopted after a restart is described at the size it really has.
-const claimLines = (number: number): string[] => {
+const claimLines = async (number: number): Promise<string[]> => {
     try {
-        return readFileSync(claimPath(number), "utf8").split("\n").map((line) => line.trim());
+        return (await readFile(claimPath(number), "utf8")).split("\n").map((line) => line.trim());
     } catch {
         return [];
     }
 };
 
-const claimedBy = (number: number): string | undefined => claimLines(number)[0] || undefined;
+const claimedBy = async (number: number): Promise<string | undefined> => (await claimLines(number))[0] || undefined;
+
+// Claims being taken away with their servers: a new claim waits for them, or one could go with the server before it.
+let unclaiming: Promise<unknown> = Promise.resolve();
 
 export interface DisplaySize {
     readonly width: number;
@@ -100,8 +104,8 @@ export interface DisplaySize {
 
 const BROWSER_SIZE: DisplaySize = { width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT };
 
-const claimedSize = (number: number): DisplaySize => {
-    const [width, height] = (claimLines(number)[1] ?? "").split("x").map(Number);
+const claimedSize = async (number: number): Promise<DisplaySize> => {
+    const [width, height] = ((await claimLines(number))[1] ?? "").split("x").map(Number);
     return width !== undefined && height !== undefined && width > 0 && height > 0 ? { width, height } : BROWSER_SIZE;
 };
 
@@ -182,7 +186,7 @@ const cameUp = async (number: number, child: ChildProcess): Promise<boolean> => 
     // A missing Xvfb and an unusable display number wear one symptom; naming the wrong one sends owners to rebuild a
     // sandbox whose browser pack was never the problem.
     throw new Error(
-        existsSync(XVFB_BINARY)
+        (await pathExists(XVFB_BINARY))
             ? `Xvfb did not come up on :${number} (nothing answering on ${socketPath(number)})`
             : `Xvfb is not installed (no ${XVFB_BINARY}): rebuild the sandbox to install the browser pack`,
     );
@@ -200,7 +204,7 @@ const placeFor = async (key: string): Promise<{ readonly number: number; readonl
             continue;
         }
         const presence = await presenceOf(number);
-        if (presence === "usable" && claimedBy(number) === key) {
+        if (presence === "usable" && (await claimedBy(number)) === key) {
             return { number, adopt: true };
         }
         // Only a number proved to be nobody's is claimable; "held" is skipped rather than taken, since taking it
@@ -220,14 +224,14 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     const { number, adopt } = await placeFor(key);
     if (adopt) {
         // A previous life started this, still serving this key's browsers; nothing to spawn, and not ours to kill.
-        const display = displayAt(number, claimedSize(number));
+        const display = displayAt(number, await claimedSize(number));
         running.set(key, { display, child: undefined });
         return display;
     }
     await freeScreensLeft();
     // Socket/lock of a server not actually there; Xvfb treats either as taken, so remove them only here.
-    rmSync(socketPath(number), { force: true });
-    rmSync(lockPath(number), { force: true });
+    await rm(socketPath(number), { force: true });
+    await rm(lockPath(number), { force: true });
     // -nolisten tcp: local socket only. -ac: no X access control (single-tenant sandbox). -shmem: the screen in a SysV
     // segment castd reads in place instead of copying it out per frame. -noreset: a server otherwise starts over when its
     // last client leaves and refuses who connects meanwhile, so a browser opened as the one before it closed died on
@@ -235,7 +239,7 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // a crashed daemon's group with it, and this server is the next daemon's to adopt.
     const child = spawnAs(
         { class: "service" },
-        existsSync(CASTD_XVFB) ? CASTD_XVFB : "Xvfb",
+        (await pathExists(CASTD_XVFB)) ? CASTD_XVFB : "Xvfb",
         [`:${number}`, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-ac", "-shmem", "-noreset", "-displayfd", String(READY_FD)],
         { stdio: ["ignore", "ignore", "ignore", "pipe"], detached: true },
     );
@@ -247,7 +251,8 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
         return start(key, size);
     }
     // Only now, since a number lost to another process carries that one's claim.
-    writeFileSync(claimPath(number), `${key}\n${size.width}x${size.height}`, { mode: 0o600 });
+    await unclaiming;
+    await writeFile(claimPath(number), `${key}\n${size.width}x${size.height}`, { mode: 0o600 });
     if (child.pid !== undefined) {
         await freeWithServer(child.pid);
     }
@@ -291,8 +296,8 @@ export const adoptDisplay = async (key: string): Promise<Display | undefined> =>
         return known;
     }
     for (let number = FIRST; number <= LAST; number++) {
-        if (claimedBy(number) === key && (await answers(number))) {
-            return ensureDisplay(key, claimedSize(number));
+        if ((await claimedBy(number)) === key && (await answers(number))) {
+            return ensureDisplay(key, await claimedSize(number));
         }
     }
     return undefined;
@@ -322,11 +327,12 @@ export const releaseDisplay = (key: string): void => {
     }
     try {
         server.child.kill();
-        // Claim goes with the server; left behind it would misattribute a reused number, harmless but sloppy.
-        rmSync(claimPath(Number(server.display.name.slice(1))), { force: true });
     } catch {
         // already gone, which is the outcome asked for
     }
+    // Claim goes with the server; left behind it would misattribute a reused number, harmless but sloppy.
+    const unclaimed = rm(claimPath(Number(server.display.name.slice(1))), { force: true }).catch(() => undefined);
+    unclaiming = Promise.all([unclaiming, unclaimed]);
 };
 
 // Told of each display as it is released, before its server is stopped.

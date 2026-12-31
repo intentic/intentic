@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { PostToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFile, mkdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { cleanToolText, parseCleaners, secretValues } from "@intentic/output-cleaners/cleaners";
-import { retainIn } from "@intentic/output-cleaners/filter";
+import { retainIn, retainOffLoop } from "@intentic/output-cleaners/filter";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 
 // Applied only to a new result at the hook/door boundary. Never walk or rewrite the session's history.
@@ -30,17 +30,26 @@ export const mcpHeldOut = (options: McpOutputOptions): boolean => {
     return bucket < (options.holdout ?? 0);
 };
 
-export const retainToolText = (text: string, options: McpOutputOptions): string | undefined => {
+const retainedAt = (options: McpOutputOptions): readonly [dir: string, name: string] => {
     const owner = options.conversationId !== undefined && isConversationId(options.conversationId) ? `${options.conversationId}-` : "";
+    return [join(options.logsDir, "raw-output"), `mcp-${owner}${options.name?.() ?? randomUUID()}.log`];
+};
+
+export const retainToolText = (text: string, options: McpOutputOptions): string | undefined => {
     try {
-        return retainIn(
-            join(options.logsDir, "raw-output"),
-            `mcp-${owner}${options.name?.() ?? randomUUID()}.log`,
-            secretValues(),
-            Number.POSITIVE_INFINITY,
-        )(text);
+        return retainIn(...retainedAt(options), secretValues(), Number.POSITIVE_INFINITY)(text);
     } catch {
         // if masking inputs cannot be loaded, do not save an unchecked copy or lose the report.
+        return undefined;
+    }
+};
+
+// The same for every tool result over the cap, which comes far too often for the loop to stand still for the disk.
+const retainResult = async (text: string, options: McpOutputOptions): Promise<string | undefined> => {
+    try {
+        return await retainOffLoop(...retainedAt(options), secretValues(), text);
+    } catch {
+        // as above
         return undefined;
     }
 };
@@ -82,7 +91,7 @@ const underCeiling = (text: string, ceiling: number): string => {
     return `${text.slice(0, head)}${OMITTED}${text.slice(text.length - (room - OMITTED.length - head))}`;
 };
 
-const cappedText = (text: string, tool: string, options: McpOutputOptions): string => {
+const cappedText = async (text: string, tool: string, options: McpOutputOptions): Promise<string> => {
     const snapshot = /browser_(?:snapshot|find)$/.test(tool) || /\[ref=[^\]\n]+\]/.test(text);
     const ceiling = options.resultChars ?? MCP_RESULT_CHARS;
     // A small-window turn's ceiling may sit under the trigger: past it, the text is cut all the same.
@@ -96,7 +105,7 @@ const cappedText = (text: string, tool: string, options: McpOutputOptions): stri
     const shown = underCeiling(heldOut || off ? text : cleanToolText(text, { ...limits, enabled: parseCleaners(options.spec) }), ceiling);
     let out = text;
     if (shown.length < text.length) {
-        const file = retainToolText(text, options);
+        const file = await retainResult(text, options);
         // A failed save must never leave the agent with an irretrievable, shortened result.
         if (file !== undefined) {
             out = `${shown}\n--- MCP output: ${text.length - shown.length} chars cut · full: retrieve-output ${file} [pattern]${snapshot ? " · browser_find can locate omitted elements and refs" : ""}`;
@@ -107,8 +116,8 @@ const cappedText = (text: string, tool: string, options: McpOutputOptions): stri
         return out;
     }
     try {
-        mkdirSync(options.logsDir, { recursive: true });
-        appendFileSync(
+        await mkdir(options.logsDir, { recursive: true });
+        await appendFile(
             join(options.logsDir, "filter-stats.jsonl"),
             `${JSON.stringify({ ts: Date.now(), command: tool, tool, rawBytes: text.length, emittedBytes: out.length, heldOut, cleaners: ["mcp"], matched: ["mcp"], stageBytes: { mcp: text.length - out.length } })}\n`,
         );
@@ -136,7 +145,7 @@ export const overHookReach = (result: ToolOutput, ceiling: number = MCP_RESULT_C
     return chars > ceiling;
 };
 
-export const cleanMcpResult = (tool: string, result: ToolOutput, options?: McpOutputOptions): ToolOutput => {
+export const cleanMcpResult = async (tool: string, result: ToolOutput, options?: McpOutputOptions): Promise<ToolOutput> => {
     if (
         options === undefined ||
         !tool.startsWith("mcp__") ||
@@ -155,7 +164,7 @@ export const cleanMcpResult = (tool: string, result: ToolOutput, options?: McpOu
         const totalChars = textParts.reduce((sum, part) => sum + (part.success ? part.data.text.length : 0), 0);
         const multipleTexts = textParts.filter((part) => part.success).length > 1;
         const ceiling = options.resultChars ?? MCP_RESULT_CHARS;
-        const content = parts.map((part, index) => {
+        const cleaned = parts.map(async (part, index) => {
             const item = textParts[index];
             if (item?.success !== true) {
                 return part;
@@ -165,9 +174,10 @@ export const cleanMcpResult = (tool: string, result: ToolOutput, options?: McpOu
                 multipleTexts && totalChars > ceiling
                     ? { ...options, resultChars: Math.floor((item.data.text.length * ceiling) / totalChars) }
                     : options;
-            const text = cappedText(item.data.text, tool, scoped);
+            const text = await cappedText(item.data.text, tool, scoped);
             return text === item.data.text ? part : { ...item.data, text };
         });
+        const content = await Promise.all(cleaned);
         return content.some((part, index) => part !== parts[index]) ? { ...parsed.data, content } : result;
     } catch {
         // a cleaner failing must not fail the underlying tool call.

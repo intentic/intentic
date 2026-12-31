@@ -112,6 +112,7 @@ export const signalFor = (pid: number, asked: ReadonlySet<number>): NodeJS.Signa
 // then does nothing, since it cannot tell its own processes from anyone else's.
 export const ownProcessGroup = (): number | undefined => {
     try {
+        // allow(daemon-sync-io): one line of procfs, answered from kernel memory
         return parseProcStat(readFileSync("/proc/self/stat", "utf8"))?.pgrp;
     } catch {
         return undefined;

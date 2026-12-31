@@ -44,9 +44,9 @@ test("a |file reference becomes the path of a private file holding the value exa
     }));
 
 test("a sweep removes a file left past its time by an earlier daemon", () =>
-    withRoot((root) => {
-        const old = writeSecretFile(root, "old");
-        const fresh = writeSecretFile(root, "fresh", Date.now() + FILE_TTL_MS + 60_000);
+    withRoot(async (root) => {
+        const old = await writeSecretFile(root, "old");
+        const fresh = await writeSecretFile(root, "fresh", Date.now() + FILE_TTL_MS + 60_000);
         expect(existsSync(dirname(old))).toBe(false);
         expect(readFileSync(fresh, "utf8")).toBe("fresh");
     }));

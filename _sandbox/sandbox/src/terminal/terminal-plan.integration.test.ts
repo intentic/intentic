@@ -26,40 +26,40 @@ const deps = (overrides: { readonly auth?: unknown; readonly logPathOf?: Termina
     warn: (_fields, message) => warnings.push(message),
 });
 
-test("a web tab creates or reattaches its session in the directory it asked for, inside the workspace only", () => {
-    const opened = planTerminal(deps(), "session=web-1&cwd=app&cols=80");
+test("a web tab creates or reattaches its session in the directory it asked for, inside the workspace only", async () => {
+    const opened = await planTerminal(deps(), "session=web-1&cwd=app&cols=80");
     expect(opened).toEqual({ answer: "terminal", plan: { plan: "session", name: "web-1", createIn: join(root, "app") } });
     for (const cwd of ["../etc", "missing", ""]) {
-        expect(planTerminal(deps(), `session=web-1&cwd=${cwd}`).plan).toEqual({ plan: "session", name: "web-1", createIn: root });
+        expect((await planTerminal(deps(), `session=web-1&cwd=${cwd}`)).plan).toEqual({ plan: "session", name: "web-1", createIn: root });
     }
 });
 
-test("panel, agent and job sessions attach only, so a missing one ends rather than opening a bare shell", () => {
+test("panel, agent and job sessions attach only, so a missing one ends rather than opening a bare shell", async () => {
     for (const session of ["panel-web", "agent-abc", "job-checks"]) {
-        expect(planTerminal(deps(), `session=${session}`).plan).toEqual({ plan: "session", name: session });
+        expect((await planTerminal(deps(), `session=${session}`)).plan).toEqual({ plan: "session", name: session });
     }
 });
 
-test("a service's session is its log, and a service with no log ends at once", () => {
+test("a service's session is its log, and a service with no log ends at once", async () => {
     const log = join(root, "api.log");
     const logPathOf = (key: string): string | undefined => (key === "api" ? log : undefined);
-    expect(planTerminal(deps({ logPathOf }), "session=svc-api").plan).toEqual({ plan: "tail", path: log });
-    expect(planTerminal(deps({ logPathOf }), "session=svc-gone").plan).toEqual({ plan: "exit", code: 0, reason: "no such service" });
+    expect((await planTerminal(deps({ logPathOf }), "session=svc-api")).plan).toEqual({ plan: "tail", path: log });
+    expect((await planTerminal(deps({ logPathOf }), "session=svc-gone")).plan).toEqual({ plan: "exit", code: 0, reason: "no such service" });
 });
 
-test("a session name tmux could read as a flag is refused", () => {
-    expect(planTerminal(deps(), "session=-C").plan).toEqual({ plan: "refused", code: 1008, reason: "invalid session" });
-    expect(planTerminal(deps(), "").plan).toEqual({ plan: "refused", code: 1008, reason: "invalid session" });
+test("a session name tmux could read as a flag is refused", async () => {
+    expect((await planTerminal(deps(), "session=-C")).plan).toEqual({ plan: "refused", code: 1008, reason: "invalid session" });
+    expect((await planTerminal(deps(), "")).plan).toEqual({ plan: "refused", code: 1008, reason: "invalid session" });
 });
 
-test("with auth, a maintainer's ticket opens for that member, and anything less is refused and logged", () => {
+test("with auth, a maintainer's ticket opens for that member, and anything less is refused and logged", async () => {
     const withAuth = deps({ auth: {} });
     const ticket = withAuth.wsTickets.mint({ email: "Maintainer@Example.com", tier: "maintainer" });
-    expect(planTerminal(withAuth, `ticket=${ticket}&session=web-1`)).toMatchObject({ member: "maintainer@example.com", plan: { plan: "session", name: "web-1" } });
+    expect(await planTerminal(withAuth, `ticket=${ticket}&session=web-1`)).toMatchObject({ member: "maintainer@example.com", plan: { plan: "session", name: "web-1" } });
     // Spent: the same ticket never opens a second socket.
-    expect(planTerminal(withAuth, `ticket=${ticket}&session=web-1`).plan).toEqual({ plan: "refused", code: 1008, reason: "unauthorized" });
+    expect((await planTerminal(withAuth, `ticket=${ticket}&session=web-1`)).plan).toEqual({ plan: "refused", code: 1008, reason: "unauthorized" });
     const collaborator = withAuth.wsTickets.mint({ email: "c@example.com", tier: "collaborator" });
-    expect(planTerminal(withAuth, `ticket=${collaborator}&session=web-1`)).toEqual({
+    expect(await planTerminal(withAuth, `ticket=${collaborator}&session=web-1`)).toEqual({
         answer: "terminal",
         plan: { plan: "refused", code: 1008, reason: "unauthorized" },
     });

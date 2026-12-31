@@ -222,6 +222,7 @@ export const heldDirReads = (root: string, now: () => number = Date.now): HeldDi
     const base = resolve(root);
     let realBase = base;
     try {
+        // allow(daemon-sync-io): once per watched root, as the daemon is composed and before it serves
         realBase = realpathSync(base);
     } catch {
         // An unresolvable root still walks by its own name; the watcher's paths then land on that name too.

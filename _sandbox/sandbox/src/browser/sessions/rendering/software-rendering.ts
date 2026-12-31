@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { imageCarries } from "../../../image/image-file.js";
 
 // Every Chromium this daemon starts renders in software, on purpose and said so, never on a GPU by accident. The one
 // exception is on purpose too: a window a person opened draws on WSL2's GPU where the sandbox has it (window-gpu.ts).
@@ -40,7 +40,7 @@ export const SOFTWARE_WEBGPU_ARGS: readonly string[] = ["--enable-unsafe-webgpu"
 // The SwiftShader Vulkan driver Chromium ships beside its binary, when this build has one.
 const swiftshaderIcd = (executablePath: string): string | undefined => {
     const icd = join(dirname(executablePath), "vk_swiftshader_icd.json");
-    return existsSync(icd) ? icd : undefined;
+    return imageCarries(icd) ? icd : undefined;
 };
 
 // `env` without anything that selects a GPU, and with Vulkan's driver list pinned to SwiftShader's ICD when the build

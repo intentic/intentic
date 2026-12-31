@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { type Capability, LOCAL_MODEL_CODES, type LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -295,7 +295,7 @@ export const localModelHandler: CapabilityHandler = {
             );
         }
         if (await llamaServerMissing()) {
-            yield existsSync("/opt/sandbox")
+            yield (await pathExists("/opt/sandbox"))
                 ? {
                       kind: "log" as const,
                       message: `Stored ${id}, this image doesn't carry llama-server yet. Rebuild the sandbox from the Environment entry; the model downloads and starts with the rebuild.`,

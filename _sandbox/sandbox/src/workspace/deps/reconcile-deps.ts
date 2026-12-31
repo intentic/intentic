@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { sleep, within } from "@intentic/base/async";
+import { pathExists } from "@intentic/base/fs";
 import { isManifest } from "@intentic/workspace-setup";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -116,9 +117,9 @@ const isInside = (project: string, dir: string): boolean => project === "" || di
 
 // The repository a project sits in: the nearest folder up from it with a `.git` of its own (a nested repo), else the
 // workspace's root repo. A folder of the root repo (`video/`) is the root's, not an outsider's.
-const repoOf = (root: string, dir: string): string => {
+const repoOf = async (root: string, dir: string): Promise<string> => {
     for (let current = dir; current !== ""; current = current.includes("/") ? current.slice(0, current.lastIndexOf("/")) : "") {
-        if (existsSync(join(root, current, ".git"))) {
+        if (await pathExists(join(root, current, ".git"))) {
             return current;
         }
     }
@@ -126,8 +127,9 @@ const repoOf = (root: string, dir: string): string => {
 };
 
 // A nested repo claims what lies under its folder; the root repo claims what no nested repo does.
-const belongsToLand = (root: string, dir: string, origin: Extract<DependencyOrigin, { kind: "land" }>): boolean =>
-    origin.repos.some(({ repo }) => (repo === "root" ? repoOf(root, dir) === "root" : dir === repo || dir.startsWith(`${repo}/`)));
+const belongsToLand = async (root: string, dir: string, origin: Extract<DependencyOrigin, { kind: "land" }>): Promise<boolean> =>
+    origin.repos.some(({ repo }) => repo !== "root" && (dir === repo || dir.startsWith(`${repo}/`))) ||
+    (origin.repos.some(({ repo }) => repo === "root") && (await repoOf(root, dir)) === "root");
 
 // The directories of every manifest the land carried, workspace-relative ("." for the workspace root), read from each
 // repo's checkout between where the turn started and what landed. A repo git cannot answer for carries none, so
@@ -243,17 +245,17 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
     };
 
     // The install's inputs as one string: size and mtime of every manifest and lockfile in the project.
-    const inputsOf = (dir: string): string =>
-        ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb"]
-            .map((file) => {
-                try {
-                    const stat = statSync(join(deps.workspace.root, dir, file));
-                    return `${file}:${stat.size}:${Math.round(stat.mtimeMs)}`;
-                } catch {
-                    return `${file}:-`;
-                }
-            })
-            .join(" ");
+    const inputsOf = async (dir: string): Promise<string> => {
+        const inputs = await Promise.all(
+            ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb"].map((file) =>
+                stat(join(deps.workspace.root, dir, file)).then(
+                    ({ size, mtimeMs }) => `${file}:${size}:${Math.round(mtimeMs)}`,
+                    () => `${file}:-`,
+                ),
+            ),
+        );
+        return inputs.join(" ");
+    };
     const waitForQuiet = async (signal: AbortSignal): Promise<void> => {
         // allow(product-polling): a debounce, not a poll: each wait runs to the quiet moment, which a later write moves out
         while (!signal.aborted && quietAfter > Date.now()) {
@@ -294,6 +296,14 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
                 causes.delete(dir);
             }
         }
+        // The projects whose last install failed on the very inputs they still have.
+        const failedAlike = new Set<string>();
+        for (const [dir, failed] of failedOn) {
+            if (failed === (await inputsOf(dir))) {
+                failedAlike.add(dir);
+            }
+        }
+        signal.throwIfAborted();
         const due = projects.filter((project) => {
             if (requested.projects[project.dir] !== undefined && INSTALLABLE.has(project.state)) {
                 return true;
@@ -301,11 +311,7 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
             if (project.state !== "stale") {
                 return false;
             }
-            const failed = failedOn.get(project.dir);
-            if (failed !== undefined && failed === inputsOf(project.dir)) {
-                return false;
-            }
-            return true;
+            return !failedAlike.has(project.dir);
         });
         const started: Array<{ dir: string; key: string; requested: boolean }> = [];
         for (const project of due) {
@@ -339,7 +345,7 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
                     failedOn.delete(dir);
                     continue;
                 }
-                failedOn.set(dir, inputsOf(dir));
+                failedOn.set(dir, await inputsOf(dir));
                 deps.logger.warn(
                     { dir: dir === "" ? "the workspace root" : dir },
                     "dependency coordinator: the install finished but the project is still behind; not retrying until a manifest or lockfile changes",
@@ -446,8 +452,10 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
             if (stale.length === 0 && fresh.length === 0) {
                 return undefined;
             }
+            const ofLand = await Promise.all(stale.map((project) => belongsToLand(deps.workspace.root, project.dir, origin)));
+            const caused = stale.filter((_project, index) => ofLand[index]);
             for (const project of stale) {
-                remember(project.dir, belongsToLand(deps.workspace.root, project.dir, origin) ? origin : { kind: "external" });
+                remember(project.dir, caused.includes(project) ? origin : { kind: "external" });
             }
             if (fresh.length > 0) {
                 // Durable like an agent's own request, so a restart before the pass still installs them; the land stays
@@ -461,7 +469,6 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
                 }
             }
             schedule({ kind: "external" });
-            const caused = stale.filter((project) => belongsToLand(deps.workspace.root, project.dir, origin));
             const declared = await Promise.all(
                 fresh.map(async (project) =>
                     (

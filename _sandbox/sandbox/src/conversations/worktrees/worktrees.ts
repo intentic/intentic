@@ -71,7 +71,7 @@ export interface AgentWorktrees {
     readonly worktreeDir: (id: string, repo: string) => string;
     readonly mainDir: (repo: string) => string;
     // The conversation's runtime session store, wherever the fence it was born with puts it (sessions/session-store.ts).
-    readonly sessionStore: (entry: StoreOwner | undefined) => string;
+    readonly sessionStore: (entry: StoreOwner | undefined) => Promise<string>;
     // What stands of a conversation's checkout, for a sweep deciding whether it ended: on disk (`present`); off disk
     // with `agent/<id>` still in root, live or parked, so the next ensure re-attaches it (`restorable`); off disk with
     // nothing to restore it from (`gone`). `unknown` when either probe failed rather than answered: only ENOENT reads

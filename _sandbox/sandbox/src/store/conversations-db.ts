@@ -1,9 +1,11 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { errorMessage } from "@intentic/base/errors";
-import { immediateTransaction, openSqlite } from "@intentic/base/sqlite";
+import { IN_MEMORY, immediateTransaction, openSqlite } from "@intentic/base/sqlite";
 import { headerSchemaVersion, migrateSqlite, type SqliteStep, targetVersion } from "./evolution/sqlite-migrations.js";
 import { defineStep } from "./evolution/state-steps.js";
+import { loadImage } from "./memory/kept-file.js";
+import { type MemoryDatabase, memoryDatabase, type MemoryDatabaseOptions } from "./memory/memory-database.js";
 
 // The daemon's operational state that must agree with itself, one database beside the conversation units: the registry,
 // and everything keyed by a conversation that must go when it goes, each such row cascading from its conversation's.
@@ -177,16 +179,24 @@ export interface ConversationsDb {
     readonly db: DatabaseSync;
     // All of `work` or none of it, over this database (sqlite.ts).
     readonly transaction: <T>(work: () => T) => T;
+    // Resolves once everything written before the call is on disk, and rejects where the disk refuses it. Waited for by
+    // whoever promises something outside this process on the strength of a row: a provider call that must not run twice,
+    // an answer to a person, a source let go of because the row now holds its work. On its file every write was on disk
+    // as it returned, so there it resolves at once.
+    readonly flushed: () => Promise<void>;
+    // Runs `work` and answers once what it wrote is on disk, at once when it wrote nothing; where the disk refuses, the
+    // answer stands. For a request, whose answer is a promise to somebody outside (http/answers-on-disk.ts).
+    readonly flushedAfter: <T>(work: () => Promise<T>) => Promise<T>;
     // A consistent copy of the whole database at `path` while writers carry on, which a file copy of a WAL database is
     // not; what an export packs.
-    readonly snapshot: (path: string) => void;
+    readonly snapshot: (path: string) => Promise<void>;
     // Whether no table holds a row: a volume nothing has happened on yet, whose database an export need not carry.
     readonly empty: () => boolean;
     // Every row of the database at `path` into this one, replacing a conversation that has the same id with the whole of
     // what arrived for it; what an arrival lands. The arrived copy is brought to this build's schema first and copied
-    // by column name, so a bundle from another version lands whatever its columns' order. Answers the ids of the
-    // conversations that arrived.
-    readonly adopt: (path: string) => string[];
+    // by column name, so a bundle from another version lands whatever its columns' order. `landed` hears the ids of the
+    // conversations that arrived in the same breath as their rows are in, and the answer comes once they are on disk.
+    readonly adopt: (path: string, landed?: (ids: readonly string[]) => void) => Promise<readonly string[]>;
     // Every row naming the conversation in any table, by table, found by reading the schema rather than knowing it: the
     // `conversation` row by its id, every other by its `conversation_id`. What a person diagnosing one reads.
     readonly rowsOf: (conversationId: string) => Record<string, Record<string, unknown>[]>;
@@ -198,12 +208,52 @@ const readable = (row: Record<string, unknown>): Record<string, unknown> =>
         Object.entries(row).map(([column, value]) => [column, typeof value === "string" && /^[[{]/.test(value) ? JSON.parse(value) : value]),
     );
 
-// Columns a table has in both databases, by name: what an arrival can copy across two builds' schemas.
-const sharedColumns = (db: DatabaseSync, table: string): string[] => {
-    const inSchema = (schema: string): string[] =>
-        (db.prepare("SELECT name FROM pragma_table_info(?, ?)").all(table, schema) as { name: string }[]).map(({ name }) => name);
-    const arrived = new Set(inSchema("arrived"));
-    return inSchema("main").filter((name) => arrived.has(name));
+// What an arriving row replaces, by the column that names it: the cascade from its conversation takes the rest.
+const REPLACED_BY = [
+    ["conversation", "id"],
+    ["fire_journal", "automation_id"],
+    ["fire_journal_by_conversation", "conversation_id"],
+    ["fire_admission", "id"],
+] as const;
+
+const columnsOf = (db: DatabaseSync, table: string): readonly string[] =>
+    (db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as { name: string }[]).map(({ name }) => name);
+
+// Every row of `arrived` into `db`, over the columns both builds' schemas have. Answers the conversations that arrived.
+const landRows = (db: DatabaseSync, arrived: DatabaseSync): readonly string[] => {
+    for (const [table, key] of REPLACED_BY) {
+        const replace = db.prepare(`DELETE FROM ${table} WHERE ${key} = ?`);
+        for (const row of arrived.prepare(`SELECT ${key} FROM ${table}`).all()) {
+            replace.run(row[key] ?? null);
+        }
+    }
+    for (const table of CONVERSATION_TABLES) {
+        const there = new Set(columnsOf(arrived, table));
+        // A queue's positions are each database's own count: what arrives queues behind what waits here.
+        const shared = columnsOf(db, table).filter((name) => there.has(name) && (table !== "fire_admission" || name !== "position"));
+        const names = shared.map((name) => `"${name}"`).join(", ");
+        const insert = db.prepare(`INSERT INTO ${table} (${names}) VALUES (${shared.map(() => "?").join(", ")})`);
+        for (const row of arrived.prepare(`SELECT ${names} FROM ${table} ORDER BY rowid`).all()) {
+            insert.run(...shared.map((name) => row[name] ?? null));
+        }
+    }
+    return (arrived.prepare("SELECT id FROM conversation ORDER BY id").all() as { id: string }[]).map(({ id }) => id);
+};
+
+// An arrival is a copy the bundle unpacked for this, so it may be upgraded in place before it is read. Opened in its own
+// journal mode, not the WAL a live database runs in, so the copy stays one standalone file.
+const openArrival = async (source: string, kept: MemoryDatabase | undefined): Promise<DatabaseSync> => {
+    const arrived = new DatabaseSync(kept === undefined ? source : IN_MEMORY);
+    try {
+        if (kept !== undefined) {
+            loadImage(arrived, await kept.imageOf(source));
+        }
+        migrateSqlite(arrived, SCHEMA, CONVERSATIONS_STEPS);
+        return arrived;
+    } catch (error) {
+        arrived.close();
+        throw error;
+    }
 };
 
 export const openConversationsDb = (path: string): ConversationsDb => conversationsDbOver(openSqlite(path), path);
@@ -264,56 +314,56 @@ export const openCheckedConversationsDb = (path: string, check: boolean): Conver
     }
 };
 
-// The database behind an open handle, brought to this build's schema first.
-const conversationsDbOver = (db: DatabaseSync, path: string): ConversationsDb => {
+/**
+ * An opened database held in memory from here on, its file written by a thread of its own (memory/memory-database.ts).
+ * Where that cannot start, the database as it was opened, on its file and on the main loop.
+ */
+export const conversationsInMemory = (opened: ConversationsDb, options: MemoryDatabaseOptions): ConversationsDb => {
+    let kept: MemoryDatabase;
+    try {
+        kept = memoryDatabase(opened.db, opened.path, options);
+    } catch (error) {
+        options.logger.error({ err: error, path: opened.path }, "conversations: the database could not be held in memory, so the main loop reads and writes its file, as before");
+        return opened;
+    }
+    return conversationsDbOver(kept.db, opened.path, kept);
+};
+
+// The database behind an open handle, brought to this build's schema first. `kept`: what puts it on disk when it is held
+// in memory; absent, the handle is on the file itself.
+const conversationsDbOver = (db: DatabaseSync, path: string, kept?: MemoryDatabase): ConversationsDb => {
     migrateSqlite(db, SCHEMA, CONVERSATIONS_STEPS);
     const tx = <T>(work: () => T): T => immediateTransaction(db, work);
+    const flushed = async (): Promise<void> => await kept?.flushed();
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-    const columns = db.prepare("SELECT name FROM pragma_table_info(?)");
     // The column that names a conversation in each table, where one does.
     const keyOf = (table: string): string | undefined =>
-        table === "conversation" ? "id" : (columns.all(table) as { name: string }[]).some(({ name }) => name === "conversation_id") ? "conversation_id" : undefined;
+        table === "conversation" ? "id" : columnsOf(db, table).includes("conversation_id") ? "conversation_id" : undefined;
     return {
         path,
         db,
         transaction: tx,
-        snapshot: (target) => {
-            db.prepare("VACUUM INTO ?").run(target);
+        flushed,
+        flushedAfter: async (work) => await (kept === undefined ? work() : kept.flushedAfter(work)),
+        snapshot: async (target) => {
+            if (kept === undefined) {
+                db.prepare("VACUUM INTO ?").run(target);
+                return;
+            }
+            await kept.copyTo(target);
         },
         empty: () => (tables.all() as { name: string }[]).every(({ name }) => db.prepare(`SELECT 1 FROM "${name}" LIMIT 1`).get() === undefined),
-        adopt: (source) => {
-            // The arrival is a copy the bundle unpacked for this, so it may be upgraded in place before it is read. Opened in
-            // its own journal mode, not the WAL a live database runs in, so the copy stays one standalone file.
-            const arrivedDb = new DatabaseSync(source);
+        adopt: async (source, landed) => {
+            const arrived = await openArrival(source, kept);
+            let ids: readonly string[];
             try {
-                migrateSqlite(arrivedDb, SCHEMA, CONVERSATIONS_STEPS);
+                ids = tx(() => landRows(db, arrived));
             } finally {
-                arrivedDb.close();
+                arrived.close();
             }
-            // Outside any transaction, which SQLite requires of ATTACH and DETACH alike.
-            db.prepare("ATTACH DATABASE ? AS arrived").run(source);
-            try {
-                return tx(() => {
-                    // The cascade takes every row the arriving conversation replaces, so none of the old one survives it.
-                    db.exec("DELETE FROM main.conversation WHERE id IN (SELECT id FROM arrived.conversation)");
-                    db.exec("DELETE FROM main.fire_journal WHERE automation_id IN (SELECT automation_id FROM arrived.fire_journal)");
-                    db.exec(
-                        "DELETE FROM main.fire_journal_by_conversation WHERE conversation_id IN (SELECT conversation_id FROM arrived.fire_journal_by_conversation)",
-                    );
-                    db.exec("DELETE FROM main.fire_admission WHERE id IN (SELECT id FROM arrived.fire_admission)");
-                    for (const table of CONVERSATION_TABLES) {
-                        // A queue's positions are each database's own count: what arrives queues behind what waits here.
-                        const shared = sharedColumns(db, table)
-                            .filter((name) => table !== "fire_admission" || name !== "position")
-                            .map((name) => `"${name}"`)
-                            .join(", ");
-                        db.exec(`INSERT INTO main.${table} (${shared}) SELECT ${shared} FROM arrived.${table} ORDER BY rowid`);
-                    }
-                    return (db.prepare("SELECT id FROM arrived.conversation ORDER BY id").all() as { id: string }[]).map(({ id }) => id);
-                });
-            } finally {
-                db.exec("DETACH DATABASE arrived");
-            }
+            landed?.(ids);
+            await flushed();
+            return ids;
         },
         rowsOf: (conversationId) =>
             Object.fromEntries(

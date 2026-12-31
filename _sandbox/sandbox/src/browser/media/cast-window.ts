@@ -1,5 +1,5 @@
 import { BROWSER_MEDIA_PATH } from "@intentic/sandbox-contract/browser-wire";
-import { releaseWindowSound, windowSoundOf } from "./cast-audio.js";
+import { releaseWindowSound, type WindowSound } from "./cast-audio.js";
 import { type Castd, castdDir, type CastGeometry, castdOf, ensureCastd, stopCastd } from "./castd.js";
 import { type Display, onDisplayRelease, WINDOW_HEIGHT, WINDOW_WIDTH } from "../cast/display.js";
 import { untilReady } from "../events/until-ready.js";
@@ -92,7 +92,19 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
     let timer: NodeJS.Timeout | undefined;
     let unwatchRoot: (() => void) | undefined;
     let scale: ScaleSetting | undefined;
+    let startingScale: Promise<ScaleSetting | undefined> | undefined;
     let pinned: { readonly width: number; readonly height: number } | undefined;
+
+    // Two looks at once share one start, so the window never has two xsettingsd.
+    const scaleTo = async (next: number): Promise<void> => {
+        if (scale === undefined) {
+            startingScale ??= startScaleSetting(display.name, castd.session, castdDir(), next).finally(() => {
+                startingScale = undefined;
+            });
+            scale = await startingScale;
+        }
+        await scale?.set(next);
+    };
 
     const look = async (): Promise<void> => {
         const now = await castd.control.geometry();
@@ -102,8 +114,7 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
         const changed = screenChanges(seen, now);
         seen = now;
         if (changed.scale) {
-            scale ??= startScaleSetting(display.name, castd.session, castdDir(), now.scale);
-            scale?.set(now.scale);
+            await scaleTo(now.scale);
         }
         if (changed.fit) {
             await fitWindows(display.name, now.screen);
@@ -119,8 +130,7 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
         if (after !== undefined) {
             seen = after;
             if (after.xsettings !== true) {
-                scale ??= startScaleSetting(display.name, castd.session, castdDir(), after.scale);
-                scale?.set(after.scale);
+                await scaleTo(after.scale);
             }
         }
     };
@@ -178,6 +188,8 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
             clearInterval(timer);
             unwatchRoot?.();
             scale?.stop();
+            // one that would not start leaves nothing to stop, and the look that asked for it hears why.
+            void startingScale?.then((setting) => setting?.stop(), () => undefined);
         },
     };
 };
@@ -185,7 +197,8 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
 // The window on `display` as castd serves it, the window being castd's screen, castd started if it is not running;
 // undefined without a castd binary. A key whose display came back on another number (its X server died) is served
 // afresh, as ensureCastd does, and so is one whose castd was started for something else (a turn recorded unwatched).
-export const castWindow = (key: string, display: Display): CastWindow | undefined => {
+// `audio` is the display's sound (windowSoundOf), looked up by the caller so nothing here waits between look and claim.
+export const castWindow = (key: string, display: Display, audio: WindowSound | undefined): CastWindow | undefined => {
     const existing = windows.get(key);
     if (existing !== undefined && existing.castd.display === display.name && castdOf(key) === existing.castd) {
         return existing;
@@ -197,7 +210,7 @@ export const castWindow = (key: string, display: Display): CastWindow | undefine
         display: display.name,
         framing: { kind: "screen" },
         maxSize: { width: display.width, height: display.height },
-        audio: windowSoundOf(display.name, castdDir()),
+        audio,
     });
     if (castd === undefined) {
         return undefined;

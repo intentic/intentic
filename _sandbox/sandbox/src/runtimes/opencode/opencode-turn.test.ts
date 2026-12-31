@@ -261,13 +261,13 @@ describe("a turn whose own work ended", () => {
     });
 
     // 2026-11-17, the shinobi-society audit: the wait ran out and the shells were removed with the turn, silently.
-    test("whose wait on its background shells ran out asks their pane commands back, and stays a little to read what that wakes", () => {
+    test("whose wait on its background shells ran out asks their pane commands back, and stays a little to read what that wakes", async () => {
         jest.setSystemTime(START);
         const clock = turnWatchdog(TIMEOUTS);
         const progress = turnProgress();
         progress.backgroundUntil = START;
 
-        expect(backgroundWaitOver(progress, clock, () => ["cargo build --release"], START)).toBe(false);
+        expect(await backgroundWaitOver(progress, clock, async () => ["cargo build --release"], START)).toBe(false);
         expect(progress).toMatchObject({ backgroundOver: true, backgroundUntil: undefined, followUpUntil: START + HAND_BACK_MS });
         expect(clock.remaining(progress.followUpUntil)).toBe(HAND_BACK_MS);
         // The wait is spent for the turn: a shell still running after the follow-up is not waited on again.

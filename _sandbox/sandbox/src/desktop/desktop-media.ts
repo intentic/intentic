@@ -69,8 +69,9 @@ export const startDesktopMedia = async (
         leave();
         return CASTD_SILENT;
     }
+    const mediaKey = await castdMediaKey();
     let stopped = false;
-    const tokens = handOutTokens({ path: `${BROWSER_MEDIA_PATH}/${castd.session}`, castd }, castdMediaKey(), send, () => !driving());
+    const tokens = handOutTokens({ path: `${BROWSER_MEDIA_PATH}/${castd.session}`, castd }, mediaKey, send, () => !driving());
     return {
         changeHands: (reason) => {
             // Whoever drove before is cut off first, then the view is handed its token, minted after the cut so castd

@@ -89,6 +89,15 @@ const settle = async (): Promise<void> => {
     }
 };
 
+// An announce with a history volume reads it first: real file I/O, which no fake timer moves, so real round trips to the
+// disk let it land, as many as a busy machine needs.
+const announcedFrom = async (historyRoot: string, count: number): Promise<void> => {
+    for (let tries = 0; tries < 20_000 && calls.length < count; tries += 1) {
+        await stat(historyRoot);
+    }
+    await settle();
+};
+
 const failForever = (outcome: { err?: boolean; status?: number }): void => {
     for (let i = 0; i < 500; i++) {
         outcomes.push(outcome);
@@ -144,10 +153,11 @@ test("the takeover marker rides until an announce is accepted, then goes, and th
     const announcer = createAnnouncer({ ...config, historyRoot }, logger);
     announcer.onStanding((standing) => heard.push(standing));
     announcer.start();
-    await settle();
+    await announcedFrom(historyRoot, 1);
     expect(existsSync(marker)).toBe(true);
     expect(heard).toEqual([]);
     await advanceTimersByTimeAsync(2_000);
+    await announcedFrom(historyRoot, 2);
     expect(calls.map((_call, index) => bodyOf(index)["takeover"])).toEqual([takeover, takeover]);
     expect(heard).toEqual([{ active: true, activeHost, activeEpoch: 3 }]);
     // The removal is real file I/O, which no fake timer moves: real round trips to the disk let it land, as many as a
@@ -168,13 +178,15 @@ test("a nudge announces the first finished turn at once in the heartbeat's place
     announcer.nudge();
     expect(calls).toEqual([]);
     announcer.start();
-    await settle();
+    await announcedFrom(historyRoot, 1);
     expect(bodyOf(0)).not.toHaveProperty("firstTurnAt");
     writeFileSync(join(historyRoot, "first-turn.json"), JSON.stringify({ at }));
     announcer.nudge();
+    await announcedFrom(historyRoot, 2);
     expect(bodyOf(1)).toMatchObject({ firstTurnAt: at });
     // One more announce an hour later, not two.
     await advanceTimersByTimeAsync(HEARTBEAT_MS * 1.15);
+    await announcedFrom(historyRoot, 3);
     expect(calls).toHaveLength(3);
     announcer.stop();
     announcer.nudge();

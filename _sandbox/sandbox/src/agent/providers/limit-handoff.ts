@@ -51,7 +51,7 @@ const runsClaudeCode = (turn: AgentTurn): boolean => {
     return capabilitiesOf(agent, harness).runtime === "claude-code";
 };
 
-const sessionStoreOf = (services: Pick<Services, "agents" | "agentWorktrees">, conversationId: string): string =>
+const sessionStoreOf = (services: Pick<Services, "agents" | "agentWorktrees">, conversationId: string): Promise<string> =>
     services.agentWorktrees.sessionStore(services.agents.entry(conversationId));
 
 // What a session holds where its turn ended before the runtime said: Claude Code reports its context as a turn ends, and a
@@ -72,7 +72,7 @@ export const sessionContextOf = async (
         return settled;
     }
     try {
-        const read = await readSessionChain(sessionStoreOf(services, turn.conversationId), sessionId, true);
+        const read = await readSessionChain(await sessionStoreOf(services, turn.conversationId), sessionId, true);
         return (read === undefined ? undefined : chainContext(read.chain)) ?? settled;
     } catch (error) {
         services.logger.warn({ err: error, conversationId: turn.conversationId }, "hand-off: could not read the size of a session");
@@ -131,7 +131,7 @@ export const estimateSessionTrim = async (
         return undefined;
     }
     try {
-        const read = await readSessionChain(sessionStoreOf(services, params.turn.conversationId), params.sessionId, true);
+        const read = await readSessionChain(await sessionStoreOf(services, params.turn.conversationId), params.sessionId, true);
         const estimate = read === undefined ? undefined : estimateCopy(read.chain, params.contextTokens);
         return estimate === undefined || estimate.cleared === 0
             ? undefined
@@ -177,7 +177,7 @@ export const trimmedTurn = async <T extends AgentTurn & { readonly sessionId?: s
         return { turn, event: { mode: "trim", fellBack: true } };
     }
     try {
-        const copy = await writeSessionCopy(sessionStoreOf(services, turn.conversationId), turn.sessionId, {
+        const copy = await writeSessionCopy(await sessionStoreOf(services, turn.conversationId), turn.sessionId, {
             keep: TRIM_KEEPS_RESULTS,
             dropUnanswered: options?.dropUnanswered ?? true,
         });

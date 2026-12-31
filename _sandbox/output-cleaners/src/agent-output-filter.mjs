@@ -7,6 +7,7 @@
 
 import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
     bodyBytes,
@@ -373,6 +374,25 @@ export const retainIn =
             return undefined;
         }
     };
+
+// The same for a process that serves others meanwhile and may not stand still for the disk: the daemon.
+export const retainOffLoop = async (dir, name, values, text) => {
+    try {
+        await mkdir(dir, { recursive: true });
+        const file = join(dir, name);
+        await writeFile(file, redactText(text, values));
+        const aged = await Promise.all(
+            (await readdir(dir)).map(async (entry) => {
+                const stats = await stat(join(dir, entry)).catch(() => undefined); // Pruned by another between the two.
+                return stats === undefined ? [] : [{ entry, at: stats.mtimeMs, size: stats.size }];
+            }),
+        );
+        await Promise.all(overRetention(aged.flat(), name).map((entry) => rm(join(dir, entry), { force: true })));
+        return file;
+    } catch {
+        return undefined;
+    }
+};
 
 // Programs that hand a test run's output on whole; any other stage after the first may have dropped some of it.
 const WHOLE_STAGES = new Set(["tee", "cat"]);

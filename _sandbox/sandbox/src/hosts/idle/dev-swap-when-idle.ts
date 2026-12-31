@@ -58,7 +58,7 @@ const readGate = async (deps: DevSwapWhenIdleDeps, host: string): Promise<GateLo
 // Answers the device's words when it could not be told, and the ask is withdrawn with them.
 const releaseGate = async (deps: DevSwapWhenIdleDeps, host: string, at: number): Promise<string | undefined> => {
     deps.logger.info({ host }, "dev swap when idle: nothing is in the way, letting the checkout rebuild restart this sandbox");
-    deps.restartResume.announce?.({ by: "daemon", host, action: "rebuild", reason: "checkout rebuild the owner asked to restart once nothing was in flight" });
+    await deps.restartResume.announce?.({ by: "daemon", host, action: "rebuild", reason: "checkout rebuild the owner asked to restart once nothing was in flight" });
     await deps.restartResume.ask(at);
     let failure: string | undefined;
     try {

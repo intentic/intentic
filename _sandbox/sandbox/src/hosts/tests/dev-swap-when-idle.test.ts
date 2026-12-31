@@ -29,7 +29,7 @@ const restartResume: RestartResume = {
     ask: async () => void asks.push("ask"),
     withdraw: async () => void asks.push("withdraw"),
     take: async () => false,
-    announce: (intent) => void asks.push(`announce ${intent.by} ${intent.action}`),
+    announce: async (intent) => void asks.push(`announce ${intent.by} ${intent.action}`),
 };
 
 const answer = (command: DevSwapCommand): DeviceCommandResult => {

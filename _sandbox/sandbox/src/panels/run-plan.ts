@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { errnoCode, isMissing } from "@intentic/base/errors";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { parse as parseToml, TomlError } from "smol-toml";
@@ -116,9 +116,9 @@ const scriptsOf = async (dir: string): Promise<{ readonly dev: boolean; readonly
     return { dev: scripts?.dev !== undefined, start: scripts?.start !== undefined };
 };
 
-const nodePlan = (source: RunSource, cwd: string, script: "dev" | "start"): RunPlan => {
+const nodePlan = async (source: RunSource, cwd: string, script: "dev" | "start"): Promise<RunPlan> => {
     const shown = `pnpm ${script}`;
-    return { source, cwd, shown, command: `${NODE_INSTALL}${shown}`, installed: existsSync(join(cwd, "node_modules")) };
+    return { source, cwd, shown, command: `${NODE_INSTALL}${shown}`, installed: await pathExists(join(cwd, "node_modules")) };
 };
 
 /* ---- Cargo.toml -------------------------------------------------------------------------------------------- */
@@ -174,13 +174,13 @@ const binariesOf = async (dir: string, manifest: CargoManifest): Promise<string[
     const names = new Set(manifest.bin?.flatMap((target) => (target.name === undefined ? [] : [target.name])) ?? []);
     if (manifest.package?.autobins !== false) {
         const own = manifest.package?.name;
-        if (own !== undefined && existsSync(join(dir, "src", "main.rs"))) {
+        if (own !== undefined && (await pathExists(join(dir, "src", "main.rs")))) {
             names.add(own);
         }
         for (const entry of await entriesOf(join(dir, "src", "bin"))) {
             if (entry.isFile() && entry.name.endsWith(".rs")) {
                 names.add(entry.name.slice(0, -".rs".length));
-            } else if (entry.isDirectory() && existsSync(join(dir, "src", "bin", entry.name, "main.rs"))) {
+            } else if (entry.isDirectory() && (await pathExists(join(dir, "src", "bin", entry.name, "main.rs")))) {
                 names.add(entry.name);
             }
         }
@@ -263,14 +263,14 @@ export const runPlanOf = async (repoDir: string): Promise<RunPlan | undefined> =
     const procfile = await textOf(join(repoDir, "Procfile"));
     const entries = procfile === undefined ? [] : parseProcfile(procfile);
     if (nonEmpty(entries)) {
-        const node = existsSync(join(repoDir, "package.json"));
-        const cargo = existsSync(join(repoDir, "Cargo.toml"));
+        const node = await pathExists(join(repoDir, "package.json"));
+        const cargo = await pathExists(join(repoDir, "Cargo.toml"));
         return {
             source: "procfile",
             cwd: repoDir,
             shown: entries.length === 1 ? entries[0].command : `Procfile: ${entries.map((entry) => entry.name).join(", ")}`,
             command: `${node ? NODE_INSTALL : ""}${procfileCommand(entries)}`,
-            installed: node ? existsSync(join(repoDir, "node_modules")) : !cargo || existsSync(join(repoDir, "target")),
+            installed: node ? await pathExists(join(repoDir, "node_modules")) : !cargo || (await pathExists(join(repoDir, "target"))),
         };
     }
     const operator = join(repoDir, OPERATOR_DIR);
@@ -286,7 +286,7 @@ export const runPlanOf = async (repoDir: string): Promise<RunPlan | undefined> =
     }
     const cargo = await cargoCommand(repoDir);
     if (cargo !== undefined) {
-        return { source: "cargo", cwd: repoDir, shown: cargo, command: cargo, installed: existsSync(join(repoDir, "target")) };
+        return { source: "cargo", cwd: repoDir, shown: cargo, command: cargo, installed: await pathExists(join(repoDir, "target")) };
     }
     return undefined;
 };

@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { sdk } from "../../../engines/claude-sdk.js";
 import { opt } from "../../../opt.js";
-import { backgroundJobOf, jobFinished, keepBackgroundJob, type KeepOutcome, stopBackgroundJob } from "../../tools/jobs/background-jobs.js";
+import { backgroundJobOf, jobFinished, jobWritten, keepBackgroundJob, type KeepOutcome, stopBackgroundJob } from "../../tools/jobs/background-jobs.js";
 import { jobReport } from "../../tools/jobs/job-report.js";
 import { type ChildResultDoor, resultTaken } from "../child-records.js";
 import { ResultValueSchema, resultValidator } from "../child-result.js";
@@ -167,11 +167,15 @@ const spawnAll = async (
 
 // The background commands' own moves: keep one running for the person, or stop one. They run where the command does.
 const commandMoves = (deps: SubagentMoveDeps): ServerTool[] => [
-    move("keep", { target: z.string().min(1), reason: z.string().min(1).max(200) }, (args) => {
+    move("keep", { target: z.string().min(1), reason: z.string().min(1).max(200) }, async (args) => {
         if (deps.conversationId === undefined) {
             return answer({ ok: false, message: "This turn has no conversation, so nothing it starts outlives it." });
         }
         const outcome = keepBackgroundJob(deps.conversations, deps.conversationId, args.target, args.reason);
+        const job = backgroundJobOf(deps.conversations, deps.conversationId, args.target);
+        if (job !== undefined) {
+            await jobWritten(job);
+        }
         return answer({ ok: outcome === "kept", message: KEEP_ANSWERS[outcome] });
     }),
     move("stop", { target: z.string().min(1) }, async (args) => {

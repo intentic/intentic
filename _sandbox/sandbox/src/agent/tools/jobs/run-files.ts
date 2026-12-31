@@ -1,6 +1,7 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
-import { mkdir, mkdtemp, open } from "node:fs/promises";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { type FileHandle, lstat, mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { queueOnFile } from "@intentic/base/fs";
 import { sandboxPathOf } from "../../../conversations/worktrees/sandbox-dirs.js";
 
 // The daemon's own reads and writes in a run's capture dir. For a fenced turn that dir is in the turn's own temp dir
@@ -27,23 +28,9 @@ const below = (fd: number, name: string): string => {
     return `/proc/self/fd/${String(fd)}/${name}`;
 };
 
-const openDir = (dir: string): number => {
-    const jailed = sandboxPathOf(dir);
-    let fd = openSync(jailed?.sandbox ?? dir, DIR_FLAGS);
-    for (const name of jailed?.below ?? []) {
-        try {
-            const next = openSync(below(fd, name), DIR_FLAGS);
-            closeSync(fd);
-            fd = next;
-        } catch (error) {
-            closeSync(fd);
-            throw error;
-        }
-    }
-    return fd;
-};
-
-const openDirAsync = async (dir: string) => {
+// The directory as opened: a link standing in for it is refused, and once open, renaming or replacing it changes nothing
+// for the paths below, which walk the open descriptor rather than the name.
+const openDir = async (dir: string): Promise<FileHandle> => {
     const jailed = sandboxPathOf(dir);
     let opened = await open(jailed?.sandbox ?? dir, DIR_FLAGS);
     for (const name of jailed?.below ?? []) {
@@ -59,39 +46,84 @@ const openDirAsync = async (dir: string) => {
     return opened;
 };
 
-// The directory as opened: a link standing in for it is refused, and once open, renaming or replacing it changes nothing
-// for the paths below, which walk the open descriptor rather than the name.
-const withDir = <T>(dir: string, use: (at: (name: string) => string) => T): T => {
-    const fd = openDir(dir);
-    try {
-        return use((name) => `/proc/self/fd/${String(fd)}/${name}`);
-    } finally {
-        closeSync(fd);
-    }
-};
-
 // One regular file as opened: a pipe, a device or a directory at its name is refused like a link.
-const withFile = <T>(path: string, flags: number, use: (fd: number) => T): T => {
-    const fd = openSync(path, FILE_FLAGS | flags, 0o600);
+const withFile = async <T>(path: string, flags: number, use: (file: FileHandle) => Promise<T>): Promise<T> => {
+    const file = await open(path, FILE_FLAGS | flags, 0o600);
     try {
-        // allow(daemon-sync-io): of a descriptor already open, which is answered from memory
-        if (!fstatSync(fd).isFile()) {
+        if (!(await file.stat()).isFile()) {
             throw new Error("not a regular file");
         }
-        return use(fd);
+        return await use(file);
     } finally {
-        closeSync(fd);
+        await file.close();
     }
 };
 
-const writeInDir = (at: (name: string) => string, name: string, content: string, flags: number): void =>
-    withFile(at(name), constants.O_WRONLY | constants.O_CREAT | flags, (fd) => void writeSync(fd, content));
+/** Part of a file, read from an offset, and how long the whole file was then. */
+export interface FileRange {
+    readonly data: Buffer;
+    readonly size: number;
+}
 
-const writeWith = (dir: string, name: string, content: string, flags: number): void =>
-    withDir(dir, (at) => writeInDir(at, name, content, flags));
+const readFrom = async (file: FileHandle, offset: number, bytes: number): Promise<FileRange> => {
+    const { size } = await file.stat();
+    const start = Math.min(Math.max(0, offset), size);
+    const buffer = Buffer.alloc(Math.max(0, Math.min(size - start, bytes)));
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
+    return { data: buffer.subarray(0, bytesRead), size };
+};
+
+/** A run's dir while it is open: its files, each reached by the open descriptor and never through a link. */
+export interface OpenRunDir {
+    // Replaces what the file held.
+    readonly write: (name: string, content: string) => Promise<void>;
+    // Creates the file where there is none.
+    readonly append: (name: string, content: string) => Promise<void>;
+    // Written beside it and renamed over it, so whoever looks finds a whole file or none; a link at the name is replaced.
+    readonly replace: (name: string, content: string, staged?: string) => Promise<void>;
+    // Whether a regular file stands there: a link is no file.
+    readonly there: (name: string) => Promise<boolean>;
+}
+
+const runDirAt = (dir: FileHandle): OpenRunDir => {
+    const put = (name: string, content: string, flags: number): Promise<void> =>
+        withFile(below(dir.fd, name), constants.O_WRONLY | constants.O_CREAT | flags, (file) => file.writeFile(content));
+    return {
+        write: (name, content) => put(name, content, constants.O_TRUNC),
+        append: (name, content) => put(name, content, constants.O_APPEND),
+        replace: async (name, content, staged = `${name}.part`) => {
+            await put(staged, content, constants.O_TRUNC);
+            await rename(below(dir.fd, staged), below(dir.fd, name));
+        },
+        there: async (name) =>
+            lstat(below(dir.fd, name)).then(
+                (stats) => stats.isFile(),
+                // not there, which is the answer.
+                () => false,
+            ),
+    };
+};
+
+// One dir's reads and writes take turns, in the order they were asked: an end is written once whoever writes it, a line
+// said after another lands after it, and a read finds what was written before it.
+const withDir = <T>(dir: string, use: (opened: FileHandle) => Promise<T>): Promise<T> =>
+    queueOnFile(dir, async () => {
+        const opened = await openDir(dir);
+        try {
+            return await use(opened);
+        } finally {
+            await opened.close();
+        }
+    });
+
+/** Runs `use` on `dir` as opened, with nothing else of the daemon's written there meanwhile; it may ask nothing else of this module. */
+export const inRunDir = <T>(dir: string, use: (run: OpenRunDir) => Promise<T>): Promise<T> => withDir(dir, (opened) => use(runDirAt(opened)));
+
+/** Resolves once everything asked of `dir` so far is done. */
+export const runDirSettled = (dir: string): Promise<void> => queueOnFile(dir, async () => undefined);
 
 /** Writes `name` in `dir`, replacing what it held; never through a link. */
-export const writeRunFile = (dir: string, name: string, content: string): void => writeWith(dir, name, content, constants.O_TRUNC);
+export const writeRunFile = (dir: string, name: string, content: string): Promise<void> => inRunDir(dir, (run) => run.write(name, content));
 
 /* A COMMAND'S FILES ARE MADE OFF THE EVENT LOOP. Every shell command an agent runs makes a directory and four to six files
    here, and a new file waits for the disk's journal: while a build kept the disk full, the daemon's one thread sat in
@@ -103,7 +135,7 @@ export const makeRunDir = async (root: string): Promise<string> => {
     if (sandboxPathOf(root) === undefined) {
         return mkdtemp(join(root, "intentic-run-"));
     }
-    const opened = await openDirAsync(root);
+    const opened = await openDir(root);
     try {
         return join(root, basename(await mkdtemp(below(opened.fd, "intentic-run-"))));
     } finally {
@@ -117,7 +149,7 @@ export const makeNamedRunDir = async (dir: string): Promise<void> => {
         await mkdir(dir, { recursive: true, mode: 0o700 });
         return;
     }
-    const opened = await openDirAsync(dirname(dir));
+    const opened = await openDir(dirname(dir));
     try {
         await mkdir(below(opened.fd, basename(dir)), { mode: 0o700 });
     } finally {
@@ -127,91 +159,136 @@ export const makeNamedRunDir = async (dir: string): Promise<void> => {
 
 /** Writes several files in `dir` under one O_DIRECTORY|O_NOFOLLOW open, replacing what each held; never through a link. */
 export const writeRunFiles = async (dir: string, files: readonly { readonly name: string; readonly content: string }[]): Promise<void> => {
-    const opened = await openDirAsync(dir);
-    try {
+    await inRunDir(dir, async (run) => {
         for (const { name, content } of files) {
-            const file = await open(below(opened.fd, name), FILE_FLAGS | constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600);
-            try {
-                if (!(await file.stat()).isFile()) {
-                    throw new Error("not a regular file");
-                }
-                await file.writeFile(content);
-            } finally {
-                await file.close();
-            }
+            await run.write(name, content);
         }
-    } finally {
-        await opened.close();
-    }
+    });
 };
 
 /** Appends to `name` in `dir`, creating it; never through a link. */
-export const appendRunFile = (dir: string, name: string, content: string): void => writeWith(dir, name, content, constants.O_APPEND);
+export const appendRunFile = (dir: string, name: string, content: string): Promise<void> => inRunDir(dir, (run) => run.append(name, content));
 
-/** Renames within `dir`; a rename replaces a link at the target rather than following it. */
-export const renameRunFile = (dir: string, from: string, to: string): void => withDir(dir, (at) => renameSync(at(from), at(to)));
+/** Writes `name` in `dir` whole, by a rename: it replaces a link there rather than following it. */
+export const replaceRunFile = (dir: string, name: string, content: string, staged?: string): Promise<void> => inRunDir(dir, (run) => run.replace(name, content, staged));
 
 /** Takes `name` out of `dir`, a link there and never what it points at; one that is not there is what this wants. */
-// allow(daemon-sync-io): one small file taken out of an open dir, as the rename above is
-export const removeRunFile = (dir: string, name: string): void => withDir(dir, (at) => rmSync(at(name), { force: true }));
-
-/** Part of a file, read from an offset, and how long the whole file was then. */
-export interface FileRange {
-    readonly data: Buffer;
-    readonly size: number;
-}
+export const removeRunFile = (dir: string, name: string): Promise<void> => withDir(dir, (opened) => rm(below(opened.fd, name), { force: true }));
 
 /** At most `bytes` of `name` in `dir` from byte `offset` on, with the file's whole size; never through a link. */
-export const readRunFileAt = (dir: string, name: string, offset: number, bytes: number): FileRange =>
-    withDir(dir, (at) => withFile(at(name), constants.O_RDONLY, (fd) => readFrom(fd, offset, bytes)));
+export const readRunFileAt = (dir: string, name: string, offset: number, bytes: number): Promise<FileRange> =>
+    withDir(dir, (opened) => withFile(below(opened.fd, name), constants.O_RDONLY, (file) => readFrom(file, offset, bytes)));
 
 /** Whether `dir` holds a regular file at `name`, answered without following a link: one standing there is no file. */
-export const runFileThere = (dir: string, name: string): boolean => {
+export const runFileThere = (dir: string, name: string): Promise<boolean> =>
+    inRunDir(dir, (run) => run.there(name)).catch(
+        // no such dir, or one reached only through a link, which holds nothing of the run's.
+        () => false,
+    );
+
+/** Whether a run's dir is still there, and reached through no link. */
+export const runDirThere = (dir: string): Promise<boolean> =>
+    withDir(dir, async () => true).catch(
+        // gone, or something else standing in its place.
+        () => false,
+    );
+
+/** The same read of a file the job's processes write to outside its dir (job-redirects.ts), which is theirs, not planted. */
+export const readFileAt = async (path: string, offset: number, bytes: number): Promise<FileRange> => {
+    const file = await open(path, constants.O_RDONLY);
     try {
-        // allow(daemon-sync-io): one name in an open dir, asked where the plain existence check it replaces was
-        return withDir(dir, (at) => lstatSync(at(name)).isFile());
-    } catch {
-        // no such dir or no such file, or one reached only through a link, which holds nothing of the run's.
-        return false;
+        return await readFrom(file, offset, bytes);
+    } finally {
+        await file.close();
     }
 };
 
-/** Whether a run's dir is still there, and reached through no link. */
-export const runDirThere = (dir: string): boolean => {
+/** A file's text and when it last changed. */
+export interface RunFileText {
+    readonly text: string;
+    readonly mtimeMs: number;
+}
+
+/** `name` in `dir` and when it last changed, or its last `bytes` only; never through a link. */
+export const readRunFile = (dir: string, name: string, bytes = Number.POSITIVE_INFINITY): Promise<RunFileText> =>
+    withDir(dir, (opened) =>
+        withFile(below(opened.fd, name), constants.O_RDONLY, async (file) => {
+            const { size, mtimeMs } = await file.stat();
+            const length = Math.min(size, bytes);
+            const buffer = Buffer.alloc(length);
+            const { bytesRead } = await file.read(buffer, 0, length, size - length);
+            return { text: buffer.subarray(0, bytesRead).toString("utf8"), mtimeMs };
+        }),
+    );
+
+/* THE READS THAT CANNOT LET GO OF THE LOOP. Whether a job has ended is asked in the same step as what follows from it
+   (background-jobs.ts): its turn's settle forgets it or hands it to a watch, a stop, a keep and a hand-over each take it,
+   the sweep writes its end down. An await between the look and the change would let two of them act on one answer: a job
+   that ended handed to a watch as running, or its end said twice. Each is one name looked at, or one exit code read,
+   through the same open dir as every read above, and writes nothing. */
+
+const withDirNow = <T>(dir: string, use: (at: (name: string) => string) => T): T => {
+    const jailed = sandboxPathOf(dir);
+    const opened: number[] = [];
+    const enter = (path: string): number => {
+        // allow(daemon-sync-io): a job's state is read and changed in one step (the note above says which race an await opens)
+        const fd = openSync(path, DIR_FLAGS);
+        opened.push(fd);
+        return fd;
+    };
     try {
-        return withDir(dir, () => true);
+        let fd = enter(jailed?.sandbox ?? dir);
+        for (const name of jailed?.below ?? []) {
+            fd = enter(below(fd, name));
+        }
+        return use((name) => below(fd, name));
+    } finally {
+        for (const fd of opened) {
+            // allow(daemon-sync-io): lets go of a descriptor that was only read
+            closeSync(fd);
+        }
+    }
+};
+
+/** runDirThere, answered in this step. */
+export const runDirThereNow = (dir: string): boolean => {
+    try {
+        return withDirNow(dir, () => true);
     } catch {
         // gone, or something else standing in its place.
         return false;
     }
 };
 
-/** The same read of a file the job's processes write to outside its dir (job-redirects.ts), which is theirs, not planted. */
-export const readFileAt = (path: string, offset: number, bytes: number): FileRange => {
-    const fd = openSync(path, constants.O_RDONLY);
+/** runFileThere, answered in this step. */
+export const runFileThereNow = (dir: string, name: string): boolean => {
     try {
-        return readFrom(fd, offset, bytes);
-    } finally {
-        closeSync(fd);
+        // allow(daemon-sync-io): a job's state is read and changed in one step (the note above says which race an await opens)
+        return withDirNow(dir, (at) => lstatSync(at(name)).isFile());
+    } catch {
+        // no such dir or no such file, or one reached only through a link, which holds nothing of the run's.
+        return false;
     }
 };
 
-const readFrom = (fd: number, offset: number, bytes: number): FileRange => {
-    const { size } = fstatSync(fd);
-    const start = Math.min(Math.max(0, offset), size);
-    const buffer = Buffer.alloc(Math.max(0, Math.min(size - start, bytes)));
-    const read = readSync(fd, buffer, 0, buffer.length, start);
-    return { data: buffer.subarray(0, read), size };
-};
-
-/** `name` in `dir` and when it last changed, or its last `bytes` only; never through a link. */
-export const readRunFile = (dir: string, name: string, bytes = Number.POSITIVE_INFINITY): { readonly text: string; readonly mtimeMs: number } =>
-    withDir(dir, (at) =>
-        withFile(at(name), constants.O_RDONLY, (fd) => {
-            const { size, mtimeMs } = fstatSync(fd);
-            const length = Math.min(size, bytes);
+/** readRunFile's last `bytes` of a small file, answered in this step. */
+export const readRunFileNow = (dir: string, name: string, bytes: number): RunFileText =>
+    withDirNow(dir, (at) => {
+        // allow(daemon-sync-io): a job's state is read and changed in one step (the note above says which race an await opens)
+        const fd = openSync(at(name), FILE_FLAGS | constants.O_RDONLY);
+        try {
+            // allow(daemon-sync-io): of a descriptor already open, which is answered from memory
+            const stats = fstatSync(fd);
+            if (!stats.isFile()) {
+                throw new Error("not a regular file");
+            }
+            const length = Math.min(stats.size, bytes);
             const buffer = Buffer.alloc(length);
-            const read = readSync(fd, buffer, 0, length, size - length);
-            return { text: buffer.subarray(0, read).toString("utf8"), mtimeMs };
-        }),
-    );
+            // allow(daemon-sync-io): an exit code, read in the step that writes the job's end down
+            const read = readSync(fd, buffer, 0, length, stats.size - length);
+            return { text: buffer.subarray(0, read).toString("utf8"), mtimeMs: stats.mtimeMs };
+        } finally {
+            // allow(daemon-sync-io): lets go of a descriptor that was only read
+            closeSync(fd);
+        }
+    });

@@ -3,7 +3,7 @@ import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { Logger } from "pino";
 import type { WatcherSpec } from "../../verification/watch-record.js";
 import { armWatcher, cancelWatcher } from "../../verification/watchers.js";
-import { type BackgroundJob, JOB_MAX_MS, jobOutputPath, jobStatusPath, noteJobWatch, OUTPUT_TAIL_BYTES, settledBackgroundJobs } from "./background-jobs.js";
+import { type BackgroundJob, JOB_MAX_MS, jobOutputPath, jobStatusPath, jobWritten, noteJobWatch, OUTPUT_TAIL_BYTES, settledBackgroundJobs } from "./background-jobs.js";
 import { MEMORY_KILL_FILE, STOP_REASON_FILE } from "./job-files.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 
@@ -71,6 +71,8 @@ export const adoptBackgroundJobs = async (
     options: { readonly cut?: boolean } = {},
 ): Promise<number> => {
     const { running, unseen } = settledBackgroundJobs(conversations, conversationId, options.cut === true);
+    // The settle's own writes first: the end of a command that never ran is what its watch is asked about.
+    await Promise.all([...running, ...unseen].map(jobWritten));
     let handed = 0;
     for (const job of [...running, ...unseen]) {
         try {

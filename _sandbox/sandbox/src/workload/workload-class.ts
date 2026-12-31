@@ -92,8 +92,10 @@ export const raisedScore = (current: number, wanted: number): number | undefined
 const raiseOomScore = (pid: number, wanted: number): void => {
     const path = `/proc/${String(pid)}/oom_score_adj`;
     try {
+        // allow(daemon-sync-io): one number of /proc, and set before this returns: what the process forks meanwhile would miss it
         const next = raisedScore(Number(readFileSync(path, "utf8").trim()), wanted);
         if (next !== undefined) {
+            // allow(daemon-sync-io): as above
             writeFileSync(path, String(next));
         }
     } catch {
@@ -175,7 +177,9 @@ export const SPAWN_STAMP_ENV = "INTENTIC_SPAWN_STAMP";
 
 const ownChildren = (): number[] => {
     try {
+        // allow(daemon-sync-io): this process's own lines of /proc, answered from kernel memory, before a child just spawned forks
         return readdirSync("/proc/self/task").flatMap((task) =>
+            // allow(daemon-sync-io): as above
             readFileSync(`/proc/self/task/${task}/children`, "utf8").trim().split(/\s+/u).filter(Boolean).map(Number),
         );
     } catch {
@@ -188,6 +192,7 @@ const ownChildren = (): number[] => {
 // pid the kernel handed to anything else since does not carry it.
 const carriesStamp = (pid: number, stamp: string): boolean => {
     try {
+        // allow(daemon-sync-io): as above, one child's environment
         return readFileSync(`/proc/${String(pid)}/environ`, "utf8").split("\0").includes(`${SPAWN_STAMP_ENV}=${stamp}`);
     } catch {
         // a child that exited between the listing and the read is not the one just spawned

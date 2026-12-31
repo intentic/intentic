@@ -1,4 +1,5 @@
-import { mkdirSync, watch } from "node:fs";
+import { type FSWatcher, watch } from "node:fs";
+import { mkdir } from "node:fs/promises";
 
 // A shell reaching a prompt again is the one transition tmux never announces; our .zshrc's preexec/precmd hooks touch
 // one tmpfs file, as an interactive bash's PROMPT_COMMAND and PS0 do (the image's /etc/bash.bashrc), and this watcher
@@ -10,14 +11,26 @@ export const PROMPT_SIGNAL_DIR = "/run/intentic/shell";
 
 /** Calls `onSignal` whenever a shell reaches or leaves a prompt; returns the unsubscribe. */
 export const watchPromptSignals = (onSignal: () => void, dir: string = PROMPT_SIGNAL_DIR): (() => void) => {
-    try {
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        const watcher = watch(dir, () => onSignal());
+    let watcher: FSWatcher | undefined;
+    let stopped = false;
+    const start = (): void => {
+        const watching = watch(dir, () => onSignal());
+        watcher = watching;
         // Closed on its own error, since an unhandled 'error' event on an EventEmitter crashes the process.
-        watcher.on("error", () => watcher.close());
-        watcher.unref();
-        return () => watcher.close();
+        watching.on("error", () => watching.close());
+        watching.unref();
+    };
+    try {
+        start();
     } catch {
-        return () => {};
+        // Not there yet, as on a fresh container: made first, unless it was let go of meanwhile. One that cannot be made
+        // or watched leaves the sampler.
+        void mkdir(dir, { recursive: true, mode: 0o700 })
+            .then(() => (stopped ? undefined : start()))
+            .catch(() => undefined);
     }
+    return () => {
+        stopped = true;
+        watcher?.close();
+    };
 };

@@ -62,11 +62,11 @@ test("a pane command asked back is marked for tmux-run to return on, and its not
     writeFileSync(join(finished.dir, "status"), "0\n");
 
     expect(route.adopts).toBe(true);
-    expect(route.release("The turn stopped waiting.")).toEqual(["cargo build --release"]);
+    expect(await route.release("The turn stopped waiting.")).toEqual(["cargo build --release"]);
     expect(existsSync(join(running.dir, RELEASE_FILE))).toBe(true);
     expect(existsSync(join(finished.dir, RELEASE_FILE))).toBe(false);
     // Asked once: a second ask names nothing more.
-    expect(route.release("Again.")).toEqual([]);
+    expect(await route.release("Again.")).toEqual([]);
 
     const { note = "" } = NoteSchema.parse(await door["/done"].answer({ run: running.run ?? "" }));
     expect(note).toMatch(/^The turn stopped waiting\. That command is still running, now as background job \S+\./u);
@@ -74,7 +74,7 @@ test("a pane command asked back is marked for tmux-run to return on, and its not
     rmSync(finished.dir, { recursive: true, force: true });
 });
 
-test("a route with no pane asks nothing back and files no job", () => {
+test("a route with no pane asks nothing back and files no job", async () => {
     const route = shellRouteOf({ jobs: { conversationId: "conv-opencode-plain", profile: {}, conversations: actors } });
-    expect({ adopts: route.adopts, released: route.release("why") }).toEqual({ adopts: false, released: [] });
+    expect({ adopts: route.adopts, released: await route.release("why") }).toEqual({ adopts: false, released: [] });
 });

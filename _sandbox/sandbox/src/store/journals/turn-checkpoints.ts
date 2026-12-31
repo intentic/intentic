@@ -28,7 +28,7 @@ const anchorOf = (raw: string): TurnCheckpoint | undefined => AnchorSchema.safeP
 
 // Kept as long as the conversation is: its rows cascade from the conversation's, so a purge takes them and nothing else
 // does.
-export const sqliteTurnCheckpoints = ({ db }: ConversationsDb): TurnCheckpoints => {
+export const sqliteTurnCheckpoints = ({ db, flushed }: ConversationsDb): TurnCheckpoints => {
     const upsert = db.prepare(
         "INSERT INTO checkpoint(conversation_id, message, anchor) VALUES (?, ?, ?) ON CONFLICT(conversation_id, message) DO UPDATE SET anchor = excluded.anchor",
     );
@@ -38,6 +38,7 @@ export const sqliteTurnCheckpoints = ({ db }: ConversationsDb): TurnCheckpoints 
     return {
         record: async (conversationId, index, checkpoint) => {
             upsert.run(conversationId, index, JSON.stringify(checkpoint));
+            await flushed();
         },
         of: async (conversationId, index) => {
             const row = selectOne.get(conversationId, index) as { anchor: string } | undefined;
@@ -52,6 +53,7 @@ export const sqliteTurnCheckpoints = ({ db }: ConversationsDb): TurnCheckpoints 
             ),
         truncate: async (conversationId, from) => {
             dropFrom.run(conversationId, from);
+            await flushed();
         },
     };
 };

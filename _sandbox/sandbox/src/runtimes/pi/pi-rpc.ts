@@ -281,6 +281,7 @@ const startPi = async (
 // Builds the production spawner for one sessions directory, created eagerly: a missing dir should fail here, at
 // composition, not inside a turn.
 export const piSpawner = (sessionDir: string): PiSpawn => {
+    // allow(daemon-sync-io): once, as the daemon is composed, for the reason above
     mkdirSync(sessionDir, { recursive: true });
     const versionOf = createVersionProbe();
     return async (config, launch, handlers) => {

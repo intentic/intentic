@@ -1,7 +1,7 @@
 import type { WorkspaceScope } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { startedForEnv } from "../auth/scope/proven-turn.js";
 import { isInside } from "@intentic/base/contained";
-import { existsSync } from "node:fs";
+import { pathExists } from "@intentic/base/fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
@@ -61,7 +61,7 @@ const globIn = (services: Services, folder: string, ignored: boolean, signal: Ab
 
 // The artifacts folder as a reference is looked for in it: one for every copy, which the search of the shared tree
 // leaves out.
-const artifactsView = (services: Services, signal: AbortSignal | undefined): ReferenceView => {
+const artifactsView = (services: Services, signal: AbortSignal | undefined): Promise<ReferenceView> => {
     const root = join(services.workspace.root, ARTIFACTS_DIR);
     return overlaidView({ checkout: root, shared: root, overlay: NO_OVERLAY, matching: globIn(services, root, true, signal) });
 };
@@ -81,7 +81,7 @@ export const createWorkspaceRoutes = (services: Services) => {
     const contained = async (context: OrpcContext, relPath: string, view: WorkspaceScope = {}): Promise<string> => {
         refuseUnseenAgent(context, view.agent);
         const root = await workspaceWriteRootFor(services.workspaceScope, view, relPath);
-        if (insideArchive(root, relPath)) {
+        if (await insideArchive(root, relPath)) {
             throw new ORPCError("BAD_REQUEST", { message: "an archive's contents are read-only; extract it to change them" });
         }
         // The writer tier's whole boundary: the floor (sandbox-contract protocol/member-reach.ts) admits the route, this decides the path, by
@@ -104,7 +104,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         if (!isValidRepoName(name)) {
             throw new ORPCError("BAD_REQUEST", { message: "invalid or reserved repo name" });
         }
-        if (existsSync(join(services.workspace.root, name))) {
+        if (await pathExists(join(services.workspace.root, name))) {
             throw new ORPCError("CONFLICT", { message: `"${name}" already exists in the workspace` });
         }
         const deps = { workspaceRoot: services.workspace.root, historyRoot: services.config.historyRoot, logger: services.logger };
@@ -122,7 +122,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         if (!isValidRepoName(repo)) {
             throw new ORPCError("BAD_REQUEST", { message: "missing or invalid repo" });
         }
-        if (!existsSync(join(services.workspace.root, repo))) {
+        if (!(await pathExists(join(services.workspace.root, repo)))) {
             throw new ORPCError("NOT_FOUND", { message: `no monorepo named "${repo}"` });
         }
         refuseFenced(await fenceFor(context), repo);
@@ -203,8 +203,8 @@ export const createWorkspaceRoutes = (services: Services) => {
             const entry = input.agent === undefined ? undefined : services.agents.entry(input.agent);
             const overlay = checkout === services.workspace.root || entry === undefined || !isIsolated(entry) ? NO_OVERLAY : await overlays.of(entry);
             const { root } = services.workspace;
-            const copy = overlaidView({ checkout, shared: root, overlay, matching: globIn(services, root, false, signal) });
-            const resolved = await resolveReference(input.path, root, copy, artifactsView(services, signal));
+            const copy = await overlaidView({ checkout, shared: root, overlay, matching: globIn(services, root, false, signal) });
+            const resolved = await resolveReference(input.path, root, copy, await artifactsView(services, signal));
             // Unresolvable, not refused: to a fenced reader a file outside their folders simply is not in the
             // workspace, and a refusal here would confirm that it is.
             return fencedResolve(fence, resolved);
@@ -396,15 +396,15 @@ export const createWorkspaceRoutes = (services: Services) => {
             const { repo, dir: repoDir } = await runnableRepoOf(context, input.repo);
             const manifest = await loadManifest(services);
             // Apps install at their monorepo's root, so one read of node_modules answers for every row.
-            const installed = existsSync(join(repoDir, "node_modules"));
+            const installed = await pathExists(join(repoDir, "node_modules"));
             const apps = await Promise.all(
-                repoApps(repoDir, manifest, runFileApps(repoDir)).map(async ({ app, kind, command }) => {
+                (await repoApps(repoDir, manifest, await runFileApps(repoDir))).map(async ({ app, kind, command }) => {
                     const key = appPanelKey(repo, app);
                     const running = services.processes.running(key);
                     const target = running ? await services.panelUpstreamOf(key) : undefined;
                     const healthy = target?.state === "serving" && (await cachedScheme(target.port, target.host, target.socket)) !== undefined;
                     const url = previewUrl(key, zone, sandboxId);
-                    const launch = healthy ? undefined : services.processes.launchOf(key);
+                    const launch = healthy ? undefined : await services.processes.launchOf(key);
                     // `kind`, `previewUrl` and `launch` are optional on the wire; each is omitted when it doesn't
                     // apply.
                     const summary = { app, running, healthy, installed };
@@ -423,11 +423,11 @@ export const createWorkspaceRoutes = (services: Services) => {
         startApp: i.startApp.handler(async ({ input, context }) => {
             const { repo, dir: repoDir } = await runnableRepoOf(context, input.repo);
             const manifest = await loadManifest(services);
-            const found = repoApps(repoDir, manifest, runFileApps(repoDir)).find(({ app }) => app === input.app);
+            const found = (await repoApps(repoDir, manifest, await runFileApps(repoDir))).find(({ app }) => app === input.app);
             if (found === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: `no app "${input.app}" in ${repo}` });
             }
-            const built = buildAppSpec({ repo, repoDir, pkg: found.pkg, app: input.app, preview: found.preview, zone, sandboxId });
+            const built = await buildAppSpec({ repo, repoDir, pkg: found.pkg, app: input.app, preview: found.preview, zone, sandboxId });
             const spec = { ...built, env: { ...built.env, ...startedForEnv(context.headers) } };
             // A run.json target may be a program with a window rather than a server: it gets the sandbox desktop, as a
             // repository's own Start does.
@@ -447,16 +447,15 @@ export const createWorkspaceRoutes = (services: Services) => {
                 throw new ORPCError("BAD_REQUEST", { message: "invalid session" });
             }
             const repoDir = join(services.workspace.root, repo);
-            const command = input.dirs
-                .map((dir) => {
-                    const abs = dir === "" ? repoDir : resolveWithin(repoDir, dir);
-                    if (abs === undefined) {
-                        throw new ORPCError("BAD_REQUEST", { message: `invalid test dir "${dir}"` });
-                    }
-                    return `(cd ${shellQuote(abs)} && ${testCommandOf(abs)})`;
-                })
-                .join("; ");
-            await services.processes.start(`${repo}--${input.session}`, { command, cwd: repoDir, oneShot: true, env: startedForEnv(context.headers) });
+            const runs: string[] = [];
+            for (const dir of input.dirs) {
+                const abs = dir === "" ? repoDir : resolveWithin(repoDir, dir);
+                if (abs === undefined) {
+                    throw new ORPCError("BAD_REQUEST", { message: `invalid test dir "${dir}"` });
+                }
+                runs.push(`(cd ${shellQuote(abs)} && ${await testCommandOf(abs)})`);
+            }
+            await services.processes.start(`${repo}--${input.session}`, { command: runs.join("; "), cwd: repoDir, oneShot: true, env: startedForEnv(context.headers) });
             return { ok: true } as const;
         }),
     };

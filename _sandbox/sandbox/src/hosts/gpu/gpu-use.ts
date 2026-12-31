@@ -5,7 +5,7 @@ import { readPids } from "../../seams/session-processes.js";
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
-import { writeFileAtomicSync } from "@intentic/base/fs";
+import { writeFileAtomic, writeFileAtomicSync } from "@intentic/base/fs";
 import { HOST_CRASH_LOOKBACK_MS } from "@intentic/sandbox-contract/schemas/hosts";
 import { z } from "zod";
 import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
@@ -233,14 +233,26 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
         const { open: _ended, ...rest } = span;
         return { ...rest, downUntil: startedAt };
     });
-    const save = (): void => {
+    const kept = (): readonly GpuUseSpan[] => {
         const cutoff = now() - KEEP_MS;
-        const kept = spans.filter((span) => Date.parse(span.downUntil ?? span.to) >= cutoff).slice(-SPANS_KEPT);
-        spans.splice(0, spans.length, ...kept);
+        spans.splice(0, spans.length, ...spans.filter((span) => Date.parse(span.downUntil ?? span.to) >= cutoff).slice(-SPANS_KEPT));
+        return spans;
+    };
+    const unwritten = (error: unknown): void =>
+        deps.warn(`gpu: the record of GPU use could not be written, so a GPU reset now may not pause GPU work: ${errorMessage(error)}`);
+    // The write under way, which a stop lets finish first: landing after the stop's own, it would leave its span open.
+    let saving: Promise<void> | undefined;
+    const save = async (): Promise<void> => {
+        saving = writeFileAtomic(deps.file, `${JSON.stringify({ spans: kept() })}\n`).catch(unwritten);
+        await saving;
+        saving = undefined;
+    };
+    const saveLast = (): void => {
         try {
-            writeFileAtomicSync(deps.file, `${JSON.stringify({ spans })}\n`);
+            // allow(daemon-sync-io): the stop's one write, where nothing may be left to await
+            writeFileAtomicSync(deps.file, `${JSON.stringify({ spans: kept() })}\n`);
         } catch (error) {
-            deps.warn(`gpu: the record of GPU use could not be written, so a GPU reset now may not pause GPU work: ${errorMessage(error)}`);
+            unwritten(error);
         }
     };
     const going = (): GpuUseSpan | undefined => {
@@ -267,7 +279,7 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
             const at = new Date(now()).toISOString();
             if (found.held.length === 0 && found.on.length === 0) {
                 if (close()) {
-                    save();
+                    await save();
                 }
                 return;
             }
@@ -287,13 +299,18 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
                 span.held = union(span.held, found.held);
                 span.on = union(span.on, found.on);
             }
-            save();
+            await save();
         },
         spans: () => spans,
         stop: () => {
             stopped = true;
-            if (close()) {
-                save();
+            if (!close()) {
+                return;
+            }
+            if (saving === undefined) {
+                saveLast();
+            } else {
+                void saving.then(saveLast);
             }
         },
     };

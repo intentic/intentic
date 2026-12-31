@@ -2,7 +2,8 @@ import { clamp } from "@intentic/base/format";
 import type { BrowserViewClientMessage, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
 import sharp from "sharp";
-import { castdMediaKey } from "../media/castd.js";
+import { windowSoundOf } from "../media/cast-audio.js";
+import { castdDir, castdMediaKey } from "../media/castd.js";
 import { castWindow, type CastWindow } from "../media/cast-window.js";
 import { handOutTokens } from "../media/media-token.js";
 import { frontTab } from "../state/front-tab.js";
@@ -202,14 +203,14 @@ const whileSeen = (window: CastWindow, again: () => Promise<void>) => {
     };
 };
 
-const viewOf = (context: BrowserContext, window: CastWindow, display: string, sink: Sink, options: LiveViewOptions, firstFront: Page | undefined): LiveView => {
+const viewOf = (context: BrowserContext, window: CastWindow, display: string, sink: Sink, options: LiveViewOptions, firstFront: Page | undefined, mediaKey: Uint8Array): LiveView => {
     let stopped = false;
     let current: Page | undefined;
     let session: CDPSession | undefined;
     const shown = (): Shown | undefined => (current === undefined || session === undefined ? undefined : { page: current, session });
     const screen = keepScreen(window, shown);
 
-    const tokens = handOutTokens(window, castdMediaKey(), (text) => sink.send(text), () => false);
+    const tokens = handOutTokens(window, mediaKey, (text) => sink.send(text), () => false);
     const watched = whileSeen(window, async () => {
         await screen.cover();
         await followFront();
@@ -313,10 +314,10 @@ export const startLiveView = async (
     if (display === undefined) {
         return NO_DISPLAY;
     }
-    const window = castWindow(key, display);
+    const window = castWindow(key, display, await windowSoundOf(display.name, castdDir()));
     if (window === undefined) {
         return NO_CASTD;
     }
     const firstFront = options.front?.page() ?? (await frontTab(context, options.endpoint)) ?? context.pages().at(-1);
-    return (await window.ready()) ? viewOf(context, window, display.name, sink, options, firstFront) : CASTD_SILENT;
+    return (await window.ready()) ? viewOf(context, window, display.name, sink, options, firstFront, await castdMediaKey()) : CASTD_SILENT;
 };

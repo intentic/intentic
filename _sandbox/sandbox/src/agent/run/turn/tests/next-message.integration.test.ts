@@ -37,7 +37,7 @@ const stateAt = (tokens: number, cachedAt: number, over: Partial<ConversationSta
 const services = (state: ConversationState | undefined, entry: Partial<PersistedAgent> = {}, over: Partial<Services> = {}) =>
     unstubbed<Services>("services", {
         agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ sessionId: "session", ...entry }) }),
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
         conversations: unstubbed<Services["conversations"]>("conversations", { state: () => state, sessionIdOf: () => "session" }),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [{ role: "user", text: "fix the thing" }] }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {

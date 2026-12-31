@@ -97,6 +97,8 @@ export const memoryKeys = (): RemoteKeyStore & { readonly made: Map<string, Remo
     let next = 0;
     return {
         made,
+        load: async () => undefined,
+        saved: async () => undefined,
         of: (uplinkId) => {
             const known = made.get(uplinkId);
             if (known !== undefined) {

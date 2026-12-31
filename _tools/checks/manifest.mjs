@@ -222,7 +222,7 @@ export const CHECKS = [
         id: "daemon-sync-io",
         file: "daemon-sync-io.mjs",
         needs: "checkout",
-        gate: "tidy",
+        gate: "code",
         scoped: true,
         about: "no new synchronous fs or child_process call in the daemon's event-loop modules (worker-only modules excluded)",
     },

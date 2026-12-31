@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomicSync } from "@intentic/base/fs";
+import { writeFileAtomic } from "@intentic/base/fs";
 import type { Logger } from "pino";
 import { z } from "zod";
-import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
+import { readJsonMarker } from "../../store/plain-files/json-marker.js";
 import { processIdentity } from "@intentic/base/proc-stat";
 import { clearDeadLocks, fillHomes } from "./fill-homes.js";
 import { appHomesDir, HOME_FOLDERS, type HomeFolder } from "./home-folders.js";
@@ -74,12 +74,12 @@ const placeAndFill = async ({
 }: AppHomesInput): Promise<AppHomes> => {
     const run = known ?? (await containerRun());
     const at = join(home, MARKER);
-    const write = (marker: Marker): void => writeFileAtomicSync(at, JSON.stringify(marker), 0o600);
+    const write = async (marker: Marker): Promise<void> => await writeFileAtomic(at, JSON.stringify(marker), 0o600);
     // Said before anything is moved: a start cut short in a new container is taken up again by the next one.
     if (newContainer) {
-        write({ folders: folders.map(({ id }) => id), filled: false });
+        await write({ folders: folders.map(({ id }) => id), filled: false });
     }
-    const marker = readJsonMarkerSync(at, MarkerSchema);
+    const marker = await readJsonMarker(at, MarkerSchema);
     if (marker === undefined) {
         logger.info("app homes: this container ran an older build, so its apps' folders move to the history volume when it is replaced");
         return { ready: Promise.resolve() };
@@ -108,7 +108,7 @@ const placeAndFill = async ({
                 logger.info({ locks: cleared }, "app homes: locks of apps that ended with the last container cleared");
             }
         }
-        write({ ...marker, filled: true, ...(run === undefined ? {} : { run }) });
+        await write({ ...marker, filled: true, ...(run === undefined ? {} : { run }) });
         if (failed !== undefined) {
             throw failed.error;
         }

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { insideRel } from "@intentic/base/contained";
 import { MEMORY_FILE, MEMORY_MAX_CHARS } from "@intentic/constants";
@@ -34,20 +34,17 @@ const foldersFrom = (root: string, cwd: string): string[] => {
     return folders;
 };
 
-const readMemory = (root: string, folder: string): MemoryFile | undefined => {
-    const text = ((): string | undefined => {
-        try {
-            return readFileSync(join(folder, MEMORY_FILE), "utf8");
-        } catch {
-            return undefined;
-        }
-    })()?.trim();
+const readMemory = async (root: string, folder: string): Promise<MemoryFile | undefined> => {
+    const text = (await readFile(join(folder, MEMORY_FILE), "utf8").catch(() => undefined))?.trim();
     if (text === undefined || text === "") {
         return undefined;
     }
     const rel = relative(root, folder);
     return { path: rel === "" ? MEMORY_FILE : `${rel.split(sep).join("/")}/${MEMORY_FILE}`, text };
 };
+
+const memoryFilesFrom = async (root: string, cwd: string): Promise<readonly MemoryFile[]> =>
+    (await Promise.all(foldersFrom(root, cwd).map((folder) => readMemory(root, folder)))).filter((file) => file !== undefined);
 
 // Taken in root-first order while each fits, so the file a turn can least afford to lose (the workspace's own) is
 // never the one dropped for a deeper folder's.
@@ -74,16 +71,16 @@ export interface MemoryFiles {
 
 /** The files a turn starting at `cwd` is told: what a subagent's opening note names as already in its instructions
  *  (agent/subagents/starting/child-preamble.ts). */
-export const workspaceMemoryFiles = ({ root, cwd }: { readonly root: string; readonly cwd: string }): MemoryFiles => {
-    const { kept, dropped } = withinBudget(foldersFrom(root, cwd).flatMap((folder) => readMemory(root, folder) ?? []));
+export const workspaceMemoryFiles = async ({ root, cwd }: { readonly root: string; readonly cwd: string }): Promise<MemoryFiles> => {
+    const { kept, dropped } = withinBudget(await memoryFilesFrom(root, cwd));
     return { kept: kept.map(({ path }) => path), dropped };
 };
 
 // What the turn is told, or undefined when the workspace has no standing instructions on the path it starts from.
 // `root` and `cwd` are the daemon's own paths (an isolated turn's worktree, not the shared tree); the labels inside are
 // root-relative, so they name the same file the agent would open.
-export const workspaceMemoryNote = ({ root, cwd }: { readonly root: string; readonly cwd: string }): string | undefined => {
-    const files = foldersFrom(root, cwd).flatMap((folder) => readMemory(root, folder) ?? []);
+export const workspaceMemoryNote = async ({ root, cwd }: { readonly root: string; readonly cwd: string }): Promise<string | undefined> => {
+    const files = await memoryFilesFrom(root, cwd);
     if (files.length === 0) {
         return undefined;
     }

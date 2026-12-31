@@ -9,7 +9,7 @@ import { killSentence } from "../../resources/memory-kill-words.js";
 import { type MemoryKill, type NetdKill, type PostMortem, PostMortemSchema, type PressureSample } from "../../resources/memory-records.js";
 import { bootHistoryDocument } from "./boot-history.js";
 import { epochOfKernel, type KernelLog, kernelZeroEpochMs, memcgIsDaemonLeaf, memcgIsOurs, readContainerId, readKernelLog } from "./kernel-oom.js";
-import { neverStartedBoots, readDaemonSamples, readMemoryTrail, readTrail } from "./memory-trail.js";
+import { neverStartedBoots, readDaemonSamples, readMemoryTrail, readTrailLive } from "./memory-trail.js";
 import { rolledBackText } from "./rolled-back.js";
 import { evidenceKill, evidenceText } from "./stuck-evidence.js";
 import { RESTARTS_FILE, RUN_ENDINGS, type RunEnding, spanOf } from "./restart-record.js";
@@ -512,13 +512,13 @@ const FiledRestartSchema = z.object({
 });
 type FiledRestart = z.infer<typeof FiledRestartSchema>;
 
-const filedRestarts = (logsDir: string): FiledRestart[] => [...readTrail(logsDir, RESTARTS_FILE, FiledRestartSchema).rows];
+const filedRestarts = async (logsDir: string): Promise<readonly FiledRestart[]> => (await readTrailLive(logsDir, RESTARTS_FILE, FiledRestartSchema)).rows;
 
 // The post-mortem of the newest boot filed under `logsDir`, for a process that did not compute one as it claimed the
 // marker: the one filed with it, else one drawn now from the same records.
-const filedPostMortem = (historyRoot: string, sources: PostMortemSources): PostMortem | undefined => {
+const filedPostMortem = async (historyRoot: string, sources: PostMortemSources): Promise<PostMortem | undefined> => {
     const logsDir = logsRoot(historyRoot);
-    const newest = filedRestarts(logsDir).at(-1);
+    const newest = (await filedRestarts(logsDir)).at(-1);
     const previous = newest?.previous;
     if (newest === undefined || previous?.ended === undefined) {
         return undefined;
@@ -547,7 +547,7 @@ const filedPostMortem = (historyRoot: string, sources: PostMortemSources): PostM
 export const readPostMortem = async (historyRoot: string, sources: PostMortemSources = {}): Promise<PostMortem | undefined> => {
     const logsDir = logsRoot(historyRoot);
     if (computed?.logsDir !== logsDir) {
-        computed = { logsDir, value: filedPostMortem(historyRoot, sources) };
+        computed = { logsDir, value: await filedPostMortem(historyRoot, sources) };
     }
     return computed.value;
 };
@@ -560,8 +560,8 @@ export interface FiledPostMortem {
 }
 
 /** The post-mortems filed on restart records under `logsDir` from `sinceMs` on, newest first. */
-export const readFiledPostMortems = (logsDir: string, sinceMs: number | undefined): FiledPostMortem[] =>
-    filedRestarts(logsDir)
+export const readFiledPostMortems = async (logsDir: string, sinceMs: number | undefined): Promise<FiledPostMortem[]> =>
+    (await filedRestarts(logsDir))
         .flatMap((row): FiledPostMortem[] => {
             const at = Date.parse(row.at);
             const found = row.previous?.postMortem;

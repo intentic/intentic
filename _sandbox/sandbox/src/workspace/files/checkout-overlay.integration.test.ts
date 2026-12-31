@@ -56,8 +56,8 @@ test("a mention resolves to what the conversation's own checkout created, rename
         resolveReference(
             reference,
             work,
-            overlaidView({ checkout: cwd, shared: work, overlay: await overlays.of(isolatedAgent(repos)), matching: listed(work, false) }),
-            overlaidView({ checkout: artifacts, shared: artifacts, overlay: NO_OVERLAY, matching: listed(artifacts, true) }),
+            await overlaidView({ checkout: cwd, shared: work, overlay: await overlays.of(isolatedAgent(repos)), matching: listed(work, false) }),
+            await overlaidView({ checkout: artifacts, shared: artifacts, overlay: NO_OVERLAY, matching: listed(artifacts, true) }),
         );
     // Created: the shared tree's listing never holds it.
     expect(await resolve("disk/new-layout.sh")).toEqual({ path: "_hosts/disk/new-layout.sh" });
@@ -88,7 +88,7 @@ describe("overlaidView", () => {
             },
             { repo: "root", changes: [{ path: "notes.md", status: "added" }] },
         ]);
-        const view = overlaidView({ checkout, shared, overlay, matching: async () => ["app/src/gone.ts", "app/src/old.ts", "app/src/kept.ts"] });
+        const view = await overlaidView({ checkout, shared, overlay, matching: async () => ["app/src/gone.ts", "app/src/old.ts", "app/src/kept.ts"] });
         expect((await view.inFolder("src", 10)).toSorted()).toEqual(["app/src/kept.ts", "app/src/later.ts", "app/src/new.ts"]);
         expect(await view.endingWith("notes.md", 10)).toContain("notes.md");
         // A rename whose old name the checkout holds again is dropped: that is a file of its own.
@@ -102,7 +102,7 @@ describe("overlaidView", () => {
             globs.push(glob);
             return [];
         };
-        const view = overlaidView({ checkout: "/nonexistent", shared: "/nonexistent", overlay: NO_OVERLAY, matching });
+        const view = await overlaidView({ checkout: "/nonexistent", shared: "/nonexistent", overlay: NO_OVERLAY, matching });
         await view.endingWith("pages/[id].vue", 10);
         expect(globs).toEqual(["**/pages/\\[id\\].vue"]);
     });

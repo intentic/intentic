@@ -70,10 +70,10 @@ export const identityHandler: CapabilityHandler = {
         if (!accountSkillNames(await ctx.files.read(loadedSkillFile(ctx.workspace.root, "identities")), id)) {
             return { state: "inactive" };
         }
-        if (!browserPackInstalled()) {
+        if (!(await browserPackInstalled())) {
             return { state: "pending", detail: "rebuild the sandbox to finish browser setup (Environment entry)" };
         }
-        if (!hasSession(ctx.workspace.root, id)) {
+        if (!(await hasSession(ctx.workspace.root, id))) {
             return { state: "pending", detail: "log in to the email provider yourself, this one sign-in stays human" };
         }
         return { state: "active" };

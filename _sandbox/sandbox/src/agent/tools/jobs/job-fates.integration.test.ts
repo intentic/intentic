@@ -18,12 +18,12 @@ import {
     keepBackgroundJob,
     noteJobShell,
     noteJobWatch,
-    openBackgroundJob,
     settledBackgroundJobs,
     settleLostRuns,
     stopBackgroundJob,
     sweepJobEnds,
 } from "./background-jobs.js";
+import { openJobNow } from "./background-jobs.testing.js";
 import { endJobTheCliStopped } from "./job-stop-reasons.js";
 import { jobReport } from "./job-report.js";
 import { completionCheck } from "./background-adoption.js";
@@ -78,7 +78,7 @@ const onNothing = (runner: string) => spawn("bash", [runner], { detached: true, 
 
 // A running job, and the pid leading its session (its pane, as far as anything here can tell).
 const running = async (conversationId: string, command = "exec sleep 60", toolUseId?: string, start = onNothing): Promise<{ job: BackgroundJob; leader: number }> => {
-    const job = openBackgroundJob(
+    const job = openJobNow(
         { conversationId, profile: {}, conversations: actors },
         { command, session: `agent-${conversationId}`, ...(toolUseId === undefined ? {} : { toolUseId }) },
     );

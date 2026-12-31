@@ -216,7 +216,7 @@ test("panels.start runs what the repo's own files say: a Cargo binary is `cargo 
 test("panels.list counts a window a repo's program opened as the repo answering, and stops narrating its start", async () => {
     const workspace = tempWorkspace([{ name: "game" }, { name: "notes" }]);
     const client = panelsClient(workspace, {
-        processes: { ...fakeProcesses({ game: 1 }), launchOf: () => "starting" },
+        processes: { ...fakeProcesses({ game: 1 }), launchOf: async () => "starting" },
         windows: async () => [
             { id: "0x00400004", title: "Bevy App", cwd: join(workspace.root, "game") },
             { id: "0x00600004", title: "xterm", cwd: "/root" },

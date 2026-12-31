@@ -1,6 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { lstatSync, readlinkSync } from "node:fs";
-import { mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readlink, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -207,20 +206,22 @@ export const gitPointersIn = async (worktree: string): Promise<string[]> => {
 export const sandboxLayers = (plan: FencedPlan): readonly string[] =>
     plan.fence.whole !== undefined && plan.worktree === plan.root ? plan.mirrors : [...plan.mirrors, PACKAGE_STORE];
 
-export const readHostView = (paths: readonly string[]): HostView => {
+export const readHostView = async (paths: readonly string[]): Promise<HostView> => {
     const links = new Map<string, string>();
     const present = new Set<string>();
-    for (const path of paths) {
-        try {
-            const entry = lstatSync(path);
-            present.add(path);
-            if (entry.isSymbolicLink()) {
-                links.set(path, readlinkSync(path));
+    await Promise.all(
+        paths.map(async (path) => {
+            try {
+                const entry = await lstat(path);
+                present.add(path);
+                if (entry.isSymbolicLink()) {
+                    links.set(path, await readlink(path));
+                }
+            } catch {
+                // a host path that cannot be read is left out of the sandbox, the fence's safe side.
             }
-        } catch {
-            // a host path that cannot be read is left out of the sandbox, the fence's safe side.
-        }
-    }
+        }),
+    );
     return { links, present };
 };
 
@@ -443,7 +444,7 @@ export const shellJailArgs = (plan: FencedPlan & { readonly fence: { readonly wh
 
 // The host as a sandbox's argv reads it: for a whole-workspace jail, with git's guard read and readied too.
 const hostViewOf = async (plan: FencedPlan, sources: SandboxSources): Promise<HostView> => {
-    const host = readHostView(hostPathsFor(plan, sources));
+    const host = await readHostView(hostPathsFor(plan, sources));
     const jail = plan.fence.whole;
     return jail === undefined ? host : { ...host, git: await gitGuardOf({ gits: jail.gits, checkout: plan.worktree, root: plan.root, pointers: await gitPointersIn(plan.worktree) }) };
 };

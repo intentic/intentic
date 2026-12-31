@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
-import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
-import { readTextIfExistsSync } from "@intentic/base/fs";
+import { open, rm, writeFile } from "node:fs/promises";
+import { queueOnFile, readTextIfExists, readTextIfExistsSync } from "@intentic/base/fs";
 import { join } from "node:path";
 import { createBackoff, pollUntil } from "@intentic/base/async";
 import { untilReady } from "../events/until-ready.js";
@@ -38,7 +38,10 @@ export interface CastdSpec {
 export interface CastdDeps {
     readonly dir: string;
     readonly binary: () => string | undefined;
-    readonly spawn: (command: string, args: readonly string[], env: NodeJS.ProcessEnv, logPath: string) => ChildProcess;
+    // The log castd's stderr goes to, opened before the spawn so that nothing waits between the last look at whether a
+    // castd is still wanted and its start.
+    readonly openLog: (path: string) => Promise<CastdLog>;
+    readonly spawn: (command: string, args: readonly string[], env: NodeJS.ProcessEnv, log: number) => ChildProcess;
     readonly ask: Ask;
     // Whether castd's display still answers; a castd whose display is gone is not started again.
     readonly displayUp: (display: string) => Promise<boolean>;
@@ -50,7 +53,7 @@ export interface CastdDeps {
     // The pid each castd was started with, kept beside its socket so a daemon that adopts it after a restart can end it.
     readonly pids: PidFiles;
     // The key castd checks tokens with and its file (media-token.ts), made on first use.
-    readonly mediaKey: () => MediaKey;
+    readonly mediaKey: () => Promise<MediaKey>;
     readonly log: (fields: LogFields, message: string) => void;
     readonly startMs: number;
     // Where castd writes a recording as it goes (`--record-dir`): on the workspace's disk, never the cast directory's
@@ -62,38 +65,43 @@ export interface CastdDeps {
 }
 
 export interface PidFiles {
-    readonly read: (path: string) => number | undefined;
-    readonly write: (path: string, pid: number) => void;
-    readonly remove: (path: string) => void;
+    readonly read: (path: string) => Promise<number | undefined>;
+    readonly write: (path: string, pid: number) => Promise<void>;
+    readonly remove: (path: string) => Promise<void>;
 }
 
+// In the order asked, per file: a castd stopped as the next one starts takes its own pid away, never the new one's.
 export const pidFilesOnDisk: PidFiles = {
-    read: (path) => {
-        const pid = Number(readTextIfExistsSync(path)?.trim() ?? Number.NaN);
-        return Number.isInteger(pid) && pid > 0 ? pid : undefined;
-    },
-    write: (path, pid) => writeFileSync(path, String(pid), { mode: 0o600 }),
-    remove: (path) => rmSync(path, { force: true }),
+    read: (path) =>
+        queueOnFile(path, async () => {
+            const pid = Number((await readTextIfExists(path))?.trim() ?? Number.NaN);
+            return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+        }),
+    write: (path, pid) => queueOnFile(path, () => writeFile(path, String(pid), { mode: 0o600 })),
+    remove: (path) => queueOnFile(path, () => rm(path, { force: true })),
 };
+
+export interface CastdLog {
+    readonly fd: number;
+    readonly close: () => Promise<void>;
+}
 
 // castd's stderr goes to a log beside its socket, replaced each start: the only account of a window whose picture
 // stopped, and a file outlives the daemon that started it, as castd does.
-export const spawnDetached: CastdDeps["spawn"] = (command, args, env, logPath) => {
-    const log = openSync(logPath, "w", 0o600);
-    try {
-        // The class the display's browser runs as: castd is as essential to that window as its Chromium.
-        const child = spawnAs({ class: "service" }, command, args, { detached: true, stdio: ["ignore", "ignore", log], env });
-        // Seen as the exit that follows: a binary that cannot run is a castd that never answered.
-        child.on("error", () => undefined);
-        child.unref();
-        return child;
-    } finally {
-        closeSync(log);
-    }
+export const openCastdLog: CastdDeps["openLog"] = (path) => open(path, "w", 0o600);
+
+export const spawnDetached: CastdDeps["spawn"] = (command, args, env, log) => {
+    // The class the display's browser runs as: castd is as essential to that window as its Chromium.
+    const child = spawnAs({ class: "service" }, command, args, { detached: true, stdio: ["ignore", "ignore", log], env });
+    // Seen as the exit that follows: a binary that cannot run is a castd that never answered.
+    child.on("error", () => undefined);
+    child.unref();
+    return child;
 };
 
 // A process that is gone has no /proc entry, which reads as no argv.
 export const isCastdProcess = (pid: number, session: string): boolean => {
+    // allow(daemon-sync-io): one line of procfs, answered from memory
     const argv = (readTextIfExistsSync(`/proc/${pid}/cmdline`) ?? "").split("\0");
     return argv.some((arg) => arg.endsWith("castd")) && argv.includes(session);
 };
@@ -153,6 +161,8 @@ export class CastdProcess {
     private framingNow: CastFraming;
     private child: ChildProcess | undefined;
     private pid: number | undefined;
+    // The start under way, until its castd is spawned: ending or superseding it is letting go of this.
+    private starting: object | undefined;
     private stopped = false;
     private generation = 0;
     private readyNow: Promise<boolean> = Promise.resolve(false);
@@ -253,7 +263,8 @@ export class CastdProcess {
         this.listeners.clear();
         const running = this.pid;
         void this.end();
-        this.deps.pids.remove(this.pidPath());
+        // One that cannot be removed names a pid the next start checks is a castd before it believes it.
+        void this.deps.pids.remove(this.pidPath()).catch(() => undefined);
         this.deps.log({ session: this.session, pid: running }, "castd: stopped");
     }
 
@@ -273,6 +284,7 @@ export class CastdProcess {
     private async end(): Promise<void> {
         const running = this.pid;
         const child = this.child;
+        this.starting = undefined;
         this.child = undefined;
         this.pid = undefined;
         if (running === undefined) {
@@ -293,7 +305,7 @@ export class CastdProcess {
     // A castd an earlier daemon life started for this display is adopted when it answers framed as asked; otherwise
     // whatever holds the socket is ended and a fresh one started.
     private async adoptOrLaunch(): Promise<boolean> {
-        const recorded = this.deps.pids.read(this.pidPath());
+        const recorded = await this.deps.pids.read(this.pidPath());
         const live = recorded !== undefined && this.deps.isCastd(recorded, this.session) ? recorded : undefined;
         if (live !== undefined && (await this.control.healthy())) {
             const geometry = await this.control.geometry();
@@ -338,7 +350,7 @@ export class CastdProcess {
             this.restartTimer = undefined;
             void this.deps.displayUp(this.spec.display).then((up) => {
                 // A crop moved meanwhile started one already (applyCrop): a second would run beside it untracked.
-                if (this.stopped || this.child !== undefined) {
+                if (this.stopped || this.child !== undefined || this.starting !== undefined) {
                     return;
                 }
                 if (up) {
@@ -359,7 +371,7 @@ export class CastdProcess {
         return env;
     }
 
-    // Spawns castd; `ready` settles once it answers or the start budget is spent, which kills it and counts as a death.
+    // Starts castd; `ready` settles once it answers or the start budget is spent, which kills it and counts as a death.
     private launch(): void {
         const binary = this.deps.binary();
         if (binary === undefined || this.stopped) {
@@ -368,17 +380,42 @@ export class CastdProcess {
         }
         clearTimeout(this.restartTimer);
         this.restartTimer = undefined;
-        const args = castdArgs({ ...this.spec, framing: this.framingNow }, this.session, this.socket, this.deps.mediaKey().path, {
+        const starting = {};
+        this.starting = starting;
+        this.readyNow = this.start(binary, starting);
+    }
+
+    private async start(binary: string, starting: object): Promise<boolean> {
+        try {
+            const keyFile = (await this.deps.mediaKey()).path;
+            const log = await this.deps.openLog(join(this.deps.dir, `${this.session}.log`));
+            let up: Promise<boolean> | undefined;
+            try {
+                // Stopped, or started again on another crop, while its files were opened: this one is not wanted.
+                up = this.stopped || this.starting !== starting ? undefined : this.spawnCastd(binary, keyFile, log.fd);
+            } finally {
+                await log.close();
+            }
+            return up === undefined ? false : await up;
+        } finally {
+            if (this.starting === starting) {
+                this.starting = undefined;
+            }
+        }
+    }
+
+    // Nothing in here waits: its exit is listened for before it can come.
+    private spawnCastd(binary: string, keyFile: string, log: number): Promise<boolean> {
+        const args = castdArgs({ ...this.spec, framing: this.framingNow }, this.session, this.socket, keyFile, {
             recordDir: this.deps.recordDir,
             notBefore: this.deps.droppedAt(),
         });
         const startedAt = Date.now();
-        const started = this.deps.spawn(binary, args, this.environment(), join(this.deps.dir, `${this.session}.log`));
+        const started = this.deps.spawn(binary, args, this.environment(), log);
+        this.starting = undefined;
         this.child = started;
         this.pid = started.pid;
-        if (started.pid !== undefined) {
-            this.deps.pids.write(this.pidPath(), started.pid);
-        }
+        const recorded = started.pid === undefined ? Promise.resolve() : this.deps.pids.write(this.pidPath(), started.pid);
         this.deps.log({ session: this.session, display: this.spec.display, pid: started.pid, framing: this.framingNow.kind }, "castd: started");
         started.once("exit", (code, signal) => {
             if (this.child !== started) {
@@ -392,7 +429,7 @@ export class CastdProcess {
             }
         });
         const exited = new Promise<void>((resolve) => started.once("exit", () => resolve()));
-        this.readyNow = untilReady({
+        const ready = untilReady({
             check: () => this.control.healthy(),
             watch: (changed) => this.deps.watchSocket(this.socket, changed),
             gone: exited,
@@ -409,5 +446,6 @@ export class CastdProcess {
             }
             return up;
         });
+        return Promise.all([ready, recorded]).then(([up]) => up);
     }
 }

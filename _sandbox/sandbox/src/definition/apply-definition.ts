@@ -1,6 +1,6 @@
-import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { errorMessage } from "@intentic/base/errors";
 import type { ArrivalItem, ArrivalReport } from "@intentic/sandbox-contract/state/arrival";
 import type { DefinitionDiff, DefinitionExport, SandboxDefinition } from "@intentic/sandbox-contract/state/definition";
@@ -49,7 +49,7 @@ export const definitionItems = async (services: Services, definition: SandboxDef
     }
     for (const repo of definition.repositories) {
         const invalid = !isValidRepoId(repo.id);
-        const exists = !invalid && existsSync(join(services.workspace.root, repo.id));
+        const exists = !invalid && (await pathExists(join(services.workspace.root, repo.id)));
         items.push(row({
             id: `repo:${repo.id}`,
             group: "repo",

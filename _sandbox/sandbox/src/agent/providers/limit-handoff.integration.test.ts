@@ -18,7 +18,7 @@ describe("the size of a session whose turn a limit stopped", () => {
         sessionContextOf(
             unstubbed<Services>("services", {
                 agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationEntry({ sessionId: "session", ...(context === undefined ? {} : { context }) }) }),
-                agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+                agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
                 logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined }),
             }),
             { turn: { prompt: "go", agent: "claude", conversationId: "stopped" }, sessionId: "session" },

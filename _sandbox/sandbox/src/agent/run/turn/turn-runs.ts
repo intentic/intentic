@@ -426,10 +426,10 @@ export function startTurnRun(
     );
     // Told to the actor in order, which writes them in order; a failed write costs the journal, never the turn. Each
     // names this run, so its clear cannot take off the record of a run started after it finished.
-    const journal = (event: { readonly kind: "journalled"; readonly entry: JournalledTurn } | { readonly kind: "unjournalled" }): void => {
+    const journal = async (event: { readonly kind: "journalled"; readonly entry: JournalledTurn } | { readonly kind: "unjournalled" }): Promise<void> => {
         if (journalled) {
             // a failed journal write costs the journal, never the turn.
-            void deps.conversations.send(input.conversationId, { ...event, run: run.id }).settled.catch(() => undefined);
+            await deps.conversations.send(input.conversationId, { ...event, run: run.id }).settled.catch(() => undefined);
         }
     };
     // Journal entry's live fields; snapshotted synchronously so a rewrite always carries all of them.
@@ -437,8 +437,8 @@ export function startTurnRun(
     const parked: ParkedRequest[] = [];
     // While a card is up the run's rows ride along, the only copy of them a restart leaves; once none is, they are let go.
     // `settled`: the turn ended but its record did not take it, so a boot records it rather than running it again.
-    const journalEntry = (settled = false): void =>
-        journal({
+    const journalEntry = async (settled = false): Promise<void> =>
+        await journal({
             kind: "journalled",
             entry: {
                 kind: "turn",
@@ -455,23 +455,23 @@ export function startTurnRun(
                 },
             },
         });
-    journalEntry();
+    void journalEntry();
     // No longer in flight, however it ended; only an unseen turn deserves resuming. One whose record did not take it
     // stays journalled as settled, so a boot records it instead of running it again.
-    const endJournal = (recorded: boolean): void => (recorded ? journal({ kind: "unjournalled" }) : journalEntry(true));
+    const endJournal = async (recorded: boolean): Promise<void> => await (recorded ? journal({ kind: "unjournalled" }) : journalEntry(true));
     // Restorable cards ride the journal entry while up (handovers excluded) and come off as each resolves, raised by the turn
     // itself through its frames or pushed onto the run. A gate's card is its need's, which stands without the turn. Rewritten
     // once the frame is folded, so the rows it carries already show the card raised or settled.
     run.watch = (event) => {
         if (isRestorableRequest(event) && !isNeedId(event.requestId)) {
             parked.push(event);
-            journalEntry();
+            void journalEntry();
             return;
         }
         const held = event.kind === "resolved" ? parked.findIndex((card) => card.requestId === event.requestId) : -1;
         if (held !== -1) {
             parked.splice(held, 1);
-            journalEntry();
+            void journalEntry();
         }
     };
     // The log a restart records this run from, for a run some journal holds: what it opened on, then every patch.
@@ -505,7 +505,7 @@ export function startTurnRun(
             );
         }
         if (input.agent !== accepted.agent || input.model !== accepted.model || input.sessionId !== accepted.sessionId) {
-            journalEntry();
+            void journalEntry();
         }
     };
     // Held before it is folded, so the fold keeps the message a refusal at the door would otherwise take back. `again`:
@@ -552,7 +552,7 @@ export function startTurnRun(
                 }
                 run.push(event);
                 if (event.kind === "session") {
-                    journalEntry();
+                    void journalEntry();
                 }
             }
             // A stop while the runtime works ends its stream rather than throwing (stop-grace.ts), so only the run's own
@@ -579,15 +579,12 @@ export function startTurnRun(
             // whoever writes the record next.
             const recorded = await settleRecord(run, { transcript, artifacts });
             await runLog?.close(recorded);
-            try {
-                endJournal(recorded);
-                if (words !== undefined && !(words.comesBack && run.ranNothing)) {
-                    wordsOver(deps.conversations, input.conversationId, run);
-                }
-            } finally {
-                // Whatever the journal answered, so what waits on the record is never held for good.
-                run.recordedNow();
-            }
+            const spent = words !== undefined && !(words.comesBack && run.ranNothing);
+            // On disk before anybody hears of the ending below (a channel gets its reply, a parent its child's report, a phone
+            // its push): a restart that still found the turn or its words there would run them, and answer, a second time.
+            // Settled whatever became of them, so what waits on the record is never held for good.
+            await Promise.allSettled([endJournal(recorded), ...(spent ? [wordsOver(deps.conversations, input.conversationId, run)] : [])]);
+            run.recordedNow();
             const ours = pulseOfRun(input.conversationId, run);
             deps.logger?.info(
                 {

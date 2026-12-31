@@ -57,7 +57,7 @@ const newestMtime = async (path: string): Promise<number | undefined> => {
 
 export interface ScratchSweepDeps {
     // The /tmp capture dirs of jobs kept running for the person, which the sweep leaves however quiet they are.
-    readonly keptJobDirs?: (root: string) => readonly string[];
+    readonly keptJobDirs?: (root: string) => Promise<readonly string[]>;
     readonly logger: Pick<Logger, "info" | "warn">;
 }
 
@@ -82,7 +82,7 @@ export const sweepScratch = async (deps: ScratchSweepDeps, now: number = Date.no
     const tmp = tmpdir();
     const entries = await readdir(tmp).catch((): string[] => []);
     // A job kept for the person writes nothing while it runs quietly, and its file is what takes it back after a restart.
-    const kept = new Set(deps.keptJobDirs?.(tmp) ?? []);
+    const kept = new Set((await deps.keptJobDirs?.(tmp)) ?? []);
     const signals = await readdir(SIGNALS_SWEEP.dir).catch((): string[] => []);
     const swept = await Promise.all([
         ...entries.flatMap((entry) => {

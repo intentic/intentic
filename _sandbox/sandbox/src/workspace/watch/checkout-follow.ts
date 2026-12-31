@@ -1,6 +1,7 @@
-import { existsSync, type FSWatcher, watch } from "node:fs";
+import { type FSWatcher, watch } from "node:fs";
 import { join, posix } from "node:path";
 import { Coalescer } from "@intentic/base/async";
+import { pathExists } from "@intentic/base/fs";
 import type { Logger } from "pino";
 import { DEBOUNCE_MS, isWatchIgnored } from "./workspace-watch.js";
 
@@ -36,15 +37,31 @@ export type WatchDir = (abs: string, events: DirWatchEvents) => () => void;
 // The platform's own non-recursive watch (inotify on Linux). A rename or delete of the folder itself ends it: the
 // folder is checked on each rename, the one event that can mean it went.
 const watchDirNatively: WatchDir = (abs, events) => {
-    const watcher: FSWatcher = watch(abs, { persistent: false }, (eventType, name) => {
-        if (eventType === "rename" && !existsSync(abs)) {
+    // Set by the stop, so a folder still being looked at then reports nothing after it.
+    let stopped = false;
+    const renamed = async (name: string | undefined): Promise<void> => {
+        const there = await pathExists(abs);
+        if (stopped) {
+            return;
+        }
+        if (there) {
+            events.changed(name);
+        } else {
             events.ended();
+        }
+    };
+    const watcher: FSWatcher = watch(abs, { persistent: false }, (eventType, name) => {
+        if (eventType === "rename") {
+            void renamed(name ?? undefined);
             return;
         }
         events.changed(name ?? undefined);
     });
     watcher.on("error", () => events.ended());
-    return () => watcher.close();
+    return () => {
+        stopped = true;
+        watcher.close();
+    };
 };
 
 export type CheckoutChangeListener = (agent: string, paths: string[]) => void;

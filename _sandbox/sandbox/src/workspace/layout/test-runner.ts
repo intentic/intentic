@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isMissing } from "@intentic/base/errors";
+import { undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import { z } from "zod";
 
 // What runs a directory's tests, decided once: the panel list's "has tests" fact (panels/panels.routes.ts) and the
@@ -13,24 +14,15 @@ export type TestRunner = "script" | "bun" | "vitest";
 const TEST_COMMANDS = { script: "pnpm test", bun: "bun test", vitest: "pnpm vitest run" } as const satisfies Record<TestRunner, string>;
 
 // A text file's contents, or undefined when it is not there; any other failed read is not an answer and is thrown.
-const textOf = (path: string): string | undefined => {
-    try {
-        return readFileSync(path, "utf8");
-    } catch (error) {
-        if (isMissing(error)) {
-            return undefined;
-        }
-        throw error;
-    }
-};
+const textOf = (path: string): Promise<string | undefined> => readFile(path, "utf8").catch(undefinedIfMissing);
 
 // Of a manifest, only the `test` script; anything else in it may be any shape.
 const ManifestSchema = z.looseObject({ scripts: z.looseObject({ test: z.string().optional() }).optional() });
 
 // Whether the directory's manifest names a `test` script; a manifest that does not parse, or names one that is not a
 // string, names none.
-const hasTestScript = (dir: string): boolean => {
-    const manifest = textOf(join(dir, "package.json"));
+const hasTestScript = async (dir: string): Promise<boolean> => {
+    const manifest = await textOf(join(dir, "package.json"));
     if (manifest === undefined) {
         return false;
     }
@@ -49,18 +41,18 @@ const hasTestScript = (dir: string): boolean => {
  * runner's own config file (bunfig.toml, vitest.config.ts), then a workspace catalog naming vitest (a substring match,
  * not a parse) for a monorepo whose root runs nothing itself.
  */
-export const testRunnerOf = (dir: string): TestRunner | undefined => {
-    if (hasTestScript(dir)) {
+export const testRunnerOf = async (dir: string): Promise<TestRunner | undefined> => {
+    if (await hasTestScript(dir)) {
         return "script";
     }
-    if (existsSync(join(dir, "bunfig.toml"))) {
+    if (await pathExists(join(dir, "bunfig.toml"))) {
         return "bun";
     }
-    if (existsSync(join(dir, "vitest.config.ts")) || (textOf(join(dir, "pnpm-workspace.yaml"))?.includes("vitest") ?? false)) {
+    if ((await pathExists(join(dir, "vitest.config.ts"))) || ((await textOf(join(dir, "pnpm-workspace.yaml")))?.includes("vitest") ?? false)) {
         return "vitest";
     }
     return undefined;
 };
 
 /** The command that runs a directory's tests; one with no runner of its own is handed to vitest. */
-export const testCommandOf = (dir: string): string => TEST_COMMANDS[testRunnerOf(dir) ?? "vitest"];
+export const testCommandOf = async (dir: string): Promise<string> => TEST_COMMANDS[(await testRunnerOf(dir)) ?? "vitest"];

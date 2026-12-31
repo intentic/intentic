@@ -15,7 +15,7 @@ import { JOBS, type JobRecord } from "./background-jobs.js";
 import { killSteers } from "./memory-kill-steers.js";
 import { MEMORY_KILL_FILE, OUTPUT_FILE } from "./job-files.js";
 import { jobRunnerPids } from "./job-processes.js";
-import { appendRunFile, runFileThere, writeRunFile } from "./run-files.js";
+import { inRunDir } from "./run-files.js";
 
 /* A KILL FOR MEMORY, TOLD TO THE CONVERSATION WHOSE PROCESS IT WAS (2026-11-05). A background job's game client grew to
    17.6 GB and 33 GB of swap; when the machine's memory finally gave, five turns came back interrupted, and the
@@ -105,17 +105,20 @@ export const whenJobMarked = (dir: string, marked: () => void): (() => void) => 
 };
 
 // Written once per job: the job's ending says the first kill that ended it, and its output file says it once.
-const markJob = (dir: string, sentence: string): boolean => {
-    if (runFileThere(dir, MEMORY_KILL_FILE)) {
-        return false;
-    }
+const markJob = async (dir: string, sentence: string): Promise<boolean> => {
     try {
-        writeRunFile(dir, MEMORY_KILL_FILE, `${sentence}\n`);
-        appendRunFile(dir, OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
-        for (const marked of MARK_WAITERS.get(dir) ?? []) {
+        const marks = await inRunDir(dir, async (run) => {
+            if (await run.there(MEMORY_KILL_FILE)) {
+                return false;
+            }
+            await run.write(MEMORY_KILL_FILE, `${sentence}\n`);
+            await run.append(OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
+            return true;
+        });
+        for (const marked of marks ? (MARK_WAITERS.get(dir) ?? []) : []) {
             marked();
         }
-        return true;
+        return marks;
     } catch {
         // a capture dir the tmp sweep already took has no ending left to mark; the conversation is still told.
         return false;
@@ -133,7 +136,7 @@ const steerNow =
 export const tellMemoryKill = async (deps: MemoryKillDeps, kill: MemoryKill, steer = steerNow(deps.conversations)): Promise<void> => {
     const job = await jobOfKill(deps, kill);
     const sentence = killSentence(kill);
-    const marked = job === undefined ? false : markJob(job.dir, sentence);
+    const marked = job === undefined ? false : await markJob(job.dir, sentence);
     const conversationId = job?.record?.job.conversationId ?? conversationOf(kill.owner);
     deps.logger.info(
         { conversationId, job: job?.record?.job.id ?? kill.jobId, dir: job?.dir, marked, pid: kill.pid, comm: kill.comm, killer: kill.killer },
@@ -189,10 +192,15 @@ const lineEndingAt = (bytes: Buffer, end: number): Buffer => {
     return Buffer.from(bytes.subarray(Math.max(before + 1, end - SEAL_BYTES), end));
 };
 
-/** Where a follower starting now stands: the file's end as it is, and its last line. */
+/**
+ * Where a follower starting now stands: the file's end as it is, and its last line. Read before anything can be awaited,
+ * once at boot: a kill appended while an awaited read was on its way would be taken for one from before the start, and
+ * told to nobody.
+ */
 const markOfEnd = (path: string): ReadMark => {
     let fd: number;
     try {
+        // allow(daemon-sync-io): once at boot, and a line appended during an await here would never be told
         fd = openSync(path, "r");
     } catch (error) {
         // A file not there yet (no kill since the sandbox was made) is read from its start once it is; any other failure
@@ -201,12 +209,15 @@ const markOfEnd = (path: string): ReadMark => {
         return UNREAD;
     }
     try {
+        // allow(daemon-sync-io): of a descriptor already open, which is answered from memory
         const { size, ino } = fstatSync(fd);
         const length = Math.min(size, SEAL_BYTES);
         const tail = Buffer.alloc(length);
+        // allow(daemon-sync-io): the last line of the same one look, at most SEAL_BYTES
         const got = readSync(fd, tail, 0, length, size - length);
         return { offset: size, ino, seal: lineEndingAt(tail.subarray(0, got), got) };
     } finally {
+        // allow(daemon-sync-io): lets go of a descriptor that was only read
         closeSync(fd);
     }
 };

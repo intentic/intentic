@@ -21,9 +21,9 @@ const REASON_BYTES = 4_000;
 const KILLED = "137";
 const REASON_WAIT_MS = 3_000;
 
-const textOf = (dir: string, name: string, bytes: number): string => {
+const textOf = async (dir: string, name: string, bytes: number): Promise<string> => {
     try {
-        return readRunFile(dir, name, bytes).text;
+        return (await readRunFile(dir, name, bytes)).text;
     } catch {
         // one that is not there, or stands there as anything but a file, says nothing.
         return "";
@@ -32,18 +32,19 @@ const textOf = (dir: string, name: string, bytes: number): string => {
 
 /** How the job in `dir` ended; `running` while no end is written there, `gone` once the dir is no more. Never throws. */
 export const readJobEnd = async (dir: string): Promise<JobEnd | "running" | "gone"> => {
-    if (!runDirThere(dir)) {
+    if (!(await runDirThere(dir))) {
         return "gone";
     }
-    if (!runFileThere(dir, STATUS_FILE)) {
+    if (!(await runFileThere(dir, STATUS_FILE))) {
         return "running";
     }
-    const status = textOf(dir, STATUS_FILE, STATUS_BYTES).trim().split("\n")[0] ?? "";
+    const status = (await textOf(dir, STATUS_FILE, STATUS_BYTES)).trim().split("\n")[0] ?? "";
     // Read before the wait below: the dir may go with the jail it is in.
-    const output = textOf(dir, OUTPUT_FILE, OUTPUT_BYTES);
-    if (status === KILLED && !runFileThere(dir, MEMORY_KILL_FILE)) {
+    const output = await textOf(dir, OUTPUT_FILE, OUTPUT_BYTES);
+    if (status === KILLED && !(await runFileThere(dir, MEMORY_KILL_FILE))) {
         await untilFileAppears(join(dir, MEMORY_KILL_FILE), REASON_WAIT_MS);
     }
-    const reasons = [MEMORY_KILL_FILE, STOP_REASON_FILE].map((name) => textOf(dir, name, REASON_BYTES).trim()).filter((said) => said !== "");
+    const said = await Promise.all([MEMORY_KILL_FILE, STOP_REASON_FILE].map((name) => textOf(dir, name, REASON_BYTES)));
+    const reasons = said.map((reason) => reason.trim()).filter((reason) => reason !== "");
     return { status, reasons, output };
 };

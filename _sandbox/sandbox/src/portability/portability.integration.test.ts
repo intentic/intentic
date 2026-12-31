@@ -45,7 +45,7 @@ const arrive = async (
         { items: plan.filter(options.pick ?? (() => true)), includeSecrets: options.includeSecrets ?? true },
         BUNDLE_LIMIT,
         async (snapshot) => {
-            openConversationsDb(conversationsDbPath(target.history)).adopt(snapshot);
+            await openConversationsDb(conversationsDbPath(target.history)).adopt(snapshot);
         },
         async (snapshot) => {
             adoptS2sSnapshot(openS2sDb(target.history), await loadAtRestSealer(), snapshot);

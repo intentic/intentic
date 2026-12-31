@@ -175,7 +175,7 @@ export const outsideResultHooks = (
                         specific !== undefined && specific.hookEventName === "PostToolUse" && "updatedToolOutput" in specific
                             ? specific.updatedToolOutput
                             : input.tool_response;
-                    const wrapped = sealOutside(input.tool_name, input.tool_input, cleanMcpResult(input.tool_name, response, cleaning), onWrapped);
+                    const wrapped = sealOutside(input.tool_name, input.tool_input, await cleanMcpResult(input.tool_name, response, cleaning), onWrapped);
                     if (wrapped === input.tool_response) {
                         return {};
                     }
@@ -207,7 +207,7 @@ export const sealedDoor = (
             return answer;
         }
         const tool = `mcp__${serverName}__${call.data.name}`;
-        const result = sealOutside(tool, call.data.arguments, cleanMcpResult(tool, answer.result, cleaning), onWrapped);
+        const result = sealOutside(tool, call.data.arguments, await cleanMcpResult(tool, answer.result, cleaning), onWrapped);
         return result === answer.result ? answer : { ...answer, result };
     },
     close: server.close,

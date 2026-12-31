@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { filterRun, retainIn } from "../agent-output-filter.mjs";
+import { filterRun, retainIn, retainOffLoop } from "../agent-output-filter.mjs";
 import { CACHE_MARKER } from "../cleaners.mjs";
 import { parseStatsFile } from "../stats/filter-stats.mjs";
 import { estimateTokens } from "../token-estimate.mjs";
@@ -99,13 +99,17 @@ test("ledgers whether a command bounded its own output, in both arms", () => {
 
 // One raw-output directory serves the whole sandbox: 30 files were minutes of a busy fleet's commands, and a footer's
 // path was gone before the agent followed it (the shinobi-society audit, 2026-11-17).
-test("raw-output retention keeps the newest 500 files, the one just written among them", () => {
+test.each([
+    ["on the filter's own process", async (dir: string) => retainIn(dir, "new.log", [])("fresh")],
+    ["off the daemon's loop", async (dir: string) => await retainOffLoop(dir, "new.log", [], "fresh")],
+])("raw-output retention %s keeps the newest 500 files, the one just written among them", async (_, retained) => {
     const dir = tempDir();
     for (let index = 0; index < 505; index += 1) {
         writeFileSync(join(dir, `old-${index}.log`), "x");
         utimesSync(join(dir, `old-${index}.log`), index + 1, index + 1);
     }
-    expect(retainIn(dir, "new.log", [])("fresh")).toBe(join(dir, "new.log"));
+    expect(await retained(dir)).toBe(join(dir, "new.log"));
+    expect(readFileSync(join(dir, "new.log"), "utf8")).toBe("fresh");
     const kept = readdirSync(dir);
     expect(kept.length).toBe(500);
     expect(kept).toContain("new.log");

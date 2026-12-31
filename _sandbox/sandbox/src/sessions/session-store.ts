@@ -1,10 +1,9 @@
-import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, readlink, rm, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { writeFileAtomic } from "@intentic/base/fs";
+import { pathExists, writeFileAtomic } from "@intentic/base/fs";
 import { statePath, stateRelPath } from "../state-paths.js";
 import { conversationUnit } from "../store/conversation-units.js";
 import { SESSION_STATE } from "../workload/worktree-paths.js";
@@ -52,12 +51,12 @@ export const sharedClaudeStore = (workspaceRoot: string): string => statePath(wo
  * path (conversations/worktrees/isolation.ts), so the CLI writing to `~/.claude` and the daemon reading here name one file.
  * Any other keeps the shared one, unless the jail moved its sessions into a store of their own (jailStoreDir).
  */
-export const claudeStoreOf = (workspaceRoot: string, historyRoot: string, entry: StoreOwner | undefined): string => {
+export const claudeStoreOf = async (workspaceRoot: string, historyRoot: string, entry: StoreOwner | undefined): Promise<string> => {
     if (entry?.identity.areas !== undefined) {
         return sessionsDir(historyRoot, entry.id);
     }
     const jailed = entry !== undefined && isConversationId(entry.id) ? jailStoreDir(historyRoot, entry.id) : undefined;
-    return jailed !== undefined && existsSync(jailed) ? jailed : sharedClaudeStore(workspaceRoot);
+    return jailed !== undefined && (await pathExists(jailed)) ? jailed : sharedClaudeStore(workspaceRoot);
 };
 
 export const linkClaudeState = async (workspaceRoot: string, home = homedir()): Promise<void> => {

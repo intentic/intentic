@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, readlink, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { BrowserConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
@@ -82,7 +82,7 @@ const setAsidePasskeySuffixes = async (root: string, owner: string): Promise<str
     return names.filter((name) => name.startsWith(`${basename(store)}.corrupt`)).map((name) => name.slice(basename(store).length));
 };
 
-export const hasSession = (root: string, id: string): boolean => existsSync(markerPath(root, id));
+export const hasSession = (root: string, id: string): Promise<boolean> => pathExists(markerPath(root, id));
 
 // Drops an empty marker beside the profile dir; ensures the parent dir exists first.
 export const markConnected = async (root: string, id: string): Promise<void> => {

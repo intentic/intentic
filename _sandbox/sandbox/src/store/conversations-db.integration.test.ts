@@ -20,7 +20,7 @@ test("a snapshot carries every row, and adopting it replaces a conversation of t
     await sqliteTurnJournal(source).recordFire(queued("there-2"));
     const scratch = mkdtempSync(join(tmpdir(), "conversations-snapshot-"));
     const snapshot = join(scratch, "snapshot.db");
-    source.snapshot(snapshot);
+    await source.snapshot(snapshot);
 
     const target = openConversationsDb(conversationsDbPath(historyRoot()));
     const targetAgents = sqliteAgentsStore(target);
@@ -36,7 +36,7 @@ test("a snapshot carries every row, and adopting it replaces a conversation of t
     ]);
     await sqliteTurnCheckpoints(target).record("moved", 9, { kind: "tree", snapshot: "s-9" });
     await sqliteTurnJournal(target).recordFire(queued("here"));
-    expect(target.adopt(snapshot)).toEqual(["moved", "only-there"]);
+    expect(await target.adopt(snapshot)).toEqual(["moved", "only-there"]);
 
     expect(
         targetAgents
@@ -53,7 +53,7 @@ test("a snapshot carries every row, and adopting it replaces a conversation of t
     expect(readdirSync(scratch)).toEqual(["snapshot.db"]);
 });
 
-test("an arrival from a build whose columns sit in another order lands by column name", () => {
+test("an arrival from a build whose columns sit in another order lands by column name", async () => {
     const root = historyRoot();
     const target = openConversationsDb(conversationsDbPath(root));
     // A source database laid out as another build might have: the same columns, a different order, an extra one.
@@ -69,7 +69,7 @@ test("an arrival from a build whose columns sit in another order lands by column
     arrived.prepare("INSERT INTO conversation (record, id, extra) VALUES (?, ?, ?)").run(JSON.stringify(entry), "reordered", "from a newer build");
     arrived.close();
 
-    expect(target.adopt(join(scratch, "arrived.db"))).toEqual(["reordered"]);
+    expect(await target.adopt(join(scratch, "arrived.db"))).toEqual(["reordered"]);
     expect(target.db.prepare("SELECT id FROM conversation").all()).toEqual([{ id: "reordered" }]);
 });
 

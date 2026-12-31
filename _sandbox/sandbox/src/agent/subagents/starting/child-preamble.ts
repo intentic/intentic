@@ -1,5 +1,4 @@
-import { readdirSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { insideRel } from "@intentic/base/contained";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -175,11 +174,14 @@ export const childArtifactsDir = (childId: string): string => statePath(WORKSPAC
 
 // The repositories one folder below the root whose own instruction file the turn was not given: what a child working in
 // one of them would otherwise not know it has to read. One folder deep only, where a workspace keeps its repositories.
-const instructionFilesBelow = (root: string, kept: readonly string[], file: string): string[] => {
+const instructionFilesBelow = async (root: string, kept: readonly string[], file: string): Promise<string[]> => {
     try {
-        return readdirSync(root, { withFileTypes: true })
-            .filter((dirent) => dirent.isDirectory() && !dirent.name.startsWith(".") && !NOT_REPOS.has(dirent.name))
-            .filter((dirent) => readdirSync(join(root, dirent.name)).includes(file))
+        const folders = (await readdir(root, { withFileTypes: true })).filter(
+            (dirent) => dirent.isDirectory() && !dirent.name.startsWith(".") && !NOT_REPOS.has(dirent.name),
+        );
+        const held = await Promise.all(folders.map(async (dirent) => (await readdir(join(root, dirent.name))).includes(file)));
+        return folders
+            .filter((_, index) => held[index] === true)
             .map((dirent) => `${dirent.name}/${file}`)
             .filter((path) => !kept.includes(path))
             .toSorted();
@@ -190,20 +192,14 @@ const instructionFilesBelow = (root: string, kept: readonly string[], file: stri
 };
 
 // Whether a CLAUDE.md sits on the turn's path or at a repository's top: only then is there one for Claude Code to load.
-const claudeMdNear = (root: string, start: string): boolean => {
+const claudeMdNear = async (root: string, start: string): Promise<boolean> => {
     // A start outside the root reads from the root alone, as the turn's own instructions do (workspace-memory.ts).
     const rel = insideRel(root, start) ?? "";
     const path = rel === "" ? [] : rel.split("/");
     const folders = [root, ...path.map((_, index) => join(root, ...path.slice(0, index + 1)))];
-    const has = (folder: string): boolean => {
-        try {
-            return readdirSync(folder).includes("CLAUDE.md");
-        } catch {
-            // a folder that cannot be read holds nothing the note could name
-            return false;
-        }
-    };
-    return folders.some(has) || instructionFilesBelow(root, [], "CLAUDE.md").length > 0;
+    // a folder that cannot be read holds nothing the note could name
+    const has = (folder: string): Promise<boolean> => readdir(folder).then((names) => names.includes("CLAUDE.md"), () => false);
+    return (await Promise.all(folders.map(has))).includes(true) || (await instructionFilesBelow(root, [], "CLAUDE.md")).length > 0;
 };
 
 // Its record once its checkout is composed (land-target.ts recordedTargetOf); before that, which is its first turn's
@@ -280,7 +276,7 @@ export interface ChildPreambleDeps {
     readonly inFlight?: Pick<FilesInFlight, "pathsOf"> | undefined;
     // The standing-instruction files a turn starting at `cwd` is told (agent/prompt/workspace-memory.ts), passed in by
     // the turn's plan: a value import of agent/prompt from here would close agent/subagents -> prompt -> run -> subagents.
-    readonly memoryFiles: (at: { readonly root: string; readonly cwd: string }) => MemoryFiles;
+    readonly memoryFiles: (at: { readonly root: string; readonly cwd: string }) => Promise<MemoryFiles>;
 }
 
 /** The turn as its plan reads it. */
@@ -314,13 +310,15 @@ export const childNoteFor = async (deps: ChildPreambleDeps, turn: ChildTurn): Pr
     if (childId === undefined || kid === undefined || parentId === undefined || !opensWithBrief(kid, turn) || (kid.briefRead === true && turn.sessionId !== undefined)) {
         return undefined;
     }
-    const kept = deps.memoryFiles({ root: turn.root, cwd: turn.start }).kept;
+    const { kept } = await deps.memoryFiles({ root: turn.root, cwd: turn.start });
+    const notGiven = await instructionFilesBelow(turn.root, kept, MEMORY_FILE);
+    const claudeMd = turn.runtime === "claude-code" && (await claudeMdNear(turn.root, turn.start));
     const siblings = siblingsOf(deps, childId, parentId);
     const text = childPreambleText({
         childId,
         parentId,
-        memory: { kept, notGiven: instructionFilesBelow(turn.root, kept, MEMORY_FILE) },
-        claudeMd: turn.runtime === "claude-code" && claudeMdNear(turn.root, turn.start),
+        memory: { kept, notGiven },
+        claudeMd,
         planMode: turn.runtime === "claude-code",
         landing: landingOf(deps.agents, childId, parentId),
         artifacts: asksForEvidence(kid.spec.prompt) ? childArtifactsDir(childId) : undefined,

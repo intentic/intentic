@@ -178,6 +178,8 @@ export const conversationsKind = (deps: ConversationsKindDeps): CopyKind => {
             try {
                 await mkdir(scratch, { recursive: true, mode: 0o700 });
                 const snapshot = join(scratch, "conversations.db");
+                // Read from the file, which holds what memory does only once it is flushed.
+                await conversationsDb.flushed();
                 await threads.snapshot(
                     conversationsDbPath(historyRoot),
                     snapshot,
@@ -258,7 +260,7 @@ export const conversationsKind = (deps: ConversationsKindDeps): CopyKind => {
             const missing = landing.filter(({ as }) => deps.agents.entry(as) === undefined);
             if (missing.length > 0) {
                 await threads.land(rows, missing, `Assistant on ${from}`);
-                deps.agents.adopted(conversationsDb.adopt(rows));
+                await conversationsDb.adopt(rows, (ids) => deps.agents.adopted(ids));
             }
             await writeFileAtomic(
                 join(kept, "landed"),

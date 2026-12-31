@@ -9,9 +9,9 @@ import type { Logger } from "pino";
 import type { Config } from "../../env.config.js";
 import { version } from "../../version.js";
 import { callIngress, type IngressAnswer } from "../platform-client.js";
-import { readTakeoverNow, removeTakeover } from "../standby/standby.js";
+import { readTakeover, removeTakeover } from "../standby/standby.js";
 import { opt } from "../../opt.js";
-import { readFirstTurnNow } from "../activation/first-turn.js";
+import { readFirstTurn } from "../activation/first-turn.js";
 
 // Registration with the platform: tells it this sandbox's public URL at boot, then again every hour while it runs, as its
 // heartbeat (the browser's own SSE probe is still what says it is reachable). Authenticated by the connect token, the
@@ -230,10 +230,10 @@ const announceOnce = async (
     { config, logger, listeners, body }: { config: Config; logger: Logger; listeners: AnnounceListeners; body: AnnounceBody },
     signal: AbortSignal,
 ): Promise<AnnounceState> => {
-    // A daemon with no history volume (a headless run's) has neither to send.
     const historyRoot = config.historyRoot;
-    const takeover = readTakeoverNow(historyRoot);
-    const input: AnnounceBody = { ...body, ...opt("firstTurnAt", readFirstTurnNow(historyRoot)), ...opt("takeover", takeover) };
+    // A daemon with no history volume (a headless run's) has neither to send.
+    const [takeover, firstTurnAt] = historyRoot === "" ? [] : await Promise.all([readTakeover(historyRoot), readFirstTurn(historyRoot)]);
+    const input: AnnounceBody = { ...body, ...opt("firstTurnAt", firstTurnAt), ...opt("takeover", takeover) };
     let answer: IngressAnswer<IngressOutput<"announce">>;
     try {
         answer = await callIngress(config, { route: "announce", input, signal });

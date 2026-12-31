@@ -10,7 +10,7 @@ import type { ParentSubagentAnswer, ParentSubagentCall, ToolArgs } from "../../.
 import { CONVERSATION_HEADER, TURN_PROOF_HEADER, turnProof } from "../../../seams/workload-stamp.js";
 import { armSupervisor, type ChildSupervisor } from "../children.js";
 import { childrenRawRoutes } from "../children.routes.js";
-import { openBackgroundJob } from "../../tools/jobs/background-jobs.js";
+import { openJobNow } from "../../tools/jobs/background-jobs.testing.js";
 
 // The shell's door onto the child-agent engine: who it takes a call from, what it hands the supervisor, and, on a runner,
 // that it hands it to the parent.
@@ -86,7 +86,7 @@ test("hands the supervisor what the body names, and refuses half a move rather t
 
 test("cancel stops what it names: a subagent, or a background command by its ID", async () => {
     const { calls, ask, actors } = door();
-    const job = openBackgroundJob({ conversationId: PARENT, profile: {}, conversations: actors }, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-dev" });
+    const job = openJobNow({ conversationId: PARENT, profile: {}, conversations: actors }, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-dev" });
     try {
         expect(await ask("cancel", { child: job?.id })).toMatchObject({ status: 200, said: { ok: true, outcome: "stopped" } });
         expect(calls).toEqual([]);

@@ -1,7 +1,7 @@
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { JOBS, jobFinished, stopBackgroundJob } from "./background-jobs.js";
 import { OUTPUT_FILE, STOP_REASON_FILE } from "./job-files.js";
-import { appendRunFile, runFileThere, writeRunFile } from "./run-files.js";
+import { inRunDir } from "./run-files.js";
 
 /* WHY A JOB WAS STOPPED (2026-11-17, the shinobi-society audit). Claude Code's CLI stops a background command by itself
    at its own time limit (about two hours) or when memory runs short, and the job then ended on a bare exit 143, the code
@@ -34,14 +34,16 @@ export const cliStopSentence = (ranMs: number, summary?: string): string => {
 };
 
 /** Written once per job, first reason wins; its output says it once too, so a tail read of it explains the 143. */
-export const markJobStopped = (dir: string, sentence: string): boolean => {
-    if (runFileThere(dir, STOP_REASON_FILE)) {
-        return false;
-    }
+export const markJobStopped = async (dir: string, sentence: string): Promise<boolean> => {
     try {
-        writeRunFile(dir, STOP_REASON_FILE, `${sentence}\n`);
-        appendRunFile(dir, OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
-        return true;
+        return await inRunDir(dir, async (run) => {
+            if (await run.there(STOP_REASON_FILE)) {
+                return false;
+            }
+            await run.write(STOP_REASON_FILE, `${sentence}\n`);
+            await run.append(OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
+            return true;
+        });
     } catch {
         // a capture dir the tmp sweep already took has no ending left to mark.
         return false;
@@ -72,6 +74,7 @@ export const endJobTheCliStopped = (
     if (record === undefined || record.fate !== undefined || record.kept !== undefined || jobFinished(record.job)) {
         return undefined;
     }
-    markJobStopped(record.job.dir, cliStopSentence(now - record.job.startedAt, summary));
+    // Not awaited, so the job is being stopped from this step on; the stop waits for it before it ends anything.
+    void markJobStopped(record.job.dir, cliStopSentence(now - record.job.startedAt, summary));
     return stopBackgroundJob(actors, record.job, "agent");
 };

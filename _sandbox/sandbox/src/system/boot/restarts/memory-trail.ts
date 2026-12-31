@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
@@ -22,9 +23,9 @@ import { RESOURCE_METRICS_FILE } from "../../resources/resource-metrics.js";
    (boot-marker.ts files the post-mortem on the restart record as it claims the exit marker), so each read is bounded:
    only the newest TAIL_BYTES of a file, and the rotated `<file>.1` before it, are read. A line a kill tore mid-write is
    skipped by parseLines; a file that is not there is an empty trail; one that cannot be read is an empty trail with the
-   reason, for the post-mortem to say. The same reader serves the running daemon where it asks what was killed around a
-   runtime's death (agent/run/turn/holds/memory-kill.ts recentMemoryKills), with a smaller tail: one reader, so the boot
-   and the daemon read the same lines of the same files the same way. */
+   reason, for the post-mortem to say. A running daemon asks the same of the same files (what was killed around a
+   runtime's death, agent/run/turn/holds/memory-kill.ts recentMemoryKills) through readTrailLive, which reads the same
+   lines the same way and waits for the disk off the event loop. */
 
 // A day of pressure samples at one every few seconds is a few MiB; a post-mortem reaches back one restart chain, so the
 // newest few MiB of each file are what it can use.
@@ -36,10 +37,17 @@ export interface Trail<T> {
     readonly unreadable?: string;
 }
 
+// The whole lines of what was read of a file `size` bytes long: started mid-file, the first line is a fragment.
+const wholeLines = (buffer: Buffer, read: number, size: number): string => {
+    const text = buffer.toString("utf8", 0, read);
+    return size > buffer.length ? text.slice(text.indexOf("\n") + 1) : text;
+};
+
 // The newest `maxBytes` of a file, from the first whole line in them; undefined for a file that is not there.
 const tailOf = (path: string, maxBytes: number): string | undefined => {
     let fd: number;
     try {
+        // allow(daemon-sync-io): boot-only, for the post-mortem the boot marker files before the daemon serves anything
         fd = openSync(path, "r");
     } catch (error) {
         if (errnoCode(error) === "ENOENT") {
@@ -48,40 +56,90 @@ const tailOf = (path: string, maxBytes: number): string | undefined => {
         throw error;
     }
     try {
+        // allow(daemon-sync-io): as above
         const size = fstatSync(fd).size;
         const length = Math.min(size, maxBytes);
         const buffer = Buffer.alloc(length);
         let read = 0;
         while (read < length) {
+            // allow(daemon-sync-io): as above
             const got = readSync(fd, buffer, read, length - read, size - length + read);
             if (got === 0) {
                 break;
             }
             read += got;
         }
-        const text = buffer.toString("utf8", 0, read);
-        // Started mid-file: the first line is a fragment of one before it.
-        return size > length ? text.slice(text.indexOf("\n") + 1) : text;
+        return wholeLines(buffer, read, size);
     } finally {
+        // allow(daemon-sync-io): as above
         closeSync(fd);
     }
 };
 
+const tailOfLive = async (path: string, maxBytes: number): Promise<string | undefined> => {
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+        handle = await open(path, "r");
+    } catch (error) {
+        if (errnoCode(error) === "ENOENT") {
+            return undefined;
+        }
+        throw error;
+    }
+    try {
+        const { size } = await handle.stat();
+        const length = Math.min(size, maxBytes);
+        const buffer = Buffer.alloc(length);
+        let read = 0;
+        while (read < length) {
+            const { bytesRead } = await handle.read(buffer, read, length - read, size - length + read);
+            if (bytesRead === 0) {
+                break;
+            }
+            read += bytesRead;
+        }
+        return wholeLines(buffer, read, size);
+    } finally {
+        await handle.close();
+    }
+};
+
+const trailNames = (file: string): readonly string[] => [`${file}.1`, file];
+
+const problemOf = (name: string, error: unknown): string => `${name}: ${errnoCode(error) ?? errorMessage(error)}`;
+
+const trailOf = <T>(rows: readonly T[], problems: readonly string[]): Trail<T> =>
+    problems.length === 0 ? { rows } : { rows, unreadable: problems.join("; ") };
+
 /**
  * The rows of `<file>.1` then `<file>` under `logsDir` that parse as `schema`, oldest first, from the newest `tailBytes`
- * of each. Never throws.
+ * of each. Never throws. For the boot's post-mortem, which waits for nothing; a running daemon asks readTrailLive.
  */
-export const readTrail = <T>(logsDir: string, file: string, schema: z.ZodType<T>, tailBytes: number = TAIL_BYTES): Trail<T> => {
+const readTrail = <T>(logsDir: string, file: string, schema: z.ZodType<T>, tailBytes: number = TAIL_BYTES): Trail<T> => {
     const rows: T[] = [];
     const problems: string[] = [];
-    for (const name of [`${file}.1`, file]) {
+    for (const name of trailNames(file)) {
         try {
             rows.push(...parseLines(tailOf(join(logsDir, name), tailBytes) ?? "", schema));
         } catch (error) {
-            problems.push(`${name}: ${errnoCode(error) ?? errorMessage(error)}`);
+            problems.push(problemOf(name, error));
         }
     }
-    return problems.length === 0 ? { rows } : { rows, unreadable: problems.join("; ") };
+    return trailOf(rows, problems);
+};
+
+/** readTrail for a daemon that serves. */
+export const readTrailLive = async <T>(logsDir: string, file: string, schema: z.ZodType<T>, tailBytes: number = TAIL_BYTES): Promise<Trail<T>> => {
+    const rows: T[] = [];
+    const problems: string[] = [];
+    for (const name of trailNames(file)) {
+        try {
+            rows.push(...parseLines((await tailOfLive(join(logsDir, name), tailBytes)) ?? "", schema));
+        } catch (error) {
+            problems.push(problemOf(name, error));
+        }
+    }
+    return trailOf(rows, problems);
 };
 
 /** The three records, as far as the files reach. */

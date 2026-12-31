@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { errnoCode, errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { sizeLabel } from "@intentic/base/format";
-import { writeFileAtomicSync } from "@intentic/base/fs";
+import { writeFileAtomic, writeFileAtomicSync } from "@intentic/base/fs";
 import { type RestartIntent, RestartIntentSchema } from "@intentic/sandbox-contract/schemas/restart-intent";
 import { z } from "zod";
 import type { Logger } from "pino";
@@ -77,6 +77,7 @@ type ReportRead = { readonly report?: z.infer<typeof ReportOnDisk>; readonly sig
 const readReport = (path: string): ReportRead => {
     let text: string;
     try {
+        // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
         text = readFileSync(path, "utf8");
     } catch {
         return { signal: false };
@@ -99,6 +100,7 @@ const eventOf = (report: z.infer<typeof ReportOnDisk>): string | undefined => {
 const fatalReports = (dir: string, pid: number, startedAt: number): FatalReports => {
     let named: string[];
     try {
+        // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
         named = readdirSync(dir).filter((name) => REPORT_NAME.exec(name)?.[1] === String(pid));
     } catch {
         return { names: [] };
@@ -177,6 +179,7 @@ const tmpCleared = (previous: ExitMarker | undefined, tmpMarker: string): boolea
     if (previous?.containerStartTicks === undefined) {
         return undefined;
     }
+    // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
     return !existsSync(tmpMarker);
 };
 
@@ -254,6 +257,7 @@ const reportPreviousRun = (logsDir: string, logger: Logger, previous: ExitMarker
         logger.info(fields, message);
     }
     try {
+        // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
         mkdirSync(logsDir, { recursive: true });
         appendRestart(logsDir, { at: new Date(now).toISOString(), boot: { pid: process.pid, version: build.version, ...opt("commit", build.commit) }, previous: run });
         removeRestartIntent(logsDir);
@@ -288,6 +292,7 @@ export const claimBootMarker = (
     try {
         // Only that it is there is ever read (tmpCleared), so one the previous run left stands as it is. Made exclusively:
         // /tmp is the agents' too, and a link planted at the name fails this write instead of aiming root's write elsewhere.
+        // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
         writeFileSync(tmpMarker, String(process.pid), { flag: "wx", mode: 0o644 });
     } catch (error) {
         // Without it the next boot cannot tell whether /tmp was emptied, and says nothing about it.
@@ -297,7 +302,9 @@ export const claimBootMarker = (
     }
     const write = (marker: ExitMarker): void => {
         try {
+            // allow(daemon-sync-io): at boot, in the exit hook, where nothing can be awaited, and as the machine is suspended, which must find it written
             mkdirSync(logsDir, { recursive: true });
+            // allow(daemon-sync-io): as above
             writeFileAtomicSync(path, JSON.stringify(marker));
         } catch {
             // Best-effort: a failed write is not surfaced.
@@ -336,16 +343,24 @@ export const claimBootMarker = (
     };
 };
 
-/**
- * Writes the intent, replacing any earlier one; synchronous, as a stop may follow at once. Held to the contract's
- * RestartIntentSchema on the way out, so a writer that names an initiator or an action the readers do not have fails
- * here, naming it, instead of leaving a file the next boot reads as someone unknown.
- */
-export const writeRestartIntent = (logsDir: string, intent: Omit<RestartIntent, "at"> & { readonly at?: string }): void => {
-    const body = RestartIntentSchema.parse({ ...intent, at: intent.at ?? new Date().toISOString() });
+type WrittenIntent = Omit<RestartIntent, "at"> & { readonly at?: string };
+
+// Held to the contract's RestartIntentSchema on the way out, so a writer that names an initiator or an action the
+// readers do not have fails here, naming it, instead of leaving a file the next boot reads as someone unknown.
+const intentText = (intent: WrittenIntent): string => `${JSON.stringify(RestartIntentSchema.parse({ ...intent, at: intent.at ?? new Date().toISOString() }))}\n`;
+
+/** Writes the intent, replacing any earlier one; synchronous, for the stop already under way (daemon-stop.ts). */
+export const writeRestartIntent = (logsDir: string, intent: WrittenIntent): void => {
+    const text = intentText(intent);
+    // allow(daemon-sync-io): the stop's first step; a kill can cut whatever follows it short, and this file must be down by then
     mkdirSync(logsDir, { recursive: true });
-    writeFileAtomicSync(join(logsDir, RESTART_INTENT_FILE), `${JSON.stringify(body)}\n`);
+    // allow(daemon-sync-io): as above
+    writeFileAtomicSync(join(logsDir, RESTART_INTENT_FILE), text);
 };
+
+/** The same for a restart only asked for so far, while the daemon still serves: await it before asking for the restart. */
+export const fileRestartIntent = async (logsDir: string, intent: WrittenIntent): Promise<void> =>
+    await writeFileAtomic(join(logsDir, RESTART_INTENT_FILE), intentText(intent));
 
 /**
  * Appends one boot's record, keeping the newest RESTARTS_KEPT. Synchronous, as the boot marker is: claimBootMarker files
@@ -355,6 +370,7 @@ const appendRestart = (logsDir: string, record: RestartRecord): void => {
     const path = join(logsDir, RESTARTS_FILE);
     let kept: string[] = [];
     try {
+        // allow(daemon-sync-io): boot-only, inside the marker claim, before the daemon serves anything
         kept = readFileSync(path, "utf8")
             .split("\n")
             .filter((line) => line !== "")
@@ -363,5 +379,6 @@ const appendRestart = (logsDir: string, record: RestartRecord): void => {
         // None yet is the first record; anything else is the caller's to report.
         undefinedIfMissing(error);
     }
+    // allow(daemon-sync-io): boot-only, as the read above
     writeFileAtomicSync(path, `${[...kept, JSON.stringify(record)].join("\n")}\n`);
 };

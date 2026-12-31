@@ -73,7 +73,7 @@ test("only a file of a format that holds folders opens as one, and none past the
     await writeFile(join(root, `real.zip`), `x`);
     await writeFile(join(root, `notes.txt.gz`), `x`);
     await mkdir(join(root, `photos.zip`));
-    expect([`real.zip`, `notes.txt.gz`, `photos.zip`].map((name) => isBrowsableArchiveFile(join(root, name)))).toEqual([true, false, false]);
+    expect(await Promise.all([`real.zip`, `notes.txt.gz`, `photos.zip`].map((name) => isBrowsableArchiveFile(join(root, name))))).toEqual([true, false, false]);
     await expect(unpackedArchiveDir(join(root, `notes.txt.gz`))).rejects.toThrow(/holds no directory/);
     await expect(unpackedArchiveDir(join(root, `real.zip`), { maxBytes: 0 })).rejects.toBeInstanceOf(ArchiveTooLargeError);
 });

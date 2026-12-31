@@ -2,16 +2,20 @@
 // agent's stream waits behind it. A request path that stats, reads or runs a program synchronously (a route handler, a
 // per-tick poll) is how one slow disk or one hung `tmux` becomes a frozen editor. So the daemon's event-loop code may
 // not gain one: a `*Sync` call of node:fs, `execSync`, `execFileSync` and `spawnSync` of node:child_process, and the
-// `*Sync` helpers of @intentic/base/node/fs.
+// `*Sync` helpers of @intentic/base/fs.
 //
 // What is counted is the event loop's code, not every file in src: the modules main.ts reaches by value imports. A worker
 // entry (`*-worker.ts`, started through `siblingModule`, never imported) and what only it reaches run on their own
 // thread and block nothing else, so the graph leaves them out by itself, as it leaves out the suites, their harness
 // (`*.testing.ts`, `tests/`, `harness/`) and build scripts no module imports.
 //
-// Not counted: node:sqlite's `DatabaseSync`. The stores under store/ are synchronous by design (one connection, short
-// transactions on a local file), and the heavy readers already run on worker threads
-// (sessions/search, git/changes/code-counts). zlib and crypto `*Sync` are CPU, not I/O, and are not counted either.
+// Not counted: node:sqlite's `DatabaseSync`. The conversations' database is held in memory and written by a thread of its
+// own (store/memory/), and the heavy readers run on worker threads (sessions/search, git/changes/code-counts). zlib and
+// crypto `*Sync` are CPU, not I/O, and are not counted either. Nor are calls inside the other packages the daemon loads:
+// most of those packages also run as commands of their own, where a synchronous call holds nobody up.
+//
+// Nothing of it is carried any more (2026-12-31: 272 calls became asynchronous or say why they are not), so any finding is
+// the change's own.
 //
 // A sync call that is right where it stands says why at its site: `// allow(daemon-sync-io): <reason>`, e.g. a boot-only
 // read before the server listens, or a shutdown path where the loop has nothing left to serve. Boot-only code is not
@@ -30,7 +34,7 @@ const ENTRY = `${SRC}/main.ts`;
 const BLOCKING = new Map([
     [`node:fs`, (name) => name.endsWith(`Sync`)],
     [`fs`, (name) => name.endsWith(`Sync`)],
-    [`@intentic/base/node/fs`, (name) => name.endsWith(`Sync`)],
+    [`@intentic/base/fs`, (name) => name.endsWith(`Sync`)],
     [`node:child_process`, (name) => name === `execSync` || name === `execFileSync` || name === `spawnSync`],
     [`child_process`, (name) => name === `execSync` || name === `execFileSync` || name === `spawnSync`],
 ]);
@@ -110,7 +114,6 @@ export const rules = [
         // syncCalls reads the comment itself, so a file whose calls are all excused never has the graph read for it.
         allow: false,
         crossFile: true,
-        standing: true,
         // The graph is read only for a file that holds a call it could count: walking it is a second's work.
         find: (text, path, { tree }) => {
             const calls = syncCalls(text);

@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { pathExists } from "@intentic/base/fs";
 import { pollUntil } from "@intentic/base/async";
 import { forkedExec } from "@intentic/base/git";
 import type { CapabilityStatus, DockerConfig } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -260,7 +260,7 @@ export const dockerHandler: CapabilityHandler = {
     async *apply(ctx, id, config) {
         if (await cliMissing()) {
             // /opt/sandbox exists only in a real image, telling a dev run from a core image awaiting rebuild.
-            yield existsSync("/opt/sandbox")
+            yield (await pathExists("/opt/sandbox"))
                 ? {
                       kind: "log" as const,
                       message: `Stored ${id}, this image doesn't carry the Docker Engine yet. Rebuild the sandbox from the Environment entry; the engine installs and starts with the rebuild.`,

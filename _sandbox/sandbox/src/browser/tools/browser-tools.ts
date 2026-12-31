@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
 import { CAPABILITY_KIND_TRAITS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import { stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { errorMessage } from "@intentic/base/errors";
 import { portCandidate } from "../../ports/port-candidate.js";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -244,7 +244,7 @@ const browserRuntime = async (): Promise<BrowserRuntime | undefined> => {
         const { chromium } = await import("playwright");
         const executablePath = chromium.executablePath();
         // executablePath() never throws for a missing browser; existence on disk is the only honest probe.
-        return existsSync(executablePath) ? { cli, executablePath } : undefined;
+        return (await pathExists(executablePath)) ? { cli, executablePath } : undefined;
     } catch {
         // @playwright/mcp or playwright missing: no browser tools, rather than breaking the turn.
         return undefined;

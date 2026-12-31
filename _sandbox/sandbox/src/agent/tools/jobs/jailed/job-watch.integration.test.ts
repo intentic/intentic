@@ -6,7 +6,8 @@ import { opt } from "../../../../opt.js";
 import { checkOptions } from "../../../verification/watch-record.js";
 import { watchCheck } from "../../../verification/watch-check.js";
 import { completionCheck, jobNote } from "../background-adoption.js";
-import { type BackgroundJob, jobFinished, jobStatusPath, openBackgroundJob } from "../background-jobs.js";
+import { type BackgroundJob, jobFinished, jobStatusPath } from "../background-jobs.js";
+import { openJobNow } from "../background-jobs.testing.js";
 import { jobJailOf } from "./jail.js";
 import { alive, hiddenFile, jailRuns, type JailWorld, jailWorld, until } from "./jail-world.testing.js";
 import { mkfifoSync } from "./mkfifo.testing.js";
@@ -30,7 +31,7 @@ const actors = memoryFleet().conversations;
 const jobIn = (anchor: IsolationAnchor, command: string): BackgroundJob => {
     const jail = jobJailOf(anchor, []);
     const seed = { conversationId: "conv-jailed-watch", profile: {}, conversations: actors, ...opt("tmp", anchor.sandbox?.tmp), ...opt("jail", jail) };
-    const job = openBackgroundJob(seed, { command, session: "agent-jailed-watch" });
+    const job = openJobNow(seed, { command, session: "agent-jailed-watch" });
     if (job === undefined) {
         throw new Error("the job dir could not be minted");
     }

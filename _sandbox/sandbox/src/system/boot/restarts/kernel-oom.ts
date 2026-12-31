@@ -108,6 +108,7 @@ const MAX_RECORDS = 100_000;
 const RECORD_BYTES = 16 * 1024;
 
 const readKmsg = (path: string): KernelLog => {
+    // allow(daemon-sync-io): boot-only, for the post-mortem the boot marker files before the daemon serves; the ring is kernel memory
     const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
         const buffer = Buffer.alloc(RECORD_BYTES);
@@ -115,6 +116,7 @@ const readKmsg = (path: string): KernelLog => {
         while (records.length < MAX_RECORDS) {
             let got: number;
             try {
+                // allow(daemon-sync-io): as above, opened so as never to wait for a record
                 got = readSync(fd, buffer, 0, buffer.length, null);
             } catch (error) {
                 const code = errnoCode(error);
@@ -136,6 +138,7 @@ const readKmsg = (path: string): KernelLog => {
         }
         return { lines: kernelLinesOf(records.join("")), source: "kmsg" };
     } finally {
+        // allow(daemon-sync-io): as above
         closeSync(fd);
     }
 };
@@ -161,6 +164,7 @@ export const readKernelLog = (options: { readonly kmsgPath?: string; readonly dm
     }
     try {
         // allow(process-tiers): one dmesg per boot, only where there is no /dev/kmsg, bounded by its 3 s timeout and 16 MiB of output; the post-mortem reads the log synchronously and runCheck cannot.
+        // allow(daemon-sync-io): as above, before the daemon serves anything
         const text = options.dmesg?.() ?? execFileSync("dmesg", [], { encoding: "utf8", timeout: 3000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
         return { lines: kernelLinesOf(text), source: "dmesg" };
     } catch (error) {
@@ -176,6 +180,7 @@ export const epochOfKernel = (bootUs: number, zeroEpochMs: number): number => Ma
 
 const readOptional = (path: string): string | undefined => {
     try {
+        // allow(daemon-sync-io): boot-only, for the post-mortem the boot marker files before the daemon serves; procfs, and one line of /etc
         return readFileSync(path, "utf8");
     } catch {
         // a file this container does not have (no bind-mounted hostname, no procfs) is one source fewer, which containerIdOf weighs

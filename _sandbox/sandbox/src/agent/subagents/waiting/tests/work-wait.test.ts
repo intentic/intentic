@@ -1,7 +1,8 @@
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SteeringQueue } from "../../../checkpoints/agent-steering.js";
-import { type BackgroundJob, noteJobShell, openBackgroundJob } from "../../../tools/jobs/background-jobs.js";
+import { type BackgroundJob, noteJobShell } from "../../../tools/jobs/background-jobs.js";
+import { openJobNow } from "../../../tools/jobs/background-jobs.testing.js";
 import { noteLinkedStanding, noteSpawnedChild, openLinkedChild, openSpawnedChild, resetSubagents, settleSpawnedChild, subagentEndingReporter } from "../../subagents.js";
 import { noteQueuedReport } from "../queued-reports.js";
 import { HEARD_GRACE_MS, waitForChildren, waitForWork, workWaitAnswer } from "../work-wait.js";
@@ -21,7 +22,7 @@ afterEach(() => {
 
 const job = (conversationId: string, shellId: string): BackgroundJob => {
     const toolUseId = `tu-${shellId}`;
-    const opened = openBackgroundJob({ conversationId, profile: {}, conversations: actors }, { command: "pnpm build", session: `agent-${conversationId}`, toolUseId });
+    const opened = openJobNow({ conversationId, profile: {}, conversations: actors }, { command: "pnpm build", session: `agent-${conversationId}`, toolUseId });
     if (opened === undefined) {
         throw new Error("the job dir could not be minted");
     }

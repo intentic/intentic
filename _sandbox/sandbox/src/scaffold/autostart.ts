@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { z } from "zod";
 import type { Services } from "../composition.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -36,9 +37,9 @@ export const autostartKeys = async (root: string): Promise<readonly string[]> =>
     (await readAutostart(root)).map((entry) => appPanelKey(entry.repo, entry.app));
 
 // Returns the `pnpm --filter` target: the app package's real name read from disk, not assumed from a template's scope.
-const packageName = (appDir: string): string | undefined => {
+const packageName = async (appDir: string): Promise<string | undefined> => {
     try {
-        return (JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")) as { name?: string }).name;
+        return (JSON.parse(await readFile(join(appDir, "package.json"), "utf8")) as { name?: string }).name;
     } catch {
         return undefined;
     }
@@ -68,11 +69,11 @@ export const runAutostart = async (services: AutostartDeps, only?: ReadonlySet<s
         }
         const repoDir = join(root, entry.repo);
         const appDir = join(repoDir, "_apps", entry.app);
-        if (!existsSync(appDir)) {
+        if (!(await pathExists(appDir))) {
             skipped.push({ key, why: "its folder is gone" });
             continue;
         }
-        const pkg = packageName(appDir);
+        const pkg = await packageName(appDir);
         if (pkg === undefined) {
             skipped.push({ key, why: "no named package.json" });
             continue;
@@ -81,7 +82,7 @@ export const runAutostart = async (services: AutostartDeps, only?: ReadonlySet<s
             // a handful of apps, started in the order recorded
             await services.processes.start(
                 key,
-                buildAppSpec({ repo: entry.repo, repoDir, pkg, app: entry.app, preview: { dev: entry.dev }, zone, sandboxId }),
+                await buildAppSpec({ repo: entry.repo, repoDir, pkg, app: entry.app, preview: { dev: entry.dev }, zone, sandboxId }),
             );
             started.push(key);
         } catch (error) {

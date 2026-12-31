@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { writeFileAtomicSync } from "@intentic/base/fs";
 import { z } from "zod";
-import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
+import { readJsonMarker, readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
 import type { Logger } from "pino";
 import { processIdentity, type ProcessIdentity, sameProcess } from "@intentic/base/proc-stat";
 
@@ -35,7 +35,10 @@ const claimPath = (home: string): string => join(home, CLAIM_FILE);
 const ContainerClaimSchema = z.object({ pid: z.number(), startTimeTicks: z.number(), workspaceRoot: z.string(), historyRoot: z.string() });
 
 // Who holds the container right now. No parseable claim means none exists yet, and a run is free to take the container.
+// For the boot, before the daemon serves; a running daemon asks claimHolderNow.
 export const claimHolder = (home: string = homedir()): ContainerClaim | undefined => readJsonMarkerSync(claimPath(home), ContainerClaimSchema);
+
+export const claimHolderNow = (home: string = homedir()): Promise<ContainerClaim | undefined> => readJsonMarker(claimPath(home), ContainerClaimSchema);
 
 const sameRoots = (a: DaemonRoots, b: DaemonRoots): boolean => a.workspaceRoot === b.workspaceRoot && a.historyRoot === b.historyRoot;
 
@@ -45,7 +48,7 @@ const liveOwner = async (home: string, roots: DaemonRoots, graceMs: number): Pro
     const deadline = Date.now() + graceMs;
     // allow(product-polling): a predecessor daemon (not our child) exiting has no event in Node (no pidfd); bounded by the grace.
     for (;;) {
-        const claim = claimHolder(home);
+        const claim = await claimHolderNow(home);
         if (claim === undefined || !sameProcess(claim)) {
             return undefined;
         }
@@ -98,6 +101,7 @@ export const claimContainer = async (
     try {
         // Whole or not at all: a daemon starting beside this one must never read a torn claim as no claim and take the
         // container too. The mode is set on every write, so a claim file left wider by an older build is closed again.
+        // allow(daemon-sync-io): boot-only, before the daemon serves anything
         writeFileAtomicSync(claimPath(home), JSON.stringify({ ...identity, ...roots }), 0o600);
     } catch (error) {
         logger.warn({ err: error }, "could not claim this container, not converging session state or ssh hosts onto it");

@@ -32,7 +32,7 @@ export const discoverPanels = async (workspace: WorkspacePaths): Promise<Discove
     const repos = await currentRepos(workspace.root);
     const [rootPlan, ...plans] = await Promise.all([workspace.root, ...repos.map((repo) => join(workspace.root, repo))].map(runPlanOf));
     const found = repos.map((repo, index) => ({ repo, plan: plans[index] }));
-    return rootPlan !== undefined || sandboxTargetsAt(workspace.root).length > 0 ? [{ repo: ROOT_REPO, plan: rootPlan }, ...found] : found;
+    return rootPlan !== undefined || (await sandboxTargetsAt(workspace.root)).length > 0 ? [{ repo: ROOT_REPO, plan: rootPlan }, ...found] : found;
 };
 
 // Groups what runs in the workspace by the repo its directory belongs to: the most specific one holding it, so a repo

@@ -17,11 +17,11 @@ test.each([
     [{ "package.json": "null", "bunfig.toml": "" }, "bun", "bun test"],
 ])("a repo holding %p runs its tests by %p", async (files, runner, command) => {
     const dir = await diskTree(files as Record<string, string>);
-    expect([testRunnerOf(dir), testCommandOf(dir)]).toEqual([runner as ReturnType<typeof testRunnerOf>, command]);
+    expect([await testRunnerOf(dir), await testCommandOf(dir)]).toEqual([runner as Awaited<ReturnType<typeof testRunnerOf>>, command]);
 });
 
 test("a manifest that cannot be read is not taken for one without a script", async () => {
     // A directory where the manifest should be: EISDIR, not missing.
     const dir = await diskTree({ "package.json/": "" });
-    expect(() => testRunnerOf(dir)).toThrow("EISDIR");
+    await expect(testRunnerOf(dir)).rejects.toThrow("EISDIR");
 });

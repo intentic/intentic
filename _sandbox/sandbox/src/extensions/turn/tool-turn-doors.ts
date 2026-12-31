@@ -58,7 +58,7 @@ export interface TurnDoorDeps {
     readonly seedOf: (conversationId: string) => BackgroundJobSeed | undefined;
     // The daemon's own jobs (agent/tools/jobs/daemon/daemon-jobs.ts startDaemonJob, job-lanes.ts createJobLanes), handed
     // in from above, since this layer sits under the agent's.
-    readonly startJob: (seed: BackgroundJobSeed, spec: DaemonJobSpec) => BackgroundJob | undefined;
+    readonly startJob: (seed: BackgroundJobSeed, spec: DaemonJobSpec) => Promise<BackgroundJob | undefined>;
     readonly jobLanes: (most: number) => JobLanes;
 }
 
@@ -298,7 +298,7 @@ const jobDoors = (deps: TurnDoorDeps) => {
         const settled = Promise.withResolvers<void>();
         let running: RunningDaemonJob | undefined;
         const work = jobWork(lane, asked.lane?.key, frames, reported.promise, gone.signal);
-        const filed = deps.startJob(seed, {
+        const filed = await deps.startJob(seed, {
             command: asked.command,
             description: asked.description,
             started: asked.started,

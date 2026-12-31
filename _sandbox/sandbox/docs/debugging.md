@@ -14,7 +14,7 @@ Files are under `/history/logs`; [log-files.ts](../src/logs/log-files.ts) owns t
 
 | File | What it records |
 | --- | --- |
-| `daemon.log` | The daemon's log lines (`message`, not `msg`) |
+| `daemon.log` | The daemon's log lines (`message`, not `msg`); an `event loop stalled` line names the code or the file it stood still in (`caught`) |
 | `perf.jsonl` | Only operations slower than their budget |
 | `perf-rollups.jsonl` | Every operation, summed per 10 minutes |
 | `client.jsonl` | Errors and stalls reported by browsers |

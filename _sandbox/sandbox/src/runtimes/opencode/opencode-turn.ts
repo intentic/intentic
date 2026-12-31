@@ -522,10 +522,15 @@ export const settling = (progress: TurnProgress, shells: number, clock: TurnWatc
  * OpenCode wakes the session with the note naming it, which the turn stays HAND_BACK_MS to read. True when nothing could
  * be asked back, and the turn ends.
  */
-export const backgroundWaitOver = (progress: TurnProgress, clock: TurnWatchdog, release: () => readonly string[], now = Date.now()): boolean => {
+export const backgroundWaitOver = async (
+    progress: TurnProgress,
+    clock: TurnWatchdog,
+    release: () => Promise<readonly string[]>,
+    now = Date.now(),
+): Promise<boolean> => {
     progress.backgroundUntil = undefined;
     progress.backgroundOver = true;
-    if (release().length === 0) {
+    if ((await release()).length === 0) {
         return true;
     }
     progress.followUpUntil = now + HAND_BACK_MS;

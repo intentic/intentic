@@ -49,7 +49,7 @@ export interface AppStateDeps {
     // Free bytes on the store's volume; undefined when it cannot be read.
     readonly freeBytes?: () => Promise<number | undefined>;
     // Why this daemon may not write the store, or undefined when it may; absent, it may.
-    readonly notOwner?: () => string | undefined;
+    readonly notOwner?: () => Promise<string | undefined>;
 }
 
 export interface AppState {
@@ -187,8 +187,8 @@ const serialQueue = (): (<T>(run: () => Promise<T>) => Promise<T>) => {
 };
 
 // Throws when this daemon may not write the store (`AppStateDeps.notOwner`).
-const ownedBy = (notOwner: () => string | undefined): void => {
-    const refused = notOwner();
+const ownedBy = async (notOwner: () => Promise<string | undefined>): Promise<void> => {
+    const refused = await notOwner();
     if (refused !== undefined) {
         throw new AppStateNotOwner(refused);
     }
@@ -226,7 +226,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
     const policy = deps.policy ?? DEFAULT_RETENTION;
     const openFiles = deps.openFiles ?? readOpenFiles;
     const freeBytes = deps.freeBytes ?? (() => volumeFree(store));
-    const notOwner = deps.notOwner ?? (() => undefined);
+    const notOwner = deps.notOwner ?? (async () => undefined);
     let manifests: SnapshotManifest[] | undefined;
     let lastFailure: { readonly at: number; readonly message: string } | undefined;
     let turnCapture: Promise<AppStateTakeResult> | undefined;
@@ -235,7 +235,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
 
     const loaded = async (): Promise<SnapshotManifest[]> => {
         // A daemon that does not own the store reads it as it stands, and neither clears nor caches what the owner moves.
-        if (notOwner() !== undefined) {
+        if ((await notOwner()) !== undefined) {
             return readManifests(store);
         }
         if (manifests === undefined) {
@@ -247,7 +247,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
     };
 
     const captureNow = async (trigger: AppStateTrigger, extra: { readonly note?: string; readonly conversationId?: string }): Promise<AppStateTakeResult> => {
-        ownedBy(notOwner);
+        await ownedBy(notOwner);
         const held = await loaded();
         const free = await freeBytes();
         if (free !== undefined && free < MIN_FREE_BYTES) {
@@ -292,7 +292,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
     const take: AppState["take"] = (trigger, extra) => exclusive(() => capture(trigger, extra));
 
     const beforeTurn: AppState["beforeTurn"] = async (conversationId) => {
-        if (notOwner() !== undefined) {
+        if ((await notOwner()) !== undefined) {
             return;
         }
         // A capture already waiting or running for another turn started no earlier than this one: it serves both.
@@ -306,7 +306,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
 
     const restore: AppState["restore"] = (input) =>
         exclusive(async () => {
-            ownedBy(notOwner);
+            await ownedBy(notOwner);
             return restoreFrom({ store, specs, logger, openFiles, held: await loaded(), safetySnapshot: (note) => capture("restore", { note }) }, input);
         });
 

@@ -6,7 +6,8 @@ import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import type { ConversationActors } from "../../../../conversations/actor/conversation-actors.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
-import { fileOverrunCommand, noteJobShell, openBackgroundJob } from "../../../tools/jobs/background-jobs.js";
+import { fileOverrunCommand, noteJobShell } from "../../../tools/jobs/background-jobs.js";
+import { openJobNow } from "../../../tools/jobs/background-jobs.testing.js";
 import type { ChildSpawnAsk, ChildSupervisor } from "../../children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../subagents.js";
 import { answer, move } from "../moves.js";
@@ -170,7 +171,7 @@ const filed = <T>(job: T | undefined): T => {
 test("wait on both a command and a child returns both endings, and `until` as a pattern takes one command only", async () => {
     const { conversations } = memoryFleet();
     const call = await caller({ conversations });
-    const job = filed(openBackgroundJob({ conversationId: "parent", profile: {}, conversations }, { command: "build", session: "agent-parent", toolUseId: "build-call" }));
+    const job = filed(openJobNow({ conversationId: "parent", profile: {}, conversations }, { command: "build", session: "agent-parent", toolUseId: "build-call" }));
     try {
         noteJobShell(conversations, "build-call", "bash-build");
         writeFileSync(join(job.dir, "out"), "vite v6\n  Local: http://localhost:5173/\n");
@@ -200,7 +201,7 @@ test("stop ends a background job by the sandbox's id or by the CLI's, and says w
     writeFileSync(join(ran, "cmd"), "npx eslint src\n");
     writeFileSync(join(ran, "out"), "Need to install the following packages\n");
     const overran = filed(fileOverrunCommand(seed, { dir: ran, command: "npx eslint src", session: "agent-s", description: undefined, toolUseId: "tu-over", startedAt: Date.now() }));
-    const backgrounded = filed(openBackgroundJob(seed, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-bg" }));
+    const backgrounded = filed(openJobNow(seed, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-bg" }));
     noteJobShell(conversations, "tu-bg", "bdev1");
     const stop = (target: string): Promise<unknown> => call("stop", { target });
     // No pane ran either here, so each end is written down on its runner's behalf, with a SIGTERM's code.
@@ -229,7 +230,7 @@ test("stop ends what its target names: a command, a subagent, or a fan-out's run
         return answer({ ok: true });
     });
     const call = await caller({ conversations, children, more: [fanoutStop] });
-    const job = filed(openBackgroundJob({ conversationId: "parent", profile: {}, conversations }, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-dev" }));
+    const job = filed(openJobNow({ conversationId: "parent", profile: {}, conversations }, { command: "pnpm dev", session: "agent-s", toolUseId: "tu-dev" }));
     try {
         expect(await call("stop", { target: job.id })).toMatchObject({ ok: true, outcome: "stopped", job: { id: job.id } });
         expect(made).toEqual([]);

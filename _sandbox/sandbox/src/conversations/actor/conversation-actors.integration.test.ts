@@ -21,11 +21,11 @@ import {
     type BackgroundJob,
     ENDINGS_KEPT,
     jobStatusPath,
-    openBackgroundJob,
     runningJobsOf,
     settledBackgroundJobs,
     sweepJobEnds,
 } from "../../agent/tools/jobs/background-jobs.js";
+import { openJobNow } from "../../agent/tools/jobs/background-jobs.testing.js";
 import { memoryWatchJournal } from "../../store/journals/watch-journal.js";
 import {
     armWatcher,
@@ -866,7 +866,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
             name: "job",
             weight: 2,
             run: async (id) => {
-                const job = openBackgroundJob(
+                const job = openJobNow(
                     { conversationId: id, profile: {}, conversations: fleet.conversations },
                     { command: "pnpm build", session: `agent-${id}` },
                 );

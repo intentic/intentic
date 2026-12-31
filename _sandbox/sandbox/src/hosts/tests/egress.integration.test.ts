@@ -123,15 +123,15 @@ describe("a command grant on the sandbox's own machine", () => {
     });
 });
 
-test("an agent is told of the fence only while ic says it is enforced", () => {
+test("an agent is told of the fence only while ic says it is enforced", async () => {
     const dir = mkdtempSync(join(tmpdir(), "egress-"));
     const file = join(dir, "egress.json");
-    expect(readEgressFenced(file)).toBe(false);
+    expect(await readEgressFenced(file)).toBe(false);
     const status = { policy: { profile: "internet-only", allow: [] }, revision: "3", effectiveProfile: "internet-only", neverAllow: [], state: "enforced", blocked: [] };
     writeFileSync(file, JSON.stringify(status));
-    expect(readEgressFenced(file)).toBe(true);
+    expect(await readEgressFenced(file)).toBe(true);
     writeFileSync(file, JSON.stringify({ ...status, state: "pending" }));
-    expect(readEgressFenced(file)).toBe(false);
+    expect(await readEgressFenced(file)).toBe(false);
     writeFileSync(file, "not json");
-    expect(readEgressFenced(file)).toBe(false);
+    expect(await readEgressFenced(file)).toBe(false);
 });

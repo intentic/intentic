@@ -51,7 +51,7 @@ const continueOnto = async (chosen: HandoffMode) => {
     const plain = routeServices({});
     const deps = routeServices({
         ...recorded.overrides,
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: () => store }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { sessionStore: async () => store }),
         transcripts: { ...plain.transcripts, read: async () => ROWS },
         async *agent(request): AsyncGenerator<AgentEvent> {
             sessions.push(request.spec.sessionId);

@@ -1,4 +1,5 @@
-import { closeSync, constants, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
+import { constants } from "node:fs";
+import { mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 // Where `{{secret:NAME|file}}` puts a value: a private file in the run root the command's own process reads its command
@@ -19,32 +20,36 @@ const SAFE_PATH = /^[A-Za-z0-9_./-]+$/u;
 
 // Written through the directory as opened, never through a link at either name: in a fenced turn the run root belongs to
 // the sandbox's user, who could otherwise swap the fresh directory or plant a link where the value is about to go.
-const writePrivate = (dir: string, name: string, content: string): void => {
-    const at = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+const writePrivate = async (dir: string, name: string, content: string): Promise<void> => {
+    const at = await open(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try {
-        const fd = openSync(`/proc/self/fd/${String(at)}/${name}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        const file = await open(
+            `/proc/self/fd/${String(at.fd)}/${name}`,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+            0o600,
+        );
         try {
-            writeSync(fd, content);
+            await file.writeFile(content);
         } finally {
-            closeSync(fd);
+            await file.close();
         }
     } finally {
-        closeSync(at);
+        await at.close();
     }
 };
 
-const remove = (dir: string): void => {
+const remove = async (dir: string): Promise<void> => {
     try {
-        rmSync(dir, { recursive: true, force: true });
+        await rm(dir, { recursive: true, force: true });
     } catch {
         // a file already gone, or a root no longer mounted, has nothing left to remove.
     }
 };
 
-const sweep = (root: string, now: number): void => {
+const sweep = async (root: string, now: number): Promise<void> => {
     let names: string[];
     try {
-        names = readdirSync(root).filter((name) => name.startsWith(PREFIX));
+        names = (await readdir(root)).filter((name) => name.startsWith(PREFIX));
     } catch {
         // an unreadable root has nothing this module can clear; the write below says why it failed.
         return;
@@ -52,8 +57,8 @@ const sweep = (root: string, now: number): void => {
     for (const name of names) {
         const dir = join(root, name);
         try {
-            if (now - statSync(dir).mtimeMs > FILE_TTL_MS) {
-                remove(dir);
+            if (now - (await stat(dir)).mtimeMs > FILE_TTL_MS) {
+                await remove(dir);
             }
         } catch {
             // one gone between the listing and the stat is the outcome the sweep wanted.
@@ -62,15 +67,15 @@ const sweep = (root: string, now: number): void => {
 };
 
 /** Writes `value` byte for byte to a fresh private file under `root`, and answers its path. */
-export const writeSecretFile = (root: string, value: string, now = Date.now()): string => {
-    sweep(root, now);
-    const dir = mkdtempSync(join(root, PREFIX));
+export const writeSecretFile = async (root: string, value: string, now = Date.now()): Promise<string> => {
+    await sweep(root, now);
+    const dir = await mkdtemp(join(root, PREFIX));
     const path = join(dir, VALUE);
     if (!SAFE_PATH.test(path)) {
-        remove(dir);
+        await remove(dir);
         throw new Error(`the run directory's path (${root}) has characters a command cannot carry unquoted`);
     }
-    writePrivate(dir, VALUE, value);
-    setTimeout(() => remove(dir), FILE_TTL_MS).unref();
+    await writePrivate(dir, VALUE, value);
+    setTimeout(() => void remove(dir), FILE_TTL_MS).unref();
     return path;
 };

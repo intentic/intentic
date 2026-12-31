@@ -295,7 +295,7 @@ describe("app-state snapshots on disk", () => {
     test("a daemon that does not own the store lists it, takes nothing before its turns, and refuses take and restore", async () => {
         const { snapshot } = await appState.take("manual");
         await write(join(store, "incoming", "half-built"), "the owner's capture in progress");
-        const guest = createAppState({ store, specs, logger, openFiles: async () => [], notOwner: () => "a guest" });
+        const guest = createAppState({ store, specs, logger, openFiles: async () => [], notOwner: async () => "a guest" });
         await write(join(config, "app", "settings.ini"), "changed");
         await guest.beforeTurn("g");
         expect((await guest.list()).snapshots.map(({ id }) => id)).toEqual([snapshot.id]);

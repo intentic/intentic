@@ -1,4 +1,5 @@
-import { constants, readFileSync, statSync } from "node:fs";
+import { constants } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { isMissing } from "@intentic/base/errors";
 import { holdsCredentialMaterial } from "@intentic/sandbox-contract/policy/credential-material";
@@ -39,18 +40,18 @@ const resolveNamedFile = (path: string, cwd: string | undefined): string | undef
 };
 
 // The whole judgement, over a file known to exist. Every uncertain answer comes back undefined, not false.
-const judge = (file: string): boolean | undefined => {
+const judge = async (file: string): Promise<boolean | undefined> => {
     try {
-        const stats = statSync(file);
+        const stats = await stat(file);
         // A directory or non-file keeps the class; it has no contents to read but a copy of it still would be one.
         if (!stats.isFile() || stats.size > MAX_BYTES) {
             return undefined;
         }
-        // Opened without waiting: a file swapped for a pipe after the stat ends this read at once instead of holding the
-        // daemon on it. One swapped for a bigger file is caught by the length below. Measuring and reading through one
-        // descriptor would close that window too, but it costs two more sync calls on the daemon's loop and buys nothing
-        // here: the command this judges runs later, so the file can change after the judgement whatever is done inside it.
-        const text = readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NONBLOCK });
+        // Opened without waiting: a file swapped for a pipe after the stat ends this read at once instead of holding a
+        // thread on it. One swapped for a bigger file is caught by the length below. Measuring and reading through one
+        // descriptor would close that window too, but it buys nothing here: the command this judges runs later, so the
+        // file can change after the judgement whatever is done inside it.
+        const text = await readFile(file, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NONBLOCK });
         // A NUL byte means this isn't a text config file (a DER key, a database); not judged rather than cleared.
         return text.includes("\0") || text.length > MAX_BYTES ? undefined : holdsCredentialMaterial(text);
     } catch (error) {
@@ -59,10 +60,33 @@ const judge = (file: string): boolean | undefined => {
     }
 };
 
-// Oracle the command gate hands the classifier (CommandContext.holdsSecret), bound to the turn's cwd.
+// Whether the file a command names holds a credential, bound to the turn's cwd.
 export const createCredentialOracle =
     (cwd?: string) =>
-    (path: string): boolean | undefined => {
+    async (path: string): Promise<boolean | undefined> => {
         const file = resolveNamedFile(path, cwd);
         return file === undefined ? undefined : judge(file);
     };
+
+/**
+ * Runs `classify` with the files it asks about already read (CommandContext.holdsSecret). A classifier cannot wait, so
+ * one that asks about a file is run again with the answer, until it asks about none it was not given; most commands
+ * name no such file and are classified once.
+ */
+export const classifiedWithSecrets = async <T>(cwd: string | undefined, classify: (holdsSecret: (path: string) => boolean | undefined) => T): Promise<T> => {
+    const oracle = createCredentialOracle(cwd);
+    const answers = new Map<string, boolean | undefined>();
+    for (;;) {
+        const unread = new Set<string>();
+        const classified = classify((path) => {
+            if (!answers.has(path)) {
+                unread.add(path);
+            }
+            return answers.get(path);
+        });
+        if (unread.size === 0) {
+            return classified;
+        }
+        await Promise.all([...unread].map(async (path) => answers.set(path, await oracle(path))));
+    }
+};

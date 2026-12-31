@@ -93,6 +93,7 @@ export const failBoot = async (attempt: BootAttempt, error: Error, exit: (code: 
             const failure: BootFailure = { at: Date.now(), version, error: describeBootError(error), step };
             // Synchronous, since the process exits right after; written beside and renamed over, so the host never reads half.
             // Into the history volume as it is: a root that does not exist is no volume a host reads, so none is made for it.
+            // allow(daemon-sync-io): the boot has failed, and the process exits right after
             writeFileAtomicSync(join(attempt.historyRoot, bootFailureDocument.path), `${JSON.stringify(failure, undefined, 2)}\n`);
         } catch (recordError) {
             say("boot: the failure could not be recorded on the history volume", errorMessage(recordError));

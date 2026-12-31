@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { startPeriodic } from "@intentic/base/async";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { SingleFlight, startPeriodic } from "@intentic/base/async";
 import { isMissing } from "@intentic/base/errors";
 import { join } from "node:path";
 import { BROWSER_MEDIA_SOCKET_DIR, type BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
@@ -104,14 +104,17 @@ export interface MediaKey {
 
 // The key castd checks tokens with, made on first use: an existing file is this boot's (an earlier daemon life's,
 // whose castds are still running) and is read, never replaced. The directory is the owner's alone, like netd's run
-// directory it sits in.
-export const ensureMediaKey = (dir: string = CAST_DIR): MediaKey => {
+// directory it sits in. One reading at a time per directory: two that both found no file would each make a key.
+const reading = new SingleFlight<string, MediaKey>();
+export const ensureMediaKey = (dir: string = CAST_DIR): Promise<MediaKey> => reading.run(dir, () => readOrMakeKey(dir));
+
+const readOrMakeKey = async (dir: string): Promise<MediaKey> => {
     const path = join(dir, KEY_FILE);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     // No file yet is the first castd of this boot. Read, not asked about first, so nothing comes between the two.
     let existing: Buffer | undefined;
     try {
-        existing = readFileSync(path);
+        existing = await readFile(path);
     } catch (error) {
         if (!isMissing(error)) {
             throw error;
@@ -122,7 +125,7 @@ export const ensureMediaKey = (dir: string = CAST_DIR): MediaKey => {
     }
     const key = randomBytes(KEY_BYTES);
     // `wx` would refuse a short file left by a crash mid-write; that file is no key anyone holds, so it is replaced.
-    writeFileSync(path, key, { mode: 0o600 });
-    chmodSync(path, 0o600);
+    await writeFile(path, key, { mode: 0o600 });
+    await chmod(path, 0o600);
     return { key, path };
 };

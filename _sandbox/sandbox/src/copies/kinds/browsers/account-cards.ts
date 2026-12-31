@@ -42,10 +42,10 @@ const NAMED = ["mailbox", "exit"] as const;
 export const accountCards = (services: Services): AccountCards => {
     const read = async (keep: (entry: Capability) => boolean): Promise<AccountCard[]> => {
         const [entries, bounds] = await Promise.all([services.capabilities.list(), boundsReader(services)]);
-        return entries
+        const cards = entries
             .filter((entry) => isAccount(entry) && keep(entry))
-            .map((entry) => ({ entry, bounds: bounds("capability", entry.id), connected: hasSession(services.workspace.root, entry.id) }))
-            .toSorted(identityFirst);
+            .map(async (entry) => ({ entry, bounds: bounds("capability", entry.id), connected: await hasSession(services.workspace.root, entry.id) }));
+        return (await Promise.all(cards)).toSorted(identityFirst);
     };
 
     // Without a mailbox or an exit this sandbox does not have, which would refuse the whole card.

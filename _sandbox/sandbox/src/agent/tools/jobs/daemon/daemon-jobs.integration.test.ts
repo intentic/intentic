@@ -19,10 +19,10 @@ afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 const seedOf = (conversationId: string) => ({ conversationId, profile: {}, conversations: actors, tmp: ROOT });
 
 // A job whose work ends when the test says so.
-const controlled = (conversationId: string) => {
+const controlled = async (conversationId: string) => {
     let settle: (end: DaemonJobEnd) => void = () => undefined;
     let aborted: AbortSignal | undefined;
-    const job = startDaemonJob(seedOf(conversationId), {
+    const job = await startDaemonJob(seedOf(conversationId), {
         command: `draw "a fox"`,
         description: "Drawing: a fox",
         started: "Drawing it.",
@@ -43,7 +43,7 @@ const controlled = (conversationId: string) => {
 const output = (dir: string): string => readFileSync(join(dir, "out"), "utf8");
 
 test("a running daemon job reads as a running job, with what it said so far, and the card lists it", async () => {
-    const { job, end } = controlled("conv-daemon-running");
+    const { job, end } = await controlled("conv-daemon-running");
     expect(backgroundJobOf(actors, "conv-daemon-running", job.id)).toBe(job);
     expect(job.session).toBe("");
     expect(actors.state("conv-daemon-running")?.jobs?.map((each) => each.label)).toEqual(["Drawing: a fox"]);
@@ -53,19 +53,19 @@ test("a running daemon job reads as a running job, with what it said so far, and
 });
 
 test("its end is the work's words with status 0, or 1 for a failure, as wait reads them", async () => {
-    const made = controlled("conv-daemon-ends");
+    const made = await controlled("conv-daemon-ends");
     made.end({ ok: true, output: "Made 1 image and saved it:\n- /work/.intentic/records/artifacts/fox.png" });
     await untilFileAppears(jobStatusPath(made.job), 2_000);
     expect(await jobReport(actors, made.job)).toMatchObject({ running: false, exitCode: 0, outputTail: "Made 1 image and saved it:\n- /work/.intentic/records/artifacts/fox.png\n" });
 
-    const refused = controlled("conv-daemon-ends");
+    const refused = await controlled("conv-daemon-ends");
     refused.end({ ok: false, output: "ChatGPT refused on a usage limit." });
     await untilFileAppears(jobStatusPath(refused.job), 2_000);
     expect(await jobReport(actors, refused.job)).toMatchObject({ exitCode: 1, outputTail: "ChatGPT refused on a usage limit.\n" });
 });
 
 test("the runnerless sweep leaves a held job running, however long ago it started", async () => {
-    const { job, end } = controlled("conv-daemon-sweep");
+    const { job, end } = await controlled("conv-daemon-sweep");
     expect(await settleRunnerlessJobs([{ dir: job.dir, startedAt: 0 }])).toEqual([]);
     expect(jobFinished(job)).toBe(false);
     end({ ok: true, output: "done" });
@@ -73,7 +73,7 @@ test("the runnerless sweep leaves a held job running, however long ago it starte
 });
 
 test("a stopped job ends at once, its work is told, and what it answers later is written nowhere", async () => {
-    const { job, end, signal } = controlled("conv-daemon-stop");
+    const { job, end, signal } = await controlled("conv-daemon-stop");
     expect(await stopBackgroundJob(actors, job, "agent")).toBe(true);
     expect(readFileSync(jobStatusPath(job), "utf8").trim()).toBe("143");
     await waitFor(() => expect(signal()?.aborted).toBe(true));
@@ -84,12 +84,12 @@ test("a stopped job ends at once, its work is told, and what it answers later is
 });
 
 test("an end the turn never read wakes it, and one wait handed over does not wake it again", async () => {
-    const unread = controlled("conv-daemon-told");
+    const unread = await controlled("conv-daemon-told");
     unread.end({ ok: true, output: "unread" });
     await untilFileAppears(jobStatusPath(unread.job), 2_000);
     expect(settledBackgroundJobs(actors, "conv-daemon-told").unseen.map((each) => each.id)).toEqual([unread.job.id]);
 
-    const read = controlled("conv-daemon-told");
+    const read = await controlled("conv-daemon-told");
     read.end({ ok: true, output: "read" });
     await untilFileAppears(jobStatusPath(read.job), 2_000);
     await jobReport(actors, read.job);
