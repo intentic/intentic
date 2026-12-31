@@ -35,6 +35,7 @@ const itemFields = {
     title: z.string().describe("Its title, as its author wrote it."),
     url: z.string().describe("Its page on the forge."),
     author: z.string().optional().describe("Who opened it, by login. Absent for a deleted account."),
+    bot: z.literal(true).optional().describe("GitHub says its author is an app, not a person. Absent for a person, and on GitLab, which does not say."),
     association: z
         .string()
         .optional()

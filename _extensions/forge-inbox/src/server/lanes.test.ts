@@ -52,6 +52,10 @@ test(`an issue is anybody's unless it is assigned to somebody else`, () => {
     ]);
 });
 
+test(`an issue an app opened says so`, () => {
+    expect(itemsFrom({ issues: [issue({ bot: true }), issue({ number: 73 })] }).map(({ bot }) => bot)).toEqual([true, undefined]);
+});
+
 test(`a failing pull request is left to the Pipelines run on its own branch and commit, and a merge is offered only where it is ready`, () => {
     const failing = pull({ checks: `failure` });
     const others = [run({ sha: `d`.repeat(40) }), run({ status: `success` }), run({ repo: `web` })];

@@ -79,6 +79,7 @@ export const itemsOf = ({ repo, issues, pulls, runs, fixedBy }: RoundRead): Item
         title: from.title,
         url: from.url,
         author: from.author,
+        bot: from.bot,
         association: from.association,
         parameters: from.parameters,
         own: from.author !== undefined && from.author === repo.login,

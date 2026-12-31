@@ -20,7 +20,7 @@ export type InboxMove = "you" | "agent" | "others";
 
 // How bad it is: danger for a breakage nobody is on, warning for trouble, info for routine. It is also whether the reader's
 // move can wait: `info` is drawn apart as what can, folded on the board and never counted, so nobody's badge stands over a
-// package bump. Say `warning` for what is worse tomorrow.
+// package bump. Say `warning` for what is worse tomorrow, or that another person waits on.
 export type InboxSeverity = "danger" | "warning" | "info";
 
 // The agent on a finding, as the contract's `fixStance` reads its latest attempt.

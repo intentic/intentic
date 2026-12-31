@@ -138,6 +138,7 @@ describe("github", () => {
             4: ["github.account=8 trusted", "github.fork-owner=8 trusted"],
             5: [],
         });
+        expect(listed.pulls.filter(({ bot }) => bot === true).map(({ number }) => number)).toEqual([2]);
     });
 
     it("says why when GitHub answers the query with errors and no repository", async () => {

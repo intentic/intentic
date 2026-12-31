@@ -86,9 +86,15 @@ const failedBump = ({ pull, agent, labels }: Item, owes: Owed): boolean =>
 // dismissed as not real (server/alerts.ts).
 const holed = ({ kind, alerts = [] }: Item, owes: Owed): boolean => kind === `dependabot` && owes === `unowned` && alerts.some(({ severity, dev }) => severity === `critical` && dev !== true);
 
+// Somebody else's issue that nobody has started on (2026-12-31, the owner): they wait for an answer, and unless they may
+// write to the repository no agent starts on it by itself (server/problems.ts), so filed with what can wait it is seen by
+// nobody. Not the reader's own, which is a note to themselves, nor an app's, whose dashboard stays open for good.
+const asked = ({ kind, own, bot }: Item, owes: Owed): boolean => kind === `issue` && owes === `unowned` && !own && bot !== true;
+
 /** How bad an item is, which is also whether it can wait: danger for malware nobody is on; a warning for trouble (a failing
- *  check nobody is on, an agent waiting on an answer, one that gave an issue back, a critical hole in what ships); the resting
- *  tone for the routine (an issue to start on, a review, a merge, a version bump that failed), and where nothing is owed. */
+ *  check nobody is on, an agent waiting on an answer, one that gave an issue back, a critical hole in what ships) and for
+ *  somebody else's issue nobody is on; the resting tone for the routine (the reader's own issue to start on, a review, a
+ *  merge, a version bump that failed), and where nothing is owed. */
 export const severityOf = (item: Item): `danger` | `warning` | `info` => {
     const owes = owedOf(item);
     if (owes === undefined || failedBump(item, owes)) {
@@ -97,11 +103,15 @@ export const severityOf = (item: Item): `danger` | `warning` | `info` => {
     if (item.kind === `malware` && (owes === `unowned` || owes === `handed-back`)) {
         return `danger`;
     }
-    return TROUBLE.has(owes) || holed(item, owes) ? `warning` : `info`;
+    return TROUBLE.has(owes) || holed(item, owes) || asked(item, owes) ? `warning` : `info`;
 };
 
-/** Whether the agent press takes the accent: for trouble only, since it repeats down the list. */
-export const loudPress = (item: Item): boolean => severityOf(item) !== `info` && [`unowned`, `checks`, `handed-back`].includes(owedOf(item) ?? ``);
+/** Whether the agent press takes the accent: for trouble only, since it repeats down the list. Not on an issue nobody has
+ *  started on, whose words are somebody's to read before an agent acts on them. */
+export const loudPress = (item: Item): boolean => {
+    const owes = owedOf(item);
+    return severityOf(item) !== `info` && (owes === `checks` || owes === `handed-back` || (owes === `unowned` && item.kind !== `issue`));
+};
 
 export interface Attention {
     readonly owed: number;

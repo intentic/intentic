@@ -32,6 +32,8 @@ test.each<[string, Item, Owed | undefined]>([
 });
 
 test(`the badge counts what is owed, tells the agents at work apart, and is a warning only for trouble`, () => {
-    expect(attentionOf([anIssue(), aPull(), anIssue({ agent: anAgent(`working`) })])).toEqual({ owed: 2, handled: 1, tone: `info` });
-    expect(attentionOf([anIssue(), aPull({ lane: `checks`, pull: pullFacts({ head: `feat/scrollback` }) })]).tone).toBe(`warning`);
+    const own = anIssue({ own: true });
+    expect(attentionOf([own, aPull(), anIssue({ agent: anAgent(`working`) })])).toEqual({ owed: 2, handled: 1, tone: `info` });
+    expect(attentionOf([anIssue(), aPull()]).tone).toBe(`warning`);
+    expect(attentionOf([own, aPull({ lane: `checks`, pull: pullFacts({ head: `feat/scrollback` }) })]).tone).toBe(`warning`);
 });

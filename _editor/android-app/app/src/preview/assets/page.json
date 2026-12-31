@@ -403,7 +403,7 @@
        },
        {
         "id": "forge-212",
-        "title": "Checkout total shows NaN when a coupon empties the cart",
+        "title": "Try the new price rounding on the invoice page",
         "mark": {
          "glyph": {
           "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"

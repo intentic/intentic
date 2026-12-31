@@ -130,6 +130,7 @@ const issueOf = (project: string, node: z.infer<typeof IssueNodeSchema>, writers
     title: node.title,
     url: node.url,
     ...opt("author", node.author?.login),
+    ...opt("bot", node.author?.kind === "Bot" ? true : undefined),
     ...opt("association", node.authorAssociation ?? undefined),
     labels: (node.labels?.nodes ?? []).flatMap((label) => (label === null ? [] : [label.name])),
     assignees: node.assignees.nodes.flatMap((assignee) => (assignee === null ? [] : [assignee.login])),

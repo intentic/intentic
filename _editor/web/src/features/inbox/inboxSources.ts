@@ -40,9 +40,10 @@ export const inboxRowsOf = (entries: readonly RegisteredSource<InboxSource>[]): 
 
 /**
  * THE READER'S MOVE, AND NOTHING IS LOST BY LEAVING IT (2026-12-31, the owner): what its source calls routine, a package
- * bump to merge or an issue to pick up. There is always one, so counted with a failing main it kept a 1 on the Agents tile for good,
- * and a number that is always there is read by nobody. It is listed apart everywhere (the board's Can wait, the Inbox's
- * section of that name), and nothing counts it.
+ * bump to merge or an issue they wrote down for themselves. There is always one, so counted with a failing main it kept a 1
+ * on the Agents tile for good, and a number that is always there is read by nobody. It is listed apart everywhere (the
+ * board's Can wait, the Inbox's section of that name), and nothing counts it. What somebody else waits on is no routine: an
+ * issue another person opened is trouble by its source's word.
  */
 export const canWait = ({ finding: { move, severity, agent } }: InboxRow): boolean =>
     // An agent that asks something, or holds a fix for the reader, stands still until they answer, whatever it is on.

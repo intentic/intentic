@@ -120,6 +120,8 @@ export const ItemSchema = z.object({
     title: z.string(),
     url: z.string(),
     author: z.string().optional(),
+    // An app opened it, not a person; absent on GitLab, which does not say, and from a sandbox before 2026-12-31.
+    bot: z.literal(true).optional(),
     association: z.string().optional(),
     // What it came in as (its author's account, the fork its branch is on, the repository), which the sandbox compares
     // with its blocks; absent on one kept from before 2026-12-24.

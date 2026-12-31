@@ -19,7 +19,10 @@ const failingBump = pullFacts({ checks: `failure`, head: `dependabot/npm_and_yar
 const holed = (over: Parameters<typeof anAlert>[0]) => aBatch({ kind: `dependabot`, alerts: [anAlert({ kind: `dependabot`, rule: `undici`, severity: `critical`, ...over })] });
 
 test.each<[string, Item, string, string, boolean | undefined]>([
-    [`an issue nobody is on`, anIssue(), `you`, `info`, false],
+    [`somebody else's issue nobody is on`, anIssue(), `you`, `warning`, false],
+    [`the reader's own`, anIssue({ own: true }), `you`, `info`, false],
+    [`one an app opened`, anIssue({ bot: true }), `you`, `info`, false],
+    [`one whose fix has landed`, anIssue({ agent: anAgent(`landed`) }), `you`, `info`, false],
     [`an issue its agent gave back`, anIssue({ agent: anAgent(`ended`) }), `you`, `warning`, true],
     [`an issue an agent works on`, anIssue({ agent: anAgent(`working`) }), `agent`, `info`, undefined],
     [`a pull request whose checks fail`, aPull({ lane: `checks`, pull: failing }), `you`, `warning`, true],
