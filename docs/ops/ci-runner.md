@@ -16,6 +16,8 @@ The fleet is ten runners:
 
 Workers carry `intentic`. omen's also carry `desktop`, which every heavy job asks for: Blood, desktop and `ic` checks, `e2e-platform`, release builds. While omen is off those jobs wait. `setup-linux-runner.sh` gives both labels, so take `desktop` off a slow machine on GitHub.
 
+**Standby:** `standby-1` and `standby-2` on radarsu-worker carry the same labels as omen's and are off. `pnpm try:new-pc` ([onboarding-vm.md](onboarding-vm.md)) starts them before it pauses omen and stops them after. By hand, on radarsu-worker: `~/ci-standby/standby-runners.sh start <minutes>`, `drain` or `status`. That computer also runs agents' work, so jobs are slower there. Its kernel is 6.8 and its Docker has no unnamed files (`O_TMPFILE`): a test cannot count on either. It has no fleet service, so nothing clears its `/ci-cache`.
+
 The `-light-` ones carry only `intentic-light` and run `autofix`, which must push before main moves on.
 
 Before you put a job on the fleet, ask whether it needs the warm disk. A job that would do as well on GitHub's runners takes a place from one that would not.

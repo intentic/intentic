@@ -36,7 +36,8 @@ Replacing a key needs `--replace`, and apps already built with the old key must 
 pnpm verify
 node _tools/scripts/verify/verify-turn.mjs   # what this branch adds against main
 pnpm build:sandbox       # intentic-sandbox:dev
-pnpm try:onboarding      # rehearse Windows setup
+pnpm try:onboarding      # rehearse Windows setup on this PC
+pnpm try:new-pc start    # the same on a PC nobody has used (docs/ops/onboarding-vm.md)
 pnpm ci:audit            # recent CI failures by step
 node _tools/scripts/ledger/ledger.mjs [--days 14]
 ```

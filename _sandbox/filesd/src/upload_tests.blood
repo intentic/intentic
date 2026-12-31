@@ -21,6 +21,8 @@ test "what is written has no name until it is whole, and never takes one from a 
         for named in [false, true] {
             let first: Target = c.stage(folder, "new.txt", 0o666)?
             if named {
+                // A disk that has no unnamed files has given it a name already.
+                first.drop()
                 first.staged = ".new.txt.1.tmp"
                 first.fd = c.desk.keep(filesd.native.Native.create(folder, first.staged, 0o666))?
             }

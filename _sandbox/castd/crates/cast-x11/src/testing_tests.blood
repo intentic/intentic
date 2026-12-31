@@ -20,9 +20,10 @@ pub fn xvfb(first: u16, shmem: bool) -> Option<Server>
     for number in first..first + 10 {
         if is_taken(number.to_u64()) { continue }
         // -noreset: a server that resets when its last client leaves refuses the next connection while it does. setpriv has
-        // the kernel end it with this process, however that ends.
+        // the kernel end it with this process, however that ends. -r: it repeats no key that is held, which on a slow machine
+        // types more than the test did.
         let args: Vec<str> = [
-            "--pdeathsig", "KILL", program.clone(), ":$number", "-screen", "0", "320x240x24", "-nolisten", "tcp", "-noreset",
+            "--pdeathsig", "KILL", program.clone(), ":$number", "-screen", "0", "320x240x24", "-nolisten", "tcp", "-noreset", "-r",
         ]
         if shmem { args.push("-shmem") }
         let started: std.Result<std.sys.IoChild, std.sys.IoError> = try std.sys.spawn_io(std.sys.Command {

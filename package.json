@@ -50,6 +50,7 @@
         "extension:standalone": "node _tools/scripts/build/standalone-extension.mjs",
         "build:sandbox": "bash _tools/scripts/image/build-sandbox-image.sh",
         "try:onboarding": "node _tools/scripts/desktop/try-onboarding.mjs",
+        "try:new-pc": "node _tools/scripts/desktop/onboarding-vm/session.mjs",
         "dev:sandbox": "node _sandbox/sandbox/scripts/dev-sandbox.mjs",
         "swap:sandbox": "sh _sandbox/sandbox/scripts/dev-sandbox.sh",
         "rebuild:sandbox": "pnpm build:sandbox && sh _sandbox/sandbox/scripts/dev-sandbox.sh",

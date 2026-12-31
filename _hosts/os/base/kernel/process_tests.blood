@@ -23,6 +23,15 @@ priv fn held_by_others() -> Vec<bool> needs { Kernel } {
 test "a process is held by the number of any of its threads" {
     if std.os.target() is .Windows { return }
     provide { std.sys.Host, std.tasks.PoolTasks, Kernel } {
+        // Linux before 6.9, which Intentic OS never runs but a computer that tests it may, refuses even the first thread's.
+        let own = hold_thread(getpid().to_u64()) catch {
+            std.os.Errno { code } => {
+                assert code == EINVAL
+                std.sys.Stdio.eprintln("a test stands down: it needs Linux 6.9 (PIDFD_THREAD)")
+                return
+            }
+        }
+        close(own)
         scope {
             let beside = fork { sleep_ms(200) }
             let held = held_by_others()
