@@ -172,6 +172,8 @@ it.each<[string, Partial<Automation>]>([
                 turnstileSiteKey: `site-key`,
                 turnstileSecret: `secret-key`,
                 googleClientId: `client-id`,
+                answeredBy: `person`,
+                agentAfterSeconds: 45,
                 title: `Support`,
                 greeting: `Hello`,
                 aiDisclosure: false,
@@ -211,6 +213,23 @@ it(`takes a cleared setting off the record`, () => {
     Object.assign(form, { afterSessions: 0, tz: ``, safeguardFallback: false, keepSeparate: false, note: `   `, runAs: `` });
     expect(build()).toEqual({ ...NIGHTLY, actsAs: `reviewer` });
     expect<string>(effectiveZone.value).toBe(`Europe/Warsaw`);
+});
+
+it(`stores who answers a Visitor chat, and forgets the wait nobody asked for`, () => {
+    const chat = (webchat: Automation[`webchat`]): Automation => ({
+        ...NIGHTLY,
+        trigger: { kind: `listener`, provider: `webchat`, eventType: `message`, allowedOrigins: [`https://example.com`] },
+        actsAs: `visitor-chat`,
+        webchat: { access: `public`, antiBot: `pow`, ...webchat },
+    });
+    const { form, build } = loaded(chat({}));
+    expect([form.answers, form.agentAfterSeconds]).toEqual([`agent`, 60]);
+    form.answers = `either`;
+    expect(build()).toEqual(chat({ answeredBy: `person`, agentAfterSeconds: 60 }));
+    form.answers = `person`;
+    expect(build()).toEqual(chat({ answeredBy: `person` }));
+    form.answers = `agent`;
+    expect(build()).toEqual(chat({}));
 });
 
 it.each<[string, (state: ReturnType<typeof filled>) => void, RegExp]>([

@@ -191,7 +191,16 @@
         "aiDisclosureDefault": "Les réponses sont rédigées par un assistant IA et peuvent contenir des erreurs.",
         "roleGoneHint": "Ce rôle n'existe plus, donc ses réveils tourneraient sans outils ni comptes. Choisissez-en un autre.",
         "whatExtensionIsHanded": "Ce que reçoit le gestionnaire de l'extension",
-        "kindOff": "{extension}, qui vérifie ces surveillances, est désactivée : cette surveillance échoue à chaque vérification jusqu'à sa réactivation."
+        "kindOff": "{extension}, qui vérifie ces surveillances, est désactivée : cette surveillance échoue à chaque vérification jusqu'à sa réactivation.",
+        "whoAnswers": "Qui répond",
+        "answersAgent": "L'agent, tout de suite",
+        "answersAgentNote": "Chaque message lance l'agent, comme un chatbot.",
+        "answersEither": "Vous d'abord, puis l'agent",
+        "answersEitherNote": "Vous êtes prévenu d'un message. L'agent répond si personne ne l'a fait à temps.",
+        "answersPerson": "Vous seul",
+        "answersPersonNote": "Aucun agent ne démarre. Vous répondez sur la page Contacts, ou y confiez un chat à l'agent.",
+        "agentAfter": "L'agent répond après",
+        "eitherDisclosureDefault": "Une personne ou un assistant IA vous répond ici. Les réponses de l'IA sont signalées et peuvent contenir des erreurs."
     },
     "automationRow": {
         "alreadyFired": "Déjà déclenchée",
@@ -270,7 +279,10 @@
         "roleMissingNote": "{ids} n'existe plus, donc ses réveils tournent sans outils ni comptes. Choisissez un autre rôle.",
         "noAccounts": "Aucun compte",
         "noAccountsNote": "Ses réveils n'atteignent aucun de vos comptes connectés. Choisissez Tous les comptes ou un rôle s'il doit publier ou naviguer en votre nom.",
-        "wakesExtension": "Réveille {extension} ({handler})"
+        "wakesExtension": "Réveille {extension} ({handler})",
+        "agentAnswers": "l'agent répond tout de suite",
+        "youThenAgent": "vous répondez d'abord, l'agent après {wait}",
+        "youAnswer": "vous répondez dans Contacts, aucun agent ne démarre"
     },
     "automationsView": {
         "addAutomation": "Ajouter une automatisation",

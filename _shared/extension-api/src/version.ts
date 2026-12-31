@@ -463,4 +463,9 @@
 // of files over the page, their list beside the app's own diff viewer, each file read as it is looked at (`ShownChanges`,
 // `ShownChange`). `openDiff` still opens one file as a tab of the editor area. Additive: an extension that calls it raises
 // its `engines.intentic` floor to here. The recorded surface grows `workspaceApi`.
-export const extensionApiVersion = "2.111.0";
+// 2.112.0 (2026-12-31) lets an extension list whom it talks with on the Contacts page: `api.contacts.register(source)` hands
+// over rows under a heading of the source's own (`ContactEntry`: a name, the last thing said, what waits on a person), each
+// opening one of the extension's side views as its conversation (`ContactSource`). Additive: `api.contacts` is absent on an
+// older host, so an extension that asks for it first needs no higher `engines.intentic` floor. The recorded surface grows
+// `api`.
+export const extensionApiVersion = "2.112.0";

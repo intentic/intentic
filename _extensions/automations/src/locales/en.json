@@ -191,7 +191,16 @@
         "aiDisclosureDefault": "Replies are written by an AI assistant and may contain mistakes.",
         "roleGoneHint": "That role no longer exists, so its wakes would run with no tools and no accounts. Pick another.",
         "whatExtensionIsHanded": "What the extension's handler is handed",
-        "kindOff": "{extension}, which checks these watches, is switched off: this watch fails on every check until it is back on."
+        "kindOff": "{extension}, which checks these watches, is switched off: this watch fails on every check until it is back on.",
+        "whoAnswers": "Who answers",
+        "answersAgent": "The agent, at once",
+        "answersAgentNote": "Every message starts the agent, like a chat bot.",
+        "answersEither": "You first, then the agent",
+        "answersEitherNote": "You're told of a message. The agent answers if nobody has in time.",
+        "answersPerson": "Only you",
+        "answersPersonNote": "No agent starts. You answer on the Contacts page, or hand a chat to the agent there.",
+        "agentAfter": "The agent answers after",
+        "eitherDisclosureDefault": "A person or an AI assistant answers here. AI replies are marked and may contain mistakes."
     },
     "automationRow": {
         "alreadyFired": "Already fired",
@@ -270,7 +279,10 @@
         "roleMissingNote": "{ids} no longer exists, so its wakes run with no tools and no accounts. Pick another role.",
         "noAccounts": "No accounts",
         "noAccountsNote": "Its wakes reach none of your signed-in accounts. Pick All accounts or a role if it has to post or browse as you.",
-        "wakesExtension": "Wakes {extension} ({handler})"
+        "wakesExtension": "Wakes {extension} ({handler})",
+        "agentAnswers": "the agent answers at once",
+        "youThenAgent": "you answer first, the agent after {wait}",
+        "youAnswer": "you answer on Contacts, no agent starts"
     },
     "automationsView": {
         "addAutomation": "Add an automation",

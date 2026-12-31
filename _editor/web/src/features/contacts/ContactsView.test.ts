@@ -4,12 +4,13 @@
 // over for the reader at the press, however long the daemon takes, and is heard of again only if it failed.
 import type { S2sContact, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import type { ContactEntry } from "@intentic/extension-api";
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
@@ -23,7 +24,9 @@ import { sandboxSummary } from "../../testing/sandboxSummary";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { forgetOperations } from "../../workbench/operations/operations";
 import { contactsChanged } from "../../models/contacts/useMessages";
+import { registerSideView } from "../../workbench/side/sideViews";
 import ContactsView from "./ContactsView.vue";
+import { registerContactSource } from "./sources/contactSources";
 
 // jsdom lays nothing out, so it has no scrolling to offer; the timeline opens by scrolling to its newest.
 const { scrollTo } = Element.prototype;
@@ -85,13 +88,13 @@ const fake = () => {
 };
 
 const mountPane = mounting();
-const mount = async (api: MessagesApi, query: Record<string, string> = {}) => {
+const mount = async (api: MessagesApi, query: Record<string, string> = {}, contact = `c-desk`) => {
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [{ path: `/s/:sandbox/contacts/:contact?`, meta: { frame: `inside` }, component: ContactsView }],
     });
     readRoutesOf(router);
-    await router.push(toInside(`s1`, page.contacts(`c-desk`, { query })));
+    await router.push(toInside(`s1`, page.contacts(contact, { query })));
     mountPane(RouterView, {}, {
         provides: [provided(MESSAGES_API, api)],
         plugins: [(app) => app.directive(`longpress`, {}).use(PrimeVue).use(router).use(VueQueryPlugin, { queryClient })],
@@ -203,4 +206,32 @@ it(`takes a removal whose answer was lost for the removal it was`, async () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(find(`[data-partner="c-desk"]`)).toBeNull();
     expect(receipt.value).toBeUndefined();
+});
+
+it(`lists whoever an extension talks with, and opens the one a notification names with the extension's own view once it is read`, async () => {
+    const VISITOR = `webchat:chat:4f1c`;
+    const visitors = ref<readonly ContactEntry[]>();
+    const Body = defineComponent({ props: { input: { type: Object, required: true } }, setup: (props) => () => h(`p`, { "data-body": `` }, String(props.input[`contact`])) });
+    const handles = [
+        registerSideView({ id: `intentic.visitor-chat/visitor`, owner: `intentic.visitor-chat`, label: `Visitor`, describe: () => ({ title: `Visitor`, icon: `comments` }), component: async () => Body }),
+        registerContactSource(`intentic.visitor-chat`, { view: `visitor`, label: `Visitors`, contacts: () => visitors.value }),
+    ];
+    try {
+        const { api, answer } = fake();
+        await mount(api, {}, VISITOR);
+        answer([DESK]);
+        await waitFor(() => expect(find(`[data-partner="c-desk"]`)).not.toBeNull());
+        // Not called gone while the extension has read nothing.
+        expect(document.body.textContent).not.toContain(`isn't here any more`);
+
+        visitors.value = [{ id: VISITOR, name: `Ann`, line: `Do you ship?`, at: NOW, waiting: 1, owed: true }];
+        await waitFor(() => expect(find(`[data-body]`)?.textContent).toBe(VISITOR));
+        expect(find(`[data-sourced="${VISITOR}"]`)?.textContent).toContain(`Do you ship?`);
+        expect(find(`[data-sourced-contact] h2`)?.textContent).toContain(`Ann`);
+
+        visitors.value = [];
+        await waitFor(() => expect(document.body.textContent).toContain(`isn't here any more`));
+    } finally {
+        handles.forEach((handle) => handle.dispose());
+    }
 });

@@ -14,5 +14,36 @@
         "noBrowserLoadedWidget": "Żadna przeglądarka nie wczytała jeszcze tego widżetu. Wklej fragment, otwórz swoją stronę, a to zaktualizuje się samo w ciągu kilku sekund.",
         "noSitesAllowed": "Nie ma jeszcze dozwolonych witryn, więc każdy odwiedzający zostaje odprawiony. Dodaj jedną poniżej albo edytuj automatyzację.",
         "pasteIntoSiteBefore": "Wklej to na swojej stronie, przed"
+    },
+    "visitors": {
+        "agent": "Agent",
+        "agentFailed": "Agent nie zdołał odpowiedzieć",
+        "agentSaid": "Agent: {text}",
+        "agentWrites": "Agent odpowiada…",
+        "delete": "Usuń czat",
+        "deleteAsk": "Usunąć czat z {name}?",
+        "deleteWhat": "Wiadomości znikną też u gościa. Nie można tego cofnąć.",
+        "deleted": "Ten czat został usunięty.",
+        "failed": "Nie udało się. Spróbuj ponownie.",
+        "label": "Odwiedzający",
+        "openAgent": "Otwórz czat agenta",
+        "press": {
+            "takeOver": "Przejmij",
+            "tryAgain": "Niech agent spróbuje ponownie",
+            "answerMyself": "Odpowiem",
+            "letAgent": "Niech odpowie agent"
+        },
+        "send": "Wyślij",
+        "standing": {
+            "writing": "Agent odpowiada…",
+            "failed": "Agent nie zdołał na to odpowiedzieć.",
+            "counting": "Agent odpowie za {left}.",
+            "person": "Na ten czat odpowiadasz Ty. Agent się nie włącza.",
+            "agent": "Na ten czat odpowiada agent."
+        },
+        "team": "Twój zespół",
+        "unnamed": "Gość {mark}",
+        "writeTo": "Napisz do: {name}",
+        "youSaid": "Ty: {text}"
     }
 }

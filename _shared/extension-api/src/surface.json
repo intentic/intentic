@@ -1,5 +1,5 @@
 {
-    "version": "2.111.0",
+    "version": "2.112.0",
     "manifestSchema": "cd3891517c58546a2c2413d1ebb6df52f6e4295238047a7c48db19339d04891e",
     "since": {
         "manifest": {
@@ -49,6 +49,7 @@
             "backend": "2.20.0",
             "chat": "1.0.0",
             "commands": "1.0.0",
+            "contacts": "2.112.0",
             "documents": "1.0.0",
             "href": "2.9.0",
             "inbox": "2.81.0",

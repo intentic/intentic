@@ -168,6 +168,21 @@ export const WebchatConfigSchema = z.object({
         .enum(["public", "google"])
         .optional()
         .describe("Who may write to it. Absent means anyone, which is the anonymous support box it looks like."),
+    // (2026-12-31) `person` starts no agent on a message: it waits on the Contacts page, and whoever runs the sandbox is
+    // told. With `agentAfterSeconds` the agent answers once nobody has for that long; without, only when a person hands
+    // it the chat. Its own clock, not the automation's `holdForSeconds`, which waits for the whole sandbox to be quiet and
+    // which a person's answer does not end.
+    answeredBy: z
+        .enum(["agent", "person"])
+        .optional()
+        .describe("Who answers a visitor first. Absent means the agent, at once. With a person, no agent starts: the message waits on the Contacts page."),
+    agentAfterSeconds: z
+        .number()
+        .int()
+        .min(10)
+        .max(86_400)
+        .optional()
+        .describe("With a person answering, how long a visitor waits before the agent answers instead. Absent means it never does unless somebody hands it the chat."),
     // Cosmetic: the typed name reaches the model as untrusted `displayName`, never as identity.
     requireName: z
         .boolean()
@@ -245,6 +260,8 @@ export const WebchatPublicConfigSchema = z.object({
     googleClientId: z.string().optional(),
     aiDisclosure: z.boolean(),
     aiDisclosureText: z.string().optional(),
+    // Who a visitor may hear from: the agent, a person, or a person with the agent stepping in when nobody has.
+    answeredBy: z.enum(["agent", "person", "either"]),
 });
 export type WebchatPublicConfig = z.infer<typeof WebchatPublicConfigSchema>;
 // A proof-of-work challenge: find a nonce whose SHA-256 of `${salt}:${nonce}` starts with `difficulty` zero bits. One
@@ -254,8 +271,12 @@ export type PowChallenge = z.infer<typeof PowChallengeSchema>;
 // One visitor message; `conversationId` is the widget's own localStorage id, a thread key rather than a secret — the
 // origin allowlist, challenge and rate limit are the gate. The polling route uses the same id schema.
 export const WebchatConversationIdSchema = z.string().min(1).max(200);
+export const WebchatThreadKeySchema = z.string().min(16).max(200);
 export const WebchatMessageSchema = z.object({
     conversationId: WebchatConversationIdSchema,
+    // (2026-12-31) The browser's own secret for the thread, minted with it: the first one a thread is written with is the
+    // only one that reads or writes it after, since the conversation id also stands in the sandbox's logs and records.
+    key: WebchatThreadKeySchema.optional(),
     content: z.string().min(1),
     // What the visitor typed as a name; never identity, tagged unverified for the model.
     displayName: z.string().max(200).optional(),
@@ -264,21 +285,25 @@ export const WebchatMessageSchema = z.object({
     // The anti-bot answer, whichever kind the config asked for. Checked once per conversation, not per message.
     turnstileToken: z.string().optional(),
     powNonce: z.string().optional(),
-    // Sent only on a thread's first message; after that the sandbox's own conversation carries context.
+    // What a widget loaded before 2026-12-31 sends of its own transcript. Read by nobody since: the sandbox keeps the
+    // conversation itself, and a browser could write the agent's side of it.
     history: z
         .array(z.object({ author: z.string().optional(), content: z.string() }))
         .max(50)
         .optional(),
 });
 export type WebchatMessage = z.infer<typeof WebchatMessageSchema>;
-// What GET /webchat/<id>/messages answers: replies queued after the visitor's stream closed, which is every reply an
-// approval-gated guest produces and every one a human writes as the agent. Public by construction, like the config:
-// reaching it needs nothing but an allowed origin and the conversation id already in that browser.
+// What GET /webchat/<id>/messages answers: the conversation past a cursor, as the sandbox keeps it, so a reloaded page
+// draws it whole and a reply written after the stream closed (a person's, an agent's that started later) arrives. Reaching
+// it needs an allowed origin and what that browser holds: the conversation id, and the thread's key once it has one.
 export const WebchatPendingSchema = z.object({
-    // Oldest first, so appending them to the log preserves the order they were written in.
-    replies: z.array(z.object({ seq: z.number(), at: z.number(), text: z.string() })),
+    // Oldest first, so appending them to the log preserves the order they were written in. The visitor's own messages are
+    // among them only for a widget that sent the thread's key, which is also the only one that reads `from`.
+    replies: z.array(z.object({ seq: z.number(), at: z.number(), text: z.string(), from: z.enum(["visitor", "agent", "person"]).optional() })),
     // Send back as `after` next time. Can jump past the last reply returned, when older ones were trimmed away.
     cursor: z.number(),
+    // What the visitor's last message is waiting on: a person to answer it, or the agent writing now.
+    state: z.enum(["waiting", "writing"]).optional(),
 });
 export type WebchatPending = z.infer<typeof WebchatPendingSchema>;
 // Who may talk to a listener automation, and as whom. Matched on the ids a provider vouches for (a Discord user id, a

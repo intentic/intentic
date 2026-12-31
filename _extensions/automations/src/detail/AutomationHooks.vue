@@ -61,6 +61,7 @@ const rotate = async (): Promise<void> => {
                         }}</span>
                         <span v-else class="text-danger">{{ t(`automationRow.noSitesAllowedNobody`) }}</span>
                     </li>
+                    <li class="flex items-center gap-2" data-who-answers><Icon name="comments" class="shrink-0 text-2xs text-subtle" />{{ visitorChat.answers }}</li>
                     <li class="flex items-center gap-2"><Icon name="users" class="shrink-0 text-2xs text-subtle" />{{ visitorChat.access }}</li>
                     <li class="flex items-center gap-2"><Icon name="shield" class="shrink-0 text-2xs text-subtle" />{{ visitorChat.botCheck }}</li>
                 </ul>

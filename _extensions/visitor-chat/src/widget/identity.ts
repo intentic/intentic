@@ -12,11 +12,15 @@ const key = (automationId: string, name: string): string => `intentic.visitor-ch
 // does.
 export const visitorConversationId = (automationId: string): string => storedId(key(automationId, "conversation"));
 
+// The secret this browser proves the thread is its own with (the contract's `key`): the thread's id reaches the agent and
+// its logs, and whoever had it alone could read the conversation. Minted with the thread and dropped with it.
+export const visitorKey = (automationId: string): string => storedId(key(automationId, "key"));
+
 export const storedDisplayName = (automationId: string): string | undefined => readStored(key(automationId, "name"));
 export const storeDisplayName = (automationId: string, name: string): void => writeStored(key(automationId, "name"), name);
 
-// How far this browser has collected the thread's queued replies. Per automation, not per conversation, since starting
-// a new chat rewinds it to zero anyway.
+// How far this visitor has read their conversation, which is what the launcher's dot is measured from. Per automation, not
+// per conversation, since starting a new chat rewinds it to zero anyway.
 export const storedCursor = (automationId: string): number => Math.max(0, Number(readStored(key(automationId, "cursor")) ?? 0) || 0);
 export const storeCursor = (automationId: string, cursor: number): void => writeStored(key(automationId, "cursor"), String(cursor));
 
@@ -30,6 +34,7 @@ export const storeSpoke = (automationId: string): void => writeStored(key(automa
 export const resetConversation = (automationId: string): string => {
     const minted = crypto.randomUUID();
     writeStored(key(automationId, "conversation"), minted);
+    writeStored(key(automationId, "key"), "");
     writeStored(key(automationId, "cursor"), "0");
     writeStored(key(automationId, "spoke"), "0");
     return minted;

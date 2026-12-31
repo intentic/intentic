@@ -122,11 +122,14 @@ export const styles = (config: WebchatPublicConfig): string => {
     color: var(--content);
 }
 
-/* The site decides light or dark; we follow it rather than guessing. */
+/* The site decides light or dark, and the visitor's system where the site does not say (data-scheme, element.ts). */
 @media (prefers-color-scheme: dark) {
-    :host {
+    :host(:not([data-scheme="light"])) {
         ${tokens("dark", accent)}
     }
+}
+:host([data-scheme="dark"]) {
+    ${tokens("dark", accent)}
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -223,10 +226,14 @@ button {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.msg.agent { align-self: flex-start; background: var(--bubble-agent); border: 1px solid var(--line); }
+.msg.agent, .msg.person { align-self: flex-start; background: var(--bubble-agent); border: 1px solid var(--line); }
 .msg.visitor { align-self: flex-end; background: var(--bubble-visitor); border: 1px solid var(--accent-line); }
 .msg.notice { align-self: center; max-width: 100%; text-align: center; color: var(--muted); font-size: 0.8125rem; padding: 0.25rem 0; }
 .msg.failed { align-self: center; max-width: 100%; text-align: center; color: var(--danger); font-size: 0.8125rem; }
+
+/* Who wrote it, over the first of their messages in a row, once a chat has both a person and an AI answering in it. */
+.log.named .msg[data-who]::before { content: attr(data-who); display: block; color: var(--muted); font-size: 0.75rem; line-height: 1.4; }
+.log.named .msg.agent[data-who] + .msg.agent[data-who]::before, .log.named .msg.person + .msg.person::before { display: none; }
 
 /* Three dots while the agent is thinking and has written nothing yet, the turn can take seconds. */
 .typing { display: inline-flex; gap: 0.25rem; align-items: center; height: 1.5em; }

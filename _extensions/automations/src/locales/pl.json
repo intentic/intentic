@@ -191,7 +191,16 @@
         "aiDisclosureDefault": "Odpowiedzi pisze asystent AI. Mogą zawierać błędy.",
         "roleGoneHint": "Ta rola już nie istnieje, więc uruchomienia nie miałyby narzędzi ani kont. Wybierz inną.",
         "whatExtensionIsHanded": "Co dostaje obsługa rozszerzenia",
-        "kindOff": "{extension}, które sprawdza te obserwacje, jest wyłączone: ta obserwacja kończy się błędem przy każdym sprawdzeniu, dopóki nie zostanie włączone."
+        "kindOff": "{extension}, które sprawdza te obserwacje, jest wyłączone: ta obserwacja kończy się błędem przy każdym sprawdzeniu, dopóki nie zostanie włączone.",
+        "whoAnswers": "Kto odpowiada",
+        "answersAgent": "Agent, od razu",
+        "answersAgentNote": "Każda wiadomość uruchamia agenta, jak w chatbocie.",
+        "answersEither": "Najpierw Ty, potem agent",
+        "answersEitherNote": "Dostajesz powiadomienie o wiadomości. Agent odpowiada, jeśli nikt nie zdążył.",
+        "answersPerson": "Tylko Ty",
+        "answersPersonNote": "Agent się nie uruchamia. Odpowiadasz na stronie Kontakty albo przekazujesz tam czat agentowi.",
+        "agentAfter": "Agent odpowiada po",
+        "eitherDisclosureDefault": "Odpowiada tu człowiek albo asystent AI. Odpowiedzi AI są oznaczone i mogą zawierać błędy."
     },
     "automationRow": {
         "alreadyFired": "Już uruchomiona",
@@ -270,7 +279,10 @@
         "roleMissingNote": "{ids} już nie istnieje, więc jej uruchomienia nie mają żadnych narzędzi ani kont. Wybierz inną rolę.",
         "noAccounts": "Bez kont",
         "noAccountsNote": "Jej uruchomienia nie sięgają żadnego z Twoich zalogowanych kont. Wybierz Wszystkie konta albo rolę, jeśli ma publikować lub przeglądać jako Ty.",
-        "wakesExtension": "Budzi {extension} ({handler})"
+        "wakesExtension": "Budzi {extension} ({handler})",
+        "agentAnswers": "agent odpowiada od razu",
+        "youThenAgent": "najpierw odpowiadasz Ty, agent po {wait}",
+        "youAnswer": "odpowiadasz w Kontaktach, agent się nie uruchamia"
     },
     "automationsView": {
         "addAutomation": "Dodaj automatyzację",

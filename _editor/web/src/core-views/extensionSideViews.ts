@@ -2,15 +2,12 @@ import type { Disposable, SideViewInput, SideViewRegistration } from "@intentic/
 import type { SideViewContribution } from "@intentic/extension-manifest";
 import type { IconName } from "@intentic/ui";
 import { defineComponent, h, type PropType } from "vue";
-import { registerSideView, type SideViewEntry } from "../workbench/side/sideViews";
+import { extensionSideViewId, registerSideView, type SideViewEntry } from "../workbench/side/sideViews";
 import ExtensionSideView from "./ExtensionSideView.vue";
 import { registeredViews } from "../workbench/views/registry";
 
 // An extension's side view, as the side panel draws every side view: the manifest's entry decides its family name and
-// whether it may take links, the registration answers the rest. The id is the extension's, then the view's, so two
-// extensions' `run` views never share a tab.
-
-export const extensionSideViewId = (extensionId: string, id: string): string => `${extensionId}/${id}`;
+// whether it may take links, the registration answers the rest.
 
 // What "Open in …" calls a home path: the rail section it lands in (`/ext/pipelines?repo=web` is Pipelines), else the
 // side view's own family name.

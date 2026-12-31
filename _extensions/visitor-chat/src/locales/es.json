@@ -14,5 +14,36 @@
         "noBrowserLoadedWidget": "Todavía ningún navegador ha cargado este widget. Pega el fragmento, abre tu sitio y esto se actualiza solo en unos segundos.",
         "noSitesAllowed": "Aún no se permite ningún sitio, así que se rechaza a todos los visitantes. Añade uno abajo o edita la automatización.",
         "pasteIntoSiteBefore": "Pega esto en tu sitio, antes de"
+    },
+    "visitors": {
+        "agent": "Agente",
+        "agentFailed": "El agente no pudo responder",
+        "agentSaid": "Agente: {text}",
+        "agentWrites": "El agente está respondiendo…",
+        "delete": "Eliminar chat",
+        "deleteAsk": "¿Eliminar el chat con {name}?",
+        "deleteWhat": "Sus mensajes también desaparecen para el visitante. No se puede deshacer.",
+        "deleted": "Este chat se eliminó.",
+        "failed": "No se pudo hacer. Inténtalo de nuevo.",
+        "label": "Visitantes",
+        "openAgent": "Abrir el chat del agente",
+        "press": {
+            "takeOver": "Tomar el chat",
+            "tryAgain": "Que el agente lo intente de nuevo",
+            "answerMyself": "Respondo yo",
+            "letAgent": "Que responda el agente"
+        },
+        "send": "Enviar",
+        "standing": {
+            "writing": "El agente está respondiendo…",
+            "failed": "El agente no pudo responder a esto.",
+            "counting": "El agente responde en {left}.",
+            "person": "Este chat lo respondes tú. El agente no interviene.",
+            "agent": "El agente responde este chat."
+        },
+        "team": "Tu equipo",
+        "unnamed": "Visitante {mark}",
+        "writeTo": "Escribir a {name}",
+        "youSaid": "Tú: {text}"
     }
 }

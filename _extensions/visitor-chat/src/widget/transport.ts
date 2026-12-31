@@ -21,23 +21,27 @@ export const fetchConfig = (endpoint: EmbedEndpoint): Promise<WebchatPublicConfi
 export const fetchChallenge = (endpoint: EmbedEndpoint, conversationId: string): Promise<PowChallenge> =>
     fetchEmbedJson<PowChallenge>(`${endpoint.base}/${DOOR}/~challenge?caller=${encodeURIComponent(conversationId)}`);
 
-// Replies queued since `after`: what an approval-gated guest answers with, and where a human writing as the agent lands.
-// Spends no challenge and starts no turn, so it is safe to call on a page the visitor is only reading.
-export const fetchPending = (endpoint: EmbedEndpoint, conversationId: string, after: number): Promise<WebchatPending> =>
-    fetchEmbedJson<WebchatPending>(`${embedUrl(endpoint, DOOR, "messages")}?conversation=${encodeURIComponent(conversationId)}&after=${after}`);
+// The conversation past `after`, as the sandbox keeps it: all of it for a page just loaded, then whatever was written since,
+// a person's answer or one that finished after its stream was gone. Spends no challenge and starts no turn, so it is safe to
+// call on a page the visitor is only reading.
+export const fetchPending = (endpoint: EmbedEndpoint, { conversationId, key }: { readonly conversationId: string; readonly key: string }, after: number): Promise<WebchatPending> =>
+    fetchEmbedJson<WebchatPending>(
+        `${embedUrl(endpoint, DOOR, "messages")}?conversation=${encodeURIComponent(conversationId)}&after=${after}&visitor=${encodeURIComponent(key)}`,
+    );
 
 export interface ReplySink {
+    // Where a message was filed in the conversation: the visitor's own first, then the answer once it is whole.
+    readonly seq: (seq: number) => void;
     // One chunk of the agent's answer, as it is written.
     readonly delta: (text: string) => void;
-    // Turn held for the owner's approval; nothing streams. Carries the server's own wording.
+    // Nothing streams: a person answers, or the turn waits for the owner's approval. Carries the server's own wording.
     readonly pending: (notice: string) => void;
     // Turn reached an agent with no answer (errored, skipped, overlapping); unlike EmbedError, it was accepted.
     readonly failed: (notice: string) => void;
+    // The stream closed without its `done` (a restart, a proxy's idle timeout, a phone changing networks). The sandbox goes
+    // on with the answer and keeps it, so the rest is collected like any message written later.
+    readonly cut: () => void;
 }
-
-// The daemon ends every turn with a `done` frame, so a stream that closes without one was cut (a restart, a proxy's idle
-// timeout): what arrived is kept, and the visitor is told the rest will not.
-const CUT_SHORT = "The connection closed before the reply finished. Try again.";
 
 // Where one message goes: a thread's first, carrying a solved proof of work, to the route the door checks one on, with
 // the proof in the door's headers; every other to the plain route.
@@ -79,6 +83,9 @@ export const sendMessage = async (endpoint: EmbedEndpoint, message: WebchatMessa
             if (event.data === undefined) {
                 continue;
             }
+            if (event.event === WEBCHAT_EVENT.seq) {
+                sink.seq(Number(event.data));
+            }
             if (event.event === WEBCHAT_EVENT.delta) {
                 sink.delta(event.data);
             }
@@ -110,6 +117,6 @@ export const sendMessage = async (endpoint: EmbedEndpoint, message: WebchatMessa
     parser.feed(decoder.decode());
     parser.end();
     if (!drain()) {
-        sink.failed(CUT_SHORT);
+        sink.cut();
     }
 };

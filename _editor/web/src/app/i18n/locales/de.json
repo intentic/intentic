@@ -15657,7 +15657,8 @@
                 "waitingCount": "{count} wartet auf dich | {count} warten auf dich",
                 "lookAtIt": "Etwas daran braucht deinen Blick",
                 "empty": "Noch keine Kontakte.",
-                "noMatch": "Kein Kontakt passt."
+                "noMatch": "Kein Kontakt passt.",
+                "showAll": "Alle {count} anzeigen"
             },
             "chat": {
                 "back": "Kontakte",

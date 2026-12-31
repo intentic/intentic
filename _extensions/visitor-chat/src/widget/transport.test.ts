@@ -24,7 +24,7 @@ const bodyOf = (chunks: string[], end: `close` | `error` = `close`): ReadableStr
     });
 };
 
-const collect = async (chunks: string[], end?: `close` | `error`): Promise<{ text: string; pending: string[]; failed: string[] }> => {
+const collect = async (chunks: string[], end?: `close` | `error`): Promise<{ text: string; pending: string[]; failed: string[]; seqs: number[]; cut: boolean }> => {
     stubGlobal(
         `fetch`,
         jest.fn(async () => new Response(bodyOf(chunks, end), { status: 200 })),
@@ -32,13 +32,19 @@ const collect = async (chunks: string[], end?: `close` | `error`): Promise<{ tex
     let text = ``;
     const pending: string[] = [];
     const failed: string[] = [];
+    const seqs: number[] = [];
+    let cut = false;
     await sendMessage(ENDPOINT, MESSAGE, {
+        seq: (seq) => seqs.push(seq),
         delta: (part) => (text += part),
         pending: (notice) => pending.push(notice),
         failed: (notice) => failed.push(notice),
+        cut: () => (cut = true),
     });
-    return { text, pending, failed };
+    return { text, pending, failed, seqs, cut };
 };
+
+const PLAIN = { text: ``, pending: [], failed: [], seqs: [], cut: false };
 
 test.each([
     [`keeps everything past the single framing space`, [`event: delta\ndata:   indented\n\nevent: done\ndata: \n\n`], `  indented`],
@@ -47,21 +53,21 @@ test.each([
     [`takes a proxy's \\r\\n, split across chunks included`, [`event: delta\r\ndata: one\r\n\r`, `\nevent: done\r\ndata: \r\n\r\n`], `one`],
     [`reassembles deltas split mid-frame`, [`event: delta\ndata: Hel`, `lo the`, `re\n\nevent: delta\ndata:  world\n\nevent: done\ndata: \n\n`], `Hello there world`],
 ])(`%s`, async (_name, chunks, text) => {
-    expect(await collect(chunks)).toEqual({ text, pending: [], failed: [] });
+    expect(await collect(chunks)).toEqual({ ...PLAIN, text });
 });
 
 test(`a held message and a failed turn each reach the visitor as such, with no text invented for them`, async () => {
-    expect(await collect([`event: pending\ndata: A human will review it.\n\nevent: done\ndata: \n\n`])).toEqual({ text: ``, pending: [`A human will review it.`], failed: [] });
-    expect(await collect([`event: error\ndata: Sorry.\n\nevent: done\ndata: \n\n`])).toEqual({ text: ``, pending: [], failed: [`Sorry.`] });
+    expect(await collect([`event: pending\ndata: A human will review it.\n\nevent: done\ndata: \n\n`])).toEqual({ ...PLAIN, pending: [`A human will review it.`] });
+    expect(await collect([`event: error\ndata: Sorry.\n\nevent: done\ndata: \n\n`])).toEqual({ ...PLAIN, failed: [`Sorry.`] });
+    expect(await collect([`event: seq\ndata: 3\n\nevent: delta\ndata: hi\n\nevent: seq\ndata: 4\n\nevent: done\ndata: \n\n`])).toEqual({ ...PLAIN, text: `hi`, seqs: [3, 4] });
 });
 
-test.each([`close`, `error`] as const)(`an answer cut off by a stream that ends in %s keeps what arrived, and says the rest was cut off`, async (end) => {
-    const { text, failed } = await collect([`event: delta\ndata: partial\n\n`], end);
-    expect(text).toBe(`partial`);
-    expect(failed).toEqual([`The connection closed before the reply finished. Try again.`]);
+test.each([`close`, `error`] as const)(`an answer cut off by a stream that ends in %s keeps what arrived, and is told apart from one that failed`, async (end) => {
+    expect(await collect([`event: delta\ndata: partial\n\n`], end)).toEqual({ ...PLAIN, text: `partial`, cut: true });
 });
 
-const SILENT = { delta: () => undefined, pending: () => undefined, failed: () => undefined };
+const SILENT = { seq: () => undefined, delta: () => undefined, pending: () => undefined, failed: () => undefined, cut: () => undefined };
+const VISITOR = { conversationId: `v 1/2`, key: `browser-secret-0001` };
 
 test.each([
     [`the server's own sentence`, JSON.stringify({ error: `origin not allowed` }), 403, `origin not allowed`],
@@ -71,7 +77,7 @@ test.each([
         `fetch`,
         jest.fn(async () => new Response(body, { status })),
     );
-    for (const call of [sendMessage(ENDPOINT, MESSAGE, SILENT), fetchPending(ENDPOINT, `v-1`, 0)]) {
+    for (const call of [sendMessage(ENDPOINT, MESSAGE, SILENT), fetchPending(ENDPOINT, VISITOR, 0)]) {
         const error = await call.catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(EmbedError);
         expect(error).toMatchObject({ status, message });
@@ -87,11 +93,11 @@ test(`the poll names the visitor's thread and its cursor, so one browser never c
             return new Response(JSON.stringify({ replies: [{ seq: 3, at: 1, text: `a person wrote back` }], cursor: 3 }), { status: 200 });
         }),
     );
-    const pending = await fetchPending(ENDPOINT, `v 1/2`, 2);
+    const pending = await fetchPending(ENDPOINT, VISITOR, 2);
     expect(pending.replies).toEqual([{ seq: 3, at: 1, text: `a person wrote back` }]);
     expect(pending.cursor).toBe(3);
     // The conversation id is a stored value, not a literal: an unescaped one would address a different thread.
-    expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/messages?conversation=v%201%2F2&after=2`]);
+    expect(urls).toEqual([`https://sandbox-abc.example/door/intentic.visitor-chat/support/messages?conversation=v%201%2F2&after=2&visitor=browser-secret-0001`]);
 });
 
 test(`a message goes to the chat's door, and one carrying a proof of work to the route that checks it, in its headers`, async () => {

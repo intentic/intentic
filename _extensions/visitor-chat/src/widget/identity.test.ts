@@ -10,6 +10,7 @@ import {
     storedDisplayName,
     storedSpoke,
     visitorConversationId,
+    visitorKey,
 } from "./identity.js";
 
 afterEach(() => {
@@ -22,6 +23,8 @@ test(`a visitor keeps one thread per chat across page loads, and "New chat" star
     const before = visitorConversationId(`support`);
     expect(visitorConversationId(`support`)).toBe(before);
     expect(visitorConversationId(`sales`)).not.toBe(before);
+    const key = visitorKey(`support`);
+    expect([visitorKey(`support`), key.length >= 16]).toEqual([key, true]);
     storeDisplayName(`support`, `Ada`);
     storeSpoke(`support`);
     storeCursor(`support`, 7);
@@ -30,6 +33,7 @@ test(`a visitor keeps one thread per chat across page loads, and "New chat" star
     const after = resetConversation(`support`);
     expect(after).not.toBe(before);
     expect(visitorConversationId(`support`)).toBe(after);
+    expect(visitorKey(`support`)).not.toBe(key);
     // A cursor kept here would hide the new thread's first replies.
     expect([storedSpoke(`support`), storedCursor(`support`)]).toEqual([false, 0]);
     expect(storedDisplayName(`support`)).toBe(`Ada`);

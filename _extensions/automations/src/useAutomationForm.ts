@@ -66,6 +66,12 @@ const typed = (box: string): string | undefined => box.trim() || undefined;
 export const triggerKey = (trigger: { readonly kind: TriggerKind; readonly provider?: string }): string =>
     trigger.kind === `listener` ? `listener:${trigger.provider}` : trigger.kind;
 
+/** Who answers a Visitor chat, as the form asks it: one question over the two fields it is stored in. */
+export type VisitorAnswers = `agent` | `either` | `person`;
+const AGENT_AFTER_DEFAULT_SECONDS = 60;
+export const visitorAnswersOf = ({ answeredBy, agentAfterSeconds }: WebchatConfig): VisitorAnswers =>
+    answeredBy !== `person` ? `agent` : agentAfterSeconds === undefined ? `person` : `either`;
+
 // A form nobody has filled in: what a new automation starts from, and what every load is made onto, so nothing of the one
 // before is left in it.
 const blankForm = () => ({
@@ -135,6 +141,9 @@ const blankForm = () => ({
     antiBot: `pow` as `off` | `pow` | `turnstile`,
     turnstileSiteKey: ``,
     turnstileSecret: ``,
+    // Who answers a visitor: the agent at once, the reader with the agent stepping in after a while, or only the reader.
+    answers: `agent` as VisitorAnswers,
+    agentAfterSeconds: AGENT_AFTER_DEFAULT_SECONDS,
     greeting: ``,
     aiDisclosure: true,
     aiDisclosureText: ``,
@@ -558,6 +567,8 @@ export function useAutomationForm(
             form.turnstileSiteKey = webchat.turnstileSiteKey ?? ``;
             // A stored secret never comes back readable, so an empty box here means unchanged, not cleared.
             form.turnstileSecret = webchat.turnstileSecret ?? ``;
+            form.answers = visitorAnswersOf(webchat);
+            form.agentAfterSeconds = webchat.agentAfterSeconds ?? AGENT_AFTER_DEFAULT_SECONDS;
             form.greeting = webchat.greeting ?? ``;
             form.aiDisclosure = webchat.aiDisclosure !== false;
             form.aiDisclosureText = webchat.aiDisclosureText ?? ``;
@@ -577,6 +588,8 @@ export function useAutomationForm(
         if (secret !== undefined) {
             webchat.turnstileSecret = secret;
         }
+        setOrDrop(webchat, `answeredBy`, form.answers === `agent` ? undefined : `person`);
+        setOrDrop(webchat, `agentAfterSeconds`, form.answers === `either` ? form.agentAfterSeconds : undefined);
         setOrDrop(webchat, `greeting`, typed(form.greeting));
         setOrDrop(webchat, `aiDisclosure`, form.aiDisclosure ? undefined : false);
         setOrDrop(webchat, `aiDisclosureText`, typed(form.aiDisclosureText));

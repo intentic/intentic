@@ -3,6 +3,7 @@ import type { IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
+import { contactsWaiting } from "../../features/contacts/sources/contactSources";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
 import { devicesWorking } from "../../models/sandbox/devices/work/deviceWork";
@@ -100,8 +101,8 @@ export function useConnectionsBadge(): ComputedRef<ViewBadge | undefined> {
 }
 
 // THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/contacts/), a messenger's tile for a reader the daemon shows
-// threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting for an Allow,
-// as one count. A signal tile (registry.ts): kept by a pin, and on the rail by itself while that count is above zero. A
+// threads to, badged with what waits on them, unread messages, contact requests, contacts' tasks waiting for an Allow and a
+// website's visitors waiting for an answer, as one count. A signal tile (registry.ts): kept by a pin, and on the rail by itself while that count is above zero. A
 // guest is shown no thread: no tile then.
 function useContactsTile(): ComputedRef<SectionTile | undefined> {
     const t = useT();
@@ -112,7 +113,8 @@ function useContactsTile(): ComputedRef<SectionTile | undefined> {
             return undefined;
         }
         const tile: SectionTile = { id: CONTACTS_VIEW_ID, to: here(page.contacts()), label: t(`sandbox.contacts.view.title`), icon: `users` };
-        const waiting = tab.value;
+        // Whom an extension talks with waits here too: a website's visitors.
+        const waiting = tab.value + contactsWaiting();
         return waiting === 0 ? tile : { ...tile, badge: { count: waiting, tooltip: t(`sandbox.contacts.view.waiting`, { count: waiting }, waiting) } };
     });
 }

@@ -24,6 +24,9 @@ export interface SideHome {
     readonly open: () => void;
 }
 
+/** An extension's side view, by the extension and then its own name, so two extensions' `run` views never share a tab. */
+export const extensionSideViewId = (extensionId: string, id: string): string => `${extensionId}/${id}`;
+
 export interface SideViewEntry {
     // A core side view's own name (`file`, `browsers`), or `<extension id>/<side view id>`.
     readonly id: string;

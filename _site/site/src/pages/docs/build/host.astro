@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.111.0. Feature-detect the optional members.
+            use. The current API is 2.112.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -890,7 +890,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         <code>fakeSessionApi()</code> from <code>@intentic/<wbr>extension-api/<wbr>session-testing</code> stands in for all three.
     </p>
 
-    <h2>api.shareLinks, api.inbox and api.asks</h2>
+    <h2>api.shareLinks, api.inbox, api.asks and api.contacts</h2>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
@@ -923,6 +923,17 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                     and up to three <code>actions</code> answered in place. <code>source</code>: <code>view</code> (one of
                     your views), <code>asks()</code> (each counted on the Agents tile), <code>open(<wbr>id)</code>. Optional:
                     absent on older hosts. Since 2.82.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>contacts?.<wbr>register(<wbr>source)</code></td>
+                <td>
+                    Lists on the Contacts page whom your extension talks with, a row each with a <code>name</code>, the last <code>line</code>{" "}
+                    said, when (<code>at</code>) and how much is <code>waiting</code> unread, which the Contacts tile counts too.{" "}
+                    <code>owed</code> ones, who wait on a person, come first. <code>source</code>: <code>view</code> (one of your{" "}
+                    <strong>side views</strong>, drawn as the conversation with <code>&#123; contact: id &#125;</code> as its input),{" "}
+                    <code>label</code> (the heading over the rows), <code>contacts()</code> (cheap and pure; <code>undefined</code> until
+                    first read). Optional: absent on older hosts. Since 2.112.0.
                 </td>
             </tr>
         </tbody>
@@ -1322,7 +1333,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.111.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.112.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

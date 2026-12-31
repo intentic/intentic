@@ -1,4 +1,4 @@
-import { readlink, realpath } from "node:fs/promises";
+import { readdir, readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
@@ -45,6 +45,10 @@ export interface RoleScope {
     readonly fence: Fence;
     // Whether this role may change the sandbox's own configuration and its public outbox.
     readonly sandbox: boolean;
+    // (2026-12-31) A stranger's words drive this turn (a website's visitor): it reads the workspace's ordinary files and
+    // nothing else of the machine. Until then the Visitor chat's role, which names no folder, was asked about writes alone,
+    // and its Read opened `.intentic`, another conversation's transcript or any file of the container by its path.
+    readonly visitors?: true;
 }
 
 // Scope a role asks for; undefined when it asks for nothing, so an unconfigured workspace pays for no hook.
@@ -52,9 +56,9 @@ export interface RoleScope {
 export const roleScopeOf = (
     role: TurnRole,
     cwd: string,
-    place: Pick<RoleScope, "start" | "root" | "checkout" | "copies"> = {},
+    place: Pick<RoleScope, "start" | "root" | "checkout" | "copies" | "visitors"> = {},
 ): RoleScope | undefined => {
-    if (role.fence === undefined && role.powers.sandbox) {
+    if (role.fence === undefined && role.powers.sandbox && place.visitors !== true) {
         return undefined;
     }
     return { cwd, ...place, fence: role.fence, sandbox: role.powers.sandbox };
@@ -335,6 +339,37 @@ const sandboxRefusal = (scope: RoleScope, tool: string, path: string): string | 
     return rel !== undefined && !scope.sandbox && WRITE_TOOLS.has(tool) && isSandboxPath(rel) ? `${rel}: ${SANDBOX_REFUSAL}` : undefined;
 };
 
+// A piece of a path that keeps something of its owner's: the sandbox's own folder, a repository's git, an `.env`.
+const isHidden = (path: string): boolean => path.split("/").some((piece) => piece.startsWith("."));
+
+const VISITORS_REFUSAL = `This chat answers visitors, and reads the workspace's ordinary files alone: no hidden file or folder, and nothing outside the workspace.`;
+
+// What a turn a visitor drives may read where its role names no folder: everything at the workspace's root that is not hidden,
+// as folders, so a search of the whole workspace, which would cover the hidden ones, is told which to search instead.
+const withOpenFolders = async (scope: RoleScope): Promise<RoleScope> => {
+    if (scope.visitors !== true || scope.fence !== undefined) {
+        return scope;
+    }
+    // a root that cannot be listed opens nothing
+    const names = await readdir(onDisk(scope, scope.cwd)).catch((): string[] => []);
+    return { ...scope, fence: names.filter((name) => !isHidden(name)).toSorted() };
+};
+
+// What the fence leaves open and a visitor's turn does not get: the rest of the machine, but for what the runtime or the
+// daemon kept for this very turn, and a hidden path inside its folders.
+const visitorsRefusal = (scope: RoleScope, look: CopyLook, path: string, place: Place | Copy | "unjudged"): string | undefined => {
+    if (scope.visitors !== true) {
+        return undefined;
+    }
+    if (place === "unjudged") {
+        return copyAt(copiesOf(scope), resolve(path), look) === "own" ? undefined : `${path}: ${VISITORS_REFUSAL}`;
+    }
+    if ("copy" in place) {
+        return undefined;
+    }
+    return isHidden(place.spelled) || isHidden(place.landed) ? `${place.spelled}: ${VISITORS_REFUSAL}` : undefined;
+};
+
 /**
  * The fence's answer for one call, whatever runtime made it: the refusal sentence when a file tool points at a path the
  * role may not touch, else undefined. One function for the Claude Code hook below and for every other runtime's gate
@@ -342,10 +377,11 @@ const sandboxRefusal = (scope: RoleScope, tool: string, path: string): string | 
  * folder the call runs in and by where it lands once its links are followed: inside the workspace, or in a place that holds
  * it again.
  */
-export const scopeRefusal = async (scope: RoleScope, call: FileCall): Promise<string | undefined> => {
+export const scopeRefusal = async (held: RoleScope, call: FileCall): Promise<string | undefined> => {
     if (!FENCED_TOOLS.includes(call.tool)) {
         return undefined;
     }
+    const scope = await withOpenFolders(held);
     const from = call.cwd !== undefined && isAbsolute(call.cwd) ? call.cwd : (scope.start ?? scope.cwd);
     for (const path of pathsOf(call)) {
         if (scope.fence === undefined) {
@@ -356,8 +392,9 @@ export const scopeRefusal = async (scope: RoleScope, call: FileCall): Promise<st
             continue;
         }
         for (const reading of readingsOf(path, from)) {
-            const place = await placeOf(scope, { search: SEARCH_TOOLS.has(call.tool), session: call.session }, reading);
-            const refused = place === "unjudged" ? undefined : await placeRefusal(scope, call.tool, place);
+            const look = { search: SEARCH_TOOLS.has(call.tool), session: call.session };
+            const place = await placeOf(scope, look, reading);
+            const refused = visitorsRefusal(scope, look, reading, place) ?? (place === "unjudged" ? undefined : await placeRefusal(scope, call.tool, place));
             if (refused !== undefined) {
                 return refused;
             }
@@ -374,7 +411,7 @@ export type FileRefusal = (path: string) => Promise<string | undefined>;
  * another): the refusal the runtime's Read or Write of that file would get. Absent where no folders bound the turn.
  */
 export const fileRefusalOf = (scope: RoleScope | undefined, tool: "Read" | "Write"): FileRefusal | undefined =>
-    scope?.fence === undefined ? undefined : (path) => scopeRefusal(scope, { tool, input: {}, paths: [path] });
+    scope === undefined || (scope.fence === undefined && scope.visitors !== true) ? undefined : (path) => scopeRefusal(scope, { tool, input: {}, paths: [path] });
 
 export const roleScopeHooks = (scope: RoleScope): Partial<Record<HookEvent, HookCallbackMatcher[]>> => ({
     PreToolUse: [

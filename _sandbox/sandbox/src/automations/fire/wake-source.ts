@@ -1,9 +1,8 @@
 import type { ListenerStrangers } from "@intentic/extension-manifest";
 import type { WakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { Trigger } from "@intentic/sandbox-contract/schemas/automations";
-import { cachedEnabledExtensions } from "../../capabilities/contributions.js";
 import type { ExtensionHost } from "../../capabilities/extension-inventory/installed-extensions.js";
-import { listenerOwnership } from "../../extensions/listener/listener-state.js";
+import { listenerDeclared } from "../../extensions/listener/listener-state.js";
 import { wakeSourceOf } from "../../guard/actions.js";
 import { CORE_TRIGGER_SOURCES } from "../catalog.js";
 
@@ -29,11 +28,7 @@ export const declaredListener = async (services: ExtensionHost, provider: string
     if (core !== undefined) {
         return { label: core.label, strangers: core.strangers, vouchesSender: core.sender !== undefined };
     }
-    const owner = (await listenerOwnership(services)).owners.get(provider);
-    if (owner === undefined) {
-        return undefined;
-    }
-    const listener = (await cachedEnabledExtensions(services)).find((extension) => extension.id === owner)?.manifest.contributes?.listener;
+    const listener = await listenerDeclared(services, provider);
     return listener === undefined
         ? undefined
         : { label: listener.automation.label, strangers: listener.strangers, vouchesSender: listener.automation.sender !== undefined };

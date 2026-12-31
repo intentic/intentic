@@ -337,6 +337,7 @@ export const honoured = (
                     root: facts.root,
                     ...opt("start", startPath),
                     ...opt("checkout", base.spec.isolation?.plan),
+                    ...opt("visitors", facts.visitors),
                     copies: {
                         ...facts.copies,
                         ...opt("conversationId", base.spec.conversationId),

@@ -139,9 +139,10 @@ export const embedEndpointOf = (script: HTMLScriptElement): EmbedEndpoint | unde
     return { automationId, base: (script.dataset["base"] ?? new URL(script.src, window.location.href).origin).replace(/\/$/, "") };
 };
 
-// The frames of a Visitor chat reply, streamed as server-sent events on the POST that sent the message: a chunk of the
-// answer, the notice that the owner reviews it first, the one failure sentence a visitor sees, and the end of the turn.
-export const WEBCHAT_EVENT = { delta: "delta", pending: "pending", error: "error", done: "done" } as const;
+// The frames of a Visitor chat reply, streamed as server-sent events on the POST that sent the message: the number a message
+// of this exchange is kept under (`seq`, 2026-12-31: the visitor's own first, then the answer's), a chunk of the answer, the
+// notice that a person answers it or reviews it first, the one failure sentence a visitor sees, and the end of the turn.
+export const WEBCHAT_EVENT = { seq: "seq", delta: "delta", pending: "pending", error: "error", done: "done" } as const;
 
 // Intentic's brand orange (`--color-brand-600`): the accent of an embed nobody configured, so it still looks like the
 // product, and what an embed paints when it cannot read the configured one.

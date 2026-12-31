@@ -1,6 +1,7 @@
 import {
     LISTENER_DISPATCH_KEY_HEADER,
     type ListenerDispatchFrame,
+    type ListenerHeard,
     type ListenerMessage,
     ListenerMessageSchema,
     ListenerOwedSchema,
@@ -11,7 +12,7 @@ import {
     ListenerStopSchema,
 } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { Context } from "hono";
-import { DEBOUNCE_MS, dispatchListenerMessage, listenerOriginOf, reportListenerFailure, stopChannelTurn } from "../../automations/listeners.js";
+import { DEBOUNCE_MS, dispatchListenerMessage, hearForPerson, listenerOriginOf, reportListenerFailure, stopChannelTurn } from "../../automations/listeners.js";
 import { PAYLOAD_MAX } from "../../automations/fire/run-fire.js";
 import type { TurnStream } from "../../automations/fire/fire-options.js";
 import { opt } from "../../opt.js";
@@ -19,6 +20,8 @@ import type { Services } from "../../composition.js";
 import type { AppEnv } from "../../app-env.js";
 import { callingExtension, type ExtensionGrant } from "../../auth/grants.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
+import { personAwaited } from "../../push/notifications.js";
+import { OPERATORS } from "../../push/push-audience.js";
 import { listenerOwnership, listenerStateOf } from "./listener-state.js";
 import { setListenerStatus } from "../../capabilities/status/listener-status.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
@@ -113,6 +116,17 @@ const streamedDispatch = async (services: Services, message: ListenerMessage, ke
     return new Response(pipe.readable.pipeThrough(new TextEncoderStream()), { headers: { "content-type": "application/x-ndjson" } });
 };
 
+// A message a person answers: judged once, whoever retries it, and said to the owner's people when the source asks.
+const heardByPerson = async (services: Services, message: ListenerMessage, { key, notify }: { readonly key: string | undefined; readonly notify: boolean }): Promise<ListenerHeard> => {
+    // A repeat of an admitted key is the first one's retry, which was taken.
+    const matched = await admitOnce(services, message.provider, key, () => hearForPerson(services, message));
+    const [automationId] = matched ?? [];
+    if (notify && automationId !== undefined) {
+        void services.pushSender.notifyIfAway(personAwaited(message, automationId), OPERATORS, { weight: "now" });
+    }
+    return { heard: matched === undefined || automationId !== undefined };
+};
+
 export const createListenerRoutes = (services: Services) => ({
     // Reconcile feed: enabled listener automations plus the calling extension's own connector configs (bot tokens
     // included); polled to connect.
@@ -124,6 +138,8 @@ export const createListenerRoutes = (services: Services) => ({
 
     // One inbound event routed to matching listener automations; plain calls answer once it is admitted.
     // `?stream=1` holds an ndjson response, one frame stream per matched automation, closed once every turn ends.
+    // `?answer=person` (2026-12-31) wakes nobody: the message is judged and recorded as any other, and the source is told
+    // whether it was taken; `&notify=1` tells the people who run the sandbox that somebody there waits for them.
     // A request naming a key the daemon admitted lately is answered without admitting it again (dispatch-keys.ts).
     dispatch: owned(services, async (c, provider) => {
         // Counted as it arrives: a chunked body declares no length, and would otherwise be read whole first.
@@ -140,6 +156,9 @@ export const createListenerRoutes = (services: Services) => ({
             return c.json({ error: "provider mismatch" }, 400);
         }
         const key = c.req.header(LISTENER_DISPATCH_KEY_HEADER);
+        if (c.req.query("answer") === "person") {
+            return c.json(await heardByPerson(services, message, { key, notify: c.req.query("notify") === "1" }));
+        }
         if (c.req.query("stream") !== "1") {
             // A message whose live stream died with the gateway, retried: its answer goes into its thread, as a held wake's.
             const answerSink =

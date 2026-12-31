@@ -14,5 +14,36 @@
         "noBrowserLoadedWidget": "No browser has loaded this widget yet. Paste the snippet, open your site, and this updates on its own within a few seconds.",
         "noSitesAllowed": "No sites are allowed yet, so every visitor is turned away. Add one below or edit the automation.",
         "pasteIntoSiteBefore": "Paste this into your site, before"
+    },
+    "visitors": {
+        "agent": "Agent",
+        "agentFailed": "The agent couldn't answer",
+        "agentSaid": "Agent: {text}",
+        "agentWrites": "The agent is answering…",
+        "delete": "Delete chat",
+        "deleteAsk": "Delete the chat with {name}?",
+        "deleteWhat": "Its messages go for the visitor too. This can't be undone.",
+        "deleted": "This chat was deleted.",
+        "failed": "That didn't go through. Try again.",
+        "label": "Visitors",
+        "openAgent": "Open the agent's chat",
+        "press": {
+            "takeOver": "Take over",
+            "tryAgain": "Let the agent try again",
+            "answerMyself": "I'll answer",
+            "letAgent": "Let the agent answer"
+        },
+        "send": "Send",
+        "standing": {
+            "writing": "The agent is answering…",
+            "failed": "The agent couldn't answer this.",
+            "counting": "The agent answers in {left}.",
+            "person": "You answer this chat. The agent stays out of it.",
+            "agent": "The agent answers this chat."
+        },
+        "team": "Your team",
+        "unnamed": "Visitor {mark}",
+        "writeTo": "Write to {name}",
+        "youSaid": "You: {text}"
     }
 }

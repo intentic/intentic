@@ -1,5 +1,6 @@
 import { legacyPathOf, page, topPath } from "@intentic/sandbox-contract/app-routes";
 import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run";
+import { listenerChatId, type ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
 import type { Block } from "@intentic/sandbox-contract/schemas/blocks";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -395,6 +396,16 @@ export const automationPending = (automationId: string, prompt: string): PushNot
     body: summarize(prompt),
     url: AUTOMATIONS_URL,
     tag: `approval-${automationId}`,
+    requireInteraction: true,
+});
+
+// Somebody writes to a source a person answers (a website's visitor, 2026-12-31): one notification per conversation,
+// opening it on the Contacts page, by the id its source lists it under there.
+export const personAwaited = (message: Pick<ListenerMessage, "provider" | "channelId" | "author" | "content">, automationId: string): PushNotification => ({
+    title: `${summarize(message.author.name, 40)} is waiting for an answer`,
+    body: summarize(message.content, 200),
+    url: legacyPathOf(page.contacts(listenerChatId(message.provider, automationId, message.channelId))),
+    tag: `awaited-${automationId}-${message.channelId}`,
     requireInteraction: true,
 });
 

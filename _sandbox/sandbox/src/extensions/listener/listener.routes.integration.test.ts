@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
+import { chatVisitor } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { LISTENER_DISPATCH_KEY_HEADER, type ListenerDispatchFrame } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { Hono } from "hono";
@@ -415,4 +416,62 @@ test("identity answers only the owner of a listener strangers reach, and a token
     const refused = await postJson(app, "/listeners/webchat/identity", ask, "visitor-chat-token");
     expect(refused.status).toBe(401);
     expect(await refused.json()).toEqual({ error: "the token did not verify" });
+});
+
+// (2026-12-31) A Visitor chat its owner answers: a message is judged and recorded like any other, and starts nothing.
+describe("a message a person answers", () => {
+    const visitorChat = (): Automation => automationConfig("desk", { trigger: { kind: "listener", provider: "webchat" } });
+    const chatParameter = chatVisitor({ id: "visitor-1" });
+    const fromVisitor = (over: Record<string, unknown> = {}) =>
+        message({
+            provider: "webchat",
+            channelId: "visitor-1",
+            automationId: "desk",
+            author: { id: "visitor-1", name: "Ada" },
+            content: "Do you ship to Poland?",
+            parameters: [chatParameter],
+            ...over,
+        });
+    const desk = async () => {
+        const pushed: Parameters<Services["pushSender"]["notifyIfAway"]>[] = [];
+        const prompts: string[] = [];
+        const services = unstubbed<Services>("services", {
+            ...fakeServices(withVisitorChat()),
+            pushSender: unstubbed<Services["pushSender"]>("pushSender", {
+                notifyIfAway: async (...args) => {
+                    pushed.push(args);
+                    return { delivered: 1, failed: 0 };
+                },
+            }),
+        });
+        await services.automations.upsert(visitorChat());
+        const app = appFor(services, fakeWake(prompts));
+        const send = async (query: string, body = fromVisitor()) => (await postJson(app, `/listeners/webchat/dispatch?answer=person${query}`, body, "visitor-chat-token")).json();
+        return { services, pushed, prompts, send };
+    };
+
+    test("is taken with nobody woken, and rings the people who run the sandbox when asked to", async () => {
+        const { services, pushed, prompts, send } = await desk();
+        expect(await send("")).toEqual({ heard: true });
+        expect(pushed).toEqual([]);
+        expect(await send("&notify=1")).toEqual({ heard: true });
+        expect(pushed).toMatchObject([
+            [{ title: "Ada is waiting for an answer", body: "Do you ship to Poland?", tag: "awaited-desk-visitor-1" }, { kind: "operators" }, { weight: "now" }],
+        ]);
+        expect(pushed[0]?.[0].url).toContain("webchat:desk:visitor-1");
+        expect(prompts).toEqual([]);
+        expect(await listenerInboxRows(services)).toEqual([]);
+        expect((await services.senders.list("webchat")).map(({ id }) => id)).toEqual(["visitor-1"]);
+    });
+
+    test("is not taken from somebody the owner blocked, nor on a chat that is off", async () => {
+        const { services, pushed, send } = await desk();
+        await services.blocks.add({ kind: "person" }, { all: [{ name: chatParameter.name, value: chatParameter.value }], kind: "spam", why: "Only links." });
+        expect(await send("&notify=1")).toEqual({ heard: false });
+        const other = fromVisitor({ channelId: "visitor-2", author: { id: "visitor-2", name: "Bo" }, parameters: [chatVisitor({ id: "visitor-2" })] });
+        expect(await send("", other)).toEqual({ heard: true });
+        await services.automations.setEnabled("desk", false);
+        expect(await send("&notify=1", other)).toEqual({ heard: false });
+        expect(pushed).toEqual([]);
+    });
 });

@@ -812,7 +812,7 @@
                 "_shared/connector-runtime"
             ],
             "facts": [
-                "Visitors to your website get an agent that can only read and search.",
+                "Website visitors hear from you, or from an agent that can only read and search.",
                 "Linking a WhatsApp number is unofficial and can get the number banned.",
                 "Discord can wake a sleeping sandbox we run, if intentic holds its key."
             ]

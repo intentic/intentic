@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { callerNetwork, chatVisitor, type InputParameter, mailSender } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerHistoryEntry, ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
-import type { WebchatMessage } from "@intentic/sandbox-contract/schemas/automations";
 import { z } from "zod";
+import type { VisitorMessage } from "../wire.js";
 import { WEBCHAT_PROVIDER } from "./chats.js";
 import type { VisitorIdentity } from "./identity.js";
 
@@ -15,16 +15,21 @@ import type { VisitorIdentity } from "./identity.js";
 //
 // One sandbox conversation per thread generation (threads.ts): `channelId` is the widget's conversation id, which a
 // trigger's channel filter names, and `thread` is the chat and the generation, which is also how a late reply that comes
-// back through the gateway (`/deliver`) finds the visitor's outbox. The answer is streamed back as ndjson frames, which
-// go on to the visitor as the widget's SSE events.
+// back through the gateway (`/deliver`) finds the visitor's outbox. The answer is streamed back as ndjson frames, read to
+// their end here and passed on to the visitor as the widget's SSE events for as long as they listen (answering.ts).
 
 // The SSE events the widget reads (the contract's `embed` WEBCHAT_EVENT, which an extension may not import).
-export const WEBCHAT_EVENT = { delta: `delta`, pending: `pending`, error: `error`, done: `done` } as const;
+export const WEBCHAT_EVENT = { seq: `seq`, delta: `delta`, pending: `pending`, error: `error`, done: `done` } as const;
 
 // One sentence for every failure: the real reasons are the owner's own facts, recorded on the run, not the visitor's.
-const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
-// What a visitor whose message waits for a person is told.
-const PENDING_NOTICE = `Thanks, your request was received and a human will review it shortly.`;
+export const VISITOR_FAILURE = `Sorry: I couldn't answer that just now. Please try again in a moment.`;
+// What a visitor is told whose message waits: for the owner to let the agent answer it, for a person's own answer, or for
+// whichever comes first.
+export const PENDING_NOTICE = {
+    approval: `Thanks, your request was received and a human will review it shortly.`,
+    person: `Thanks! A person will answer you here.`,
+    either: `Thanks! We'll answer you here shortly.`,
+} as const;
 
 /** The listener message's `thread` for a chat's generation, and back. */
 export const threadOf = (automationId: string, generation: number): string => `${automationId}.${generation}`;
@@ -41,18 +46,22 @@ export interface Wake {
     // The network they came from, as the door's keyed hash.
     readonly network?: string | undefined;
     readonly content: string;
-    // The widget's transcript, handed on only when this message starts a conversation.
-    readonly history?: WebchatMessage[`history`] | undefined;
+    // What was said before it that the agent has not heard (visitors/thread.ts `tell`).
+    readonly recap?: readonly VisitorMessage[] | undefined;
     readonly now: number;
 }
 
-// The widget's transcript as the listener's history: the visitor's turns under their name, the agent's as its own.
-const historyOf = (history: NonNullable<WebchatMessage[`history`]>, visitor: VisitorIdentity, at: string): ListenerHistoryEntry[] =>
-    history.map((entry) =>
-        entry.author === undefined
-            ? { author: { id: `agent`, name: `agent` }, content: entry.content, timestamp: at, self: true }
-            : { author: { id: `visitor`, name: visitor.displayName ?? entry.author }, content: entry.content, timestamp: at },
-    );
+// What was said before the message and this agent has not heard, as the listener's history: the visitor's turns under their
+// name, its own as its own, and a person's as one of the owner's people, never by name: the agent may repeat what it reads.
+const historyOf = (recap: readonly VisitorMessage[], visitor: string): ListenerHistoryEntry[] => {
+    const names = { agent: `agent`, person: `a person from the team`, visitor } satisfies Record<VisitorMessage[`from`], string>;
+    return recap.map(({ from, text, at }) => ({
+        author: { id: from, name: names[from] },
+        content: text,
+        timestamp: new Date(at).toISOString(),
+        self: from === `agent` ? true : undefined,
+    }));
+};
 
 // What the message came in as, for the sandbox's blocks: the address Google signed, this browser's thread, its network. A
 // typed name is nobody.
@@ -102,8 +111,8 @@ export const listenerMessageOf = (wake: Wake): ListenerMessage => {
         timestamp: at,
         parameters: cameInAs(wake),
     };
-    if (wake.history !== undefined && wake.history.length > 0) {
-        message.history = historyOf(wake.history, visitor, at);
+    if (wake.recap !== undefined && wake.recap.length > 0) {
+        message.history = historyOf(wake.recap, visitor.author);
     }
     if (Object.keys(extra).length > 0) {
         message.extra = { ...extra };
@@ -115,6 +124,7 @@ export const listenerMessageOf = (wake: Wake): ListenerMessage => {
 const FrameSchema = z
     .object({
         automationId: z.string().optional(),
+        opened: z.object({ conversationId: z.string() }).loose().optional(),
         delta: z.string().optional(),
         failed: z.string().optional(),
         held: z.string().optional(),
@@ -134,97 +144,65 @@ const frameOf = (line: string): Frame | undefined => {
 };
 
 // One SSE event; a multi-line text is one `data:` line per line, which the widget's parser joins again.
-const sseEvent = (event: string, data: string): string => `event: ${event}\n${data.split(`\n`).map((line) => `data: ${line}`).join(`\n`)}\n\n`;
+export const sseEvent = (event: (typeof WEBCHAT_EVENT)[keyof typeof WEBCHAT_EVENT], data: string): string =>
+    `event: ${event}\n${data.split(`\n`).map((line) => `data: ${line}`).join(`\n`)}\n\n`;
 
-// What the visitor has been told so far, to tell an answer apart from a stream that ended with nothing.
-interface Told {
-    answered: boolean;
+/** How the agent's turn on a visitor's message went, heard as it goes. */
+export interface AnswerSink {
+    readonly delta?: (text: string) => void;
+    /** The turn began, in this conversation of the sandbox's. */
+    readonly opened?: (conversationId: string) => void;
 }
 
-// The SSE events one frame becomes, and whether the turn is over.
-interface Translated {
-    readonly events: string[];
-    readonly over: boolean;
+/** What it came to: its whole answer, whether it failed, and whether it waits for the owner's approval first. */
+export interface AnswerEnd {
+    readonly text: string;
+    readonly failed: boolean;
+    readonly held: boolean;
+    /** It went into the turn already answering this thread, whose own stream carries the answer. */
+    readonly steered: boolean;
 }
-
-const eventsOf = (frame: Frame, told: Told): Translated => {
-    const events: string[] = [];
-    if (frame.delta !== undefined && frame.delta !== ``) {
-        told.answered = true;
-        events.push(sseEvent(WEBCHAT_EVENT.delta, frame.delta));
-    }
-    if (frame.held !== undefined) {
-        // Held for a person: nothing streams now, and the answer reaches the outbox once they let it.
-        told.answered = true;
-        events.push(sseEvent(WEBCHAT_EVENT.pending, PENDING_NOTICE));
-    }
-    if (frame.steered === true) {
-        // Taken into the turn already answering this thread, whose own stream carries the answer.
-        told.answered = true;
-    }
-    if (frame.failed !== undefined) {
-        told.answered = true;
-        events.push(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE));
-    }
-    if (frame.end === true) {
-        // A turn that ended having said nothing (no answer, the day's ceiling spent) is a failure to the visitor.
-        if (!told.answered) {
-            events.push(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE));
-        }
-        events.push(sseEvent(WEBCHAT_EVENT.done, ``));
-        return { events, over: true };
-    }
-    return { events, over: false };
-};
 
 /**
- * The daemon's streamed dispatch answer (ndjson frames for this chat) as the widget's SSE stream. A stream that closes
- * without its turn ending says so as a failure, and the visitor going away lets the dispatch stream go; the turn runs on.
+ * The daemon's streamed dispatch answer (ndjson frames for this chat) read to its end, whoever is still listening: the
+ * visitor leaving the page lets their own stream go, never this one, so the answer they left is there when they are back.
+ * A stream that closes without its turn ending is a failure, and so is a turn that ended having said nothing.
  */
-export const sseFromFrames = (dispatched: Response, automationId: string): Response => {
+export const readAnswer = async (dispatched: Response, automationId: string, sink: AnswerSink): Promise<AnswerEnd> => {
     const reader = dispatched.body?.getReader();
-    const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const told: Told = { answered: false };
     let buffer = ``;
-    const body = new ReadableStream<Uint8Array>({
-        // A pull that enqueues nothing is not asked for again, so one reads on until something went out: a frame split over
-        // two chunks, or one the visitor hears nothing of, would otherwise leave the rest of the answer unread.
-        pull: async (controller) => {
-            for (let said = false; !said; ) {
-                // a dispatch stream cut mid-turn reads as one that closed, which is said below
-                const chunk = await reader?.read().catch(() => undefined);
-                if (chunk === undefined || chunk.done) {
-                    controller.enqueue(encoder.encode(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE) + sseEvent(WEBCHAT_EVENT.done, ``)));
-                    controller.close();
-                    return;
-                }
-                buffer += decoder.decode(chunk.value, { stream: true });
-                const lines = buffer.split(`\n`);
-                buffer = lines.pop() ?? ``;
-                for (const frame of lines.map(frameOf)) {
-                    if (frame === undefined || frame.automationId !== automationId) {
-                        continue;
-                    }
-                    const { events, over } = eventsOf(frame, told);
-                    if (events.length > 0) {
-                        controller.enqueue(encoder.encode(events.join(``)));
-                        said = true;
-                    }
-                    if (over) {
-                        controller.close();
-                        // the turn is over and said so; a dispatch stream that will not cancel holds nothing
-                        await reader?.cancel().catch(() => undefined);
-                        return;
-                    }
-                }
+    let text = ``;
+    const seen = { failed: false, held: false, steered: false };
+    const ended = (over: boolean): AnswerEnd => ({ text, ...seen, failed: seen.failed || !over || (text === `` && !seen.held && !seen.steered) });
+    for (;;) {
+        // a dispatch stream cut mid-turn reads as one that closed, which is a failure below
+        const chunk = await reader?.read().catch(() => undefined);
+        if (chunk === undefined || chunk.done) {
+            return ended(false);
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split(`\n`);
+        buffer = lines.pop() ?? ``;
+        for (const frame of lines.map(frameOf)) {
+            if (frame === undefined || frame.automationId !== automationId) {
+                continue;
             }
-        },
-        // The visitor went away: the dispatch stream is let go and the turn runs on in the sandbox.
-        cancel: async () => {
-            // nobody is left to tell, and a stream that will not cancel holds nothing
-            await reader?.cancel().catch(() => undefined);
-        },
-    });
-    return new Response(body, { headers: { "content-type": `text/event-stream; charset=utf-8`, "cache-control": `no-cache` } });
+            if (frame.opened !== undefined) {
+                sink.opened?.(frame.opened.conversationId);
+            }
+            if (frame.delta !== undefined && frame.delta !== ``) {
+                text += frame.delta;
+                sink.delta?.(frame.delta);
+            }
+            seen.failed ||= frame.failed !== undefined;
+            seen.held ||= frame.held !== undefined;
+            seen.steered ||= frame.steered === true;
+            if (frame.end === true) {
+                // the turn is over and said so; a dispatch stream that will not cancel holds nothing
+                await reader?.cancel().catch(() => undefined);
+                return ended(true);
+            }
+        }
+    }
 };

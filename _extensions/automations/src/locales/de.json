@@ -191,7 +191,16 @@
         "aiDisclosureDefault": "Die Antworten stammen von einem KI-Assistenten und können Fehler enthalten.",
         "roleGoneHint": "Diese Rolle existiert nicht mehr, daher liefen die Weckrufe ohne Werkzeuge und ohne Konten. Wähle eine andere.",
         "whatExtensionIsHanded": "Was der Handler der Erweiterung erhält",
-        "kindOff": "{extension}, die diese Beobachtungen prüft, ist ausgeschaltet: Diese Beobachtung schlägt bei jeder Prüfung fehl, bis sie wieder an ist."
+        "kindOff": "{extension}, die diese Beobachtungen prüft, ist ausgeschaltet: Diese Beobachtung schlägt bei jeder Prüfung fehl, bis sie wieder an ist.",
+        "whoAnswers": "Wer antwortet",
+        "answersAgent": "Der Agent, sofort",
+        "answersAgentNote": "Jede Nachricht startet den Agenten, wie bei einem Chatbot.",
+        "answersEither": "Erst du, dann der Agent",
+        "answersEitherNote": "Du wirst über eine Nachricht informiert. Der Agent antwortet, wenn es sonst niemand rechtzeitig tut.",
+        "answersPerson": "Nur du",
+        "answersPersonNote": "Kein Agent startet. Du antwortest auf der Seite Kontakte oder übergibst einen Chat dort dem Agenten.",
+        "agentAfter": "Der Agent antwortet nach",
+        "eitherDisclosureDefault": "Hier antwortet ein Mensch oder ein KI-Assistent. KI-Antworten sind gekennzeichnet und können Fehler enthalten."
     },
     "automationRow": {
         "alreadyFired": "Bereits ausgelöst",
@@ -270,7 +279,10 @@
         "roleMissingNote": "{ids} existiert nicht mehr, daher laufen die Weckrufe ohne Werkzeuge und ohne Konten. Wähle eine andere Rolle.",
         "noAccounts": "Keine Konten",
         "noAccountsNote": "Die Weckrufe erreichen keines Ihrer angemeldeten Konten. Wählen Sie Alle Konten oder eine Rolle, wenn sie als Sie posten oder surfen soll.",
-        "wakesExtension": "Weckt {extension} ({handler})"
+        "wakesExtension": "Weckt {extension} ({handler})",
+        "agentAnswers": "der Agent antwortet sofort",
+        "youThenAgent": "du antwortest zuerst, der Agent nach {wait}",
+        "youAnswer": "du antwortest in den Kontakten, kein Agent startet"
     },
     "automationsView": {
         "addAutomation": "Eine Automation hinzufügen",

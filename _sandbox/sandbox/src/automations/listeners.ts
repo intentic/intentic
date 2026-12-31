@@ -25,6 +25,7 @@ import { fireOnThread } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
 import type { TurnStream } from "./fire/fire-options.js";
 import { TITLE_MAX } from "../seams/conversation-title.js";
+import type { AutomationRecord } from "./automations-store.js";
 import { type SenderLane, senderLane } from "./senders.js";
 
 // Provider sources hold a live connection (Discord gateway) and dispatch normalized messages here; listener automations
@@ -393,21 +394,15 @@ const admittedInput = async (services: Services, message: ListenerMessage): Prom
     return { line: messageLine({ ...message, history: heard }), input: input.id };
 };
 
-// Routes one event to every matching enabled listener automation's batcher. Matching re-reads automations so an edit,
-// disable or delete is honored immediately; the fire re-reads once more at wake time.
-export const dispatchListenerMessage = async (
+// The sender's lane on every automation that would take this message, by its own filters and then its sender rules, which
+// decide last: a stranger in the wrong channel is still a stranger, but only the sender rules say so. `reached` says
+// whether it got as far as any automation's sender rules, admitted or not: the roster records who tried.
+const takersOf = async (
     services: Services,
     message: ListenerMessage,
-    debounceMs = DEBOUNCE_MS,
-    // Builds a live reply sink per matched automation; undefined or no return means the agent replies normally.
-    makeStream?: (automationId: string) => TurnStream | undefined,
-    // The sender's own say over which automations may hear it, asked after the trigger's filters admit the message.
     hears: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean = () => true,
-): Promise<string[]> => {
-    // What the woken agent reads and what the message is recorded as, made once some automation would take it.
-    let given: { readonly line: string; readonly input: string } | undefined;
-    const matched: string[] = [];
-    // Whether the message reached any automation's filters, admitted or not: the roster records who tried, once.
+): Promise<{ readonly takers: readonly { readonly automation: AutomationRecord; readonly lane: SenderLane }[]; readonly reached: boolean }> => {
+    const takers: { readonly automation: AutomationRecord; readonly lane: SenderLane }[] = [];
     let reached = false;
     for (const automation of await services.automations.list()) {
         // A message naming its automation (`automationId`, 2026-11-26: an intake's report, through that intake's door)
@@ -422,8 +417,6 @@ export const dispatchListenerMessage = async (
             continue;
         }
         reached = true;
-        // Sender rules decide last, after every filter about the message itself: a stranger in the wrong channel is
-        // still a stranger, but only the sender rules say so.
         const lane = senderLane(automation, message.author);
         if (lane === undefined) {
             continue;
@@ -434,27 +427,19 @@ export const dispatchListenerMessage = async (
             services.logger.warn({ automation: automation.id, provider: message.provider, author: message.author.id }, "listener: sender over the minute's limit, message dropped");
             continue;
         }
-        given ??= await admittedInput(services, message);
-        // Blocked: nobody is woken, whichever automations would have been.
-        if (given === undefined) {
-            break;
-        }
-        const { line, input } = given;
-        const key = threadKey(message.provider, automation.id, roomOf(message), lane.actsAs, lane.runAs);
-        const context = messageContext(message, automation.id, input, key, lane, makeStream?.(automation.id));
-        // Durable before the sender is answered: what waits in the debounce or behind a running fire survives a restart.
-        const inboxId = randomUUID();
-        const { stream: _live, ...saved } = context;
-        await addListenerMessage(services, { id: inboxId, automationId: automation.id, line, context: { ...saved, inputs: [input] } });
-        pushListener(services, automation.id, message.provider, debounceMs, key, line, { ...context, inboxIds: [inboxId] });
-        matched.push(automation.id);
+        takers.push({ automation, lane });
     }
+    return { takers, reached };
+};
+
+// Who tried, on the roster, and what an automation took, in the activity feed: the gateway sees every channel message, so
+// only a matched one is logged.
+const recordHeard = (services: Services, message: ListenerMessage, matched: readonly string[], reached: boolean): void => {
     if (reached) {
         void services.senders
             .record(message.provider, message.author, Date.now())
             .catch((error: unknown) => services.logger.warn({ err: error }, "senders roster write failed"));
     }
-    // Only messages that woke an automation are logged; the gateway sees every channel message, not just matches.
     if (matched.length > 0) {
         void services.activity
             .append({
@@ -464,11 +449,57 @@ export const dispatchListenerMessage = async (
                 channelId: message.channelId,
                 author: message.author.name,
                 content: message.content,
-                automationIds: matched,
+                automationIds: [...matched],
                 ...(message.extra !== undefined ? { extra: message.extra } : {}),
             })
             .catch((error: unknown) => services.logger.warn({ err: error }, "activity append failed"));
     }
+};
+
+// Routes one event to every matching enabled listener automation's batcher. Matching re-reads automations so an edit,
+// disable or delete is honored immediately; the fire re-reads once more at wake time.
+export const dispatchListenerMessage = async (
+    services: Services,
+    message: ListenerMessage,
+    debounceMs = DEBOUNCE_MS,
+    // Builds a live reply sink per matched automation; undefined or no return means the agent replies normally.
+    makeStream?: (automationId: string) => TurnStream | undefined,
+    // The sender's own say over which automations may hear it, asked after the trigger's filters admit the message.
+    hears?: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean,
+): Promise<string[]> => {
+    const { takers, reached } = await takersOf(services, message, hears);
+    // What the woken agent reads and what the message is recorded as. Blocked: nobody is woken, whichever would have been.
+    const given = takers.length === 0 ? undefined : await admittedInput(services, message);
+    if (given === undefined) {
+        recordHeard(services, message, [], reached);
+        return [];
+    }
+    const { line, input } = given;
+    const matched: string[] = [];
+    for (const { automation, lane } of takers) {
+        const key = threadKey(message.provider, automation.id, roomOf(message), lane.actsAs, lane.runAs);
+        const context = messageContext(message, automation.id, input, key, lane, makeStream?.(automation.id));
+        // Durable before the sender is answered: what waits in the debounce or behind a running fire survives a restart.
+        const inboxId = randomUUID();
+        const { stream: _live, ...saved } = context;
+        await addListenerMessage(services, { id: inboxId, automationId: automation.id, line, context: { ...saved, inputs: [input] } });
+        pushListener(services, automation.id, message.provider, debounceMs, key, line, { ...context, inboxIds: [inboxId] });
+        matched.push(automation.id);
+    }
+    recordHeard(services, message, matched, reached);
+    return matched;
+};
+
+/**
+ * (2026-12-31) A message a person answers, on a source that keeps its conversations itself (a Visitor chat answered by its
+ * owner): held to everything a message that wakes an agent is (the automation's filters and sender rules, the minute's
+ * limit, the sandbox's blocks) and recorded as one, and nobody is woken. Answers the automations that took it.
+ */
+export const hearForPerson = async (services: Services, message: ListenerMessage): Promise<string[]> => {
+    const { takers, reached } = await takersOf(services, message);
+    const heard = takers.length > 0 && (await admittedInput(services, message)) !== undefined;
+    const matched = heard ? takers.map(({ automation }) => automation.id) : [];
+    recordHeard(services, message, matched, reached);
     return matched;
 };
 

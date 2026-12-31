@@ -26,6 +26,7 @@
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@vitejs/plugin-vue": "catalog:",
+        "primevue": "catalog:",
         "typescript": "catalog:typescript6",
         "vite": "catalog:",
         "vue": "catalog:",

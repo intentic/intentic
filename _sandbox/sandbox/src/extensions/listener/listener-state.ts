@@ -101,3 +101,9 @@ export const listenerOwnershipOf = async (host: ExtensionHost, extensions: reado
 // The rule over the enabled extensions as of now, from the contribution cache.
 export const listenerOwnership = async (host: ExtensionHost): Promise<ListenerOwnership> =>
     listenerOwnershipOf(host, await cachedEnabledExtensions(host));
+
+/** What the extension that owns this provider's listener declares of it; undefined for a source of the core's own. */
+export const listenerDeclared = async (host: ExtensionHost, provider: string) => {
+    const owner = (await listenerOwnership(host)).owners.get(provider);
+    return (await cachedEnabledExtensions(host)).find((extension) => extension.id === owner)?.manifest.contributes?.listener;
+};

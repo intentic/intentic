@@ -290,9 +290,16 @@ const STATE_FILES = [
     {
         path: ".intentic/records/webchat-outbox.json",
         invalidates: [],
-        why: "Visitor chat replies a visitor has not collected yet, written by the visitor-chat extension's gateway (the daemon until 2026-11-26) when an approved wake answers or a human writes as the agent. The only reader is a stranger's browser polling the extension's public door, which no query key in this app addresses; the owner's own view of the same words is the conversation's transcript, which the agent registry already pushes.",
+        why: "Visitor chat replies on their way to a visitor, written by the visitor-chat extension's gateway (the daemon until 2026-11-26) when an approved wake answers or a human writes as the agent. The only reader is that extension's backend, which files each in the visitor's conversation (`visitor-chats/`), whose own write is what the app hears.",
         portability: "carry",
         outsideWriter: "the intentic.visitor-chat extension's gateway",
+    },
+    {
+        path: ".intentic/records/visitor-chats/",
+        invalidates: [],
+        why: "Every website visitor's conversation, one file each, written by the visitor-chat extension's backend on each message either way (2026-12-31). Its one reader in the app, that extension's part of the Contacts page, declares the folder itself (`contributes.files`, key `visitor-chats`), so the refresh is the extension's and reaches only a browser that shows it.",
+        portability: "carry",
+        outsideWriter: "the intentic.visitor-chat extension's backend",
     },
     {
         path: ".intentic/records/thread-sessions.json",

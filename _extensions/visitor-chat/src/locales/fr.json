@@ -14,5 +14,36 @@
         "noBrowserLoadedWidget": "Aucun navigateur n'a encore chargé ce widget. Collez l'extrait, ouvrez votre site, et ceci se met à jour tout seul en quelques secondes.",
         "noSitesAllowed": "Aucun site n'est encore autorisé : chaque visiteur est donc refusé. Ajoutez-en un ci-dessous ou modifiez l'automatisation.",
         "pasteIntoSiteBefore": "Collez ceci dans votre site, avant"
+    },
+    "visitors": {
+        "agent": "Agent",
+        "agentFailed": "L'agent n'a pas pu répondre",
+        "agentSaid": "Agent : {text}",
+        "agentWrites": "L'agent répond…",
+        "delete": "Supprimer le chat",
+        "deleteAsk": "Supprimer le chat avec {name} ?",
+        "deleteWhat": "Ses messages disparaissent aussi pour le visiteur. C'est irréversible.",
+        "deleted": "Ce chat a été supprimé.",
+        "failed": "Cela n'a pas fonctionné. Réessayez.",
+        "label": "Visiteurs",
+        "openAgent": "Ouvrir le chat de l'agent",
+        "press": {
+            "takeOver": "Prendre la main",
+            "tryAgain": "Laisser l'agent réessayer",
+            "answerMyself": "Je réponds",
+            "letAgent": "Laisser l'agent répondre"
+        },
+        "send": "Envoyer",
+        "standing": {
+            "writing": "L'agent répond…",
+            "failed": "L'agent n'a pas pu répondre à ce message.",
+            "counting": "L'agent répond dans {left}.",
+            "person": "C'est vous qui répondez ici. L'agent n'intervient pas.",
+            "agent": "L'agent répond à ce chat."
+        },
+        "team": "Votre équipe",
+        "unnamed": "Visiteur {mark}",
+        "writeTo": "Écrire à {name}",
+        "youSaid": "Vous : {text}"
     }
 }

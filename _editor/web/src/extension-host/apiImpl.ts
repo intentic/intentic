@@ -47,9 +47,9 @@ import { shownChanges } from "../models/workspace/changes/shownChanges";
 import { useWorkspaceTabs } from "../models/workspace/tabs/useWorkspaceTabs";
 import { diffTabId } from "../models/workspace/tabs/workspaceTabs";
 import { documentProvider, registerDocumentProvider } from "../workbench/views/documentRegistry";
-import { extensionSideViewId, registerExtensionSideView } from "../core-views/extensionSideViews";
+import { registerExtensionSideView } from "../core-views/extensionSideViews";
 import { SideInputSchema } from "../workbench/side/sideTabs";
-import { revealSideView, sideViewOf } from "../workbench/side/sideViews";
+import { extensionSideViewId, revealSideView, sideViewOf } from "../workbench/side/sideViews";
 import { onFilesChanged } from "../workbench/workspace-events/fileEvents";
 import { onRefsChanged, onReposChanged } from "../workbench/workspace-events/repoEvents";
 import { registerView } from "../workbench/views/registry";
@@ -340,8 +340,9 @@ export const createExtensionApi = (
             },
         },
         sideViews: sideViewsApi(extensionId, contributes, track),
-        // The Inbox of findings (2.81.0) and the asks the board draws (2.82.0), each taking sources that name a declared view.
-        ...pageSourcesApi(extensionId, declaredViews, track),
+        // The Inbox of findings (2.81.0), the asks the board draws (2.82.0) and the Contacts page's rows (2.112.0), each taking
+        // sources that name a declared view, or side view.
+        ...pageSourcesApi(extensionId, declaredViews, new Map((contributes?.sideViews ?? []).map((view) => [view.id, view])), track),
         commands: {
             register: (command, handler) => {
                 const declared = declaredCommands.get(command);

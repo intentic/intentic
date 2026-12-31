@@ -5,6 +5,7 @@ import { ChoiceRows, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";
+import { isVisitorChat } from "../useAutomations";
 import { useAutomationPatch } from "./useAutomationPatch";
 import { t } from "../i18n.js";
 
@@ -32,10 +33,13 @@ const note = computed<string | undefined>(() => {
     return props.automation.guard !== undefined || props.automation.source !== undefined ? t(`gateProperty.afterCheck`) : undefined;
 });
 
+// A Visitor chat has a wait of its own (its who-answers), which a person's answer ends; this one is offered there only to
+// one already set to it.
+const waitsHere = computed(() => gate.value === `delay` || !isVisitorChat(props.automation));
 const CHOICES = computed(() => [
     { value: `own` as const, title: t(`gateProperty.own`), note: t(`gateProperty.ownNote`) },
     { value: `ask` as const, title: t(`gateProperty.ask`), note: t(`gateProperty.askNote`) },
-    { value: `delay` as const, title: t(`gateProperty.delayChoice`), note: t(`gateProperty.delayNote`) },
+    ...(waitsHere.value ? [{ value: `delay` as const, title: t(`gateProperty.delayChoice`), note: t(`gateProperty.delayNote`) }] : []),
 ]);
 
 const anchor = ref<HTMLElement>();

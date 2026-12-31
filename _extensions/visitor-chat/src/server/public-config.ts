@@ -34,6 +34,7 @@ export const publicConfigOf = (chat: Chat): WebchatPublicConfig => {
         requireName: config.requireName ?? false,
         aiDisclosure: config.aiDisclosure ?? true,
         antiBot: usableAntiBot(config),
+        answeredBy: config.answeredBy !== `person` ? `agent` : config.agentAfterSeconds === undefined ? `person` : `either`,
     };
     if (config.turnstileSiteKey !== undefined) {
         result.turnstileSiteKey = config.turnstileSiteKey;

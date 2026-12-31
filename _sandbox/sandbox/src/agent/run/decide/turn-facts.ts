@@ -6,6 +6,7 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { Rule, SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../composition.js";
+import { listenerDeclared } from "../../../extensions/listener/listener-state.js";
 import { readRolePrompt } from "../../../roles/role-kit.js";
 import type { CopyPlaces } from "../../../roles/workspace-copies.js";
 import { authRootOf } from "../../../state-paths.js";
@@ -139,6 +140,9 @@ export interface AdmittedTurnFacts {
     readonly sessionStore: string;
     // The machine's other places that hold the workspace's files, which a role kept to folders is kept out of too.
     readonly copies: Pick<CopyPlaces, "history" | "auth">;
+    // A website's visitor opened this conversation (its listener declares `strangers: "visitor"`), so what it may read is
+    // held to the workspace's ordinary files (roles/role-scope.ts).
+    readonly visitors?: true;
     // Whether its turns proceed without asking (decide/proceed.ts): its own answer, an ancestor's, or the guardrails'.
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned, which its guidance says.
@@ -382,6 +386,7 @@ export type TurnFactsDeps = ServiceabilityDeps &
     | "cursorStore"
     | "dependencies"
     | "endpointModels"
+    | "files"
     | "logger"
     | "members"
     | "ownerEmail"
@@ -436,6 +441,12 @@ const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promis
               questions: resolveGuardrail(state.guardrails, "agents.questions").rule,
               awayRule: resolveGuardrail(state.guardrails, "agents.nightQuestions").rule,
           };
+};
+
+// The conversation's own record says who opened it; its first turn, planned before that is written, says it itself.
+const visitorsOf = async (services: TurnFactsDeps, input: RoutedTurn, entry: ConversationEntry | undefined): Promise<true | undefined> => {
+    const origin = entry?.identity.origin ?? input.origin;
+    return origin !== undefined && (await listenerDeclared(services, origin.provider))?.strangers === "visitor" ? true : undefined;
 };
 
 export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {
@@ -518,6 +529,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         ...opt("inFlightNote", await services.inFlight?.turnNote(input.conversationId)),
         ...opt("answeredNote", answeredNote(entry, input.prompt)),
         ...opt("childNote", childNote),
+        ...opt("visitors", await visitorsOf(services, input, entry)),
         gates,
         releases: releasesOf(services.grants, gates, input.conversationId),
         reach,

@@ -1,4 +1,4 @@
-import type { WebchatMessage, WebchatPublicConfig } from "@intentic/sandbox-contract/schemas/automations";
+import type { WebchatMessage, WebchatPending, WebchatPublicConfig } from "@intentic/sandbox-contract/schemas/automations";
 import { type EmbedEndpoint, EmbedError, escapeHtml, solveProofOfWork } from "@intentic/sandbox-contract/embed";
 import { solveTurnstile } from "./challenge.js";
 import {
@@ -11,6 +11,7 @@ import {
     storedDisplayName,
     storedSpoke,
     visitorConversationId,
+    visitorKey,
 } from "./identity.js";
 import { styles } from "./styles.js";
 import { fetchChallenge, fetchPending, sendMessage } from "./transport.js";
@@ -23,15 +24,18 @@ const CLOSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6
 const RESET_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
 const SEND_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`;
 
-// How much of the client-held transcript rides along with a message; the daemon reads it only when it starts a fresh
-// conversation for the thread, which is after it expired the last one.
-const HISTORY_MAX = 20;
+// The longest message the sandbox keeps whole (wire.ts VISITOR_TEXT_MAX, which would drag zod in).
+const TEXT_MAX = 8000;
 
-// How often the widget collects replies written after its stream closed: an approval-gated answer, or a human's. Slower
-// with the panel shut, since nobody is watching for it to land; both are gated on the thread having spoken at all, and
-// neither runs while the visitor's tab is hidden: shown again, or back online, it collects at once.
+// How often the widget asks for what was written after its stream closed: a person's answer, or an agent's that finished
+// later. Quickest while somebody watches the panel for one or talks with a person, slower with it shut, slowest when
+// nothing is owed; all of it is gated on the thread having spoken at all, and none runs while the visitor's tab is hidden:
+// shown again, or back online, it asks at once.
+const POLL_WAITING_MS = 4_000;
 const POLL_OPEN_MS = 20_000;
 const POLL_CLOSED_MS = 90_000;
+// Nobody watches for an answer this long: the quick pace ends here, and the next message on either side starts it again.
+const QUICK_FOR_MS = 5 * 60_000;
 // Each consecutive failure doubles the wait, to here. A sandbox that is off is the ordinary reason a poll fails, so the
 // widget must get quiet rather than hammer an address that is not answering.
 const POLL_CEILING_MS = 10 * 60_000;
@@ -40,21 +44,73 @@ const POLL_BACKOFF_MAX = 5;
 // Target of the "powered by" link; often the only Intentic surface a visitor sees.
 const INTENTIC_URL = "https://intentic.dev";
 
-const DISCLOSURE = {
-    en: "Replies are written by an AI assistant and may contain mistakes.",
-    pl: "Odpowiedzi pisze asystent AI. Mogą zawierać błędy.",
-    de: "Die Antworten stammen von einem KI-Assistenten und können Fehler enthalten.",
-    fr: "Les réponses sont rédigées par un assistant IA et peuvent contenir des erreurs.",
-    es: "Las respuestas las escribe un asistente de IA y pueden contener errores.",
-} satisfies Record<string, string>;
-
-const disclosureText = (config: Pick<WebchatPublicConfig, "aiDisclosureText">, language: string): string =>
-    config.aiDisclosureText?.trim() || Object.entries(DISCLOSURE).find(([key]) => key === language.toLowerCase().split("-")[0])?.[1] || DISCLOSURE.en;
-
-interface Turn {
-    readonly author: "visitor" | "agent";
-    text: string;
+// What the panel says of who writes in it, in the visitor's language: an AI always says so, whether it is the only one that
+// answers here, one of two, or stepping into a chat a person was to answer.
+interface Words {
+    readonly agent: string;
+    readonly either: string;
+    readonly byAi: string;
+    readonly byPerson: string;
 }
+
+const WORDS = {
+    en: {
+        agent: "Replies are written by an AI assistant and may contain mistakes.",
+        either: "A person or an AI assistant answers here. AI replies are marked and may contain mistakes.",
+        byAi: "AI assistant",
+        byPerson: "Our team",
+    },
+    pl: {
+        agent: "Odpowiedzi pisze asystent AI. Mogą zawierać błędy.",
+        either: "Odpowiada tu człowiek albo asystent AI. Odpowiedzi AI są oznaczone i mogą zawierać błędy.",
+        byAi: "Asystent AI",
+        byPerson: "Nasz zespół",
+    },
+    de: {
+        agent: "Die Antworten stammen von einem KI-Assistenten und können Fehler enthalten.",
+        either: "Hier antwortet ein Mensch oder ein KI-Assistent. KI-Antworten sind gekennzeichnet und können Fehler enthalten.",
+        byAi: "KI-Assistent",
+        byPerson: "Unser Team",
+    },
+    fr: {
+        agent: "Les réponses sont rédigées par un assistant IA et peuvent contenir des erreurs.",
+        either: "Une personne ou un assistant IA vous répond ici. Les réponses de l'IA sont signalées et peuvent contenir des erreurs.",
+        byAi: "Assistant IA",
+        byPerson: "Notre équipe",
+    },
+    es: {
+        agent: "Las respuestas las escribe un asistente de IA y pueden contener errores.",
+        either: "Aquí responde una persona o un asistente de IA. Las respuestas de la IA están marcadas y pueden contener errores.",
+        byAi: "Asistente de IA",
+        byPerson: "Nuestro equipo",
+    },
+} satisfies Record<string, Words>;
+
+const wordsFor = (language: string): Words => Object.entries(WORDS).find(([key]) => key === language.toLowerCase().split("-")[0])?.[1] ?? WORDS.en;
+
+// The line above the conversation. A chat only people answer has no AI to disclose; the owner's own sentence stands anyway.
+const disclosureOf = ({ aiDisclosure, aiDisclosureText, answeredBy }: WebchatPublicConfig, language: string): string | undefined => {
+    if (aiDisclosure === false) {
+        return undefined;
+    }
+    const words = wordsFor(language);
+    return aiDisclosureText?.trim() || (answeredBy === "person" ? undefined : answeredBy === "either" ? words.either : words.agent);
+};
+
+// What a visitor who comes back to an unanswered message is told; one who just wrote has the sandbox's own words.
+const WAITING = "Someone will answer you here.";
+const CUT_SHORT = "The connection closed before the reply finished. Try again.";
+const TYPING = `<span class="typing"><span></span><span></span><span></span></span>`;
+
+type From = "visitor" | "agent" | "person";
+
+// The one scheme the page says it is drawn in (its root's `color-scheme`), undefined for a page that takes either or says
+// nothing. 2026-12-31: on a site dark for everybody, a visitor whose system is light met a white panel.
+const pageScheme = (): "light" | "dark" | undefined => {
+    const said = getComputedStyle(document.documentElement).colorScheme.split(" ");
+    const [light, dark] = [said.includes("light"), said.includes("dark")];
+    return light === dark ? undefined : dark ? "dark" : "light";
+};
 
 export class VisitorChatElement extends HTMLElement {
     // Set by connectedCallback, which the host calls immediately after open() sets these.
@@ -73,12 +129,26 @@ export class VisitorChatElement extends HTMLElement {
     private gateSlotTarget!: HTMLElement;
     private unreadDot!: HTMLElement;
 
-    private turns: Turn[] = [];
+    // The last thing in the log: what the visitor's message waits on, or why it went unanswered. One line, replaced.
+    private status!: HTMLElement;
+
     private conversationId = "";
-    // How far this browser has collected the thread's queued replies, and whether the thread has ever spoken; both
-    // survive a reload, which is the whole point of an answer that arrives hours later.
+    private key = "";
+    // The conversation is the sandbox's, and this page draws it: how far it has been handed over, and the messages already
+    // drawn, since one that streamed here comes again with the next ask.
     private cursor = 0;
+    private drawn = new Set<number>();
+    // How far the visitor has read, and whether the thread has ever spoken; both survive a reload, which is the whole point
+    // of an answer that arrives hours later.
+    private read = 0;
     private spoke = false;
+    // What the visitor's last message waits on, and until when something is likely enough to be asked about often: an answer
+    // that is owed, or a person's next line, since people write one thing in several messages.
+    private owed: WebchatPending["state"];
+    private quickUntil = 0;
+    // An answer whose stream was cut, standing until the sandbox hands over the whole of it.
+    private partial: HTMLElement | undefined;
+    private cut = false;
     private pollTimer: number | undefined;
     private pollFailures = 0;
     private displayName: string | undefined;
@@ -97,17 +167,21 @@ export class VisitorChatElement extends HTMLElement {
     }
 
     connectedCallback(): void {
-        this.conversationId = visitorConversationId(this.config.automationId);
-        this.displayName = storedDisplayName(this.config.automationId);
-        this.cursor = storedCursor(this.config.automationId);
-        this.spoke = storedSpoke(this.config.automationId);
-        // A page that moves its body's children around puts the same element back, and a shadow root attaches once.
+        // A page that moves its body's children around puts the same element back: its conversation is already drawn, and a
+        // shadow root attaches once.
         if (this.shadowRoot === null) {
+            this.conversationId = visitorConversationId(this.config.automationId);
+            this.key = visitorKey(this.config.automationId);
+            this.displayName = storedDisplayName(this.config.automationId);
+            this.read = storedCursor(this.config.automationId);
+            this.spoke = storedSpoke(this.config.automationId);
             this.root = this.attachShadow({ mode: "open" });
             this.root.innerHTML = this.template();
             this.bind();
         }
-        // Before anything is opened: a reply written while this visitor was away is what the dot is for.
+        this.matchPage();
+        // Before anything is opened: the conversation so far is drawn, and a reply written while this visitor was away is
+        // what the dot is for.
         void this.collect();
         document.addEventListener("visibilitychange", this.onSeen);
         window.addEventListener("online", this.onSeen);
@@ -131,20 +205,21 @@ export class VisitorChatElement extends HTMLElement {
     };
 
     private template(): string {
+        const disclosure = disclosureOf(this.config, navigator.language);
         return `
 <style>${styles(this.config)}</style>
 <button class="launcher" part="launcher" aria-haspopup="dialog" aria-expanded="false" aria-label="${escapeHtml(`Open ${this.config.title}`)}">
     ${LAUNCHER_ICON}
     <span class="unread" part="unread" hidden></span>
 </button>
-<div class="panel" role="dialog" aria-modal="false" aria-label="${escapeHtml(this.config.title)}" ${this.config.aiDisclosure === false ? "" : 'aria-describedby="ai-disclosure"'} hidden>
+<div class="panel" role="dialog" aria-modal="false" aria-label="${escapeHtml(this.config.title)}" ${disclosure === undefined ? "" : 'aria-describedby="ai-disclosure"'} hidden>
     <div class="header">
         <span class="title">${escapeHtml(this.config.title)}</span>
         <button class="icon-button reset" aria-label="Start a new chat" title="Start a new chat">${RESET_ICON}</button>
         <button class="icon-button close" aria-label="Close chat">${CLOSE_ICON}</button>
     </div>
-    ${this.config.aiDisclosure === false ? "" : `<p id="ai-disclosure" class="ai-disclosure">${escapeHtml(disclosureText(this.config, navigator.language))}</p>`}
-    <div class="log" role="log" aria-live="polite"></div>
+    ${disclosure === undefined ? "" : `<p id="ai-disclosure" class="ai-disclosure">${escapeHtml(disclosure)}</p>`}
+    <div class="log${this.config.answeredBy === "agent" ? "" : " named"}" role="log" aria-live="polite"><div class="status" hidden></div></div>
     <div class="gate" hidden>
         <p class="gate-note"></p>
         <slot name="gate"></slot>
@@ -152,7 +227,7 @@ export class VisitorChatElement extends HTMLElement {
     <div class="composer">
         <!-- The shell is what takes focus and draws the edge, so the textarea inside it is bare (see .composer-shell). -->
         <div class="composer-shell">
-            <textarea rows="1" placeholder="Write a message…" aria-label="Message"></textarea>
+            <textarea rows="1" maxlength="${TEXT_MAX}" placeholder="Write a message…" aria-label="Message"></textarea>
             <button class="send" aria-label="Send message" disabled>${SEND_ICON}</button>
         </div>
     </div>
@@ -165,6 +240,7 @@ export class VisitorChatElement extends HTMLElement {
         this.launcher = query<HTMLButtonElement>(".launcher");
         this.panel = query<HTMLElement>(".panel");
         this.log = query<HTMLElement>(".log");
+        this.status = query<HTMLElement>(".status");
         this.composer = query<HTMLTextAreaElement>("textarea");
         this.sendButton = query<HTMLButtonElement>(".send");
         this.gate = query<HTMLElement>(".gate");
@@ -198,73 +274,132 @@ export class VisitorChatElement extends HTMLElement {
         });
     }
 
+    // Read again whenever the panel opens: a site with a switch of its own may have been turned since.
+    private matchPage(): void {
+        const scheme = pageScheme();
+        if (scheme === undefined) {
+            delete this.dataset["scheme"];
+        } else {
+            this.dataset["scheme"] = scheme;
+        }
+    }
+
     private toggle(next = !this.open): void {
         this.open = next;
         this.panel.hidden = !next;
         this.launcher.setAttribute("aria-expanded", String(next));
+        this.matchPage();
         if (!next) {
             // Back to the idle cadence; nobody is watching the log for the next one to land.
             this.schedulePoll();
             return;
         }
-        this.markUnread(false);
+        this.markRead();
         this.primeGreeting();
+        this.scrollToEnd();
         void this.openGates();
         void this.collect();
         this.composer.focus();
     }
 
-    // The opening line, before anything else is in the log. Shared by opening the panel and by a queued reply arriving
-    // first, so a returning visitor never meets a bare answer with no chat around it.
+    // The opening line, before anything else is in the log. Shared by opening the panel and by a conversation arriving
+    // first, so a returning visitor never meets a bare answer with no chat around it. The site's own words, nobody's reply.
     private primeGreeting(): void {
-        if (this.turns.length === 0 && this.config.greeting !== "") {
-            this.appendTurn("agent", this.config.greeting);
+        if (this.log.firstElementChild === this.status && this.config.greeting !== "") {
+            this.log.prepend(this.bubble("greeting", this.config.greeting));
         }
     }
 
-    // Collects replies written after this thread's stream closed, then schedules the next pass. Never throws and never
-    // shows a failure: an unreachable sandbox is this widget's ordinary weather, not something to tell a visitor about.
+    // Collects what was written past the cursor, then schedules the next pass. Never throws: an unreachable sandbox is this
+    // widget's ordinary weather, not something to tell a visitor about unless it owes them the end of an answer.
     private async collect(): Promise<void> {
-        // A live reply owns the log while it streams; splicing a queued one in would cut its bubble in half.
+        // A live reply owns the log while it streams; splicing another in would cut its bubble in half.
         if (this.spoke && !this.sending) {
-            const { conversationId, cursor } = this;
+            const { conversationId, key, cursor } = this;
             try {
-                const pending = await fetchPending(this.endpoint, conversationId, cursor);
+                const pending = await fetchPending(this.endpoint, { conversationId, key }, cursor);
                 this.pollFailures = 0;
-                // Another pass already took these replies, or the visitor wrote or started a new chat meanwhile: what is
-                // still owed comes with the next pass, from the cursor as it now stands.
-                const overtaken = this.sending || this.conversationId !== conversationId || this.cursor !== cursor;
-                if (!overtaken) {
-                    this.cursor = pending.cursor;
-                    storeCursor(this.config.automationId, pending.cursor);
-                }
-                if (!overtaken && pending.replies.length > 0) {
-                    this.primeGreeting();
-                    for (const reply of pending.replies) {
-                        this.appendTurn("agent", reply.text);
-                    }
-                    if (!this.open) {
-                        this.markUnread(true);
-                    }
+                // Another pass already took these, or the visitor wrote or started a new chat meanwhile: what is still owed
+                // comes with the next pass, from the cursor as it now stands.
+                if (!this.sending && this.conversationId === conversationId && this.cursor === cursor) {
+                    this.take(pending);
                 }
             } catch {
                 this.pollFailures = Math.min(this.pollFailures + 1, POLL_BACKOFF_MAX);
+                if (this.cut && this.conversationId === conversationId) {
+                    this.showStatus("failed", CUT_SHORT);
+                }
             }
         }
         this.schedulePoll();
     }
 
+    // What the sandbox handed over, drawn, and what the visitor's last message waits on now.
+    private take({ replies, cursor, state }: WebchatPending): void {
+        this.cursor = cursor;
+        const fresh = replies.filter((reply) => !this.drawn.has(reply.seq));
+        if (fresh.length > 0) {
+            this.primeGreeting();
+        }
+        for (const { seq, from = "agent", text } of fresh) {
+            this.draw(seq, from, text);
+        }
+        const answered = fresh.some((reply) => reply.from !== "visitor");
+        if (state === "writing") {
+            this.showStatus("typing");
+        } else if (this.cut && !answered) {
+            this.showStatus("failed", CUT_SHORT);
+        } else if (state === "waiting") {
+            // The sandbox's own words stand, when the visitor just wrote.
+            if (answered || this.status.hidden || this.status.classList.contains("agent")) {
+                this.showStatus("notice", WAITING);
+            }
+        } else if (answered || this.status.classList.contains("agent")) {
+            this.showStatus(undefined);
+        }
+        this.cut = this.cut && state === "writing";
+        this.owe(state);
+        const heard = fresh.findLast((reply) => reply.from === "person");
+        if (heard !== undefined) {
+            this.quickUntil = Math.max(this.quickUntil, heard.at + QUICK_FOR_MS);
+        }
+        if (this.open) {
+            this.markRead();
+        } else if (replies.some((reply) => reply.from !== "visitor" && reply.seq > this.read)) {
+            this.markUnread(true);
+        }
+        if (fresh.length > 0) {
+            this.scrollToEnd();
+        }
+    }
+
+    private owe(state: WebchatPending["state"]): void {
+        if (state === undefined) {
+            this.quickUntil = this.owed === undefined ? this.quickUntil : 0;
+        } else if (this.owed === undefined) {
+            this.quickUntil = Date.now() + QUICK_FOR_MS;
+        }
+        this.owed = state;
+    }
+
     private schedulePoll(): void {
         window.clearTimeout(this.pollTimer);
-        // Nothing can be queued for a thread that never wrote, so a visitor who is only reading the page never polls, nor
+        // Nothing can be written in a thread that never spoke, so a visitor who is only reading the page never polls, nor
         // one whose tab is hidden. Nor a widget the page has taken out, whose last answer may land after it went.
         if (!this.spoke || !this.isConnected || document.visibilityState === "hidden") {
             return;
         }
-        const base = this.open ? POLL_OPEN_MS : POLL_CLOSED_MS;
+        const watched = this.cut || Date.now() < this.quickUntil;
+        const base = this.open ? (watched ? POLL_WAITING_MS : POLL_OPEN_MS) : watched ? POLL_OPEN_MS : POLL_CLOSED_MS;
         // allow(product-polling): a reply written after the stream closed (an approval, a person) has no push the
         // visitor's page can hold: an open stream per visitor would keep the sandbox's tunnel busy and the sandbox awake.
         this.pollTimer = window.setTimeout(() => void this.collect(), Math.min(base * 2 ** this.pollFailures, POLL_CEILING_MS));
+    }
+
+    private markRead(): void {
+        this.markUnread(false);
+        this.read = Math.max(this.read, this.cursor, ...this.drawn);
+        storeCursor(this.config.automationId, this.read);
     }
 
     private markUnread(next: boolean): void {
@@ -332,10 +467,17 @@ export class VisitorChatElement extends HTMLElement {
 
     private startNewThread(): void {
         this.conversationId = resetConversation(this.config.automationId);
-        this.turns = [];
-        this.log.replaceChildren();
-        // A fresh thread is owed nothing: the old thread's queued replies belong to a conversation this visitor left.
+        this.key = visitorKey(this.config.automationId);
+        this.log.replaceChildren(this.status);
+        this.showStatus(undefined);
+        // A fresh thread is owed nothing: what the old one still waits for belongs to a conversation this visitor left.
         this.cursor = 0;
+        this.drawn = new Set();
+        this.read = 0;
+        this.owed = undefined;
+        this.quickUntil = 0;
+        this.partial = undefined;
+        this.cut = false;
         this.spoke = false;
         this.pollFailures = 0;
         this.markUnread(false);
@@ -366,23 +508,50 @@ export class VisitorChatElement extends HTMLElement {
         this.sendButton.disabled = !ready || this.composer.value.trim() === "";
     }
 
-    private appendTurn(author: Turn["author"], text: string): HTMLElement {
-        const turn: Turn = { author, text };
-        this.turns.push(turn);
+    // One bubble. Who wrote it is drawn over it from `data-who` (styles.ts), where a chat has more than one who answers.
+    private bubble(from: From | "greeting", text: string): HTMLElement {
+        const words = wordsFor(navigator.language);
         const node = document.createElement("div");
-        node.className = `msg ${author}`;
+        node.className = `msg ${from === "greeting" ? "agent" : from}`;
+        if (from === "agent" || from === "person") {
+            node.dataset["who"] = from === "agent" ? words.byAi : words.byPerson;
+        }
+        if (from === "person") {
+            // From here the AI's words are told apart too.
+            this.log.classList.add("named");
+        }
         node.textContent = text;
-        this.log.append(node);
-        this.scrollToEnd();
         return node;
     }
 
-    private notice(text: string, kind: "notice" | "failed"): void {
-        const node = document.createElement("div");
-        node.className = `msg ${kind}`;
-        node.textContent = text;
-        this.log.append(node);
-        this.scrollToEnd();
+    // One message of the conversation where its number puts it; one this page sent takes the bubble it already has.
+    private draw(seq: number, from: From, text: string): void {
+        const sent = from === "visitor" ? [...this.log.querySelectorAll<HTMLElement>(".msg.visitor:not([data-seq])")].find((node) => node.textContent === text) : undefined;
+        if (sent !== undefined) {
+            this.number(sent, seq);
+            return;
+        }
+        if (from !== "visitor") {
+            this.partial?.remove();
+            this.partial = undefined;
+        }
+        const node = this.bubble(from, text);
+        this.number(node, seq);
+        this.log.insertBefore(node, [...this.log.querySelectorAll<HTMLElement>("[data-seq]")].find((other) => Number(other.dataset["seq"]) > seq) ?? this.status);
+    }
+
+    private number(node: HTMLElement, seq: number): void {
+        this.drawn.add(seq);
+        node.dataset["seq"] = String(seq);
+    }
+
+    private showStatus(kind: "notice" | "failed" | "typing" | undefined, text = ""): void {
+        this.status.hidden = kind === undefined;
+        this.status.className = kind === undefined ? "status" : `status msg ${kind === "typing" ? "agent" : kind}`;
+        this.status.innerHTML = kind === "typing" ? TYPING : escapeHtml(text);
+        if (kind !== undefined) {
+            this.scrollToEnd();
+        }
     }
 
     private scrollToEnd(): void {
@@ -411,55 +580,66 @@ export class VisitorChatElement extends HTMLElement {
         this.composer.value = "";
         this.autoGrow();
         this.refreshSendState();
-        this.appendTurn("visitor", content);
+        const mine = this.bubble("visitor", content);
+        this.log.insertBefore(mine, this.status);
+        this.showStatus("typing");
+        this.scrollToEnd();
         // "New chat" pressed while the answer streams leaves it to the thread it was for.
         const { conversationId } = this;
         const left = (): boolean => this.conversationId !== conversationId;
-
-        // Placeholder that becomes the agent's bubble on the first delta.
-        const bubble = document.createElement("div");
-        bubble.className = "msg agent";
-        bubble.innerHTML = `<span class="typing"><span></span><span></span><span></span></span>`;
-        this.log.append(bubble);
-        this.scrollToEnd();
-        const reply: Turn = { author: "agent", text: "" };
+        let answer: HTMLElement | undefined;
+        let text = "";
+        let ended = false;
 
         const message: WebchatMessage = {
             conversationId,
+            key: this.key,
             content,
             ...(this.displayName !== undefined ? { displayName: this.displayName } : {}),
             ...(this.idToken !== undefined ? { idToken: this.idToken } : {}),
             ...(this.antiBotToken?.kind === "turnstile" && !this.antiBotSpent ? { turnstileToken: this.antiBotToken.value } : {}),
             ...(this.antiBotToken?.kind === "pow" && !this.antiBotSpent ? { powNonce: this.antiBotToken.value } : {}),
-            // Every message after the first carries the recent transcript: the widget cannot tell whether the daemon
-            // still holds the thread, and the daemon ignores it while the conversation resumes. The first has nothing
-            // before it but the greeting.
-            ...(this.turns.length <= 2 ? {} : { history: this.recentHistory() }),
         };
 
         try {
+            const ending = (tell: () => void) => (): void => {
+                ended = true;
+                if (!left()) {
+                    tell();
+                }
+            };
             await sendMessage(this.endpoint, message, {
-                delta: (text) => {
-                    reply.text += text;
-                    bubble.textContent = reply.text;
+                seq: (seq) => {
+                    // The visitor's own message first, then the answer.
+                    const node = mine.dataset["seq"] === undefined ? mine : answer;
+                    if (!left() && node !== undefined) {
+                        this.number(node, seq);
+                    }
+                },
+                delta: (chunk) => {
+                    if (left()) {
+                        return;
+                    }
+                    text += chunk;
+                    if (answer === undefined) {
+                        // The dots become the answer, where they stood.
+                        this.showStatus(undefined);
+                        answer = this.bubble("agent", text);
+                        this.log.insertBefore(answer, this.status);
+                    }
+                    answer.textContent = text;
                     this.scrollToEnd();
                 },
-                pending: (notice) => {
-                    bubble.remove();
-                    if (!left()) {
-                        this.notice(notice, "notice");
-                    }
-                },
-                // Empty replies surface here too; a silently dropped bubble would leave the visitor wondering if it
-                // sent. Text that did arrive stays, as it does in `turns`, with the notice under it.
-                failed: (notice) => {
-                    if (reply.text === "") {
-                        bubble.remove();
-                    }
-                    if (!left()) {
-                        this.notice(notice, "failed");
-                    }
-                },
+                pending: (notice) =>
+                    ending(() => {
+                        this.showStatus("notice", notice);
+                        this.owe("waiting");
+                    })(),
+                failed: (notice) => ending(() => this.showStatus("failed", notice))(),
+                cut: ending(() => {
+                    this.partial = answer;
+                    this.cut = true;
+                }),
             });
             if (left()) {
                 return;
@@ -469,18 +649,20 @@ export class VisitorChatElement extends HTMLElement {
             this.spoke = true;
             this.antiBotSpent = this.antiBotToken !== undefined;
             storeSpoke(this.config.automationId);
-            this.schedulePoll();
-            if (reply.text === "") {
-                bubble.remove();
-            } else {
-                this.turns.push(reply);
+            if (!ended && answer === undefined) {
+                // Answered together with a message before it: the dots stand until the sandbox hands that answer over.
+                this.owe("writing");
+            } else if (!ended) {
+                this.owe(undefined);
+            }
+            if (this.open) {
+                this.markRead();
             }
         } catch (error) {
-            bubble.remove();
             if (left()) {
                 return;
             }
-            this.notice(messageOf(error), "failed");
+            this.showStatus("failed", messageOf(error));
             // A spent challenge can't be replayed; the visitor must re-clear the gate rather than retry the same
             // failure.
             if (error instanceof EmbedError && error.status === 403) {
@@ -491,17 +673,13 @@ export class VisitorChatElement extends HTMLElement {
             this.sending = false;
             this.refreshSendState();
             this.composer.focus();
-        }
-    }
-
-    private recentHistory(): WebchatMessage["history"] {
-        // Visitor turns get an author when named; agent turns never do, so an entry is one or two fields.
-        return this.turns.slice(-HISTORY_MAX).map((turn) => {
-            if (turn.author === "visitor" && this.displayName !== undefined) {
-                return { author: this.displayName, content: turn.text };
+            // At once for an answer whose stream was cut, else with the next pass.
+            if (this.cut) {
+                void this.collect();
+            } else {
+                this.schedulePoll();
             }
-            return { content: turn.text };
-        });
+        }
     }
 }
 

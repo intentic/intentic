@@ -1,37 +1,48 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PublicRouteVerification } from "@intentic/extension-api";
-import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
-import { WEBCHAT_DAILY_MAX_DEFAULT, WebchatConversationIdSchema, type WebchatMessage, WebchatMessageSchema } from "@intentic/sandbox-contract/schemas/automations";
+import {
+    WEBCHAT_DAILY_MAX_DEFAULT,
+    WebchatConversationIdSchema,
+    type WebchatMessage,
+    WebchatMessageSchema,
+    type WebchatPending,
+    WebchatThreadKeySchema,
+} from "@intentic/sandbox-contract/schemas/automations";
 import type { Chat, Chats } from "./chats.js";
 import { resolveVisitor, SignInRequired, type VerifyIdToken, type VisitorIdentity } from "./identity.js";
 import type { InstallsStore } from "./installs.js";
 import { type Outbox, outboxKeyOf } from "./outbox.js";
 import { publicConfigOf, usableAntiBot } from "./public-config.js";
-import { type Threads, type ThreadState, threadKeyOf, threadTtlOf } from "./threads.js";
+import type { FormerThreads } from "./threads.js";
 import type { TurnstileVerify } from "./turnstile.js";
-import { listenerMessageOf, sseFromFrames } from "./wake.js";
+import { type Answered, agentDueAt, type Answering } from "./visitors/answering.js";
+import type { VisitorsStore } from "./visitors/store.js";
+import { answererOf, isLive, type VisitorFacts, type VisitorThread, visitorSaid, waitsOnPerson } from "./visitors/thread.js";
+import { listenerMessageOf, PENDING_NOTICE, sseEvent, VISITOR_FAILURE, WEBCHAT_EVENT } from "./wake.js";
 
 // THE PUBLIC ROUTES (2026-11-26, the daemon's webchat/webchat.routes.ts until then): the widget's script, a chat's
-// settings for it, a visitor's message with its answer streamed back, and the poll for answers written after that
-// stream closed, served at this extension's public door (/door/intentic.visitor-chat/…, the manifest's
+// settings for it, a visitor's message with its answer streamed back, and their conversation as it is kept here
+// (visitors/), which a reloaded page draws and the widget polls for what was written after that stream closed, served at this extension's public door (/door/intentic.visitor-chat/…, the manifest's
 // `contributes.publicRoutes`). Only a call the daemon's own protections passed reaches here: the chat exists, listens on
 // this extension's source and is on; a message's or a poll's browser Origin is on the chat's allowed sites; the caller's
 // minute and the body's size; on `*/proven` a solved proof of work. What is left is the chat's own policy, cheapest
-// refusal first: who may write (its sign-in), the bot check once per thread, the thread's and the day's ceilings.
-
-export type Dispatch = (message: ListenerMessage) => Promise<Response>;
+// refusal first: who may write (its sign-in), whose thread it is, the bot check once per thread, the thread's and the day's
+// ceilings; then who answers (visitors/answering.ts): its agent at once, or a person, with nothing started.
 
 export interface DoorDeps {
     readonly chats: Chats;
-    readonly threads: Threads;
+    readonly visitors: VisitorsStore;
+    readonly former: FormerThreads;
+    readonly answering: Answering;
     readonly outbox: Outbox;
     readonly installs: InstallsStore;
     readonly verifyIdToken: VerifyIdToken;
     readonly verifyTurnstile: TurnstileVerify;
-    // The listener door, streamed: POST /listeners/webchat/dispatch?stream=1 with the message.
-    readonly dispatch: Dispatch;
+    // A message a person answers, put to the sandbox: whether it is taken, by the chat's rules and the sandbox's blocks, and
+    // its owner's people rung when asked (POST /listeners/webchat/dispatch?answer=person).
+    readonly heard: (message: ReturnType<typeof listenerMessageOf>, ring: boolean) => Promise<boolean>;
     readonly log: (message: string) => void;
     readonly now: () => number;
     // This extension's checkout, where the widget's bundle sits.
@@ -125,9 +136,9 @@ const botCheckPassed = async (deps: DoorDeps, chat: Chat, body: WebchatMessage, 
 };
 
 // The thread's ceiling, then the day's, in that order: the day is spent only by a message that gets through.
-const ceilingRefusal = (chat: Chat, thread: ThreadState, overDaily: (chatId: string, max: number) => boolean): Response | undefined => {
+const ceilingRefusal = (chat: Chat, counted: number, overDaily: (chatId: string, max: number) => boolean): Response | undefined => {
     const perConversation = chat.config.conversationMessageMax;
-    if (thread.live && perConversation !== undefined && thread.messages >= perConversation) {
+    if (perConversation !== undefined && counted >= perConversation) {
         return refused(`this conversation has reached its message limit`, 429);
     }
     if (overDaily(chat.id, chat.config.dailyMessageMax ?? WEBCHAT_DAILY_MAX_DEFAULT)) {
@@ -147,7 +158,132 @@ const visitorOf = async (deps: DoorDeps, chat: Chat, body: WebchatMessage): Prom
     }
 };
 
-// One visitor's message: who is writing, the thread's check and ceilings, then the wake, its answer streamed back.
+// Whether this browser is the one the thread belongs to: the first key it was written with, and nobody's until there is one.
+const hashOf = (key: string): string => createHash(`sha256`).update(key).digest(`hex`);
+const isTheirs = (thread: VisitorThread | undefined, key: string | undefined): boolean =>
+    thread?.keyHash === undefined || (key !== undefined && timingSafeEqual(Buffer.from(thread.keyHash), Buffer.from(hashOf(key))));
+
+const factsOf = (visitor: VisitorIdentity, verified: PublicRouteVerification, key: string | undefined): VisitorFacts => ({
+    name: visitor.verified?.name ?? visitor.verified?.email ?? visitor.displayName,
+    displayName: visitor.displayName,
+    verified: visitor.verified,
+    member: visitor.member,
+    network: verified.network,
+    site: verified.origin,
+    keyHash: key === undefined ? undefined : hashOf(key),
+});
+
+// The widget's stream: events as they come, for as long as it listens. What writes into it never waits on it.
+const eventStream = (write: (send: (event: string) => void) => Promise<void>): Response => {
+    const encoder = new TextEncoder();
+    let open = true;
+    const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+            const send = (event: string): void => {
+                if (open) {
+                    controller.enqueue(encoder.encode(event));
+                }
+            };
+            const close = (): void => {
+                if (open) {
+                    open = false;
+                    controller.close();
+                }
+            };
+            // not awaited: the response is answered while the agent is still at work
+            void write(send)
+                .catch(() => send(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE)))
+                .then(() => {
+                    send(sseEvent(WEBCHAT_EVENT.done, ``));
+                    close();
+                });
+        },
+        cancel: () => {
+            open = false;
+        },
+    });
+    return new Response(body, { headers: { "content-type": `text/event-stream; charset=utf-8`, "cache-control": `no-cache` } });
+};
+
+// How the agent's answer ended, as the visitor reads it.
+const endOf = ({ outcome, seq }: Answered, chat: Chat): string => {
+    const filed = seq === undefined ? `` : sseEvent(WEBCHAT_EVENT.seq, String(seq));
+    switch (outcome) {
+        case `approval`:
+            return sseEvent(WEBCHAT_EVENT.pending, PENDING_NOTICE.approval);
+        case `failed`:
+            return `${filed}${sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE)}`;
+        case `taken`:
+            return `${filed}${sseEvent(WEBCHAT_EVENT.pending, noticeOf(chat, true))}`;
+        case `answered`:
+        case `nothing`:
+            return filed;
+    }
+};
+
+const noticeOf = (chat: Chat, isPersons: boolean): string => (!isPersons && chat.config.agentAfterSeconds !== undefined ? PENDING_NOTICE.either : PENDING_NOTICE.person);
+
+// What a message is filed on and by whom, once its gates let it through.
+interface Admitted {
+    readonly id: string;
+    readonly chat: Chat;
+    readonly body: WebchatMessage;
+    // The conversation as it stands, and whether the message continues it.
+    readonly thread: VisitorThread;
+    readonly live: boolean;
+    readonly facts: VisitorFacts;
+}
+
+const file = async (deps: DoorDeps, { id, body, live, thread, facts }: Admitted, dueAt?: number): Promise<VisitorThread | undefined> =>
+    deps.visitors.change(id, (current) => {
+        const filed = visitorSaid(current ?? thread, live, facts, body.content, deps.now());
+        return dueAt === undefined ? filed : { ...filed, dueAt };
+    });
+
+// A message a person answers: the sandbox says whether it is taken, before anything of it is kept, and rings whoever runs it
+// for the first one nobody has read. No agent starts, unless the chat gives it a time and nobody answers by then.
+const forPerson = async (deps: DoorDeps, admitted: Admitted): Promise<Response> => {
+    const { chat, id, live, facts } = admitted;
+    const standing = live ? admitted.thread : undefined;
+    const alreadyRung = standing !== undefined && waitsOnPerson(standing, chat.config) && standing.messages.some((message) => message.from === `visitor` && message.seq > standing.readSeq);
+    const { thread } = admitted;
+    const taken = await deps.heard(
+        listenerMessageOf({
+            automationId: chat.id,
+            conversationId: thread.conversation,
+            generation: thread.generation,
+            visitor: { author: facts.name ?? `A visitor`, displayName: facts.displayName, verified: facts.verified, member: facts.member },
+            network: facts.network,
+            content: admitted.body.content,
+            now: deps.now(),
+        }),
+        !alreadyRung,
+    );
+    if (!taken) {
+        return eventStream(async (send) => send(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE)));
+    }
+    const dueAt = agentDueAt(standing, chat.config, deps.now());
+    const filed = await file(deps, admitted, dueAt);
+    if (filed?.dueAt !== undefined) {
+        deps.answering.promise(id, filed.dueAt);
+    }
+    return eventStream(async (send) => {
+        send(sseEvent(WEBCHAT_EVENT.seq, String((filed?.nextSeq ?? 1) - 1)));
+        send(sseEvent(WEBCHAT_EVENT.pending, noticeOf(chat, standing?.holder === `person`)));
+    });
+};
+
+// A message its agent answers, streamed back as it is written and filed whether or not the visitor stays for it.
+const forAgent = async (deps: DoorDeps, admitted: Admitted): Promise<Response> => {
+    const filed = await file(deps, admitted);
+    return eventStream(async (send) => {
+        send(sseEvent(WEBCHAT_EVENT.seq, String((filed?.nextSeq ?? 1) - 1)));
+        const done = await deps.answering.answer(admitted.id, { delta: (text) => send(sseEvent(WEBCHAT_EVENT.delta, text)) });
+        send(endOf(done, admitted.chat));
+    });
+};
+
+// One visitor's message: who is writing, the thread's check and ceilings, then whoever answers it.
 const messageRoute =
     (deps: DoorDeps, overDaily: (chatId: string, max: number) => boolean) =>
     async (chat: Chat, request: Request, verified: PublicRouteVerification): Promise<Response> => {
@@ -160,48 +296,57 @@ const messageRoute =
             return visitor;
         }
         const now = deps.now();
-        const key = threadKeyOf(chat.id, body.conversationId);
-        const thread = await deps.threads.state(key, threadTtlOf(chat.config), now);
+        const id = outboxKeyOf(chat.id, body.conversationId);
+        const thread = (await deps.visitors.get(id)) ?? (await deps.former(chat.id, body.conversationId, now));
+        if (!isTheirs(thread, body.key)) {
+            return refused(`this conversation belongs to another browser, start a new one`, 409);
+        }
+        const live = thread.counted > 0 && isLive(thread, chat.config, now);
         // A live thread already passed its check; a new one (or one past its time) clears it once, here.
-        if (!thread.live && !(await botCheckPassed(deps, chat, body, verified))) {
+        if (!live && !(await botCheckPassed(deps, chat, body, verified))) {
             return refused(`bot check failed`, 403);
         }
-        const over = ceilingRefusal(chat, thread, overDaily);
+        const over = ceilingRefusal(chat, live ? thread.counted : 0, overDaily);
         if (over !== undefined) {
             return over;
         }
-        await deps.threads.note(key, thread.generation, now);
-        const dispatched = await deps.dispatch(
-            listenerMessageOf({
-                automationId: chat.id,
-                conversationId: body.conversationId,
-                generation: thread.generation,
-                visitor,
-                network: verified.network,
-                content: body.content,
-                // The widget sends its transcript with every message after the first; only a conversation starting needs it.
-                history: thread.live ? undefined : body.history,
-                now,
-            }),
-        );
-        if (!dispatched.ok) {
-            deps.log(`the sandbox refused a visitor's message for ${chat.id} (${dispatched.status}): ${(await dispatched.text()).slice(0, 200)}`);
-            return refused(`this chat could not reach its agent right now`, 502);
-        }
-        return sseFromFrames(dispatched, chat.id);
+        const admitted: Admitted = { id, chat, body, thread, live, facts: factsOf(visitor, verified, body.key) };
+        return answererOf(live ? thread : undefined, chat.config) === `person` ? forPerson(deps, admitted) : forAgent(deps, admitted);
     };
 
-// Replies queued since the visitor's `after` cursor: an approved wake's, or a person's written as the agent. Spends no
-// check and starts nothing, so a thread nobody wrote to is simply empty.
+// What the visitor's last message waits on, as their page says it: a person only where one answers this chat, since nobody
+// promised one for a message its agent failed to answer.
+const stateOf = (thread: VisitorThread, chat: Chat): WebchatPending[`state`] =>
+    thread.answering === true ? `writing` : answererOf(thread, chat.config) === `person` && waitsOnPerson(thread, chat.config) ? `waiting` : undefined;
+
+// The conversation past the visitor's `after` cursor, for the browser it belongs to. Spends no check and starts nothing, so
+// a thread nobody wrote to is simply empty.
 const messagesOf = async (deps: DoorDeps, chat: Chat, request: Request): Promise<Response> => {
-    const url = new URL(request.url);
-    const conversation = WebchatConversationIdSchema.safeParse(url.searchParams.get(`conversation`));
+    const { searchParams } = new URL(request.url);
+    const conversation = WebchatConversationIdSchema.safeParse(searchParams.get(`conversation`));
     if (!conversation.success) {
         return refused(`conversation required`, 400);
     }
     // A cursor that is not a number reads as the start of the thread, which over-delivers at worst.
-    const after = Math.max(0, Number(url.searchParams.get(`after`) ?? 0) || 0);
-    return Response.json(await deps.outbox.since(outboxKeyOf(chat.id, conversation.data), after, deps.now()));
+    const after = Math.max(0, Number(searchParams.get(`after`) ?? 0) || 0);
+    const id = outboxKeyOf(chat.id, conversation.data);
+    await deps.answering.takeOwed(id);
+    const thread = await deps.visitors.get(id);
+    if (thread === undefined) {
+        return Response.json(await deps.outbox.since(id, after, deps.now()));
+    }
+    const key = WebchatThreadKeySchema.safeParse(searchParams.get(`visitor`)).data;
+    if (!isTheirs(thread, key)) {
+        return refused(`this conversation belongs to another browser`, 403);
+    }
+    // A widget from before it sent its key draws everything it is handed as the agent's.
+    const shown = thread.messages.filter((message) => message.seq > after && (key !== undefined || message.from !== `visitor`));
+    const answer: WebchatPending = {
+        replies: shown.map(({ seq, at, text, from }) => ({ seq, at, text, from })),
+        cursor: Math.max(after, thread.nextSeq - 1),
+        state: stateOf(thread, chat),
+    };
+    return Response.json(answer);
 };
 
 /** The public routes' handler: what the daemon's door let through, by the declared route it landed on. */

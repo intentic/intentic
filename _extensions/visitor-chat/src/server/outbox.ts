@@ -6,8 +6,8 @@ import { WEBCHAT_PROVIDER } from "./chats.js";
 
 // REPLIES A VISITOR HAS NOT RECEIVED YET. The widget's stream is open only for the turn that answers live; a wake held
 // for a person closes it on a "pending" notice, and a person writing as the agent hours later has no stream at all. Both
-// reach this extension's gateway as a channel's reply (/deliver) and land here, and the widget's poll drains them on the
-// visitor's next look. Kept where the daemon kept it until 2026-11-26, `.intentic/records/webchat-outbox.json`, in the
+// reach this extension's gateway as a channel's reply (/deliver) and land here, and the backend files them in the visitor's
+// conversation as they come (visitors/answering.ts `takeOwed`), where the widget's poll finds them. Kept where the daemon kept it until 2026-11-26, `.intentic/records/webchat-outbox.json`, in the
 // same shape (one record per thread, keyed `webchat:<automation>:<conversation>`), so what a sandbox still owed its
 // visitors then reaches them now. The gateway is its one writer; the backend only reads it. A file this version cannot
 // read is owed to visitors all the same: it is left as it is and a reply that finds it so is refused, where until
@@ -53,6 +53,8 @@ export interface Outbox {
     readonly since: (key: string, afterSeq: number, now: number) => Promise<WebchatPending>;
     // The chat a visitor's conversation already has replies waiting under, if any.
     readonly chatOf: (conversationId: string) => Promise<string | undefined>;
+    // Every thread it holds something for.
+    readonly keys: () => Promise<readonly string[]>;
 }
 
 const live = (thread: OutboxThread | undefined, now: number): OutboxThread | undefined => (thread !== undefined && now - thread.lastAt <= OUTBOX_TTL_MS ? thread : undefined);
@@ -91,6 +93,7 @@ export const fileOutbox = (file: ServerDocument<OutboxFile>): Outbox => ({
         const key = Object.keys(await file.read()).find((each) => each.startsWith(prefix) && each.endsWith(suffix) && each.length > prefix.length + suffix.length);
         return key?.slice(prefix.length, -suffix.length);
     },
+    keys: async () => Object.keys(await file.read()),
 });
 
 /** The workspace's outbox, through the api of whichever process asks. */

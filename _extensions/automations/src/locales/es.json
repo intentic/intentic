@@ -191,7 +191,16 @@
         "aiDisclosureDefault": "Las respuestas las escribe un asistente de IA y pueden contener errores.",
         "roleGoneHint": "Ese rol ya no existe, así que sus ejecuciones no tendrían herramientas ni cuentas. Elige otro.",
         "whatExtensionIsHanded": "Lo que recibe el controlador de la extensión",
-        "kindOff": "{extension}, que comprueba estas vigilancias, está desactivada: esta vigilancia falla en cada comprobación hasta que vuelva a activarse."
+        "kindOff": "{extension}, que comprueba estas vigilancias, está desactivada: esta vigilancia falla en cada comprobación hasta que vuelva a activarse.",
+        "whoAnswers": "Quién responde",
+        "answersAgent": "El agente, al momento",
+        "answersAgentNote": "Cada mensaje inicia el agente, como un chatbot.",
+        "answersEither": "Primero tú, luego el agente",
+        "answersEitherNote": "Recibes un aviso del mensaje. El agente responde si nadie lo ha hecho a tiempo.",
+        "answersPerson": "Solo tú",
+        "answersPersonNote": "No se inicia ningún agente. Respondes en la página Contactos o le pasas allí un chat al agente.",
+        "agentAfter": "El agente responde tras",
+        "eitherDisclosureDefault": "Aquí responde una persona o un asistente de IA. Las respuestas de la IA están marcadas y pueden contener errores."
     },
     "automationRow": {
         "alreadyFired": "Ya se disparó",
@@ -270,7 +279,10 @@
         "roleMissingNote": "{ids} ya no existe, así que sus ejecuciones no tienen herramientas ni cuentas. Elige otro rol.",
         "noAccounts": "Sin cuentas",
         "noAccountsNote": "Sus ejecuciones no llegan a ninguna de tus cuentas con sesión iniciada. Elige Todas las cuentas o un rol si tiene que publicar o navegar como tú.",
-        "wakesExtension": "Despierta {extension} ({handler})"
+        "wakesExtension": "Despierta {extension} ({handler})",
+        "agentAnswers": "el agente responde al momento",
+        "youThenAgent": "respondes tú primero, el agente tras {wait}",
+        "youAnswer": "respondes en Contactos, no se inicia ningún agente"
     },
     "automationsView": {
         "addAutomation": "Añadir una automatización",

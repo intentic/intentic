@@ -93,6 +93,13 @@ export const ListenerMessageSchema = z.object({
 });
 export type ListenerMessage = z.infer<typeof ListenerMessageSchema>;
 
+// What `?answer=person` answers: whether the automation takes the message, by its rules and the sandbox's blocks.
+export const ListenerHeardSchema = z.object({ heard: z.boolean() });
+export type ListenerHeard = z.infer<typeof ListenerHeardSchema>;
+
+/** The id one conversation of a source that keeps its own goes by on the Contacts page, and in the daemon's notices of it. */
+export const listenerChatId = (provider: string, automationId: string, channelId: string): string => `${provider}:${automationId}:${channelId}`;
+
 // The turn a message started or continued: the conversation it runs in, and where a person opens it in the app.
 export interface ListenerTurnOpened {
     readonly conversationId: string;
