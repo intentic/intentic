@@ -62,13 +62,21 @@ const CATALOGS: Record<string, readonly { value: string; label: string }[]> = {
     codex: [{ value: `gpt-5.6`, label: `GPT 5.6 Luna` }],
     claude: [{ value: `claude-haiku-4-5`, label: `Claude Haiku 4.5` }],
 };
-jest.doMock(`../../../../models/providers/access`, () => ({ accessKnown: ref(true), providerReady: (provider: string) => provider in CATALOGS }));
+jest.doMock(`../../../../models/providers/access`, () => ({
+    accessKnown: ref(true),
+    signInsKnown: ref(true),
+    providerReady: (provider: string) => provider in CATALOGS,
+}));
+// Which of them have answered: both, but where a test has the page open before they did.
+const answered = ref<ReadonlySet<string>>(new Set(Object.keys(CATALOGS)));
+const served = ref<Record<string, readonly { value: string; label: string }[]>>({});
 // Empty `providerModels`: puts every model on the static effort scale, the state every fixture
 // here assumes, and leaves the presets nothing to suggest from.
 jest.doMock(`../../../../models/providers/providerCatalog`, () => ({
     ...providerCatalogOriginal,
     endpointProviders: ref([]),
-    providerModels: ref({}),
+    providerModels: served,
+    answeredCatalogs: answered,
     demandCatalog: () => undefined,
     modelOptionsFor: (provider: string) => CATALOGS[provider] ?? [],
     modelLabelFor: (provider: string, model: string) => CATALOGS[provider]?.find((option) => option.value === model)?.label ?? humanizeModelId(model),
@@ -140,6 +148,8 @@ const mountPage = async (): Promise<HTMLElement> => {
 
 afterEach(() => {
     settings.value = SandboxSettingsSchema.parse({ roleSetups: {} });
+    answered.value = new Set(Object.keys(CATALOGS));
+    served.value = {};
     opened = undefined;
     configure = undefined;
     patch.mockClear();
@@ -226,6 +236,32 @@ test("a model that cannot run a turn is offered only to a setup that feeds nothi
     button(card(host, `High`), `Add a model to High`).click();
     await flush();
     expect(opened?.helperJobs).toBe(false);
+});
+
+// (2026-12-31) Loaded at its own address, the page listed the one provider whose catalog had come and looked finished; an
+// edit then would have saved that part as the owner's list.
+test("a suggested setup lists nothing, and takes no edit, until every connected provider's models are read", async () => {
+    settings.value = { ...settings.value, roleSetups: SUGGESTED_PLACES, modelSetups: [{ id: `setup-1`, name: `Mine`, pins: [haiku] }] };
+    answered.value = new Set([`claude`]);
+    served.value = { claude: CATALOGS[`claude`]! };
+    const host = await mountPage();
+    const listed = (name: string): number => card(host, name).querySelectorAll(`ol > li`).length;
+
+    expect([listed(`Low`), card(host, `Low`).querySelector(`[role="status"]`)?.getAttribute(`aria-label`)]).toEqual([0, `Loading models…`]);
+    expect(button(card(host, `Low`), `Add a model to Low`).disabled).toBe(true);
+    // A list the owner wrote waits for nobody.
+    expect([listed(`Mine`), button(card(host, `Mine`), `Add a model to Mine`).disabled]).toEqual([1, false]);
+    // Nor is the job on Low offered a copy of a list nobody has yet.
+    await openJob(host, labelOf(COMMIT));
+    expect(choices()).not.toContain(`New rung`);
+
+    served.value = CATALOGS;
+    answered.value = new Set(Object.keys(CATALOGS));
+    await flush();
+    expect(card(host, `Low`).querySelector(`[role="status"]`)).toBeNull();
+    expect(button(card(host, `Low`), `Add a model to Low`).disabled).toBe(false);
+    expect(listed(`Low`)).toBeGreaterThan(0);
+    expect(choices()).toContain(`New rung`);
 });
 
 /* MOVING A JOB, BY DRAG OR FROM ITS PANEL */

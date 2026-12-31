@@ -1,7 +1,7 @@
 import { type ModelSource, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { type Role, roleCardLadder, roleModels } from "@intentic/sandbox-contract/schemas/roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { type Ref, watch } from "vue";
+import { type Ref, watchEffect } from "vue";
 import type { ComposerSelection } from "../conversations/session/composerSelection";
 import { useRoles } from "../sandbox/roles/useRoles";
 import { type SandboxSettingsSeam, useSandboxSettings } from "../sandbox/useSandboxSettings";
@@ -37,18 +37,15 @@ export const useWornModel = ({ settings, roles, sources, opening, readConnected,
     const stored = () => ({ modelSetups: settings.value?.modelSetups ?? [], roleSetups: settings.value?.roleSetups });
 
     // A setup nobody edited is worked out from the connected catalogs, and an entry on the latest of its line from its
-    // provider's. Both are read once the cards are, so a role put on later answers at once.
-    watch(
-        [roles, settings],
-        () => {
-            const ladders = settings.value === undefined ? [] : roles.value.map((role) => roleCardLadder(role, stored()));
-            if (ladders.some((ladder) => ladder.kind === `preset`)) {
-                readConnected();
-            }
-            readLatest(ladders.flatMap((ladder) => (ladder.kind === `pins` ? ladder.pins : [])));
-        },
-        { immediate: true },
-    );
+    // provider's. Both are read once the cards are, so a role put on later answers at once. An effect and not a watch on
+    // the cards, since which providers are connected (readConnected) may land after them.
+    watchEffect(() => {
+        const ladders = settings.value === undefined ? [] : roles.value.map((role) => roleCardLadder(role, stored()));
+        if (ladders.some((ladder) => ladder.kind === `preset`)) {
+            readConnected();
+        }
+        readLatest(ladders.flatMap((ladder) => (ladder.kind === `pins` ? ladder.pins : [])));
+    });
 
     /** The model a chat put on this role opens on, or undefined for a role that names none. */
     const modelOf = (role: Worn): ModelPin | undefined => opening(roleModels(role, stored(), sources.value));

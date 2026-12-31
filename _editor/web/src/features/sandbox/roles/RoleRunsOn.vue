@@ -52,7 +52,7 @@ const automations = computed(() =>
 );
 
 // Each row names its setup's first model, and an unedited setup is worked out from the connected catalogs.
-place.readCatalogs();
+place.followCatalogs();
 
 const known = computed(() => roles.value ?? coreRoles());
 const { setupOf, view, open, toggle, setOpen, move } = useJobPanel(place, { jobs: automations, known, worn: computed(() => worn.value ?? []) });
@@ -73,7 +73,7 @@ const placeOf = (role: ModelRole): Pick<RoleJobRow, "on" | "rung" | "pin" | "not
     const isChats = role === chats.value;
     const setup = isChats && ownList.value ? undefined : setupOf(role);
     if (setup !== undefined) {
-        return { on: setupName(setup), rung: view.value.setups.indexOf(setup), pin: leadPin(setup.pins, sources.value), note: t(`sandbox.agentModels.noModelsYet`) };
+        return { on: setupName(setup), rung: view.value.setups.indexOf(setup), pin: leadPin(setup.pins, sources.value), note: setup.reading ? t(`chat.modelPicker.loadingModels`) : t(`sandbox.agentModels.noModelsYet`) };
     }
     if (!isChats) {
         return { on: t(`sandbox.agentModels.notAssigned`), rung: undefined, pin: undefined, note: t(`sandbox.agentModels.chatModel`) };

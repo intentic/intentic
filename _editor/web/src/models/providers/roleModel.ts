@@ -1,15 +1,16 @@
 import { ladderIsEmpty, ladderPins, roleLadder } from "@intentic/sandbox-contract/models/model-setups";
-import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
+import { isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { jobPins, openingRung, readyChain, rungAccounts, rungModel } from "@intentic/sandbox-contract/models/model-pins";
 import { useNow } from "@intentic/ui/async";
-import { computed, type ComputedRef } from "vue";
+import { computed, type ComputedRef, watchEffect } from "vue";
 import { useModelRoles } from "../jobs/useModelRoles";
 import { useSandboxSettings } from "../sandbox/useSandboxSettings";
-import { accessKnown, providerReady } from "./access";
+import { accessKnown, providerReady, signInsKnown } from "./access";
 import { connectedAccountIds, modelChoiceLabel } from "./modelPins";
-import { demandCatalog, endpointProviders, otherModels, providerModels } from "./providerCatalog";
+import { answeredCatalogs, DEMAND_RETRY_MS, demandCatalog, endpointProviders, otherModels, providerModels, providerModelsState, rereadCatalog } from "./providerCatalog";
 import { modelCapacity } from "./usage/usageStatus";
 
 // Which models one job will run, and in what order, mirroring the daemon's own rule (contract
@@ -52,7 +53,8 @@ export const readLatestCatalogs = (pins: readonly ModelPin[]): void => {
 };
 
 // Reads every connected provider's catalog that nothing has read yet, for a preset to be worked out from; a catalog
-// already read or loading is left alone (demandCatalog).
+// already read or loading is left alone (demandCatalog). It sees who is connected as it is called, so it belongs in
+// something that runs again when that changes: a computed, or useConnectedCatalogs below.
 export const readConnectedCatalogs = (): void => {
     for (const source of roleSources.value) {
         if (source.ready) {
@@ -60,6 +62,42 @@ export const readConnectedCatalogs = (): void => {
         }
     }
 };
+
+/**
+ * Keeps every connected provider's catalog read for as long as the caller is mounted: the ones connected now, each one
+ * whose accounts land later, and one whose read failed, asked again once that has cooled. `wanted` holds it off until
+ * something needs the lists.
+ *
+ * (2026-12-31) The Jobs page asked once, as it opened. Loaded at its own address, as after a rebuild, no account had been
+ * read yet, so no provider was connected and nothing was asked: its presets listed whichever provider the open chat was
+ * on and left the other five out.
+ */
+export const useConnectedCatalogs = (wanted: () => boolean = () => true): void => {
+    const failing = computed(() => wanted() && unreadProviders.value.length > 0);
+    const again = useNow(failing, DEMAND_RETRY_MS);
+    watchEffect(() => {
+        if (wanted() && again.value > 0) {
+            readConnectedCatalogs();
+        }
+    });
+};
+
+// What a preset is worked out from: the connected providers, less the endpoints, which none suggests (contract presetPins).
+const presetSources = computed(() => roleSources.value.filter(({ provider, ready }) => ready && !isEndpointProvider(provider)));
+
+/**
+ * Whether a preset worked out now could still gain models: who is signed in is unread, or a connected provider's catalog
+ * has yet to answer for the first time. A list drawn or saved before then is a part of one.
+ */
+export const catalogsReading = computed(() => !signInsKnown.value || presetSources.value.some(({ provider }) => !answeredCatalogs.value.has(provider)));
+
+/** The connected providers whose catalog could not be read, which a preset leaves out until it can. */
+export const unreadProviders = computed<readonly AgentProvider[]>(() =>
+    presetSources.value.flatMap(({ provider, models }) => (models.length === 0 && providerModelsState.value[provider] === `error` ? [provider] : [])),
+);
+
+/** Asks for those again at once. */
+export const rereadUnread = (): void => unreadProviders.value.forEach(rereadCatalog);
 
 // The pin a ready chain opens on, judged over this browser's account rows, readings and refusals by the same verdict the
 // daemon routes by (contract openingRung over fleetCapacity), so the job's button names the model its run will use. An

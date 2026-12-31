@@ -81,7 +81,7 @@ const list = pinnedList({
 // An empty list says what it means for the jobs on it, which differs per kind of job: a one-shot does not run, a whole
 // session opens on the chat's own model. A preset with nothing to suggest says how it fills instead.
 const emptyNote = computed<string | undefined>(() => {
-    if (!loaded || setup.pins.length > 0) {
+    if (!loaded || setup.reading || setup.pins.length > 0) {
         return undefined;
     }
     if (setup.derived) {
@@ -159,8 +159,9 @@ const changeRow = (change: PinChange, modelName: (pin: ModelPin) => string): Tip
 };
 
 const suggestedRows = computed<readonly TipRow[]>(() => {
+    // Not worked out yet: said, since the changes to a part of the list are not the changes this press makes.
     if (setup.suggested === undefined) {
-        return [];
+        return [{ label: t(`sandbox.agentModels.changes.models`), value: t(`chat.modelPicker.loadingModels`) }];
     }
     const modelName = nameOf([...setup.pins, ...setup.suggested]);
     const rows = pinChanges(setup.pins, setup.suggested).map((change) => changeRow(change, modelName));
@@ -236,7 +237,7 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
                     :label="t(`sandbox.agentModels.addModel`)"
                     :aria-label="t(`sandbox.agentModels.addModelTo`, { name })"
                     aria-haspopup="listbox"
-                    :disabled="disabled"
+                    :disabled="disabled || setup.reading"
                     @click="(event: MouseEvent) => emit(`open`, list, undefined, event.currentTarget as HTMLElement)"
                 >
                     <template #icon><Icon name="plus" /></template>
@@ -245,8 +246,15 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
             </div>
         </header>
 
+        <!-- Worked out from every connected provider's list, so nothing is drawn until each has answered. -->
+        <div v-if="setup.reading" role="status" :aria-label="t(`chat.modelPicker.loadingModels`)" class="flex flex-col gap-0.5">
+            <div v-for="width in [`w-44`, `w-32`]" :key="width" class="flex min-h-6.75 items-center gap-2" aria-hidden="true">
+                <span class="skeleton h-3 w-3" />
+                <span class="skeleton h-3" :class="width" />
+            </div>
+        </div>
         <ModelPinList
-            v-if="setup.pins.length > 0"
+            v-else-if="setup.pins.length > 0"
             bare
             :entries="list.entries.value"
             :note-thinking="list.helperJobs.value"

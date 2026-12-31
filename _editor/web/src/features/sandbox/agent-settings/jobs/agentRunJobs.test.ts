@@ -27,7 +27,8 @@ const seam: JobPlacementSeam = {
     roles: computed(() => coreModelRoleEntries()),
     worn: computed(() => []),
     sources: computed(() => []),
-    readCatalogs: () => undefined,
+    reading: computed(() => false),
+    followCatalogs: () => undefined,
 };
 
 // The panel's frame measures its anchor and shuts on a zero-size one, which every element in this DOM is; it just draws

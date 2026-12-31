@@ -37,7 +37,7 @@ const settings = ref<ServedSettings>(ServedSettingsSchema.parse({}));
 const patch = jest.fn((fields: Partial<ServedSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
-const readCatalogs = jest.fn();
+const reading = ref(false);
 const seam: JobPlacementSeam = {
     settings: computed(() => settings.value),
     patch,
@@ -45,7 +45,8 @@ const seam: JobPlacementSeam = {
     roles: computed(() => jobs.value),
     worn: computed(() => worn.value),
     sources: computed(() => []),
-    readCatalogs,
+    reading: computed(() => reading.value),
+    followCatalogs: () => undefined,
 };
 
 // `nightly` wears Maya itself, `inbox` for one sender, `other` not at all, and `reminder` wears it but starts no agent.
@@ -102,7 +103,7 @@ afterEach(() => {
     settings.value = ServedSettingsSchema.parse({});
     patch.mockClear();
     placed.mockClear();
-    readCatalogs.mockClear();
+    reading.value = false;
 });
 
 const row = (host: HTMLElement, name: string): HTMLButtonElement =>
@@ -197,4 +198,11 @@ test("a sandbox older than the move is read, not pressed: the card's own models,
     expect(said(host)[0]).toBe(`Its chats: Its own models`);
     expect(row(host, `Its chats`).disabled).toBe(true);
     expect(host.querySelector(`[data-outdated]`)?.textContent).toContain(`model level`);
+});
+
+test("a rung whose models are still being read says so, not that it has none", async () => {
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
+    reading.value = true;
+    const host = await mount();
+    expect(jobRow(host, `Its chats`).textContent).toContain(`Loading models…`);
 });

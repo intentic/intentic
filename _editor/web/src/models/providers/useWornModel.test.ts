@@ -1,7 +1,7 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { computed, effectScope, ref } from "vue";
+import { computed, effectScope, nextTick, ref } from "vue";
 import type { PickAction } from "../conversations/session/selectionReducer";
 import { useWornModel, type WornModelSeam } from "./useWornModel";
 
@@ -66,6 +66,19 @@ test(`a role on a preset nobody edited reads the connected catalogs, which it is
     settings.value = ServedSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
     expect(wear(maya)).toEqual([{ kind: `wearModel`, pin: { provider: `claude`, model: `claude-opus-5-5` } }]);
     expect(read.connected).toHaveBeenCalledTimes(1);
+});
+
+test(`a provider that turns out connected after the cards were read has its catalog asked for too`, async () => {
+    const connected = ref(0);
+    const asked = jest.fn(() => void connected.value);
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
+    const scope = effectScope(true);
+    scope.run(() => useWornModel({ ...seam, readConnected: asked }));
+    expect(asked).toHaveBeenCalledTimes(1);
+    connected.value = 1;
+    await nextTick();
+    expect(asked).toHaveBeenCalledTimes(2);
+    scope.stop();
 });
 
 test(`a card from a daemon that still keeps the list on it runs on that list`, () => {

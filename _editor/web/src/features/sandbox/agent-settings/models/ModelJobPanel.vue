@@ -10,7 +10,7 @@ import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { IMAGE_ROLE, imageChoiceDetail, imageDrawer, imageWarning } from "./imageJob";
 import { JOB_STATE } from "./jobState";
 import JobWeekSpend from "./JobWeekSpend.vue";
-import { leadPin, type SetupsView } from "./modelSetups";
+import { leadPin, type SetupsView, type SetupView } from "./modelSetups";
 import { roleBlurb, roleLabel, setupName } from "./roleWords";
 import type { DropTarget } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
@@ -50,7 +50,10 @@ const kind = computed(() => spec.value?.kind ?? `run`);
 const isImage = computed(() => role === IMAGE_ROLE);
 const drawerOn = (pins: readonly ModelPin[]) => imageDrawer(pins, providerReady, roleSources.value);
 const onSetup = computed(() => !view.unassigned.includes(role));
-const ownDrawer = computed(() => (isImage.value ? drawerOn(view.setups.find((setup) => setup.roles.includes(role))?.pins ?? []) : undefined));
+// The setup it is on; while its models are still being read (modelSetups.ts `reading`) nothing is claimed about them.
+const ownSetup = computed(() => view.setups.find((setup) => setup.roles.includes(role)));
+const ownReading = computed(() => ownSetup.value?.reading === true);
+const ownDrawer = computed(() => (isImage.value && !ownReading.value ? drawerOn(ownSetup.value?.pins ?? []) : undefined));
 const drawWarning = computed(() => (ownDrawer.value === undefined ? undefined : imageWarning(ownDrawer.value, onSetup.value)));
 
 interface Choice {
@@ -85,6 +88,16 @@ const none = computed<Choice>(() => ({
     on: onNone.value,
 }));
 
+const setupDetail = (setup: SetupView): string | undefined => {
+    if (setup.reading) {
+        return t(`chat.modelPicker.loadingModels`);
+    }
+    if (isImage.value) {
+        return imageChoiceDetail(drawerOn(setup.pins), true);
+    }
+    return setup.pins.length === 0 ? t(`sandbox.agentModels.noModelsYet`) : undefined;
+};
+
 const choices = computed<readonly Choice[]>(() => [
     ...(worn.value === undefined ? [] : [none.value]),
     ...view.setups.map<Choice>((setup, rung) => ({
@@ -93,19 +106,24 @@ const choices = computed<readonly Choice[]>(() => [
         // The preset suggested for this job says so, which is what a reader placing it for the first time looks for.
         label: setup.id === spec.value?.setup ? t(`sandbox.agentModels.suggestedFor`, { name: setupName(setup) }) : setupName(setup),
         pin: isImage.value ? undefined : leadPin(setup.pins, roleSources.value),
-        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : setup.pins.length === 0 ? t(`sandbox.agentModels.noModelsYet`) : undefined,
+        detail: setupDetail(setup),
         target: { kind: `setup`, id: setup.id },
         on: setup.roles.includes(role),
     })),
     ...(worn.value === undefined ? [none.value] : []),
-    {
-        key: `new`,
-        label: t(`sandbox.agentModels.newSetup`),
-        // A job on none has nothing to copy, so its new setup starts as empty as the one it leaves.
-        detail: onNone.value ? t(`sandbox.agentModels.startsEmpty`) : t(`sandbox.agentModels.copyOfNow`),
-        target: { kind: `new` },
-        on: false,
-    },
+    // Starts as a copy of what the job runs on now, so it is offered once that is known.
+    ...(ownReading.value
+        ? []
+        : [
+              {
+                  key: `new`,
+                  label: t(`sandbox.agentModels.newSetup`),
+                  // A job on none has nothing to copy, so its new setup starts as empty as the one it leaves.
+                  detail: onNone.value ? t(`sandbox.agentModels.startsEmpty`) : t(`sandbox.agentModels.copyOfNow`),
+                  target: { kind: `new` },
+                  on: false,
+              } satisfies Choice,
+          ]),
 ]);
 </script>
 

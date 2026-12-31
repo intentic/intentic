@@ -214,9 +214,10 @@ export const connectPitch = (provider: AgentProvider, harness: AgentHarness): { 
     };
 };
 
+// Whether who is signed in has been read: the half of `accessKnown` no endpoint's catalog can hold up.
+export const signInsKnown: ComputedRef<boolean> = computed(() => (computerAgents.value ? harnessesListed.value : accountsLoaded.value));
+
 // Both accountsLoaded and endpointsLoaded must be true before a surface says "nothing to send with": the
 // account half lands first and, alone, showed a connect wall a beat before an API key arrived to contradict it.
 // On this computer the sidecar's provider listing (`harnessesListed`) is the whole picture.
-export const accessKnown: ComputedRef<boolean> = computed(() =>
-    computerAgents.value ? harnessesListed.value : accountsLoaded.value && endpointsLoaded.value,
-);
+export const accessKnown: ComputedRef<boolean> = computed(() => signInsKnown.value && (computerAgents.value || endpointsLoaded.value));

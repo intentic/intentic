@@ -3,9 +3,9 @@ import type { ModelRole, ModelRoleEntry, WornRole } from "@intentic/sandbox-cont
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, type InjectionKey, type Ref, shallowRef } from "vue";
+import { computed, type ComputedRef, type InjectionKey, type Ref, ref, shallowRef } from "vue";
 import { useModelRoles } from "../../../../models/jobs/useModelRoles";
-import { readConnectedCatalogs, roleSources } from "../../../../models/providers/roleModel";
+import { catalogsReading, roleSources, useConnectedCatalogs } from "../../../../models/providers/roleModel";
 import { type SandboxSettingsSeam, useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { type PlacedJob, type SetupsView, type SetupView, setupsView, withJobOn, withJobOnNewSetup } from "../models/modelSetups";
 import type { DropTarget } from "../models/useJobDrag";
@@ -22,8 +22,10 @@ export interface JobPlacementSeam extends SandboxSettingsSeam {
     /** The roles as jobs; undefined on a daemon whose role cards hold their own models (useModelRoles.ts). */
     readonly worn: ComputedRef<readonly WornRole[] | undefined>;
     readonly sources: ComputedRef<readonly ModelSource[]>;
-    /** Reads the connected catalogs a preset's models are worked out from, once something asks. */
-    readonly readCatalogs: () => void;
+    /** Whether `sources` may still gain models, so a preset cannot be worked out from them yet. */
+    readonly reading: ComputedRef<boolean>;
+    /** Keeps the connected catalogs a preset is worked out from read while the caller is mounted, from when `wanted` says so. */
+    readonly followCatalogs: (wanted?: () => boolean) => void;
 }
 
 export const JOB_PLACEMENT_KEY: InjectionKey<JobPlacementSeam> = Symbol(`jobPlacement`);
@@ -31,7 +33,7 @@ export const JOB_PLACEMENT_KEY: InjectionKey<JobPlacementSeam> = Symbol(`jobPlac
 export const useJobPlacement = (): JobPlacementSeam => {
     const { settings, patch, refusal } = useSandboxSettings();
     const { roles, worn } = useModelRoles();
-    return { settings, patch, refusal, roles, worn, sources: roleSources, readCatalogs: readConnectedCatalogs };
+    return { settings, patch, refusal, roles, worn, sources: roleSources, reading: catalogsReading, followCatalogs: useConnectedCatalogs };
 };
 
 /** The jobs a view draws, and every job a first placement must write down so the rest stay where they run. */
@@ -43,19 +45,21 @@ export interface JobsInView {
 
 /** Those jobs on their setups, and the Jobs page's panel (ModelJobPanel.vue) opened on one of them to move it. */
 export const useJobPanel = (
-    { settings, patch, sources, readCatalogs }: Pick<JobPlacementSeam, "settings" | "patch" | "sources" | "readCatalogs">,
+    { settings, patch, sources, reading, followCatalogs }: Pick<JobPlacementSeam, "settings" | "patch" | "sources" | "reading" | "followCatalogs">,
     { jobs, known, worn }: JobsInView,
 ) => {
     const t = useT();
     const stored = computed<SetupSettings>(() => ({ modelSetups: settings.value?.modelSetups ?? [], roleSetups: settings.value?.roleSetups }));
-    const view = computed<SetupsView>(() => setupsView(stored.value, sources.value, jobs.value, worn?.value));
+    const view = computed<SetupsView>(() => setupsView(stored.value, sources.value, jobs.value, worn?.value, reading.value));
     /** The setup a job is on, or undefined for one on none. */
     const setupOf = (role: ModelRole): SetupView | undefined => view.value.setups.find((setup) => setup.roles.includes(role));
 
     const open = shallowRef<{ readonly role: ModelRole; readonly anchor: HTMLElement } | undefined>(undefined);
+    // The panel names each setup's first model, worked out from the connected catalogs: read once it is first opened.
+    const asked = ref(false);
+    followCatalogs(() => asked.value);
     const toggle = (role: ModelRole, anchor: HTMLElement): void => {
-        // The setups' first models are worked out from the connected catalogs, read once something asks.
-        readCatalogs();
+        asked.value = true;
         open.value = open.value?.anchor === anchor ? undefined : { role, anchor };
     };
     const setOpen = (value: boolean): void => {

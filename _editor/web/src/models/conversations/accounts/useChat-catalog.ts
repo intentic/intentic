@@ -7,6 +7,7 @@ import { z } from "zod";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import {
     acpProviders,
+    answeredCatalogs,
     endpointProviders,
     foldTargetOf,
     type ModelOption,
@@ -92,6 +93,11 @@ const optionOf = (entry: ProcedureOutput<`providers.models`>[`models`][number]):
     return entry.reasoning === undefined ? served : { ...served, reasoning: entry.reasoning };
 };
 
+const answered = (target: AgentProvider, state: "loaded" | "error"): void => {
+    providerModelsState.value = { ...providerModelsState.value, [target]: state };
+    answeredCatalogs.value = new Set(answeredCatalogs.value).add(target);
+};
+
 // Loads a provider's catalog, then repoints any selection (conversation or persisted default) no longer offered to
 // the live default. Claude-Code-harness ids are translator-mapped, not catalog ids, and stay untouched.
 const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
@@ -104,14 +110,14 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
     } catch {
         // Refused, unreadable, or the daemon is unreachable/mid-restart; the picker shows the error row with a Retry.
         if (current()) {
-            providerModelsState.value = { ...providerModelsState.value, [target]: `error` };
+            answered(target, `error`);
         }
         return;
     }
     if (!current()) {
         return;
     }
-    providerModelsState.value = { ...providerModelsState.value, [target]: `loaded` };
+    answered(target, `loaded`);
     // Before the guard below: an endpoint may serve a decision model and nothing a chat can run on.
     otherModels.value = { ...otherModels.value, [target]: (body.others ?? []).map(optionOf) };
     // The daemon's catalog is never empty; this guard stops a selection from ever being pinned to nothing.

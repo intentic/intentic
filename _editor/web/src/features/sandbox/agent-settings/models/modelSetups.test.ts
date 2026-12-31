@@ -56,6 +56,13 @@ test(`placing every job on its suggested setup is one write, and each then runs 
     expect(rolePins(after, `pipeline-fix`, [CLAUDE], `high`)).toEqual([{ provider: `claude`, model: `claude-opus-5` }]);
 });
 
+test(`a suggested setup has no models while what is connected is still being read; a written one keeps its own`, () => {
+    const settings: SetupSettings = { modelSetups: [{ id: `low`, pins: [haiku] }], roleSetups: {} };
+    const [low, medium] = setupsView(settings, [CLAUDE], JOBS, [], true).setups;
+    expect(low).toMatchObject({ derived: false, reading: false, pins: [haiku], suggested: undefined });
+    expect(medium).toMatchObject({ derived: true, reading: true, pins: [], suggested: undefined });
+});
+
 test(`editing a suggested setup writes it, and its jobs then run what was written`, () => {
     const placed = applied(FRESH, withSuggestedPlaces(FRESH, KNOWN, JOBS));
     const after = applied(placed, withSetupPins(placed, `low`, [opus]));

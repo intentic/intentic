@@ -30,9 +30,14 @@ export interface SetupView {
     readonly name: string | undefined;
     /** A preset still worked out from what is connected, rather than a list someone wrote. */
     readonly derived: boolean;
+    /**
+     * A derived list whose models are not all known yet (roleModel.ts catalogsReading): `pins` is empty until they are,
+     * since a part of the list would be read as the whole of it, and an edit would save that part as the owner's own.
+     */
+    readonly reading: boolean;
     /** Each entry on the latest of its line naming the model that is today. */
     readonly pins: readonly ModelPin[];
-    /** A preset's list as worked out from what is connected now, written or not; nothing on a setup of the owner's. */
+    /** A preset's list as worked out from what is connected, written or not; nothing until that is read, or on a setup of the owner's. */
     readonly suggested: readonly ModelPin[] | undefined;
     /** In the catalog's order, then the roles on it (schemas/roles.ts roleJob). */
     readonly roles: readonly ModelRole[];
@@ -49,13 +54,14 @@ export interface SetupsView {
 /**
  * The page's whole picture: the presets, cheapest first, then the owner's own in the order they were made, each with the
  * `jobs` on it that the page shows and the roles `worn` by conversations, which are placed the same way but suggested
- * nothing.
+ * nothing. `reading` while `sources` may still gain models.
  */
 export function setupsView(
     settings: SetupSettings,
     sources: readonly ModelSource[],
     jobs: readonly PlacedJob[],
     worn: readonly Pick<WornRole, "id">[] = [],
+    reading = false,
 ): SetupsView {
     const ids = jobs.map((job) => job.id);
     const wornIds = worn.map((role) => role.id);
@@ -67,13 +73,15 @@ export function setupsView(
     const onNone = (role: ModelRole): boolean => placed.get(role) === undefined;
     const presets = PRESET_SETUPS.map<SetupView>((preset) => {
         const stored = storedSetup(settings, preset);
-        const suggested = presetPins(preset, sources);
+        const suggested = reading ? undefined : presetPins(preset, sources);
+        const derived = stored?.pins === undefined;
         return {
             id: preset,
             preset,
             name: stored?.name,
-            derived: stored?.pins === undefined,
-            pins: stored?.pins === undefined ? suggested : withLatest(stored.pins, sources),
+            derived,
+            reading: derived && reading,
+            pins: stored?.pins === undefined ? (suggested ?? []) : withLatest(stored.pins, sources),
             suggested,
             roles: rolesOn(preset),
         };
@@ -84,7 +92,7 @@ export function setupsView(
             return [];
         }
         seen.add(setup.id);
-        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: withLatest(setup.pins ?? [], sources), suggested: undefined, roles: rolesOn(setup.id) }];
+        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, reading: false, pins: withLatest(setup.pins ?? [], sources), suggested: undefined, roles: rolesOn(setup.id) }];
     });
     return { setups: [...presets, ...own], unassigned: ids.filter(onNone), following: wornIds.filter(onNone) };
 }

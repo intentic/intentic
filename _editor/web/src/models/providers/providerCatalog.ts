@@ -60,6 +60,9 @@ export const providerDefaultModel = sandboxRef<Record<AgentProvider, string>>(()
 // Per-provider fetch state, so the picker can show a spinner/retry instead of a silently-empty list.
 export type CatalogLoadState = "idle" | "loading" | "loaded" | "error";
 export const providerModelsState = sandboxRef<Record<AgentProvider, CatalogLoadState>>(() => perProvider<CatalogLoadState>(() => `idle`));
+// The providers whose catalog has answered at least once, with models or a failure. Kept beside the state above, which
+// reads `loading` again each time the picker refreshes a list that is already on screen.
+export const answeredCatalogs = sandboxShallowRef<ReadonlySet<AgentProvider>>(() => new Set());
 
 // The model a fresh conversation seeds; harness-independent, since codex/grok run the same ids either
 // way. Falls back to the live catalog's first entry before the daemon default has loaded.
@@ -284,7 +287,7 @@ export const providerGroupLabel = (group: string): string =>
     group === LOCAL_MODELS_GROUP ? t(`chat.providerCatalog.localModels`) : providerDisplayLabel(group);
 
 // A failed catalog read is asked again no sooner than this, however often a render names a model on it.
-const DEMAND_RETRY_MS = 30_000;
+export const DEMAND_RETRY_MS = 30_000;
 
 // What reads one provider's catalog, registered by the loader (useChat-catalog.ts), which reads this module's state and
 // so cannot be imported by it; unset where no loader runs, which leaves an unread catalog's labels to the humanizer.
@@ -310,6 +313,12 @@ export const demandCatalog = (provider: AgentProvider): void => {
     demanded.value.set(provider, Date.now());
     // Off the render that asked: the read writes the load state that render depends on.
     queueMicrotask(() => catalogReader?.(provider));
+};
+
+/** Reads a catalog again now, for a person's press: no wait for a failed read to cool. */
+export const rereadCatalog = (provider: AgentProvider): void => {
+    demanded.value.set(provider, Date.now());
+    catalogReader?.(provider);
 };
 
 // The one way the app names a model, by its catalog's label; asking of an unread catalog reads it, and until it lands, or

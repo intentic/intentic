@@ -9,7 +9,7 @@ import { computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import FactsHint, { type HintFact } from "../../../../components/FactsHint.vue";
-import { readConnectedCatalogs, roleSources } from "../../../../models/providers/roleModel";
+import { catalogsReading, rereadUnread, roleSources, unreadProviders, useConnectedCatalogs } from "../../../../models/providers/roleModel";
 import { judgeOff } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
@@ -36,7 +36,7 @@ import ModelPinPicker from "./ModelPinPicker.vue";
 import SetupCard from "./SetupCard.vue";
 import { firstDecider } from "./decisionJob";
 import { IMAGE_ROLE, imageChipNote, imageDrawer } from "./imageJob";
-import { modelLabelFor } from "../../../../models/providers/providerCatalog";
+import { modelLabelFor, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { providerReady } from "../../../../models/providers/access";
 import { centreInPane } from "../../../../workbench/hub/settingAnchor";
 import { roleLabel, setupName } from "./roleWords";
@@ -66,11 +66,11 @@ const loaded = computed(() => settings.value !== undefined && roles.value !== un
 const wornRoles = computed<readonly WornRole[]>(() => worn.value ?? []);
 const wornOf = (role: ModelRole | undefined): WornRole | undefined => wornRoles.value.find((entry) => entry.id === role);
 
-// The presets are worked out from each connected provider's catalog, so the page reads them as it opens.
-readConnectedCatalogs();
+// The presets are worked out from each connected provider's catalog, so the page keeps those read while it is open.
+useConnectedCatalogs();
 
 const stored = computed<SetupSettings>(() => ({ modelSetups: settings.value?.modelSetups ?? [], roleSetups: settings.value?.roleSetups }));
-const view = computed<SetupsView>(() => setupsView(stored.value, roleSources.value, shown.value, wornRoles.value));
+const view = computed<SetupsView>(() => setupsView(stored.value, roleSources.value, shown.value, wornRoles.value, catalogsReading.value || !loaded.value));
 const write = (fields: SetupsWrite | undefined): void => {
     if (fields !== undefined) {
         patch(fields);
@@ -111,7 +111,7 @@ provide(JOB_STATE, {
         if (role === `model-router` && guidanceSet.value) {
             return { text: t(`sandbox.agentModels.guided`), dim: false };
         }
-        if (role === IMAGE_ROLE && loaded.value) {
+        if (role === IMAGE_ROLE && loaded.value && setupOf(role)?.reading !== true) {
             return imageChipNote(imageDrawer(pinsOf(role), providerReady, roleSources.value), !view.value.unassigned.includes(role));
         }
         // Said since no setup lists it: an installed decision model is asked first wherever its jobs are placed.
@@ -146,6 +146,8 @@ const drag = useJobDrag(move);
 // A job and a role in flight are let go in different places: one waits to be placed, the other goes back to the chat's model.
 const draggingRole = computed(() => drag.dragging.value && wornOf(drag.dragged.value) !== undefined);
 const draggingJob = computed(() => drag.dragging.value && !draggingRole.value);
+// A setup of its own starts as a copy of what the job runs on, so it is not offered while that is still being read.
+const copyable = computed(() => drag.dragged.value === undefined || setupOf(drag.dragged.value)?.reading !== true);
 const waiting = computed(() => shown.value.filter((role) => view.value.unassigned.includes(role.id)));
 const placeSuggested = (): void => write(withSuggestedPlaces(stored.value, known.value, waiting.value));
 // What the press will do, on its hover: each waiting job and the setup it lands on.
@@ -332,6 +334,10 @@ const draggedName = computed(() => {
                     <template #icon><Icon name="plus" /></template>
                 </Button>
             </template>
+            <!-- The suggested lists leave these providers out until their models can be read, which is asked again by itself. -->
+            <Notice v-if="unreadProviders.length > 0" class="mb-3" tone="warning" size="sm" :retry="rereadUnread">
+                <span class="font-medium">{{ unreadProviders.map(providerDisplayLabel).join(`, `) }}</span> · {{ t(`chat.modelPicker.couldntLoadModels`) }}
+            </Notice>
             <div class="flex flex-col gap-3">
                 <SetupCard
                     v-for="setup in view.setups"
@@ -350,7 +356,7 @@ const draggedName = computed(() => {
                 />
                 <!-- While a job is in flight: drop it here for a setup of its own, starting as a copy of what it runs on now. -->
                 <div
-                    v-if="drag.dragging.value"
+                    v-if="drag.dragging.value && copyable"
                     data-setup-drop="new"
                     class="flex items-center justify-center gap-2 rounded-lg p-4 text-xs"
                     :class="[dropTray(drag.isOver({ kind: `new` }), true), drag.isOver({ kind: `new` }) ? `text-link` : `text-subtle`]"
