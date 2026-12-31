@@ -90,6 +90,11 @@ const vouching = ref(leftOpen(vouchDraft(props.partner.id)));
 const removable = computed(() => contact.value !== undefined && (props.manages || contact.value.scope.kind === `person`));
 
 const removing = ref(false);
+// Asked and answered: the rest goes on by itself, and the page leaves the contact (ContactsView.vue).
+const drop = (): void => {
+    removing.value = false;
+    void remove(props.partner.name);
+};
 const clearing = ref(false);
 const clear = async (): Promise<void> => {
     if ((await clearHistory(props.threads.map((thread) => thread.id)))?.state === `done`) {
@@ -209,8 +214,8 @@ const clear = async (): Promise<void> => {
             :confirm-label="t(`sandbox.contacts.contact.remove`)"
             confirm-icon="trash"
             destructive
-            :loading="busy"
-            @confirm="remove"
+            :confirm-disabled="busy"
+            @confirm="drop"
             @cancel="removing = false"
         />
         <ConfirmDialog

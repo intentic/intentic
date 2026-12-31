@@ -7,7 +7,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useTier } from "../../client/sandbox/useTier";
 import { here, page } from "../../lib/routes/links";
 import { operationAt } from "../../workbench/operations/operations";
-import { contactWork } from "../../models/contacts/contactWrites";
+import { contactWork } from "../../models/contacts/contactWork";
 import { chatList } from "../../models/contacts/conversations";
 import { useContactTasks, useContacts, useThreads, useWriting } from "../../models/contacts/useMessages";
 import { backTo } from "../../lib/routes/backTo";
@@ -57,15 +57,16 @@ const addLink = computed(() => here(page.contacts(undefined, { query: { add: `1`
 const show = (contact: string): void => void router.replace(here(page.contacts(contact)));
 const showList = (): void => backTo(router, here(page.contacts()));
 
-// The refreshed list can take the request or info pane off screen before its write returns. Only leave a
-// conversation that is still selected, and only on a transition from running to done.
+// A contact being removed is left at the press: nobody waits here for the daemon. A block is left once it is done, and the
+// refreshed list can take its pane off screen before the write returns. Only a conversation still selected is left.
 const selectedWork = computed(() => {
     const id = picked.value;
     return id === undefined || adding.value ? undefined : operationAt(contactWork(id));
 });
 watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) => {
     const tag = selectedWork.value?.tag;
-    if (id === was && before === `running` && state === `done` && (tag === `block` || tag === `remove`)) {
+    const over = tag === `remove` ? state === `running` : tag === `block` && before === `running` && state === `done`;
+    if (id === was && state !== before && over) {
         showList();
     }
 });

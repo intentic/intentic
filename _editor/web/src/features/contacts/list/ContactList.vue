@@ -8,16 +8,18 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { contactWork } from "../../../models/contacts/contactWork";
 import { draftLine, messageDraft } from "../../../models/contacts/messageDrafts";
 import { partnerAvatar, sandboxFace } from "../../../models/contacts/sandboxFace";
 import { contactsPath } from "../../../models/sandbox/sandboxNav";
 import { callLogWords } from "../../../models/contacts/callLog";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge, takesMessages } from "../../../models/contacts/conversations";
 import { plainLine } from "../../../models/contacts/rich/messageMarkdown";
+import { operationAt } from "../../../workbench/operations/operations";
 
 // THE CONTACTS, as a messenger lists them (the Contacts page's index): sandboxes asking to be one first, since they wait on
 // a person, then everyone this sandbox talks with, the most recently active first. Each row is a face and a name, the
-// last thing said (or what about it needs a look: a key that changed, a task waiting for an Allow, a message not
+// last thing said (or what about it needs a look: a removal that failed, a key that changed, a task waiting for an Allow, a message not
 // delivered; or what the reader wrote to it and never sent), when it last moved, and a count of what waits on the reader
 // there. The filter matches a name or an address.
 
@@ -74,6 +76,11 @@ interface RowLine {
     readonly tone: `danger` | `warning` | `link` | ``;
 }
 const lineOf = (partner: ChatPartner): RowLine => {
+    // It left the list at the press and is back: until its Info is opened, which says why, or a second try takes it out.
+    const work = operationAt(contactWork(partner.id));
+    if (work?.tag === `remove` && work.state === `failed`) {
+        return { text: t(`sandbox.contacts.list.notRemoved`), tone: `danger` };
+    }
     if (partner.contact?.state === `key-changed`) {
         return { text: t(`sandbox.contacts.list.keyChanged`), tone: `danger` };
     }

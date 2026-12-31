@@ -1,14 +1,13 @@
-import type { S2sGrantsInput, S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
-import type { NoticeModel } from "@intentic/ui/async";
+import type { S2sContact, S2sGrantsInput, S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { activeSandboxId } from "../../app/storage/activeSandbox";
+import { S2S_CONTACTS } from "../../lib/queryKeys";
+import { queryClient } from "../../lib/queryPersistence";
 import { operationKey, useOperation } from "../../workbench/operations/operations";
+import { contactWork } from "./contactWork";
 import { useMessagesApi } from "./messagesApi";
 import { contactsChanged, threadsChanged } from "./useMessages";
-
-// A request can turn into an accepted contact under an open pane. All its writes hold the same key, including
-// the grant patch the reader should see until the contact query catches up.
-export const contactWork = operationKey<void, NoticeModel, S2sGrantsUpdate>()((id: string) => `contacts/contact/${id}`);
 
 export const useContactWrite = (contact: () => string) => {
     const api = useMessagesApi();
@@ -26,6 +25,38 @@ export const useContactWrite = (contact: () => string) => {
             },
         });
     };
+    // Out of every list from the press (contactWork.ts `leavingContacts`), so its end is said only when it failed: whoever
+    // removed it has gone on to something else by then, and has already seen it go.
+    const remove = (name: string) => {
+        const id = contact();
+        const sandbox = activeSandboxId.value;
+        const listed = S2S_CONTACTS.of();
+        // A removal the daemon made and whose answer was lost on the way is no failure. Asked only of the sandbox it was made on.
+        const isGone = async (): Promise<boolean> =>
+            activeSandboxId.value === sandbox &&
+            (await api.contacts().then(
+                ({ contacts }) => contacts.every((each) => each.id !== id),
+                () => false,
+            ));
+        return work.run({
+            what: t(`sandbox.contacts.contact.remove`),
+            tag: `remove`,
+            failed: t(`sandbox.contacts.contact.removeFailed`, { name }),
+            quietWhen: () => true,
+            task: async () => {
+                try {
+                    await api.removeContact(id);
+                } catch (error) {
+                    if (!(await isGone())) {
+                        throw error;
+                    }
+                }
+                // Taken out of the list as last read too, which nothing on screen may be reading again.
+                queryClient.setQueryData<readonly S2sContact[]>(listed, (contacts) => contacts?.filter((each) => each.id !== id));
+                await contactsChanged();
+            },
+        });
+    };
     return {
         busy: work.busy,
         notice: work.failure,
@@ -39,7 +70,7 @@ export const useContactWrite = (contact: () => string) => {
             write(`grants`, t(`ui.action.save`), t(`sandbox.contacts.contact.saveFailed`), (id) => api.changeContact(id, { grants }), grants),
         trustKey: (fingerprint: string) =>
             write(`trust`, t(`sandbox.contacts.contact.trustKey`), t(`sandbox.contacts.contact.trustFailed`), (id) => api.trustKey(id, fingerprint)),
-        remove: () => write(`remove`, t(`sandbox.contacts.contact.remove`), t(`sandbox.contacts.contact.removeFailed`), api.removeContact),
+        remove,
         clearHistory: (ids: readonly string[]) =>
             work.run({
                 what: t(`sandbox.contacts.info.clear`),

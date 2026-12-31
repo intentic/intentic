@@ -6,6 +6,7 @@ import { useTier } from "../../client/sandbox/useTier";
 import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { useMessagesApi } from "./messagesApi";
+import { leavingContacts } from "./contactWork";
 import { messagesBadge, waitingTasks } from "./contactsView";
 
 // The Contacts page's reads, each one shared cache entry: the rail tile's badge and the page read the same
@@ -103,6 +104,7 @@ export const useWriting = () => {
     return computed((): ReadonlySet<string> => new Set(query.data.value));
 };
 
+/** The contacts here, less any being removed (contactWork.ts). */
 export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const api = useMessagesApi();
     const { query, loaded } = useSandboxQuery({
@@ -110,11 +112,15 @@ export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
         queryFn: async () => (await api.contacts()).contacts,
         enabled: computed(() => toValue(enabled)),
     });
+    const list = computed(() => {
+        const leaving = leavingContacts.value;
+        return leaving.size === 0 ? query.data.value : query.data.value?.filter((contact) => !leaving.has(contact.id));
+    });
     return {
         loaded,
-        contacts: computed(() => query.data.value ?? []),
+        contacts: computed(() => list.value ?? []),
         /** The contacts as the daemon answered them, or none before it has: for what must not take an unread list for an empty one. */
-        list: computed(() => query.data.value),
+        list,
     };
 };
 

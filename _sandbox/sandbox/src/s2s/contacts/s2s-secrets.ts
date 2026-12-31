@@ -29,7 +29,7 @@ export interface WakeSecrets {
     readonly rotateInbound: () => Promise<string>;
     // The secret a contact gave this sandbox, when it gave one.
     readonly theirs: (contactId: string) => Promise<string | undefined>;
-    // Keeps (or with undefined, forgets) the secret a contact gave.
+    // Keeps (or with undefined, forgets) the secret a contact gave; one held so already writes nothing.
     readonly setTheirs: (contactId: string, secret: string | undefined) => Promise<void>;
 }
 
@@ -61,6 +61,9 @@ export const fileWakeSecrets = (path: string, now: () => number = Date.now): Wak
         theirs: async (contactId) => (await file.read()).theirs[contactId],
         setTheirs: async (contactId, secret) => {
             await file.update((current) => {
+                if (current.theirs[contactId] === secret) {
+                    return current;
+                }
                 const { [contactId]: _held, ...rest } = current.theirs;
                 return { ...current, theirs: secret === undefined ? rest : { ...rest, [contactId]: secret } };
             });

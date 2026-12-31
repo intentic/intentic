@@ -141,12 +141,19 @@ export interface ContactsStore {
     readonly put: (row: ContactRow) => Promise<ContactRow>;
     // Changes one row under the file's lock; undefined when the change answers undefined or there is no such row.
     readonly change: (id: string, change: (row: ContactRow) => ContactRow | undefined) => Promise<ContactRow | undefined>;
+    // Read by nobody from the call on, before the disk has it; a removal that could not be written gives the row back.
     readonly remove: (id: string) => Promise<ContactRow | undefined>;
 }
 
 export const fileContactsStore = (path: string): ContactsStore => {
     const file = openDocument(s2sContactsDocument, path, { fallback: () => ({ contacts: [] }), onUnreadable: "refuse" });
-    const list = async (): Promise<readonly ContactRow[]> => (await file.read()).contacts;
+    // Those being removed. The write is flushed to the disk, which on a busy one took 22 s (2026-12-31), and a contact
+    // somebody removed may not go on calling in meanwhile.
+    const leaving = new Set<string>();
+    const list = async (): Promise<readonly ContactRow[]> => {
+        const { contacts } = await file.read();
+        return leaving.size === 0 ? contacts : contacts.filter((row) => !leaving.has(row.id));
+    };
     return {
         list,
         get: async (id) => (await list()).find((row) => row.id === id),
@@ -166,10 +173,15 @@ export const fileContactsStore = (path: string): ContactsStore => {
         },
         remove: async (id) => {
             let removed: ContactRow | undefined;
-            await file.update((current) => {
-                removed = current.contacts.find((held) => held.id === id);
-                return removed === undefined ? current : { contacts: current.contacts.filter((held) => held.id !== id) };
-            });
+            leaving.add(id);
+            try {
+                await file.update((current) => {
+                    removed = current.contacts.find((held) => held.id === id);
+                    return removed === undefined ? current : { contacts: current.contacts.filter((held) => held.id !== id) };
+                });
+            } finally {
+                leaving.delete(id);
+            }
             return removed;
         },
     };

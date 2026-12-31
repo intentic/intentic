@@ -60,12 +60,13 @@ export const operationRunning = (scope: string): boolean => {
 };
 
 /** A run going, as the surfaces that only mark it read it: what it is and what it does beyond itself, no lines or progress. */
-export type RunGoing = Pick<LedgerEntry, `key` | `what` | `sandboxId` | `startedAt` | `hub` | `machines` | `endsInRestart`>;
+export type RunGoing = Pick<LedgerEntry, `key` | `what` | `tag` | `sandboxId` | `startedAt` | `hub` | `machines` | `endsInRestart`>;
 
 const sameGoing = (a: RunGoing, b: RunGoing | undefined): boolean =>
     b !== undefined &&
     a.key === b.key &&
     a.what === b.what &&
+    a.tag === b.tag &&
     a.sandboxId === b.sandboxId &&
     a.startedAt === b.startedAt &&
     a.hub === b.hub &&
@@ -77,9 +78,10 @@ const sameGoing = (a: RunGoing, b: RunGoing | undefined): boolean =>
 // this window's ledger read for its marks, over the ledger's own reactive map
 const going = computed<readonly RunGoing[]>((before) => {
     const now = [...ledger.entries.values()].filter((entry) => entry.state === `running`).toSorted((a, b) => a.order - b.order);
-    const facts = now.map(({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }) => ({
+    const facts = now.map(({ key, what, tag, sandboxId, startedAt, hub, machines, endsInRestart }) => ({
         key,
         what,
+        tag,
         sandboxId,
         startedAt,
         hub,
