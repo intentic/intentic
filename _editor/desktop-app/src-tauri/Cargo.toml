@@ -84,9 +84,8 @@ intentic-docker-host = { path = "../../../_hosts/ic/docker-host" }
 # What `ic` says and how it is read, shared with `ic` itself (its src/lib.rs).
 intentic-ic-client = { path = "../../../_hosts/ic/ic-client" }
 # The release's post-quantum signature on a downloaded update (src/update/pq.rs): hsig-root/1, Ed25519 and
-# SLH-DSA-SHA2-256s, from the crypto suites' Rust port. `root` is the feature that compiles SLH-DSA, which only this
-# crate needs.
-pq-suite = { path = "../../../_shared/pq-suite", features = ["root"] }
+# SLH-DSA-SHA2-256s, which only this crate checks in Rust.
+pq-suite = { path = "../../../_shared/pq-suite" }
 # A big drop on the workspace, streamed as one tar archive into `docker cp -` (src/drop_copy.rs). Already in the graph
 # at this version through the updater, so this names what is compiled rather than adding a download.
 tar = { version = "0.4.46", default-features = false }

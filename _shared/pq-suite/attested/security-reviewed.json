@@ -188,15 +188,45 @@
             }
         },
         {
+            "name": "src/hsig_root.rs#ed25519_half",
+            "digest": {
+                "tokenSha256": "79d4bf69743c6ac5bdbbf728cfbc2cc92da1aadc9a3cf675413207226a9704ec"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#ED25519_PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "f5fef64c305bf7fb55bf8cb1c140dd5a6e57eff5989c7ec3c8b73839bfe288cd"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#ED25519_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "ee45cc6503d222faa329895e1a35cecede682826d731e4ea6432bf972ed51e8a"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#PREFIX",
+            "digest": {
+                "tokenSha256": "5d9ffdc40fdcf243e21a530a4eefbafac57cb66556d536ebd7122ee20b881926"
+            }
+        },
+        {
             "name": "src/hsig_root.rs#PUBLIC_BYTES",
             "digest": {
-                "tokenSha256": "7de64ea95577325692684c322972f8a31ec9748a82e058d6fb767e7e0575b465"
+                "tokenSha256": "cc08c1aeaf6e6f04e24f111d0c5c400df87ec867421da264c5b3510e84cd739c"
             }
         },
         {
             "name": "src/hsig_root.rs#SIG_BYTES",
             "digest": {
-                "tokenSha256": "0adce77700f58029641f7c8f0e6f871e1bc68d64725e60f65c9a4cfeba5f7b81"
+                "tokenSha256": "62cd7a27321f2366239aa496e7d0dae4dcb1937c3a70d060c581bdd7f4e56790"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#signed_bytes",
+            "digest": {
+                "tokenSha256": "b05fc10a071541f4b496a00fb53c3d3596938e8c4928b48542b9a3a251c8f55f"
             }
         },
         {
@@ -212,6 +242,12 @@
             }
         },
         {
+            "name": "src/hsig_root.rs#SMALL_ORDER_Y",
+            "digest": {
+                "tokenSha256": "c3035337754e0d7db9a3b05837adfefd50b8b5d6a17b2cbafc2b646421dab18e"
+            }
+        },
+        {
             "name": "src/hsig_root.rs#SUITE",
             "digest": {
                 "tokenSha256": "c0bb689f4c1258bc7569f1ff18dacebbb3e70746379846b429f5ed8f00eefabd"
@@ -220,7 +256,7 @@
         {
             "name": "src/hsig_root.rs#verify",
             "digest": {
-                "tokenSha256": "aa105ec43474c9ffb8e0d34f5dddbb9fca541fd496d59d3e84d4ac0b81ca2c65"
+                "tokenSha256": "791c69618839ea1aa2071b3208d3689a1e523a0afcf8db21c1de761a4f71ce66"
             }
         },
         {
@@ -275,90 +311,6 @@
             "name": "src/hsig.blood#verify",
             "digest": {
                 "tokenSha256": "7bc1e5519f20d4793b2ad2d3f9102b71f6a39a27aa2ff998a40101f4eeed326c"
-            }
-        },
-        {
-            "name": "src/hsig.rs#ed25519_half",
-            "digest": {
-                "tokenSha256": "d725108fea701f639e68a299af78c715ca819c60e9819095cfa58785148c731f"
-            }
-        },
-        {
-            "name": "src/hsig.rs#ED25519_PUBLIC_BYTES",
-            "digest": {
-                "tokenSha256": "f5fef64c305bf7fb55bf8cb1c140dd5a6e57eff5989c7ec3c8b73839bfe288cd"
-            }
-        },
-        {
-            "name": "src/hsig.rs#ED25519_SIG_BYTES",
-            "digest": {
-                "tokenSha256": "ee45cc6503d222faa329895e1a35cecede682826d731e4ea6432bf972ed51e8a"
-            }
-        },
-        {
-            "name": "src/hsig.rs#MLDSA87_PUBLIC_BYTES",
-            "digest": {
-                "tokenSha256": "52b7a68300256c6819eed0d691c01ec8bddccf1c66fafbd2322b2d9973d0dc6a"
-            }
-        },
-        {
-            "name": "src/hsig.rs#MLDSA87_SIG_BYTES",
-            "digest": {
-                "tokenSha256": "865d4685144ece886468d15c27bf326932dc59db5e973ceade18657deb771f19"
-            }
-        },
-        {
-            "name": "src/hsig.rs#PREFIX",
-            "digest": {
-                "tokenSha256": "5d9ffdc40fdcf243e21a530a4eefbafac57cb66556d536ebd7122ee20b881926"
-            }
-        },
-        {
-            "name": "src/hsig.rs#PUBLIC_BYTES",
-            "digest": {
-                "tokenSha256": "0bf1e107712ea841e6321fdeb7b9173839891cb9af1bf40d030bdccf8f0758d0"
-            }
-        },
-        {
-            "name": "src/hsig.rs#SIG_BYTES",
-            "digest": {
-                "tokenSha256": "97e6f30fe0510e4568f7afc2398bd3d2c0d2e738f0fc5244c8d85d9f68d9be0a"
-            }
-        },
-        {
-            "name": "src/hsig.rs#signed_bytes",
-            "digest": {
-                "tokenSha256": "8ddac2fc4f63d2c9d30957f26c9b2f9575be461b2899eb692c3922c845e9d308"
-            }
-        },
-        {
-            "name": "src/hsig.rs#SMALL_ORDER_Y",
-            "digest": {
-                "tokenSha256": "c3035337754e0d7db9a3b05837adfefd50b8b5d6a17b2cbafc2b646421dab18e"
-            }
-        },
-        {
-            "name": "src/hsig.rs#SUITE",
-            "digest": {
-                "tokenSha256": "3e516aadc6175673f4ccf7d22e5c4dcb58ce18500d65c74982efbd72d70f7b92"
-            }
-        },
-        {
-            "name": "src/hsig.rs#verify",
-            "digest": {
-                "tokenSha256": "903d4daa1d27228e6d510c7cd53eb6ce5bc3ac8e226b11d04ee8ba5bfc6dc8cb"
-            }
-        },
-        {
-            "name": "src/lib.rs#Error",
-            "digest": {
-                "tokenSha256": "e8ed1228a5886c9a73bc2b84590a5bcf89e9891030405d151847c5d0a329f27a"
-            }
-        },
-        {
-            "name": "src/lib.rs#fmt::Display for Error::fmt",
-            "digest": {
-                "tokenSha256": "9208d749625a694004c3d075854386c7c17237f100ad7e9c5181da403c6a4fd6"
             }
         },
         {
@@ -707,13 +659,13 @@
                         "_tools/blood/pins.env#AWSLC_VERSION": "5.19.0",
                         "_tools/blood/pins.env#BLOOD_VERSION": "0.0.28",
                         "_shared/pq-suite/Cargo.toml#aws-lc-rs": "{ version = \"1.19\", default-features = false, features = [\"aws-lc-sys\", \"alloc\"] }",
-                        "_shared/pq-suite/Cargo.toml#slh-dsa": "{ version = \"=0.2.0-rc.5\", default-features = false, optional = true }"
+                        "_shared/pq-suite/Cargo.toml#slh-dsa": "{ version = \"=0.2.0-rc.5\", default-features = false }"
                     }
                 },
                 "evidence": {
                     "name": "security.md",
                     "digest": {
-                        "sha256": "efc22c6b1874b4f69c5a2777234fb7578c9aab743632386b53bc7dd864fc094e"
+                        "sha256": "7b4b1a808c0368e247b5e9b8a820de4b20c5074598d06ea6e4104b055962b738"
                     },
                     "mediaType": "text/markdown",
                     "annotations": {

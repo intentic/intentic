@@ -34,6 +34,7 @@ gh workflow run perf-record.yml -f track=browser   # instr, browser, sandbox or 
 ## Key files
 
 - [src/baseline.ts](src/baseline.ts): judges budgets and reports differences.
+- [src/instr/instr-budgets.ts](src/instr/instr-budgets.ts): the instruction budgets.
 - [src/browser/browser-budgets.ts](src/browser/browser-budgets.ts): the browser budgets.
 - [src/browser/scenarios.ts](src/browser/scenarios.ts): the counted interactions.
 - [src/sandbox/sandbox-budgets.ts](src/sandbox/sandbox-budgets.ts): what a whole sandbox may cost.

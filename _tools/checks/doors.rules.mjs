@@ -293,12 +293,12 @@ const cryptoPrimitives = {
         {
             reach: /\b(ring|aws_lc_rs)::(?:unstable::)?(agreement|signature|kem|rsa)\b|\b(ring|aws_lc_rs)::\{[^;]*?\b(agreement|signature|kem|rsa)\b/gu,
             within: (path) => RUST_SOURCE.test(path),
-            why: (match) => `${match[1] ?? match[3]}::${match[2] ?? match[4]} is one half of a suite at most: pq-suite's hkem, hsig and hsig_root take both`,
+            why: (match) => `${match[1] ?? match[3]}::${match[2] ?? match[4]} is one half of a suite at most: pq-suite's hsig_root takes both, and its hkem and hsig in Blood`,
         },
         {
             reach: /\b(x25519_dalek|ed25519_dalek|curve25519_dalek|ml_kem|ml_dsa|slh_dsa|p256|p384|p521|k256|rsa|ecdsa|ed25519|ed448|minisign_verify|pqcrypto_\w+|oqs)::/gu,
             within: (path) => RUST_SOURCE.test(path),
-            why: ([, crate]) => `the ${crate} crate is one half of a suite at most: pq-suite's hkem, hsig and hsig_root take both`,
+            why: ([, crate]) => `the ${crate} crate is one half of a suite at most: pq-suite's hsig_root takes both, and its hkem and hsig in Blood`,
         },
         {
             reach: /\bawslc\.((?:ed25519|x25519|mlkem1024|mldsa87)_(?!\w*BYTES)[a-z]\w*)\s*\(/gu,
@@ -317,7 +317,7 @@ const cryptoPrimitives = {
             why: (match) => `JCA's ${match[1] ?? `RSA Cipher`} is a classical primitive alone: the phone's hkem/1 is passwords/Hkem.kt`,
         },
     ],
-    heading: `a public-key primitive outside the named suites: take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Blood and Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
+    heading: `a public-key primitive outside the named suites: take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Blood (hsig-root/1 in Rust too) or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
 };
 
 /** The door checks, by the manifest's ids (lib/file-rules.mjs). */

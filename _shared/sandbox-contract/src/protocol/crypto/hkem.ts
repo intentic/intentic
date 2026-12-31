@@ -27,7 +27,7 @@ import {
 //
 // The salt binds both ciphertexts and both receiver keys into the key (X-Wing's lesson: ML-KEM binds its own ciphertext,
 // X25519 binds nothing), and `context` is the caller's transcript, so a key derived for one message or purpose is never
-// the key of another. `info` names the use. Defined over bytes alone so the Rust (`_shared/pq-suite`) and Kotlin ports
+// the key of another. `info` names the use. Defined over bytes alone so the Blood (`_shared/pq-suite`) and Kotlin ports
 // derive the same key; golden/crypto-suites.json holds them to it.
 
 // A receiver's public key: its X25519 key and its ML-KEM-1024 encapsulation key.

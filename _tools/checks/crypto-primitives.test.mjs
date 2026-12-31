@@ -102,7 +102,7 @@ for (const [path, sample] of Object.entries(SAMPLES)) {
 test("the suites' homes, tests and the golden writer are not read; everything else in the four languages is", () => {
     for (const [path, read] of [
         [`_shared/sandbox-contract/src/protocol/crypto/hkem.ts`, false],
-        [`_shared/pq-suite/src/hsig.rs`, false],
+        [`_shared/pq-suite/src/hsig_root.rs`, false],
         [`_shared/awslc/src/awslc.blood`, false],
         [`_devices/android/device/src/main/kotlin/dev/intentic/device/passwords/Hkem.kt`, false],
         [`_shared/sandbox-contract/scripts/write-crypto-golden.mjs`, false],

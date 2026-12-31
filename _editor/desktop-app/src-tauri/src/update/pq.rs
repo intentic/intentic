@@ -7,6 +7,9 @@ in lower-case hex, under the domain "intentic-desktop-update" (_tools/scripts/re
 the machine agent's release-pq-signature.ts spells the same bytes). A copy from before this ignores the field: the
 plugin's manifest structs drop what they do not name.
 
+The platform in what is signed is held to this computer's, not to whichever entry names the download: a manifest that
+points this computer's entry at another platform's installer brings that installer's own valid signature with it.
+
 The key and its cut-over are release-pq-key.json beside tauri.conf.json, written by release-pq-keygen.mjs and held equal
 to the machine agent's by its test. Both are null until the owner makes the key, and with no key nothing is checked. With
 one, a signature that is there must verify, and from the cut-over on it must be there. */
@@ -49,18 +52,31 @@ pub enum Checked {
     Verified,
 }
 
-/// Checks the downloaded `bytes` of update `version`, offered at `download_url` by the release whose latest.json is
-/// `manifest`. An `Err` says why the update must not be installed.
+/// Checks the downloaded `bytes` of update `version`, offered at `download_url` to this computer by the release whose
+/// latest.json is `manifest`. An `Err` says why the update must not be installed.
 pub fn check(
     manifest: &Value,
     download_url: &str,
     version: &str,
     bytes: &[u8],
 ) -> Result<Checked, String> {
-    let key: ReleasePqKey = serde_json::from_str(KEY_FILE)
+    check_under(KEY_FILE, manifest, download_url, version, bytes)
+}
+
+/// [`check`] under the key in `key_file`, a release-pq-key.json.
+fn check_under(
+    key_file: &str,
+    manifest: &Value,
+    download_url: &str,
+    version: &str,
+    bytes: &[u8],
+) -> Result<Checked, String> {
+    let key: ReleasePqKey = serde_json::from_str(key_file)
         .map_err(|error| format!("this copy's release-pq-key.json does not read: {error}"))?;
     check_with(
         &key,
+        // The name the plugin looks its own entry up by. With none, no entry is this computer's.
+        &tauri_plugin_updater::target().unwrap_or_default(),
         manifest,
         download_url,
         version,
@@ -71,6 +87,7 @@ pub fn check(
 
 fn check_with(
     key: &ReleasePqKey,
+    here: &str,
     manifest: &Value,
     download_url: &str,
     version: &str,
@@ -87,13 +104,13 @@ fn check_with(
         .required_from
         .as_deref()
         .is_some_and(|from| !older(version, from));
-    let entry = platform_of(manifest, download_url);
+    let entry = platform_of(manifest, here, download_url);
     let Some((platform, field)) =
         entry.and_then(|(platform, entry)| entry.get("pqSignature").map(|field| (platform, field)))
     else {
         if required {
             return Err(format!(
-                "v{version} carries no post-quantum signature for this download, and every release from v{} on does",
+                "v{version} carries no post-quantum signature for this download on {here}, and every release from v{} on does",
                 key.required_from.as_deref().unwrap_or_default()
             ));
         }
@@ -137,21 +154,35 @@ fn message(version: &str, platform: &str, sha256: &str) -> String {
     format!("{version}\n{platform}\n{sha256}\n")
 }
 
-/// The latest.json platform this download came from, and its entry: the one whose `url` the updater took. Compared as
-/// parsed URLs, since the updater hands back its own parse of the string (`Update::download_url`), not the string.
-fn platform_of<'a>(manifest: &'a Value, download_url: &str) -> Option<(&'a str, &'a Value)> {
+/// The latest.json platform this download came from, and its entry: the one of `here`'s whose `url` the updater took.
+/// Compared as parsed URLs, since the updater hands back its own parse of the string (`Update::download_url`), not the
+/// string.
+fn platform_of<'a>(
+    manifest: &'a Value,
+    here: &str,
+    download_url: &str,
+) -> Option<(&'a str, &'a Value)> {
     manifest
         .get("platforms")?
         .as_object()?
         .iter()
-        .find(|(_, entry)| {
-            entry
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(|url| url::Url::parse(url).ok())
-                .is_some_and(|url| url.as_str() == download_url)
+        .find(|(platform, entry)| {
+            is_for(platform, here)
+                && entry
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .and_then(|url| url::Url::parse(url).ok())
+                    .is_some_and(|url| url.as_str() == download_url)
         })
         .map(|(platform, entry)| (platform.as_str(), entry))
+}
+
+/// Whether latest.json's `platform` is `here` (`linux-x86_64`), alone or with the kind of installer after it
+/// (`linux-x86_64-appimage`): the two names the plugin looks for.
+fn is_for(platform: &str, here: &str) -> bool {
+    platform
+        .strip_prefix(here)
+        .is_some_and(|kind| !here.is_empty() && (kind.is_empty() || kind.starts_with('-')))
 }
 
 /// A key's short name: the first 16 hex digits of the SHA-256 of its bytes.
@@ -200,6 +231,8 @@ mod tests {
     const URL: &str =
         "https://github.com/intentic/intentic/releases/download/v1.400.0/Intentic.AppImage";
 
+    const HERE: &str = "linux-x86_64";
+
     fn key(required_from: Option<&str>) -> ReleasePqKey {
         ReleasePqKey {
             public_key: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7u8; 96])),
@@ -242,6 +275,7 @@ mod tests {
         let seen = RefCell::new(Vec::new());
         let checked = check_with(
             &key(Some("1.400.0")),
+            HERE,
             &manifest(Some(signed())),
             URL,
             "1.400.0",
@@ -269,10 +303,65 @@ mod tests {
         );
     }
 
+    // Another platform's installer is signed by the same key for the same version, so its signature holds. A manifest that
+    // offers it here must not have it checked as what it is.
+    #[test]
+    fn another_platforms_signature_does_not_answer_for_this_computer() {
+        for (other, unsigned_here) in [
+            ("linux-aarch64", true),
+            ("linux-aarch64", false),
+            ("darwin-x86_64", true),
+            ("linux-x86_64_v3", true),
+            ("linux-x86", true),
+        ] {
+            let mut offered = manifest((!unsigned_here).then(signed));
+            offered["platforms"][other] =
+                serde_json::json!({ "signature": "minisign", "url": URL, "pqSignature": signed() });
+            let seen = RefCell::new(Vec::new());
+            let checked = check_with(
+                &key(Some("1.400.0")),
+                HERE,
+                &offered,
+                URL,
+                "1.400.0",
+                b"installer",
+                |_, message, _, _| {
+                    let message = String::from_utf8(message.to_vec()).unwrap();
+                    seen.borrow_mut().push(message.clone());
+                    message.starts_with(&format!("1.400.0\n{other}\n"))
+                },
+            );
+            assert!(checked.is_err(), "{other} {checked:?}");
+            assert!(
+                seen.into_inner()
+                    .iter()
+                    .all(|message| message.starts_with("1.400.0\nlinux-x86_64\n")),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_platform_is_this_computers_alone_or_with_its_kind_of_installer() {
+        assert!(is_for("linux-x86_64", HERE));
+        assert!(is_for("linux-x86_64-appimage", HERE));
+        assert!(!is_for("linux-x86", HERE));
+        assert!(!is_for("linux-x86_64_v3", HERE));
+        assert!(!is_for("windows-x86_64", HERE));
+        // Where the plugin has no name for the computer, nothing is its.
+        assert!(!is_for("", ""));
+        assert!(!is_for("-appimage", ""));
+        // The plugin's name for a computer is the one latest.json spells (build-desktop.sh).
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            assert_eq!(tauri_plugin_updater::target().as_deref(), Some(HERE));
+        }
+    }
+
     #[test]
     fn a_signature_that_does_not_hold_refuses_the_update() {
         let refused = check_with(
             &key(None),
+            HERE,
             &manifest(Some(signed())),
             URL,
             "1.400.0",
@@ -288,6 +377,7 @@ mod tests {
     fn a_missing_signature_is_refused_from_the_cut_over_on_and_let_through_before_it() {
         let missing = check_with(
             &key(Some("1.400.0")),
+            HERE,
             &manifest(None),
             URL,
             "1.400.0",
@@ -299,6 +389,7 @@ mod tests {
             .contains("carries no post-quantum signature"));
         let before = check_with(
             &key(Some("1.401.0")),
+            HERE,
             &manifest(None),
             URL,
             "1.400.0",
@@ -308,6 +399,7 @@ mod tests {
         assert_eq!(before, Ok(Checked::Unsigned));
         let unset = check_with(
             &key(None),
+            HERE,
             &manifest(None),
             URL,
             "1.400.0",
@@ -324,6 +416,7 @@ mod tests {
         assert_eq!(
             check_with(
                 &key(Some("1.400.0")),
+                HERE,
                 &respelled,
                 parsed.as_str(),
                 "1.400.0",
@@ -335,6 +428,7 @@ mod tests {
         // A download latest.json does not name is one nothing was signed for.
         let elsewhere = check_with(
             &key(Some("1.400.0")),
+            HERE,
             &manifest(Some(signed())),
             "https://example.invalid/other",
             "1.400.0",
@@ -352,6 +446,7 @@ mod tests {
             serde_json::json!({ "suite": SUITE, "keyId": "0123456789abcdef", "sig": "c2ln" });
         let refused = check_with(
             &key(None),
+            HERE,
             &manifest(Some(other_key)),
             URL,
             "1.400.0",
@@ -365,6 +460,7 @@ mod tests {
             serde_json::json!({ "suite": "hsig/1", "keyId": key_id(&[7u8; 96]), "sig": "c2ln" });
         assert!(check_with(
             &key(None),
+            HERE,
             &manifest(Some(other_suite)),
             URL,
             "1.400.0",
@@ -376,6 +472,7 @@ mod tests {
             serde_json::json!({ "suite": SUITE, "keyId": key_id(&[7u8; 96]), "sig": "c2l+" });
         assert!(check_with(
             &key(None),
+            HERE,
             &manifest(Some(garbled)),
             URL,
             "1.400.0",
@@ -385,6 +482,7 @@ mod tests {
         .is_err());
         assert!(check_with(
             &key(None),
+            HERE,
             &manifest(Some(Value::from("text"))),
             URL,
             "1.400.0",
@@ -403,6 +501,7 @@ mod tests {
         assert_eq!(
             check_with(
                 &none,
+                HERE,
                 &manifest(None),
                 URL,
                 "1.400.0",
@@ -410,6 +509,29 @@ mod tests {
                 |_, _, _, _| panic!("nothing to verify with")
             ),
             Ok(Checked::NoKey)
+        );
+    }
+
+    // What check() puts together, with a key built in: this computer's entry is found by the plugin's name for it, and the
+    // real verifier refuses a signature the key never made.
+    #[test]
+    fn a_built_in_key_is_checked_with_the_real_verifier_for_this_computer() {
+        assert_eq!(DOMAIN, "intentic-desktop-update");
+        let here = tauri_plugin_updater::target().unwrap();
+        let encoded = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let key_file = serde_json::json!({ "publicKey": encoded(&[7; 96]), "requiredFrom": null });
+        let sig = encoded(&[0; pq_suite::hsig_root::SIG_BYTES]);
+        let mut offered = serde_json::json!({ "platforms": {} });
+        offered["platforms"][&here] = serde_json::json!({
+            "url": URL,
+            "pqSignature": { "suite": SUITE, "keyId": key_id(&[7; 96]), "sig": sig }
+        });
+        let refused = check_under(&key_file.to_string(), &offered, URL, "1.400.0", b"x");
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|why| why.contains("does not match its post-quantum signature")),
+            "{refused:?}"
         );
     }
 

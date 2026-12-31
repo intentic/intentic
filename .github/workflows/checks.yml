@@ -902,15 +902,14 @@ jobs:
         run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --workspace --exclude intentic-sway-ipc --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _hosts/ic/Cargo.toml
-      # The crypto suites' Rust port; its golden test reads the contract's golden/crypto-suites.json, the bytes the TypeScript
-      # suites make. --all-features takes in `root` (hsig-root/1, the release key's suite, which only the desktop updater
-      # builds), so its golden vector is checked here too.
+      # hsig-root/1 in Rust, the release key's suite, which the desktop updater builds; its golden test reads the contract's
+      # golden/crypto-suites.json, the bytes the TypeScript suites make.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (pq-suite)" -- cargo fmt --manifest-path _shared/pq-suite/Cargo.toml --all --check
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --manifest-path _shared/pq-suite/Cargo.toml --all-targets --all-features --locked
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --manifest-path _shared/pq-suite/Cargo.toml --all-targets --locked
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --manifest-path _shared/pq-suite/Cargo.toml --locked --all-features
+        run: cargo test --manifest-path _shared/pq-suite/Cargo.toml --locked
 
   # Everything written in Blood (workspace.blood): netd, the edge, castd, intentic-remoted, ic, the Windows launcher, the
   # Explorer menu entry, the desktop app's terminals, the phone's core and what they share. The compiler has no type check for another platform, so

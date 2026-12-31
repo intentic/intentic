@@ -1,6 +1,6 @@
-# The signature suites' Rust port: hsig/1 and hsig-root/1 verified, byte for byte what
-# `@intentic/sandbox-contract/crypto` makes, held to golden/crypto-suites.json.
-# Built by path by whatever Rust needs them; its own workspace, so it builds and tests apart from any of them.
+# The Rust port of hsig-root/1, the release key's signature suite: verified byte for byte as
+# `@intentic/sandbox-contract/crypto` makes it, held to golden/crypto-suites.json.
+# Built by path by the desktop app, whose updater checks a download with it; its own workspace, so it builds and tests apart.
 [package]
 name = "pq-suite"
 edition = "2024"
@@ -10,16 +10,11 @@ publish = false
 [workspace]
 
 [dependencies]
-# aws-lc-rs: ML-DSA-87 from AWS-LC's formally verified implementation, beside Ed25519. The same provider rustls uses
-# across the repository.
+# Ed25519, from the provider rustls uses across the repository.
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
-# SLH-DSA-SHA2-256s for hsig-root/1, which aws-lc-rs (1.19) does not expose: RustCrypto's FIPS 205 port,
-# pinned exactly while it is a release candidate. Optional, so a crate that never checks a root key compiles none of it.
-slh-dsa = { version = "=0.2.0-rc.5", default-features = false, optional = true }
-
-[features]
-# hsig-root/1 verification (`hsig_root`): the release key's suite. The desktop updater turns it on.
-root = ["dep:slh-dsa"]
+# SLH-DSA-SHA2-256s, which aws-lc-rs (1.19) does not expose: RustCrypto's FIPS 205 port, pinned exactly while it is a
+# release candidate.
+slh-dsa = { version = "=0.2.0-rc.5", default-features = false }
 
 [dev-dependencies]
 hex = "0.4"

@@ -6,6 +6,11 @@ import type { Budget } from "../baseline.js";
 const ratio = (numerator: string, denominator: string): Budget["value"] => (measured) =>
     measured[numerator]!["instructions"]! / measured[denominator]!["instructions"]!;
 
+const instructions = (scenario: string): Pick<Budget, "reads" | "value"> => ({
+    reads: [scenario],
+    value: (measured) => measured[scenario]!["instructions"]!,
+});
+
 /** What the instruction counts may not exceed. Everything else they measure is a report against baselines/instr.json. */
 export const INSTR_BUDGETS: readonly Budget[] = [
     {
@@ -27,5 +32,22 @@ export const INSTR_BUDGETS: readonly Budget[] = [
         reads: ["fuzzy-typing", "fuzzy-rank"],
         value: ratio("fuzzy-typing", "fuzzy-rank"),
         max: 0.75,
+    },
+    // The two below bound a count itself, since what grows is the work for each frame and row, a little with every feature,
+    // and no second scenario shows that. Each limit is about 16% above the reading of 2026-12-31. Node 24 to 26 moved these
+    // counts by 6% at most and another CPU by 1%, so neither alone reaches it.
+    {
+        name: "transcript-fold: instructions for 14,401 frames",
+        // 189 million, or 13,100 a frame. It was 165 in September.
+        claim: "folding a frame into the transcript stays cheap: the daemon does it for every frame of every running turn",
+        ...instructions("transcript-fold"),
+        max: 220_000_000,
+    },
+    {
+        name: "transcript-rows: instructions for 3,040 rows",
+        // 320 million, or 105,000 a row. It was 261 in September.
+        claim: "reading a stored transcript row back stays cheap: it is done for every row of a chat read from disk",
+        ...instructions("transcript-rows"),
+        max: 370_000_000,
     },
 ];
