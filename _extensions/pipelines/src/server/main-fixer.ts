@@ -133,7 +133,7 @@ const release = (batch: Batch): void => {
 };
 
 // What the record says of a failure nobody was sent to: the owner's switch, named where it is.
-const NOT_ASSIGNED = "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.";
+const NOT_ASSIGNED = "The Main CI repair job is not on a model level (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.";
 
 // The one hand-back left, in the few words the sandbox says it in. The decision carries the reason too, for a screen to
 // word in its own language.

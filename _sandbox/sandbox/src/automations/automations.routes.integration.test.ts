@@ -103,7 +103,7 @@ test.each([
     ["a notification where somebody waits for an answer", { trigger: listens("s2s"), target: { kind: "notify" } }, /can only start an agent/],
     ["the assistant of somebody with no access here", { target: { kind: "assistant", member: "stranger@example.com" } }, /no assistant of theirs/],
     ["the assistant of somebody who may run no agents", { target: { kind: "assistant", member: "lee@example.com" } }, /no assistant of theirs/],
-    ["a rung the ladder does not have", { setup: "setup-9" }, /no rung of the model ladder called "setup-9"/],
+    ["a level the page does not have", { setup: "setup-9" }, /no model level called "setup-9"/],
 ] as [string, Partial<Automation>, RegExp][])("a save is refused, storing nothing, for %s", async (_case, extra, why) => {
     const { save, services } = await page();
     await expect(save("refused", extra)).rejects.toThrow(why);
@@ -300,7 +300,7 @@ describe("where a new agent runs", () => {
         await save("nightly", { ...own, prompt: "sweep twice" });
         expect(await stored("nightly")).toMatchObject({ ...own, prompt: "sweep twice" });
         expect((await row("nightly"))?.setup).toBeUndefined();
-        await expect(save("nightly", { models: [devin, opus] })).rejects.toThrow(/already has 20 rungs/);
+        await expect(save("nightly", { models: [devin, opus] })).rejects.toThrow(/already 20 levels/);
         // Naming a rung moves it there, and the list goes.
         await save("nightly", { setup: "setup-3" });
         expect((await row("nightly"))?.setup).toBe("setup-3");

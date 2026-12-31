@@ -291,7 +291,7 @@ test("main's repair starts only while the Main CI repair job is on a rung, and t
             expect((await repairOf(fake))["web\nmain"]?.decisions).toMatchObject([
                 {
                     kind: "reported",
-                    detail: "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.",
+                    detail: "The Main CI repair job is not on a model level (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.",
                 },
             ]),
         SETTLES,

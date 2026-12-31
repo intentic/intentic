@@ -254,6 +254,6 @@ test("a new agent whose job its owner took off every rung of the model ladder is
     const watch = await watching("modelless", {}, { settings: { roleSetups: {} } });
     const { models: _models, runs: _runs, ...automation } = await watch.get("modelless");
     await watch.services.automations.upsert({ ...automation, guard: "true" });
-    expect((await watch.fired()).runs[0]).toMatchObject({ outcome: "error", detail: expect.stringContaining("on no rung of the model ladder") });
+    expect((await watch.fired()).runs[0]).toMatchObject({ outcome: "error", detail: expect.stringContaining("not on a model level") });
     expect(watch.turns).toEqual([]);
 });

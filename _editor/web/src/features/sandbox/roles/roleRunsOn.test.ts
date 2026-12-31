@@ -120,7 +120,7 @@ test("puts its chats on a setup, and back on the chat's model, writing the place
     const host = await mount();
     row(host, `Its chats`).click();
     await flush();
-    expect(choices()).toEqual([`The chat's model`, `Low`, `Medium`, `High`, `New rung`]);
+    expect(choices()).toEqual([`The chat's model`, `Low`, `Medium`, `High`, `New level`]);
     await choose(`High`);
     expect(patch).toHaveBeenLastCalledWith({ roleSetups: { "commit-message": `low`, "role-maya": `high` } });
     expect(said(host)[0]).toBe(`Its chats: High`);
@@ -169,7 +169,7 @@ test("a new rung made from a list the card holds starts as a copy of that list",
     const host = await mount([HAIKU]);
     row(host, `Its chats`).click();
     await flush();
-    await choose(`New rung`);
+    await choose(`New level`);
     const written = patch.mock.calls.at(-1)![0];
     const id = written.roleSetups?.[`role-maya`];
     expect(written.modelSetups?.find((setup) => setup.id === id)?.pins).toEqual([HAIKU]);
@@ -196,5 +196,5 @@ test("a sandbox older than the move is read, not pressed: the card's own models,
     const host = await mount([HAIKU]);
     expect(said(host)[0]).toBe(`Its chats: Its own models`);
     expect(row(host, `Its chats`).disabled).toBe(true);
-    expect(host.querySelector(`[data-outdated]`)?.textContent).toContain(`rung of the model ladder`);
+    expect(host.querySelector(`[data-outdated]`)?.textContent).toContain(`model level`);
 });

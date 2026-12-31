@@ -72,13 +72,13 @@ export const wakeModel = async (
         return refuse(
             own
                 ? "This automation may use only the tools on its list, and none of its models runs on a loop that can hold a turn to one: pin a model that runs on the Claude Code loop, or take the tool list off."
-                : "This automation may use only the tools on its list, and no model on its rung runs on a loop that can hold a turn to one: put it on a rung with a model on the Claude Code loop, or take the tool list off.",
+                : "This automation may use only the tools on its list, and no model on its level runs on a loop that can hold a turn to one: put it on a level with a model on the Claude Code loop, or take the tool list off.",
         );
     }
     // Its job on no rung, or on one with no models: nothing is chosen for it, since work nobody watches spends a real allowance.
     if (ladder.length === 0) {
         return refuse(
-            "This automation starts a new agent, but its job is on no rung of the model ladder, or on one with no models: put it on one in Sandbox ▸ Agent ▸ Jobs, or point it at a conversation or a notification.",
+            "This automation starts a new agent, but its job is not on a model level, or that level has no models: put it on one in Sandbox ▸ Agent ▸ Jobs, or point it at a conversation or a notification.",
         );
     }
     // A single-rung ladder fires as configured regardless: no next entry, and automations have no floor to fall to.
@@ -93,6 +93,6 @@ export const wakeModel = async (
     return refuse(
         own
             ? "This automation's models are all on providers this sandbox cannot reach right now: connect one of them, or pin a model it can run."
-            : "Every model on this automation's rung is on a provider this sandbox cannot reach right now: connect one of them, or move it to another rung in Sandbox ▸ Agent ▸ Jobs.",
+            : "Every model on this automation's level is on a provider this sandbox cannot reach right now: connect one of them, or move it to another level in Sandbox ▸ Agent ▸ Jobs.",
     );
 };

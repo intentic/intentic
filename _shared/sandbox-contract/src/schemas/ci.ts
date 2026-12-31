@@ -236,7 +236,7 @@ export const CiMainFailureSchema = z.object({
         .optional()
         .describe("The one conversation working on it, which every failure goes to until the branch passes. Absent while nobody is on it."),
     decision: MainFailureDecisionSchema.optional().describe(
-        "The latest thing decided about it: `fix-up` while the fix agent has it, `spent` once it waits for you (a person stopped the agent), `reported` while the Main CI repair job is on no rung, so nobody was sent.",
+        "The latest thing decided about it: `fix-up` while the fix agent has it, `spent` once it waits for you (a person stopped the agent), `reported` while the Main CI repair job is not on a model level, so nobody was sent.",
     ),
     pushed: z
         .object({

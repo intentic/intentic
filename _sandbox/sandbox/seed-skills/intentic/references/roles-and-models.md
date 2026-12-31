@@ -4,12 +4,12 @@
 
 A role is the job a conversation does, not an agent: any number of conversations can wear one at once. It decides who
 a turn is and how it works: which signed-in accounts it speaks through, the folder it starts in, the repositories its
-checkout carries, and its system prompt and skills. It can also be put on a rung of the model ladder, which decides the
+checkout carries, and its system prompt and skills. It can also be put on a model level, which decides the
 model its chats open on (below). What a conversation wearing it may reach
 (tools, connections, AI accounts, folders) is **access**, not the role: every access that lists the role holds it, the
 way a person's or a bot's access does.
 
-It lives in two places, tracked under `.intentic/config/` (its rung is neither: that is kept with the jobs', in
+It lives in two places, tracked under `.intentic/config/` (its level is neither: that is kept with the jobs', in
 `settings.json`):
 
 - **The card** is one entry in `roles.json`, with no prompt text and no limits:
@@ -31,7 +31,7 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
 - **Access**: **Starts in**, and **What it may reach**, the access that holds it with its folders, connections and
   secrets, AI accounts and tools edited in place. Whoever else holds that access is named first, since the change
   reaches them too.
-- **Runs on**: the rung its chats and each automation wearing it run on, **Carries** (its repositories) and **Runs as**.
+- **Runs on**: the level its chats and each automation wearing it run on, **Carries** (its repositories) and **Runs as**.
 - **What it is told**: the system prompt (**Sandbox**, **Intentic**, **Claude** or **Own**), its own skills and
   the notes it may drop.
 
@@ -48,7 +48,7 @@ A device listens once its reader turns on **Settings ▸ Notifications & voice �
 Home's **Listen for …**). It waits for the first four named roles of `roles.json`, and only for those its reader may act
 through. The name said decides where the words go:
 
-- A name starts a conversation on that role, on its rung's model, unless one that answers to that name is under way.
+- A name starts a conversation on that role, on its level's model, unless one that answers to that name is under way.
 - A conversation answers to the name of the role it wears, else to the first named role in the list. Home's assistant
   answers like that too. Calling another role there starts a conversation on it.
 - Replies said back need no name, and go on in the same conversation.
@@ -151,21 +151,21 @@ model that fails runs Lean, and its card shows the verdict under "Tool calling" 
 The model a conversation runs on is real: it is the provider and model the session starts on, not an instruction. It
 is a default, though, and a model chosen for the turn wins.
 
-- A role is a job too (`role-<id>`), on a rung or on none. On a rung, picking the role moves the composer's model pill to
-  that rung's first model that can answer. The pill is what runs. On none, the ordinary state, a chat keeps the model it
-  is on (Jobs lists those under **Roles on the chat's model**). The rung is chosen on the role's **Runs on** tab or on
+- A role is a job too (`role-<id>`), on a level or on none. On a level, picking the role moves the composer's model pill to
+  that level's first model that can answer. The pill is what runs. On none, the ordinary state, a chat keeps the model it
+  is on (Jobs lists those under **Roles on the chat's model**). The level is chosen on the role's **Runs on** tab or on
   Agent ▸ **Jobs**: one placement, in `roleSetups`. A role has no list of models of its own: a `models` list found in
-  `roles.json` is moved onto a rung as the sandbox starts, one named after the role when none holds just those.
-- A turn that names no model (a Fix, a chore, another job the sandbox starts) is filled from its role's rung, then its
+  `roles.json` is moved onto a level as the sandbox starts, one named after the role when none holds just those.
+- A turn that names no model (a Fix, a chore, another job the sandbox starts) is filled from its role's level, then its
   job's, stepping over a model whose account is spent or failing. An automation that starts a new agent is a job of its
-  own (`automation-<id>`, listed on Jobs) and always runs on that job's rung, whatever rung the role it wears is on.
-- Each job's models are set on Agent ▸ **Jobs**, on the **model ladder**: **rungs**, each a named, ordered list of
+  own (`automation-<id>`, listed on Jobs) and always runs on that job's level, whatever level the role it wears is on.
+- Each job's models are set on Agent ▸ **Jobs**, under **Model levels**: each level is a named, ordered list of
   models (`modelSetups`) that any number of jobs and roles share. **Low**, **Medium** and **High** are always there, worked out
-  from the connected accounts until someone edits one. Until a job is placed, it runs on its suggested rung. Once
+  from the connected accounts until someone edits one. Until a job is placed, it runs on its suggested level. Once
   placed, the assignments (`roleSetups`, keyed by job) stay as written. Suggested Low and Medium spend free sign-ins
   (Devin, Google) before subscriptions. Suggested High leads with Claude and Codex. An entry picked by its line
   (**Opus**, **Latest: Opus 5.6**, stored as `latest`) moves to each new version by itself, and one picked under
-  **Exact versions** stays on it. **Use suggested models** on an edited rung puts it back on the suggested list. A job on a rung is also one its extension may
+  **Exact versions** stays on it. **Use suggested models** on an edited level puts it back on the suggested list. A job on a level is also one its extension may
   start unasked (an Inbox finding's fix or review, `editor.md`); under **Not assigned** it waits for a press. An entry may name the account that pays
   (`account`), or **Any account**, which picks the one with the most room. An entry whose account is spent, failing or
   gone is stepped over. The sandbox's jobs are helpers (**Commit messages**, **Conversation titles**, **Safety judge**,
@@ -174,7 +174,7 @@ is a default, though, and a model chosen for the turn wins.
   Extensions add theirs (`contributes.modelRoles`: **Pipeline fixes**, **Deployment fixes**,
   **Issues, PRs and security alerts**, **Documentation runs**, **Acceptance runs**). A helper with no models does not run. A run with none
   opens on a connected provider. **Images** keeps only models that can draw (`make_image`): a signed-in provider that
-  draws, or an image model on a connection (OpenRouter, any OpenAI-compatible server), used only while the rung holds it
+  draws, or an image model on a connection (OpenRouter, any OpenAI-compatible server), used only while the level has it
   because each picture is paid for. Records ▸ Usage shows **Cost by job**.
 - **Speech** is no job. Dictation and spoken replies run on models of this sandbox, downloaded on first use and listed
   (and deleted) under Sandbox ▸ Models ▸ **Local models** ▸ **Memory and downloads** (Advanced). A connection's speech or transcription model, or
@@ -186,9 +186,9 @@ is a default, though, and a model chosen for the turn wins.
   coding** and one for **Quick decisions** (d1 2B) that this machine has room for, run on its processor side by side.
   **Add model** (Advanced) has the others, d3 nano among them. **New chat routing**, **Subagent sizing** and **Loop
   verdicts** ask it first, wherever they are placed, and their chips say so ("d1 2B first"). An answer it is unsure of
-  goes to the next model on the rung. On **Loop verdicts** it can only send a loop on, never end it. It never picks an
+  goes to the next model on the level. On **Loop verdicts** it can only send a loop on, never end it. It never picks an
   account, and **Safety judge** never asks one. A decision model an endpoint serves (Ollama, LM Studio, OpenRouter) is
-  added to a rung by hand.
+  added to a level by hand.
 - What is connected at all is Sandbox ▸ Models: every account, subscription, local model and endpoint, and what needs a
   person (sign in again, verify, an admin's seat). Connecting is the owner's: send them there. A static key (Cursor,
   Devin, Z.ai, Meta, an endpoint) and a connector card can be kept in the **connections hub** on the owner's computer

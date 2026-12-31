@@ -67,7 +67,7 @@ describe(`a list sent with a save`, () => {
 
     test(`is refused, saying so, when there is no room for another setup`, async () => {
         const { client, card } = harness([studio], { modelSetups: FULL, roleSetups: {} });
-        await expect(client.roles.save({ ...studio, brief: `New.`, models: [HAIKU] })).rejects.toThrow(/already has 20 rungs/);
+        await expect(client.roles.save({ ...studio, brief: `New.`, models: [HAIKU] })).rejects.toThrow(/already 20 levels/);
         expect((await card())?.brief).toBeUndefined();
     });
 });

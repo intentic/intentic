@@ -128,8 +128,8 @@ agent above them, `checks-and-ci.md`). Those boards have no rail tile of their o
 and its tile has no count: what waits on the owner is also in **Attention** on the Agents board. A row still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
 maintainer's yes to that step alone) has an agent take, or its reason. One whose fix is in, or that an agent found
 nothing left to do on, waits under **Waiting to clear** until the day it should be gone, then is the owner's again. A
-source also presses its own Fix or Review on a fresh finding nobody was ever on, once, while its job is on a rung of
-the model ladder (Agent ▸ **Jobs**); a job under **Not assigned** waits for the press. It never does on a stranger's
+source also presses its own Fix or Review on a fresh finding nobody was ever on, once, while its job is on a model
+level (Agent ▸ **Jobs**); a job under **Not assigned** waits for the press. It never does on a stranger's
 issue or pull request, a fork's pull request's run, or a PostHog Inbox report, and at most three run at once. An
 agent reads the same findings with the `inbox` server's `findings` and `brief` tools, loaded by `mcp__reach__inbox`
 where they start held back.
@@ -161,7 +161,7 @@ Advanced side opens Advanced for that visit. Simple is the few answers most owne
 |---|---|---|
 | **Overview** | the three answers: **How it runs** (hands-on or hands-off), **Guardrails** (Comfort or Secure), **Connections** (count, what needs a look), and a card for any problem: a full disk, a version gap, a backup | its share of the machine, sleep, GPU, network fence, details (Sandbox URL), plan, storage, the version and **Update** card, Remove |
 | **Models** | every account, subscription, local model and endpoint it can run on, local models' Download | **Find API keys**, adding a model or server by hand, the memory and downloads local models take |
-| **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, when you're away, each linking to what decides it | the tabs **Jobs** (the model ladder), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
+| **Agent** | **From your answers**: finished work, when a turn breaks, agents' questions, when you're away, each linking to what decides it | the tabs **Jobs** (model levels), **Instructions** (memory, system prompt, skills), **Tools**, **Finishing** |
 | **Environment** | what is installed, **Copy from another sandbox** (opens a page of its own, `/sandbox/copy`, for apps, accounts, files and settings from another sandbox of the owner's; the row shows how far a copy is and what it left to do), each engine's version with Update | the **Recipe**, **Copy from a file or another assistant**, version sources, **Back to**, **Copy on your computer** (conversations and settings into the synced folder's `.intentic`; off until switched on), **Export** |
 | **Secrets** | every secret and keyring, and an open secret's value, group and where it is stored | **Asking about secrets**, and when each secret asks first |
 | **Extensions** | **Installed** (**Needs you**, **Added by you**, **Claude plugins**, **Built in** folded), **Browse** (what isn't here yet), one search over both, **Add** (new, from git), update automatically, each extension's settings | which registry Browse reads, reloading by hand, an extension's own update answer and publishing |

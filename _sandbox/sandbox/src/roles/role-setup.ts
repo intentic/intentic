@@ -51,7 +51,7 @@ const roleListMove = (settings: SetupSettings, known: readonly PlacedJob[], sent
             ? { kind: "kept", role: sent }
             : {
                   kind: "full",
-                  reason: `the model ladder already has ${MODEL_SETUPS_MAX} rungs, so these models cannot get one of their own: put the role on one of those instead, on Sandbox ▸ Agent ▸ Jobs`,
+                  reason: `there are already ${MODEL_SETUPS_MAX} levels, so these models cannot get one of their own: put the role on one that exists, on Sandbox ▸ Agent ▸ Jobs`,
               };
     }
     const job = roleJob(sent.id);

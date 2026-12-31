@@ -488,13 +488,13 @@
     "rungProperty": {
         "label": "Runs on",
         "change": "Change where it runs: {now}",
-        "none": "On no rung",
+        "none": "Not on a level",
         "noneNote": "Its runs fail until it is on one",
         "ownList": "Its own list",
         "ownListOf": "Its own list: {models}",
         "more": "{model} +{count}",
         "noModels": "No models yet",
-        "editRungs": "Edit rungs on Jobs"
+        "editRungs": "Edit levels on Jobs"
     },
     "reactsProperty": {
         "change": "Change how soon it reacts: {now}",

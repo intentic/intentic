@@ -40,10 +40,10 @@ sandbox may sleep and wake to look (`automations sources` marks the events that 
 nobody waits on for an answer (`ci`, `phone`) may go elsewhere with `--target`: a conversation, `notify`, or
 `assistant:<address>`, that person's own assistant, whose answer is sent to their devices.
 
-An automation that starts a new agent is a job on Agent ▸ **Jobs** (`automation-<id>`), and runs on the rung of the
-model ladder the owner puts it on, stepping down the rung's models as the Jobs page does. `--rung <low|medium|high|id>`
+An automation that starts a new agent is a job on Agent ▸ **Jobs** (`automation-<id>`), and runs on the model level
+the owner puts it on, stepping down that level's models as the Jobs page does. `--rung <low|medium|high|id>`
 puts it on one (a new one starts on `medium`). `--model provider/model` (repeatable) is only for an automation that
-needs exactly those models: it goes on the rung that holds just them, made and named after it when none does.
+needs exactly those models: it goes on the level that holds just them, made and named after it when none does.
 `--keep-separate` opens each agent it starts kept separate: its changes wait on its card for **Accept**, on a hands-off
 sandbox too. The owner changes it under **Finished work** on the automation's page, and only there is it taken off.
 
@@ -167,7 +167,7 @@ ask first.
 `POST /agent` on its own token, never through a webhook automation whose token a person copies in. Declare
 `"permissions": { "daemon": ["POST /agent"] }` and the job under `contributes.modelRoles`, then send
 `{ "conversationId", "prompt", "title", "isolated": true, "unattended": true, "job": "<its id>" }` (a new
-`conversationId` opens a conversation). The run uses the sandbox's models and allowance on the rung the owner gave
+`conversationId` opens a conversation). The run uses the sandbox's models and allowance on the level the owner gave
 that job on Agent ▸ Jobs. A model, provider or account the body names is dropped. A Node backend calls
 `api.daemon.json("/agent", …)`, or `api.daemon.asCaller(api.caller(request))` to run as whoever pressed (the only way a
 model picked in the run button's caret applies). A process in any language reads `INTENTIC_DAEMON` and

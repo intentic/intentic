@@ -71,7 +71,7 @@ export const rungMove = (
     let target: string | undefined;
     if (named !== undefined) {
         if (!isPresetSetup(named) && storedSetup(settings, named) === undefined) {
-            return { kind: "unknown", reason: `there is no rung of the model ladder called "${named}": name low, medium, high, or one made on Sandbox ▸ Agent ▸ Jobs` };
+            return { kind: "unknown", reason: `there is no model level called "${named}": name low, medium, high, or one made on Sandbox ▸ Agent ▸ Jobs` };
         }
         target = named;
     } else if (models !== undefined && models.length > 0) {
@@ -84,7 +84,7 @@ export const rungMove = (
         if (onto === undefined) {
             return {
                 kind: "full",
-                reason: `the model ladder already has ${MODEL_SETUPS_MAX} rungs, so these models cannot get one of their own: name one of its rungs instead (low, medium, high, or one made on Sandbox ▸ Agent ▸ Jobs)`,
+                reason: `there are already ${MODEL_SETUPS_MAX} levels, so these models cannot get one of their own: name one that exists instead (low, medium, high, or one made on Sandbox ▸ Agent ▸ Jobs)`,
             };
         }
         modelSetups = onto.modelSetups;

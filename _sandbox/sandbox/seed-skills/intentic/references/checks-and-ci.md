@@ -9,7 +9,7 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   stopped.
 - After a land only a dependency install runs, when the land moved a manifest.
 - CI checks what the owner pushes. When main's CI fails, one fix agent (the `ci-fix-<repo>-<run>` conversation) owns it
-  until main passes, while the Pipelines extension's **Main CI repair** job is on a rung (Sandbox ▸ Agent ▸ Jobs; under
+  until main passes, while the Pipelines extension's **Main CI repair** job is on a level (Sandbox ▸ Agent ▸ Jobs; under
   Not assigned the failure is only reported): it gets every failure, with no turn limit, and with the extension's
   **Push main's fixes** on (the default) pushes its fixes to main itself. In a hands-off sandbox no agent pushes: the
   fixes land as its turns end and the sandbox sends them. The Inbox lists the failure
@@ -17,7 +17,7 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run at once,
   then up to four times more over about eight hours, and the owner is told which runner did what. A job past its time
   limit with no step failing is re-run once too. Runs no runner has taken for three hours are an Inbox row of their own.
-- A failed run on any other branch gets one fix agent by itself while the **Pipeline fixes** job is on a rung, never a
+- A failed run on any other branch gets one fix agent by itself while the **Pipeline fixes** job is on a level, never a
   fork's pull request. With the extension's **Push branch fixes** on (the default) it pushes its fix to that branch
   itself, and, with **Push main's fixes** on too, a fix whose cause is in another workspace repository to that
   repository's main line. Off, the fix waits on the agent's branch for review. A branch that failed on three commits in

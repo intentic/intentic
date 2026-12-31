@@ -40,7 +40,7 @@ const modelsRefusal = (automation: Automation, rungs: readonly ModelPin[], limit
         const keys = limit.aiAccounts;
         if (rungs.length > 0 && !rungs.some((rung) => entryAllowed(keys, rung))) {
             return automation.models === undefined
-                ? `none of the models on its rung of the model ladder is on an AI account ${name} may use; put it on a rung with a model on one it may`
+                ? `none of the models on its model level is on an AI account ${name} may use; put it on a level with a model on one it may`
                 : `none of the models it may run on is an AI account ${name} may use; pick a model on one it may`;
         }
         const pinned = automation.account;

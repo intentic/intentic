@@ -68,11 +68,11 @@ describe("automation need", () => {
 
     it("refuses what the Automations page would refuse, before any card goes up", async () => {
         const { kind, state } = harness();
-        state.problem = 'there is no rung of the model ladder called "fast"';
+        state.problem = 'there is no model level called "fast"';
         expect(await kind.resolve({ kind: "automation", automation: PROPOSAL }, context)).toEqual({
             kind: "refused",
             code: "invalid_automation",
-            message: 'Nothing was proposed: there is no rung of the model ladder called "fast". Fix that and propose it again.',
+            message: 'Nothing was proposed: there is no model level called "fast". Fix that and propose it again.',
         });
     });
 

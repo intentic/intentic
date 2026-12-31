@@ -18,7 +18,7 @@ Downloads still lists everything that arrived and says where it is. I press the 
 - [ ] A folder that is backed up to a Git remote only gets suggestions until I say files go in
 - [ ] It is a job on the Jobs page: any model there that decides or writes can do it, the sandbox's own is asked first, and the next only where one does not answer
 - [ ] **Filing** names the models it runs on, in order, and leads to the job
-- [ ] Where I had placed my jobs before this one came, "Try it" and "Turn on" put it on its suggested rung, and the Jobs page shows it there
+- [ ] Where I had placed my jobs before this one came, "Try it" and "Turn on" put it on its suggested level, and the Jobs page shows it there
 - [ ] With only the sandbox's own model on the job, nothing about a file goes to a provider unless I press "Write the missing ones" or "Suggest folders"
 - [ ] While the sandbox's own model is being downloaded, files stay in Downloads and no other model is asked
 - [ ] When the model cannot answer in time, the download is in Downloads as before

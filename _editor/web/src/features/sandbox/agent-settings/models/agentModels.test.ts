@@ -250,7 +250,7 @@ test("a touch on a chip never starts a drag: it opens the panel, which places th
 
     await openJob(host, labelOf(COMMIT));
     expect(document.querySelector(`.job-panel`)?.textContent).toContain(MODEL_ROLES.find((role) => role.id === COMMIT)!.blurb);
-    expect(choices()).toEqual([`Low (suggested)`, `Medium`, `High`, `Not assigned`, `New rung`]);
+    expect(choices()).toEqual([`Low (suggested)`, `Medium`, `High`, `Not assigned`, `New level`]);
     expect(ticked()).toBe(`Not assigned`);
 
     await choose(`Medium`);

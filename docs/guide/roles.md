@@ -9,7 +9,7 @@ A role says which accounts an agent speaks through, where it starts and what it 
    | --- | --- |
    | Speaks as | Name, what it is for, the accounts it signs in as, and the name and voice it answers with |
    | Access | The folder it starts in, and what it may reach |
-   | Runs on | Which list on the model ladder its conversations use, and its repositories |
+   | Runs on | Which model level its conversations use, and its repositories |
    | What it is told | System prompt and skills |
 
 3. To fence it in, open a row under **Access ▸ What it may reach**, change it and press **Save**. AI accounts and extensions are in **Advanced**.
@@ -40,7 +40,7 @@ goes on there. Up to four roles can have a name, and two names that sound alike 
 - A role never reaches more than the person it works for.
 - A tool the role may not use is not there at all.
 - A subagent, an agent that another agent starts, always takes that agent's role.
-- A role with no list on the model ladder leaves the model to the conversation. An automation uses its own list, whatever its role says.
+- A role on no model level leaves the model to the conversation. An automation uses its own level, whatever its role says.
 - A language you picked no voice for uses the sandbox's.
 - A folder limit prevents mistakes, not a shell. Turn **Commands** off if the agent must stay inside.
 - An agent that needs more can ask you. A shelf is a group of tools:
