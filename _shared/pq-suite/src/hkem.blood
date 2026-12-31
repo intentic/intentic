@@ -18,6 +18,8 @@ pub const ENC_BYTES: u64 = awslc.X25519_BYTES + awslc.MLKEM1024_CIPHERTEXT_BYTES
 pub const KEY_BYTES: u64 = 32
 pub const NONCE_BYTES: u64 = awslc.GCM_NONCE_BYTES
 pub const TAG_BYTES: u64 = awslc.GCM_TAG_BYTES
+/// Where FIPS 203's expanded decapsulation key holds its encapsulation key: after the K-PKE secret, before H(ek) and z.
+priv const KEM_PUBLIC_AT: u64 = 1536
 
 /// A receiver's public key.
 @derive(Eq)
@@ -100,9 +102,9 @@ pub fn KeyPair.generate() -> KeyPair needs { awslc.Native } fails { pq_suite.Err
     KeyPair { public: PublicKey { x25519: x_public, mlkem1024: kem_public }, x25519, mlkem1024 }
 }
 
-/// A key pair from its stored parts: the X25519 secret, ML-KEM-1024's expanded decapsulation key and the public key it
-/// pairs with (AWS-LC cannot derive the encapsulation key from a raw decapsulation key, so it is kept beside it).
-/// `Malformed` when a part is the wrong length or the X25519 secret is not the public key's.
+/// A key pair from its stored parts: the X25519 secret, ML-KEM-1024's expanded decapsulation key and the public key
+/// they pair with. `Malformed` when a part is the wrong length, the X25519 secret is not the public key's, or the ML-KEM
+/// one does not hold the public key. Damage elsewhere in the ML-KEM secret shows when nothing opens.
 pub fn KeyPair.from_parts(
     x25519_secret: [u8],
     mlkem1024_secret: [u8],
@@ -113,6 +115,9 @@ pub fn KeyPair.from_parts(
     let derived = try { awslc.x25519_public(x25519_secret)? } catch { awslc.Refused { .. } => fail .Crypto }
     if derived != public.x25519 {
         fail .Malformed("hkem/1 key pair: the X25519 secret is not the public key's")
+    }
+    if mlkem1024_secret[KEM_PUBLIC_AT..KEM_PUBLIC_AT + awslc.MLKEM1024_PUBLIC_BYTES] != public.mlkem1024 {
+        fail .Malformed("hkem/1 key pair: the ML-KEM-1024 secret is not the public key's")
     }
     let x_copy: [u8; 32] = first32(x25519_secret)
     let kem_copy: Vec<u8> = mlkem1024_secret.to_vec()
@@ -183,8 +188,8 @@ pub fn salt(enc: Encapsulation, to: PublicKey, context: [u8]) -> [u8; 32] needs 
 
 /// The key from both shared secrets: HKDF-SHA256 over `ss_mlkem || ss_x25519` with `salt` and `info`.
 pub fn combine(
-    ss_kem: [u8],
-    ss_x: [u8],
+    ss_kem: [u8; 32],
+    ss_x: [u8; 32],
     enc: Encapsulation,
     to: PublicKey,
     context: [u8],

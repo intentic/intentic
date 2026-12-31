@@ -8,6 +8,9 @@
 //!
 //! The salt binds both ciphertexts and both receiver keys into the key, and `context` is the caller's transcript; `info`
 //! names the use. A sealed message is that key's AES-256-GCM over the plaintext with `context` as associated data.
+//!
+//! Shared secrets and derived keys are `Zeroizing`, wiped where they are dropped. A move may still leave a copy on the
+//! stack, which Rust gives no way to reach.
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::agreement::{self, PrivateKey, UnparsedPublicKey, X25519};
@@ -15,6 +18,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::hkdf::{HKDF_SHA256, KeyType, Salt};
 use aws_lc_rs::kem::{Ciphertext, DecapsulationKey, EncapsulationKey, ML_KEM_1024};
 use aws_lc_rs::rand;
+use zeroize::Zeroizing;
 
 use crate::Error;
 
@@ -31,6 +35,8 @@ pub const ENC_BYTES: usize = X25519_BYTES + MLKEM1024_CIPHERTEXT_BYTES;
 pub const KEY_BYTES: usize = 32;
 pub const NONCE_BYTES: usize = 12;
 pub const TAG_BYTES: usize = 16;
+/// Where FIPS 203's expanded decapsulation key holds its encapsulation key: after the K-PKE secret, before H(ek) and z.
+const KEM_PUBLIC_AT: usize = 1536;
 const SALT_LABEL: &[u8] = b"intentic-hkem/1\0";
 
 /// A receiver's public key.
@@ -128,10 +134,11 @@ impl KeyPair {
     }
 
     /// A key pair from its stored parts: the X25519 secret, ML-KEM-1024's expanded decapsulation key and the public key
-    /// it pairs with (AWS-LC cannot derive the encapsulation key from a raw decapsulation key, so it is kept beside it).
+    /// they pair with.
     ///
     /// # Errors
-    /// `Malformed` or `Crypto` when a part is the wrong length or the X25519 secret does not match the public key.
+    /// `Malformed` or `Crypto` when a part is the wrong length, the X25519 secret is not the public key's, or the ML-KEM
+    /// one does not hold the public key. Damage elsewhere in the ML-KEM secret shows when nothing opens.
     pub fn from_parts(
         x25519_secret: &[u8],
         mlkem1024_secret: &[u8],
@@ -146,6 +153,13 @@ impl KeyPair {
         }
         if mlkem1024_secret.len() != MLKEM1024_SECRET_BYTES {
             return Err(Error::Malformed("hkem/1 ML-KEM-1024 secret"));
+        }
+        if mlkem1024_secret[KEM_PUBLIC_AT..KEM_PUBLIC_AT + MLKEM1024_PUBLIC_BYTES]
+            != public.mlkem1024
+        {
+            return Err(Error::Malformed(
+                "hkem/1 key pair: the ML-KEM-1024 secret is not the public key's",
+            ));
         }
         let mlkem1024 = DecapsulationKey::new(&ML_KEM_1024, mlkem1024_secret)?;
         Ok(Self {
@@ -171,7 +185,7 @@ impl KeyPair {
         enc: &Encapsulation,
         context: &[u8],
         info: &str,
-    ) -> Result<[u8; KEY_BYTES], Error> {
+    ) -> Result<Zeroizing<[u8; KEY_BYTES]>, Error> {
         if enc.mlkem1024.len() != MLKEM1024_CIPHERTEXT_BYTES {
             return Err(Error::Malformed("hkem/1 ML-KEM-1024 ciphertext"));
         }
@@ -180,7 +194,7 @@ impl KeyPair {
             .decapsulate(Ciphertext::from(enc.mlkem1024.as_slice()))?;
         let ss_x = agree(&self.x25519, &enc.x25519)?;
         Ok(combine(
-            ss_kem.as_ref(),
+            shared(ss_kem.as_ref())?,
             &ss_x,
             enc,
             &self.public,
@@ -196,12 +210,15 @@ impl KeyPair {
     pub fn open(&self, sealed: &Sealed, context: &[u8], info: &str) -> Result<Vec<u8>, Error> {
         let key = self.decapsulate(&sealed.enc, context, info)?;
         let mut buffer = sealed.ciphertext.clone();
-        let plaintext = aead(&key)?.open_in_place(
-            Nonce::assume_unique_for_key(sealed.nonce),
-            Aad::from(context),
-            &mut buffer,
-        )?;
-        Ok(plaintext.to_vec())
+        let length = aead(&key)?
+            .open_in_place(
+                Nonce::assume_unique_for_key(sealed.nonce),
+                Aad::from(context),
+                &mut buffer,
+            )?
+            .len();
+        buffer.truncate(length);
+        Ok(buffer)
     }
 }
 
@@ -212,12 +229,16 @@ fn x25519_public(key: &PrivateKey) -> Result<[u8; X25519_BYTES], Error> {
         .map_err(|_| Error::Crypto)
 }
 
-fn agree(mine: &PrivateKey, theirs: &[u8; X25519_BYTES]) -> Result<[u8; X25519_BYTES], Error> {
+fn shared(secret: &[u8]) -> Result<&[u8; 32], Error> {
+    secret.try_into().map_err(|_| Error::Crypto)
+}
+
+fn agree(mine: &PrivateKey, theirs: &[u8; X25519_BYTES]) -> Result<Zeroizing<[u8; 32]>, Error> {
     agreement::agree(
         mine,
         UnparsedPublicKey::new(&X25519, theirs),
         Error::Crypto,
-        |secret| secret.try_into().map_err(|_| Error::Crypto),
+        |secret| shared(secret).map(|bytes| Zeroizing::new(*bytes)),
     )
 }
 
@@ -249,21 +270,23 @@ pub fn salt(enc: &Encapsulation, to: &PublicKey, context: &[u8]) -> [u8; 32] {
 /// The key from both shared secrets: HKDF-SHA256 over `ss_mlkem ‖ ss_x25519` with [`salt`] and `info`.
 #[must_use]
 pub fn combine(
-    ss_kem: &[u8],
-    ss_x: &[u8],
+    ss_kem: &[u8; 32],
+    ss_x: &[u8; 32],
     enc: &Encapsulation,
     to: &PublicKey,
     context: &[u8],
     info: &str,
-) -> [u8; KEY_BYTES] {
-    let ikm = [ss_kem, ss_x].concat();
-    let mut key = [0u8; KEY_BYTES];
+) -> Zeroizing<[u8; KEY_BYTES]> {
+    let mut ikm = Zeroizing::new([0u8; 64]);
+    ikm[..32].copy_from_slice(ss_kem);
+    ikm[32..].copy_from_slice(ss_x);
+    let mut key = Zeroizing::new([0u8; KEY_BYTES]);
     let info = [info.as_bytes()];
     // HKDF-SHA256 expands up to 8160 bytes, so 32 never fails.
     Salt::new(HKDF_SHA256, &salt(enc, to, context))
-        .extract(&ikm)
+        .extract(ikm.as_slice())
         .expand(&info, Len32)
-        .and_then(|okm| okm.fill(&mut key))
+        .and_then(|okm| okm.fill(key.as_mut_slice()))
         .unwrap_or_else(|_| unreachable!("HKDF-SHA256 expands 32 bytes"));
     key
 }
@@ -276,7 +299,7 @@ pub fn encapsulate(
     to: &PublicKey,
     context: &[u8],
     info: &str,
-) -> Result<(Encapsulation, [u8; KEY_BYTES]), Error> {
+) -> Result<(Encapsulation, Zeroizing<[u8; KEY_BYTES]>), Error> {
     if to.mlkem1024.len() != MLKEM1024_PUBLIC_BYTES {
         return Err(Error::Malformed("hkem/1 ML-KEM-1024 key"));
     }
@@ -287,7 +310,7 @@ pub fn encapsulate(
         mlkem1024: ciphertext.as_ref().to_vec(),
     };
     let ss_x = agree(&ephemeral, &to.x25519)?;
-    let key = combine(ss_kem.as_ref(), &ss_x, &enc, to, context, info);
+    let key = combine(shared(ss_kem.as_ref())?, &ss_x, &enc, to, context, info);
     Ok((enc, key))
 }
 
@@ -307,7 +330,9 @@ pub fn seal(to: &PublicKey, plaintext: &[u8], context: &[u8], info: &str) -> Res
     let (enc, key) = encapsulate(to, context, info)?;
     let mut nonce = [0u8; NONCE_BYTES];
     rand::fill(&mut nonce)?;
-    let mut ciphertext = plaintext.to_vec();
+    // Room for the tag from the start: growing would free a copy of the plaintext as it is.
+    let mut ciphertext = Vec::with_capacity(plaintext.len() + TAG_BYTES);
+    ciphertext.extend_from_slice(plaintext);
     aead(&key)?.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(nonce),
         Aad::from(context),
@@ -370,6 +395,38 @@ mod tests {
             keys.open(&changed, b"ctx", "intentic-test/v1"),
             Err(Error::Crypto)
         );
+    }
+
+    #[test]
+    fn every_box_has_its_own_keys_and_nonce() {
+        let keys = KeyPair::generate().unwrap();
+        let one = seal(keys.public(), b"twice", b"ctx", "i").unwrap();
+        let two = seal(keys.public(), b"twice", b"ctx", "i").unwrap();
+        assert_ne!(one.enc.x25519, two.enc.x25519);
+        assert_ne!(one.enc.mlkem1024, two.enc.mlkem1024);
+        assert_ne!(one.nonce, two.nonce);
+        assert_ne!(one.ciphertext, two.ciphertext);
+    }
+
+    #[test]
+    fn a_receiver_key_no_pair_has_is_refused() {
+        let keys = KeyPair::generate().unwrap();
+        let agreed = |to: PublicKey| encapsulate(&to, b"", "i").is_ok();
+        assert!(agreed(keys.public().clone()));
+        // A low-order point: whatever the ephemeral key, the X25519 secret would be zero.
+        assert!(!agreed(PublicKey {
+            x25519: [0; 32],
+            ..keys.public().clone()
+        }));
+        // Coefficients of 4095, past ML-KEM's modulus.
+        assert!(!agreed(PublicKey {
+            mlkem1024: vec![0xff; MLKEM1024_PUBLIC_BYTES],
+            ..keys.public().clone()
+        }));
+        assert!(!agreed(PublicKey {
+            mlkem1024: keys.public().mlkem1024[1..].to_vec(),
+            ..keys.public().clone()
+        }));
     }
 
     #[test]

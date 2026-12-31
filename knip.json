@@ -56,6 +56,7 @@
                 "_tools/checks/lib/knip-preload.mjs",
                 "_tools/scripts/**/*.mjs",
                 "_tools/nav/**/*.mjs",
+                "_tools/attest/*.mjs",
                 "_tools/oxlint/*.mjs",
                 // netd embeds it (include_str!) and Node loads it with `--import` on a rollback (netd's fallback.blood).
                 "_sandbox/netd/crates/netd/src/fallback-hook.mjs",

@@ -1,0 +1,949 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/hkem.blood#combine",
+            "digest": {
+                "tokenSha256": "d6a8dcdc98ff6b22f96418cfa8c86eafd9b2c9db4537e7d0e19ab7741e1e5e07"
+            }
+        },
+        {
+            "name": "src/hkem.blood#ENC_BYTES",
+            "digest": {
+                "tokenSha256": "54ac8739e6718090364f59dad079d8f536da5196d251e6bf8a55bae926a379e5"
+            }
+        },
+        {
+            "name": "src/hkem.blood#encapsulate",
+            "digest": {
+                "tokenSha256": "cc9f2a4f9a8f90649b622590b6f3b19bb883fc21df59bad54184e7bf3ce46e58"
+            }
+        },
+        {
+            "name": "src/hkem.blood#Encapsulation",
+            "digest": {
+                "tokenSha256": "d6d919e7b85d9ca08d9bc174a97eae107090c359ced9290eff9cc5c0b502fcd8"
+            }
+        },
+        {
+            "name": "src/hkem.blood#Encapsulation.from_bytes",
+            "digest": {
+                "tokenSha256": "0f0c245ac44659c38a69c3255ad5a54851b40aa059943fab49fbe053ecea96df"
+            }
+        },
+        {
+            "name": "src/hkem.blood#Encapsulation.to_bytes",
+            "digest": {
+                "tokenSha256": "ec418dd0d571790b302e6c4527c735b6f86619cd5a347a1511ce8864367c64d4"
+            }
+        },
+        {
+            "name": "src/hkem.blood#first32",
+            "digest": {
+                "tokenSha256": "de9460a19465538db61ff99a62da18cc402701523713b5918da409255635698a"
+            }
+        },
+        {
+            "name": "src/hkem.blood#joined",
+            "digest": {
+                "tokenSha256": "24091cd2d339cd8b764ceb3334da465913fab5cce332b99de157f6ef373c3be1"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KEM_PUBLIC_AT",
+            "digest": {
+                "tokenSha256": "def858f7d5944ad819ea76d354aedfbbcc506a6d6bf2e09a361542a33db1c4bb"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KEY_BYTES",
+            "digest": {
+                "tokenSha256": "640c5a4119ee8ee095e4214fa38f80b6802bae1637b7a4e62e45a654a9144780"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair",
+            "digest": {
+                "tokenSha256": "f9efc1e84b13888dd9a6dbf355a125608abaec219e4e660680365ceeb69c3abd"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.decapsulate",
+            "digest": {
+                "tokenSha256": "7dc2059a81c947c8224955b1a2fd2c011e50199b2eabe8aa1751afa0c37d35cf"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.from_parts",
+            "digest": {
+                "tokenSha256": "2ca61e44e31f3eaba4c6134590edb6fd9b43c1e38c824a2829f9812b90813c9b"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.generate",
+            "digest": {
+                "tokenSha256": "f73e72915ae395cbc64d90e5cf618f613066dae079d0da80f5b8725b45d3e5a6"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.open",
+            "digest": {
+                "tokenSha256": "9d9f1bef9a06c014183245c0a09b1fc60c3514051cd34ec83adb411342f6c827"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.public_key",
+            "digest": {
+                "tokenSha256": "de8d6d43bb8d11b8046f108b80a7bf521bb683759cae81eb528096b87ed936fd"
+            }
+        },
+        {
+            "name": "src/hkem.blood#KeyPair.wipe",
+            "digest": {
+                "tokenSha256": "e0882f8fc28762190e1bfad89f06b51e24ddb3e31119fef025ba25e0958e2139"
+            }
+        },
+        {
+            "name": "src/hkem.blood#NONCE_BYTES",
+            "digest": {
+                "tokenSha256": "a6032e0b9baffe2b57d4d022bf826a3ffbf063e385c9a545d71008cf46174cbf"
+            }
+        },
+        {
+            "name": "src/hkem.blood#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "44acc808aefc7e90e11fff32f9836786fe14eaa630c956450601add4cf64c244"
+            }
+        },
+        {
+            "name": "src/hkem.blood#PublicKey",
+            "digest": {
+                "tokenSha256": "a9e55bd05d1e6a2e047a49a77a7c879d38e6cc35479dad847fd4eb75d56039b6"
+            }
+        },
+        {
+            "name": "src/hkem.blood#PublicKey.from_bytes",
+            "digest": {
+                "tokenSha256": "71c527fdf06f54b23a91377a87b9040a02aefdbe91fb5f7ad0a3ea29d3c34c45"
+            }
+        },
+        {
+            "name": "src/hkem.blood#PublicKey.to_bytes",
+            "digest": {
+                "tokenSha256": "2aabd863b6954b75a4bd5ebbe2f03c0c1eed0d716eb041719d4713ace8aee886"
+            }
+        },
+        {
+            "name": "src/hkem.blood#salt",
+            "digest": {
+                "tokenSha256": "45c6d2fd8949cdb60a646fda725ce7477f37345bd4295697712dc9dfde5465f9"
+            }
+        },
+        {
+            "name": "src/hkem.blood#seal",
+            "digest": {
+                "tokenSha256": "7fb3819d273c40d7188cd18541d8c220893614e5c6a1f21b7d1ba7e63c5ea6aa"
+            }
+        },
+        {
+            "name": "src/hkem.blood#Sealed",
+            "digest": {
+                "tokenSha256": "4d51785d6c5acff4e27bd45ad9415885f1d33d4da7488d0d40896e29f7c6e51b"
+            }
+        },
+        {
+            "name": "src/hkem.blood#SUITE",
+            "digest": {
+                "tokenSha256": "3282bdc9c11205c1c7395c55a97eb9b3774280c4d0c6e1afa5058ca1e0f71bae"
+            }
+        },
+        {
+            "name": "src/hkem.blood#TAG_BYTES",
+            "digest": {
+                "tokenSha256": "9cd07d4f82fa1dc7a185d74970408bb11e832a40e4b6d7a4503b27393e87fa4d"
+            }
+        },
+        {
+            "name": "src/hkem.rs#aead",
+            "digest": {
+                "tokenSha256": "c7df53c026bac43765125383f8e6ea35cb50d86e746ec47ab8262052365b2880"
+            }
+        },
+        {
+            "name": "src/hkem.rs#agree",
+            "digest": {
+                "tokenSha256": "6d05cd6c07b1a6f809d14ed9c96322d33d136de7a216b4889031046131483a9c"
+            }
+        },
+        {
+            "name": "src/hkem.rs#combine",
+            "digest": {
+                "tokenSha256": "f6f4600963e8deae78887b16f10daba444bba945cdc4ba8756b724c0924b729b"
+            }
+        },
+        {
+            "name": "src/hkem.rs#ENC_BYTES",
+            "digest": {
+                "tokenSha256": "1d2e9efde323ecc806fe0431d5a54f38d0eadeba860faac90eb288719382d6b8"
+            }
+        },
+        {
+            "name": "src/hkem.rs#encapsulate",
+            "digest": {
+                "tokenSha256": "bc0d83940d340f9ddc54e28292cf3a9c127e4abfdb8ebd6550efc4fa79a7df15"
+            }
+        },
+        {
+            "name": "src/hkem.rs#Encapsulation",
+            "digest": {
+                "tokenSha256": "99d06d553adccf38659ea32923ca3d91b170546cfb430e13edf6f7a2dc220ef9"
+            }
+        },
+        {
+            "name": "src/hkem.rs#Encapsulation::from_bytes",
+            "digest": {
+                "tokenSha256": "b933fea7b1fad86a27d7e4f6e0d0fde3380161c24ba2710c089e0c9ee0c1d111"
+            }
+        },
+        {
+            "name": "src/hkem.rs#Encapsulation::to_bytes",
+            "digest": {
+                "tokenSha256": "23aedd7bb17b124ae4538f38aa20253a2368e89b718404720cd9e8b58be6b2d0"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KEM_PUBLIC_AT",
+            "digest": {
+                "tokenSha256": "ae5cced4adb43b70d4e136e41c62fbaea13c590e34e1ff268376b5a53722c61e"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KEY_BYTES",
+            "digest": {
+                "tokenSha256": "9f711dc6618e5d15a0c57a183201956da5bd682379273319c4ae74588083efd8"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair",
+            "digest": {
+                "tokenSha256": "f340b64da438a6b5c2712addaa9081380a482572bbd9c1772ca568ead80f9db1"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair::decapsulate",
+            "digest": {
+                "tokenSha256": "2fd69e6b45944659cca6c1e02ad58822fb1c0a664eeb1a63ffdea32568612a7c"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair::from_parts",
+            "digest": {
+                "tokenSha256": "90edc85b9d48e4411003a9583c484b3547850878ae888d22a4da50c2681f7f87"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair::generate",
+            "digest": {
+                "tokenSha256": "0f544c715aa599de348f0c0d416de0c5bce465d416ac7d5dd35aaa4914615350"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair::open",
+            "digest": {
+                "tokenSha256": "d5e43099e52b2b7722968ce493b12dc78c1d1917d67a8e00b25de6901f43f34f"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyPair::public",
+            "digest": {
+                "tokenSha256": "7e4a2f7e9dcda1804a70f921cfd4e8ccc95ff4541f728a8c34c5ba4f6d67bf5b"
+            }
+        },
+        {
+            "name": "src/hkem.rs#KeyType for Len32::len",
+            "digest": {
+                "tokenSha256": "de7fac3c16143025d0e46061e462cd4a14f61c7e7951f6a9f062c1f24edc8236"
+            }
+        },
+        {
+            "name": "src/hkem.rs#Len32",
+            "digest": {
+                "tokenSha256": "ba6a6a18222b25f5fc21a3a9b2643b0d15173571f91b48dcdc0260692fc0e6ab"
+            }
+        },
+        {
+            "name": "src/hkem.rs#MLKEM1024_CIPHERTEXT_BYTES",
+            "digest": {
+                "tokenSha256": "276215da9cfaf6876734ff75b744cec87b2926c2f479e82389ed6e5911dc7c9b"
+            }
+        },
+        {
+            "name": "src/hkem.rs#MLKEM1024_PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "055ed141794952cb929ccafa329421c9ce2fa104b043659ae4c7da02abd06ca4"
+            }
+        },
+        {
+            "name": "src/hkem.rs#MLKEM1024_SECRET_BYTES",
+            "digest": {
+                "tokenSha256": "888906f33de8eb410a67a18587bf2fa504dd47601fbbd7e9a5aab9376f2eec60"
+            }
+        },
+        {
+            "name": "src/hkem.rs#NONCE_BYTES",
+            "digest": {
+                "tokenSha256": "f98c1e63797fccffe21b8a4b7b4ffc1cf98fb8ae33e3effe1c05fc30275bb588"
+            }
+        },
+        {
+            "name": "src/hkem.rs#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "28fccf3f7570d427a3ea078bd0f159ac623caf541e15af6efc691a86a72ec81b"
+            }
+        },
+        {
+            "name": "src/hkem.rs#PublicKey",
+            "digest": {
+                "tokenSha256": "eed391d27ab5551b8454508635f0dbb29911fea1f2bae5411c1e726d8407fb58"
+            }
+        },
+        {
+            "name": "src/hkem.rs#PublicKey::from_bytes",
+            "digest": {
+                "tokenSha256": "96f40a3afe0924ab8b15cebf5887f5c29e03bcf38b08867916512dc0874835cd"
+            }
+        },
+        {
+            "name": "src/hkem.rs#PublicKey::to_bytes",
+            "digest": {
+                "tokenSha256": "23aedd7bb17b124ae4538f38aa20253a2368e89b718404720cd9e8b58be6b2d0"
+            }
+        },
+        {
+            "name": "src/hkem.rs#salt",
+            "digest": {
+                "tokenSha256": "6e622d6c939f2bb10e2192d3fa9478c2e3edbeba1a4dc05fec0da4b2043404ac"
+            }
+        },
+        {
+            "name": "src/hkem.rs#SALT_LABEL",
+            "digest": {
+                "tokenSha256": "e5a13d08f20a8b0268e605ff198d022e0f309150b77e60a3fe4ad75aa864dafb"
+            }
+        },
+        {
+            "name": "src/hkem.rs#seal",
+            "digest": {
+                "tokenSha256": "a7e43d211858925e529cd46d5d52725b54237f581050fb309070173c974fcd1f"
+            }
+        },
+        {
+            "name": "src/hkem.rs#Sealed",
+            "digest": {
+                "tokenSha256": "07a244ca9f4e1d2a8881e043d82fee635cfe72ab68e668fe7043ac720cf92b5b"
+            }
+        },
+        {
+            "name": "src/hkem.rs#shared",
+            "digest": {
+                "tokenSha256": "44f9f264134d4bc70fe1a45b092164c9b65073b2582c5d5c4a080ed06280dde5"
+            }
+        },
+        {
+            "name": "src/hkem.rs#SUITE",
+            "digest": {
+                "tokenSha256": "9c434b759415ca0a4fc22f38ac32085d0b04533d66c5b5579b46896b63f37141"
+            }
+        },
+        {
+            "name": "src/hkem.rs#TAG_BYTES",
+            "digest": {
+                "tokenSha256": "8950097f45002323031de21aa58bfee8d87b02f772901e2df494716f5fa98cfe"
+            }
+        },
+        {
+            "name": "src/hkem.rs#X25519_BYTES",
+            "digest": {
+                "tokenSha256": "c07c118442e7db4dd19c5e9d30b0821267c5501fcdcfe17909d7076d40dbcc34"
+            }
+        },
+        {
+            "name": "src/hkem.rs#x25519_public",
+            "digest": {
+                "tokenSha256": "88ac485195c778d023f8a0c0b37667e41c2e346dc07edffd020dda3c98c0696c"
+            }
+        },
+        {
+            "name": "src/hsig_root.blood#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "f0d33782d5e505bbb6b253515c6c96d0066e9f5bd0e608a790f2e4ae54ad6cee"
+            }
+        },
+        {
+            "name": "src/hsig_root.blood#SIG_BYTES",
+            "digest": {
+                "tokenSha256": "e4c1d2883e4e0647787be6db9425d68fe327f083b1b2d9961eae1189355ea08f"
+            }
+        },
+        {
+            "name": "src/hsig_root.blood#SUITE",
+            "digest": {
+                "tokenSha256": "316eb57e7250f45f13be5126e4ca22c812dedbe08f6d30f3ed8935a8f7709cd7"
+            }
+        },
+        {
+            "name": "src/hsig_root.blood#verify",
+            "digest": {
+                "tokenSha256": "b7b6ff3fd2142eaa88ce66227ae2b68ef0c926698843c13ff088e4a7da949425"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "7de64ea95577325692684c322972f8a31ec9748a82e058d6fb767e7e0575b465"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#SIG_BYTES",
+            "digest": {
+                "tokenSha256": "0adce77700f58029641f7c8f0e6f871e1bc68d64725e60f65c9a4cfeba5f7b81"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#SLHDSA256S_PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "81085c9e219ebb22ffb92bbb127299be3482fd7e710afe52095ae3d2fdb44a3b"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#SLHDSA256S_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "2fb116fca26737128690723be5ab4ae6a021143c8b4be1e0c40e8c485f4de7a9"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#SUITE",
+            "digest": {
+                "tokenSha256": "c0bb689f4c1258bc7569f1ff18dacebbb3e70746379846b429f5ed8f00eefabd"
+            }
+        },
+        {
+            "name": "src/hsig_root.rs#verify",
+            "digest": {
+                "tokenSha256": "aa105ec43474c9ffb8e0d34f5dddbb9fca541fd496d59d3e84d4ac0b81ca2c65"
+            }
+        },
+        {
+            "name": "src/hsig.blood#DOMAIN_MAX_BYTES",
+            "digest": {
+                "tokenSha256": "10d9c6efbdafbd5921509244a0078984a6fe9034b41597f779a676a92d9089eb"
+            }
+        },
+        {
+            "name": "src/hsig.blood#ed25519_half",
+            "digest": {
+                "tokenSha256": "25d3b0d8b4c2d42effa07cd00b162999189df5fc5d21c816c4511091bd343c23"
+            }
+        },
+        {
+            "name": "src/hsig.blood#is_word_byte",
+            "digest": {
+                "tokenSha256": "a4c75cab04ec06f1b005fedae3c4d70a6482004201885d305891f07313004c8c"
+            }
+        },
+        {
+            "name": "src/hsig.blood#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "cb6a41a8d3f33729cbb26f34d4b946b39a3ea766b876bc6780b1cc95473d249b"
+            }
+        },
+        {
+            "name": "src/hsig.blood#SIG_BYTES",
+            "digest": {
+                "tokenSha256": "1365f397e27aadcde1038ab14669593f8d17381a3ea195abac13d1cb521e7a15"
+            }
+        },
+        {
+            "name": "src/hsig.blood#signed_bytes",
+            "digest": {
+                "tokenSha256": "ab5727c0ec6df1825c248881fc42a51e8ee340457935ddd7558c68c093ce9dcd"
+            }
+        },
+        {
+            "name": "src/hsig.blood#SMALL_ORDER_Y",
+            "digest": {
+                "tokenSha256": "0c0afa8b7298d82a86ceda35566bf7c9eb1a355a75edd44071bba045f1828e20"
+            }
+        },
+        {
+            "name": "src/hsig.blood#SUITE",
+            "digest": {
+                "tokenSha256": "25eba127377692429f1b7ac5d3690e3ff17331439b51eb26d36eac1732dcedd8"
+            }
+        },
+        {
+            "name": "src/hsig.blood#verify",
+            "digest": {
+                "tokenSha256": "7bc1e5519f20d4793b2ad2d3f9102b71f6a39a27aa2ff998a40101f4eeed326c"
+            }
+        },
+        {
+            "name": "src/hsig.rs#ed25519_half",
+            "digest": {
+                "tokenSha256": "d725108fea701f639e68a299af78c715ca819c60e9819095cfa58785148c731f"
+            }
+        },
+        {
+            "name": "src/hsig.rs#ED25519_PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "f5fef64c305bf7fb55bf8cb1c140dd5a6e57eff5989c7ec3c8b73839bfe288cd"
+            }
+        },
+        {
+            "name": "src/hsig.rs#ED25519_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "ee45cc6503d222faa329895e1a35cecede682826d731e4ea6432bf972ed51e8a"
+            }
+        },
+        {
+            "name": "src/hsig.rs#MLDSA87_PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "52b7a68300256c6819eed0d691c01ec8bddccf1c66fafbd2322b2d9973d0dc6a"
+            }
+        },
+        {
+            "name": "src/hsig.rs#MLDSA87_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "865d4685144ece886468d15c27bf326932dc59db5e973ceade18657deb771f19"
+            }
+        },
+        {
+            "name": "src/hsig.rs#PREFIX",
+            "digest": {
+                "tokenSha256": "5d9ffdc40fdcf243e21a530a4eefbafac57cb66556d536ebd7122ee20b881926"
+            }
+        },
+        {
+            "name": "src/hsig.rs#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "0bf1e107712ea841e6321fdeb7b9173839891cb9af1bf40d030bdccf8f0758d0"
+            }
+        },
+        {
+            "name": "src/hsig.rs#SIG_BYTES",
+            "digest": {
+                "tokenSha256": "97e6f30fe0510e4568f7afc2398bd3d2c0d2e738f0fc5244c8d85d9f68d9be0a"
+            }
+        },
+        {
+            "name": "src/hsig.rs#signed_bytes",
+            "digest": {
+                "tokenSha256": "8ddac2fc4f63d2c9d30957f26c9b2f9575be461b2899eb692c3922c845e9d308"
+            }
+        },
+        {
+            "name": "src/hsig.rs#SMALL_ORDER_Y",
+            "digest": {
+                "tokenSha256": "c3035337754e0d7db9a3b05837adfefd50b8b5d6a17b2cbafc2b646421dab18e"
+            }
+        },
+        {
+            "name": "src/hsig.rs#SUITE",
+            "digest": {
+                "tokenSha256": "3e516aadc6175673f4ccf7d22e5c4dcb58ce18500d65c74982efbd72d70f7b92"
+            }
+        },
+        {
+            "name": "src/hsig.rs#verify",
+            "digest": {
+                "tokenSha256": "903d4daa1d27228e6d510c7cd53eb6ce5bc3ac8e226b11d04ee8ba5bfc6dc8cb"
+            }
+        },
+        {
+            "name": "src/lib.rs#Error",
+            "digest": {
+                "tokenSha256": "db8fb5a16d8b6d8c82813fc37d658d07c9543edf09d646e318b79c79688fc05f"
+            }
+        },
+        {
+            "name": "src/lib.rs#fmt::Display for Error::fmt",
+            "digest": {
+                "tokenSha256": "231f913c988bba081c3a05fac036b40330c252895fd28ed1b23d9141c2cc51a3"
+            }
+        },
+        {
+            "name": "src/lib.rs#From<aws_lc_rs::error::KeyRejected>for Error::from",
+            "digest": {
+                "tokenSha256": "925b62585b92465c0d51be05ecb82a112d25138b7c81b342583291e63fc6cc80"
+            }
+        },
+        {
+            "name": "src/lib.rs#From<aws_lc_rs::error::Unspecified>for Error::from",
+            "digest": {
+                "tokenSha256": "e739459c328070bcda6cad2f36a73f10ae65d201f7831bb3b10b86fb483b248c"
+            }
+        },
+        {
+            "name": "src/pq_suite.blood#Error",
+            "digest": {
+                "tokenSha256": "867005b996e75f9a656b5d8c5c3dc2d5ade8797de7ff23cab69ee98314245d3a"
+            }
+        },
+        {
+            "name": "src/pq_suite.blood#Error.message",
+            "digest": {
+                "tokenSha256": "3e42b7cb2ce195cad0363003248a902c46471bb96f9f5b6935b9df1986b2c20c"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#Address",
+            "digest": {
+                "tokenSha256": "84a00edc55c6d9169a0354f8fa9839c5ead3b433e7a304938f97de06ae1bd270"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#big_endian",
+            "digest": {
+                "tokenSha256": "36ae75d79ccd2758f22531f3122f375828e21c7ef9eb3ea7313adbcfbb3bab02"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#bits",
+            "digest": {
+                "tokenSha256": "d43d27bc9f234f0492502780889fe811cd7f9c8d77d8026520c9799ab80706ef"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#CHAIN_LAST",
+            "digest": {
+                "tokenSha256": "112066b6dcc6ea732eaea59d9e99537b97d3fee9b477099d6dea520e569e43fb"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#CHAINS",
+            "digest": {
+                "tokenSha256": "bdc80842b2a9213e307cb07657e3b1dbe1f7dfd0ab4c6c1283dbe3d182db851a"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#cut",
+            "digest": {
+                "tokenSha256": "fc3fa9acb2c70e5240b80d081efd288e827cf5945326fc818557b15376d78de8"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#DIGEST_BYTES",
+            "digest": {
+                "tokenSha256": "9cb5a3f03bf4de01475a22a9efb2096ae724b5aad724ce808fa5a9fd97b111bc"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_DIGEST_BYTES",
+            "digest": {
+                "tokenSha256": "9e4092a7923aa834f8c9b88d928da5be16744e2b47ee1a0724b4bd7793a3d9c4"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_HEIGHT",
+            "digest": {
+                "tokenSha256": "dbca5c0385fed769f7ccbac7ac75b38ec1fef51a9c7915fee937ac0026429740"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#fors_public",
+            "digest": {
+                "tokenSha256": "18186f09167416b3fe74864e556d2f443db3356f7090bc933304d2fe392ca971"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_ROOTS",
+            "digest": {
+                "tokenSha256": "2337773b909ac8f436c1db3436e2871a6250135251f50e73dce1681223525b6b"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "e0f1b7e552679ad2ac2f41fab8b17be11d959973d228119a011c9f865804d375"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_TREE",
+            "digest": {
+                "tokenSha256": "a9b0086c8c886d3c9c3460250538b54995d4287d8ca1d06f2d4f761632c8d7b1"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#FORS_TREES",
+            "digest": {
+                "tokenSha256": "59b1786d20c74c06429112b09ad6692d7f7d4e4d7090ea0097840ffdaddbcc7f"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#hash_many",
+            "digest": {
+                "tokenSha256": "6aeab44fd61be756a1831cfbc0d7219615d8aa7f5a41cd52b03177f15e88c83b"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#hash_one",
+            "digest": {
+                "tokenSha256": "b78990584c404be4e03982129cdac29bb62761305ed1587d476b5d25ea2f6865"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#LAYER_HEIGHT",
+            "digest": {
+                "tokenSha256": "ef3fe0808cf30691de20bad94b526fa965116a931a4b47f70db56e8424707545"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#LAYER_SIG_BYTES",
+            "digest": {
+                "tokenSha256": "f5aa13727a640846ee4a72f51c1d71b45d2fbc53c6d68c5bb493ee25a2497ef8"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#LAYERS",
+            "digest": {
+                "tokenSha256": "9f5c3b8cb46ef87f10b05f3c5bd4e15da03f320edd653fc99d2fde509004bc52"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#MESSAGE_CHAINS",
+            "digest": {
+                "tokenSha256": "1444bf0328c5ec859e7db1350b86a6485788ac77c256d676daf56eef6ceabff7"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#message_digest",
+            "digest": {
+                "tokenSha256": "b0c8ecd67aef5c4046cc3402c5cee179f8d78d5666c88cd2ad66c488fb045afd"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#N",
+            "digest": {
+                "tokenSha256": "d7856e19989fd28dc92fb77543fbb5e722bb825655c582277e06f36432ec6df7"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#parent",
+            "digest": {
+                "tokenSha256": "cbe2bd88fc7ca9f22061c861b5c6ea837def9c3863a364582903265f3d8b71a7"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#PUBLIC_BYTES",
+            "digest": {
+                "tokenSha256": "5348b3e257081c340c8d81bb28bcd4bf001f293863c8c96631f074c947062a00"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#put",
+            "digest": {
+                "tokenSha256": "72f4401ed353c5383bb7900127017e8860ffee8c24ddb83d2734c28c1ade9d43"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#root_from_path",
+            "digest": {
+                "tokenSha256": "76277034ade8473c2ddeafc4ef556472ceed24d43e20e8e6b7b0db804b8aef65"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#set_chain_or_height",
+            "digest": {
+                "tokenSha256": "a976387bc771e811e13c9adce059bd196d7139f87ebac86e66dad8f1c052e58f"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#set_kind",
+            "digest": {
+                "tokenSha256": "884876ed3b4a7617b19826b19c7a2de06c4bdc97e4b5723e697351fcfc112275"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#set_layer",
+            "digest": {
+                "tokenSha256": "33fdc94dcac0506902b2fc418051b3c9d721a6804dac0dc8a5e402654906d2b5"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#set_step_or_index",
+            "digest": {
+                "tokenSha256": "4e7f66ee1cbcb37bc5b231d03547f44ebf0bf36375f669a68d9d863f3da068c8"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#set_tree",
+            "digest": {
+                "tokenSha256": "5eca66899c7e29d17224fb49a22321cd8772a1bd07c84b633142af37bebcf3c2"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#SIG_BYTES",
+            "digest": {
+                "tokenSha256": "5f39c708a0e50562d9a3e64a3c32b40d293f9faaad6772f71ba9db6377daa8c0"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#TREE",
+            "digest": {
+                "tokenSha256": "12af9834906613d11f37820d3ed69fbc5ab187be823d986d8051fb696dd5c25d"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#verify",
+            "digest": {
+                "tokenSha256": "4cdb2e8e5de465b4f2127e55c723e5e1e40dd1995badb17ac17602e8ff06c019"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#WOTS_HASH",
+            "digest": {
+                "tokenSha256": "4e7ca78d223b7a78be9601b8f0871e2dbe4aa86cc0aa575b264e0d94514903f0"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#WOTS_PK",
+            "digest": {
+                "tokenSha256": "def1bc01e04742da1c410416120acb5d07d9effb316c1f51d0353c7150d2c9d2"
+            }
+        },
+        {
+            "name": "src/slh_dsa.blood#wots_public",
+            "digest": {
+                "tokenSha256": "e05933e061b1bf7688a309c6d580efae268bae7778c7542a2bd0bdfd65fa1b19"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "security/reviewed",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "015dcf38d0338958eae806a6d44f1a0114cf070d2e2a2c9085bf46afc7a9ee90"
+                    },
+                    "relies": [
+                        {
+                            "name": "_shared/awslc/shim/shim.c",
+                            "digest": {
+                                "sha256": "3b54fa8ce171a991ad1de323e9a1a7cab9232a35b1d517c9b4cdfc774a7f0621"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#aes256gcm_open",
+                            "digest": {
+                                "tokenSha256": "08c50c8b5bffdab49889606b94157dbf76ca715758c01997dfc96b2d2014f278"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#aes256gcm_seal",
+                            "digest": {
+                                "tokenSha256": "24cf90ef78161fa4c5fd046a82308f95eb295eb80126c7fa6bcec88d9881b985"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#ed25519_verify",
+                            "digest": {
+                                "tokenSha256": "d7e86dc9f3a460c2c2ebb004ab06ed94b4e4d7122ea0b8a9532db51ab6411c6e"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#hkdf_sha256_into",
+                            "digest": {
+                                "tokenSha256": "cd5957dfc9de5fcc1ea9f80fceed4b0e4000322cdf857848175be723a01a275e"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#mldsa87_verify",
+                            "digest": {
+                                "tokenSha256": "bd03ef6617a2b40d27dc505efb658e65fa60afee288c7db8045492cf96074c4d"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#mlkem1024_decapsulate_into",
+                            "digest": {
+                                "tokenSha256": "03777113b3d49f51eb6112405ab3718a8a71ae0848e80b5950599b0ad62803ff"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#mlkem1024_encapsulate_into",
+                            "digest": {
+                                "tokenSha256": "c012d49dd7f8b351efa6cac740ef9cb7bf502b9458b4061667fdcb1c7353ad21"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#mlkem1024_keypair_into",
+                            "digest": {
+                                "tokenSha256": "f918fc21be845ba8621da617207cd448a9d3bb79c8e86498a190c7317dea3d78"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#random_into",
+                            "digest": {
+                                "tokenSha256": "d3d3d17fdd673848329687a784c2dd49731d467e9ba3ad4171f2f2e891c65269"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#same",
+                            "digest": {
+                                "tokenSha256": "6b49e5b8ff82638be4bcc5106f1a7a426b9c1a40cf572780ba8a992ac8fc4b3b"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#sha256",
+                            "digest": {
+                                "tokenSha256": "ca5d42f32c38bf3915039a408c65cf8d503030e61a82b4ab0f510499f3074df2"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#sha512",
+                            "digest": {
+                                "tokenSha256": "a17e3ef534130059bf276db7145d8e08a703d438be30e7e3ae332b76ce8ffdac"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#x25519_agree_into",
+                            "digest": {
+                                "tokenSha256": "c30552555181f2047ece2e0c406de1b7cf3e59345df832f309a1c5de490650a0"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#x25519_keypair_into",
+                            "digest": {
+                                "tokenSha256": "bd76aae8a2b0cab9a08ba73e53d355d8b188f54c9916f22c6776f70abca4bdbc"
+                            }
+                        },
+                        {
+                            "name": "_shared/awslc/src/awslc.blood#x25519_public",
+                            "digest": {
+                                "tokenSha256": "950542baca446d1ecae4662dec0d77ed084ff9a8c597f6edc882c5a3071ad178"
+                            }
+                        }
+                    ],
+                    "pins": {
+                        "_tools/blood/pins.env#AWSLC_VERSION": "5.19.0",
+                        "_tools/blood/pins.env#BLOOD_VERSION": "0.0.28",
+                        "_shared/pq-suite/Cargo.toml#aws-lc-rs": "{ version = \"1.19\", default-features = false, features = [\"aws-lc-sys\", \"alloc\"] }",
+                        "_shared/pq-suite/Cargo.toml#slh-dsa": "{ version = \"=0.2.0-rc.5\", default-features = false, optional = true }"
+                    }
+                },
+                "evidence": {
+                    "name": "security.md",
+                    "digest": {
+                        "sha256": "48f86684b7ae9de8eeb6993606bc539ad1a678491cb5e1aae429a790725cd5f1"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Claude Opus 5.6",
+                        "at": "2026-12-31"
+                    }
+                }
+            }
+        ]
+    }
+}

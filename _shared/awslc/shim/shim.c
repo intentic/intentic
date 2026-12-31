@@ -150,6 +150,8 @@ int32_t itc_mlkem1024_decapsulate(const uint8_t *secret, size_t secret_len, cons
   return answer(ok);
 }
 
+// For AES-GCM the context holds the key schedule inline and EVP_AEAD_CTX_cleanup leaves it as it is, so both callers
+// wipe the context themselves.
 static int gcm(EVP_AEAD_CTX *ctx, const uint8_t *key, size_t key_len, size_t nonce_len) {
   return key_len == GCM_KEY && nonce_len == GCM_NONCE &&
          EVP_AEAD_CTX_init(ctx, EVP_aead_aes_256_gcm(), key, key_len, GCM_TAG, NULL);
@@ -165,6 +167,7 @@ int32_t itc_aes256gcm_seal(const uint8_t *key, size_t key_len, const uint8_t *no
            EVP_AEAD_CTX_seal(&ctx, out, &wrote, out_len, nonce, nonce_len, plain, plain_len, aad, aad_len) &&
            wrote == out_len;
   EVP_AEAD_CTX_cleanup(&ctx);
+  OPENSSL_cleanse(&ctx, sizeof ctx);
   return answer(ok);
 }
 
@@ -179,6 +182,7 @@ int32_t itc_aes256gcm_open(const uint8_t *key, size_t key_len, const uint8_t *no
            EVP_AEAD_CTX_open(&ctx, out, &wrote, out_len, nonce, nonce_len, sealed, sealed_len, aad, aad_len) &&
            wrote == out_len;
   EVP_AEAD_CTX_cleanup(&ctx);
+  OPENSSL_cleanse(&ctx, sizeof ctx);
   return answer(ok);
 }
 

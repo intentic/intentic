@@ -10,6 +10,15 @@ pub const PUBLIC_BYTES: u64 = awslc.ED25519_PUBLIC_BYTES + awslc.MLDSA87_PUBLIC_
 /// A signature on the wire: Ed25519's 64 bytes, then ML-DSA-87's.
 pub const SIG_BYTES: u64 = awslc.ED25519_SIG_BYTES + awslc.MLDSA87_SIG_BYTES
 priv const DOMAIN_MAX_BYTES: u64 = 100
+/// The y of every Ed25519 point of small order as it is encoded, the sign bit clear: 0, 1 and -1, then the two of order 8.
+/// AWS-LC itself refuses 0 and 1 written as p and p + 1.
+priv const SMALL_ORDER_Y: [str; 5] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+]
 
 priv fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') }
 
@@ -33,11 +42,21 @@ pub fn signed_bytes(domain: str, message: [u8]) -> Vec<u8> fails { pq_suite.Erro
     std.bytes.Bytes.into_vec(move out)
 }
 
+/// The Ed25519 half of either suite. AWS-LC takes a public key of small order, under which a signature made with no
+/// secret at all verifies; RFC 8032's strict readers, TypeScript's among them, refuse the key, and so does this.
+pub fn ed25519_half(public: [u8], bytes: [u8], signature: [u8]) -> bool needs { awslc.Native } {
+    if public.len() != awslc.ED25519_PUBLIC_BYTES { return false }
+    let unsigned = public.to_vec()
+    unsigned[31] &= 0x7f
+    let y = std.enc.hex_str(unsigned)
+    !SMALL_ORDER_Y[..].any({ small => small == y }) && awslc.ed25519_verify(public, bytes, signature)
+}
+
 /// True only when both halves of `signature` verify over `domain` and `message` with `public`; anything malformed is
 /// false.
 pub fn verify(domain: str, message: [u8], signature: [u8], public: [u8]) -> bool needs { awslc.Native } {
     if signature.len() != SIG_BYTES || public.len() != PUBLIC_BYTES { return false }
     let bytes = try { signed_bytes(domain, message)? } catch { pq_suite.Error.Malformed(_) | pq_suite.Error.Crypto => return false }
-    awslc.ed25519_verify(public[0..32], bytes, signature[0..64])
+    ed25519_half(public[0..32], bytes, signature[0..64])
         && awslc.mldsa87_verify(public[32..], bytes, signature[64..])
 }

@@ -111,7 +111,7 @@ const verifiesWith = (verify: () => boolean): boolean => {
     try {
         return verify();
     } catch {
-        // a key or signature of the wrong length throws in the library; it verifies nothing.
+        // a domain that is none, or a point the library cannot read, throws; it verifies nothing.
         return false;
     }
 };
@@ -119,12 +119,20 @@ const verifiesWith = (verify: () => boolean): boolean => {
 // True only when both halves verify over the domain's bytes with these public keys; anything malformed is false.
 export const hsigVerify = (suite: SigSuite, domain: string, message: Uint8Array, sig: HsigSignature, key: HsigPublicKey): boolean => {
     const { algorithm, publicBytes, sigBytes } = POST_QUANTUM[suite];
-    if (sig.ed25519.length !== ED25519_SIG_BYTES || sig.pq.length !== sigBytes || key.ed25519.length !== ED25519_PUBLIC_BYTES || key.pq.length !== publicBytes) {
+    if (
+        sig.ed25519.length !== ED25519_SIG_BYTES ||
+        sig.pq.length !== sigBytes ||
+        key.ed25519.length !== ED25519_PUBLIC_BYTES ||
+        key.pq.length !== publicBytes
+    ) {
         return false;
     }
-    const bytes = hsigSignedBytes(domain, message);
-    // RFC 8032's strict reading, not ZIP 215's: one signature per message and key, no other encodings of it.
-    return verifiesWith(() => ed25519.verify(sig.ed25519, bytes, key.ed25519, { zip215: false })) && verifiesWith(() => algorithm.verify(sig.pq, bytes, key.pq));
+    return verifiesWith(() => {
+        const bytes = hsigSignedBytes(domain, message);
+        // RFC 8032's strict reading, not ZIP 215's: no second encoding of a point, and no key of small order, under which
+        // a signature made with no secret verifies.
+        return ed25519.verify(sig.ed25519, bytes, key.ed25519, { zip215: false }) && algorithm.verify(sig.pq, bytes, key.pq);
+    });
 };
 
 // The public key and the signature as one string of bytes each, Ed25519's half first: what a wire field carries.
@@ -133,8 +141,12 @@ export const hsigSigToBytes = (sig: HsigSignature): Uint8Array => concatBytes(si
 
 // The public key a wire field's bytes stand for under `suite`, or undefined when they are the wrong length.
 export const hsigPublicFromBytes = (suite: SigSuite, bytes: Uint8Array): HsigPublicKey | undefined =>
-    bytes.length === ED25519_PUBLIC_BYTES + POST_QUANTUM[suite].publicBytes ? { ed25519: copyOf(bytes, 0, ED25519_PUBLIC_BYTES), pq: copyOf(bytes, ED25519_PUBLIC_BYTES) } : undefined;
+    bytes.length === ED25519_PUBLIC_BYTES + POST_QUANTUM[suite].publicBytes
+        ? { ed25519: copyOf(bytes, 0, ED25519_PUBLIC_BYTES), pq: copyOf(bytes, ED25519_PUBLIC_BYTES) }
+        : undefined;
 
 // The signature a wire field's bytes stand for under `suite`, or undefined when they are the wrong length.
 export const hsigSigFromBytes = (suite: SigSuite, bytes: Uint8Array): HsigSignature | undefined =>
-    bytes.length === ED25519_SIG_BYTES + POST_QUANTUM[suite].sigBytes ? { ed25519: copyOf(bytes, 0, ED25519_SIG_BYTES), pq: copyOf(bytes, ED25519_SIG_BYTES) } : undefined;
+    bytes.length === ED25519_SIG_BYTES + POST_QUANTUM[suite].sigBytes
+        ? { ed25519: copyOf(bytes, 0, ED25519_SIG_BYTES), pq: copyOf(bytes, ED25519_SIG_BYTES) }
+        : undefined;

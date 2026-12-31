@@ -37,6 +37,13 @@ priv fn golden() -> Golden needs { std.sys.Fs } {
 
 priv fn hex(text: str) -> Vec<u8> { std.enc.hex_decode_vec(text) ?? [] }
 
+priv fn hex32(text: str) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let bytes = hex(text)
+    assert bytes.len() == 32 && std.slice.copy_bytes(mut out, bytes) == 32
+    out
+}
+
 priv fn keys_of(v: HkemVector) -> pq_suite.hkem.KeyPair needs { awslc.Native } fails { pq_suite.Error } {
     let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
     pq_suite.hkem.KeyPair.from_parts(hex(v.recipientSeed)[0..32], hex(v.recipientMlkemSecret), move public)?
@@ -48,7 +55,7 @@ test "hkem derives the recorded key and opens the recorded box" {
             let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
             let enc = pq_suite.hkem.Encapsulation.from_bytes(hex(v.enc))?
             let context = hex(v.context)
-            let combined = pq_suite.hkem.combine(hex(v.ssMlkem), hex(v.ssX25519), enc, public, context, v.info)
+            let combined = pq_suite.hkem.combine(hex32(v.ssMlkem), hex32(v.ssX25519), enc, public, context, v.info)
             defer std.crypto.Secret.wipe(move combined)
             assert std.enc.hex_str(combined.expose_bytes()) == v.key
 
@@ -77,22 +84,44 @@ test "a box sealed here opens with the recorded keys" {
     }
 }
 
-test "a stored pair whose halves do not match is refused" {
+priv fn is_malformed(x25519: [u8], mlkem1024: [u8], public: [u8]) -> bool needs { awslc.Native } fails { pq_suite.Error } {
+    let to = pq_suite.hkem.PublicKey.from_bytes(public)?
+    match try pq_suite.hkem.KeyPair.from_parts(x25519, mlkem1024, move to) {
+        .Ok(keys) => { pq_suite.hkem.KeyPair.wipe(move keys); false }
+        .Err(why) => why is .Malformed(_)
+    }
+}
+
+test "a stored pair whose parts do not match, or are cut, is refused" {
     provide { std.sys.Host, awslc.Native } {
         let v = golden().hkem[0].clone()
-        let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
-        public.x25519[0] ^= 1
-        let made = try pq_suite.hkem.KeyPair.from_parts(hex(v.recipientSeed)[0..32], hex(v.recipientMlkemSecret), move public)
-        match move made {
-            .Ok(keys) => { pq_suite.hkem.KeyPair.wipe(move keys); assert false }
-            .Err(why) => assert why is .Malformed(_)
-        }
+        let (seed, kem, public) = (hex(v.recipientSeed), hex(v.recipientMlkemSecret), hex(v.recipientPublic))
+        assert !is_malformed(seed[0..32], kem, public)?
+        // Each half of the public key, one byte off.
+        for at in [0u64, 32, pq_suite.hkem.PUBLIC_BYTES - 1] { assert is_malformed(seed[0..32], kem, flipped(public, at))? }
+        assert is_malformed(seed[0..31], kem, public)? && is_malformed(seed[0..33], kem, public)?
+        assert is_malformed(seed[0..32], kem[0..1600], public)? && is_malformed(seed[0..32], longer(kem), public)?
     }
 }
 
 priv fn flipped(bytes: Vec<u8>, at: u64) -> Vec<u8> {
     let out = bytes.clone()
     out[at] ^= 1
+    out
+}
+
+priv fn longer(bytes: Vec<u8>) -> Vec<u8> {
+    let out = bytes.clone()
+    out.push(0)
+    out
+}
+
+/// `bytes` with an Ed25519 half anyone can write, 1 then zeros: as a key the identity, as a signature R the identity
+/// and S zero. Together they verify over every message for a reader that takes keys of small order.
+priv fn written(bytes: Vec<u8>, half: u64) -> Vec<u8> {
+    let out = bytes.clone()
+    for i in 0..half { out[i] = 0 }
+    out[0] = 1
     out
 }
 
@@ -108,6 +137,10 @@ test "hsig verifies the recorded signature and nothing changed" {
             assert !pq_suite.hsig.verify(v.domain, message, flipped(sig, 164), public)
             assert !pq_suite.hsig.verify(v.domain, message, sig, flipped(public, 10))
             assert !pq_suite.hsig.verify(v.domain, message, sig, flipped(public, 132))
+            assert !pq_suite.hsig.verify(v.domain, message, written(sig, 64), written(public, 32))
+            // One signature has one spelling: nothing may trail it, or the key.
+            assert !pq_suite.hsig.verify(v.domain, message, longer(sig), public)
+            assert !pq_suite.hsig.verify(v.domain, message, sig, longer(public))
         }
     }
 }
@@ -120,9 +153,13 @@ test "hsig-root verifies the recorded signature and nothing changed" {
             assert sig.len() == pq_suite.hsig_root.SIG_BYTES && public.len() == pq_suite.hsig_root.PUBLIC_BYTES
             assert pq_suite.hsig_root.verify(v.domain, message, sig, public)
             assert !pq_suite.hsig_root.verify("${v.domain}-other", message, sig, public)
-            let longer = message.clone()
-            longer.push('!')
-            assert !pq_suite.hsig_root.verify(v.domain, longer, sig, public)
+            assert !pq_suite.hsig_root.verify(v.domain, longer(message), sig, public)
+            assert !pq_suite.hsig_root.verify(v.domain, message, longer(sig), public)
+            assert !pq_suite.hsig_root.verify(v.domain, message, sig, longer(public))
+            let signed = pq_suite.hsig.signed_bytes(v.domain, message)?
+            assert pq_suite.slh_dsa.verify(signed, sig[64..], public[32..])
+            assert !pq_suite.slh_dsa.verify(signed, longer(sig)[64..], public[32..])
+            assert !pq_suite.slh_dsa.verify(signed, sig[64..], longer(public)[32..])
             assert !pq_suite.hsig_root.verify(v.domain, message, flipped(sig, 10), public)
             // The SLH-DSA half where each part of it lies: the randomizer, a FORS secret, a FORS path, the first
             // layer's chains, a later layer's path, the last byte.
@@ -131,6 +168,7 @@ test "hsig-root verifies the recorded signature and nothing changed" {
             }
             assert !pq_suite.hsig_root.verify(v.domain, message, sig, flipped(public, 40))
             assert !pq_suite.hsig_root.verify(v.domain, message, sig, flipped(public, 90))
+            assert !pq_suite.hsig_root.verify(v.domain, message, written(sig, 64), written(public, 32))
         }
     }
 }

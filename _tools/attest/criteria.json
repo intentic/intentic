@@ -1,0 +1,16 @@
+{
+    "security/reviewed": {
+        "description": "Read in full by at least three independent reviewers, people or runs, none shown another's findings and each told which input an attacker controls. Every confirmed finding is fixed, or recorded with the reason it is not. After the last change to the code, one more independent read found nothing that called for another. Code that reads input from outside was also fuzzed or compared with a second implementation. The evidence names the threat model, the findings, and what was not looked at."
+    },
+    "speed/within-budget": {
+        "description": "Its cost was measured on the largest input it really meets, and a budget or recorded count in this repository shows when it grows. The evidence says what the time goes on, which improvements were tried or estimated, and why the rest are not worth their code. Code that does a small, fixed amount of work needs only that said of it."
+    },
+    "speed/best-known": {
+        "description": "As speed/within-budget, and its method is the fastest published for this problem at these input sizes that its platform can run. The evidence names the source, the day it was looked for, and the measured comparison with the runner-up.",
+        "implies": ["speed/within-budget"]
+    },
+    "speed/optimal": {
+        "description": "As speed/best-known, and nothing can do less work: the evidence names the proof and the cost model it holds in.",
+        "implies": ["speed/best-known"]
+    }
+}

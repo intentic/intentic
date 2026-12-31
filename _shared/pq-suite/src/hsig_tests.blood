@@ -5,9 +5,42 @@ priv fn refused(domain: str) -> bool { (try signed_bytes(domain, "x")).is_err() 
 test "domains are lowercase words" {
     assert signed_bytes("ticket", "x")? == std.bytes.of_str("intentic-sig/1 ticket\nx")
     assert signed_bytes("a:b/c.d_e-9", "")? == std.bytes.of_str("intentic-sig/1 a:b/c.d_e-9\n")
-    assert refused("grant\nforged") && refused("Grant") && refused("") && refused("-grant") && refused("gr\u{e4}nt")
+    assert refused("grant\nforged") && refused("Grant") && refused("") && refused("-grant") && refused("gr\u{e4}nt") && refused("gr ant")
     let longest = std.text.repeat("a", 100)
     assert !refused(longest) && refused("${longest}a")
+}
+
+test "a key of small order verifies nothing" {
+    provide { awslc.Native } {
+        // R the identity and S zero: what anyone can write, and what such a key accepts for one message in eight or more.
+        let forged: Vec<u8> = Vec.filled(awslc.ED25519_SIG_BYTES, 0)
+        forged[0] = 1
+        // The curve has eight points of small order, and they share five y.
+        assert SMALL_ORDER_Y.len() == 5
+        for y in SMALL_ORDER_Y {
+            let taken_by_the_library = 0u64
+            for sign in [0u8, 0x80] {
+                let key = std.enc.hex_decode_vec(y) ?? []
+                key[31] |= sign
+                for n in 0..64u64 {
+                    let message = [n.to_u8()]
+                    assert !ed25519_half(key, message, forged)
+                    if awslc.ed25519_verify(key, message, forged) { taken_by_the_library += 1 }
+                }
+            }
+            // The table is what refuses it; were the library to start, this says the row can go.
+            assert taken_by_the_library > 0
+        }
+        // 0 and 1 as p and p + 1, which the library is to refuse as RFC 8032 has it.
+        for low in [0xedu8, 0xee] {
+            for high in [0x7fu8, 0xff] {
+                let key: Vec<u8> = Vec.filled(awslc.ED25519_PUBLIC_BYTES, 0xff)
+                key[0] = low
+                key[31] = high
+                for n in 0..64u64 { assert !ed25519_half(key, [n.to_u8()], forged) }
+            }
+        }
+    }
 }
 
 test "malformed inputs verify nothing" {

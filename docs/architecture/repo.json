@@ -1185,6 +1185,7 @@
                 "_tools/perf",
                 "_tools/testing",
                 "_tools/tsconfig",
+                "_tools/attest",
                 "_tools/checks",
                 "_tools/nav",
                 "_tools/oxlint",

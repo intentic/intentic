@@ -2,7 +2,7 @@
     "format": 1,
     "inputs": {
         "entrypoint": "206be8dc30c55a4e",
-        "netd": "4af061a4f274ccd9",
+        "netd": "a9c09d3e5bc76514",
         "runtime": "07d5d510dd866b4b",
         "tools": "f34f0199179a29f7"
     },
@@ -26,6 +26,13 @@
             "date": "2026-12-31",
             "why": "Newer agent engines: opencode 2.7.0, translator 8.1.41.",
             "needed": true,
+            "urgent": false
+        },
+        {
+            "revision": 4,
+            "date": "2026-12-31",
+            "why": "awslc wipes the AES-GCM key schedule after each seal and open; nothing in the image calls either",
+            "needed": false,
             "urgent": false
         }
     ]

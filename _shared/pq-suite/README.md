@@ -8,7 +8,11 @@ The crypto suites for the parts that are not TypeScript: `hkem/1` encrypts to a 
 
 - It exists twice. The edge, `ic` and remoted build the Blood, over [awslc](../awslc). The desktop app builds the Rust crate in the same folder. Change both together.
 - This side only verifies signatures. Every key that signs lives in TypeScript.
-- ML-KEM-1024 and ML-DSA-87 come from AWS-LC's formally verified code. It cannot derive an ML-KEM public key from a stored secret one, so a stored key pair keeps its public half beside the secret.
+- ML-KEM-1024 and ML-DSA-87 come from AWS-LC's formally verified code.
+- A stored key pair keeps its public half beside the secrets. It loads only when the X25519 secret makes that key and the ML-KEM one holds it. Other damage shows when nothing opens.
+- An Ed25519 key of small order verifies nothing here, though AWS-LC would take it: anyone can sign under one.
+- One difference stays: the holder of a key can bend its own Ed25519 signature so that TypeScript takes it and this side does not.
+- Never derive two suites' keys from one Ed25519 seed: the bytes signed do not name the suite.
 - `hsig-root/1` is the release key's suite, which the desktop updater checks a download with. AWS-LC has no SLH-DSA. The Blood has its own in [slh_dsa.blood](src/slh_dsa.blood), and the Rust takes RustCrypto's, behind the feature `root`.
 
 ## Key files

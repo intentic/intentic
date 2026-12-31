@@ -4,11 +4,10 @@
 //! `root` feature, so only what checks a root key compiles RustCrypto's `slh-dsa` (aws-lc-rs exposes no SLH-DSA).
 //! Signing stays in TypeScript, where the release key's seed lives.
 
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use slh_dsa::signature::Verifier;
 use slh_dsa::{Sha2_256s, Signature, VerifyingKey};
 
-use crate::hsig::{ED25519_PUBLIC_BYTES, ED25519_SIG_BYTES, signed_bytes};
+use crate::hsig::{ED25519_PUBLIC_BYTES, ED25519_SIG_BYTES, ed25519_half, signed_bytes};
 
 /// The suite's name, as formats that carry it spell it.
 pub const SUITE: &str = "hsig-root/1";
@@ -37,10 +36,7 @@ pub fn verify(domain: &str, message: &[u8], signature: &[u8], public: &[u8]) -> 
     ) else {
         return false;
     };
-    UnparsedPublicKey::new(&ED25519, ed_key)
-        .verify(&bytes, ed_sig)
-        .is_ok()
-        && slh_key.verify(&bytes, &slh_sig).is_ok()
+    ed25519_half(ed_key, &bytes, ed_sig) && slh_key.verify(&bytes, &slh_sig).is_ok()
 }
 
 #[cfg(test)]

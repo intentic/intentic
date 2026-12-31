@@ -6,6 +6,7 @@ Any part may depend on `_tools/`. A package here that depends on another part lo
 
 | Package | What it is |
 | --- | --- |
+| [attest](attest) | Records which code was read in full or brought to its speed limit, and when that stops holding |
 | [base](base) | Small runtime helpers every part shares |
 | [blood](blood) | The pinned Blood compiler, and what it builds with for each platform |
 | [checks](checks) | The repository's rules, run on each edit and push |

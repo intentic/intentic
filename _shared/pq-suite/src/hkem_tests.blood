@@ -51,6 +51,39 @@ test "a sealed message opens for its receiver and context alone" {
     }
 }
 
+test "every box has its own keys and nonce" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        let one = seal(keys.public_key(), "twice", "ctx", "i")?
+        let two = seal(keys.public_key(), "twice", "ctx", "i")?
+        assert one.enc.x25519 != two.enc.x25519
+        assert one.enc.mlkem1024 != two.enc.mlkem1024
+        assert one.nonce != two.nonce
+        assert one.ciphertext != two.ciphertext
+    }
+}
+
+priv fn agreed(to: PublicKey) -> bool needs { awslc.Native } {
+    match try encapsulate(to, "", "i") {
+        .Ok((_, key)) => { std.crypto.Secret.wipe(move key); true }
+        .Err(_) => false
+    }
+}
+
+test "a receiver key no pair has is refused" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        assert agreed(keys.public_key())
+        // A low-order point: whatever the ephemeral key, the X25519 secret would be zero.
+        assert !agreed(PublicKey { x25519: [0; 32], ..keys.public_key().to_owned() })
+        // Coefficients of 4095, past ML-KEM's modulus.
+        assert !agreed(PublicKey { mlkem1024: Vec.filled(awslc.MLKEM1024_PUBLIC_BYTES, 0xff), ..keys.public_key().to_owned() })
+        assert !agreed(PublicKey { mlkem1024: keys.public_key().mlkem1024[1..].to_vec(), ..keys.public_key().to_owned() })
+    }
+}
+
 test "an empty message and an empty context seal and open" {
     provide { awslc.Native } {
         let keys = KeyPair.generate()?

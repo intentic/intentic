@@ -29,16 +29,44 @@ export const scopedAs = (scopes: readonly string[], family: string): boolean =>
 export const leadToken = (line: string, tokens: readonly Token[]): Token | undefined =>
     tokens.find((token) => !isBlank(line.slice(token.startIndex, token.endIndex)));
 
-// One file's walk: its grammar, and the moment its budget runs out, shared by every stretch of it walked.
+// What a line tokenized to from one state, and the state after it.
+interface Reading {
+    readonly from: RuleStack;
+    readonly result: Tokenized;
+}
+
+// One file's walk: its grammar, the moment its budget runs out, and what each line read as, shared by every stretch of
+// it walked. The two sides of an edit are mostly the same lines in the same states, and tokenizing is nearly all a walk
+// costs, so a line is tokenized once for each state it is reached in.
 export interface TokenWalk {
     readonly grammar: Grammar;
     readonly deadline: number;
+    readonly readings: Map<string, Reading[]>;
 }
 
-export const tokenWalk = (grammar: Grammar): TokenWalk => ({ grammar, deadline: performance.now() + TIME_BUDGET });
+export const tokenWalk = (grammar: Grammar): TokenWalk => ({ grammar, deadline: performance.now() + TIME_BUDGET, readings: new Map() });
 
 // Two points of a walk from which the same lines tokenize the same way.
 export const sameStack = (a: RuleStack, b: RuleStack): boolean => a === b || (a !== null && b !== null && a.equals(b));
+
+// `line` tokenized from `from`, or undefined if the budget ran out within it.
+const tokenized = ({ grammar, readings }: TokenWalk, line: string, from: RuleStack, left: number): Tokenized | undefined => {
+    const known = readings.get(line);
+    const reading = known?.find((each) => sameStack(each.from, from));
+    if (reading !== undefined) {
+        return reading.result;
+    }
+    const result = grammar.tokenizeLine(line, from, left);
+    if (result.stoppedEarly) {
+        return undefined;
+    }
+    if (known === undefined) {
+        readings.set(line, [{ from, result }]);
+    } else {
+        known.push({ from, result });
+    }
+    return result;
+};
 
 // Walks `lines` from `stack`, calling `visit` with each line's tokens (undefined past the tokenizer cap) and its index
 // counted from `first`. Answers the stack after the last line, or undefined if the budget ran out.
@@ -55,17 +83,19 @@ export const walkLines = (
         if (left <= 0) {
             return undefined;
         }
-        // Remaining budget also caps this line; type annotation breaks an inference cycle with `current` below.
-        const result: Tokenized | undefined = line.length < MAX_TOKENIZED_LINE ? walk.grammar.tokenizeLine(line, current, left) : undefined;
-        if (result?.stoppedEarly === true) {
-            return undefined;
-        }
-        if (result !== undefined) {
+        let tokens: readonly Token[] | undefined;
+        // An untokenized line leaves the stack alone, which keeps an open block comment open across it.
+        if (line.length < MAX_TOKENIZED_LINE) {
+            // Remaining budget also caps this line; type annotation breaks an inference cycle with `current` below.
+            const result: Tokenized | undefined = tokenized(walk, line, current, left);
+            if (result === undefined) {
+                return undefined;
+            }
             current = result.ruleStack;
+            tokens = result.tokens;
         }
-        // Skipping stack update on an untokenized line keeps an open block comment open across it. A visit answering
-        // true ends the walk there, which is still a finished walk.
-        if (visit(line, result?.tokens, first + offset) === true) {
+        // A visit answering true ends the walk there, which is still a finished walk.
+        if (visit(line, tokens, first + offset) === true) {
             break;
         }
     }

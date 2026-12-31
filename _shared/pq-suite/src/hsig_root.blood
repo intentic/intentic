@@ -18,6 +18,6 @@ pub fn verify(domain: str, message: [u8], signature: [u8], public: [u8]) -> bool
     let bytes = try { pq_suite.hsig.signed_bytes(domain, message)? } catch {
         pq_suite.Error.Malformed(_) | pq_suite.Error.Crypto => return false
     }
-    awslc.ed25519_verify(public[0..32], bytes, signature[0..64])
+    pq_suite.hsig.ed25519_half(public[0..32], bytes, signature[0..64])
         && pq_suite.slh_dsa.verify(bytes, signature[64..], public[32..])
 }

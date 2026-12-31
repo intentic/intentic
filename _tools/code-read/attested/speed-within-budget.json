@@ -1,0 +1,573 @@
+{
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": "src/analysis.ts#analyzeCode",
+            "digest": {
+                "tokenSha256": "389e703cd1835e7e02e9afb81e860b79044cbf0ce69618b49bef356470e1b3db"
+            }
+        },
+        {
+            "name": "src/analysis.ts#CLOSING",
+            "digest": {
+                "tokenSha256": "d73d45cc436d674036e1280f8afd5f67ea14b45a8910430f9523d2b8e1486844"
+            }
+        },
+        {
+            "name": "src/analysis.ts#IMPORT_SCOPES",
+            "digest": {
+                "tokenSha256": "c4a7ba6880dbb7bc239035d5ec77b110575d9d28a61db9feceb9de7314cd292e"
+            }
+        },
+        {
+            "name": "src/analysis.ts#isComment",
+            "digest": {
+                "tokenSha256": "9cddd1ecb1b1bb8e76488d134f0569f9db3fa906e99d58694a51edf158a571ce"
+            }
+        },
+        {
+            "name": "src/analysis.ts#keepsAny",
+            "digest": {
+                "tokenSha256": "57e54f1a40cb64b6c3121bf7f4b468c9a9464b629fcaed974d25070906ced826"
+            }
+        },
+        {
+            "name": "src/analysis.ts#modelLineOf",
+            "digest": {
+                "tokenSha256": "fb041074567328f064f86405543bf54b7ae78b03e6251af8529c029b1b257455"
+            }
+        },
+        {
+            "name": "src/analysis.ts#openedBy",
+            "digest": {
+                "tokenSha256": "925db7be4b753a21950da778a7107a2ef2f2d258163403a7c3eac21a0a92c90a"
+            }
+        },
+        {
+            "name": "src/analysis.ts#OPENING",
+            "digest": {
+                "tokenSha256": "66e8213867233ae2c06444a8a5eaa40aeda98162978f6317f9db68184e42e14b"
+            }
+        },
+        {
+            "name": "src/analysis.ts#opensImport",
+            "digest": {
+                "tokenSha256": "5ee7a6e532c7dd35d3560ee88d0dccfaff763026054d5187fd4228808526ca7d"
+            }
+        },
+        {
+            "name": "src/analysis.ts#sameStrip",
+            "digest": {
+                "tokenSha256": "214e3df3dd7654499e5a393dbc10237e46d27b0b88906a723c09961efe7efc18"
+            }
+        },
+        {
+            "name": "src/analysis.ts#STRIP_START",
+            "digest": {
+                "tokenSha256": "824bd3ce1751c85405494db60186283de7991965883b70a47719743e00f38270"
+            }
+        },
+        {
+            "name": "src/analysis.ts#stripLine",
+            "digest": {
+                "tokenSha256": "47fa57f1428eb51ba9c8762fd50b19028089882d2a2cda35c0d71141683163ed"
+            }
+        },
+        {
+            "name": "src/analysis.ts#stripLines",
+            "digest": {
+                "tokenSha256": "3808aeecf8289178f2bf04fa932de65e7a1eab1456550f8cbb3746ebcdfe9ac3"
+            }
+        },
+        {
+            "name": "src/analysis.ts#stripStep",
+            "digest": {
+                "tokenSha256": "38245ea6b908eb06a3800beee526f45bf06ba792520311a8c7a35f6b6ac8a53c"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#here",
+            "digest": {
+                "tokenSha256": "03ba286817c2a44493860b7d305bc4530e45f3fba04cdd11a9c3f00285297df3"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#installedManifest",
+            "digest": {
+                "tokenSha256": "98b8ddde853ba4b209bc09251b90591166f2aa4591762ca77016467f0b02879a"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#keptLineStat",
+            "digest": {
+                "tokenSha256": "7c2d737ee2aeb9032dd85d3b021bfe0b7de0668020f7aa8623718203fa6bdaad"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#keyOf",
+            "digest": {
+                "tokenSha256": "e6da46027ba2b92c89904c9b661ae53bddf1a28b8fa68f80a9b702b807021fcb"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#reading",
+            "digest": {
+                "tokenSha256": "e790954d66bbc1af07dba5ba43741d43a9b912772007c1293f9e228955374603"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#readingFiles",
+            "digest": {
+                "tokenSha256": "95b06d35dde532b00a67be29082fb505a1dfaedab98f92aadf2f250a84c0f6eb"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#readingId",
+            "digest": {
+                "tokenSha256": "3e0322013bd92e3a98892c7ccc8153e03158310fe9302ce25f87b8ca25355b6c"
+            }
+        },
+        {
+            "name": "src/count-cache.ts#readingIdOf",
+            "digest": {
+                "tokenSha256": "9142e16a4b8611cbeeabd162f5f2dbe9e7f0ef1f8f31946f7b904b60920a3929"
+            }
+        },
+        {
+            "name": "src/gitignore-grammar.ts#default",
+            "digest": {
+                "tokenSha256": "fadcbce894b4710c99fc9843d6702c960dc509d121011cc91b76c534c30a6e83"
+            }
+        },
+        {
+            "name": "src/gitignore-grammar.ts#gitignore",
+            "digest": {
+                "tokenSha256": "a92a10a042b67cca31a006e365a47b463ff9fd19d9a8a429c7bf3de8cc7b1f2a"
+            }
+        },
+        {
+            "name": "src/grammars.ts#core",
+            "digest": {
+                "tokenSha256": "a8494db468fe5bcb72d5a9bd7d6ad6fa40578c5325a78bb3af3b0706290fb339"
+            }
+        },
+        {
+            "name": "src/grammars.ts#ensureCore",
+            "digest": {
+                "tokenSha256": "01e5256f6584c4a62c3a5dd830aff683bdd9625d09dd0c2d0135036a52a6680a"
+            }
+        },
+        {
+            "name": "src/grammars.ts#ensureLang",
+            "digest": {
+                "tokenSha256": "49074f45af90b9902d73687182c98beca57d87e62f5fd0cf52f40d26143bbf77"
+            }
+        },
+        {
+            "name": "src/grammars.ts#grammars",
+            "digest": {
+                "tokenSha256": "305f402dfda0d098e6154b5416312d9b7811bcc11a766ff8d17c8aba99ffc430"
+            }
+        },
+        {
+            "name": "src/grammars.ts#loaded",
+            "digest": {
+                "tokenSha256": "262eb2a84e2c2edc21b6ce75d5bee20d7c58f61943778badf55191fffa27a070"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./analysis.js",
+            "digest": {
+                "tokenSha256": "2c7213241bc9f2374744961266ca0f01b0314dd78fc888385d4be110f5c9b864"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./lang-for-path.js",
+            "digest": {
+                "tokenSha256": "5bdf771918d1d889e8c4c4e0be7be899c4650932b289e4746d9b372670db9b4b"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./stat.js",
+            "digest": {
+                "tokenSha256": "5b8dfe001bfa64b09a0bea4ea2aafeb785f531e315cdb3600b5f9dabf43cef8e"
+            }
+        },
+        {
+            "name": "src/index.ts#export ./tokens.js",
+            "digest": {
+                "tokenSha256": "ffab168de4aef719a7fd257cccaa957d6f469ae382ba166b0f833f75f5f9e5bf"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#basename",
+            "digest": {
+                "tokenSha256": "779ba4ece55be71bb38c1b4a2cff75883a9ff0ae3b24720cf8af53cba2ea3475"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#codeLangForPath",
+            "digest": {
+                "tokenSha256": "25e6ccff74297c24211c2c75928487e470b32a29f7035c5bc4ed0f8d587a24e9"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#EXT_LANG",
+            "digest": {
+                "tokenSha256": "8782bccb659dff7ffd0b2b8664b69f4cdf4a7ac826828182d979ff296b99f208"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#HIGHLIGHT_MAX_BYTES",
+            "digest": {
+                "tokenSha256": "74016d45d20a8562f5044db13bdb73938f673529bc1a1a8ce614c52c6cc7ebbb"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#highlightLangFor",
+            "digest": {
+                "tokenSha256": "7d2ef9a414fd2c1f7ab2ce268a4b269edbab848f8f72ae99afb7c0b6a11740b5"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#langFor",
+            "digest": {
+                "tokenSha256": "c44b102881ec254f8c1fd40159bf6d2e3cc1dc7fe539bdcf362d808a4e82befb"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#langFromShebang",
+            "digest": {
+                "tokenSha256": "3066fdd40af1285687d86cb1a2dd7d602670c8b9007ad03df71d8a01e2b02430"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#NAME_LANG",
+            "digest": {
+                "tokenSha256": "9a3bd69a87fdbba8b99c5805447c98b1f3f7ad013427baf9d82d6727fb4c10d5"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#nameExt",
+            "digest": {
+                "tokenSha256": "c4e51f7e1f629e0d2bd79dd42a75ab41c8b0d68be9dc73e66d466bac8ff33dcc"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#SHEBANG_LANG",
+            "digest": {
+                "tokenSha256": "3a47a17df2f8e585bbf7e5eb62f1a4c4c1681dba6512aad91c0e08230bb414de"
+            }
+        },
+        {
+            "name": "src/lang-for-path.ts#withoutTrailingVersion",
+            "digest": {
+                "tokenSha256": "e858909fac69c516771307e5bf6028177a1c5d2127a8aed46ed3f05b8c16ba94"
+            }
+        },
+        {
+            "name": "src/langs.ts#langLoader",
+            "digest": {
+                "tokenSha256": "93159fc53b0c37aa9ec060b68667b737960103a05e42eaad3755bc92fa51aadc"
+            }
+        },
+        {
+            "name": "src/langs.ts#LANGS",
+            "digest": {
+                "tokenSha256": "93487c165d300332d383c8ca1a11475f9a5daa7c064d1539446011dff8377dde"
+            }
+        },
+        {
+            "name": "src/langs.ts#loaders",
+            "digest": {
+                "tokenSha256": "fd3e27bbc11aa3760a227e656e754eae6d6169a58726e0665566edefbdba1382"
+            }
+        },
+        {
+            "name": "src/langs.ts#LOCAL_LANGS",
+            "digest": {
+                "tokenSha256": "5d7b004ba60c113dc981bb7efa427bc845849384cdc2de8d3229ede0d586f67e"
+            }
+        },
+        {
+            "name": "src/langs.ts#shikiLangDeps",
+            "digest": {
+                "tokenSha256": "bb6fbbc004bf664b081617980a52d289ffd3266f38922e8ac3f2a7b00581607e"
+            }
+        },
+        {
+            "name": "src/stat.ts#codeLineStat",
+            "digest": {
+                "tokenSha256": "c4dc6fb20d67caecb42ef6df67cefd636bc7db29d90142875a4cd0128c030eed"
+            }
+        },
+        {
+            "name": "src/stat.ts#commonLength",
+            "digest": {
+                "tokenSha256": "61ac6bb131c318f69f832606cd0db4348f80be9d1a6b073cbd82e007656c4a2d"
+            }
+        },
+        {
+            "name": "src/stat.ts#countOf",
+            "digest": {
+                "tokenSha256": "ab27795a811229b9c2a735817ec8b5cfdfc95169d0510f0778e55889c5c3a95f"
+            }
+        },
+        {
+            "name": "src/stat.ts#ended",
+            "digest": {
+                "tokenSha256": "56205eaf6f1bf8a7ce3ab7351fa3f0edf77d47bd0589bf40ac9dc765e7a19fba"
+            }
+        },
+        {
+            "name": "src/stat.ts#lineStat",
+            "digest": {
+                "tokenSha256": "7e3878f52a8fb02c70d28d0970d30cac8d0000dd231dba009f14be090436c4e9"
+            }
+        },
+        {
+            "name": "src/stat.ts#lineStatOf",
+            "digest": {
+                "tokenSha256": "a4ce46f99a19cce5e470749946539dd85ea87515bac5494cedfa54923bb8d67f"
+            }
+        },
+        {
+            "name": "src/stat.ts#MAX_CELLS",
+            "digest": {
+                "tokenSha256": "eedcc0a9d405ffe30f30460c83089d01d95d1b26f5f0ffe92941b4a114bd7553"
+            }
+        },
+        {
+            "name": "src/stat.ts#splitLines",
+            "digest": {
+                "tokenSha256": "a444306843c09c90884217ffe4a7cc9b4a2334f6e1de0b57bb87ca4c0e869de8"
+            }
+        },
+        {
+            "name": "src/tokens.ts#isBlank",
+            "digest": {
+                "tokenSha256": "d9f38ef30db0a9bd862479e955336401eb69055b58a1069b4ab7bbae57ec5f4e"
+            }
+        },
+        {
+            "name": "src/tokens.ts#leadToken",
+            "digest": {
+                "tokenSha256": "eb3e128ea68a5fedc100262177ce7c95461de6396bc4fc934049fb55c056db8a"
+            }
+        },
+        {
+            "name": "src/tokens.ts#MAX_TOKENIZED_LINE",
+            "digest": {
+                "tokenSha256": "331f2ac384af4346cfffa9f3d7f09aab5ba6120a1f17bb41ffbdf6fd5bd54e83"
+            }
+        },
+        {
+            "name": "src/tokens.ts#sameStack",
+            "digest": {
+                "tokenSha256": "40de6819c0285b0d96223d7f9ad1aa68f7f21b566bc46b541d2479c90e8fb129"
+            }
+        },
+        {
+            "name": "src/tokens.ts#scopedAs",
+            "digest": {
+                "tokenSha256": "db46c87c0b37d82fd487633b16233849a801a982f5062738ebc78dbe1594df93"
+            }
+        },
+        {
+            "name": "src/tokens.ts#TIME_BUDGET",
+            "digest": {
+                "tokenSha256": "92e3d240c7fc7830f2f4d20b09621597af78f5681f58ddcba1a32052d25b870f"
+            }
+        },
+        {
+            "name": "src/tokens.ts#tokenized",
+            "digest": {
+                "tokenSha256": "06cee5078bd67d13b40ab24fe932165c9282ccea88732e1350372f92e448dcd7"
+            }
+        },
+        {
+            "name": "src/tokens.ts#tokenWalk",
+            "digest": {
+                "tokenSha256": "61ef2e5ccfef71daec60eb68e003f7c6eb7924b1aca0d1fe3f7a8e65155915f9"
+            }
+        },
+        {
+            "name": "src/tokens.ts#walkLines",
+            "digest": {
+                "tokenSha256": "5261789733f82b25411e1316c34b0da62907da2b751b7ab158d28de3c228beb2"
+            }
+        },
+        {
+            "name": "src/tokens.ts#walkTokens",
+            "digest": {
+                "tokenSha256": "9475d746ca2483cdc32456470fe72e40fa8b6f5e80ddc1eb99101188744f3407"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#bracket",
+            "digest": {
+                "tokenSha256": "e3060cab5b942bfe71fba3d442d576ab7b3e39a6c1e35cd7bbd4e6c2c775654e"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#bracketCaptures",
+            "digest": {
+                "tokenSha256": "8b81acbc1c4f3a5e673f9564928dfa988629cd266de048343df49a6115b3439f"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#cells",
+            "digest": {
+                "tokenSha256": "7a598ea0da5caa8c27c2f4511fe411cbfe83f07b96fc035605bab3a2e8490046"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#COLON",
+            "digest": {
+                "tokenSha256": "f602c797566b029680ef2a0b631c3b35a9a4a9981750a1e843be0de948bf4bdb"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#default",
+            "digest": {
+                "tokenSha256": "50a06eda1205301c4fd07930b48fedaba7fbfad2258a2742e29fccbdf0eb283f"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#DELIMITERS",
+            "digest": {
+                "tokenSha256": "387b3d9a62ff7f6dd3af571cee286a00a72ee61d18fc10ea8fcf8eb8b857353b"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#FIELD_KEY",
+            "digest": {
+                "tokenSha256": "9c21e18e7283bd1f5bb9ee5b4480cf6de8c735c8ef95be1942b121aabee063e6"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#fields",
+            "digest": {
+                "tokenSha256": "ce99bbd235c7f805370b3b27597d0488daf0f6d34ea1f4fef29b35e8e3d75c4f"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#HEADER_KEY",
+            "digest": {
+                "tokenSha256": "30c08d89e963206a57eab2c3c2e5fbc6560a8907d4f160e29c1bf789cdbc48c7"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#inlineArray",
+            "digest": {
+                "tokenSha256": "d85559734130cc06457099ecf1a9be84a3935a219343358868b91912138225d4"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#KEY",
+            "digest": {
+                "tokenSha256": "83cd7292d8f8aab6fe3b0da940dffb96886c6aec684788fdef82775329088a22"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#keyCapture",
+            "digest": {
+                "tokenSha256": "49f3a36ba87944bf96b815f2763096751101957fd57d6291b6b991a0642c55b5"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#LENGTH",
+            "digest": {
+                "tokenSha256": "d7b10132b0425ff92152b567dddb4c223e2c1e316c9baa52fe8bb9a982d923b0"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#NUMBER",
+            "digest": {
+                "tokenSha256": "ce89fe54be77ca29a6b37dad09fbbec9ce773eea87cfa957602b8026d8b4a285"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#perDelimiter",
+            "digest": {
+                "tokenSha256": "965dccf9520191cb2606d545becbdca8b819a95390baf55aa2303414120946de"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#QUOTED",
+            "digest": {
+                "tokenSha256": "37eface7168a4ef5902fa26f837edc4454ed55a53583add1c0063e799a2e7837"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#rows",
+            "digest": {
+                "tokenSha256": "4a3bde04f7d4237a2134fe00fe184254da1d3f5d6b55bfb42ab35a1f9fea859d"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#rowsEnd",
+            "digest": {
+                "tokenSha256": "51f8909865e4a929395d04bc2cd076c4f65834dc06fd9b2f236b8cb5afe015eb"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#scalarPatterns",
+            "digest": {
+                "tokenSha256": "0b3572864dc7c05fcad6417cff93b04dc43ef33fd01b23009ac2c6d781732cbc"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#SEPARATOR",
+            "digest": {
+                "tokenSha256": "7f87bb67472d7a54060a3156db07c6e49b20d7f95e800a036d125f784755856f"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#tabular",
+            "digest": {
+                "tokenSha256": "0ab8fb10b995912b7aac847830a3fecdfec0ba8171dc7d1f53a26a0848feaf2d"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#tabularItem",
+            "digest": {
+                "tokenSha256": "950d450157c30dd19f2c8462e6bb35a559980134af60d4c92195c325ccc8a51d"
+            }
+        },
+        {
+            "name": "src/toon-grammar.ts#toon",
+            "digest": {
+                "tokenSha256": "226a9807bedec4028a24ec07eddfd7c4229fc48bf6076d82a5703dd18e5e8521"
+            }
+        }
+    ],
+    "predicateType": "https://in-toto.io/attestation/scai/v0.3",
+    "predicate": {
+        "attributes": [
+            {
+                "attribute": "speed/within-budget",
+                "conditions": {
+                    "criterion": {
+                        "sha256": "39ca3b0219b5f140a82c62e34b25b08490361ed13464a3c06042baca5c210289"
+                    },
+                    "pins": {
+                        "pnpm-workspace.yaml#shiki": "4.8.2",
+                        "pnpm-workspace.yaml#@shikijs/langs": "4.8.2"
+                    }
+                },
+                "evidence": {
+                    "name": "speed.md",
+                    "digest": {
+                        "sha256": "8c0264b230dadbe760312a0ff4d2cb48aa9f0d3ca9b0728143219275ab03f2e4"
+                    },
+                    "mediaType": "text/markdown",
+                    "annotations": {
+                        "by": "Claude Opus 5.6",
+                        "at": "2026-12-31"
+                    }
+                }
+            }
+        ]
+    }
+}

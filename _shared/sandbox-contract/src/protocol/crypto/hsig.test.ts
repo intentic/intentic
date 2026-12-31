@@ -53,6 +53,16 @@ describe("an hsig/1 signature", () => {
         expect(hsigVerify("hsig/1", "grant", message, { ...sig, pq: flipped(sig.pq, 4000) }, keys.public)).toBe(false);
     });
 
+    it("refuses a key of small order, under which anyone could sign", () => {
+        // As a key the identity, as a signature R the identity and S zero.
+        const written = (length: number): Uint8Array => Uint8Array.from({ length }, (_, at) => (at === 0 ? 1 : 0));
+        expect(hsigVerify("hsig/1", "grant", message, { ...sig, ed25519: written(64) }, { ...keys.public, ed25519: written(32) })).toBe(false);
+    });
+
+    it("is false, never a throw, for a domain that is none", () => {
+        expect(hsigVerify("hsig/1", "Grant", message, sig, keys.public)).toBe(false);
+    });
+
     it("is false, never a throw, for halves of the wrong length", () => {
         const short: HsigSignature = { ed25519: sig.ed25519, pq: sig.pq.slice(1) };
         expect(hsigVerify("hsig/1", "grant", message, short, keys.public)).toBe(false);
