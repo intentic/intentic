@@ -238,7 +238,7 @@
     background-attachment: scroll;
 }
 
-/* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray, the off-board search list (`[data-beyond]`) and Home's Earlier chip share the glass below. */
+/* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray, the off-board search list (`[data-beyond]`), Home's Earlier chip and its foot strip share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);
@@ -250,7 +250,7 @@
     --sheet-ledge: var(--sunset-ledge);
     --tray-elbow: rgb(196 208 245 / 0.32);
 }
-[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board .board-plate, .home-room .home-earlier) {
+[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board .board-plate, .home-room :is(.home-earlier, .home-tray)) {
     border-color: transparent;
     background: var(--sunset-pane) border-box;
     -webkit-backdrop-filter: none;
@@ -258,7 +258,7 @@
     box-shadow: var(--sunset-ledge), var(--wallpaper-card-drop);
     text-shadow: none;
 }
-[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room .home-earlier) {
+[data-skin="sanctum-sunset"][data-wallpaper] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
     background: linear-gradient(180deg, rgb(24 30 50 / 0.52), rgb(18 23 40 / 0.52)) border-box;
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
@@ -266,7 +266,7 @@
 }
 /* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
    enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room .home-earlier) {
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.agents-board :is(.board-plate:not(.ground-rows), .child-tray:not(.ground-rows *)), .home-room :is(.home-earlier, .home-tray)) {
     --color-muted: #c9baa2;
     --color-subtle: #bbab91;
     background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
