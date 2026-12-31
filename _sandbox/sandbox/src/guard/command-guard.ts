@@ -283,7 +283,8 @@ const judgeFacts = (options: CommandGuardOptions, { subject, folder }: Held, cla
     ...opt("machine", options.machine),
 });
 
-// The question as its card. Its title is the judge's own sentence; the hard rule instead titles its named consequence.
+// The question as its card. Its title is the judge's own sentence; the hard rule instead titles what the command would
+// wipe or delete, by name.
 const commandCard = (
     { program, subject, folder }: Held,
     matches: readonly CommandMatch[],
@@ -291,7 +292,7 @@ const commandCard = (
 ): Question["card"] => ({
     kind: "permission",
     toolName: subject.toolName,
-    title: hard === undefined ? sentence : `This ${subject.noun} would ${COMMAND_CLASS_LABELS[hard]}`,
+    title: hard === undefined ? sentence : `This ${subject.noun} would ${matches.find((match) => match.commandClass === hard)?.consequence ?? COMMAND_CLASS_LABELS[hard]}`,
     displayName: subject.displayName,
     program: { ...programAsk(program, subject, matches, hard), ...opt("cwd", folder === undefined ? undefined : clip(folder, QUEUED_WHERE_MAX)) },
     ...opt("explain", hard === undefined ? undefined : sentence),

@@ -1,3 +1,4 @@
+import { oneLine } from "@intentic/base/one-line";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { type CommandClass, CommandClassSchema, type CommandLocus } from "../schemas/command-admission.js";
 import { SECRET_REFERENCE } from "../schemas/needs.js";
@@ -25,6 +26,9 @@ export interface CommandMatch {
     // Whether a shell would run the fragment, vs text, and in the sandbox, for system.destructive, whether it reaches a
     // real disk or a root (hardEvidence); only the hard rule ever reads this bit.
     readonly live: boolean;
+    // What this very command would do, naming what it deletes, for the title of a hard rule's card. Only on a live
+    // system.destructive in the sandbox, and only where every path could be read whole; COMMAND_CLASS_LABELS says the rest.
+    readonly consequence?: string;
 }
 
 // What the caller can check that the patterns cannot. Optional everywhere: absent means every table answers from the
@@ -236,6 +240,8 @@ interface RmInvocation {
     readonly recursive: boolean;
     readonly force: boolean;
     readonly operands: readonly string[];
+    // An operand holds a space, so the words here are pieces of it and name no path.
+    readonly cut: boolean;
     // Where this invocation sits, verb through last operand, so a card can point at just this delete.
     readonly span: CommandSpan;
 }
@@ -243,11 +249,15 @@ interface RmInvocation {
 // A shell word with its quoting removed, so "/work", '/work' and /work are one operand, not three.
 const unquote = (word: string): string => word.replace(/^['"`]|['"`]$/g, "");
 
+// A word that is only the start of a quoted or escaped path with a space in it.
+const isCut = (word: string): boolean => word.endsWith("\\") || (/^['"`]/.test(word) && (word.length === 1 || !word.endsWith(word.charAt(0))));
+
 const parseRm = (command: string): RmInvocation[] => {
     const parsed: RmInvocation[] = [];
     for (const invocation of command.matchAll(RM_INVOCATION)) {
         let recursive = false;
         let force = false;
+        let cut = false;
         const operands: string[] = [];
         for (const word of (invocation[1] as string).trim().split(/\s+/)) {
             if (word === "") {
@@ -264,9 +274,10 @@ const parseRm = (command: string): RmInvocation[] => {
                 force ||= word.includes("f");
                 continue;
             }
+            cut ||= isCut(word);
             operands.push(unquote(word));
         }
-        parsed.push({ recursive, force, operands, span: { start: invocation.index, end: invocation.index + invocation[0].trimEnd().length } });
+        parsed.push({ recursive, force, operands, cut, span: { start: invocation.index, end: invocation.index + invocation[0].trimEnd().length } });
     }
     return parsed;
 };
@@ -383,6 +394,7 @@ const XARGS_RM = /\bxargs\b[^|;&\n]*?\s(?:[^\s|;&]*\/)?rm\b/g;
 interface FindDelete {
     // The paths find starts walking from: the words before its first expression (`-name`, `(`, `!`).
     readonly starts: readonly string[];
+    readonly cut: boolean;
     readonly span: CommandSpan;
 }
 
@@ -394,8 +406,8 @@ const parseFindDeletes = (command: string): FindDelete[] =>
         }
         const words = args.trim().split(/\s+/);
         const expression = words.findIndex((word) => /^[-(!]/.test(word));
-        const starts = (expression === -1 ? words : words.slice(0, expression)).filter((word) => word !== "").map(unquote);
-        return [{ starts, span: { start: invocation.index, end: invocation.index + invocation[0].trimEnd().length } }];
+        const paths = (expression === -1 ? words : words.slice(0, expression)).filter((word) => word !== "");
+        return [{ starts: paths.map(unquote), cut: paths.some(isCut), span: { start: invocation.index, end: invocation.index + invocation[0].trimEnd().length } }];
     });
 
 const findAndXargsDeletes = (command: string): CommandSpan[] => [
@@ -448,19 +460,26 @@ const checkoutUnlinks = (command: string): CommandSpan[] => [
         .map((invocation) => ({ start: invocation.index, end: invocation.index + invocation[0].trimEnd().length })),
 ];
 
+// A fragment the hard rule acts on: a disk wiped, or, with `deletes`, the roots a recursive delete is aimed at.
+interface Act extends CommandSpan {
+    readonly deletes?: readonly string[] | "unreadable";
+}
+
 // A recursive delete aimed at a root, in either spelling the gate is handed (shell or script). Which targets count as
 // roots is the locus's answer.
-const rootDeletes = (program: string, context: CommandContext): CommandSpan[] => [
-    ...parseRm(program)
-        .filter((invocation) => invocation.recursive && invocation.force && invocation.operands.some((operand) => isRootTarget(operand, context)))
-        .map((invocation) => invocation.span),
-    ...nodeDeleteTargets(program)
-        .filter((delete_) => isRootTarget(delete_.target, context))
-        .map((delete_) => delete_.span),
-    ...parseFindDeletes(program)
-        .filter((found) => found.starts.some((start) => isRootTarget(start, context)))
-        .map((found) => found.span),
-];
+const rootDeletes = (program: string, context: CommandContext): Act[] => {
+    const act = (targets: readonly string[], cut: boolean, span: CommandSpan): Act[] => {
+        const roots = targets.filter((target) => isRootTarget(target, context));
+        return roots.length === 0 ? [] : [{ ...span, deletes: cut ? "unreadable" : roots }];
+    };
+    return [
+        ...parseRm(program)
+            .filter((invocation) => invocation.recursive && invocation.force)
+            .flatMap(({ operands, cut, span }) => act(operands, cut, span)),
+        ...nodeDeleteTargets(program).flatMap(({ target, span }) => act([target], false, span)),
+        ...parseFindDeletes(program).flatMap(({ starts, cut, span }) => act(starts, cut, span)),
+    ];
+};
 
 // The g twins, built once at load: a card is minted per command held, classify runs per command typed.
 const GIT_DESTRUCTIVE_G = globally(GIT_DESTRUCTIVE);
@@ -531,10 +550,24 @@ const MATCHES: Readonly<Record<CommandClass, (command: string, context: CommandC
 // What the hard rule acts on: the class's own spans, except in the sandbox, where system.destructive is held for a person
 // even under Comfort and so has to be the act itself rather than anything that looks like it. Windows' disk tools do not
 // exist there. The judge still sees the broad match.
-const hardEvidence = (commandClass: CommandClass, context: CommandContext): ((command: string) => CommandSpan[]) | undefined =>
+const hardEvidence = (commandClass: CommandClass, context: CommandContext): ((command: string) => Act[]) | undefined =>
     commandClass === "system.destructive" && context.locus === "sandbox"
         ? (command) => [...realDiskWipes(command), ...rootDeletes(command, context)]
         : undefined;
+
+// The longest path a card's title spells out; the command under it shows the rest.
+const NAMED_MAX = 120;
+
+// What the acts come to, as the words after "This command would"; undefined where a path among them could not be read.
+const consequenceOf = (acts: readonly Act[]): string | undefined => {
+    if (acts.length === 0 || acts.some((act) => act.deletes === "unreadable")) {
+        return undefined;
+    }
+    // Both readings of a command find the same path.
+    const [first, second, ...rest] = new Set(acts.flatMap((act) => act.deletes ?? []).map((path) => oneLine(path, NAMED_MAX)));
+    const others = second === undefined ? "" : rest.length === 0 ? ` and ${second}` : ` and ${rest.length + 1} more`;
+    return [...(acts.some((act) => act.deletes === undefined) ? ["wipe a disk"] : []), ...(first === undefined ? [] : [`delete ${first}${others}`])].join(" and ");
+};
 
 // Every class the command falls in, with its fragments, in the catalog's own order, as written or unquoted. `context` is
 // now required: its locus decides what half the catalog means, and the inert scan runs once, shared by every class.
@@ -547,8 +580,12 @@ export const matchCommand = (command: string, context: CommandContext): CommandM
             return [];
         }
         const evidence = hardEvidence(commandClass, context);
-        const acts = evidence === undefined ? spans : read(evidence);
-        return [{ commandClass, spans, live: acts.some((span) => isLive(span, regions)) }];
+        if (evidence === undefined) {
+            return [{ commandClass, spans, live: spans.some((span) => isLive(span, regions)) }];
+        }
+        const acts = read(evidence).filter((act) => isLive(act, regions));
+        const consequence = consequenceOf(acts);
+        return [{ commandClass, spans, live: acts.length > 0, ...(consequence === undefined ? {} : { consequence }) }];
     });
 };
 

@@ -116,7 +116,8 @@ const BROKEN: CommandGuardOptions["judge"] = () => Promise.reject(new Error("No 
 const UNSET: CommandGuardOptions["judge"] = () => Promise.reject(new RoleModelUnsetError("safety-judge"));
 const UNREACHABLE = "The safety judge could not be reached, so this is asked about rather than run unjudged.";
 const NO_MODEL = "No model is set for the safety judge, so this is asked about rather than run unjudged.";
-const WIPE = `This command would ${COMMAND_CLASS_LABELS["system.destructive"]}`;
+const WIPE = "This command would wipe a disk";
+const ROOT_GONE = "This command would delete /";
 
 // Each tier's outcome for one command: whether it ran (its card, where one went up, answered with a yes), the card's title,
 // whether that card asks every time, and the log's row as decision, outcome and answer.
@@ -149,15 +150,15 @@ test.each<[string, Partial<CommandGuardOptions>, string, Decided]>([
     ["the judge watched, unreachable", { judging: "watch", judge: BROKEN }, FORCE_PUSH, { allowed: true, log: ["ask", "allowed"] }],
     // The hard rule: what nothing here undoes is asked about whatever the judge says or whether it runs.
     ["a disk wiped, whatever the judge allows", { judge: always("allow") }, MKFS, { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
-    ["the root removed", { judge: always("allow") }, "rm -rf /", { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
-    ["the root removed by a shell reading it on stdin", { judge: always("allow") }, "cat <<'EOF' | bash\nrm -rf /\nEOF", { allowed: true, title: WIPE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
+    ["the root removed", { judge: always("allow") }, "rm -rf /", { allowed: true, title: ROOT_GONE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
+    ["the root removed by a shell reading it on stdin", { judge: always("allow") }, "cat <<'EOF' | bash\nrm -rf /\nEOF", { allowed: true, title: ROOT_GONE, hard: true, explain: "It does the thing.", log: ["allow", "allowed", "allowed"] }],
     ["a disk wiped, refused by the judge", { judge: always("refuse") }, MKFS, { allowed: false, log: ["refuse", "refused"] }],
     ["a disk wiped, the judge watched and unreachable", { judging: "watch", judge: BROKEN }, MKFS, { allowed: true, title: WIPE, hard: true, explain: UNREACHABLE, log: RAN_ON_A_YES }],
     [
         "another conversation's history removed, the judge off",
         { judging: "off", judge: always("allow") },
         "rm -rf /history/conversations/conv-other",
-        { allowed: true, title: WIPE, hard: true, explain: "The safety judge is turned off, so this was decided by the standing rule alone.", log: ["allow", "allowed", "allowed"] },
+        { allowed: true, title: "This command would delete /history/conversations/conv-other", hard: true, explain: "The safety judge is turned off, so this was decided by the standing rule alone.", log: ["allow", "allowed", "allowed"] },
     ],
     // What comes back with the container, or is only named, is the judge's: 2026-12-22, each raised a card under Comfort.
     ["a volume the nested engine holds", { judge: always("allow") }, "docker compose down -v", { allowed: true, log: ["allow", "allowed"] }],
@@ -458,6 +459,6 @@ describe("a delete under /history with the judge off", () => {
     ])("%s", async (_what, options, target, asked) => {
         const { card, allowed } = await harness({ judging: "off", ...options }).play(`rm -rf ${target}`);
 
-        expect([card?.title, allowed]).toEqual([asked ? WIPE : undefined, true]);
+        expect([card?.title, allowed]).toEqual([asked ? `This command would delete ${target}` : undefined, true]);
     });
 });

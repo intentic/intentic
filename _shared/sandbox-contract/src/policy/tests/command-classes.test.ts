@@ -557,6 +557,23 @@ describe("live", () => {
     });
 });
 
+// 2026-12-31: a card about one folder in /history said it "would wipe a disk, or delete a whole root directory".
+test.each<[command: string, consequence: string | undefined]>([
+    ["rm -rf /history/tmp-iobench; ls /history", "delete /history/tmp-iobench"],
+    ['rm -rf /tmp/x "/history/a"', "delete /history/a"],
+    ["rm -rf /history/a && find /history/b -delete", "delete /history/a and /history/b"],
+    ["rm -rf /history/a /history/b /history/c", "delete /history/a and 2 more"],
+    ['fs.rmSync("/history/a", { recursive: true })', "delete /history/a"],
+    ["mkfs.ext4 /dev/sda1; rm -rf /", "wipe a disk and delete /"],
+    ["echo 'rm -rf /history/a'; rm -rf /history/b", "delete /history/b"],
+    // A path with a space is read in pieces, and naming a piece would name another folder.
+    ['rm -rf "/history/a b"', undefined],
+    [String.raw`rm -rf /history/a\ b`, undefined],
+    ["echo 'rm -rf /history/a'", undefined],
+])("%s would %s", (command, consequence) => {
+    expect(found(command, "system.destructive", "sandbox")?.consequence).toBe(consequence);
+});
+
 // A shell strips quoting before it runs anything, so a command spelled through it is the same command: the same
 // class, just as live, and marked over what was typed.
 test.each<[string, CommandClass, string]>([

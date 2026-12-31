@@ -193,12 +193,12 @@ export const normaliseCommand = (command: string): NormalisedCommand | undefined
     };
 };
 
-type Matcher = (text: string, context: CommandContext) => CommandSpan[];
+type Matcher<Span extends CommandSpan> = (text: string, context: CommandContext) => Span[];
 
 // One matcher over both readings of a command, as written and unquoted, every span over the command's own offsets. The
 // unquoting is done once, however many matchers ask, and the context's file check once per path, though both readings
 // may name it.
-export const readingsOf = (command: string, context: CommandContext): ((read: Matcher) => CommandSpan[]) => {
+export const readingsOf = (command: string, context: CommandContext): (<Span extends CommandSpan>(read: Matcher<Span>) => Span[]) => {
     const unquoted = normaliseCommand(command);
     const asked = new Map<string, boolean | undefined>();
     const holdsSecret = (path: string): boolean | undefined => {
@@ -208,5 +208,5 @@ export const readingsOf = (command: string, context: CommandContext): ((read: Ma
         return asked.get(path);
     };
     const once: CommandContext = { ...context, holdsSecret };
-    return (read) => [...read(command, once), ...(unquoted === undefined ? [] : read(unquoted.text, once).map(unquoted.original))];
+    return (read) => [...read(command, once), ...(unquoted === undefined ? [] : read(unquoted.text, once).map((span) => ({ ...span, ...unquoted.original(span) })))];
 };
