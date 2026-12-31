@@ -126,10 +126,15 @@ export const checksumFor = (sumsText, name) =>
  * Partner Center is through, every call answers 404 "No Product Found", even for a complete draft. */
 export const isUnseenProduct = ({ status, reason } = {}) => status === 404 && /no product found/i.test(reason ?? "");
 
-/** Whether the Store's answer only says that a module is still being processed. While it scans a package it was just
- * handed, the status call answers 200 with this as an error, which is a reason to wait and not a refusal. */
-export const isStillProcessing = ({ status, failures } = {}) =>
-    status === 200 && (failures ?? []).length > 0 && failures.every((failure) => /not in ready status/i.test(failure?.message ?? ""));
+/** Whether a refused status call only says the draft is busy: a package still being scanned, or a submission under
+ * certification. The Store answers both with a 200 that carries them as errors, and both are states, not refusals. */
+export const isBusy = ({ status, failures } = {}) =>
+    status === 200 &&
+    (failures ?? []).length > 0 &&
+    failures.every((failure) => /not in ready status|active submission in-progress/i.test(failure?.message ?? ""));
+
+/** The Store's path for one submission's status. Its answers carry a `pollingUrl` too, but without a leading slash. */
+export const submissionStatusPath = (product, submissionId) => `${product}/submission/${submissionId}/status`;
 
 // --- the run ----------------------------------------------------------------------------------------------------
 
@@ -287,12 +292,12 @@ export const storeCaller = (accessToken, sellerId) => async (method, path, body)
     throw refusal;
 };
 
-/** The draft's state, with a module still being processed read as "not ready yet" (isStillProcessing). */
+/** The draft's state, with a busy one read as "not ready" beside whatever submission the Store names (isBusy). */
 export const statusOf = async (store, product) => {
     try {
         return await store("GET", `${product}/status`);
     } catch (error) {
-        if (!isStillProcessing(error)) {
+        if (!isBusy(error)) {
             throw error;
         }
         return { ...error.responseData, isReady: false };
@@ -467,12 +472,16 @@ const createSubmission = async (store, { product, version }) => {
     }
 };
 
-const submitDraft = async (store, { product, version, dashboardUrl }) => {
+export const submitDraft = async (store, { product, version, dashboardUrl }) => {
     const submission = await createSubmission(store, { product, version });
     const submissionId = submission.submissionId ?? "";
-    const pollingUrl = submission.pollingUrl ?? "";
     console.log(`submitted ${version} to the Microsoft Store: submission ${submissionId}.`);
-    const status = await store("GET", pollingUrl === "" ? `${product}/submission/${submissionId}/status` : pollingUrl);
+    // The submission exists by now, so a status nobody could read is a warning: failing here would report a release
+    // as unsubmitted while the Store is certifying it.
+    const status = await store("GET", submissionStatusPath(product, submissionId)).catch((error) => {
+        console.log(`::warning title=Microsoft Store status not read::${version} was submitted, but its status was not readable (${error.message}).`);
+        return {};
+    });
     if (status.hasFailed === true) {
         throw new Error(
             `the Store reports submission ${submissionId} as failed (${status.publishingStatus ?? "no status"}); ${dashboardUrl} has the detail.`,

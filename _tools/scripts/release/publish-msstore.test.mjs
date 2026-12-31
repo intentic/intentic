@@ -14,6 +14,7 @@ import {
     releaseVersionOf,
     statusOf,
     storeCaller,
+    submitDraft,
     versionOfPackageUrl,
     whatsNewFor,
 } from "./publish-msstore.mjs";
@@ -86,7 +87,7 @@ test("a product the API cannot see before its first submission is told apart fro
     assert.equal(isUnseenProduct(new Error("fetch failed")), false);
 });
 
-test("a package still being scanned is waited for, and any other refusal of the status stops the run", async (t) => {
+test("a package being scanned or a submission in certification is a state, and any other refusal of the status stops the run", async (t) => {
     const answers = (envelope) => t.mock.method(globalThis, "fetch", async () => Response.json(envelope));
     const store = storeCaller("token", "seller");
     const notReady = { code: "error", target: "packages", message: "Package Module is not in Ready Status." };
@@ -97,6 +98,12 @@ test("a package still being scanned is waited for, and any other refusal of the 
     answers({ isSuccess: false, errors: [notReady] });
     assert.deepEqual(await statusOf(store, "/p"), { isReady: false });
 
+    // Verbatim from the run of 1.497.0, while 1.496.0 was in certification.
+    const message = "Product already has One Active Submission In-Progress. SubmissionId: 1152921505702896050";
+    const inFlight = { isReady: false, ongoingSubmissionId: "1152921505702896050" };
+    answers({ isSuccess: false, errors: [{ code: "error", target: "submission", message }], responseData: inFlight });
+    assert.deepEqual(await statusOf(store, "/p"), inFlight);
+
     answers({ isSuccess: false, errors: [notReady, { code: "error", target: "listings", message: "A logo is missing." }] });
     await assert.rejects(statusOf(store, "/p"), /A logo is missing/);
     answers({ isSuccess: false, errors: [] });
@@ -104,6 +111,33 @@ test("a package still being scanned is waited for, and any other refusal of the 
 
     answers({ isSuccess: true, errors: [], responseData: { isReady: true } });
     assert.deepEqual(await statusOf(store, "/p"), { isReady: true });
+});
+
+test("a submission's status is read from the Store's own path, and an unreadable one does not fail the release", async () => {
+    const run = { product: "/submission/v1/product/p", version: "1.496.0", dashboardUrl: "https://example.test" };
+    const calls = [];
+    const store = (status) => async (method, path) => {
+        calls.push(`${method} ${path}`);
+        return method === "POST" ? { submissionId: "7", pollingUrl: "submission/v1/product/p/submission/7/status" } : await status();
+    };
+    await submitDraft(
+        store(async () => ({ publishingStatus: "INPROGRESS" })),
+        run,
+    );
+    assert.deepEqual(calls, ["POST /submission/v1/product/p/submit", "GET /submission/v1/product/p/submission/7/status"]);
+    await submitDraft(
+        store(async () => {
+            throw new Error("fetch failed");
+        }),
+        run,
+    );
+    await assert.rejects(
+        submitDraft(
+            store(async () => ({ hasFailed: true, publishingStatus: "FAILED" })),
+            run,
+        ),
+        /as failed/,
+    );
 });
 
 test("bullets are read from under one heading and stop at the next", () => {
