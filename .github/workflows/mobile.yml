@@ -177,6 +177,10 @@ jobs:
           bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
           :app:assemblePlayRelease :app:assembleDirectRelease :app:assemblePlayDebugAndroidTest
           :baselineprofile:assembleNonMinifiedRelease :benchmark:assembleBench
+      # What only Android's own views can prove, on Robolectric's Android 16 (src/proofs): a recovery key's screen reaches
+      # the person and TalkBack, and no screenshot, agent, other service, intent, log, notification or clipboard.
+      - name: The recovery key's screen is sealed
+        run: bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testDirectDebugUnitTest -Pintentic.proofs
       - uses: ./.github/actions/upload-artifact-retry
         with:
           name: android-validation-apk

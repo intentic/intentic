@@ -9,7 +9,7 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
-import { drawsOsBar, hasSystemSettings, openSystemSettings } from "../../../app/environments/osScreen";
+import { drawsOsBar, openSystemSettings } from "../../../app/environments/osScreen";
 import { SIGN_IN_PATH } from "../sandboxPaths";
 import { joinBar } from "./barPanels";
 
@@ -76,7 +76,7 @@ const toAccount = (): void => emit(`go`, homePath(undefined, page.account()));
                     <Icon name="key" class="shrink-0 text-2xs text-muted" />
                     <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
                 </button>
-                <button v-if="hasSystemSettings()" type="button" :class="ui.menuRow({ size: `md` })" @click="from(() => openSystemSettings())">
+                <button v-if="drawsOsBar()" type="button" :class="ui.menuRow({ size: `md` })" @click="from(() => openSystemSettings())">
                     <Icon name="sliders-h" class="shrink-0 text-2xs text-muted" />
                     <span class="min-w-0 flex-1 truncate">{{ t(`shell.os.systemSettings`) }}</span>
                 </button>

@@ -269,8 +269,8 @@ pub fn in_place_of(things: Vec<Vec<u8>>, was: Vec<Sums>, next: Vec<Sums>) -> Opt
     .Some(out)
 }
 
-/// The usual course of a start: the firmware says that it starts something, draws a line, and names the program; shim, when it
-/// is that, names the kernel. A stick picked from a menu can leave more behind than that, and the disk afterwards does not.
+/// The usual course of a start: the firmware says that it starts something, draws a line, and names shim, which names the kernel.
+/// A stick picked from a menu can leave more behind than that, and the disk afterwards does not.
 pub fn plain_start(programs: Vec<Sums>) -> Vec<u8> {
     let things: Vec<Vec<u8>> = [
         [x for x in std.crypto.sha256(b"Calling EFI Application from Boot Option")]

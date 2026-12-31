@@ -31,7 +31,7 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { desktopApp, openThisComputer } from "../../app/environments/desktop";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
-import { canMakeOwnAgain, makeOwnAgain, useOwnSandbox } from "../../app/environments/presence/ownSandbox";
+import { makeOwnAgain, useOwnSandbox } from "../../app/environments/presence/ownSandbox";
 import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -60,8 +60,6 @@ const finish = computed(() => (unfinished.value === undefined ? undefined : fini
 const add = useRequestAddSandbox();
 const own = useOwnSandbox();
 const making = computed(() => own.value?.making);
-// Its press goes to the app, which an older one does not take from a page.
-const again = canMakeOwnAgain();
 // Read once: the app says it is there before the page loads.
 const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
 </script>
@@ -83,19 +81,18 @@ const inDesktopApp = desktopApp() !== undefined && !inIntenticBrowser();
                 <div v-if="making" class="flex max-w-md flex-col items-center gap-1 text-center" role="alert">
                     <p class="text-sm font-medium text-content">{{ t(`home.firstRun.makingFailed`) }}</p>
                     <p class="text-xs text-muted">{{ making.failed }}</p>
-                    <p v-if="!again" class="text-xs text-muted">{{ t(`home.firstRun.makeAgainThere`) }}</p>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-2">
-                    <Button v-if="making && again" tier="accent" :label="t(`ui.action.tryAgain`)" @click="makeOwnAgain" />
+                    <Button v-if="making" tier="accent" :label="t(`ui.action.tryAgain`)" @click="makeOwnAgain" />
                     <Button
-                        :tier="making && again ? `boring` : `accent`"
+                        :tier="making ? `boring` : `accent`"
                         v-if="unfinished && finish"
                         :as="RouterLink"
                         :to="finish"
                         :label="t(`home.firstRun.finish`, { name: unfinished.name })"
                         data-home-finish
                     />
-                    <Button :label="t(`home.firstRun.create`)" :tier="unfinished || (making && again) ? `boring` : `accent`" data-home-create @click="add">
+                    <Button :label="t(`home.firstRun.create`)" :tier="unfinished || making ? `boring` : `accent`" data-home-create @click="add">
                         <template #icon><Icon name="plus" aria-hidden="true" /></template>
                     </Button>
                     <Button v-if="signedOut" :as="RouterLink" :to="signInAt(HOME_PATH)" :label="t(`home.firstRun.signIn`)" tier="boring">

@@ -23,6 +23,7 @@ import dev.intentic.app.core.SessionState
 import dev.intentic.app.device.PhoneDoor
 import dev.intentic.app.newagent.Ask
 import dev.intentic.app.push.InFront
+import dev.intentic.app.recovery.KeysPress
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
@@ -32,7 +33,7 @@ import dev.intentic.app.web.WebActivity
  * The app on a sandbox where the user's access is assistant only: one place, the conversation with their assistant, and
  * no board, tabs or sandbox tools, which the sandbox would refuse. It is the conversation every other agent has
  * ([ConversationScreen]) under a bar of its own ([AssistantBar]), whose menu leads to what else is theirs: their phone's
- * rules, their agent on this phone ([PhoneDoor]) and their account, and signing out. Back leaves the app.
+ * rules, their agent on this phone ([PhoneDoor]), the recovery keys it keeps, their account, and signing out. Back leaves the app.
  *
  * It also stands in, with nothing in it, for a guest whose sandbox has not yet said which access they have
  * (`Face.UNKNOWN`): a board that turns into a conversation, or the other way round, would be a screen of refusals first.
@@ -112,6 +113,7 @@ class AssistantShell(
             val connect = PhoneDoor.page()
             if (connect != null && snapshot.open != null) WebActivity.open(activity, WebActivity.onSandbox(connect, snapshot.open), agent) else PhoneDoor.settings(activity)
         }
+        if (KeysPress.shown(activity)) menu.row(activity.getString(R.string.recovery_keys_title), R.drawable.glyph_key) { KeysPress.open(activity) }
         val account = activity.getString(R.string.shell_words_account)
         menu.row(account, R.drawable.glyph_user, hint = (snapshot.session as? SessionState.SignedIn)?.content?.email) { WebActivity.open(activity, ACCOUNT, account) }
         menu.row(activity.getString(R.string.shell_words_sign_out), R.drawable.glyph_sign_out) { signOut() }

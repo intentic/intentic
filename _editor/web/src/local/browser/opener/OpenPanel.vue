@@ -12,7 +12,7 @@ import { composingKey, primaryHeld } from "@intentic/ui/keys";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import type { LocalBrowserBeside, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../../app/environments/localHost";
-import { hasSystemSettings, openSystemSettings } from "../../../app/environments/osScreen";
+import { openSystemSettings } from "../../../app/environments/osScreen";
 import SandboxPresenceDot from "../../../components/rail/SandboxPresenceDot.vue";
 import type { PageMarks } from "../../../features/browsers/bookmarks/bookmarkTree";
 import OmniboxRowFace from "../../../features/browsers/omnibox/OmniboxRowFace.vue";
@@ -443,7 +443,7 @@ defineExpose({
                                 <template #icon><Icon name="plus" /></template>
                             </Button>
                             <template v-else-if="section.box?.own">
-                                <Button v-if="hasSystemSettings()" size="small" tier="boring" :label="t(`shared.settings`)" @click="toSettings">
+                                <Button size="small" tier="boring" :label="t(`shared.settings`)" @click="toSettings">
                                     <template #icon><Icon name="cog" /></template>
                                 </Button>
                                 <Button size="small" tier="boring" :label="t(`run.apps.getApps`)" @click="go(getAppsPath(section.box.id))">

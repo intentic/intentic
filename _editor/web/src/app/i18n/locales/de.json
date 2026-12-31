@@ -19021,8 +19021,7 @@
             },
             "making": "Die Sandbox dieses PCs entsteht",
             "makingLine": "Sie öffnet sich hier, sobald sie bereit ist.",
-            "makingFailed": "Die Sandbox dieses PCs ließ sich nicht erstellen",
-            "makeAgainThere": "Öffne einen neuen Tab, um es noch einmal zu versuchen."
+            "makingFailed": "Die Sandbox dieses PCs ließ sich nicht erstellen"
         },
         "view": {
             "back": "Zurück zum Chat",
@@ -20095,5 +20094,32 @@
             "file": "Datei",
             "onPc": "Auf dem PC"
         }
+    },
+    "recoveryKeys": {
+        "title": "Wiederherstellungsschlüssel",
+        "keyOf": "Wiederherstellungsschlüssel von {pc}",
+        "keyOfAPc": "Wiederherstellungsschlüssel eines PCs",
+        "aPc": "Ein PC",
+        "group": "Gruppe {n}: {letters}",
+        "hidden": "Gruppe {n}: verborgen",
+        "keep": "Auf diesem Handy aufbewahren",
+        "kept": "Auf diesem Handy aufbewahrt",
+        "alreadyKept": "Schon auf diesem Handy aufbewahrt",
+        "keptOn": "Aufbewahrt am {date}",
+        "older": "Älterer Schlüssel",
+        "onlyHere": "Nur auf diesem Handy. Mit einem neuen Handy, oder wenn dieses verloren geht, scannen Sie den Code am PC noch einmal.",
+        "show": "Schlüssel zeigen",
+        "hide": "Schlüssel verbergen",
+        "noLock": "Dieses Handy hat keine Displaysperre: Wer es in der Hand hat, kann diesen Schlüssel sehen.",
+        "remove": "Von diesem Handy entfernen",
+        "removeTitle": "Diesen Wiederherstellungsschlüssel entfernen?",
+        "removeLoses": "Dieses Handy hat ihn dann nicht mehr. Kann der PC sein Laufwerk einmal nicht von selbst entsperren, öffnen sich seine Dateien nur mit diesem Schlüssel.",
+        "removeConfirm": "Entfernen",
+        "noLink": "Dieser Link enthält keinen Wiederherstellungsschlüssel",
+        "groupWrong": "Gruppe {n} passt nicht. Scannen Sie den Code auf dem Bildschirm des PCs noch einmal.",
+        "scanAgain": "Scannen Sie den Code auf dem Bildschirm des PCs noch einmal.",
+        "none": "Keine Wiederherstellungsschlüssel auf diesem Handy",
+        "noneHow": "Scannen Sie den Code, den ein PC mit Intentic OS neben seinem Wiederherstellungsschlüssel zeigt, mit der Kamera dieses Handys.",
+        "unreadable": "Die hier aufbewahrten Wiederherstellungsschlüssel lassen sich auf diesem Handy nicht mehr öffnen. Scannen Sie den Code jedes PCs noch einmal."
     }
 }

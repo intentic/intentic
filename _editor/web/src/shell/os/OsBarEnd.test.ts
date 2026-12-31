@@ -137,9 +137,10 @@ it(`has the private tabs a press away while there are any, and the way back in t
 
 describe(`the machine's end of the bar`, () => {
     const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
+    const bare = { network: wifi, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false };
     const running = async () => {
         const { place } = await mount();
-        const status = { network: wifi, sound: { volume: 40, muted: false, output: null }, power: null, updateStaged: false };
+        const status = { ...bare, sound: { volume: 40, muted: false, output: null } };
         window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: status }));
         await nextTick();
         const sign = (id: string) => place.querySelector<HTMLElement>(`[data-os-sign="${id}"]`);
@@ -156,7 +157,7 @@ describe(`the machine's end of the bar`, () => {
         expect(marks.map((mark) => mark.dataset[`osSign`] ?? `tab`)).toEqual([`tab`, `network`, `sound`, `power`]);
         app?.unmount();
         const other = await mount({ ...state, screen: false });
-        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { network: wifi, sound: null, power: null, updateStaged: false } }));
+        window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: bare }));
         await nextTick();
         expect(other.place.querySelector(`[data-os-sign]`)).toBeNull();
     });
@@ -179,7 +180,6 @@ describe(`the machine's end of the bar`, () => {
     });
 
     it(`has the power's panel one press away on a machine with no battery, its settings' way at its foot`, async () => {
-        window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osScreen: true, osShell: true, osSettings: true };
         const { sign, panel } = await running();
         expect(sign(`power`)?.getAttribute(`aria-label`)).toBe(`Power`);
         sign(`power`)?.click();
@@ -190,9 +190,7 @@ describe(`the machine's end of the bar`, () => {
     it(`keeps the brightness's panel up as its slider reaches the end, and lets its sign go with the panel`, async () => {
         const { place, sign, panel } = await running();
         const say = async (brightness: number): Promise<void> => {
-            window.dispatchEvent(
-                new CustomEvent(`intentic-os-status`, { detail: { network: wifi, sound: null, power: null, updateStaged: false, brightness } }),
-            );
+            window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { ...bare, brightness } }));
             await nextTick();
         };
         await say(100);

@@ -9,8 +9,6 @@ const RECOVERY: str = "/var/lib/os/recovery-key"
 const BACKUPS: str = "/var/lib/os/backup-key"
 /// There once somebody typed a group of the key back from where they keep it, with the key off the screen (paper.blood).
 const KEY_KEPT: str = "/var/lib/os/recovery-key-kept"
-/// There once somebody pressed Enter at the key's screen, which was also the only way away from it: it says nothing.
-const SAID_ON_PAPER: str = "/var/lib/os/recovery-key-on-paper"
 /// There while the disk waits for somebody to type what opens it.
 pub const LOCKED: str = "/run/os/locked"
 const BY_HAND: str = "/run/os/opened-by-hand"
@@ -89,7 +87,7 @@ priv fn by_hand(node: str, l: Luks) needs { Kernel } {
     let secret_words = false
     for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { secret_words = true } }
     let _ = try save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644)
-    if !secret_words { ask_for_key(recovery_groups(l)); return () }
+    if !secret_words { ask_for_key(); return () }
     let c = console_at("/dev/tty1")
     hide_typing(c.tty, true)
     c.clear()
@@ -105,9 +103,9 @@ priv fn by_hand(node: str, l: Luks) needs { Kernel } {
         let words = typed_line(c.tty) ?? ""
         if words == "" { continue }
         c.put("\n")
-        // A key of today with a group typed wrong is no passphrase either: which group it is helps more.
+        // A key with a group typed wrong is no passphrase either: which group it is helps more.
         let letters = key_letters(words) ?? ""
-        let off: Option<u64> = if letters.len() == KEY_GROUPS * 5 { wrong_group(letters, KEY_GROUPS) } else { .None }
+        let off: Option<u64> = if letters.len() == KEY_LETTERS { wrong_group(letters) } else { .None }
         if off is .Some(g) { c.say_filled("console.locked.groupWrong", [("n", "$g")]) } else {
             if open_by_words(words) is .Some(why) {
                 if why == NOT_THAT { c.say("console.locked.wrong") } else { c.say_filled("console.failed", [("why", why)]) }
@@ -221,7 +219,7 @@ pub fn paper_key() -> Option<str> needs { Kernel } {
     for file in [RECOVERY, BACKUPS] { if there_is(file) { return recovery_typed(read_text(file)?) } }
     let key = key_in_groups(random(KEY_BYTES))
     // What is kept is another one, if any is.
-    for gone in [KEY_KEPT, SAID_ON_PAPER] { unlink(gone) catch { std.os.Errno { code } => { if code != ENOENT { return .None } } } }
+    unlink(KEY_KEPT) catch { std.os.Errno { code } => { if code != ENOENT { return .None } } }
     try { save_file(BACKUPS, key, 0o600)?; sync_disk_of("/var/lib/os")? } catch { std.os.Errno { .. } => return .None }
     .Some(key)
 }

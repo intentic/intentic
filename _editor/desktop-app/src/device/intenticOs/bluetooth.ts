@@ -67,8 +67,8 @@ export const loadBluetooth = async (): Promise<void> => {
 
 let heard: string | undefined;
 /** The bar heard something connect or go, or the switch: read again where the list is held. */
-export const hearBluetooth = (reading: IntenticOsBarBluetooth | null | undefined): void => {
-    const said = JSON.stringify(reading ?? null);
+export const hearBluetooth = (reading: IntenticOsBarBluetooth | null): void => {
+    const said = JSON.stringify(reading);
     const news = heard !== undefined && heard !== said;
     heard = said;
     if (news && bluetooth.value !== undefined) {

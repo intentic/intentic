@@ -19021,8 +19021,7 @@
             },
             "making": "Powstaje sandbox tego komputera",
             "makingLine": "Otworzy się tutaj, gdy będzie gotowy.",
-            "makingFailed": "Nie udało się utworzyć sandboxa tego komputera",
-            "makeAgainThere": "Otwórz nową kartę, aby spróbować ponownie."
+            "makingFailed": "Nie udało się utworzyć sandboxa tego komputera"
         },
         "view": {
             "back": "Wróć do czatu",
@@ -20095,5 +20094,32 @@
             "file": "plik",
             "onPc": "Na komputerze"
         }
+    },
+    "recoveryKeys": {
+        "title": "Klucze odzyskiwania",
+        "keyOf": "Klucz odzyskiwania komputera {pc}",
+        "keyOfAPc": "Klucz odzyskiwania komputera",
+        "aPc": "Komputer",
+        "group": "Grupa {n}: {letters}",
+        "hidden": "Grupa {n}: ukryta",
+        "keep": "Zachowaj na tym telefonie",
+        "kept": "Zachowany na tym telefonie",
+        "alreadyKept": "Już zachowany na tym telefonie",
+        "keptOn": "Zachowany {date}",
+        "older": "Starszy klucz",
+        "onlyHere": "Tylko na tym telefonie. Na nowym telefonie, albo gdy ten zginie, zeskanuj kod z komputera jeszcze raz.",
+        "show": "Pokaż klucz",
+        "hide": "Ukryj klucz",
+        "noLock": "Ten telefon nie ma blokady ekranu, więc każdy, kto go trzyma, może zobaczyć ten klucz.",
+        "remove": "Usuń z tego telefonu",
+        "removeTitle": "Usunąć ten klucz odzyskiwania?",
+        "removeLoses": "Ten telefon nie będzie go już miał. Jeśli ten komputer kiedyś nie odblokuje sam dysku, jego pliki otworzy tylko ten klucz.",
+        "removeConfirm": "Usuń",
+        "noLink": "Ten link nie zawiera klucza odzyskiwania",
+        "groupWrong": "Grupa {n} się nie zgadza. Zeskanuj jeszcze raz kod z ekranu komputera.",
+        "scanAgain": "Zeskanuj jeszcze raz kod z ekranu komputera.",
+        "none": "Brak kluczy odzyskiwania na tym telefonie",
+        "noneHow": "Zeskanuj aparatem tego telefonu kod, który komputer z Intentic OS pokazuje obok swojego klucza odzyskiwania.",
+        "unreadable": "Kluczy odzyskiwania zachowanych tutaj nie da się już otworzyć na tym telefonie. Zeskanuj jeszcze raz kod każdego komputera."
     }
 }

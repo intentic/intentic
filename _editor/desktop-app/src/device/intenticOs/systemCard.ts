@@ -16,7 +16,7 @@ export type OsWaiting = `update` | `rollback`;
 /** The version that failed its checks on this computer, after which it went back to the one before (ic's
  * update_trial.blood): ic never installs it again, and says so until a newer version has started well. */
 export const failedUpdateOf = (status: IntenticOsStatus): { readonly version: string | undefined } | undefined =>
-    status.failedUpdate === undefined || status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
+    status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
 
 /** A queued rollback outranks a staged image: the previous system starts next. */
 export const waitingOf = (status: IntenticOsStatus): OsWaiting | undefined => {
@@ -122,7 +122,7 @@ export const checkSaidOf = (check: IntenticOsUpdateCheck | undefined, status: In
         return undefined;
     }
     if (!check.available) {
-        return check.failed === undefined || check.failed === null ? { kind: `current` } : { kind: `failed`, version: check.failed.version ?? undefined };
+        return check.failed === null ? { kind: `current` } : { kind: `failed`, version: check.failed.version ?? undefined };
     }
     if (status.staged !== null && (check.version === null || check.version === status.staged.version)) {
         return { kind: `waiting` };

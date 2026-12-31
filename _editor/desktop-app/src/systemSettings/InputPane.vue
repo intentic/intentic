@@ -108,7 +108,7 @@ const slid = (device: IntenticOsPointerDevice, event: Event): void => {
         </RowGroup>
 
         <SettingFailure v-model="pointerError" :title="t(`desktop.os.pointer.didntChange`)" />
-        <RowGroup v-if="pointer?.highVisibility !== undefined">
+        <RowGroup v-if="pointer !== undefined">
             <Row as="label" :title="t(`desktop.os.pointer.highVisibility`)">
                 <template #control>
                     <ToggleSwitch class="ui-switch-sm" :model-value="pointer.highVisibility" @update:model-value="setHighVisibility" />

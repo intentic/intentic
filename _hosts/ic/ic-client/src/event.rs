@@ -226,7 +226,7 @@ impl Line {
 }
 
 /// A plain line's event. The install scripts and `intentic-machine` write only plain lines into the same stream, and so
-/// does an `ic` from before the events (Intentic OS's own updates with the system). A stop is not read here: it spans
+/// does an `ic` from before the events. A stop is not read here: it spans
 /// lines, and [`crate::StopReader`] takes it.
 fn from_plain(line: &str) -> Option<Event> {
     if let Some(rest) = line.strip_prefix("intentic: [") {

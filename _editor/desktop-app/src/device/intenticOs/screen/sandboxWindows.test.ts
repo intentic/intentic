@@ -2,15 +2,29 @@ import { windowRowsOf } from "./sandboxWindows";
 
 // Which sandboxes may open windows, from `ic os screen status` and the names the app knows this computer's sandboxes by.
 type Status = Parameters<typeof windowRowsOf>[0];
-const status = (...sandboxes: Status[`sandboxes`][number][]): Status => ({ available: true, reason: null, sandboxes });
-const rowOf = (sandbox: Status[`sandboxes`][number]) => windowRowsOf(status(sandbox), [])[0];
+type Row = Status[`sandboxes`][number];
+const row = (slug: string, more: Partial<Row>): Row => ({
+    slug,
+    allowed: true,
+    trusted: false,
+    controllers: false,
+    kvm: false,
+    socket: false,
+    own: false,
+    gpuMemory: null,
+    ...more,
+});
+const status = (...sandboxes: Row[]): Status => ({
+    available: true,
+    reason: null,
+    sandboxes,
+    gpuMemory: { available: false, reason: null, regions: [] },
+});
+const rowOf = (sandbox: Row) => windowRowsOf(status(sandbox), [])[0];
 
 it(`lists every sandbox ic lists, by the app's name for it else its slug, in name order`, () => {
     const rows = windowRowsOf(
-        status(
-            { slug: `work`, allowed: true, trusted: true, controllers: true, kvm: false, socket: true },
-            { slug: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, socket: false, own: true },
-        ),
+        status(row(`work`, { trusted: true, controllers: true, socket: true }), row(`lab`, { allowed: false, kvm: true, own: true })),
         [
             { slug: `work`, name: `Website` },
             { slug: `lab`, name: `  ` },
@@ -23,9 +37,8 @@ it(`lists every sandbox ic lists, by the app's name for it else its slug, in nam
     ]);
 });
 
-it(`shows trust only where windows are allowed, a device grant always, and grants nothing an older ic does not say`, () => {
-    expect(rowOf({ slug: `gone`, allowed: false, trusted: true, socket: false })).toMatchObject({ trusted: false });
+it(`shows trust only where windows are allowed, and a device grant always`, () => {
+    expect(rowOf(row(`gone`, { allowed: false, trusted: true }))).toMatchObject({ trusted: false });
     // A device grant that is on is never hidden, whether or not the sandbox may show windows.
-    expect(rowOf({ slug: `games`, allowed: false, controllers: true, kvm: true, socket: false })).toMatchObject({ controllers: true, kvm: true });
-    expect(rowOf({ slug: `work`, allowed: true, socket: true })).toMatchObject({ trusted: false, controllers: false, kvm: false });
+    expect(rowOf(row(`games`, { allowed: false, controllers: true, kvm: true }))).toMatchObject({ controllers: true, kvm: true });
 });

@@ -2,8 +2,8 @@
 namespace ic.os.screen
 
 /// One row per sandbox on the machine: whether it may draw (`allowed`), whether they trust it with their own apps, the
-/// devices they hand it ([[ic.os.devices]], so System settings' one read of them shows those switches too), and whether it
-/// has a live socket now, which `socket` answers. `own` is said of the machine's own ([[ic.os.own_sandbox]]) alone.
+/// devices they hand it ([[ic.os.devices]], so System settings' one read of them shows those switches too), whether it has a
+/// live socket now, which `socket` answers, and whether it is the machine's own ([[ic.os.own_sandbox]]).
 fn rows(
     seen: [ic.sandbox.listing.Seen],
     grants: Grants,
@@ -14,16 +14,15 @@ fn rows(
     let rows: Vec<std.json.Value> = []
     for one in seen {
         let allowed = grants.draws(one.slug)
-        let row: Vec<(str, std.json.Value)> = [
+        rows.push(ic.json.object([
             ("slug", ic.json.str(one.slug)),
             ("allowed", ic.json.bool(allowed)),
             ("trusted", ic.json.bool(grants.trusted.contains(one.slug))),
             ("controllers", ic.json.bool(devices.controllers.contains(one.slug))),
             ("kvm", ic.json.bool(devices.kvm.contains(one.slug))),
             ("socket", ic.json.bool(one.running && allowed && socket(one.slug))),
-        ]
-        if own is .Some(its) && its == one.slug { row.push(("own", ic.json.bool(true))) }
-        rows.push(ic.json.object(row))
+            ("own", ic.json.bool(own == .Some(one.slug.clone()))),
+        ]))
     }
     rows
 }

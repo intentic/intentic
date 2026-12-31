@@ -19021,8 +19021,7 @@
             },
             "making": "Creando el sandbox de este PC",
             "makingLine": "Se abrirá aquí en cuanto esté listo.",
-            "makingFailed": "No se pudo crear el sandbox de este PC",
-            "makeAgainThere": "Abre una pestaña nueva para volver a intentarlo."
+            "makingFailed": "No se pudo crear el sandbox de este PC"
         },
         "view": {
             "back": "Volver al chat",
@@ -20095,5 +20094,32 @@
             "file": "archivo",
             "onPc": "En el PC"
         }
+    },
+    "recoveryKeys": {
+        "title": "Claves de recuperación",
+        "keyOf": "Clave de recuperación de {pc}",
+        "keyOfAPc": "Clave de recuperación de un PC",
+        "aPc": "Un PC",
+        "group": "Grupo {n}: {letters}",
+        "hidden": "Grupo {n}: oculto",
+        "keep": "Guardar en este móvil",
+        "kept": "Guardada en este móvil",
+        "alreadyKept": "Ya guardada en este móvil",
+        "keptOn": "Guardada el {date}",
+        "older": "Clave anterior",
+        "onlyHere": "Solo en este móvil. Si lo pierdes o cambias de móvil, vuelve a escanear el código del PC.",
+        "show": "Mostrar la clave",
+        "hide": "Ocultar la clave",
+        "noLock": "Este móvil no tiene bloqueo de pantalla, así que cualquiera que lo tenga puede ver esta clave.",
+        "remove": "Quitar de este móvil",
+        "removeTitle": "¿Quitar esta clave de recuperación?",
+        "removeLoses": "Este móvil ya no la tendrá. Si ese PC alguna vez no puede desbloquear su disco por sí solo, sus archivos solo se abren con esta clave.",
+        "removeConfirm": "Quitar",
+        "noLink": "Este enlace no contiene ninguna clave de recuperación",
+        "groupWrong": "El grupo {n} no coincide. Vuelve a escanear el código de la pantalla del PC.",
+        "scanAgain": "Vuelve a escanear el código de la pantalla del PC.",
+        "none": "No hay claves de recuperación en este móvil",
+        "noneHow": "Escanea con la cámara de este móvil el código que un PC con Intentic OS muestra junto a su clave de recuperación.",
+        "unreadable": "Las claves de recuperación guardadas aquí ya no se pueden abrir en este móvil. Vuelve a escanear el código de cada PC."
     }
 }

@@ -1,17 +1,19 @@
 namespace base
 
-const PAPER: str = "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv"
+/// A recovery key once it is stretched, and another one's: that takes a second, and is done once below.
+const STRETCHED: str = "a recovery key, stretched slowly"
+const ANOTHER_KEY: str = "another PC's key, stretched too.."
 
 priv fn a_label() -> Label { Label { from: "ThinkPad X1", at: 1798540800000, system: "2026.12.29.1200", salt: b64(zeros(32)) } }
 
-priv fn sealed_with(paper: str, l: Label, place: u64, last: bool, plain: [u8]) -> Vec<u8> {
-    let .Some(s) = sealer(paper, l.salt, std.bytes.of_str(label_text(l))) else { return [] }
+priv fn sealed_with(slow: str, l: Label, place: u64, last: bool, plain: [u8]) -> Vec<u8> {
+    let .Some(s) = sealer_from(std.bytes.of_str(slow), l.salt, std.bytes.of_str(label_text(l))) else { return [] }
     let .Some(sealed) = sealed_piece(s, place, last, plain) else { return [] }
     copied(sealed.view_of())
 }
 
-priv fn opened_with(paper: str, l: Label, place: u64, last: bool, sealed: [u8]) -> Option<str> {
-    let s = sealer(paper, l.salt, std.bytes.of_str(label_text(l)))?
+priv fn opened_with(slow: str, l: Label, place: u64, last: bool, sealed: [u8]) -> Option<str> {
+    let s = sealer_from(std.bytes.of_str(slow), l.salt, std.bytes.of_str(label_text(l)))?
     let plain = opened_piece(s, place, last, sealed)?
     .Some(plain.to_str() ?? "")
 }
@@ -27,32 +29,33 @@ test "a backup says whose it is, and no other file is taken for one" {
 
 test "a piece opens in its own place of its own backup, with the right key" {
     let l = a_label()
-    let sealed = sealed_with(PAPER, l, 3, false, std.bytes.of_str("a sign-in"))
+    let sealed = sealed_with(STRETCHED, l, 3, false, std.bytes.of_str("a sign-in"))
     assert piece_head(sealed) == .Some((25, false))
     let body = sealed[4..sealed.len()]
-    assert opened_with(PAPER, l, 3, false, body) == .Some("a sign-in")
-    assert opened_with(PAPER, l, 4, false, body) is .None && opened_with(PAPER, l, 3, true, body) is .None
+    assert opened_with(STRETCHED, l, 3, false, body) == .Some("a sign-in")
+    assert opened_with(STRETCHED, l, 4, false, body) is .None && opened_with(STRETCHED, l, 3, true, body) is .None
     let turned = copied(body)
     turned[2] = turned[2] ^ 1
-    assert opened_with(PAPER, l, 3, false, turned) is .None && opened_with(PAPER, l, 3, false, body[0..body.len - 1]) is .None
-    assert opened_with(PAPER.replace("v", "c"), l, 3, false, body) is .None
+    assert opened_with(STRETCHED, l, 3, false, turned) is .None && opened_with(STRETCHED, l, 3, false, body[0..body.len - 1]) is .None
+    assert opened_with(ANOTHER_KEY, l, 3, false, body) is .None
     let (other, salted) = (a_label(), a_label())
     other.from = "Another"
     salted.salt = b64([1u8 for _ in 0..32])
-    assert opened_with(PAPER, other, 3, false, body) is .None && opened_with(PAPER, salted, 3, false, body) is .None
+    assert opened_with(STRETCHED, other, 3, false, body) is .None && opened_with(STRETCHED, salted, 3, false, body) is .None
 }
 
-test "a key of today is stretched like a passphrase before it seals, and one of before is not" {
+test "a recovery key is stretched like a passphrase before it seals" {
     // Worked out with argon2-cffi and cryptography from the same label.
-    let today = sealed_with("RLKIK-JBBDN-RLBNC-NTRLI-VLRDL", a_label(), 3, false, std.bytes.of_str("a sign-in"))
-    assert hex(today[4..today.len()]) == "ff74e5ca7e37d214ce7e90d30958d8b086ec7fa86caed67aab"
-    let before = sealed_with(PAPER, a_label(), 3, false, std.bytes.of_str("a sign-in"))
-    assert hex(before[4..before.len()]) == "221055b4aa0abddfdca81cadc31b40135e6b7333065837a796"
+    let l = a_label()
+    let .Some(s) = sealer("RLKIK-JBBDN-RLBNC-NTRLI-VLRDL", l.salt, std.bytes.of_str(label_text(l))) else { assert false; return () }
+    let .Some(piece) = sealed_piece(s, 3, false, std.bytes.of_str("a sign-in")) else { assert false; return () }
+    let sealed = piece.view_of()
+    assert hex(sealed[4..sealed.len]) == "ff74e5ca7e37d214ce7e90d30958d8b086ec7fa86caed67aab"
 }
 
 test "a piece says how long it is, and that it is the last" {
-    assert piece_head(sealed_with(PAPER, a_label(), 0, true, [])) == .Some((16, true))
-    assert piece_head(sealed_with(PAPER, a_label(), 0, false, zeros(VAULT_PIECE))) == .Some((VAULT_PIECE + 16, false))
+    assert piece_head(sealed_with(STRETCHED, a_label(), 0, true, [])) == .Some((16, true))
+    assert piece_head(sealed_with(STRETCHED, a_label(), 0, false, zeros(VAULT_PIECE))) == .Some((VAULT_PIECE + 16, false))
     for wrong in [[0u8, 0, 0, 15], [0u8, 1, 0, 17], [0x7fu8, 255, 255, 255]] { assert piece_head(wrong) is .None }
 }
 

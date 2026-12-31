@@ -16,7 +16,7 @@ export const KEYRING_HOME = "keyring";
 const SYSTEM_DOOR = "/run/os/passwords.sock";
 export const SYSTEM_KEYRING = "/usr/bin/intentic-keyring";
 
-/** Whether this computer's system keeps the passwords itself. An Intentic OS from before it could has no such program. */
+/** Whether this computer's system keeps the passwords itself. The server edition has no such program. */
 export const keptBySystem = (has: (path: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform): boolean =>
     platform === "linux" && has(INTENTIC_OS_RELEASE_PATH) && has(SYSTEM_KEYRING);
 

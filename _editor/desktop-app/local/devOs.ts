@@ -291,7 +291,6 @@ export const installDevOs = (bar: boolean): void => {
         update: null,
         osScreen: true,
         osShell: bar,
-        osSettings: true,
         frameless: true,
     };
     window.navigation.addEventListener(`navigate`, (event) => {

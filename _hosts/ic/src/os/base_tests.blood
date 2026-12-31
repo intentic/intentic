@@ -14,7 +14,7 @@ fn standing(slots: [(str, str, str, bool, bool)], waiting: str) -> base.StatusRe
     }
     base.StatusReply {
         release: released("1.0"), booted: "aa", slots: held, image: "/dev/dm-0", blocks: 0, trial: false, installed: true,
-        guard: "chip", keyOnPaper: true, locked: false, installing: .None, failed: "", waiting: waiting.clone(), secureBoot: true, upMs: 1,
+        guard: "chip", keyKept: true, locked: false, installing: .None, failed: "", waiting: waiting.clone(), secureBoot: true, upMs: 1,
     }
 }
 

@@ -42,7 +42,7 @@ the disk under test, and `host`, its address; without one, or when it moved, the
 With `card`, its name among the devices of the sandbox this runs in, the system on its disk is also reached through the
 connection it keeps to that sandbox, wherever the two are.
 """
-import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, re, shlex, shutil, subprocess, sys, tarfile, time
+import argparse, datetime, hashlib, io, ipaddress, json, os, pathlib, re, shlex, shutil, subprocess, sys, tarfile, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path("/work/.intentic/local/metal")
@@ -254,14 +254,16 @@ def sums(path):
     return h.hexdigest(), n
 
 
+BOOT = 64 << 20
+
+
 def image(folder):
     folder = pathlib.Path(folder)
     offer = json.loads((folder / "release.json").read_text())
     kernel, root = sums(folder / "kernel.efi"), sums(folder / "root.img")
     if kernel[0] != offer["kernelSha256"] or root[1] != offer["rootBytes"]:
         raise Wrong(f"{folder} is not one image: its parts do not belong together")
-    h = offer["rootHash"]
-    return folder, offer, kernel[0], root, f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+    return folder, offer, root
 
 
 def send(pc, file, command):
@@ -470,9 +472,6 @@ def cmd_enroll(pc, a):
 
 def enrolled(pc, hand_over=False):
     """Sees the system on the disk connect itself, with what an install brought or with what it is handed now."""
-    if pc.run("test -x /usr/lib/os/enroll && echo yes || true") != "yes":
-        say("the system on the disk is from before one could connect itself: `update` it, and run this again")
-        return
     if hand_over:
         pc.run("umask 077; mkdir -p /var/lib/os/stick; cat > /var/lib/os/stick/enroll.json; setsid /usr/lib/os/enroll > /var/log/os/enroll.log 2>&1 < /dev/null &", pc.enroll.read_bytes())
     until = time.time() + 300
@@ -485,8 +484,19 @@ def enrolled(pc, hand_over=False):
     say("it connected itself to its sandbox")
 
 
+def put_stick(pc, folder, offer, root):
+    """The two partitions of the image's own stick (../image/assemble.sh): a kernel looks its root up by the partition's id."""
+    with tempfile.NamedTemporaryFile() as boot, open(folder / "disk.img", "rb") as disk:
+        disk.seek(1 << 20)
+        boot.write(disk.read(BOOT))
+        boot.flush()
+        send(pc, boot.name, f"bash /run/rescue/box.sh put-boot {sums(boot.name)[0]} {BOOT}")
+    h = offer["rootHash"][32:]
+    send(pc, folder / "root.img", f"bash /run/rescue/box.sh put-root {root[0]} {root[1]} {h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}")
+
+
 def cmd_install(pc, a):
-    folder, offer, kernel, root, part = image(a.image)
+    folder, offer, root = image(a.image)
     version = offer["release"]["version"]
     d = pc.disk()
     # Before anything happens to the PC, which may be in use.
@@ -499,11 +509,9 @@ def cmd_install(pc, a):
         say(f"what was on the stick from before is in {records}")
     say(f"sending {version} ({root[1] >> 20} MB) to the stick")
     pc.box("no-use")
-    pc.box("put-kernel", kernel, send=(folder / "kernel.efi").read_bytes(), timeout=600)
-    send(pc, folder / "root.img", f"bash /run/rescue/box.sh put-root {root[0]} {part} {root[1]}")
+    put_stick(pc, folder, offer, root)
     if pc.enroll.exists():
         pc.box("put-enroll", send=pc.enroll.read_bytes())
-    pc.box("hide-disk", d)
     pc.box("job", 900, send=f"""
 set -e
 name=
@@ -527,7 +535,6 @@ os status
         raise Wrong(f"{version} was not installed" + (": " + text(last / "log.txt")[-600:] if last else ""))
     key = json.loads(text(last / "install.json").splitlines()[0])["Installed"]["recovery"]
     pc.save(recovery=key, installed=version)
-    pc.box("hide-root")
     pc.box("tidy")
     say(f"{version} is on the disk")
     cmd_start(pc, a)
@@ -568,7 +575,7 @@ def hold(pc, start):
 
 
 def cmd_update(pc, a):
-    folder, offer, kernel, root, _ = image(a.image)
+    folder, offer, root = image(a.image)
     version = offer["release"]["version"]
     pc.disk()
     if (pc.who() or (pc.find() and pc.who()) or [""])[0] == "rescue":
@@ -674,8 +681,7 @@ exit $bad
 
 def cmd_check(pc, a):
     pc.need("target")
-    # What it counts of its own use goes to the sandbox it is connected to: it is one of ours. A system from before
-    # 2026-12-28 has no such setting.
+    # What it counts of its own use goes to the sandbox it is connected to: it is one of ours.
     pc.run("HOME=/var/home/intentic su -s /bin/sh intentic -c 'ic os telemetry set send'", check=False)
     r = subprocess.run([*pc.ssh(), "bash -s"], input=CHECKS.encode(), capture_output=True, timeout=400)
     print(r.stdout.decode(errors="replace").strip())

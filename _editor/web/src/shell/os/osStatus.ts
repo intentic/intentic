@@ -55,8 +55,8 @@ const FULL_BRIGHTNESS = 100;
 /**
  * What the corner draws, left to right: a staged update, the network, Bluetooth, the sound, the brightness, the battery, and
  * last the power, on every machine, since restarting it must not take knowing where its settings are (2026-12-30, the owner,
- * at a PC: "I don't know how to restart it except power button"). A part the machine did not say (an older ic, no battery,
- * no adapter) is left out rather than guessed, and so is one with nothing to say (2026-12-27, the owner): Bluetooth switched
+ * at a PC: "I don't know how to restart it except power button"). A part the machine did not say (no battery, no adapter,
+ * a read that failed) is left out rather than guessed, and so is one with nothing to say (2026-12-27, the owner): Bluetooth switched
  * off, the brightness at its full. System settings has both. The one whose panel is up (`open`) stays while it is, since the
  * panel hangs under it: a slider pushed to its end, or a switch turned off, must not take away the panel it is in. Pure.
  */
@@ -78,7 +78,7 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open
             signs.push({ id: `network`, icon: `wifi`, label: words.wifi(network.name) });
         }
     }
-    if (bluetooth && (bluetooth.enabled || open === `bluetooth`)) {
+    if (bluetooth !== null && (bluetooth.enabled || open === `bluetooth`)) {
         const running = bluetooth.connected.some((device) => device.battery !== null && device.battery <= BATTERY_LOW);
         signs.push({
             id: `bluetooth`,
@@ -91,7 +91,7 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open
         const silent = sound.muted || sound.volume === 0;
         signs.push({ id: `sound`, icon: silent ? `volume-off` : `volume-up`, label: sound.muted ? words.muted : words.volume(sound.volume) });
     }
-    if (typeof brightness === `number` && (brightness < FULL_BRIGHTNESS || open === `brightness`)) {
+    if (brightness !== null && (brightness < FULL_BRIGHTNESS || open === `brightness`)) {
         signs.push({ id: `brightness`, icon: `sun`, label: words.brightness(brightness) });
     }
     if (power !== null && power.battery && power.percent !== null) {

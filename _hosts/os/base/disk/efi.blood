@@ -7,7 +7,6 @@ namespace base
 
 const VARS: str = "/sys/firmware/efi/efivars"
 const GLOBAL: str = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
-const SHIM_VARS: str = "605dab50-e046-4300-abb6-3dd810dd8b23"
 
 pub struct BootEntry { id: u64, title: str, partition: str, file: str }
 
@@ -53,9 +52,6 @@ pub fn secure_boot() -> bool needs { Kernel } {
     let setup = match efi_get("SetupMode") { .Some(v) => v.len() > 0 && v[0] == 1, .None => false }
     on && !setup
 }
-
-/// Whether the firmware started `shim`, and that us (slots.blood). It leaves word of what it trusts, for this start alone.
-pub fn by_shim() -> bool needs { Kernel } { exists("$VARS/MokListRT-$SHIM_VARS") || exists("$VARS/SbatLevelRT-$SHIM_VARS") }
 
 pub fn boot_order() -> Vec<u64> needs { Kernel } {
     let out: Vec<u64> = []
@@ -162,16 +158,6 @@ pub fn add_boot_entry(title: str, number: u64, first: u64, blocks: u64, partitio
     // A firmware goes over what was written to it at its next start, so what is right already is left alone.
     if !found || !same_entry(efi_get(entry_name(id)) ?? [], want) { efi_set(entry_name(id), want)? }
     id
-}
-
-/// Takes the entries that start this file from this partition out of the firmware's menu.
-pub fn drop_boot_entry(partition: str, file: str) needs { Kernel } fails { std.os.Errno } {
-    for e in boot_entries() {
-        if e.partition != partition || !same_file(e.file, file) { continue }
-        let order = boot_order()
-        if order.contains(e.id) { set_boot_order([id for id in order if id != e.id])? }
-        efi_unset(entry_name(e.id))
-    }
 }
 
 /// Some firmwares write our entries anew in capitals. To them and to the file system it is the same file.

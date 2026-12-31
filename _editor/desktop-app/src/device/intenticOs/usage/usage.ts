@@ -2,7 +2,7 @@ import type { IntenticOsTelemetry, IntenticOsUsage } from "@intentic/sandbox-con
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, type ShallowRef } from "vue";
 import { osTelemetryCapture, osTelemetrySet, osTelemetryShow } from "../../../osSettings";
-import { absent, readInto } from "../reading";
+import { readInto } from "../reading";
 import { agreed } from "../system";
 
 // WHAT USES THIS COMPUTER (src-tauri/src/os_settings/usage.rs runs `ic os telemetry`), as System settings' Usage section
@@ -36,19 +36,7 @@ const read = async (of: Span): Promise<void> => {
     const { ms, steps } = SPANS[of];
     const into = answers[of];
     const before = into.value;
-    await readInto(
-        `usage`,
-        async () => {
-            const answer = await osTelemetryShow(Date.now() - ms, steps);
-            // A system that had figures a moment ago still keeps them: its base is starting again, say.
-            if (answer === null && Object.values(answers).some((each) => each.value !== undefined)) {
-                throw new Error(`the figures could not be read just now`);
-            }
-            return answer;
-        },
-        into,
-        usageError,
-    );
+    await readInto(`usage`, () => osTelemetryShow(Date.now() - ms, steps), into, usageError);
     if (into.value !== before) {
         usageError.value = undefined;
         readAt.set(of, Date.now());
@@ -58,7 +46,7 @@ const read = async (of: Span): Promise<void> => {
 /** Read the time shown, unless what is on screen is as new as it gets; `anew` does after a change. */
 export const loadUsage = async (anew = false): Promise<void> => {
     const of = span.value;
-    if (!anew && (absent.has(`usage`) || Date.now() - (readAt.get(of) ?? 0) < SPANS[of].freshMs)) {
+    if (!anew && Date.now() - (readAt.get(of) ?? 0) < SPANS[of].freshMs) {
         return;
     }
     const under = reading.get(of);

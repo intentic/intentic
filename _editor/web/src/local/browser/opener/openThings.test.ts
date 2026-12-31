@@ -61,14 +61,6 @@ it(`has this PC's files over everything, then what was downloaded, then the fold
     expect(placesOf({ ...OWN, folders: many })).toHaveLength(6);
 });
 
-it(`opens the files in the sandbox's own tab where the page there is from before they had one`, () => {
-    const { folders: _none, ...before } = OWN;
-    expect(placesOf(before).map(({ opens }) => opens)).toEqual([
-        { kind: `page`, path: `/s/own1/workspace` },
-        { kind: `site`, url: DOWNLOADS },
-    ]);
-});
-
 it(`finds every folder by name, says which one it is in, and holds back those nobody goes to`, () => {
     const named = namedThings([], folderThings(OWN, `Files`));
     expect(named.map(({ name, note, aside }) => [name, note, aside])).toEqual([

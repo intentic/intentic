@@ -77,6 +77,8 @@ export const BOOTED: IntenticOsStatus = {
     health: { verdict: `green`, failed: [] },
     isolation: `auto`,
     vmRuntime: true,
+    failedUpdate: null,
+    keyKept: true,
 };
 
 /** The same with a newer version downloaded, waiting for the restart. */

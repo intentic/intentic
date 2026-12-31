@@ -27,6 +27,8 @@ class AppPolicy(
     private val launchers: () -> Set<String>,
     private val allowed: (String) -> AllowedApp?,
     private val destructiveOn: () -> Boolean,
+    /** Whether this app has a recovery key on screen (dev.intentic.device.platform.Sealed): none of its screen is read then. */
+    private val sealed: () -> Boolean = { false },
 ) {
     fun neverActable(pkg: String): Boolean = pkg == ownPackage() || pkg in INTENTIC || pkg in launchers() || pkg in SYSTEM_CONSENT
 
@@ -40,6 +42,9 @@ class AppPolicy(
             ?: return Access.Refused(
                 "The app on screen, $name, is not one the person allowed you into. Call ask_access with app \"$pkg\" and a plain reason, then stop; do not look for another way in.",
             )
+        if (pkg == ownPackage() && sealed()) {
+            return Access.Refused("$name is showing a recovery key, which no agent may read or see. Wait until the person has closed it.")
+        }
         if (need == AppMode.ACT) {
             if (neverActable(pkg)) {
                 return Access.Refused(

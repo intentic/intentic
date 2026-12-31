@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import dev.intentic.device.Graph
 import dev.intentic.device.R
+import dev.intentic.device.platform.Sealed
 import dev.intentic.device.policy.Switch
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -35,6 +36,7 @@ object TouchRuntime {
             launchers = ::launcherPackages,
             allowed = deps.allowList::find,
             destructiveOn = { deps.scopes()?.allows(Switch.DESTRUCTIVE) == true },
+            sealed = { Sealed.onScreen },
         )
         val env = TouchEnv(AndroidTouch, deps.scopes, policy, confirmations, deps.frames, deps.screen, managed = { Graph.managedBy() != null }, question = ::question)
         return listOf(UiElementsTool(env), UiActTool(env), DeviceTool(env))

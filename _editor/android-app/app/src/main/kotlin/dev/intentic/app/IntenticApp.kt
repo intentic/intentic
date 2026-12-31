@@ -26,6 +26,7 @@ import dev.intentic.app.core.SessionState
 import dev.intentic.app.device.Distribution
 import dev.intentic.app.device.IntenticPhone
 import dev.intentic.app.push.Shade
+import dev.intentic.app.recovery.RecoveryKeyActivity
 import dev.intentic.app.shell.SignOut
 import dev.intentic.device.IntenticDevice
 import dev.intentic.app.shell.Sections
@@ -93,11 +94,11 @@ class IntenticApp : Application() {
      * Whether a person is looking at the app, which the core passes on: out of sight it closes the sandbox's /events
      * stream, which would otherwise count them present and hold back their notifications. Counted over every activity,
      * so moving from the board to a conversation is not a moment out of sight. A call ringing over the lock screen is not
-     * the app being looked at.
+     * the app being looked at, and nor is a recovery key: reading one connects this phone to no sandbox.
      */
     private inner class Visibility : ActivityLifecycleCallbacks {
         override fun onActivityStarted(activity: Activity) {
-            if (activity is RingActivity) return
+            if (activity is RingActivity || activity is RecoveryKeyActivity) return
             shown++
             // The first screen on: the app was opened, which is when a phone on demand connects (its own screen says so).
             if (shown == 1) IntenticDevice.opened(activity)
@@ -105,7 +106,7 @@ class IntenticApp : Application() {
         }
 
         override fun onActivityStopped(activity: Activity) {
-            if (activity is RingActivity) return
+            if (activity is RingActivity || activity is RecoveryKeyActivity) return
             shown--
             tell()
         }

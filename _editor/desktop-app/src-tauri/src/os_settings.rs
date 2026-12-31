@@ -631,9 +631,7 @@ pub struct Touchpad {
 pub struct Mouse {
     pub natural_scroll: bool,
     pub speed: i8,
-    /// Images from before it could be switched omit it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub acceleration: Option<bool>,
+    pub acceleration: bool,
 }
 
 /// `ic os pointer status --json`, and what `ic os pointer set --json` says after a change: each null while none is plugged
@@ -643,8 +641,7 @@ pub struct Mouse {
 pub struct PointerStatus {
     pub touchpad: Option<Touchpad>,
     pub mouse: Option<Mouse>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub high_visibility: Option<bool>,
+    pub high_visibility: bool,
 }
 
 impl Answer for PointerStatus {

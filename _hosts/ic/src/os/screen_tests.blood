@@ -276,25 +276,6 @@ test "dockers events ask for a look and its absence is said" {
     }
 }
 
-test "a sway that cannot mark windows serves nobody" {
-    provide { ic.fake.Device } {
-        assert unmarked() == "The screen service could not ask sway its version: No such file or directory."
-        sway_ipc.Session.on(sway_ipc.GET_VERSION, "{\"major\":1,\"minor\":10,\"human_readable\":\"1.10.1\"}")
-        assert unmarked() == "sway 1.10.1 cannot mark sandbox windows (that takes 1.11), so none are shown."
-        sway_ipc.Session.on(sway_ipc.GET_VERSION, "{}")
-        assert unmarked() == "sway of this age cannot mark sandbox windows (that takes 1.11), so none are shown."
-        for version in ["{\"major\":1,\"minor\":11}", "{\"major\":2,\"minor\":0}"] {
-            sway_ipc.Session.on(sway_ipc.GET_VERSION, version)
-            marks_windows(SOCK)?
-        }
-    }
-}
-
-/// Why sway's windows cannot be marked.
-fn unmarked() -> str needs { sway_ipc.Compositor } {
-    if (try marks_windows(SOCK)) is .Err(e) { e.said } else { "marked" }
-}
-
 test "a sandbox that ends while docker is asked costs the others nothing" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let words = "docker inspect --format {{.Name}}\t{{.Id}}\t{{.HostConfig.Runtime}} intentic-sandbox-work intentic-sandbox-lab"

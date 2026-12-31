@@ -37,7 +37,7 @@ pub fn shares_sockets(runtime: str) -> bool { !runtime.starts_with("kata") }
 @derive(Eq, Show)
 pub struct Grants {
     /// Those the owner let draw by name. None needs that to draw ([[Grants.draws]]); it says who the owner expects
-    /// windows from, and an ic from before the default lets exactly these draw.
+    /// windows from.
     allowed: std.BTreeSet<str> = std.BTreeSet.new<str>()
     /// Those that may not.
     denied: std.BTreeSet<str> = std.BTreeSet.new<str>()
@@ -62,8 +62,7 @@ pub fn slugs_at(held: std.json.Value, path: str) -> std.BTreeSet<str> {
 }
 
 /// The sandboxes denied this screen, and those the owner lets draw by name or trusts. A list that cannot be read, or is
-/// not one, lets none draw; a file from before the tier (no `trusted`) trusts none; a slug trusted but not allowed is not
-/// trusted.
+/// not one, lets none draw; a slug trusted but not allowed is not trusted.
 fn grants_in(move text: Option<std.json.Value>) -> Grants {
     let unread = Grants { unread: true }
     let .Some(held) = text else { return unread }
@@ -83,8 +82,7 @@ fn grants_in(move text: Option<std.json.Value>) -> Grants {
     Grants { allowed, denied, trusted }
 }
 
-/// What screen-allowed.json holds for `grants`. `allowed` whole, the trusted among them: an ic from before the default or
-/// the tier reads that list alone, and lets those draw.
+/// What screen-allowed.json holds for `grants`.
 fn grants_text(grants: Grants) -> str {
     let body = ic.json.object([
         ("allowed", ic.json.strings(grants.allowed.to_vec_cloned())),

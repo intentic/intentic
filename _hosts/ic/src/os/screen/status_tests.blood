@@ -7,14 +7,14 @@ fn examples() -> Vec<std.json.Value> needs { std.sys.Fs } {
     ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/screenStatus")
 }
 
-test "every sandbox is listed with whether it may draw is trusted its devices and a socket" {
+test "a service that does not run says so and lists nothing it cannot know" {
     provide { std.sys.Host } {
-        let seen = [a_seen("work", true), a_seen("lab", true), a_seen("held", false)]
-        let devices = ic.os.devices.Grants { controllers: slugs(["work"]), kvm: slugs(["lab"]) }
-        let value = body(.None, rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, .None, { _ => true }))
-        assert examples().contains(value)
-        assert body(.Some(NOT_RUNNING), [])
-            == ic.fake.json("{\"available\": false, \"reason\": \"$NOT_RUNNING\", \"sandboxes\": []}")
+        let silent = ic.os.devices.gpu_memory.Report {
+            memory: ic.fake.json(
+                "{\"available\": false, \"reason\": ${jsonx.encode(ic.json.str(ic.os.devices.gpu_memory.NOT_SERVING))}, \"regions\": []}",
+            ),
+        }
+        assert examples().contains(with_gpu_memory(body(.Some(NOT_RUNNING), []), silent))
     }
 }
 

@@ -16,13 +16,15 @@ const words: OsSignWords = {
 };
 const POWER: OsSign = { id: `power`, icon: `power`, label: `Power` };
 
-const quiet: OsStatus = { network: null, sound: null, power: null, updateStaged: false };
+const quiet: OsStatus = { network: null, bluetooth: null, sound: null, brightness: null, power: null, updateStaged: false };
 
 describe(`osStatusOf`, () => {
     it(`reads what the app pushes, and nothing of any other shape`, () => {
         const status: OsStatus = {
             network: { connected: true, kind: `wifi`, name: `Home`, signal: 70 },
+            bluetooth: null,
             sound: { volume: 40, muted: false, output: null },
+            brightness: null,
             power: { battery: true, percent: 80, charging: false },
             updateStaged: true,
         };
@@ -60,7 +62,6 @@ describe(`osSignsOf`, () => {
     });
 
     it(`shows Bluetooth only while it is on, and warns when what is connected runs down`, () => {
-        expect(osSignsOf({ ...quiet, bluetooth: null, brightness: null }, words)).toEqual([POWER]);
         const of = (battery: number) =>
             osSignsOf({ ...quiet, bluetooth: { enabled: true, connected: [{ name: `Buds`, kind: `headphones`, battery }] } }, words)[0];
         expect(of(80)).toMatchObject({ id: `bluetooth`, label: `Bluetooth Buds 80`, warn: false });

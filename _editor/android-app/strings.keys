@@ -727,3 +727,31 @@ shell.mobileMenu.pinSandbox
 shell.mobileMenu.shortcutName
 shell.mobileMenu.pinFailed
 shell.mobileMenu.sandboxUnavailable
+
+# The recovery keys this phone keeps for Intentic OS PCs (recovery/): their words match the PC's own (_hosts/os/locales,
+# console.paper and console.locked).
+recoveryKeys.title
+recoveryKeys.keyOf
+recoveryKeys.keyOfAPc
+recoveryKeys.aPc
+recoveryKeys.group
+recoveryKeys.hidden
+recoveryKeys.keep
+recoveryKeys.kept
+recoveryKeys.alreadyKept
+recoveryKeys.keptOn
+recoveryKeys.older
+recoveryKeys.onlyHere
+recoveryKeys.show
+recoveryKeys.hide
+recoveryKeys.noLock
+recoveryKeys.remove
+recoveryKeys.removeTitle
+recoveryKeys.removeLoses
+recoveryKeys.removeConfirm
+recoveryKeys.noLink
+recoveryKeys.groupWrong
+recoveryKeys.scanAgain
+recoveryKeys.none
+recoveryKeys.noneHow
+recoveryKeys.unreadable

@@ -160,7 +160,7 @@ def test_closed():
             assert "does not let a program" in said, f"{host}: {said}"
         said = asks({}, "application/x-www-form-urlencoded")
         assert "could not be read for certain" in said, said
-        # A container's root has root's number. One that has the door in it, as from before there was a door, is asked like any program.
+        # A container's root has root's number. One with the door in it is asked like any program.
         inside = f"docker run --rm -v /run/docker.sock:/door -v /usr/bin/docker:/docker:ro tiny /docker -H unix:///door"
         assert "tiny" in vm.run(f"{inside} images 2>&1")
         said = vm.run(f"{inside} run --rm --privileged {ends} 2>&1", check=False)
@@ -460,7 +460,7 @@ def test_settings():
         # Esc leaves it, and nothing says that the key is kept.
         vm.press("esc")
         vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
-        assert key_gone(vm, key, 2) and status(vm)["keyOnPaper"] is False
+        assert key_gone(vm, key, 2) and status(vm)["keyKept"] is False
         worked(vm)
         # The power button stops the machine in order.
         vm.qmp("system_powerdown")
@@ -727,7 +727,7 @@ CAPITALS = "CBDEFGHIJKLNRTUV"
 
 
 def key_of(data):
-    """10 bytes as a recovery key of today, five groups of four letters and a check, as base/disk/recovery_key.blood makes one."""
+    """10 bytes as a recovery key, five groups of four letters and a check, as base/disk/recovery_key.blood makes one."""
     def times(a, b):
         r = 0
         for _ in range(4):
@@ -792,7 +792,7 @@ def test_language():
         vm.type("1\n")
         reads(vm, "zostanie wymazane. Wpisz ERASE")
         vm.type("ERASE\n")
-        reads(vm, "Bez klucza nikt nie otworzy tych plików", "Zeskanuj kod telefonem", timeout=90)
+        reads(vm, "Zeskanuj kod telefonem", "Bez klucza nikt nie otworzy twoich plików", timeout=90)
         reads(vm, "Gotowe. Wyjmij pendrive.", "Enter Mam go", "Esc Nie teraz", timeout=300)
         print("    " + written_out(vm).strip().replace("\n", "\n    "))
         picture(vm, "installed")
@@ -862,11 +862,11 @@ def test_welcome():
         key = vm.os("recovery-key")["RecoveryKey"]["key"]
         key_shown(vm, key)
         picture(vm, "key")
-        assert status(vm)["keyOnPaper"] is False
+        assert status(vm)["keyKept"] is False
         keeps(vm, key)
         picture(vm, "kept")
         shows(vm, "(?s)Take the stick out.*(code|pair|connect)", 60)
-        assert key_gone(vm, key) and status(vm)["keyOnPaper"] is True
+        assert key_gone(vm, key) and status(vm)["keyKept"] is True
         vm.os("off")
         vm.ended()
     # Asked nothing any more: the machine is somebody's.
@@ -1315,16 +1315,6 @@ def secure_boot(folder, on):
     subprocess.run([os.environ["VIRT_FW_VARS"], "--inplace", folder / "vars.fd", "--set-true" if on else "--set-false", "SecureBootEnable"], check=True, capture_output=True)
 
 
-def without_shim(image, to):
-    """A stick as they were until there was shim: the firmware starts the kernel itself."""
-    shutil.copy(image / "disk.img", to)
-    esp = ("-i", f"{to}@@1M")
-    quiet = {"check": True, "env": {**os.environ, "MTOOLS_SKIP_CHECK": "1"}}
-    subprocess.run(["mdel", *esp, "::/EFI/BOOT/BOOTX64.EFI", "::/EFI/BOOT/grubx64.efi", "::/EFI/BOOT/mmx64.efi", "::/intentic-key.cer"], **quiet)
-    subprocess.run(["mcopy", *esp, image / "stick.efi", "::/EFI/BOOT/BOOTX64.EFI"], **quiet)
-    return to
-
-
 def boot_files(vm):
     """What is on the disk's boot partition, and which of it the firmware's menu names, first the one it starts."""
     files = vm.run("mkdir -p /tmp/esp; mount -t vfat -o ro /dev/nvme0n1p1 /tmp/esp; cd /tmp/esp; find . -type f | sort; cd /; umount /tmp/esp").split()
@@ -1333,7 +1323,7 @@ def boot_files(vm):
     return [f[2:] for f in files], [n.replace("\\", "/") for n in named if n]
 
 
-BY_SHIM = [f"EFI/{place}/{file}" for place in ("BOOT", "intentic/a", "intentic/recovery") for file in ("BOOTX64.EFI" if place == "BOOT" else "shimx64.efi", "grubx64.efi", "mmx64.efi")]
+PLACES = [f"EFI/{place}/{file}" for place in ("BOOT", "intentic/a", "intentic/recovery") for file in ("BOOTX64.EFI" if place == "BOOT" else "shimx64.efi", "grubx64.efi", "mmx64.efi")]
 
 
 def test_signed():
@@ -1342,13 +1332,6 @@ def test_signed():
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     stick, disk, locked = images / "one" / "disk.img", blank(folder / "disk.img", 24), images / "tools" / "locked.fd"
-    # Why there is shim: signed with our key or not, the firmware knows nobody who signed this.
-    plain = without_shim(images / "one", folder / "plain.img")
-    with VM(folder, [("~stick", plain, "usb")], vars_from=locked) as vm:
-        said, _ = vm.console.wait(rb"BdsDxe: failed to load[^\r\n]*(Access Denied|Security Violation)[^\r\n]*", 40)
-        print("    " + said[0].decode(errors="replace"))
-    plain.unlink()
-    (folder / "vars.fd").unlink()
     with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")], vars_from=locked) as vm:
         confirm_key(vm)
         assert checks_starts(vm), "the firmware does not check what it starts"
@@ -1362,7 +1345,7 @@ def test_signed():
         s = status(vm)
         assert checks_starts(vm) and s["secureBoot"] and s["guard"] == "chip", s
         files, menu = boot_files(vm)
-        assert set(BY_SHIM) < set(files) and "intentic-key.cer" in files and "EFI/intentic/a.efi" not in files, files
+        assert {f for f in files if f.lower().endswith(".efi")} == set(PLACES) and "intentic-key.cer" in files, files
         assert menu == ["EFI/intentic/a/shimx64.efi", "EFI/intentic/recovery/shimx64.efi"], menu
         # It would stop at a blue screen nobody is there to see.
         fetch(vm, "unsigned")
@@ -1376,6 +1359,11 @@ def test_signed():
         assert version(vm) == "2026.12.2.0" and checks_starts(vm)
         vm.until("dmesg | grep -q 'the new system stays'", 90)
         assert boot_files(vm)[1][0] == "EFI/intentic/b/shimx64.efi"
+        # Nor does it go back to one, however it got there.
+        fetch(vm, "unsigned")
+        vm.run("mount -t vfat /dev/nvme0n1p1 /tmp/esp; cp /var/tmp/r/kernel.efi /tmp/esp/EFI/intentic/a/grubx64.efi; umount /tmp/esp")
+        said = vm.os("back", check=False)
+        assert "not signed for Secure Boot" in said["Refused"]["why"], said
         off(vm)
     # A firmware that lost its settings knows our key no more. The disk has it too, and the chip opens the disk as before.
     (folder / "vars.fd").unlink()
@@ -1408,63 +1396,6 @@ def test_signed():
             time.sleep(3)
             assert b"<<here>>" not in vm.harness.data
     changed.unlink()
-
-
-def test_unshimmed():
-    """A PC from before there was shim goes on as it is, with newer versions too. Repaired from a newer stick it has shim, and Secure Boot can be turned on."""
-    folder = work / "unshimmed"
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
-    disk = blank(folder / "disk.img", 24)
-    shutil.copy(images / "tools" / "locked.fd", folder / "vars.fd")
-    secure_boot(folder, False)
-    plain = without_shim(images / "one", folder / "plain.img")
-    with VM(folder, [("~stick", plain, "usb"), ("main", disk, "nvme")]) as vm:
-        vm.ready()
-        recovery = install(vm, "/dev/nvme0n1")
-        vm.until("! test -e /run/os/installing", 60)
-        assert not vm.run("cat /run/os/install-failed 2> /dev/null || true"), say(vm)
-        vm.os("off")
-        vm.ended()
-    plain.unlink()
-    kernels = ["EFI/BOOT/BOOTX64.EFI", "EFI/intentic/a.efi", "EFI/intentic/recovery.efi"]
-    with VM(folder, [("main", disk, "nvme")]) as vm:
-        started(vm)
-        files, menu = boot_files(vm)
-        assert [f for f in files if f.lower().endswith(".efi")] == kernels and menu == kernels[1:], (files, menu)
-        fetch(vm, "two")
-        assert vm.os("stage", "/var/tmp/r", timeout=60, check=False) == "Done"
-        vm.os("restart")
-        vm.restarted()
-        vm.until("test -d /var/lib/os", 20)
-        assert version(vm) == "2026.12.2.0"
-        vm.until("dmesg | grep -q 'the new system stays'", 90)
-        assert boot_files(vm)[1][0] == "EFI/intentic/b.efi"
-        off(vm)
-    with VM(folder, [("~stick", images / "two" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
-        vm.ready()
-        assert vm.os("repair", "/dev/nvme0n1", timeout=200) == "Done"
-        files, menu = boot_files(vm)
-        # The version before it is left as it was, to go back to.
-        assert "EFI/intentic/a.efi" in files and not {"EFI/intentic/b.efi", "EFI/intentic/recovery.efi"} & set(files), files
-        assert {f.replace("/a/", "/b/") for f in BY_SHIM} < set(files) and menu[0] == "EFI/intentic/b/shimx64.efi" and len(menu) == 3, (files, menu)
-        vm.os("off")
-        vm.ended()
-    secure_boot(folder, True)
-    with VM(folder, [("main", disk, "nvme")]) as vm:
-        confirm_key(vm)
-        # The chip has not seen it start like this.
-        vm.until("test -e /run/os/locked", 20)
-        assert vm.run(f"echo {recovery} | os unlock") == '"Done"'
-        vm.until("test -d /var/lib/os && dmesg | grep -q 'the chip opens the disk again'", 30)
-        assert version(vm) == "2026.12.2.0" and checks_starts(vm)
-        said = vm.os("back", check=False)
-        assert "Secure Boot" in said["Refused"]["why"], said
-        worked(vm)
-        vm.os("restart")
-        vm.restarted()
-        vm.until("test -d /var/lib/os", 20)
-        off(vm)
 
 
 def test_attest():
@@ -1645,9 +1576,9 @@ def test_desktop():
             assert not wrong, "\n".join(wrong)
             # The disk's recovery key comes up beside the session, where no program of the owner's can look, until it is typed
             # back or left.
-            assert json.loads(asked("status --json"))["keyOnPaper"] is True
+            assert json.loads(asked("status --json"))["keyKept"] is True
             vm.run("rm /var/lib/os/recovery-key-kept")
-            assert json.loads(asked("status --json"))["keyOnPaper"] is False
+            assert json.loads(asked("status --json"))["keyKept"] is False
             key = vm.os("recovery-key")["RecoveryKey"]["key"]
             said = asked("recovery show --json")
             assert "on this machine's own screen" in said and key not in said, said
@@ -1661,7 +1592,7 @@ def test_desktop():
             # Esc leaves without, and the status says so still.
             vm.press("esc")
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active && ! test -e /run/os/screen-aside", 10)
-            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyOnPaper"] is False
+            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyKept"] is False
             drawn(vm)
             assert "on this machine's own screen" in asked("recovery show --json")
             key_shown(vm, key, terminal=2)
@@ -1674,7 +1605,7 @@ def test_desktop():
             keeps(vm, key, 2, wrong=False)
             vm.until("test -e /var/lib/os/recovery-key-kept", 10)
             vm.until("grep -qx tty1 /sys/class/tty/tty0/active", 10)
-            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyOnPaper"] is True
+            assert key_gone(vm, key, 2) and json.loads(asked("status --json"))["keyKept"] is True
             drawn(vm)
             # Whoever has the graphics card can read what is on the screen and keep the session's dark, and nobody has it as the
             # terminals switch. A program that is after it does not get it, and the session does.
@@ -2106,7 +2037,7 @@ def test_apart():
         vm.ended()
 
 
-VAULT, KEPT = "/var/lib/os/browser/profile", "/var/home/intentic/.local/share/dev.intentic.desktop/browser/engine-profile"
+VAULT = "/var/lib/os/browser/profile"
 
 
 def sealed(vm):
@@ -2127,7 +2058,7 @@ def sealed(vm):
 
 
 def test_vault():
-    """On the desktop `desktop` installed: what the browser kept in the owner's home comes along to its own account, once, and leaves the home when that is settled."""
+    """On the desktop `desktop` installed: what the browser keeps is its own account's and out of every other program's reach, and a page finds it again after a restart."""
     folder, page = work / "desktop", person.Page()
 
     def up(vm):
@@ -2141,29 +2072,13 @@ def test_vault():
 
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         up(vm)
-        assert not vm.run(f"ls -d {KEPT} 2> /dev/null || true"), "a new PC keeps nothing of the browser's in the home"
         try:
             opens(vm, page, "who=owner&keep=1")
             first = page.wait("owner", "kept", timeout=60)
             assert all(first), first
-            time.sleep(35)
-            # As it was on a PC of before: everything in the home, and the owner's. What is this PC's is in its place already, and
-            # newer, and once it was on the way there before.
-            vm.run(f"pkill -STOP -f '[b]rowser-engine/intentic-browser'; cp -a {VAULT} {KEPT} && mkdir -p {KEPT}/files && echo old > {KEPT}/files/mark && chown -R intentic {KEPT} && "
-                   f"cd /var/lib/os/browser && mkdir -p profile.new/files && echo half > profile.new/files/mark && echo half > profile.new/half && find profile -mindepth 1 -maxdepth 1 -exec rm -rf {{}} + && "
-                   f"mkdir profile/files && echo new > profile/files/mark && chown -R browser profile/files && rm -f used", 60)
-            vm.run("pkill -9 -f '[b]wrap --unshare-user'")
-            vm.until(f"test -e {VAULT}/Default && pgrep -f '[b]rowser-engine/intentic-browser'", 60)
             assert vm.run(f"stat -c %U {VAULT} {VAULT}/Default").split() == ["browser"] * 2
-            assert vm.run(f"stat -c %U {KEPT}/Default") == "intentic", "the system of before may still want it"
-            assert vm.run(f"cat {VAULT}/files/mark; stat -c %U {VAULT}/files/mark; ls -d {VAULT}/half /var/lib/os/browser/profile.new 2> /dev/null || true").split() == ["new", "browser"]
             sealed(vm)
-            page.seen.clear()
-            opens(vm, page, "who=owner&keep=1")
-            assert page.wait("owner", "had", timeout=60) == first, (first, page.seen)
-            # It has proved itself once it ran a while.
-            vm.until("test -e /var/lib/os/browser/used", 90)
-            # The app counts what each page takes, though another account runs them now.
+            # The app counts what each page takes, though another account runs them.
             vm.until("grep -Eq '\"kind\": ?\"page\"' /run/user/1000/usage/tabs.json", 150)
             tabs = json.loads(vm.run("cat /run/user/1000/usage/tabs.json"))["tabs"]
             assert all(any(tab["kind"] == kind and tab["memory"] > 0 for tab in tabs) for kind in ("page", "browser")), tabs
@@ -2175,7 +2090,6 @@ def test_vault():
         vm.ended()
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         up(vm)
-        vm.until(f"! test -e {KEPT}", 60)
         page.seen.clear()
         opens(vm, page, "who=owner&keep=1")
         assert page.wait("owner", "had", timeout=60) == first, (first, page.seen)
@@ -3161,7 +3075,7 @@ def test_repair():
         time.sleep(1)
         vm.type("\n")
         vm.restarted()
-        # Another version than the one that locked the disk, so the paper is asked for, once.
+        # Another version than the one that locked the disk, so the key is asked for, once.
         vm.until("test -e /run/os/locked", 30)
         vm.type(recovery + "\n")
         vm.until("test -d /var/lib/os", 30)

@@ -59,16 +59,10 @@ impl PageIn {
 /// osShell says this page draws the system's signs there: its strip is the bar of the screen. It hears the status the app
 /// pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
 /// `intentic://shell?status=hello`.
-/// osSettings says this build has the system settings and opens them from a link (`intentic://shell?open=settings`, and at a
-/// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 /// pinnedApps says this build offers the apps of the person's pinned sandboxes on a new tab (`intentic://apps`,
 /// browser/pinned_apps.rs): a build from before drops the link.
-/// ownFolders says this build offers the folders of the sandbox this computer came with there too, and has a tab for them
-/// (`intentic://folders`, browser/own_folders.rs): a build from before drops the link.
-/// ownSandboxAgain says this build goes on with this computer's own sandbox when a page asks it to
-/// (`intentic://window?do=own-again`, own_sandbox.rs `pressed`): a build from before drops the link.
 /// sendPasses says this build asks a page for what it sends a download to one of the person's sandboxes on
 /// (`intentic://send-pass`, browser/downloads/pass.rs): a build from before never asks.
 /// quietUpdates says this build restarts itself onto an update while it is in the tray, unless a page of it says that it
@@ -92,7 +86,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, ownFolders: true, ownSandboxAgain: true, sendPasses: true, quietUpdates: true, updatedQuietly: {}, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, pageControls: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, presence: true, pinnedApps: true, sendPasses: true, quietUpdates: true, updatedQuietly: {}, signInEnds: {in_browser}, inBrowser: {in_browser}, pageBar: {in_browser}, pageControls: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
@@ -294,18 +288,6 @@ mod tests {
         assert_eq!(PageIn::of(super::super::HOME), PageIn::Window);
         assert_eq!(PageIn::of("browser-1"), PageIn::Strip);
         assert_eq!(PageIn::of("files-1"), PageIn::Window);
-    }
-
-    /// The bar's account menu offers the system settings only on this word (the web's app/environments/osScreen.ts).
-    #[test]
-    fn the_page_is_told_this_build_has_the_system_settings() {
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Window).contains("osSettings: true")
-        );
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
-                .contains("osSettings: true")
-        );
     }
 
     /// The page reads its sandboxes for This computer's rail, and says how they stand, only on this word (the web's

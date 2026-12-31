@@ -2,7 +2,7 @@
 namespace base
 
 priv fn paper_english() -> Phrases {
-    phrases_of("en", "{\"console\":{\"paper\":{\"thisPc\":\"This PC's recovery key\",\"title\":\"Recovery key of {pc}\",\"what\":\"The files on this PC are encrypted, and the PC unlocks them by itself every time it starts. If it ever cannot, after a repair, a new part or a change in its BIOS, it asks for this key.\",\"without\":\"Without the key, nobody can open those files: not you, and not Intentic. It opens the browser's backups too.\",\"backups\":\"This key opens the browser's backups on another PC. Without it, nobody can open them: not you, and not Intentic.\",\"keep\":\"Scan the code with your phone and keep the text in a password manager, or write the key on paper. Keep it away from this PC.\",\"kept\":\"I have kept it\",\"later\":\"Not now\",\"check\":\"Type group {n} of the key, from your phone or your paper.\",\"group\":\"Group {n}:\",\"notIt\":\"That is not group {n}. Look at it again, or press Esc to see the key.\",\"again\":\"Show the key again\",\"noted\":\"Kept. This PC does not ask again.\"},\"keys\":{\"enter\":\"Enter\",\"esc\":\"Esc\"},\"locked\":{\"title\":\"This PC cannot unlock its disk by itself\",\"why\":\"It started in another way than before, or its security chip was cleared. Its recovery key unlocks the disk.\",\"where\":\"The key was shown when Intentic OS was installed: look in your phone, your password manager or on paper. It is {groups} groups of {letters} letters.\",\"without\":\"Without the key, the files on this disk cannot be opened.\",\"recoveryKey\":\"Recovery key:\",\"groupWrong\":\"Group {n} does not match. Look at its letters again.\",\"noSuch\":\"A recovery key has no letter {letter}.\"}}}", "")
+    phrases_of("en", "{\"console\":{\"paper\":{\"thisPc\":\"This PC's recovery key\",\"title\":\"Recovery key of {pc}\",\"what\":\"If this PC ever cannot unlock its disk by itself, after a repair or a change in its BIOS, it asks for this key.\",\"without\":\"Without the key, nobody can open your files: not you, and not Intentic. It opens the browser's backups too.\",\"backups\":\"This key opens the browser's backups on another PC. Without it, nobody can open them: not you, and not Intentic.\",\"keep\":\"Scan the code with your phone: the Intentic app keeps the key on it. Or keep it on paper, away from this PC.\",\"kept\":\"I have kept it\",\"later\":\"Not now\",\"check\":\"Type group {n} of the key, from your phone or your paper.\",\"group\":\"Group {n}:\",\"notIt\":\"That is not group {n}. Look at it again, or press Esc to see the key.\",\"again\":\"Show the key again\",\"noted\":\"Kept. This PC does not ask again.\"},\"keys\":{\"enter\":\"Enter\",\"esc\":\"Esc\"},\"locked\":{\"title\":\"This PC cannot unlock its disk by itself\",\"why\":\"It started in another way than before, or its security chip was cleared. Its recovery key unlocks the disk.\",\"where\":\"Look for the key in the Intentic app on your phone, or on paper. It is 5 groups of 5 letters.\",\"without\":\"Without the key, the files on this disk cannot be opened.\",\"recoveryKey\":\"Recovery key:\",\"groupWrong\":\"Group {n} does not match. Look at its letters again.\",\"noSuch\":\"A recovery key has no letter {letter}.\"}}}", "")
 }
 
 /// The signs of a line that show: none of the colours.
@@ -48,59 +48,47 @@ priv fn page_fits(p: Page, cols: u64, rows: u64) -> bool {
     true
 }
 
-const KEY_OF_TODAY: str = "RLKIK-JBBDN-RLBNC-NTRLI-VLRDL"
-const KEY_OF_BEFORE: str = "cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv-cbdefghi-jklnrtuv"
+const PAPER_KEY: str = "RLKIK-JBBDN-RLBNC-NTRLI-VLRDL"
 
-test "a key of today fits beside its code on 80 by 25 large letters, every group numbered" {
-    let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_TODAY, pc: "ThinkPad X1 Carbon Gen 11" }, 80, 25, true) else { assert false; return () }
+test "the key fits beside its code on 80 by 25 large letters, every group numbered" {
+    let .Some(p) = key_page(paper_english(), KeyShown { key: PAPER_KEY, pc: "ThinkPad X1 Carbon Gen 11" }, 80, 25) else { assert false; return () }
     assert page_fits(p, 80, 25)
     assert !p.typing
     let text = page_text(p)
     // The code's quiet zone first, then its first row of modules beside the title.
-    assert visible_of(p.lines[1]).starts_with("  █████████████████████████████    Recovery key of ThinkPad X1 Carbon Gen 11")
+    assert visible_of(p.lines[1]).starts_with("  █████████████████████████████████████    Recovery key of ThinkPad X1 Carbon")
     assert text.contains("1   RLKIK\n") && text.contains("5   VLRDL\n")
+    assert page_words(p).contains("Scan the code with your phone: the Intentic app keeps the key on it.")
     assert page_words(p).contains("change in its BIOS, it asks for this key.")
     assert visible_of(p.lines[24]) == "  Enter  I have kept it      Esc  Not now"
 }
 
 test "a paragraph that would not end beside the code begins under it, so that its lines start in one place" {
-    let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_TODAY }, 80, 25, true) else { assert false; return () }
+    let .Some(p) = key_page(paper_english(), KeyShown { key: PAPER_KEY }, 80, 25) else { assert false; return () }
     let at = 0
     for i in 0..p.lines.len() { if visible_of(p.lines[i]).contains("Without the key") { at = i } }
-    assert at > 0 && visible_of(p.lines[at]).starts_with("  Without the key, nobody can open those files")
+    assert at > 0 && visible_of(p.lines[at]).starts_with("  Without the key, nobody can open your files")
     assert visible_of(p.lines[at - 1]).contains("▀▀▀▀") && !visible_of(p.lines[at - 1]).contains("for this key")
 }
 
-test "a key of before does not fit beside its code on 80 by 25, and does on 160 by 50 and 120 by 33" {
-    assert key_page(paper_english(), KeyShown { key: KEY_OF_BEFORE }, 80, 25, true).is_none()
-    for (cols, rows) in [(160u64, 50u64), (120u64, 33u64)] {
-        let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_BEFORE }, cols, rows, true) else { assert false; return () }
-        assert page_fits(p, cols, rows)
-        assert page_text(p).contains("8   jklnrtuv\n")
-        // A code of 37 modules and the quiet zone, two to a sign upwards.
-        assert letters(visible_of(p.lines[1])) >= 2 + 41 && visible_of(p.lines[1]).starts_with("  █████████████████████████████████████████    This PC's recovery key")
-    }
-}
-
-test "without room for the code, the key stands alone; with too little even for that, there is no page" {
-    let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_BEFORE }, 80, 25, false) else { assert false; return () }
-    assert page_fits(p, 80, 25)
-    assert !page_text(p).contains("█")
-    assert page_text(p).contains("1   cbdefghi")
-    assert key_page(paper_english(), KeyShown { key: KEY_OF_TODAY }, 39, 25, true).is_none()
-    assert key_page(paper_english(), KeyShown { key: KEY_OF_TODAY }, 80, 12, true).is_none()
+test "a screen with room for more gives the text more, and one with too little has no page" {
+    let .Some(p) = key_page(paper_english(), KeyShown { key: PAPER_KEY, pc: "ROG Strix G731GV" }, 120, 33) else { assert false; return () }
+    assert page_fits(p, 120, 33)
+    assert visible_of(p.lines[1]).starts_with("  █████████████████████████████████████    Recovery key of ROG Strix G731GV")
+    assert key_page(paper_english(), KeyShown { key: PAPER_KEY }, 39, 25).is_none()
+    assert key_page(paper_english(), KeyShown { key: PAPER_KEY }, 80, 18).is_none()
 }
 
 test "a key that opens only backups says so, and not that it opens the disk" {
-    let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_TODAY, disk: false }, 80, 25, true) else { assert false; return () }
+    let .Some(p) = key_page(paper_english(), KeyShown { key: PAPER_KEY, disk: false }, 80, 25) else { assert false; return () }
     let words = page_words(p)
     assert words.contains("This key opens the browser's backups on another PC.")
     assert !words.contains("asks for this key")
 }
 
 test "while a group is asked back, the key and its code are off the screen and the cursor stands after what is typed" {
-    let s = KeyShown { key: KEY_OF_TODAY, asks: 3, typed: "RLB" }
-    let .Some(p) = key_page(paper_english(), s, 80, 25, true) else { assert false; return () }
+    let s = KeyShown { key: PAPER_KEY, asks: 3, typed: "RLB" }
+    let .Some(p) = key_page(paper_english(), s, 80, 25) else { assert false; return () }
     assert page_fits(p, 80, 25)
     let text = page_text(p)
     assert !text.contains("█") && !text.contains("RLKIK") && !text.contains("NTRLI")
@@ -108,15 +96,15 @@ test "while a group is asked back, the key and its code are off the screen and t
     assert visible_of(p.lines[p.row]) == "  Group 3:  RLB"
     assert p.typing && p.col == 2 + 8 + 2 + 3
     assert visible_of(p.lines[24]) == "  Esc  Show the key again"
-    let s2 = KeyShown { key: KEY_OF_TODAY, asks: 3, typed: "RLBNC", note: "Kept. This PC does not ask again.", good: true, open: false }
-    let .Some(kept) = key_page(paper_english(), s2, 80, 25, true) else { assert false; return () }
+    let s2 = KeyShown { key: PAPER_KEY, asks: 3, typed: "RLBNC", note: "Kept. This PC does not ask again.", good: true, open: false }
+    let .Some(kept) = key_page(paper_english(), s2, 80, 25) else { assert false; return () }
     assert kept.lines[kept.row + 1].contains("\x1b[1;32mKept.")
     assert !page_text(kept).contains("Esc")
 }
 
 test "during an install, what it does stands at the foot, broken where it is long" {
     let doing = "The machine can be used now. Leave the stick in while the system is copied, and then some more words."
-    let .Some(p) = key_page(paper_english(), KeyShown { key: KEY_OF_TODAY, doing, open: false }, 80, 25, true) else { assert false; return () }
+    let .Some(p) = key_page(paper_english(), KeyShown { key: PAPER_KEY, doing, open: false }, 80, 25) else { assert false; return () }
     assert page_fits(p, 80, 25)
     assert visible_of(p.lines[23]).starts_with("  The machine can be used now.")
     assert visible_of(p.lines[24]).starts_with("  ") && visible_of(p.lines[24]).ends_with("some more words.")
@@ -146,29 +134,27 @@ test "what a terminal gives at once is letters, or Enter, or Escape alone" {
     assert t.letters == "BCD"
 }
 
-test "groups are dashed as they are typed, and each one of today that is whole is green or red" {
-    assert typed_shown("", KEY_GROUPS) == ("", 0)
-    let (one, n) = typed_shown("RLKIK", KEY_GROUPS)
+test "groups are dashed as they are typed, and each one that is whole is green or red" {
+    assert typed_shown("") == ("", 0)
+    let (one, n) = typed_shown("RLKIK")
     assert one == "\x1b[1;32mRLKIK\x1b[0m-" && n == 6
-    let (two, m) = typed_shown("RLKIKJBBDC", KEY_GROUPS)
+    let (two, m) = typed_shown("RLKIKJBBDC")
     assert two == "\x1b[1;32mRLKIK\x1b[0m-\x1b[1;31mJBBDC\x1b[0m-" && m == 12
-    let (part, k) = typed_shown("RLKIKJB", KEY_GROUPS)
+    let (part, k) = typed_shown("RLKIKJB")
     assert visible_of(part) == "RLKIK-JB" && k == 8
-    let (all, a) = typed_shown("RLKIKJBBDNRLBNCNTRLIVLRDL", KEY_GROUPS)
-    assert visible_of(all) == KEY_OF_TODAY && a == 29
-    let (old, o) = typed_shown("CBDEFGHIJK", OLD_GROUPS)
-    assert old == "\x1b[1mcbdefghi\x1b[0m-\x1b[1mjk\x1b[0m" && o == 11
+    let (all, a) = typed_shown("RLKIKJBBDNRLBNCNTRLIVLRDL")
+    assert visible_of(all) == PAPER_KEY && a == 29
 }
 
 test "what is said of a key typed so far names the group, or the letter no key has" {
     let w = paper_english()
-    assert typed_note(w, Typing { letters: "RLKIK", most: 25 }, KEY_GROUPS) == ""
-    assert typed_note(w, Typing { letters: "RLKIKJBBDC", most: 25 }, KEY_GROUPS) == "Group 2 does not match. Look at its letters again."
-    assert typed_note(w, Typing { letters: "RLKIK", most: 25, odd: "Q" }, KEY_GROUPS) == "A recovery key has no letter Q."
+    assert typed_note(w, Typing { letters: "RLKIK", most: 25 }) == ""
+    assert typed_note(w, Typing { letters: "RLKIKJBBDC", most: 25 }) == "Group 2 does not match. Look at its letters again."
+    assert typed_note(w, Typing { letters: "RLKIK", most: 25, odd: "Q" }) == "A recovery key has no letter Q."
 }
 
-test "a locked disk's page says where the key is and how long, and keeps what is typed on a small screen" {
-    let p = locked_page(paper_english(), KEY_GROUPS, "RLKIKJB", "", "ThinkPad X1", 80, 25)
+test "a locked disk's page says where the key is and how long it is, and keeps what is typed on a small screen" {
+    let p = locked_page(paper_english(), "RLKIKJB", "", "ThinkPad X1", 80, 25)
     assert p.lines.len() <= 25
     for line in p.lines { assert letters(visible_of(line)) <= 80 }
     let text = page_text(p)
@@ -176,8 +162,6 @@ test "a locked disk's page says where the key is and how long, and keeps what is
     assert page_words(p).contains("It is 5 groups of 5 letters.")
     assert visible_of(p.lines[p.row]) == "  RLKIK-JB"
     assert p.typing && p.col == 2 + 8
-    let old = locked_page(paper_english(), OLD_GROUPS, "", "", "", 80, 25)
-    assert page_words(old).contains("It is 8 groups of 8 letters.")
-    let small = locked_page(paper_english(), KEY_GROUPS, "RLKIKJB", "Group 1 does not match.", "", 80, 12)
+    let small = locked_page(paper_english(), "RLKIKJB", "Group 1 does not match.", "", 80, 12)
     assert small.row + 1 < small.lines.len() && small.lines[small.row + 1].contains("Group 1")
 }

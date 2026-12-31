@@ -1,10 +1,8 @@
 /// The two places a system can be on a disk, and what is known about each.
 ///
-/// A system is started in one of two ways. The firmware starts its kernel, which needs Secure Boot off. Or the firmware
-/// starts `shim`, which every PC with Secure Boot trusts, and that starts the kernel beside it when it is signed with a key
-/// the PC's owner confirmed (../../nix/default.nix). Every stick made since there is shim starts by it, Secure Boot or not,
-/// and a disk keeps to the way the running system was started: what this PC has started once, it starts again. So a PC
-/// installed before that stays without shim until it is repaired from a newer stick.
+/// The firmware starts `shim`, which every PC with Secure Boot trusts, and shim starts the kernel beside it: with Secure Boot on
+/// only when that is signed with a key the PC's owner confirmed (../../nix/default.nix). A place on the boot partition is a
+/// folder with both, and goes here by the file the firmware starts.
 namespace base
 
 /// What the data remembers about a slot. The slot itself holds only the image.
@@ -33,8 +31,7 @@ pub fn slots(disk: str) -> Vec<Slot> needs { Kernel } {
         let note: Option<SlotNote> = try { std.json.decode<SlotNote>(read_text(note_path(label)) ?? "")? }.ok()
         let starts = false
         for e in entries {
-            let p = start_place(label)
-            if !same_file(e.file, p.kernel) && !same_file(e.file, p.shim) { continue }
+            if !same_file(e.file, start_file(label)) { continue }
             starts = match next { .Some(n) => n == e.id, .None => order.len() > 0 && order[0] == e.id }
         }
         let hash = match note { .Some(n) => n.hash.clone(), .None => "" }
@@ -44,22 +41,15 @@ pub fn slots(disk: str) -> Vec<Slot> needs { Kernel } {
     out
 }
 
-/// Where a system on the boot partition is started from, as the firmware spells paths: its kernel, for a firmware that starts
-/// that itself, or shim, whose folder has the kernel too.
-pub struct Place { kernel: str, shim: str }
-
-pub fn start_place(label: str) -> Place {
-    let slot = if label == PART_ROOT_A { "a" } else { "b" }
-    Place { kernel: "\\EFI\\intentic\\$slot.efi", shim: "\\EFI\\intentic\\$slot\\shimx64.efi" }
-}
+/// What the firmware starts for the system in a slot, as it spells paths.
+pub fn start_file(label: str) -> str { "\\EFI\\intentic\\${if label == PART_ROOT_A { "a" } else { "b" }}\\shimx64.efi" }
 
 /// The one file every firmware tries when its settings are lost. It is always the last system that proved
 /// itself.
 const FALLBACK: str = "\\EFI\\BOOT\\BOOTX64.EFI"
 /// The same system once more, for an entry of its own in the firmware's menu: a start from it stops at the recovery menu
 /// (recovery.blood).
-priv fn for_recovery() -> Place { Place { kernel: "\\EFI\\intentic\\recovery.efi", shim: "\\EFI\\intentic\\recovery\\shimx64.efi" } }
-priv fn as_fallback() -> Place { Place { kernel: FALLBACK, shim: FALLBACK } }
+const FOR_RECOVERY: str = "\\EFI\\intentic\\recovery\\shimx64.efi"
 
 /// What shim starts in its own folder, whatever it is, and what it starts instead when that is signed with a key nobody
 /// confirmed: the screen to confirm one.
@@ -69,6 +59,8 @@ const KEY_SCREEN: str = "mmx64.efi"
 const OUR_KEY: str = "intentic-key.cer"
 /// Shim, the screen and the key, as this system brought them.
 const START_FILES: str = "/usr/lib/os/start"
+/// On a stick, the kernel that an install puts on a disk: the stick's own looks for the root on the stick (../../image/assemble.sh).
+const KERNEL_FOR_DISK: str = "/EFI/intentic/disk.efi"
 /// The root hash of the system in those two files.
 const PROVEN: str = "/var/lib/os/proven"
 
@@ -85,65 +77,56 @@ pub fn open_boot_at(node: str, at: str) needs { Kernel } fails { std.os.Errno } 
 pub fn close_boot_at(at: str) needs { Kernel } { let _ = try { unmount(at)?; rmdir(at)? } }
 pub fn close_boot() needs { Kernel } { let _ = try unmount(BOOT_AT) }
 
-/// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback and the recovery's too. The language goes
-/// along, so an install and a repair leave the one they were done in.
+/// What a place holds: shim, its screen, and the kernel.
+struct Start { shim: std.bytes.Bytes, screen: std.bytes.Bytes, kernel: std.bytes.Bytes }
+
+/// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback and the recovery's too, with the shim that
+/// this system brought. The language goes along, so an install and a repair leave the one they were done in.
 pub fn put_kernel(node: str, kernel: str, label: str, fallback: bool) needs { Kernel } fails { std.os.Errno } {
-    let bytes = read_file(kernel)?
+    let start = Start { shim: read_file("$START_FILES/shimx64.efi")?, screen: read_file("$START_FILES/$KEY_SCREEN")?, kernel: read_file(kernel)? }
     open_boot(node)?
     defer close_boot()
     put_around()?
-    put_start(start_place(label), bytes.view_of(), START_FILES)?
-    if fallback { for p in [as_fallback(), for_recovery()] { put_start(p, bytes.view_of(), START_FILES)? } }
+    put_start(start_file(label), start)?
+    if fallback { for file in [FALLBACK, FOR_RECOVERY] { put_start(file, start)? } }
 }
 
 /// What a boot partition has beside its systems.
 priv fn put_around() needs { Kernel } fails { std.os.Errno } {
-    for d in ["/EFI", "/EFI/BOOT", "/EFI/intentic"] { mkdir("$BOOT_AT$d", 0o700)? }
+    for d in ["/EFI", "/EFI/intentic"] { mkdir("$BOOT_AT$d", 0o700)? }
     put_language(BOOT_AT)?
-    if by_shim() && exists("$START_FILES/$OUR_KEY") { save_file("$BOOT_AT/$OUR_KEY", read_file("$START_FILES/$OUR_KEY")?.view_of(), 0o600)? }
+    if exists("$START_FILES/$OUR_KEY") { save_file("$BOOT_AT/$OUR_KEY", read_file("$START_FILES/$OUR_KEY")?.view_of(), 0o600)? }
 }
 
-/// Puts a system where it is started from, the way this one was started, with shim out of the folder `from`. What it takes to
-/// start it the other way goes: there is one system in a place.
-priv fn put_start(p: Place, kernel: [u8], from: str) needs { Kernel } fails { std.os.Errno } {
-    let folder = folder_of(p)
-    if !by_shim() {
-        save_file(on_boot(p.kernel), kernel, 0o600)?
-        for file in [BESIDE_SHIM, KEY_SCREEN] { remove("$folder/$file")? }
-        if p.kernel != p.shim { remove(on_boot(p.shim))?; let _ = try rmdir(folder) }
-        return ()
-    }
-    let shim = read_file("$from/shimx64.efi")?
-    let screen = read_file("$from/$KEY_SCREEN")?
+priv fn put_start(file: str, start: Start) needs { Kernel } fails { std.os.Errno } {
+    let folder = folder_of(file)
     mkdir(folder, 0o700)?
-    save_file("$folder/$BESIDE_SHIM", kernel, 0o600)?
-    save_file("$folder/$KEY_SCREEN", screen.view_of(), 0o600)?
-    // Last, because where it lies a kernel of the other way may have been, which started until now.
-    save_file(on_boot(p.shim), shim.view_of(), 0o600)?
-    if p.kernel != p.shim { remove(on_boot(p.kernel))? }
+    save_file("$folder/$BESIDE_SHIM", start.kernel.view_of(), 0o600)?
+    save_file("$folder/$KEY_SCREEN", start.screen.view_of(), 0o600)?
+    save_file(on_boot(file), start.shim.view_of(), 0o600)?
+}
+
+priv fn read_start(file: str) -> Start needs { Kernel } fails { std.os.Errno } {
+    let folder = folder_of(file)
+    Start { shim: read_file(on_boot(file))?, screen: read_file("$folder/$KEY_SCREEN")?, kernel: read_file("$folder/$BESIDE_SHIM")? }
 }
 
 /// The system in a slot becomes the fallback and the recovery's, with the shim that has just started it and not a newer one that
-/// this PC has not seen yet: that is tried with the next system.
+/// this PC has not seen yet: that is tried with the next system. Where the slot's own place is damaged, the fallback started it.
 priv fn put_proven(node: str, label: str) needs { Kernel } fails { std.os.Errno } {
     open_boot(node)?
     defer close_boot()
     put_around()?
-    let own = start_place(label)
-    let folder = folder_of(own)
-    let from = if exists("$folder/shimx64.efi") { folder } else { START_FILES }
-    let kernel = read_file(if exists(kernel_in(own)) { kernel_in(own) } else { kernel_in(as_fallback()) })?
-    for p in [own, as_fallback(), for_recovery()] { put_start(p, kernel.view_of(), from)? }
+    let own = start_file(label)
+    let start = read_start(own) catch { std.os.Errno { .. } => read_start(FALLBACK)? }
+    for file in [own, FALLBACK, FOR_RECOVERY] { put_start(file, start)? }
 }
 
-/// Copies out the kernel a slot starts with. A stick has the one for the first slot of a disk there, beside its own; one
-/// that was put together from a release's parts has a single kernel for both.
-pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std.os.Errno } {
+/// Copies out of a stick the kernel for a disk.
+pub fn fetch_kernel(node: str, to: str) needs { Kernel } fails { std.os.Errno } {
     open_boot(node)?
     defer close_boot()
-    let own = kernel_in(start_place(label))
-    let bytes = read_file(if exists(own) { own } else { kernel_in(as_fallback()) })?
-    save_file(to, bytes.view_of(), 0o600)?
+    save_file(to, read_file("$BOOT_AT$KERNEL_FOR_DISK")?.view_of(), 0o600)?
 }
 
 /// The sums of the programs that are started one after the other from a slot's place, or, when a stick is asked, from the one
@@ -151,54 +134,40 @@ pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std
 pub fn started_from(node: str, label: str) -> Option<Vec<Sums>> needs { Kernel } fails { std.os.Errno } {
     open_boot(node)?
     defer close_boot()
-    let p = if label == "" { as_fallback() } else { start_place(label) }
-    let kernel = kernel_in(p)
-    let last = program_sums(read_file(kernel)?.view_of())?
-    if kernel == on_boot(p.kernel) { return .Some([last]) }
-    .Some([program_sums(read_file(on_boot(p.shim))?.view_of())?, last])
+    let start = read_start(if label == "" { FALLBACK } else { start_file(label) })?
+    .Some([program_sums(start.shim.view_of())?, program_sums(start.kernel.view_of())?])
 }
 
 /// The same of a kernel that `put_kernel` has still to put anywhere.
 pub fn started_with(kernel: [u8]) -> Option<Vec<Sums>> needs { Kernel } fails { std.os.Errno } {
-    let last = program_sums(kernel)?
-    if !by_shim() { return .Some([last]) }
-    .Some([program_sums(read_file("$START_FILES/shimx64.efi")?.view_of())?, last])
+    .Some([program_sums(read_file("$START_FILES/shimx64.efi")?.view_of())?, program_sums(kernel)?])
 }
 
 /// Whether this PC would start such a kernel. With Secure Boot on, shim stops at one that is not signed with the key its owner
 /// confirmed, and waits there for somebody to press a key: the system before it would not come back by itself.
 pub fn would_start(kernel: [u8]) -> bool needs { Kernel } {
-    if !by_shim() || !secure_boot() { return true }
+    if !secure_boot() { return true }
     let key = read_file("$START_FILES/$OUR_KEY") catch { std.os.Errno { .. } => return true }
     signed_with(kernel, key.view_of())
 }
 
-/// A file of the boot partition that is open.
+/// A file of the boot partition that is open, and the folder it is in.
 priv fn on_boot(file: str) -> str { "$BOOT_AT${file.replace("\\", "/")}" }
-priv fn folder_of(p: Place) -> str {
-    let file = on_boot(p.shim)
-    file[0..file.len() - "/shimx64.efi".len()].clone()
-}
-priv fn remove(path: str) needs { Kernel } fails { std.os.Errno } { if exists(path) { unlink(path)? } }
-
-/// The kernel in a place of the boot partition that is open. Where there is one for either way, a stick from before shim put the
-/// plain one there: it is the newer, and it did not know of the other.
-priv fn kernel_in(p: Place) -> str needs { Kernel } {
-    let beside = "${folder_of(p)}/$BESIDE_SHIM"
-    if (p.kernel == p.shim || !exists(on_boot(p.kernel))) && exists(beside) { beside } else { on_boot(p.kernel) }
+priv fn folder_of(file: str) -> str {
+    let path = on_boot(file)
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) != '/' { end -= 1 }
+    path[0..std.num.max(end, 1) - 1].clone()
 }
 
 /// The slot whose kernel is the last that proved itself, or none when the boot partition does not say.
 pub fn proven_slot(node: str) -> str needs { Kernel } {
     open_boot(node) catch { std.os.Errno { .. } => return "" }
     defer close_boot()
-    // The first is a kernel only where shim is not what is started, and then the second may be left from before.
-    for file in [on_boot(FALLBACK), "${folder_of(as_fallback())}/$BESIDE_SHIM"] {
-        let proven = read_file(file) catch { std.os.Errno { .. } => continue }
-        for label in [PART_ROOT_A, PART_ROOT_B] {
-            let own = read_file(kernel_in(start_place(label))) catch { std.os.Errno { .. } => continue }
-            if own.view_of() == proven.view_of() { return label.clone() }
-        }
+    let proven = read_file("${folder_of(FALLBACK)}/$BESIDE_SHIM") catch { std.os.Errno { .. } => return "" }
+    for label in [PART_ROOT_A, PART_ROOT_B] {
+        let own = read_file("${folder_of(start_file(label))}/$BESIDE_SHIM") catch { std.os.Errno { .. } => continue }
+        if own.view_of() == proven.view_of() { return label.clone() }
     }
     ""
 }
@@ -239,25 +208,15 @@ pub fn name_slot(disk: str, label: str, uuid: str) needs { Kernel } fails { std.
 
 /// The firmware entry that starts a slot of this disk, made if it is not there.
 pub fn entry_for(disk: str, label: str) -> u64 needs { Kernel } fails { std.os.Errno } {
-    entry_to(disk, if label == PART_ROOT_A { "Intentic OS" } else { "Intentic OS (second)" }, start_place(label))?
+    entry_to(disk, if label == PART_ROOT_A { "Intentic OS" } else { "Intentic OS (second)" }, start_file(label))?
 }
 
-/// The entry that starts what is in this place, the way it is there for. One for the other way starts nothing, and goes.
-priv fn entry_to(disk: str, title: str, p: Place) -> u64 needs { Kernel } fails { std.os.Errno } {
+priv fn entry_to(disk: str, title: str, file: str) -> u64 needs { Kernel } fails { std.os.Errno } {
     let .Some(boot) = slice_on(disk, PART_BOOT) else { fail std.os.Errno { code: ENOENT } }
     let block = sysfs_number("/sys/block/$disk/queue/logical_block_size")
     let first = sysfs_number("/sys/class/block/${boot.node}/start") * 512 / block
     let number = sysfs_number("/sys/class/block/${boot.node}/partition")
-    let (file, other) = if starts_by_shim(boot.node, p)? { (p.shim.clone(), p.kernel.clone()) } else { (p.kernel.clone(), p.shim.clone()) }
-    let id = add_boot_entry(title, number, first, boot.sectors * 512 / block, boot.uuid, file)?
-    drop_boot_entry(boot.uuid, other)?
-    id
-}
-
-priv fn starts_by_shim(node: str, p: Place) -> bool needs { Kernel } fails { std.os.Errno } {
-    open_boot(node)?
-    defer close_boot()
-    kernel_in(p) != on_boot(p.kernel)
+    add_boot_entry(title, number, first, boot.sectors * 512 / block, boot.uuid, file)?
 }
 
 /// Has the firmware start this slot from now on, and offer the recovery menu in its own.
@@ -266,7 +225,7 @@ pub fn start_from_now_on(disk: str, label: str) needs { Kernel } fails { std.os.
     start_first(entry_for(disk, label)?)?
     // Last, where nobody comes by it without looking for it. A firmware with no room left for it still starts the system.
     try {
-        let recovery = entry_to(disk, "Intentic OS recovery", for_recovery())?
+        let recovery = entry_to(disk, "Intentic OS recovery", FOR_RECOVERY)?
         let order = boot_order()
         if !order.contains(recovery) { order.push(recovery); set_boot_order(order)? }
     } catch { std.os.Errno { code } => warn("boot", "the firmware's menu has no recovery entry: ${errno_text(code)}") }
@@ -276,8 +235,7 @@ pub fn start_from_now_on(disk: str, label: str) needs { Kernel } fails { std.os.
 pub fn started_for_recovery() -> bool needs { Kernel } {
     let .Some(id) = boot_current() else { return false }
     let .Some(entry) = efi_get(entry_name(id)) else { return false }
-    let p = for_recovery()
-    match read_entry(id, entry) { .Some(e) => same_file(e.file, p.kernel) || same_file(e.file, p.shim), .None => false }
+    match read_entry(id, entry) { .Some(e) => same_file(e.file, FOR_RECOVERY), .None => false }
 }
 
 /// Makes an entry the one the firmware starts from now on.
@@ -351,15 +309,20 @@ pub fn other_version() -> str needs { Kernel } {
     ""
 }
 
+priv fn kernel_of(node: str, label: str) -> std.bytes.Bytes needs { Kernel } fails { std.os.Errno } {
+    open_boot(node)?
+    defer close_boot()
+    read_file("${folder_of(start_file(label))}/$BESIDE_SHIM")?
+}
+
 /// Starts the other slot's system next time, and from then on.
 pub fn go_back() -> Option<str> needs { Kernel } {
     let .Some(root) = root_slice() else { return .Some("the running system is not on a disk") }
     let other = if root.label == PART_ROOT_A { PART_ROOT_B } else { PART_ROOT_A }
     if !exists(note_path(other)) { return .Some("there is no other system on this disk") }
     try {
-        // A kernel from before shim is not signed for anything the firmware knows. It would be refused, and this one started.
-        if by_shim() && secure_boot() && slice_on(root.disk, PART_BOOT) is .Some(boot) && !starts_by_shim(boot.node, start_place(other))? {
-            return .Some("the other system cannot start with Secure Boot on: turn it off in the firmware's settings first")
+        if slice_on(root.disk, PART_BOOT) is .Some(boot) && !would_start(kernel_of(boot.node, other)?.view_of()) {
+            return .Some("the other system's kernel is not signed for Secure Boot, which is on here, so it would not start")
         }
         start_first(entry_for(root.disk, other)?)?
         efi_unset("BootNext")

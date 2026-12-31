@@ -1,10 +1,10 @@
 import { onScopeDispose, readonly, type Ref, shallowRef } from "vue";
-import { desktopApp, openDesktopLink } from "../desktop";
+import { openDesktopLink } from "../desktop";
 
 // THE SANDBOX THIS PC CAME WITH, as the app of an Intentic OS says it to a page of the hosted editor (its own_sandbox.rs):
 // before the page's scripts run, and again as it changes. The first person to sign in on the PC owns it, and it is being
-// made from then on, so for a while it is there and cannot be opened yet. Nothing in a browser, on any other computer, for
-// a second person on that PC, or in an app from before it.
+// made from then on, so for a while it is there and cannot be opened yet. Nothing in a browser, on any other computer, or
+// for a second person on that PC.
 
 /** How far it is while it is being made, or why that stopped. */
 export interface OwnSandboxMaking {
@@ -44,7 +44,5 @@ export const useOwnSandbox = (): Readonly<Ref<OwnSandbox | undefined>> => {
 /** Whether sandbox `id` is it. Its id is told as the page begins and stands. */
 export const isOwnSandbox = (id: string | undefined): boolean => id !== undefined && told()?.id === id;
 
-/** Whether this app goes on with one that stopped when a page asks; an older one does from a new tab alone. */
-export const canMakeOwnAgain = (): boolean => desktopApp()?.ownSandboxAgain === true;
-
+/** Has the app go on with one that stopped. */
 export const makeOwnAgain = (): void => openDesktopLink(`intentic://window?do=own-again`);

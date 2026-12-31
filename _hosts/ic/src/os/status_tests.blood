@@ -37,7 +37,7 @@ test "what the base says becomes the one shape every caller reads" {
         health: .Some(ic.fake.json(r#"{"verdict":"green","failed":[],"at":1791240330000}"#)),
         kata: true,
     })
-    assert status == ic.fake.quoted("{'os':'intentic-os','edition':'server','version':'2026.10.13.0','channel':'stable','image':'$IMAGE','booted':{'image':'$IMAGE','version':'2026.10.13.0','digest':'$RUNNING','timestamp':null},'staged':{'image':'$IMAGE','version':'2026.10.14.0','digest':'$NEWER','timestamp':null},'rollback':{'image':'$IMAGE','version':'2026.10.06.0','digest':'$OLDER','timestamp':null},'rollbackQueued':false,'rebootRequired':true,'health':{'verdict':'green','failed':[]},'isolation':'auto','vmRuntime':true,'failedUpdate':null,'keyOnPaper':null}")
+    assert status == ic.fake.quoted("{'os':'intentic-os','edition':'server','version':'2026.10.13.0','channel':'stable','image':'$IMAGE','booted':{'image':'$IMAGE','version':'2026.10.13.0','digest':'$RUNNING','timestamp':null},'staged':{'image':'$IMAGE','version':'2026.10.14.0','digest':'$NEWER','timestamp':null},'rollback':{'image':'$IMAGE','version':'2026.10.06.0','digest':'$OLDER','timestamp':null},'rollbackQueued':false,'rebootRequired':true,'health':{'verdict':'green','failed':[]},'isolation':'auto','vmRuntime':true,'failedUpdate':null,'keyKept':null}")
 }
 
 test "nothing staged needs no reboot unless a rollback is queued" {
@@ -96,7 +96,7 @@ test "every status the contract shows is what the mapping makes" {
                 standing = .Some(ic.os.base.release.Standing {
                     booted, staged: said(example, "/staged"), rollback: said(example, "/rollback"),
                     rollback_queued: ic.json.flag(example, "/rollbackQueued") == .Some(true),
-                    key_on_paper: ic.json.flag(example, "/keyOnPaper"),
+                    key_kept: ic.json.flag(example, "/keyKept"),
                 })
             }
             let trials = ic.os.update_trial.Trials {}

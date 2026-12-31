@@ -9,7 +9,7 @@ test "the scan list becomes one line for each network, the strongest first" {
     assert h[2].ssid == "Office" && h[2].asks == "account"
 }
 
-test "only the networks are taken over from an older settings file" {
+test "of the key exchange's settings only the networks are kept" {
     assert networks_of("ctrl_interface=/x\nupdate_config=1\n\nnetwork={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\ncountry=PL\nnetwork={\n\tssid=\"c\"\n}\n") == "network={\n\tssid=\"a\"\n\tpsk=\"b\"\n}\nnetwork={\n\tssid=\"c\"\n}\n"
 }
 

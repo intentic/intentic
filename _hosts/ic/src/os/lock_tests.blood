@@ -17,8 +17,7 @@ test "the images lock line locks only while a pin is stored" {
     }
 }
 
-/// The record another implementation made (Node's OpenSSL) of the PIN 4821 and a salt of sixteen sevens. A PIN stored by
-/// any ic before this one must still open the screen.
+/// The record another implementation made (Node's OpenSSL) of the PIN 4821 and a salt of sixteen sevens.
 const OTHERS: str = "pbkdf2-sha256$$210000$$07070707070707070707070707070707$$31c6cfd3be40bce26b4c0a9ccc042d8d3572e052134d3d625197857f868d7ae9"
 
 test "a pin hashed by another implementation matches" {

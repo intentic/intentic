@@ -125,7 +125,7 @@ fn keep(app: &AppHandle, next: OsStatus) {
 }
 
 /// Once the machine has said that whoever sits here is to be asked for a PIN and somebody is signed in, they are: as part of
-/// signing in, or, on a machine from before it was asked, the next time the app starts. Once a run, whatever they say.
+/// signing in, or, where the app ended before it was asked, the next time it starts. Once a run, whatever they say.
 pub fn ask_pin(app: &AppHandle) {
     use tauri::Manager as _;
     static ASKED: std::sync::Once = std::sync::Once::new();

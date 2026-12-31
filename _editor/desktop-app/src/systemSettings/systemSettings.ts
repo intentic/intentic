@@ -87,7 +87,7 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
 };
 
 // The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to
-// lock, to turn off, to pair with, to resize, to play on or to hand a sandbox there. A system from before the figures has none.
+// lock, to turn off, to pair with, to resize, to play on or to hand a sandbox there.
 const NEEDS: Partial<Record<SettingsSection, string>> = {
     bluetooth: `bluetooth`,
     displays: `screens`,
@@ -95,7 +95,6 @@ const NEEDS: Partial<Record<SettingsSection, string>> = {
     power: `screens`,
     lock: `screen lock`,
     windows: `sandbox windows`,
-    usage: `usage`,
     games: `games`,
 };
 

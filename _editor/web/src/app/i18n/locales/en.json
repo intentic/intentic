@@ -19021,8 +19021,7 @@
             },
             "making": "Making this PC's sandbox",
             "makingLine": "It opens here once it is ready.",
-            "makingFailed": "This PC's sandbox couldn't be made",
-            "makeAgainThere": "Open a new tab to try again."
+            "makingFailed": "This PC's sandbox couldn't be made"
         },
         "view": {
             "back": "Back to chat",
@@ -20095,5 +20094,32 @@
             "file": "file",
             "onPc": "On the PC"
         }
+    },
+    "recoveryKeys": {
+        "title": "Recovery keys",
+        "keyOf": "Recovery key of {pc}",
+        "keyOfAPc": "Recovery key of a PC",
+        "aPc": "A PC",
+        "group": "Group {n}: {letters}",
+        "hidden": "Group {n}: hidden",
+        "keep": "Keep on this phone",
+        "kept": "Kept on this phone",
+        "alreadyKept": "Already kept on this phone",
+        "keptOn": "Kept {date}",
+        "older": "Older key",
+        "onlyHere": "On this phone only. A lost or new phone means scanning the code on the PC again.",
+        "show": "Show the key",
+        "hide": "Hide the key",
+        "noLock": "This phone has no screen lock, so anyone holding it can see this key.",
+        "remove": "Remove from this phone",
+        "removeTitle": "Remove this recovery key?",
+        "removeLoses": "This phone will no longer have it. If that PC ever cannot unlock its disk by itself, its files open only with this key.",
+        "removeConfirm": "Remove",
+        "noLink": "This link holds no recovery key",
+        "groupWrong": "Group {n} does not match. Scan the code on the PC's screen again.",
+        "scanAgain": "Scan the code on the PC's screen again.",
+        "none": "No recovery keys on this phone",
+        "noneHow": "Scan the code an Intentic OS PC shows beside its recovery key with this phone's camera.",
+        "unreadable": "The recovery keys kept here can no longer be opened on this phone. Scan the code on each PC again."
     }
 }

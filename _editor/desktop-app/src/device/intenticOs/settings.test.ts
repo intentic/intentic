@@ -207,7 +207,9 @@ it(`paints a bar panel from the bar's own reading at once, never over a sound ch
     const settings = await load();
     const reading = {
         network: { connected: true, kind: `ethernet`, name: `Wired connection 1`, signal: null },
+        bluetooth: null,
         sound: { volume: 25, muted: false, output: `Speakers` },
+        brightness: null,
         power: null,
         updateStaged: false,
     } as const;

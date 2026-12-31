@@ -109,13 +109,10 @@ test "a program names the certificate it was signed for, and only in its signatu
 const SHIM_SUM: str = "9e9a31db05a5df7f3ac1def4633eae26fb2ead788c0642fddcc1030676a2b287"
 const STICK_SUM: str = "3177b88931e6c9125599babdda71e43a3b09eb7909029b305bb04a8afd3c9f36"
 
-test "a start by shim is foretold: the firmware names shim, and shim the kernel" {
+test "a start is foretold: the firmware names shim, and shim the kernel" {
     let shim = Sums { signed: unhex(SHIM_SUM) ?? [], whole: sum("shim") }
     let kernel = Sums { signed: unhex(STICK_SUM) ?? [], whole: sum("kernel") }
-    let alone = plain_start([Sums { signed: kernel.signed.clone(), whole: [] }])
-    let by_shim = plain_start([shim, kernel])
-    assert hex(by_shim) == "80dfa3c69634a10af3eca776e47131963c221995de4b428291608991a4285aca"
-    assert by_shim != alone
+    assert hex(plain_start([shim, kernel])) == "80dfa3c69634a10af3eca776e47131963c221995de4b428291608991a4285aca"
 }
 
 /// What an ASUS G731GV wrote (AMI's firmware G731GV.309, Secure Boot on), and what its chip then held: nothing before the line,

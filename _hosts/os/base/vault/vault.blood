@@ -89,7 +89,6 @@ priv fn kept() -> str needs { Kernel } {
 /// At the start: what an answer that was cut off left behind.
 pub fn tidy_vault() needs { Kernel } {
     let _ = goes_on()
-    throw_away("profile.new")
     clear_away()
 }
 
@@ -301,7 +300,7 @@ priv fn key_for(from: i32, label: Label, start: [u8]) -> Sealer needs { Kernel }
             show(tty, "\n${paragraph(words.text("console.backup.wrong"))}$prompt")
         } else {
             let letters = key_letters(typed) ?? ""
-            let off: Option<u64> = if letters.len() == KEY_GROUPS * 5 { wrong_group(letters, KEY_GROUPS) } else { .None }
+            let off: Option<u64> = if letters.len() == KEY_LETTERS { wrong_group(letters) } else { .None }
             let said = match off { .Some(g) => words.filled("console.locked.groupWrong", [("n", "$g")]), .None => words.text("console.backup.notWhole") }
             show(tty, "\n${paragraph(said)}$prompt")
         }

@@ -18,7 +18,6 @@
 use super::super::Browser;
 use super::door;
 pub use super::door::ENGINE;
-use super::{moved, process};
 use crate::windows::ask_card::{self, Asks};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -57,9 +56,9 @@ const CALLS: [&str; 8] = [
 /// How long the bus's proxy may take to be there.
 const READY_WITHIN: Duration = Duration::from_secs(5);
 
-/// How long the system may take to start it. It does at once but for one time: what the browser kept while it was the
-/// person's own program is brought to its account first.
-const STARTS_WITHIN: Duration = Duration::from_secs(120);
+/// How long the system may take to start it. It does at once, unless a backup is copying what the browser keeps: it waits for
+/// that, which takes 15 s at most.
+const STARTS_WITHIN: Duration = Duration::from_secs(30);
 
 /// Whether the engine runs in one, and its word is a stranger's.
 pub fn is_wanted() -> bool {
@@ -74,8 +73,6 @@ struct Wanted<'a> {
     session: RawFd,
     lent: RawFd,
     fetched: RawFd,
-    /// Where the browser kept everything while it was the person's own program.
-    was: Option<RawFd>,
     /// Cisco's decoder of H.264.
     plays: Option<RawFd>,
     /// The folder these are in, whose names the engine knows them by.
@@ -90,8 +87,6 @@ struct Wanted<'a> {
 #[serde(default)]
 struct Said {
     up: bool,
-    /// What the browser kept before is not needed any more.
-    over: bool,
     ended: Option<i32>,
     there: bool,
     no: Option<String>,
@@ -158,24 +153,12 @@ pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Resul
     let session = session()?;
     let (lent, fetched) = (lent(app), super::fetches::folder(app));
     // What an earlier run was lent no page has any more, and what it was fetching nobody waits for.
-    app.state::<Browser>().engine.fetches().clear();
+    browser.engine.fetches().clear();
     // Where it leaves what lasts a moment.
     for folder in [&lent, &fetched, &session.join("tmp")] {
         let _ = std::fs::remove_dir_all(folder);
         std::fs::create_dir_all(folder)?;
     }
-    let before = process::home(app);
-    // Not for certain is an error: one that is there and is not brought along would be deleted as if it was.
-    let was = match File::open(&before) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        was => Some(was?),
-    };
-    if was.is_some() {
-        moved::along(app, &before);
-    }
-    let folder = before
-        .parent()
-        .ok_or_else(|| io::Error::other("the browser has no folder"))?;
     let (door, (proxy, bus)) = (
         door::open(&session.join("wayland-0"))?,
         bus(&session.join("bus"))?,
@@ -189,9 +172,8 @@ pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Resul
         session: session.as_raw_fd(),
         lent: lent.as_raw_fd(),
         fetched: fetched.as_raw_fd(),
-        was: was.as_ref().map(AsRawFd::as_raw_fd),
         plays: ciscos.as_ref().map(AsRawFd::as_raw_fd),
-        folder,
+        folder: &browser.folder,
         state,
         vars: std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
@@ -207,11 +189,8 @@ pub fn start(app: &AppHandle, wire: OwnedFd, ciscos: Option<&Path>) -> io::Resul
         .system
         .get_ref()
         .set_read_timeout(Some(STARTS_WITHIN))?;
-    let is_over = said(&mut running.system)?.over;
+    said(&mut running.system)?;
     running.system.get_ref().set_read_timeout(None)?;
-    if is_over {
-        std::thread::spawn(move || std::fs::remove_dir_all(before));
-    }
     Ok(running)
 }
 
@@ -305,11 +284,9 @@ mod tests {
 
     #[test]
     fn what_the_system_says_is_heard_a_line_at_a_time() {
-        let mut all =
-            BufReader::new(&b"{\"up\":true,\"over\":true}\n{\"ended\":0}\n{\"no\":\"why\"}\n"[..]);
+        let mut all = BufReader::new(&b"{\"up\":true}\n{\"ended\":0}\n{\"no\":\"why\"}\n"[..]);
         let up = Said {
             up: true,
-            over: true,
             ..Said::default()
         };
         assert_eq!(said(&mut all).unwrap(), up);

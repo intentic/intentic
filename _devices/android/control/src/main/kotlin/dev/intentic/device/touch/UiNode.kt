@@ -44,6 +44,12 @@ interface UiNode {
 
     /** The text shown is the field's hint, not what the person typed. */
     val isShowingHint: Boolean
+
+    /**
+     * What the app that drew it sealed: a recovery key (dev.intentic.device.platform.Sealed). It is never read, and nor is
+     * anything under it: walk the tree by [readable], never by [children].
+     */
+    val isSealed: Boolean get() = false
     val parent: UiNode?
     val children: List<UiNode>
 
@@ -61,3 +67,6 @@ interface UiNode {
     /** Scrolls the node's own content one page in [direction], by the accessibility action. False when the node does not scroll that way. */
     fun scroll(direction: ScrollDirection): Boolean
 }
+
+/** The children an agent may read: all but the sealed ones, whose text and whatever is under them stay unread. */
+val UiNode.readable: List<UiNode> get() = children.filterNot { it.isSealed }

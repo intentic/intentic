@@ -19021,8 +19021,7 @@
             },
             "making": "Création du sandbox de ce PC",
             "makingLine": "Il s'ouvrira ici dès qu'il sera prêt.",
-            "makingFailed": "Impossible de créer le sandbox de ce PC",
-            "makeAgainThere": "Ouvrez un nouvel onglet pour réessayer."
+            "makingFailed": "Impossible de créer le sandbox de ce PC"
         },
         "view": {
             "back": "Retour au chat",
@@ -20095,5 +20094,32 @@
             "file": "fichier",
             "onPc": "Sur le PC"
         }
+    },
+    "recoveryKeys": {
+        "title": "Clés de récupération",
+        "keyOf": "Clé de récupération de {pc}",
+        "keyOfAPc": "Clé de récupération d’un PC",
+        "aPc": "Un PC",
+        "group": "Groupe {n} : {letters}",
+        "hidden": "Groupe {n} : masqué",
+        "keep": "Garder sur ce téléphone",
+        "kept": "Gardée sur ce téléphone",
+        "alreadyKept": "Déjà gardée sur ce téléphone",
+        "keptOn": "Gardée le {date}",
+        "older": "Clé plus ancienne",
+        "onlyHere": "Sur ce téléphone seulement. Avec un nouveau téléphone, ou si celui-ci est perdu, scannez de nouveau le code sur le PC.",
+        "show": "Voir la clé",
+        "hide": "Masquer la clé",
+        "noLock": "Ce téléphone n’a pas de verrouillage d’écran : quiconque le tient peut voir cette clé.",
+        "remove": "Retirer de ce téléphone",
+        "removeTitle": "Retirer cette clé de récupération ?",
+        "removeLoses": "Ce téléphone ne l’aura plus. Si ce PC ne peut un jour plus déverrouiller son disque tout seul, ses fichiers ne s’ouvrent qu’avec cette clé.",
+        "removeConfirm": "Retirer",
+        "noLink": "Ce lien ne contient pas de clé de récupération",
+        "groupWrong": "Le groupe {n} ne correspond pas. Scannez de nouveau le code sur l’écran du PC.",
+        "scanAgain": "Scannez de nouveau le code sur l’écran du PC.",
+        "none": "Aucune clé de récupération sur ce téléphone",
+        "noneHow": "Scannez avec l’appareil photo de ce téléphone le code qu’un PC sous Intentic OS affiche à côté de sa clé de récupération.",
+        "unreadable": "Les clés de récupération gardées ici ne peuvent plus être ouvertes sur ce téléphone. Scannez de nouveau le code de chaque PC."
     }
 }

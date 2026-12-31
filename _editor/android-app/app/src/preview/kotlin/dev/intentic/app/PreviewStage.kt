@@ -28,7 +28,7 @@ import java.util.Locale
  * Debug builds only: what a phone's own settings and hands would do to a screen, for this app alone and with no setting
  * changed. Every Preview activity takes `--ef font 2.0` (the size of text), `--ez rtl true` (the layout from the right),
  * `--es lang de` (the language), `--es theme light` (or `dark`) and `--es turn landscape` (or `portrait`), and the
- * screens it opens wear them.
+ * screens it opens wear them; `--es keys list` (or `one`, `none`) is what recovery keys the phone keeps (PreviewKeys).
  *
  * To an app already open: `adb shell am broadcast -p dev.intentic.app.debug -a dev.intentic.app.STAGE --es turn landscape`
  * turns the screen in front, and `--es link lost` (or `live`) says the open sandbox's link so.
@@ -53,6 +53,8 @@ internal object PreviewStage : Application.ActivityLifecycleCallbacks {
         kept = null
         turn = intent.getStringExtra("turn") ?: turn
         turnTo(activity, turn)
+        // The recovery keys kept while it shows (PreviewKeys): the build's own unless it names some.
+        PreviewKeys.stand(activity, intent.getStringExtra("keys"))
         if (!set) {
             set = true
             activity.application.registerActivityLifecycleCallbacks(this)

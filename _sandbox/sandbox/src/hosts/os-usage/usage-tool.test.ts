@@ -1,4 +1,4 @@
-import { DEVICE_FEATURE_OS_USAGE, type DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
+import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { unstubbed } from "@intentic/testing";
 import { momentOf, type UsageDevice, usageDevices, usageTool, type UsageToolDeps } from "./usage-tool.js";
@@ -7,12 +7,14 @@ import { EVENING, HOUR, report, steps } from "./usage.testing.js";
 
 const NOW = EVENING + 14 * HOUR;
 const WARSAW = "Europe/Warsaw" as Zone;
-const facts = (features: DeviceFacts["features"] = [DEVICE_FEATURE_OS_USAGE]) =>
-    unstubbed<DeviceFacts>("facts", {
-        features,
+const jurek: UsageDevice = {
+    platform: "linux",
+    enrolled: true,
+    online: false,
+    facts: unstubbed<DeviceFacts>("facts", {
         intenticOs: { name: "Intentic OS", edition: "desktop", version: "2026.12.28.1449", channel: "stable" },
-    });
-const jurek: UsageDevice = { platform: "linux", enrolled: true, online: false, facts: facts() };
+    }),
+};
 
 const deps = (device: UsageDevice | undefined, entries: readonly UsageEntry[] = []): UsageToolDeps => ({
     store: {
@@ -55,10 +57,7 @@ test("why there is nothing is said from the first thing that is missing", async 
     expect(await said({ ...jurek, enrolled: false })).toContain("has never connected");
     expect(await said({ ...jurek, facts: undefined })).toContain("has not connected since this sandbox started");
     expect(await said({ ...jurek, platform: "windows", facts: undefined })).toContain("does not run Intentic OS");
-    expect(await said({ ...jurek, facts: unstubbed<DeviceFacts>("facts", { features: [], intenticOs: undefined }) })).toContain(
-        "does not run Intentic OS",
-    );
-    expect(await said({ ...jurek, facts: facts([]) })).toContain("too old");
+    expect(await said({ ...jurek, facts: unstubbed<DeviceFacts>("facts", { intenticOs: undefined }) })).toContain("does not run Intentic OS");
     expect(await said(jurek)).toContain("its own setting `telemetry` is not `send`");
 });
 
@@ -97,7 +96,7 @@ test("it is listed for the computers it may have something to say of", async () 
     const devices: Readonly<Record<string, UsageDevice>> = {
         jurek,
         fresh: { ...jurek, facts: undefined },
-        z440: { ...jurek, facts: unstubbed<DeviceFacts>("facts", { features: [], intenticOs: undefined }) },
+        z440: { ...jurek, facts: unstubbed<DeviceFacts>("facts", { intenticOs: undefined }) },
         rog: { platform: "windows", enrolled: true, online: false },
         marta: { platform: "windows", enrolled: true, online: false },
     };

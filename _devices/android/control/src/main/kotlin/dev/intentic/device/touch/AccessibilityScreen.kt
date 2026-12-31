@@ -49,6 +49,7 @@ class AccessibilityScreen(private val projection: ScreenPort) : ScreenPort {
                 when (outcome.code) {
                     ServiceScreenshots.TOO_SOON -> "Android allows a screenshot about once a second; try again in a moment."
                     ServiceScreenshots.NO_ACCESS -> "Android says the touch service may not take screenshots. The person can switch it off and on again in Accessibility settings."
+                    ServiceScreenshots.SEALED -> "The Intentic app is showing a recovery key, which no agent may see. Take one once the person has closed it."
                     else -> "Android could not take the screenshot (code ${outcome.code})."
                 },
             )

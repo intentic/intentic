@@ -19,10 +19,9 @@ pub fn tend_radio(name: str) needs { Kernel } {
     if exists(OFF) { let _ = switch_radios(RADIO_WIFI, false) }
     if !exists(CONF) {
         let known = read_file(KEPT) catch { std.os.Errno { .. } => std.bytes.Bytes.new() }
-        // The settings are ours and the networks its own: an older file keeps nothing back from a newer system.
         let text = std.bytes.Bytes.new()
         text.push_str("ctrl_interface=$DOORS\nupdate_config=1\nsae_pwe=2\npmf=1\nap_scan=1\n")
-        text.push_str(networks_of(known.to_str() ?? ""))
+        text.push_str(known.to_str() ?? "")
         let _ = try save_file(CONF, text.view_of(), 0o600)
     }
     let past = Rejoined { at_ms: 0, rest_ms: 0 }

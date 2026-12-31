@@ -6,9 +6,9 @@ import { newTabRows } from "./newTabRows";
 
 // The press in a folder's menu that puts it on a new tab, on the Intentic OS PC whose files they are.
 
-const onItsPc = (app: object = { ownFolders: true }): void => {
+const onItsPc = (): void => {
     Object.assign(window, {
-        __INTENTIC_DESKTOP__: { version: `1.0.0`, installId: `id`, update: null, ...app },
+        __INTENTIC_DESKTOP__: { version: `1.0.0`, installId: `id`, update: null, osScreen: true },
         __INTENTIC_OWN_SANDBOX__: { id: `own1`, name: `Office PC` },
     });
     activeSandboxId.value = `own1`;
@@ -46,7 +46,6 @@ it(`pins a folder from its menu, and then takes it off again`, () => {
 it.each<[string, () => void]>([
     [`in another sandbox`, () => void (activeSandboxId.value = `other`)],
     [`in a conversation's copy of the files`, () => void (workspaceView.value = { agent: `c1` })],
-    [`in an app from before it`, () => onItsPc({})],
     [`in a browser`, () => void Object.assign(window, { __INTENTIC_DESKTOP__: undefined })],
 ])(`offers no pin %s`, (_where, there) => {
     onItsPc();

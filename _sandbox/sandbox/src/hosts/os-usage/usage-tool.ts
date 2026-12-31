@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { DEVICE_FEATURE_OS_USAGE, type DeviceFacts, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
+import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { DaemonDeviceToolName } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { asZone, type CivilDay, UTC, wallClockIn, wallClockInstant, type Zone } from "@intentic/sandbox-contract/time/zone";
@@ -76,13 +76,7 @@ const whyNone = (id: string, device: UsageDevice | undefined): string => {
     if (device.facts?.intenticOs === undefined) {
         return `"${id}" does not run Intentic OS, and only that counts what uses the computer.`;
     }
-    if (!deviceSupports(device.facts, DEVICE_FEATURE_OS_USAGE)) {
-        return `The Intentic agent on "${id}" is too old to hand its figures over. It does so once it has updated itself.`;
-    }
-    return (
-        `"${id}" has handed nothing over. Most likely its own setting \`telemetry\` is not \`send\`: the default is \`local\`, with which the figures stay on the computer, and only its owner changes that. ` +
-        `Or its system (${device.facts.intenticOs.version}) is from before it counted this. \`ic os telemetry show --json\` on it says which, in \`telemetry\`.`
-    );
+    return `"${id}" has handed nothing over. Most likely its own setting \`telemetry\` is not \`send\`: the default is \`local\`, with which the figures stay on the computer, and only its owner changes that. \`ic os telemetry show --json\` on it says, in \`telemetry\`.`;
 };
 
 // Where the figures end before the time that was asked for, what that most likely means.

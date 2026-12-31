@@ -28,6 +28,7 @@ import {
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
+    IntenticOsScreenSandboxSchema,
     IntenticOsScreenStatusSchema,
     IntenticOsRecoverySchema,
     type IntenticOsChannel,
@@ -74,12 +75,6 @@ test("every status and update check in the golden reads back field for field", (
         const read: unknown = IntenticOsUpdateCheckSchema.parse(check);
         expect(read).toEqual(check);
     }
-});
-
-test("a status from an older ic that still names a kernel crash reads without it", () => {
-    const [quiet] = GOLDEN.status;
-    const read: unknown = IntenticOsStatusSchema.parse({ ...quiet, kernelCrash: null });
-    expect(read).toEqual(quiet);
 });
 
 test("a status from a newer ic keeps what this side reads, and only a wrong verdict, isolation or OS is no status", () => {
@@ -153,15 +148,6 @@ test("every settings answer in the golden reads back field for field", () => {
     }
 });
 
-// An older ic says nothing of what came after it, and must still read: no trust, no graphics memory, no /dev/ntsync.
-test("the screen and devices answers of an ic from before trust, graphics memory and ntsync still read", () => {
-    const screen = IntenticOsScreenStatusSchema.parse({ available: true, reason: null, sandboxes: [{ slug: "home", allowed: true, socket: false }] });
-    expect(screen.sandboxes[0]?.trusted).toBeUndefined();
-    expect(screen.gpuMemory).toBeUndefined();
-    const power = { available: true, reason: null };
-    expect(IntenticOsDevicesStatusSchema.parse({ controllers: power, kvm: power, sandboxes: [] }).ntsync).toBeUndefined();
-});
-
 test("a question about usage reaches ic as moments and a count of steps, and nothing else does", () => {
     expect(icOsTelemetryArgs({ since: 1000 })).toEqual(["os", "telemetry", "show", "--since", "1000", "--json"]);
     expect(icOsTelemetryArgs({ since: 1000, until: 61_000, steps: 60, names: true })).toEqual(["os", "telemetry", "show", "--since", "1000", "--until", "61000", "--steps", "60", "--names", "--json"]);
@@ -172,20 +158,19 @@ test("a question about usage reaches ic as moments and a count of steps, and not
     expect(() => icOsTelemetrySetArgs("everywhere" as IntenticOsTelemetry)).toThrow();
 });
 
-test("the pointer theme applies to the whole seat and is absent on older images", () => {
-    expect(IntenticOsPointerStatusSchema.parse({ mouse: null, touchpad: null }).highVisibility).toBeUndefined();
+test("the pointer theme applies to the whole seat", () => {
     expect(icOsPointerVisibilityArgs(true)).toEqual(["os", "pointer", "high-visibility", "on", "--json"]);
     expect(icOsPointerVisibilityArgs(false)).toEqual(["os", "pointer", "high-visibility", "off", "--json"]);
 });
 
 test("a screen row reads only a real slug", () => {
-    const row = { slug: "home", allowed: true, trusted: true, socket: true };
+    const row = { slug: "home", allowed: true, trusted: true, controllers: false, kvm: false, socket: true, own: false, gpuMemory: null };
     for (const bad of [
         { ...row, slug: "../home" },
         { ...row, trusted: "yes" },
         { ...row, allowed: undefined },
     ]) {
-        expect(IntenticOsScreenStatusSchema.safeParse({ available: true, reason: null, sandboxes: [bad] }).success, JSON.stringify(bad)).toBe(false);
+        expect(IntenticOsScreenSandboxSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
 });
 

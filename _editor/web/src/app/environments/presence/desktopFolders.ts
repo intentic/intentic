@@ -1,4 +1,5 @@
-import { desktopApp, openDesktopLink } from "../desktop";
+import { openDesktopLink } from "../desktop";
+import { onOsScreen } from "../osScreen";
 
 // THE FOLDERS OF THE SANDBOX THIS PC CAME WITH, TOLD TO THE DESKTOP APP FOR A NEW TAB (2026-12-29). On Intentic OS that is where
 // the person's files are, and a new tab is a page that can list none of them, so a page of the hosted editor says which there
@@ -13,8 +14,8 @@ export interface DesktopFolder {
     readonly often?: true;
 }
 
-/** Whether this app offers them, and this page is one of the account's (as desktopApps.ts `desktopTakesApps`). */
-export const desktopTakesFolders = (): boolean => desktopApp()?.ownFolders === true && window.__INTENTIC_SANDBOX_FACE__ !== true;
+/** Whether this is such a PC, and this page is one of the account's (as desktopApps.ts `desktopTakesApps`). */
+export const desktopTakesFolders = (): boolean => onOsScreen() && window.__INTENTIC_SANDBOX_FACE__ !== true;
 
 // allow(module-state): what was last said, so a read that found nothing new sends nothing
 let sent: string | undefined;

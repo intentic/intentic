@@ -20,7 +20,6 @@ pub const GET_WORKSPACES: u32 = 1;
 pub const SUBSCRIBE: u32 = 2;
 pub const GET_OUTPUTS: u32 = 3;
 pub const GET_TREE: u32 = 4;
-pub const GET_VERSION: u32 = 7;
 
 /// The event types received on a subscription: the high bit set over the event's number.
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
@@ -111,14 +110,6 @@ pub fn subscribe(socket: &Path, events: &[&str]) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Whether a `GET_VERSION` answer is at least `major.minor`. An answer without the numbers is not. Pure.
-pub fn at_least(version: &Value, major: u64, minor: u64) -> bool {
-    match (version["major"].as_u64(), version["minor"].as_u64()) {
-        (Some(have_major), Some(have_minor)) => (have_major, have_minor) >= (major, minor),
-        _ => false,
-    }
-}
-
 /// Every window in a tree from `GET_TREE`, tiled and floating, at any depth, in the tree's order. A window is a
 /// container with a client behind it (a `pid`); the splits that hold windows have none. Pure.
 pub fn windows(tree: &Value) -> Vec<&Value> {
@@ -206,14 +197,6 @@ mod tests {
             &json!([{"success":true},{"success":false,"error":"No matching node"}])
         ));
         assert!(!succeeded(&json!({"success":true})));
-    }
-
-    #[test]
-    fn versions_compare_by_major_then_minor() {
-        assert!(at_least(&json!({"major":1,"minor":11,"patch":0}), 1, 11));
-        assert!(at_least(&json!({"major":2,"minor":0}), 1, 11));
-        assert!(!at_least(&json!({"major":1,"minor":10,"patch":9}), 1, 11));
-        assert!(!at_least(&json!({"human_readable":"1.11"}), 1, 11));
     }
 
     #[test]

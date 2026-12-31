@@ -127,9 +127,8 @@ pub fn reply_text(r: Reply) -> str {
     pub installed: bool
     /// What opens the data: `chip`, `passphrase`, `recovery` (only the recovery key) or `nothing`.
     pub guard: str
-    /// Whether somebody typed a group of the recovery key back from where they keep it, with the key off the screen. The name
-    /// is from when pressing Enter was enough.
-    pub keyOnPaper: bool
+    /// Whether somebody typed a group of the recovery key back from where they keep it, with the key off the screen.
+    pub keyKept: bool
     /// The disk waits for somebody to open it.
     pub locked: bool
     pub installing: Option<u64>

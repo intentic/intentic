@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import dev.intentic.device.platform.Sealed
 
 /** A node of the screen's accessibility tree, as [UiNode]. What the tools do to a node, they do through Android's own accessibility actions. */
 class NodeAdapter(private val info: AccessibilityNodeInfo) : UiNode {
@@ -29,6 +30,7 @@ class NodeAdapter(private val info: AccessibilityNodeInfo) : UiNode {
     override val isEnabled: Boolean get() = info.isEnabled
     override val isScrollable: Boolean get() = info.isScrollable
     override val isPassword: Boolean get() = info.isPassword
+    override val isSealed: Boolean get() = Sealed.of(info)
     override val isShowingHint: Boolean get() = info.isShowingHintText
     override val parent: UiNode? get() = info.parent?.let(::NodeAdapter)
     override val children: List<UiNode>

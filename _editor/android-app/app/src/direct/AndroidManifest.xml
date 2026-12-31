@@ -4,9 +4,7 @@
 
     <application>
         <!-- A phone card's QR code (https://intentic.dev/phone/pair#ixp1_...) opens this app's pairing screen, as it opens
-             Intentic Device's. intentic.dev's assetlinks.json names this app by the certificate only this build is signed with,
-             so the store build does not declare it: on Android 11 and older one host that does not verify voids every App
-             Link an app has, the conversation links included. -->
+             Intentic Device's. -->
         <activity
             android:name="dev.intentic.device.ui.PairActivity"
             android:exported="true">

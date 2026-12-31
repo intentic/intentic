@@ -78,8 +78,8 @@ impl Process {
 
 const HOME: &str = "engine-profile";
 
-/// Where the engine keeps what its pages keep. On Intentic OS it is that of before: the browser's own account has it now
-/// (container.rs).
+/// Where the engine keeps what its pages keep. On Intentic OS that is only what the engine knows it by: the browser's own
+/// account has it (container.rs).
 pub fn home(app: &AppHandle) -> PathBuf {
     app.state::<Browser>().folder.join(HOME)
 }

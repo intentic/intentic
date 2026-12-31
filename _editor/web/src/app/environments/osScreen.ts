@@ -10,11 +10,8 @@ export const onOsScreen = (): boolean => desktopApp()?.osScreen === true;
 /** Whether this page draws the bar of that screen: Intentic Browser's strip there. */
 export const drawsOsBar = (): boolean => desktopApp()?.osShell === true;
 
-/** Whether the app has System settings (its windows/system_settings.rs): this computer's own, in a window of the app's over
- *  whatever is on screen, since a page can run none of them. */
-export const hasSystemSettings = (): boolean => desktopApp()?.osSettings === true;
-
-/** Opens them at `section` when given, else wherever they are open or at their first. */
+/** Opens this computer's own settings, in a window of the app's over whatever is on screen (its windows/system_settings.rs),
+ *  since a page can run none of them: at `section` when given, else wherever they are open or at their first. */
 export const openSystemSettings = (section?: IntenticOsSettingsSection): void =>
     openDesktopLink(
         `intentic://shell?${new URLSearchParams(section === undefined ? { open: `settings` } : { open: `settings`, at: section }).toString()}`,

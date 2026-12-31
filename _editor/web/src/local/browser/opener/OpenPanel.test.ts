@@ -207,7 +207,7 @@ const button = (words: string): HTMLElement | undefined =>
     [...document.querySelectorAll<HTMLElement>(`[data-opener] button`)].find((one) => one.ariaLabel === words || one.textContent?.trim() === words);
 
 it(`keeps this PC's files, folders, settings and apps to get a press away once it has an app`, async () => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true, osSettings: true };
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true };
     const { opens, went, row } = await opened({ roster: ON_PC });
     expect(headings().slice(0, 2)).toEqual([`Places`, `On this PC`]);
     expect([`Files`, `Downloads`, `2026`, `GIMP`].map((name) => row(name) !== undefined)).toEqual([true, true, true, true]);

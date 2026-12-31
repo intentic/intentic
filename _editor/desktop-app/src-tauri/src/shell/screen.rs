@@ -31,9 +31,8 @@ fn run(args: &[&str]) -> Result<Ran, String> {
     Ok(ran)
 }
 
-/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers", "kvm", "socket"}]}` from ic's
-/// last JSON line (the contract's IntenticOsScreenStatusSchema; `trusted` absent from an ic before the tier, `controllers`
-/// and `kvm` from one before the device grants), or None for an answer this app cannot read. Pure.
+/// `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers", "kvm", "socket", "own"}]}` from
+/// ic's last JSON line (the contract's IntenticOsScreenStatusSchema), or None for an answer this app cannot read. Pure.
 pub fn status_from(stdout: &str) -> Option<Value> {
     let line = stdout
         .lines()
@@ -42,11 +41,9 @@ pub fn status_from(stdout: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(line).ok()?;
     let rows_read = value["sandboxes"].as_array()?.iter().all(|row| {
         row["slug"].as_str().is_some_and(crate::setup_link::is_slug)
-            && row["allowed"].is_boolean()
-            && ["trusted", "controllers", "kvm"]
+            && ["allowed", "trusted", "controllers", "kvm", "socket", "own"]
                 .iter()
-                .all(|key| row[key].is_null() || row[key].is_boolean())
-            && row["socket"].is_boolean()
+                .all(|key| row[key].is_boolean())
     });
     (rows_read
         && value["available"].is_boolean()
@@ -186,7 +183,7 @@ mod tests {
         }
     }
 
-    /// Every example of the contract's golden file reads here, an ic from before the tier included.
+    /// Every example of the contract's golden file reads here.
     #[test]
     fn every_status_the_contract_gives_reads_here() {
         let golden: Value = serde_json::from_str(include_str!(
@@ -200,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_status_is_read_from_ics_last_json_line_and_nothing_malformed_passes() {
-        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"controllers":true,"kvm":false,"socket":true},{"slug":"lab","allowed":false,"socket":false}]}"#;
+        let good = r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":true,"controllers":true,"kvm":false,"socket":true,"own":false},{"slug":"lab","allowed":false,"trusted":false,"controllers":false,"kvm":false,"socket":false,"own":true}]}"#;
         assert_eq!(
             status_from(&format!("fetching ic…\n{good}\n")).unwrap()["sandboxes"][1]["slug"],
             "lab"
@@ -214,13 +211,19 @@ mod tests {
             r#"{"available":true,"reason":null}"#,
             r#"{"available":"yes","reason":null,"sandboxes":[]}"#,
             r#"{"available":true,"reason":7,"sandboxes":[]}"#,
-            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"../x","allowed":true,"socket":false}]}"#,
-            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":"yes","socket":false}]}"#,
-            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"trusted":"yes","socket":false}]}"#,
-            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"controllers":1,"socket":false}]}"#,
-            r#"{"available":true,"reason":null,"sandboxes":[{"slug":"work","allowed":true,"kvm":"on","socket":false}]}"#,
         ] {
             assert!(status_from(bad).is_none(), "{bad}");
+        }
+        for (part, wrong) in [
+            (r#""slug":"work""#, r#""slug":"../x""#),
+            (r#""allowed":true"#, r#""allowed":"yes""#),
+            (r#""trusted":true"#, r#""trusted":"yes""#),
+            (r#""controllers":true"#, r#""controllers":1"#),
+            (r#","socket":true"#, ""),
+            (r#","own":false"#, ""),
+        ] {
+            let bad = good.replace(part, wrong);
+            assert!(bad != good && status_from(&bad).is_none(), "{bad}");
         }
     }
 }

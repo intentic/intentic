@@ -24,6 +24,4 @@ it(`lists every section the contract names once, but for those this computer has
         [`sandboxes`, `drives`],
         [`usage`, `system`],
     ]);
-    // A system from before the figures of what uses it.
-    expect(sectionsHere(new Set([`usage`])).at(-1)).toEqual([`system`]);
 });

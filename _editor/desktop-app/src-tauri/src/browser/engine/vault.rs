@@ -54,14 +54,9 @@ const OURS: [&str; 14] = [
     "small.json",
     "translate.json",
 ];
-/// What stays where nothing of the browser is to stay: this PC's sandboxes, the languages it can translate, and what says that
-/// the sign-ins of an older engine came along already (moved.rs). Everything else goes, whatever it is.
-const STAYS: [&str; 4] = [
-    "sandboxes.json",
-    "translate",
-    "engine-moved-web",
-    "engine-moved-workspace",
-];
+/// What stays where nothing of the browser is to stay: this PC's sandboxes and the languages it can translate. Everything else
+/// goes, whatever it is.
+const STAYS: [&str; 2] = ["sandboxes.json", "translate"];
 
 /// The state a PC begins in. What the app keeps of that one is in the browser's folder itself.
 const FIRST_STATE: &str = "first";
@@ -645,9 +640,8 @@ fn tidy(folder: &Path, system: &Settled, kept: &Path) -> io::Result<()> {
             name.strip_prefix(*ours)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(".unreadable-"))
         };
-        let is_firsts = OURS.iter().any(is_ours)
-            || ["profile", "engine-profile"].contains(&&*name)
-            || name.starts_with("profile-");
+        let is_firsts =
+            OURS.iter().any(is_ours) || name == "profile" || name.starts_with("profile-");
         let is_left = name.starts_with(AT) || name.starts_with(PACK);
         let is_over = is_left && !stays(&path) || is_firsts && !stays(folder);
         // The system may still be using one that it has not said anything of.
@@ -786,7 +780,6 @@ mod tests {
                 ("reading/a", "old"),
                 ("profile/cookies", "old"),
                 ("profile-2/cookies", "old"),
-                ("engine-profile/web/Cookies", "old"),
                 ("session.json.unreadable-5", "old"),
                 ("reading.unreadable-5/a", "old"),
                 ("agents.json", "here"),
@@ -801,11 +794,11 @@ mod tests {
         };
         assert_eq!(follow(&folder, &doing).unwrap(), folder);
         let all = names(&folder);
-        assert_eq!(all.len(), 10, "{all:?}");
+        assert_eq!(all.len(), 9, "{all:?}");
         let b = follow(&folder, &system("b", "first")).unwrap();
         assert_eq!(read(b.join("history.json")).as_deref(), Some("new"));
         assert_eq!(names(&b), ["history.json"]);
-        assert_eq!(names(&folder).len(), 9);
+        assert_eq!(names(&folder).len(), 8);
         assert_eq!(read(folder.join("reading/a")).as_deref(), Some("old"));
         // A day of use, and back.
         put(&b, &[("history.json", "newer")]);
@@ -818,7 +811,7 @@ mod tests {
             ..system("b", "")
         };
         assert_eq!(follow(&folder, &doing).unwrap(), b);
-        assert_eq!(names(&folder).len(), 9);
+        assert_eq!(names(&folder).len(), 8);
         assert_eq!(follow(&folder, &system("b", "")).unwrap(), b);
         assert_eq!(names(&folder), ["agents.json", "at-b"]);
         fs::remove_dir_all(folder).unwrap();
@@ -914,7 +907,6 @@ mod tests {
                 ("reading/a", "it"),
                 ("profile/cookies", "it"),
                 ("profile-2/cookies", "it"),
-                ("engine-profile/web/Cookies", "it"),
                 ("something-new", "it"),
                 ("translate/en-de/model", "it"),
             ],

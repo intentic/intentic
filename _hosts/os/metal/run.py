@@ -46,7 +46,8 @@ OS_ONLY=inputs "$OS/build.sh" "$METAL/images"
 # As its owner sees it: a quiet start. The test hook keeps the kernel's log on the stick.
 export OS_EXTRA_CMDLINE='quiet loglevel=3' OS_ZSTD_LEVEL=12
 "$OS/test/make-images.sh" "$METAL/images" now
-rm -f "$METAL/images/now/disk.img"
+# All that metal.py takes of the stick is its boot partition: the root is root.img again.
+truncate -s 65M "$METAL/images/now/disk.img"
 """
 metal = [sys.executable, "-u", str(HERE / "metal.py"), "--pc", a.pc]
 facts = METAL / a.pc / "pc.json"

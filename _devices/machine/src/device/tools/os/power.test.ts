@@ -64,8 +64,8 @@ test("a dark screen that is not locked is lit before it is looked at, and a lit 
     expect(lit.asked).toEqual(["state --json"]);
 });
 
-test("an ic too old to say how the screen is leaves it to be tried", async () => {
-    const ic = icWith({}, { code: 2, output: "error: unknown command" });
+test("where ic cannot say how the screen is, it is tried", async () => {
+    const ic = icWith({}, { code: 1, output: "error: the session did not answer" });
     expect(
         saidBy(await screenOver(ic.deps).tools.pointer.run({ action: "left_click", coordinate: [4, 5] }, grantWith("agent", { screen: "off" }))),
     ).toStartWith("left click at (4, 5).");

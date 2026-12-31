@@ -18,6 +18,7 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
+import dev.intentic.app.recovery.KeysPress
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.offline
@@ -50,7 +51,7 @@ sealed interface NoSandbox {
  * nothing under the dock works without one, so this is the one screen, and making a sandbox its one step. Making and
  * finishing are the web's own dialog, in the shell's web pane. A sandbox made elsewhere meanwhile opens by itself when
  * the app is next looked at; a pull asks at once. Whose account it is stands at the foot: the wrong one is the other
- * reason to see this.
+ * reason to see this. Above it, while this phone keeps any, the recovery keys of PCs, which need no sandbox.
  */
 @SuppressLint("ViewConstructor")
 class NoSandboxView(context: Context, private val place: (path: String, title: String) -> Unit, private val account: () -> Unit) : SwipeRefreshLayout(context) {
@@ -76,7 +77,7 @@ class NoSandboxView(context: Context, private val place: (path: String, title: S
         setColorSchemeColors(ui.color(R.color.accent))
         setProgressBackgroundColorSchemeColor(ui.color(R.color.overlay))
         setOnRefreshListener(::ask)
-        val content = ui.column(rest(), title, line, ui.spaced(presses, top = 24), ui.spaced(trouble, top = 12), rest(), whose)
+        val content = ui.column(rest(), title, line, ui.spaced(presses, top = 24), ui.spaced(trouble, top = 12), rest(), KeysPress.on(ui), whose)
         content.gravity = Gravity.CENTER_HORIZONTAL
         content.setPadding(ui.dp(32), ui.dp(24), ui.dp(32), ui.dp(8))
         addView(ScrollView(context).apply {

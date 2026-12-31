@@ -55,19 +55,12 @@ interface DesktopWebview {
     /* THIS PAGE DRAWS THE BAR OF THAT SCREEN, and the app hides sway's own while it is up: Intentic Browser's strip
      * (osScreen.ts `drawsOsBar`). */
     osShell?: boolean;
-    /* THIS BUILD HAS SYSTEM SETTINGS (2026-12-22, `intentic://shell?open=settings[&at=sound]`, the app's
-     * windows/system_settings.rs): this computer's network, sound, screens, lock, updates and power in a window of its own
-     * over whatever is on screen. An older one refuses the link, so the page then offers no way there. */
-    osSettings?: boolean;
     /* THIS BUILD CARRIES HOW EACH SANDBOX STANDS TO THIS COMPUTER'S RAIL (presence/desktopPresence.ts; its presence.rs), and
      * says when that rail is on screen (onScreen.ts `mirrored`). To an older one the page says nothing. */
     presence?: boolean;
     /* THIS BUILD OFFERS THE APPS OF THE PERSON'S PINNED SANDBOXES ON A NEW TAB (presence/desktopApps.ts; its
      * browser/pinned_apps.rs). An older one drops the link. */
     pinnedApps?: boolean;
-    /* THIS BUILD OFFERS THE FOLDERS OF THE SANDBOX THIS PC CAME WITH ON A NEW TAB, and has a tab for its files (2026-12-29,
-     * presence/desktopFolders.ts; its browser/own_folders.rs). An older one drops the link. */
-    ownFolders?: boolean;
     /* THIS PAGE STANDS IN A TAB OF INTENTIC BROWSER (2026-12-23, the app's browser/editor.rs), where a new tab lists the
      * sandboxes and each is a tab: the rail then lists none, and the page says which one it is on
      * (presence/intenticBrowser.ts). */
@@ -78,9 +71,6 @@ interface DesktopWebview {
     /* THAT BAR ALSO HAS WHAT THIS PAGE IS WRITTEN IN, READ AND CHOSEN FROM BY, in its middle too (2026-12-28,
      * workbench/bar/barControls.ts): the page then draws none of it itself. An older app knows presses alone. */
     pageControls?: boolean;
-    /* THIS BUILD GOES ON MAKING THIS PC'S OWN SANDBOX WHEN A PAGE ASKS (`intentic://window?do=own-again`, the app's
-     * own_sandbox.rs; presence/ownSandbox.ts), after that stopped. An older one drops the link. */
-    ownSandboxAgain?: boolean;
     /* A SIGN-IN TAKEN IN THIS PAGE MAY END ON THE NEW TAB IT WAS ASKED FOR ON (2026-12-27, `intentic://window?do=signed-in`,
      * the app's browser/editor.rs; presence/intenticBrowser.ts). An older one drops the link. */
     signInEnds?: boolean;

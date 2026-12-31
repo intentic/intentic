@@ -260,19 +260,18 @@ onMounted(() => void readTerminal());
 
         <BrowserBackup />
 
-        <!-- A system older than the recovery menu says nothing of the key, and has neither. -->
-        <RowGroup v-if="status.keyOnPaper !== undefined">
+        <RowGroup>
             <Row
-                v-if="status.keyOnPaper !== null"
+                v-if="status.keyKept !== null"
                 icon="key"
-                :tone="status.keyOnPaper ? undefined : `warning`"
+                :tone="status.keyKept ? undefined : `warning`"
                 :title="t(`desktop.os.recovery.key`)"
-                :description="status.keyOnPaper ? undefined : t(`desktop.os.recovery.keyNotKept`)"
+                :description="status.keyKept ? undefined : t(`desktop.os.recovery.keyNotKept`)"
             >
                 <template #control>
                     <Button
                         size="small"
-                        :tier="status.keyOnPaper ? `boring` : `accent`"
+                        :tier="status.keyKept ? `boring` : `accent`"
                         :label="t(`desktop.os.recovery.show`)"
                         @click="() => void showRecoveryKey()"
                     />

@@ -11,7 +11,7 @@ import { AnchoredOverlay, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { type Component, computed, ref } from "vue";
-import { hasSystemSettings, openSystemSettings } from "../../app/environments/osScreen";
+import { openSystemSettings } from "../../app/environments/osScreen";
 import { joinBar } from "../../local/browser/strip/barPanels";
 import { useBatteryNotice } from "./batteryNotice";
 import { osSignsOf, type OsSignWords, useOsStatus } from "./osStatus";
@@ -136,12 +136,7 @@ const arrivals = new Map(
         <div v-if="shown" ref="surface" class="flex w-80 flex-col p-1" role="group" :aria-label="shownLabel" data-os-panel>
             <component :is="panel" :key="shown" :panel="shown" :status="status" @close="shown = undefined" />
             <!-- What the panel leaves out is one press away, at the same thing's section. -->
-            <button
-                v-if="settings && hasSystemSettings()"
-                type="button"
-                :class="ui.menuRow({ size: `md` }, `mt-1`)"
-                @click="toSettings"
-            >
+            <button v-if="settings" type="button" :class="ui.menuRow({ size: `md` }, `mt-1`)" @click="toSettings">
                 <span class="flex w-3.5 shrink-0 justify-center text-2xs text-muted"><Icon name="sliders-h" /></span>
                 <span class="min-w-0 flex-1 truncate">{{ t(`shell.os.systemSettings`) }}</span>
             </button>

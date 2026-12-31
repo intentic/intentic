@@ -8,7 +8,7 @@ It is in **System settings ▸ System ▸ Browser backup**.
 
 Choose **Back up**, then **Downloads** or a USB drive that is plugged in. The browser stands still for a moment and goes on.
 
-Only this PC's **recovery key** opens the file. If you have not kept it yet, the PC shows it after the backup. Keep it away from the PC and from the file: in your phone's password manager, or on paper.
+Only this PC's **recovery key** opens the file. If you have not kept it yet, the PC shows it after the backup. Keep it away from the PC and from the file: [in the Intentic app on your phone](intentic-os-recovery.md), or on paper.
 
 What websites keep for use offline goes along. Caches do not, for the browser fills them again, nor do your sandboxes: [copy those](copy-sandbox.md) apart.
 

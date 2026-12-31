@@ -6,8 +6,8 @@
 /// EVERY SANDBOX MAY DRAW UNLESS DENIED. The native window is what an app opens in and the video of the sandbox's own
 /// desktop the fallback, here as on a Windows PC ([[ic.engine]]). What makes that a fair default is what an ordinary
 /// sandbox gets with it: an amber frame with its name, no keyboard as it opens, never fullscreen, no way to see or drive
-/// another window. The file keeps who was denied; an older one, which kept only who was allowed, denies nobody. One that
-/// cannot be read lets none draw, since whoever it denied is not known. Trust (below) stays the owner's own press.
+/// another window. The file keeps who was denied. One that cannot be read lets none draw, since whoever it denied is not
+/// known. Trust (below) stays the owner's own press.
 ///
 /// WHEN IT LOOKS. The service looks again only when something that decides what it serves changes: Docker's container
 /// events (one `docker events` child: a sandbox made, started, stopped, removed, renamed), the grants file and each served
@@ -57,8 +57,6 @@ const DOCKER_EVENTS: [str; 15] = [
     "{{.Action}}",
 ]
 
-/// The first sway that names a window's security context, which the sandbox-window rules match on (sway 1.11).
-const MARKING_SWAY: (u64, u64) = (1, 11)
 
 /// `ic os screen serve`: hands out the sockets for as long as this session's sway runs.
 pub fn serve() needs { ic.Device } fails { ic.Fail } {
@@ -84,7 +82,6 @@ const FOLDERS: u32 = 4
 
 fn serve_session(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
     let sway = ic.os.sway.require_socket()?
-    marks_windows(sway)?
     let link = ic.os.screen.wayland.Display.connect()?
     defer ic.os.screen.wayland.Display.close(move link)
     let hub = ic.os.events.Events.open()?
@@ -136,18 +133,6 @@ fn serve_session(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
                 fail e
             },
         }
-    }
-}
-
-/// An older sway would show sandbox windows with no frame and no name: indistinguishable from the system's own.
-fn marks_windows(sway: str) needs { sway_ipc.Compositor } fails { ic.Fail } {
-    let version = try { sway_ipc.Compositor.request(sway, sway_ipc.GET_VERSION, "")? } catch {
-        e => fail ic.Fail { said: "The screen service could not ask sway its version: ${e.why}." },
-    }
-    if sway_ipc.at_least(version, MARKING_SWAY.0, MARKING_SWAY.1) { return }
-    let named = ic.json.text(version, "/human_readable") ?? "of this age"
-    fail ic.Fail {
-        said: "sway $named cannot mark sandbox windows (that takes ${MARKING_SWAY.0}.${MARKING_SWAY.1}), so none are shown.",
     }
 }
 

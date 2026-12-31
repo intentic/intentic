@@ -168,7 +168,7 @@ pub fn Line.read(line: str) -> Line {
 }
 
 /// A plain line's event. The install scripts and `intentic-machine` write only plain lines into the same stream, and so
-/// does an `ic` from before the events (Intentic OS's own updates with the system). A stop is not read here: it spans
+/// does an `ic` from before the events. A stop is not read here: it spans
 /// lines, and [[StopReader]] takes it.
 priv fn from_plain(line: str) -> Option<Event> {
     if line.starts_with("intentic: [") {

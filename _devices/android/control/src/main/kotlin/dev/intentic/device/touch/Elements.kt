@@ -74,7 +74,7 @@ object Elements {
                 incomplete = true
                 return
             }
-            if (!node.isVisibleToUser) {
+            if (!node.isVisibleToUser || node.isSealed) {
                 return
             }
             val own = ownLabel(node)
@@ -88,7 +88,7 @@ object Elements {
             }
             // What an operable node swallowed as its name is not listed again below it.
             val below = absorbed || derived.isNotEmpty()
-            for (child in node.children) {
+            for (child in node.readable) {
                 walk(child, depth + 1, below)
             }
         }
@@ -128,7 +128,7 @@ object Elements {
             if (parts.size >= 3 || depth > 6 || !from.isVisibleToUser) {
                 return
             }
-            for (child in from.children) {
+            for (child in from.readable) {
                 // A field, or a control with a line of its own, is not part of what its neighbour is called.
                 if (child.isPassword || child.isEditable || interactive(child)) {
                     continue

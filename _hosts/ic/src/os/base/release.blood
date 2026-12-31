@@ -42,8 +42,8 @@ pub struct Standing {
     rollback: Option<Image> = .None
     /// The next start goes back to it.
     rollback_queued: bool = false
-    /// The owner has the disk's recovery key on paper; `.None` for a disk that opens by itself.
-    key_on_paper: Option<bool> = .None
+    /// The owner has kept the disk's recovery key; `.None` for a disk that opens by itself.
+    key_kept: Option<bool> = .None
 }
 
 /// Where the machine stands, as the base says it.
@@ -63,7 +63,7 @@ priv fn system_of(release: base.Release, hash: str, channel: str) -> Image {
 /// What runs, what the next start tries, and what a rollback goes to, out of what the base says of its slots.
 fn between(status: base.StatusReply, channel: str, offer: Option<base.Offer>) -> Standing {
     let standing = Standing { booted: system_of(status.release, status.booted, channel) }
-    if status.guard != "nothing" { standing.key_on_paper = .Some(status.keyOnPaper) }
+    if status.guard != "nothing" { standing.key_kept = .Some(status.keyKept) }
     if offer is .Some(newest) { standing.newest = .Some(system_of(newest.release, newest.rootHash, channel)) }
     for slot in status.slots {
         if slot.running { continue }

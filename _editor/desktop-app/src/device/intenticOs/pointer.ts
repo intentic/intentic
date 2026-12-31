@@ -70,7 +70,7 @@ const show = (device: IntenticOsPointerDevice, change: IntenticOsPointerChange):
 };
 
 export const setHighVisibility = (on: boolean): void => {
-    if (pointer.value?.highVisibility === undefined) {
+    if (pointer.value === undefined) {
         return;
     }
     pointer.value = { ...pointer.value, highVisibility: on };

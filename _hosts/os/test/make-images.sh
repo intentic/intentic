@@ -76,6 +76,9 @@ case $want in *" dead "*)
   # The root is right and signed for, and the kernel looks for one that is on no disk.
   make dead 2026.12.4.0 "$PARTS"
   make nowhere 2026.12.0.0 "$PARTS"
-  cp "$out/nowhere/kernel.efi" "$out/dead/kernel.efi"; rm -rf "$out/nowhere"
+  cp "$out/nowhere/kernel.efi" "$out/dead/kernel.efi"
+  # Its stick's boot partition too (../image/assemble.sh).
+  dd if="$out/nowhere/disk.img" of="$out/dead/disk.img" bs=1M skip=1 seek=1 count=64 conv=notrunc status=none
+  rm -rf "$out/nowhere"
   sum_again dead ;;
 esac

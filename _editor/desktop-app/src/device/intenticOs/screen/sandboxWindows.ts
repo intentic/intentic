@@ -89,10 +89,10 @@ export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedS
             slug: row.slug,
             name: names.get(row.slug) || row.slug,
             allowed: row.allowed,
-            trusted: row.allowed && row.trusted === true,
-            controllers: row.controllers === true,
-            kvm: row.kvm === true,
-            own: row.own === true,
+            trusted: row.allowed && row.trusted,
+            controllers: row.controllers,
+            kvm: row.kvm,
+            own: row.own,
         }))
         .sort((one, other) => one.name.localeCompare(other.name));
 };

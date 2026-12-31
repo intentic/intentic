@@ -11,7 +11,7 @@ const recorded = example(GOLDEN.usage, 0);
 const off = example(GOLDEN.usage, 1);
 
 let calls: [string, Record<string, unknown>][] = [];
-let answer: IntenticOsUsage | null = recorded;
+let answer: IntenticOsUsage = recorded;
 let refuse: string | undefined;
 
 beforeEach(() => {
@@ -24,17 +24,15 @@ beforeEach(() => {
         if (refuse !== undefined) {
             throw new Error(refuse);
         }
-        return command === `os_telemetry_show` ? answer && { ...answer } : command === `os_telemetry_capture` ? `At 14:02\n\n` : null;
+        return command === `os_telemetry_show` ? { ...answer } : command === `os_telemetry_capture` ? `At 14:02\n\n` : null;
     });
 });
 afterEach(clearMocks);
 
 const load = async () => {
     const usage = await freshImport<typeof import("./usage")>("./usage", import.meta.url);
-    const { absent } = await import("../reading");
     const { osQuestion } = await import("../system");
-    absent.delete(`usage`);
-    return { ...usage, absent, osQuestion };
+    return { ...usage, osQuestion };
 };
 const said = (command: string): Record<string, unknown>[] => calls.filter(([each]) => each === command).map(([, args]) => args);
 
@@ -61,18 +59,17 @@ it(`holds each time shown by itself`, async () => {
     expect(lastHour.value).toEqual(recorded);
 });
 
-it(`is not there on a system without the command, and keeps its figures through one bad answer`, async () => {
-    const { loadUsage, usage, absent } = await load();
-    answer = null;
+it(`says why the first figures could not be read, and keeps those it has through one bad answer`, async () => {
+    const { loadUsage, usage, usageError } = await load();
+    refuse = `the base did not answer`;
     await loadUsage();
-    expect([...absent]).toContain(`usage`);
-    answer = recorded;
-    absent.delete(`usage`);
+    expect([usage.value, usageError.value]).toEqual([undefined, `Error: the base did not answer`]);
+    refuse = undefined;
+    await loadUsage();
+    expect([usage.value, usageError.value]).toEqual([recorded, undefined]);
+    refuse = `the base did not answer`;
     await loadUsage(true);
-    answer = null;
-    await loadUsage(true);
-    expect([...absent]).not.toContain(`usage`);
-    expect(usage.value).toEqual(recorded);
+    expect([usage.value, usageError.value]).toEqual([recorded, undefined]);
 });
 
 it(`deletes what was kept only after a yes`, async () => {

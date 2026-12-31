@@ -3,7 +3,7 @@ import { BOOTED, example, GOLDEN, STAGED } from "../device/intenticOs/golden.tes
 import { startRun } from "../device/intenticOs/systemCard";
 import { powerStandingOf, powerWaysOf, restartIntoOf } from "./powerWays";
 
-// The power's panel on every kind of machine: a laptop, a PC that cannot sleep, an ic too old to say its power, an update
+// The power's panel on every kind of machine: a laptop, a PC that cannot sleep, one whose power could not be read, an update
 // waiting, and this computer on its way down or not getting there.
 
 const end = (more: Partial<OsRunEnd>): OsRunEnd => ({

@@ -296,9 +296,9 @@ class UiActTool(private val env: TouchEnv) : Tool {
     private fun largestScrollable(root: UiNode): UiNode? {
         var best: UiNode? = null
         fun walk(node: UiNode, depth: Int) {
-            if (depth > 60 || !node.isVisibleToUser) return
+            if (depth > 60 || !node.isVisibleToUser || node.isSealed) return
             if (node.isScrollable && node.bounds.area > (best?.bounds?.area ?: 0)) best = node
-            node.children.forEach { walk(it, depth + 1) }
+            node.readable.forEach { walk(it, depth + 1) }
         }
         walk(root, 0)
         return best

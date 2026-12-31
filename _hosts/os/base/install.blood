@@ -142,7 +142,7 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
         while !exists("/run/user/$OWNER/sway.sock") && !exists(KEY_ON_SCREEN) && now_ms() < until { sleep_ms(10) }
     }
     copy_image("/dev/${root.node}", "/dev/$slot", (blocks + tree_blocks(blocks)) * 4096, INSTALLING)?
-    fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
+    fetch_kernel(from.node, "/run/os/kernel.efi")?
     let (.Some(running), .Some(next)) = (started_from(from.node, "")?, started_with(read_file("/run/os/kernel.efi")?.view_of())?) else {
         fail std.os.Errno { code: EINVAL }
     }

@@ -47,8 +47,8 @@ it(`says when the microVMs the policy asks for are missing, and never for contai
 });
 
 it(`offers a newer version to download, unless it is already staged or failed here`, () => {
-    const found = { available: true, version: `2026.10.20.0`, digest: `sha256:c` };
-    const none = { available: false, version: null, digest: null };
+    const found = { available: true, version: `2026.10.20.0`, digest: `sha256:c`, failed: null };
+    const none = { available: false, version: null, digest: null, failed: null };
     expect(checkSaidOf(undefined, BOOTED)).toBeUndefined();
     expect(checkSaidOf(found, BOOTED)).toEqual({ kind: `available`, version: `2026.10.20.0` });
     expect(checkSaidOf(found, STAGED)).toEqual({ kind: `waiting` });

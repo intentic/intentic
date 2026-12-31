@@ -17,7 +17,6 @@ pub const RUN_COMMAND: u32 = 0
 pub const GET_WORKSPACES: u32 = 1
 pub const SUBSCRIBE: u32 = 2
 pub const GET_TREE: u32 = 4
-pub const GET_VERSION: u32 = 7
 
 // The event types received on a subscription: the high bit set over the event's number.
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000
@@ -178,18 +177,6 @@ pub fn command(socket: str, commands: str) -> () needs { Compositor } fails { Fa
     if !succeeded(Compositor.request(socket, RUN_COMMAND, commands)?) {
         fail Failed { why: "The compositor refused the command" }
     }
-}
-
-/// Whether a `GET_VERSION` answer is at least `major.minor`. An answer without the numbers is not.
-pub fn at_least(version: std.json.Value, major: u64, minor: u64) -> bool {
-    let .Some(have_major) = number(version, "major") else { return false }
-    let .Some(have_minor) = number(version, "minor") else { return false }
-    have_major > major || have_major == major && have_minor >= minor
-}
-
-priv fn number(object: std.json.Value, key: str) -> Option<u64> {
-    let .Some(found) = object.get_view(key) else { return .None }
-    found.as_u64()
 }
 
 const CHILDREN: [str; 2] = ["nodes", "floating_nodes"]

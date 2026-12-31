@@ -25,7 +25,7 @@ for file in kernel stick; do
   cp "$t/$file.efi" $file.efi.signed && mv $file.efi.signed $file.efi
 done
 mcopy -o -i "$esp" stick.efi ::/EFI/BOOT/grubx64.efi
-mcopy -o -i "$esp" kernel.efi ::/EFI/intentic/a.efi
+mcopy -o -i "$esp" kernel.efi ::/EFI/intentic/disk.efi
 sum=$(sha256sum kernel.efi | cut -d' ' -f1)
 sed -i "s/\"kernelSha256\":\"[0-9a-f]*\"/\"kernelSha256\":\"$sum\"/" release.json
 grep -qF "\"kernelSha256\":\"$sum\"" release.json

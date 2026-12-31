@@ -168,7 +168,7 @@ mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/EFI/intentic
 mcopy -i "$out/esp.img" "$out/shimx64.efi" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$out/esp.img" "$out/mmx64.efi" ::/EFI/BOOT/mmx64.efi
 mcopy -i "$out/esp.img" "$out/stick.efi" ::/EFI/BOOT/grubx64.efi
-mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/intentic/a.efi
+mcopy -i "$out/esp.img" "$out/kernel.efi" ::/EFI/intentic/disk.efi
 [ -z "${OS_SIGN_CERT:-}" ] || mcopy -i "$out/esp.img" "$out/root/usr/lib/os/start/intentic-key.cer" ::/intentic-key.cer
 truncate -s $((1 + 64 + root_mib + 1))M "$out/disk.img"
 sgdisk -Z "$out/disk.img" > /dev/null 2>&1 || true

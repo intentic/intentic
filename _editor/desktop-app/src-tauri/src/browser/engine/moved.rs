@@ -1,7 +1,7 @@
 //! THE SIGN-INS OF BEFORE (2026-12-25). Until this engine was on a computer its browser was drawn by the system's, which
 //! keeps its cookies in a file of its own, and the day this one took over a person would be signed out of every site. So
 //! they come along, once, before the first page of theirs is sent on its way. What a site keeps beside its cookies stays
-//! where it is: one that has its sign-in there asks for it again.
+//! where it is: one that has its sign-in there asks for it again. Intentic OS never had another engine.
 
 use super::super::view::View;
 use super::super::{accounts, cookies, Browser};
@@ -9,7 +9,7 @@ use super::page::Kind;
 use super::{container, Sheet};
 use crate::state::AppState;
 use crate::windows::hosted;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 use tokio::sync::OnceCell;
 
@@ -31,7 +31,7 @@ const WORKSPACE: &str = "workspace";
 pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
     let browser = app.state::<Browser>();
     let moved = &browser.engine.moved;
-    if accounts::of(app, id).is_some() {
+    if container::is_wanted() || accounts::of(app, id).is_some() {
         return;
     }
     let (once, name) = match kind {
@@ -63,24 +63,9 @@ pub async fn with(app: &AppHandle, id: u32, kind: Kind) {
     .await;
 }
 
-/// What says they came along to the profile `name`: beside what the engine keeps, or where that is another account's, among
-/// what the app does.
+/// What says they came along to the profile `name`, beside what the engine keeps.
 fn mark(app: &AppHandle, name: &str) -> PathBuf {
-    let home = super::process::home(app);
-    if container::is_wanted() {
-        home.with_file_name(format!("engine-moved-{name}"))
-    } else {
-        home.join(format!("moved-{name}"))
-    }
-}
-
-/// What the engine kept in `home` goes to another account, and what came along to it before does not again.
-pub fn along(app: &AppHandle, home: &Path) {
-    for name in [WEB, WORKSPACE] {
-        if home.join(format!("moved-{name}")).exists() {
-            let _ = std::fs::write(mark(app, name), "");
-        }
-    }
+    super::process::home(app).join(format!("moved-{name}"))
 }
 
 fn before(app: &AppHandle, kind: Kind) -> Vec<cookies::Cookie> {

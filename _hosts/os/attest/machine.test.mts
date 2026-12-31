@@ -96,10 +96,8 @@ test("what a real chip said is understood", { skip: !process.env["PROOF"] }, asy
     const { Attested } = JSON.parse(readFileSync(`${from}/proof.json`, "utf8")) as { Attested: Proof };
     const nonce = Buffer.from(readFileSync(`${from}/nonce`, "utf8").trim(), "hex");
     const kernel = readFileSync(`${from}/kernel.efi`);
-    const byShim = await startsOf(kernel, readFileSync(`${from}/shimx64.efi`));
-    const alone = await startsOf(kernel);
-    assert.equal(new Set([...byShim, ...alone]).size, 6);
-    await refused(Attested, { nonce, releases: new Map(alone.map((start) => [start, "this one"])) }, /accepted release/);
-    const seen = await checkMachine(Attested, { nonce, releases: new Map(byShim.map((start) => [start, "this one"])) });
+    const starts = await startsOf(kernel, readFileSync(`${from}/shimx64.efi`));
+    assert.equal(new Set(starts).size, 4);
+    const seen = await checkMachine(Attested, { nonce, releases: new Map(starts.map((start) => [start, "this one"])) });
     assert.deepEqual(seen.good ? seen.release : seen.why, "this one");
 });

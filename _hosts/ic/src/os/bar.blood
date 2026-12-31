@@ -1,4 +1,4 @@
-/// The desktop bar's i3bar stream (`ic os bar`). Reads fail closed to an absent block so an older `ic` is quiet.
+/// The desktop bar's i3bar stream (`ic os bar`). What cannot be read has no block.
 ///
 /// The network, the sound, the battery and a staged update come from an `ic os watch` this starts and keeps
 /// ([[ic.os.watch]]), so a block changes the moment its source says so, an idle machine starts nothing for them, and a

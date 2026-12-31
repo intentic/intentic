@@ -8,11 +8,12 @@ Phone access for agents comes from the library in [_devices/android](../../_devi
 
 - There are two builds. `play` is the Google Play one and has no accessibility service. `direct` is downloaded from intentic.dev and can hold phone rules.
 - The two are signed with different keys, so one never updates the other.
-- Every signing certificate people install from needs its SHA-256 in `ANDROID_APP_FINGERPRINTS` and an Android OAuth client for Google sign-in.
+- Every signing certificate people install from needs its SHA-256 in `ANDROID_APP_FINGERPRINTS` and in the site's [assetlinks.json](../../_site/site/public/.well-known/assetlinks.json), and an Android OAuth client for Google sign-in. Without the second, a PC's recovery key code opens a web page instead of the app.
 - Play refuses a repeated version code. Start a new release run instead of re-running one.
 - Keep `android_status` on `draft` until the app is first published. Play refuses anything else.
 - A new foreground service type needs its declaration in Play Console before release.
 - The session secret is wrapped by the Keystore and never backed up, so a restored phone opens signed out.
+- The recovery keys of Intentic OS PCs (`recovery/`) are this phone's alone: wrapped by their own Keystore key, never backed up, and kept through signing out. Their screen opens with nobody signed in and no sandbox. Its window is FLAG_SECURE and its groups are sealed from agents and other services (`Sealed` in _devices/android). Nothing may log, copy, share, notify or put a key in an intent.
 - Colours, strings, glyphs, icons, a board card's words and presses, and Sunset's pictures are generated from the web. Never edit the outputs.
 - A button that says one of the web's words wears the web's tier, and a word the web drops leaves the app. The `app-buttons`, `app-words` and `app-copies` checks in `_tools/checks` find what differs.
 - Sunset, the default look, has its own colours in `values-mcc998-night`. The other dark looks share `values-night`.
@@ -29,8 +30,10 @@ bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembl
 node _editor/android-app/scripts/theme.mjs      # also strings, glyphs, icons, standings and conversation-ids.mjs; --check fails when stale
 pnpm --filter @intentic/web wallpaper:art dusk      # Sunset's pictures
 node --test '_editor/android-app/scripts/**/*.test.mjs'
+bash _editor/android-app/scripts/gradle.sh :app:testDirectDebugUnitTest -Pintentic.proofs   # what only Android's views prove (src/proofs)
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard   # debug build: the board from a fixture
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewFirst --es state none   # the first run: signin, ended, none, unfinished, unread
+adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewKeys --es state list   # recovery keys: scanned, again, list, wrong…
 bash _editor/android-app/scripts/gradle.sh :app:connectedDebugAndroidTest   # accessibility checks
 bash _editor/android-app/scripts/gradle.sh :app:generateBaselineProfile
 ```
@@ -42,5 +45,6 @@ bash _editor/android-app/scripts/gradle.sh :app:generateBaselineProfile
 - [app/src/main/kotlin/dev/intentic/app/ui/Ui.kt](app/src/main/kotlin/dev/intentic/app/ui/Ui.kt): the view builder.
 - [app/src/main/kotlin/dev/intentic/app/ui/Looks.kt](app/src/main/kotlin/dev/intentic/app/ui/Looks.kt): the look the app wears.
 - [app/src/main/kotlin/dev/intentic/app/ui/Dusk.kt](app/src/main/kotlin/dev/intentic/app/ui/Dusk.kt): Sunset's picture behind the board.
+- [app/src/main/kotlin/dev/intentic/app/recovery/RecoveryKeyActivity.kt](app/src/main/kotlin/dev/intentic/app/recovery/RecoveryKeyActivity.kt): the recovery keys a phone keeps for PCs.
 - [app/build.gradle.kts](app/build.gradle.kts): builds, flavors and signing.
 - [STORE-LISTING.md](STORE-LISTING.md): the Play listing and declarations.

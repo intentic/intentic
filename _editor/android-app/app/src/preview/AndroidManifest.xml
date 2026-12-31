@@ -50,5 +50,10 @@
             android:name=".PreviewPhone"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- The recovery keys of Intentic OS PCs: one just scanned, kept, several, and what is refused. -->
+        <activity
+            android:name=".PreviewKeys"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

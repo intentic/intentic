@@ -275,8 +275,8 @@ priv fn mix(stripes: [u8]) -> Vec<u8> {
 // ---- words into keys
 
 /// What stretches what a person types: a quarter of a gigabyte for three rounds on four processors, about a second here and
-/// as long for every guess of somebody who has the disk. A passphrase needs it, and so does a recovery key of today, which has
-/// 80 random bits and not 256 (recovery_key.blood). Those of before were made to do without: theirs is quick.
+/// as long for every guess of somebody who has the disk. A passphrase needs it, and so does a recovery key, which has 80
+/// random bits (recovery_key.blood). The chip's secret has 256, and is quick.
 pub const SLOW_MEMORY: u64 = 262144
 pub const SLOW_ROUNDS: u64 = 3
 pub const SLOW_CPUS: u64 = 4
@@ -284,15 +284,6 @@ pub const SLOW_CPUS: u64 = 4
 priv fn kdf_for(kind: str, salt: [u8]) -> Kdf {
     if kind == BY_CHIP { return Kdf { kind: "pbkdf2", salt: b64(salt), hash: .Some("sha256"), iterations: .Some(1000), time: .None, memory: .None, cpus: .None } }
     Kdf { kind: "argon2id", salt: b64(salt), hash: .None, iterations: .None, time: .Some(SLOW_ROUNDS), memory: .Some(SLOW_MEMORY), cpus: .Some(SLOW_CPUS) }
-}
-
-/// How many groups the recovery key of a disk has: a key of today has a slot that is stretched slowly, one of before has not.
-pub fn recovery_groups(l: Luks) -> u64 {
-    for t in l.tokens.values() {
-        if t.kind != BY_RECOVERY { continue }
-        for name in t.keyslots { if l.keyslots.lookup_str(name) is .Some(s) { return if s.kdf.kind == "argon2id" { KEY_GROUPS } else { OLD_GROUPS } } }
-    }
-    KEY_GROUPS
 }
 
 /// The key of a slot out of what locks it.

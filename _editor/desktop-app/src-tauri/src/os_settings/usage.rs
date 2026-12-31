@@ -11,10 +11,6 @@ use super::{
 };
 use crate::os;
 
-/// An ic from before the command (its answer to any it does not know), and one whose base does not count yet.
-const EXIT_NO_COMMAND: i32 = 2;
-const EXIT_NO_FIGURES: i32 = 1;
-
 /// The most steps one answer has (`INTENTIC_OS_USAGE_MOST_STEPS`).
 const MOST_STEPS: u16 = 120;
 
@@ -243,12 +239,7 @@ fn capture_args(at: u64) -> Vec<String> {
     owned(&["os", "telemetry", "capture", &at.to_string()])
 }
 
-/// ic says this computer keeps no figures it could show: not Intentic OS, or a system from before them. Pure.
-fn none_here(code: Option<i32>) -> bool {
-    super::not_here(code, false) || matches!(code, Some(EXIT_NO_COMMAND | EXIT_NO_FIGURES))
-}
-
-/// `ic os telemetry show`, from `since` until now in `steps` equal steps. Null where this computer keeps no figures.
+/// `ic os telemetry show`, from `since` until now in `steps` equal steps. Null where this is not Intentic OS.
 #[tauri::command]
 pub async fn os_telemetry_show(since: u64, steps: u16) -> Result<Option<Usage>, String> {
     if !os::is_intentic_os() {
@@ -258,11 +249,7 @@ pub async fn os_telemetry_show(since: u64, steps: u16) -> Result<Option<Usage>, 
     off_thread(move |image| {
         let ran = call(image, &args, None, READ_LIMIT)?;
         let what = said_as(&args);
-        if none_here(ran.code) {
-            eprintln!(
-                "intentic: no figures of what uses this computer: {}",
-                ran.why(&what)
-            );
+        if super::not_here(ran.code, false) {
             return Ok(None);
         }
         if !ran.success() {
@@ -314,13 +301,6 @@ mod tests {
             capture_args(1_798_468_920_000).join(" "),
             "os telemetry capture 1798468920000"
         );
-    }
-
-    /// A system from before the figures hides their section rather than showing a failure in it.
-    #[test]
-    fn a_system_from_before_the_figures_has_none() {
-        assert!(none_here(Some(1)) && none_here(Some(2)) && none_here(Some(3)));
-        assert!(!none_here(Some(0)) && !none_here(None) && !none_here(Some(101)));
     }
 
     #[test]

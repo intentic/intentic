@@ -55,7 +55,7 @@ priv fn put_back(name: str, root: Slice, from: Slice) -> Option<str> needs { Ker
     copy_image("/dev/${root.node}", "/dev/${slot.node}", bytes, INSTALLING)?
     if !check_slot(slot, bytes, hash)? { return .Some("what the disk holds now is not what was written: the disk or the stick is damaged") }
     name_slot(name, label, slot_uuid(hash))?
-    fetch_kernel(from.node, root.label, "/run/os/kernel.efi")?
+    fetch_kernel(from.node, "/run/os/kernel.efi")?
     put_kernel(boot.node, "/run/os/kernel.efi", label, true) catch {
         std.os.Errno { code } => {
             // Nothing is on it that is not put there again, but for the other system's kernel, and that cannot be read either.

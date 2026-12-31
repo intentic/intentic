@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { inSetup } from "../../../testing/inSetup";
-import { canMakeOwnAgain, isOwnSandbox, type OwnSandbox, useOwnSandbox } from "./ownSandbox";
+import { isOwnSandbox, type OwnSandbox, useOwnSandbox } from "./ownSandbox";
 
 // The sandbox an Intentic OS PC came with, as the app says it to the page (its own_sandbox.rs `script`).
 
@@ -10,7 +10,6 @@ const say = (own: OwnSandbox | null | undefined): void => {
 };
 afterEach(() => {
     say(undefined);
-    Object.assign(window, { __INTENTIC_DESKTOP__: undefined });
 });
 
 it(`has it from the start and follows it, until the caller is gone`, () => {
@@ -25,9 +24,8 @@ it(`has it from the start and follows it, until the caller is gone`, () => {
     expect(own.value?.id).toBe(`s1`);
 });
 
-it(`is none on a computer that came with none, or in an app from before it`, () => {
+it(`is none on a computer that came with none`, () => {
     say(null);
     expect(inSetup(useOwnSandbox).result.value).toBeUndefined();
     expect(isOwnSandbox(`s1`)).toBe(false);
-    expect(canMakeOwnAgain()).toBe(false);
 });

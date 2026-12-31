@@ -391,7 +391,7 @@ pub fn status() -> StatusReply needs { Kernel } {
         trial: exists("/run/os/trial")
         installed: slice_on(here, PART_DATA).is_some()
         guard: guarded_by(here)
-        keyOnPaper: key_kept()
+        keyKept: key_kept()
         locked: exists(LOCKED)
         installing
         failed: failed_update()

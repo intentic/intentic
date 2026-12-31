@@ -27,6 +27,7 @@ class FakeNode : UiNode {
     override var isScrollable: Boolean = false
     override var isPassword: Boolean = false
     override var isShowingHint: Boolean = false
+    override var isSealed: Boolean = false
     override var parent: UiNode? = null
     private val kids = ArrayList<FakeNode>()
     override val children: List<UiNode> get() = kids

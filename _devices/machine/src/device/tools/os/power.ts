@@ -75,7 +75,7 @@ const powerSet = async (
 export const reachScreen = async (deps: OsDeps = OS_DEPS): Promise<void> => {
     const read = async (): Promise<IntenticOsPowerState | undefined> => {
         const run = await deps.ic(icOsPowerStateArgs(), { deadlineMs: CHANGE_DEADLINE_MS });
-        // an ic from before the screen rested, or one that could not say: the screen is tried as it is, and fails in its own words
+        // where ic could not say, the screen is tried as it is, and fails in its own words
         return run.code === 0 ? answerOf(run.output, IntenticOsPowerStateSchema, icOsPowerStateArgs().join(" ")) : undefined;
     };
     const state = await read();

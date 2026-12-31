@@ -1,6 +1,7 @@
 package dev.intentic.device.remote
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
@@ -52,12 +53,27 @@ object ServiceStills : Stills {
                     } else if (outcome.code == ServiceScreenshots.TOO_SOON) {
                         // This Android wants them further apart than the ones known here.
                         spacing += 50
+                    } else if (outcome.code == ServiceScreenshots.SEALED) {
+                        // A recovery key is up: dark, rather than the last screen before it standing still.
+                        blank()
                     }
                 }
             } catch (ignored: InterruptedException) {
                 // Closed while it waited for its turn.
             } catch (ignored: ToolFailed) {
                 // The service went while it was asked, which the phone says to whoever draws the screen.
+            }
+        }
+
+        private fun blank() {
+            if (closed || !surface.isValid) {
+                return
+            }
+            val canvas = surface.lockHardwareCanvas()
+            try {
+                canvas.drawColor(Color.BLACK)
+            } finally {
+                surface.unlockCanvasAndPost(canvas)
             }
         }
 

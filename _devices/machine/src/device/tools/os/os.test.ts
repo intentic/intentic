@@ -24,7 +24,7 @@ const fakeIc = (run: IcRun): { readonly deps: OsDeps; readonly asked: { args: re
 };
 
 const ok = (output: string): IcRun => ({ code: 0, output });
-const UPDATE = { available: true, version: "2026.10.20.0", digest: "sha256:cc" };
+const UPDATE = { available: true, version: "2026.10.20.0", digest: "sha256:cc", failed: null };
 
 test("asking for an update is a read: either switch opens it, and it is answered past a note, less what this agent does not know", async () => {
     const ic = fakeIc(ok(`note: the system answered slowly\n${JSON.stringify({ ...UPDATE, newerField: 1 })}\n`));

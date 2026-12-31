@@ -49,8 +49,8 @@ export const osLockOff = (): Promise<OsLockStatus> => invoke(`os_lock_off`);
 export const osLockSkip = (): Promise<OsLockStatus> => invoke(`os_lock_skip`);
 
 /** Which sandboxes may show windows on this screen (src-tauri/src/shell/screen.rs), every one unless denied: for each, whether
- * it may draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), whether
- * it has this computer's game controllers or virtual machines (`controllers`, `kvm`, absent from an older ic), and
+ * it may draw, whether its windows work like the owner's own apps (`trusted`), whether
+ * it has this computer's game controllers or virtual machines (`controllers`, `kvm`), and
  * whether it has a live socket to draw through right now (running, allowed, and the screen service up). */
 export type OsScreenStatus = IntenticOsScreenStatus;
 
@@ -180,8 +180,8 @@ export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> =>
 export const osTimeZones = async (): Promise<IntenticOsTimeZones | null> => (await invoke<IntenticOsTimeZones | null>(`os_time_zones`)) ?? null;
 export const osTimeZoneSet = (zone: string): Promise<void> => invoke(`os_time_zone_set`, { zone });
 
-/** What uses this computer from `since` until now, in `steps` equal steps, with the sandboxes' names. Null where no figures
- *  are kept: a system from before them, too. */
+/** What uses this computer from `since` until now, in `steps` equal steps, with the sandboxes' names. Null where this is not
+ *  Intentic OS. */
 export const osTelemetryShow = async (since: number, steps: number): Promise<IntenticOsUsage | null> =>
     (await invoke<IntenticOsUsage | null>(`os_telemetry_show`, { since, steps })) ?? null;
 /** `off` deletes what was kept. */

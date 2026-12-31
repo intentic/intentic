@@ -1,9 +1,7 @@
 /// A QR code (ISO/IEC 18004) of a short text, for a phone to read off the screen: the recovery key goes from this PC's own
-/// screen into a password manager, and nobody types it. Versions 1 to 6 only, which hold 106 letters and more than a key.
+/// screen into the owner's phone, and nobody types it (disk/recovery_key.blood, `key_link`). The text goes in byte by byte, and
+/// versions 1 to 6 hold 134 bytes, which is more than the link of a key has.
 namespace base
-
-/// What a QR code in capitals takes in fewer bits.
-const QR_CAPITALS: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
 
 /// A square of modules, row after row, and the mask it was drawn with.
 pub struct Qr { pub size: u64, pub dark: Vec<bool>, pub mask: u64 }
@@ -31,28 +29,13 @@ priv fn qr_blocks(version: u64, level: u64) -> QrBlocks {
 
 priv fn qr_data_words(b: QrBlocks) -> u64 { b.first * b.first_data + b.second * b.second_data }
 
-/// Whether the text goes in capitals mode, which takes 5.5 bits a letter instead of 8.
-priv fn qr_in_capitals(text: str) -> bool {
-    for i in 0..text.len() {
-        let known = false
-        for k in 0..QR_CAPITALS.len() { if QR_CAPITALS.byte(k) == text.byte(i) { known = true } }
-        if !known { return false }
-    }
-    true
-}
-
-priv fn qr_bits_of(text: str) -> u64 {
-    let n = text.len()
-    if qr_in_capitals(text) { 4 + 9 + n / 2 * 11 + n % 2 * 6 } else { 4 + 8 + n * 8 }
-}
-
-/// The code of a text, at the smallest version with level M, and then the strongest level that still fits it. `None` when it
-/// is longer than version 6 holds.
+/// The code of a text, at the smallest version that holds it, as large modules are what a camera reads best, and then the
+/// strongest level that fits there. `None` when it is longer than version 6 holds.
 pub fn qr_of(text: str) -> Option<Qr> {
-    let bits = qr_bits_of(text)
+    let bits = 4 + 8 + text.len() * 8
     for version in 1..7 {
-        if qr_data_words(qr_blocks(version, 1)) * 8 < bits { continue }
-        let level: u64 = 1
+        if qr_data_words(qr_blocks(version, 0)) * 8 < bits { continue }
+        let level: u64 = 0
         while level < 3 && qr_data_words(qr_blocks(version, level + 1)) * 8 >= bits { level += 1 }
         return .Some(qr_made(text, version, level, 8))
     }
@@ -87,20 +70,9 @@ priv fn QrBits.put(mut b: QrBits, value: u64, n: u64) { for i in 0..n { b.all.pu
 /// The data and error words of a text, in the order they go into the code.
 priv fn qr_words(text: str, b: QrBlocks) -> Vec<u8> {
     let bits = QrBits {}
-    if qr_in_capitals(text) {
-        bits.put(2, 4)
-        bits.put(text.len(), 9)
-        let i: u64 = 0
-        while i + 1 < text.len() {
-            bits.put(qr_capital(text.byte(i)) * 45 + qr_capital(text.byte(i + 1)), 11)
-            i += 2
-        }
-        if i < text.len() { bits.put(qr_capital(text.byte(i)), 6) }
-    } else {
-        bits.put(4, 4)
-        bits.put(text.len(), 8)
-        for i in 0..text.len() { bits.put(text.byte(i).to_u64(), 8) }
-    }
+    bits.put(4, 4)
+    bits.put(text.len(), 8)
+    for i in 0..text.len() { bits.put(text.byte(i).to_u64(), 8) }
     let room = qr_data_words(b) * 8
     let ending = std.num.min(4, room - bits.all.len())
     bits.put(0, ending)
@@ -114,11 +86,6 @@ priv fn qr_words(text: str, b: QrBlocks) -> Vec<u8> {
     let filled = data.len()
     while data.len() < room / 8 { data.push(if (data.len() - filled) % 2 == 0 { 0xec } else { 0x11 }) }
     qr_interleaved(data, b)
-}
-
-priv fn qr_capital(c: u8) -> u64 {
-    for i in 0..QR_CAPITALS.len() { if QR_CAPITALS.byte(i) == c { return i } }
-    0
 }
 
 /// The blocks' data words in turn, then their error words in turn.

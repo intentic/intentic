@@ -158,7 +158,7 @@ const systemNow = computed<Standing>(() => {
     if (healthOf(status).verdict === `failing`) {
         return { icon: `linux`, now: t(`desktop.os.settings.now.failing`), tone: `danger` };
     }
-    return status.keyOnPaper === false
+    return status.keyKept === false
         ? { icon: `key`, now: t(`desktop.os.settings.now.keyNotKept`), tone: `warning` }
         : { icon: `linux`, now: status.version };
 });

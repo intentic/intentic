@@ -12,7 +12,7 @@ const mount = mounting();
 
 // On Intentic OS the app says so before the page loads (app/environments/osScreen.ts).
 const onIntenticOs = (): void => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true, osSettings: true };
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true };
 };
 afterEach(() => {
     delete window.__INTENTIC_DESKTOP__;

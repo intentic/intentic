@@ -99,6 +99,40 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- The recovery keys of Intentic OS PCs this phone keeps (recovery/). It needs no sign-in, sandbox or network; its
+             window is FLAG_SECURE. A PC's QR code reaches it through KeyLinkActivity, below. -->
+        <activity
+            android:name=".recovery.RecoveryKeyActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
+        <!-- An Intentic OS PC's recovery key (https://intentic.dev/phone/key#<25 capitals>&<its name>), scanned with the phone's
+             camera: handed in memory to the screen that keeps it. The key rides this intent alone, so the screen is out of
+             Recents, keeps no history, and its task is never written to disk across a restart (persistNever), as Android
+             writes a task's first intent with it. intentic.dev's assetlinks.json (_site/site/public/.well-known) lists every
+             certificate this app is signed with: on Android 11 and older one host that does not verify voids every App
+             Link an app has, the conversation links included. -->
+        <activity
+            android:name=".recovery.KeyLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:persistableMode="persistNever"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="intentic.dev"
+                    android:path="/phone/key" />
+                <data android:path="/phone/key/" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".web.WebActivity"
             android:exported="false"

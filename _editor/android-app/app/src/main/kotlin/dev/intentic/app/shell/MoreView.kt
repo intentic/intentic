@@ -25,6 +25,7 @@ import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.push.NotifyPermission
+import dev.intentic.app.recovery.KeysPress
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.state.Vocabulary
@@ -42,8 +43,8 @@ import dev.intentic.device.IntenticDevice
  * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no
  * tile for, each opening its web screen: first those its views add ([Sections]: Asks, the Inbox, Automations), each
  * saying how much waits there, then its own, Devices saying how many computers are live; then This phone, whose
- * Notifications row says whether this phone is told and whose Agent on this phone row where the phone stands as a
- * sandbox's tool (device/IntenticPhone.kt); then the Account, every row of the board's avatar's sheet ([AccountPlaces],
+ * Notifications row says whether this phone is told, whose Agent on this phone row where the phone stands as a
+ * sandbox's tool (device/IntenticPhone.kt), and, while it keeps any, the recovery keys of PCs (recovery/); then the Account, every row of the board's avatar's sheet ([AccountPlaces],
  * redesign area 3b), so there is no avatar here to open a sheet that repeats the page under it. Sandboxes are the
  * board's sandbox sheet.
  */
@@ -64,6 +65,9 @@ class MoreView(
     private val notificationsValue = value("")
     private val phoneValue = value("")
     private var phoneRow: View? = null
+    // The recovery keys this phone keeps for Intentic OS PCs: a row of This phone while there are any.
+    private val keysValue = value("").apply { fontFeatureSettings = "tnum" }
+    private val keysRow = menuRow(R.drawable.glyph_key, activity.getString(R.string.recovery_keys_title), keysValue) { KeysPress.open(activity) }
     private val phoneChanged: () -> Unit = { if (isShown) sayPhone() }
     private var stopObserving: (() -> Unit)? = null
     private var needs: List<NeedsRow> = emptyList()
@@ -97,6 +101,7 @@ class MoreView(
                 if (event == Lifecycle.Event.ON_RESUME && isShown) {
                     sayNotifications()
                     sayPhone()
+                    sayKeys()
                     refreshPin()
                 }
             },
@@ -120,6 +125,7 @@ class MoreView(
         phoneRow = menuRow(R.drawable.glyph_mobile, activity.getString(R.string.shell_mobile_menu_agent_on_phone), phoneValue) { phonePressed() }
         phoneGroup.addView(phoneRow)
         divide(phoneGroup)
+        sayKeys()
         fillNeeds(needs)
         fillPlaces(sandbox)
         fillAccount()
@@ -193,6 +199,7 @@ class MoreView(
         if (!isVisible) return
         sayNotifications()
         sayPhone()
+        sayKeys()
         refreshPin()
         // Asked each time More shows, as the avatar's sheet asks: a sandbox deleted elsewhere is a row at once.
         places.count()
@@ -228,6 +235,22 @@ class MoreView(
         if (phoneValue.text.toString() == word) return
         phoneValue.text = word
         phoneRow?.contentDescription = "${activity.getString(R.string.shell_mobile_menu_agent_on_phone)}, $word"
+    }
+
+    // The keys' row while any are kept, with how many; laid again only when it comes or goes.
+    private fun sayKeys() {
+        val shown = KeysPress.shown(activity)
+        val there = keysRow.parent != null
+        if (shown) {
+            val count = KeysPress.count(activity)
+            if (keysValue.text.toString() != count) keysValue.text = count
+            keysRow.contentDescription = listOf(activity.getString(R.string.recovery_keys_title), count).filter(String::isNotEmpty).joinToString(", ")
+        }
+        if (shown == there) return
+        if (shown) phoneGroup.addView(keysRow) else phoneGroup.removeView(keysRow)
+        divide(phoneGroup)
+        // The row that is last now has no rule under it, whichever it is.
+        phoneGroup.getChildAt(phoneGroup.childCount - 1)?.foreground = null
     }
 
     // Without an open sandbox there is nobody to connect to, and the phone's own screen takes a pairing code.

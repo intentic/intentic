@@ -52,7 +52,7 @@ const mount = async (updateStaged = false): Promise<{ place: HTMLElement; closed
     let closes = 0;
     const place = document.createElement(`div`);
     document.body.append(place);
-    const status = { network: null, sound: null, power: null, updateStaged };
+    const status = { network: null, bluetooth: null, sound: null, brightness: null, power: null, updateStaged };
     app = createApp({ render: () => h(PowerPanel, { status, onClose: () => (closes += 1) }) });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});

@@ -24,8 +24,8 @@ export const loadBrightness = async (): Promise<void> => {
 };
 
 /** The bar heard it change: by the keyboard's keys, or an agent. */
-export const hearBrightness = (percent: number | null | undefined): void => {
-    if (percent !== null && percent !== undefined && !sending) {
+export const hearBrightness = (percent: number | null): void => {
+    if (percent !== null && !sending) {
         brightness.value = { panel: brightness.value?.panel ?? null, percent };
     }
 };

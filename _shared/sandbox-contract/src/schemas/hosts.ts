@@ -396,10 +396,6 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-28) `listFolder` and `findFiles`: the folders this computer allows, looked through by a person in the editor
     // (schemas/computer-files.ts), and `get-open` with a `from`, a file read from the middle as a player asks for it.
     "file-browse",
-    // (2026-12-28) The agent hands this computer's usage figures to its sandbox when the computer's own setting is `send`
-    // (schemas/os-usage-report.ts). Advertised on Intentic OS alone. Nothing is asked by it: it tells a sandbox with no
-    // figures that the agent is not what is missing.
-    "os-usage",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -439,7 +435,6 @@ export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
 export const DEVICE_FEATURE_ROOM_LEDGER: DeviceFeature = "room-ledger";
 export const DEVICE_FEATURE_PHONE_LEASE: DeviceFeature = "phone-lease";
 export const DEVICE_FEATURE_FILE_BROWSE: DeviceFeature = "file-browse";
-export const DEVICE_FEATURE_OS_USAGE: DeviceFeature = "os-usage";
 // What `ic features --json` answers (_hosts/ic/src/features.blood, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

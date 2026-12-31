@@ -45,7 +45,7 @@ test("the app is told what each pinned sandbox has, and again only once that cha
 
 test("the app is told the folders of the sandbox its PC came with, and again only once those changed", async () => {
     const { announceDesktopFolders } = await load();
-    const links = page({ __INTENTIC_DESKTOP__: { ...DESKTOP_APP, ownFolders: true } });
+    const links = page({ __INTENTIC_DESKTOP__: { ...DESKTOP_APP, osScreen: true } });
     const notes = { path: `notes & plans`, pinned: true } as const;
     announceDesktopFolders(`own1`, [notes, { path: `shop` }]);
     announceDesktopFolders(`own1`, [{ ...notes }, { path: `shop` }]);
@@ -59,7 +59,7 @@ test("the app is told the folders of the sandbox its PC came with, and again onl
 test("nothing is told where nobody would take it", async () => {
     const { announceDesktopApps, announceDesktopFolders, announceDesktopPresence } = await load();
     // A browser, an app from before it took either, and the app's face on this computer's own sandboxes.
-    const taking = { ...DESKTOP_APP, pinnedApps: true, presence: true, ownFolders: true };
+    const taking = { ...DESKTOP_APP, pinnedApps: true, presence: true, osScreen: true };
     for (const window of [{}, { __INTENTIC_DESKTOP__: DESKTOP_APP }, { __INTENTIC_DESKTOP__: taking, __INTENTIC_SANDBOX_FACE__: true }]) {
         const links = page(window);
         announceDesktopPresence(ROWS);

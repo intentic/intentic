@@ -31,6 +31,11 @@ val googleClientId: String = property(
 // -Pintentic.screens=<what to draw, a JSON file>, and otherwise no part of any build or test.
 val screens: String? = providers.gradleProperty("intentic.screens").orNull
 
+// What only Android's own views can prove, on Robolectric's Android with no phone (src/proofs): that a recovery key's screen
+// is sealed from screenshots, agents and other apps' services. Asked for with -Pintentic.proofs, which CI does; like the
+// screens, no part of any other build or test.
+val proofs: Boolean = providers.gradleProperty("intentic.proofs").isPresent
+
 android {
     namespace = "dev.intentic.app"
     compileSdk = 37
@@ -156,8 +161,8 @@ android {
         unitTests {
             // The tests reach android.util.Log through the event hub; a stub returning nothing keeps them on the JVM.
             isReturnDefaultValues = true
-            // The screens need the app's own resources and manifest, which every other test does without.
-            isIncludeAndroidResources = screens != null
+            // The screens and the proofs need the app's own resources and manifest, which every other test does without.
+            isIncludeAndroidResources = screens != null || proofs
         }
     }
 }
@@ -271,21 +276,35 @@ abstract class ShortcutsXml : DefaultTask() {
     }
 }
 
-if (screens != null) {
+if (screens != null || proofs) {
     // Android itself for the JVM, resolved here like any dependency rather than fetched by Robolectric as it runs.
-    val android = configurations.create("screensAndroid") { isTransitive = false }
+    val android = configurations.create("robolectricAndroid") { isTransitive = false }
     dependencies {
         testImplementation("org.robolectric:robolectric:4.18.1")
         // Android 16, the app's targetSdk: the version in Robolectric's DefaultSdkProvider.
         android("org.robolectric:android-all-instrumented:16-robolectric-13921718-2-i7")
     }
+    // `direct`, the build that carries :control, whose agents the proofs keep away from a key.
     androidComponents.onVariants(androidComponents.selector().withName("directDebug")) { variant ->
-        variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory("src/screens/kotlin") }
+        variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory(if (screens != null) "src/screens/kotlin" else "src/proofs/kotlin") }
     }
+}
+
+if (proofs) {
+    tasks.withType<Test>().configureEach {
+        val sdk = files(configurations.getByName("robolectricAndroid"))
+        filter.includeTestsMatching("dev.intentic.app.proofs.*")
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        systemProperty("robolectric.offline", "true")
+        doFirst { systemProperty("robolectric.dependency.dir", sdk.singleFile.parent) }
+    }
+}
+
+if (screens != null) {
     tasks.withType<Test>().configureEach {
         dependsOn(hostCore)
         val library = layout.buildDirectory.dir("core/host")
-        val sdk = files(android)
+        val sdk = files(configurations.getByName("robolectricAndroid"))
         filter.includeTestsMatching("dev.intentic.app.screens.Screens")
         outputs.upToDateWhen { false }
         maxHeapSize = "2g"

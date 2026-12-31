@@ -105,24 +105,22 @@ export const IntenticOsStatusSchema = z.object({
     isolation: IntenticOsIsolationSchema,
     // Whether dockerd has the `kata` runtime.
     vmRuntime: z.boolean(),
-    // The last image that failed here, until a newer one boots green; null when none did. Absent from an ic before
-    // 2026-12-07, which kept no such record.
-    failedUpdate: IntenticOsFailedUpdateSchema.nullable().optional(),
+    // The last image that failed here, until a newer one boots green; null when none did.
+    failedUpdate: IntenticOsFailedUpdateSchema.nullable(),
     // Whether the owner has kept the disk's recovery key, which they show by typing one group of it back at the machine's
-    // own screen; null for a disk that opens by itself. Absent from an ic before 2026-12-28, which did not say. The name
-    // is from when pressing Enter there was enough.
-    keyOnPaper: z.boolean().nullable().optional(),
+    // own screen; null for a disk that opens by itself.
+    keyKept: z.boolean().nullable(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 
 // `ic os update --check --json`: whether the channel has a newer image, and which. `version` and `digest` are null
 // when there is none. When the newest image is one that failed on this machine before, nothing is available and
-// `failed` names it (absent from an ic before 2026-12-07).
+// `failed` names it.
 export const IntenticOsUpdateCheckSchema = z.object({
     available: z.boolean(),
     version: z.string().nullable(),
     digest: z.string().nullable(),
-    failed: z.object({ version: z.string().nullable(), digest: z.string() }).nullable().optional(),
+    failed: z.object({ version: z.string().nullable(), digest: z.string() }).nullable(),
 });
 export type IntenticOsUpdateCheck = z.infer<typeof IntenticOsUpdateCheckSchema>;
 
@@ -254,10 +252,10 @@ export const IntenticOsBarStatusSchema = z.object({
     sound: IntenticOsSoundStatusSchema.nullable(),
     power: IntenticOsPowerStatusSchema.nullable(),
     updateStaged: z.boolean(),
-    // Null on a machine without an adapter, missing from an ic before 2026-12-27.
-    bluetooth: IntenticOsBarBluetoothSchema.nullish(),
-    // The built-in screen's level: null without one, missing from an ic before 2026-12-27.
-    brightness: IntenticOsBrightnessLevelSchema.nullish(),
+    // Null on a machine without an adapter.
+    bluetooth: IntenticOsBarBluetoothSchema.nullable(),
+    // The built-in screen's level: null without one.
+    brightness: IntenticOsBrightnessLevelSchema.nullable(),
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
@@ -355,12 +353,12 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // THE SANDBOXES THAT MAY DRAW ON THIS SCREEN (desktop edition, ic's os/screen.blood). `ic os screen status --json`: whether
 // the screen service runs (`available`, and in words why not), and every sandbox on the machine: whether its owner lets
 // it draw (`allowed`), whether they trust it with their own apps (`trusted`, 2026-12-07: its windows open with the
-// keyboard, may go fullscreen and have no amber frame; never true without `allowed`; absent from an ic before the tier,
-// which trusts none), and whether it has a live socket to draw through now (`socket`). System settings' Sandbox windows
+// keyboard, may go fullscreen and have no amber frame; never true without `allowed`), whether it is the one this computer
+// came with (`own`), and whether it has a live socket to draw through now (`socket`). System settings' Sandbox windows
 // reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
 // verb that does (policy/sandbox-power.ts `screenTrustCommands`). Each row also carries the sandbox's device grants
 // (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the section's one
-// read shows its switches too; absent from an ic before them, which grants neither.
+// read shows its switches too.
 //
 // THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.blood). `gpuMemory` beside `sandboxes`:
 // whether the machine keeps graphics memory for the screen through the kernel's device memory controller (`available`,
@@ -368,7 +366,7 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // region of a card's memory (`drm/0000:03:00.0/vram`) its size, what the screen keeps of it (`reserve`) and what the
 // screen's session holds there now (`used`, null when unread), all in bytes. On a row, `gpuMemory` is that sandbox's cap
 // (`max`, null where none holds now) and use per region while it draws, and null when it is held to none (it does not
-// draw, or does not run). Both are absent from an ic before them.
+// draw, or does not run).
 export const IntenticOsGpuRegionSchema = z.object({
     region: z.string().min(1),
     capacity: z.number().int().nonnegative(),
@@ -389,20 +387,20 @@ export const IntenticOsSandboxGpuMemorySchema = z.object({
 export const IntenticOsScreenSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     allowed: z.boolean(),
-    trusted: z.boolean().optional(),
-    controllers: z.boolean().optional(),
-    kvm: z.boolean().optional(),
+    trusted: z.boolean(),
+    controllers: z.boolean(),
+    kvm: z.boolean(),
     socket: z.boolean(),
-    /** The one this computer came with (ic's os/own_sandbox.blood); an ic from before 2026-12-27 says it of none. */
-    own: z.boolean().optional(),
-    gpuMemory: z.array(IntenticOsSandboxGpuMemorySchema).nullable().optional(),
+    /** The one this computer came with (ic's os/own_sandbox.blood). */
+    own: z.boolean(),
+    gpuMemory: z.array(IntenticOsSandboxGpuMemorySchema).nullable(),
 });
 export type IntenticOsScreenSandbox = z.infer<typeof IntenticOsScreenSandboxSchema>;
 export const IntenticOsScreenStatusSchema = z.object({
     available: z.boolean(),
     reason: z.string().nullable(),
     sandboxes: z.array(IntenticOsScreenSandboxSchema),
-    gpuMemory: IntenticOsGpuMemorySchema.optional(),
+    gpuMemory: IntenticOsGpuMemorySchema,
 });
 export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema>;
 
@@ -413,7 +411,7 @@ export type IntenticOsScreenStatus = z.infer<typeof IntenticOsScreenStatusSchema
 // reaches a sandbox's container when it is next created. Only the owner grants them: no agent's tool runs the verb
 // that does (policy/sandbox-power.ts `deviceGrantCommands`). `ntsync` (2026-12-07) is whether this machine has
 // /dev/ntsync, Wine's fast Windows synchronization, which a sandbox granted controllers gets with them, as one that
-// may show windows does; an ic from before it leaves it out.
+// may show windows does.
 export const IntenticOsDevicesSandboxSchema = z.object({
     slug: IntenticOsSandboxSlugSchema,
     controllers: z.boolean(),
@@ -427,7 +425,7 @@ export const IntenticOsDevicePowerSchema = z.object({
 export const IntenticOsDevicesStatusSchema = z.object({
     controllers: IntenticOsDevicePowerSchema,
     kvm: IntenticOsDevicePowerSchema,
-    ntsync: IntenticOsDevicePowerSchema.optional(),
+    ntsync: IntenticOsDevicePowerSchema,
     sandboxes: z.array(IntenticOsDevicesSandboxSchema),
 });
 export type IntenticOsDevicesStatus = z.infer<typeof IntenticOsDevicesStatusSchema>;

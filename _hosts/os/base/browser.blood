@@ -48,9 +48,6 @@ const SAYABLE: str = "
     VK_LOADER_DRIVERS_DISABLE LD_LIBRARY_PATH "
 const SAYABLE_BEGINNING: str = "LC_ XCURSOR_ GSETTINGS_"
 
-/// One that ran this long works.
-const WORKS_AFTER_MS: u64 = 60_000
-
 /// What the app asks for. The numbers are descriptors it has open.
 struct Wanted {
     /// The socket the two speak through from then on.
@@ -59,8 +56,6 @@ struct Wanted {
     session: u64
     lent: u64
     fetched: u64
-    /// The folder of before, when the browser was the owner's own program.
-    was: Option<u64>
     /// Cisco's decoder of H.264.
     plays: Option<u64>
     /// The state of what the app keeps of it (vault/places.blood).
@@ -137,7 +132,6 @@ priv fn wanted_of(asked: Js) -> Option<Wanted> {
         session: descriptor_of(member(asked, "session"))?
         lent: descriptor_of(member(asked, "lent"))?
         fetched: descriptor_of(member(asked, "fetched"))?
-        was: descriptor_of(member(asked, "was"))
         plays: descriptor_of(member(asked, "plays"))
         state: state.clone()
         folder: folder.clone()
@@ -159,8 +153,7 @@ priv fn is_told(name: str, value: str) -> bool {
     true
 }
 
-/// Starts it and waits until it has ended. The app is told when it runs, and that the folder of before can go once this one
-/// has proved itself.
+/// Starts it and waits until it has ended. The app is told when it runs.
 priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails { std.os.Errno } {
     make_vault()?
     // Until it is there, and whoever wants to change places can see that it is.
@@ -171,11 +164,8 @@ priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails {
     let session = shared(lent_by(app, w.session)?, theirs, 2 | 4)?
     let lent = shared(lent_by(app, w.lent)?, theirs, 1 | 2 | 4 | 8)?
     let fetched = shared(lent_by(app, w.fetched)?, theirs, 2 | 4 | 8)?
-    let was: Option<i32> = match w.was { .Some(n) => .Some(shared(lent_by(app, n)?, theirs, 1 | 2 | 4 | 8)?), .None => .None }
     let h264: Option<str> = match w.plays { .Some(n) => decoder(lent_by(app, n)?) catch { std.os.Errno { code } => { warn("browser", "no H.264: ${errno_text(code)}"); .None } }, .None => .None }
-    // Where nothing is in it yet, what the owner's program kept comes along. That is of the state this PC began with.
-    let known = has_begun()?
-    if !known { move_in(if w.state == FIRST_STATE { was } else { .None })? }
+    give_folder()?
     let argv = around(w, h264)
     let part = open("/sys/fs/cgroup/os/session/browser", O_RDONLY | O_DIRECTORY, 0)?
     let f = fork_into(part, CLONE_NEWNS)?
@@ -196,10 +186,7 @@ priv fn run_browser(c: i32, app: i32, w: Wanted) -> u64 needs { Kernel } fails {
     }
     // The app hears the wire end when the browser does, and not before.
     for fd in [wire, session, lent, fetched, theirs, places] { close(fd) }
-    let over = was.is_some() && known && w.state == FIRST_STATE && exists("$VAULT/used") && !exists("/run/os/trial")
-    write_all(c, "{\"up\":true,\"over\":$over}\n")?
-    // It ends with the machine and with nothing else, so whether it works in its new place is not known by how it ends.
-    if !ready_within(f.pidfd, WORKS_AFTER_MS) { let _ = try save_file("$VAULT/used", "", 0o600) }
+    write_all(c, "{\"up\":true}\n")?
     exit_code(wait_for(f.pid))
 }
 
@@ -283,68 +270,11 @@ pub fn make_rooms() needs { Kernel } fails { std.os.Errno } {
     mount("tmpfs", ROOMS, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")?
 }
 
-/// Whether the browser ever had this folder. What is this PC's may be in there without that, as it goes from state to state.
-priv fn has_begun() -> bool needs { Kernel } fails { std.os.Errno } {
-    if !is_there("$VAULT/profile")? { return false }
-    for name in names_in("$VAULT/profile")? {
-        let is_this_pcs = false
-        for stays in STAYS { if name == stays { is_this_pcs = true } }
-        if !is_this_pcs { return true }
-    }
-    false
-}
-
-/// Makes the browser its folder: with what it had when it was the owner's program, or empty. Whole or not at all. The old
-/// one stays as it is, for the system of before, should this one be given up.
-priv fn move_in(was: Option<i32>) needs { Kernel } fails { std.os.Errno } {
-    let (own, new) = ("$VAULT/profile", "$VAULT/profile.new")
-    let is_made = is_there(own)?
-    if is_made && was is .None { return () }
-    if exists(new) { let _ = ran_as_root("/usr/bin/rm", ["rm", "-rf", new.clone()])? }
-    mkdir(new, 0o700)?
-    chown(new, BROWSER, BROWSER)?
-    if was is .Some(old) {
-        let f = fork_into(-1, CLONE_NEWNS)?
-        if f.pid == 0 {
-            try {
-                make_rooms()?
-                put_mount(old, "$ROOMS/was")?
-                mkdir("$ROOMS/new", 0o755)?
-                mount(new, "$ROOMS/new", "", MS_BIND, "")?
-                as_browser()?
-                // The disk shares what is the same, so this takes no room and hardly any time.
-                exec("/usr/bin/cp", ["cp", "-a", "--reflink=auto", "$ROOMS/was/.", "$ROOMS/new/"], ["PATH=/usr/bin"])?
-            } catch { std.os.Errno { code } => warn("browser", "what it kept could not be brought along: ${errno_text(code)}") }
-            exit(127)
-        }
-        let code = exit_code(wait_for(f.pid))
-        close(f.pidfd)
-        if code != 0 { warn("browser", "what it kept did not come along whole ($code)"); fail std.os.Errno { code: EIO } }
-        // Who had it open then does not any more.
-        for name in ["SingletonLock", "SingletonCookie", "SingletonSocket"] { let _ = try unlink("$new/$name") }
-        say("browser", "what the browser kept is in its own account now")
-    }
-    // What is this PC's is newer than what came along. Both have it until the one is in the place of the other.
-    if is_made { for name in STAYS { if is_there("$own/$name")? {
-        if ran_as_root("/usr/bin/rm", ["rm", "-rf", "$new/$name"])? != 0 || ran_as_root("/usr/bin/cp", ["cp", "-a", "--reflink=auto", "$own/$name", "$new/"])? != 0 { fail std.os.Errno { code: EIO } }
-    } } }
-    // It is yet to prove itself with that.
-    let _ = try unlink("$VAULT/used")
-    let _ = ran_as_root("/usr/bin/sync", ["sync"])?
-    if !is_made { rename(new, own)?; return () }
-    swap_names(new, own)?
-    sync_disk_of(VAULT)?
-    throw_away("profile.new")
-}
-
-pub fn ran_as_root(path: str, argv: Vec<str>) -> u64 needs { Kernel } fails { std.os.Errno } {
-    let f = fork_into(-1, 0)?
-    if f.pid == 0 {
-        let _ = try exec(path, argv, ["PATH=/usr/bin"])
-        exit(127)
-    }
-    close(f.pidfd)
-    exit_code(wait_for(f.pid))
+/// Makes the browser its folder where there is none: whole, or not at all.
+priv fn give_folder() needs { Kernel } fails { std.os.Errno } {
+    if is_there("$VAULT/profile")? { return () }
+    new_folder("profile.new")?
+    rename("$VAULT/profile.new", "$VAULT/profile")?
 }
 
 /// Cisco's decoder, where what the app fetched is that: the system knows it by its hash (../nix/desktop.nix). The app has it

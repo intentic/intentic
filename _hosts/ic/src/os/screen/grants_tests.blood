@@ -51,10 +51,8 @@ test "every sandbox may draw unless denied and a list that cannot be read lets n
     for broken in ["", "\"broken\"", "[]", r#"{"denied": "work"}"#, r#"{"allowed": "work"}"#, "null"] {
         assert !held(broken).draws("work")
     }
-    // The file as every ic before the default wrote it: it denied nobody by name, and trusts nobody.
-    let older = held(r#"{"allowed": ["work", "../escape", 7, "lab"]}"#)
-    assert older == let_draw(["lab", "work"], [], [])
-    assert older.draws("home")
+    // What is no sandbox's name is passed over.
+    assert held(r#"{"allowed": ["work", "../escape", 7, "lab"], "denied": [], "trusted": []}"#) == let_draw(["lab", "work"], [], [])
     let denied = held(r#"{"allowed": ["work"], "denied": ["lab"]}"#)
     assert denied.draws("work") && denied.draws("home") && !denied.draws("lab")
     // Named both ways, the denial holds.
@@ -81,13 +79,11 @@ test "a trusted sandbox is one that may draw and nothing else is trusted" {
     assert held(r#"{"trusted": ["work"]}"#) == Grants {}
 }
 
-test "the file written reads back and an older ic lets draw those named" {
+test "the file written reads back" {
     let grants = let_draw(["home", "work"], ["home"], ["lab"])
     let text = grants_text(grants)
     assert text == "{\"allowed\":[\"home\",\"work\"],\"denied\":[\"lab\"],\"trusted\":[\"home\"]}\n"
     assert held(text) == grants
-    // What an ic from before the tier read: `allowed` alone, the trusted sandbox among them as an ordinary one.
-    assert slugs_at(ic.fake.json(text), "/allowed") == grants.allowed
 }
 
 test "allow deny and trust change only their own sandbox" {

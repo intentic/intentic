@@ -13,15 +13,14 @@ export type IntenticOsTouchpad = z.infer<typeof IntenticOsTouchpadSchema>;
 export const IntenticOsMouseSchema = z.object({
     naturalScroll: z.boolean(),
     speed: pointerSpeed,
-    // Images from before it could be switched omit it.
-    acceleration: z.boolean().optional(),
+    acceleration: z.boolean(),
 });
 export type IntenticOsMouse = z.infer<typeof IntenticOsMouseSchema>;
 export const IntenticOsPointerStatusSchema = z.object({
     touchpad: IntenticOsTouchpadSchema.nullable(),
     mouse: IntenticOsMouseSchema.nullable(),
-    // Shared by both devices. Images from before the cursor themes omit it.
-    highVisibility: z.boolean().optional(),
+    // Shared by both devices.
+    highVisibility: z.boolean(),
 });
 export type IntenticOsPointerStatus = z.infer<typeof IntenticOsPointerStatusSchema>;
 export const IntenticOsPointerDeviceSchema = z.enum(["touchpad", "mouse"]);

@@ -1,0 +1,91 @@
+---
+import "../../styles/global.css";
+import Footer from "../../components/Footer.astro";
+import Nav from "../../components/Nav.astro";
+import { SITE_LOOKS } from "../../lib/look/worn";
+
+/* WHERE AN INTENTIC OS PC'S RECOVERY KEY LANDS WHEN THE APP DID NOT OPEN IT. The QR code beside the key on the PC's screen
+   links to this page with the key after the "#", which no server ever receives. On Android the intentic app from /phone/
+   opens that link itself and keeps the key on the phone. Otherwise the phone's browser shows this page. It never reads the
+   key, and removes it from the address bar and this tab's history before anything else runs. Then it says what to do instead.
+
+   It has no BaseLayout: that layout loads an analytics beacon and a chat from elsewhere, and its visit counter sends the
+   page's address. This page's own policy (the first thing in its head) lets nothing load from anywhere else and nothing be
+   sent anywhere at all. Unlike the pairing page, it does not hand the key to the app by a scheme: any app can claim a
+   scheme, and a key handed to the wrong one is lost to it. */
+const policy = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+].join("; ");
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta http-equiv="Content-Security-Policy" content={policy} />
+        <script is:inline>
+            // The key, after the "#": gone from the address bar and this tab's history, unread; and again if another
+            // code is opened onto this page while it is up.
+            const scrub = () => {
+                if (location.hash) {
+                    history.replaceState(null, "", location.pathname + location.search);
+                }
+            };
+            scrub();
+            addEventListener("hashchange", scrub);
+        </script>
+        <meta name="referrer" content="no-referrer" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Keep your PC's recovery key · intentic</title>
+        <meta name="robots" content="noindex,nofollow" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        {SITE_LOOKS.map(({ themeColour, media }) => <meta name="theme-color" content={themeColour} media={media} />)}
+        <link rel="preload" as="font" type="font/woff2" href="/fonts/public-sans-100-900-latin.woff2" crossorigin />
+    </head>
+    <body class="relative isolate flex min-h-screen flex-col">
+        <Nav />
+        <main class="flex-1">
+            <section class="below-bar mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24">
+                <div class="max-w-3xl">
+                    <h1 class="display text-display-2">Keep your PC's recovery key</h1>
+                    <p class="mt-4 max-w-copy text-lg text-muted">
+                        You scanned the code an Intentic OS PC shows beside its recovery key. This page does not show the key,
+                        keep it or send it anywhere, and has taken it out of the address bar. Your browser's history may still
+                        list this page with the key: delete it there.
+                    </p>
+
+                    <h2 class="mt-12 text-xl font-semibold">In the intentic app, on this phone</h2>
+                    <p class="mt-3 max-w-copy text-muted">
+                        Install the Android app, then scan the code on the PC's screen again with this phone's camera. The app
+                        opens with the key and keeps it on this phone only, where it needs no account and no connection.
+                    </p>
+                    <div class="mt-6 flex flex-wrap items-center gap-4">
+                        <a href="/phone/apk" data-download-cta class="btn btn-primary">Download the Android app (.apk)</a>
+                        <a href="/phone/" class="btn btn-secondary">About the app</a>
+                    </div>
+
+                    <h2 class="mt-12 text-xl font-semibold">Or on paper</h2>
+                    <p class="mt-3 max-w-copy text-muted">
+                        Write down the five groups the PC shows, check each one against the screen, and keep the paper away
+                        from the PC.
+                    </p>
+
+                    <p class="mt-12 max-w-copy text-sm text-muted">
+                        The PC asks for its recovery key only when it cannot unlock its disk by itself.
+                    </p>
+                </div>
+            </section>
+        </main>
+        <Footer />
+    </body>
+</html>

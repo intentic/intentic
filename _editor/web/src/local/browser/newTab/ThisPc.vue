@@ -8,7 +8,7 @@ import { Button, Meter, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { LocalBrowserListed } from "../../../app/environments/localHost";
-import { hasSystemSettings, openSystemSettings } from "../../../app/environments/osScreen";
+import { openSystemSettings } from "../../../app/environments/osScreen";
 import { plateRowsWidth } from "../../../components/rail/plateRows";
 import { appPath, copyPath, filesPath, getAppsPath, sandboxPath } from "../sandboxPaths";
 import AppOnTab from "./AppOnTab.vue";
@@ -34,7 +34,7 @@ const t = useT();
 const there = computed(() => (box?.making === undefined ? box : undefined));
 const folders = computed(() => foldersOnTab(there.value));
 const width = computed(() => {
-    const places = [there.value, there.value, downloads, hasSystemSettings(), true].filter(Boolean);
+    const places = [there.value, there.value, downloads, true, true].filter(Boolean);
     return plateRowsWidth((there.value === undefined ? 0 : (band?.apps.length ?? 0)) + folders.value.length + places.length);
 });
 </script>
@@ -72,7 +72,7 @@ const width = computed(() => {
             </template>
             <PlaceOnTab v-if="there" icon="box-plus" :name="t(`run.apps.getApps`)" @open="emit(`go`, getAppsPath(there.id))" />
             <PlaceOnTab icon="key" :name="t(`local.browser.passwords`)" @open="emit(`passwords`)" />
-            <PlaceOnTab v-if="hasSystemSettings()" icon="cog" :name="t(`shared.settings`)" @open="openSystemSettings()" />
+            <PlaceOnTab icon="cog" :name="t(`shared.settings`)" @open="openSystemSettings()" />
         </div>
         <Button
             v-if="there && !band && others"

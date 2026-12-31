@@ -19,13 +19,13 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - When its kernel crashes, the end of the log goes into the PC's firmware. The next start moves it to `/var/log/os/crashes`, since an update needs that little room ([base/crashes.blood](base/crashes.blood)). The last 20 are kept.
 - Docker's start can be cut short by the power, and Docker would then refuse to start ever again. So the next start goes on from the networks as they were before that one ([base/engine/start.blood](base/engine/start.blood)).
 - The owner's programs reach Docker through the base ([base/engine](base/engine)), which refuses what would make a container root on the PC. Whatever a newer Docker adds is refused until it is written there. The `closed` test tries both sides.
-- A recovery key is 5 groups of 5 letters, each group with a check letter, behind argon2id. One made before 2026-12-30 is 8 groups of 8 behind PBKDF2, and goes on working: the recovery slot's KDF says which a disk has, and a browser backup is sealed with the key's text, so neither form may change ([base/disk/recovery_key.blood](base/disk/recovery_key.blood)). It counts as kept only once one of its groups was typed back at its screen ([base/paper.blood](base/paper.blood)).
+- A recovery key is 5 groups of 5 letters, each group with a check letter, behind argon2id ([base/disk/recovery_key.blood](base/disk/recovery_key.blood)). The code on its screen is a link that the phone app keeps the key from. The key is after the `#`, which no browser sends anywhere. It counts as kept only once one of its groups was typed back at its screen ([base/paper.blood](base/paper.blood)).
 - The owner's programs draw with a graphics card, and only root's have its screen ([kernel/patches](kernel/patches)): whoever has it reads what is shown, the disk's recovery key too, and can keep it dark.
 - A sandbox may mount (`SYS_ADMIN`), and so could write the kernel's settings if [base/kernel/guard.blood](base/kernel/guard.blood) did not refuse it. `BINFMT_MISC` and a lockdown below `confidentiality` would each be a way around it, so both stay off.
 - What it says without the app is in [locales](locales), one file for each language of the web app (`_editor/ui/src/i18n/locales.ts`). Only the file of the language that is set is read, and English for what it lacks, so another language costs its 10 KB on the disk and nothing else. Never put a sentence for a person into a program. A letter the console's font lacks stops the build ([image/languages.py](image/languages.py)).
 - There is one language, asked for by the installer and set again by whatever language is picked in the app (`ic os language set`). The boot partition has a copy, for a locked disk and the recovery menu ([base/language.blood](base/language.blood)). Command lines, logs and reasons from the kernel stay English.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- It is proven on one real PC, a laptop with a security chip and two graphics chips. Secure Boot is proven there too.
+- It is proven on one real PC, a laptop with a security chip and two graphics chips. Secure Boot is proven there too. No other PC has it, so there is one form of every key, file and message, and none is kept for an older version.
 - Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
 - No microphone for sandboxes or SSH server.
 - A stick's root has another partition id than the same root on a disk, and a kernel of its own that looks for it ([image/assemble.sh](image/assemble.sh)). With one id for both, a stick with the version a PC has would start the PC's copy.
@@ -36,13 +36,13 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 
 PCs trust what Microsoft signed, and Microsoft signs no kernel of ours. So the firmware starts Debian's `shim` ([nix/default.nix](nix/default.nix)), and that starts our kernel once the PC's owner [confirmed our certificate](../../docs/guide/intentic-os.md#with-secure-boot-on), `keys/boot.x509.bin`.
 
-- Every image starts by `shim`, Secure Boot or not. A disk keeps to the way the running system was started, so a PC from before that has none until it is repaired from a newer stick ([base/disk/slots.blood](base/disk/slots.blood)).
+- Every stick and every disk starts by `shim`, Secure Boot or not ([base/disk/slots.blood](base/disk/slots.blood)).
 - Never sign with another key: every owner would have to be at the PC again. An update signed with one is refused while Secure Boot is on, because `shim` waits for a key press and the version before would not come back.
 - `shim` starts what is called `grubx64.efi` beside it. Do not put `fbx64.efi` there, which writes entries of its own into the firmware's menu.
 - A newer `shim` starts the update after the one that brings it, on trial like that. The version that works keeps the one it has.
 - When [an advisory](https://github.com/rhboot/shim/security/advisories) says that a `shim` is revoked, a PC with the new list refuses it. The new one has to be in a release before that.
 - The security chip counts `shim` and the kernel, not whether Secure Boot is on, so turning it on or off never locks the disk. Firmwares count the kernel in one of two ways, and no virtual machine shows the second: an update that is foretold wrong goes back by itself ([base/disk/tpm.blood](base/disk/tpm.blood), `Sums`).
-- The tests `signed` and `unshimmed` do what an owner does, on a firmware with Microsoft's keys.
+- The test `signed` does what an owner does, on a firmware with Microsoft's keys.
 
 ## NVIDIA
 

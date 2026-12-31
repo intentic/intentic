@@ -26,6 +26,7 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestRedeemHandoffInner
 import dev.intentic.app.core.RequestSignInWithGoogleInner
+import dev.intentic.app.recovery.KeysPress
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.offline
 import dev.intentic.app.ui.padForBars
@@ -35,7 +36,8 @@ import dev.intentic.device.ui.FieldScroll
  * The signed-out screen, with the web login's three ways in: Google's own sheet, an emailed code, and the browser. Once
  * a code is mailed the screen is that code's alone, and Back returns to the ways in. Each ends in a core request; the
  * core's Session event, not this screen, is what moves the app on to the board. [lapsed] is whose session ended without
- * their asking: the screen says so, with their address filled in.
+ * their asking: the screen says so, with their address filled in. At its foot, while this phone keeps any, the recovery keys
+ * of PCs, which open signed out.
  */
 class SignInView(private val activity: ComponentActivity, private val browser: BrowserSignIn, private val lapsed: String? = null) : FieldScroll(activity) {
     private val ui = Ui(activity)
@@ -75,11 +77,14 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
 
     private val agreement = agreement()
 
+    // The recovery keys this phone keeps, which need nobody signed in: a PC that will not unlock may be the only other computer.
+    private val keys = KeysPress.on(ui)
+
     init {
         isFillViewport = true
         // Focused as a whole by a keyboard's keys, the system would wash the entire screen in its highlight.
         defaultFocusHighlightEnabled = false
-        val content = ui.column(title, lead, status, ways, email.enter, View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }, agreement)
+        val content = ui.column(title, lead, status, ways, email.enter, View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }, keys, agreement)
         content.setPadding(ui.dp(24), ui.dp(56), ui.dp(24), ui.dp(12))
         // The bars' room is the scroll's, not its content's: scrolled for the keyboard, the heading passed under the clock.
         padForBars()

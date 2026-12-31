@@ -198,7 +198,7 @@ const isOfTab = (path: string, { drawn, sandbox, url }: LocalBrowserTab): boolea
     }
     return drawn === `editor`
         ? path === sandboxPath(sandbox)
-        : isFilesAddress(url) && isFilesAddress(path) && path.startsWith(filesPath({ id: sandbox, folders: [] }));
+        : isFilesAddress(url) && isFilesAddress(path) && path.startsWith(filesPath({ id: sandbox }));
 };
 
 /** Whether `opens` is on screen already, so that there is nothing to put beside it. */

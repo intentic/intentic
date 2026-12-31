@@ -131,13 +131,15 @@ export default defineConfig({
         sitemap({
             // The search index is an endpoint, not a page: no title, nothing to land on; indexing it doubles the
             // corpus.
-            // /phone/pair/ and /watch/pair/ are the QR codes' landing pages and say noindex: a sitemap URL that refuses
-            // indexing is an error in Search Console. Keep this list in step with the pages that pass `noindex` to BaseLayout.
+            // /phone/pair/, /phone/key/ and /watch/pair/ are the QR codes' landing pages and say noindex: a sitemap URL that
+            // refuses indexing is an error in Search Console. Keep this list in step with the pages that pass `noindex` to
+            // BaseLayout, and with phone/key.astro, which has its own head.
             filter: (page) =>
                 !page.endsWith("/404/") &&
                 !page.endsWith("/404") &&
                 !page.endsWith(".json") &&
                 !new URL(page).pathname.startsWith("/phone/pair") &&
+                !new URL(page).pathname.startsWith("/phone/key") &&
                 !new URL(page).pathname.startsWith("/watch/pair"),
             changefreq: "monthly",
             priority: 0.7,

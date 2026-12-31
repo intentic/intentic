@@ -11,8 +11,8 @@ export type PowerWay = `rest` | `sleep` | `restart` | `shutdown`;
 
 export const POWER_ICONS = { rest: `screen`, sleep: `moon`, restart: `refresh`, shutdown: `power` } as const satisfies Record<PowerWay, IconName>;
 
-/** The screen off and asleep once ic has said its power (an older ic has neither), asleep only where it can; restarting and
- *  turning off on every machine, whatever else could be read. */
+/** The screen off and asleep once ic has said its power, asleep only where it can; restarting and turning off on every
+ *  machine, whatever else could be read. */
 export const powerWaysOf = (power: IntenticOsPowerState | undefined): PowerWay[] => [
     ...(power === undefined ? [] : [`rest` as const]),
     ...(power?.canSleep === true ? [`sleep` as const] : []),

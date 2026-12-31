@@ -622,7 +622,7 @@ export interface LocalBrowserListed {
     readonly making?: LocalBrowserSandboxMaking;
     readonly apps?: readonly LocalBrowserSandboxApp[];
     /** Of the one this PC came with: the folders in it, those to be offered first in front. None until a page of it has said
-     *  them, and in an app from before 2026-12-29, which has no tab for its files either. */
+     *  them. */
     readonly folders?: readonly LocalBrowserFolder[];
 }
 

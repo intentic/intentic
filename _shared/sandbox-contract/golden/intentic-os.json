@@ -22,7 +22,7 @@
       "isolation": "auto",
       "vmRuntime": true,
       "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 },
-      "keyOnPaper": true
+      "keyKept": true
     },
     {
       "os": "intentic-os",
@@ -39,7 +39,7 @@
       "isolation": "vm",
       "vmRuntime": false,
       "failedUpdate": null,
-      "keyOnPaper": false
+      "keyKept": false
     },
     {
       "os": "intentic-os",
@@ -56,7 +56,7 @@
       "isolation": "container",
       "vmRuntime": false,
       "failedUpdate": null,
-      "keyOnPaper": null
+      "keyKept": null
     },
     {
       "os": "intentic-os",
@@ -73,7 +73,7 @@
       "isolation": "auto",
       "vmRuntime": true,
       "failedUpdate": null,
-      "keyOnPaper": null
+      "keyKept": null
     }
   ],
   "updateCheck": [
@@ -282,25 +282,6 @@
       "available": true,
       "reason": null,
       "sandboxes": [
-        { "slug": "work", "allowed": true, "trusted": true, "controllers": true, "kvm": false, "socket": true },
-        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false },
-        { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false }
-      ]
-    },
-    { "available": false, "reason": "The screen service is not running.", "sandboxes": [] },
-    {
-      "available": true,
-      "reason": null,
-      "sandboxes": [
-        { "slug": "work", "allowed": true, "trusted": true, "socket": true },
-        { "slug": "lab", "allowed": false, "trusted": false, "socket": false }
-      ]
-    },
-    { "available": true, "reason": null, "sandboxes": [{ "slug": "work", "allowed": true, "socket": true }] },
-    {
-      "available": true,
-      "reason": null,
-      "sandboxes": [
         {
           "slug": "work",
           "allowed": true,
@@ -308,9 +289,10 @@
           "controllers": true,
           "kvm": false,
           "socket": true,
+          "own": false,
           "gpuMemory": [{ "region": "drm/0000:03:00.0/vram", "max": 7516192768, "used": 1073741824 }]
         },
-        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false, "gpuMemory": null },
+        { "slug": "lab", "allowed": false, "trusted": false, "controllers": false, "kvm": true, "socket": false, "own": false, "gpuMemory": null },
         { "slug": "held", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": false, "own": true, "gpuMemory": null }
       ],
       "gpuMemory": {
@@ -320,9 +302,17 @@
       }
     },
     {
+      "available": false,
+      "reason": "The screen service is not running.",
+      "sandboxes": [],
+      "gpuMemory": { "available": false, "reason": "The device service that keeps the screen's graphics memory is not running.", "regions": [] }
+    },
+    {
       "available": true,
       "reason": null,
-      "sandboxes": [{ "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": true, "gpuMemory": null }],
+      "sandboxes": [
+        { "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": true, "own": false, "gpuMemory": null }
+      ],
       "gpuMemory": {
         "available": false,
         "reason": "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 does not), so a sandbox that draws can take the graphics memory the screen needs.",

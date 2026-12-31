@@ -149,15 +149,15 @@ it(`restarts into the recovery menu once the reader says yes`, async () => {
 
 it(`asks for the recovery key on the screen and reads the status once it is gone from there`, async () => {
     const system = await load();
-    status = { ...BOOTED, keyOnPaper: false };
+    status = { ...BOOTED, keyKept: false };
     await system.loadOs();
     showing = () => {
-        status = { ...BOOTED, keyOnPaper: true };
+        status = { ...BOOTED, keyKept: true };
         return null;
     };
     await system.showRecoveryKey();
     expect(asked(`os_show_recovery_key`)).toHaveLength(1);
-    expect(system.osState.value?.keyOnPaper).toBe(true);
+    expect(system.osState.value?.keyKept).toBe(true);
 
     showing = () => {
         throw new Error(`the system did not answer within 10s`);

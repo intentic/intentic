@@ -18,6 +18,13 @@ entry_of() { entries | grep -i -m1 "$1" | cut -d' ' -f1 || true; }
 settle() { sync; udevadm settle; }
 # A table that was changed, for the kernel and for everything that asks udev, which only looks when told to.
 reread() { sync; partx -u "$1" || true; udevadm trigger --settle --subsystem-match=block; }
+# A partition of the stick from standard input: fill <partition> <sum> <bytes>
+fill() {
+  local p; p=$(part "$(stick_disk)" "$1")
+  zstd -dc | dd of="$p" bs=4M iflag=fullblock oflag=direct conv=notrunc status=none 2> /dev/null || die "it does not fit on the stick, or the stick broke"
+  settle; echo 3 > /proc/sys/vm/drop_caches
+  [ "$(head -c "$3" "$p" | sha256sum | cut -d' ' -f1)" = "$2" ] || die "what is on the stick now is damaged"
+}
 
 case $1 in
 facts)
@@ -77,15 +84,9 @@ keep-rescue)
   efibootmgr -q -o "$old,$(efibootmgr | sed -n 's/^BootOrder: //p' | tr , '\n' | grep -vix "$old" | paste -sd,)"
   echo "$old" > $metal/entry; settle
   ;;
-# The two parts of an image's own stick, each from standard input, with its sum: put-kernel <sum>, put-root <sum> <partition uuid>
-put-kernel)
-  p=$(part "$(stick_disk)" 2)
-  mkfs.vfat -F 32 -n INTENTIC "$p" > /dev/null; mkdir -p /run/boot; mount -t vfat "$p" /run/boot
-  mkdir -p /run/boot/EFI/BOOT; cat > /run/boot/EFI/BOOT/BOOTX64.EFI; umount /run/boot
-  settle; echo 3 > /proc/sys/vm/drop_caches; mount -t vfat -o ro "$p" /run/boot
-  got=$(sha256sum < /run/boot/EFI/BOOT/BOOTX64.EFI | cut -d' ' -f1); umount /run/boot
-  [ "$got" = "$2" ] || die "the kernel on the stick is damaged"
-  ;;
+# The two parts of an image's own stick, each from standard input, with its sum: put-boot <sum> <bytes>, put-root <sum> <bytes> <partition uuid>
+put-boot)
+  fill 2 "$2" "$3" ;;
 # What connects the machine to its owner's sandbox (../image/root/usr/lib/os/enroll), beside the kernel and from standard
 # input. It is there for the length of an install: the stick is not encrypted, and it stays in the PC.
 put-enroll|drop-enroll)
@@ -94,18 +95,8 @@ put-enroll|drop-enroll)
   umount /run/boot; settle
   ;;
 put-root)
-  s=$(stick_disk); p=$(part "$s" 3)
-  zstd -dc | dd of="$p" bs=4M iflag=fullblock oflag=direct conv=notrunc status=none 2> /dev/null || die "the root does not fit on the stick, or the stick broke"
-  settle; echo 3 > /proc/sys/vm/drop_caches
-  [ "$(head -c "$4" "$p" | sha256sum | cut -d' ' -f1)" = "$2" ] || die "the root on the stick is damaged"
-  sgdisk -u "3:$3" "$s" > /dev/null; reread "$s"
-  ;;
-# The kernel looks its root up by the partition's id. The same image on the stick and on the disk would be one too many.
-hide-root) s=$(stick_disk); sgdisk -u 3:R "$s" > /dev/null; reread "$s" ;;
-hide-disk)
-  d=$(disk "$2")
-  for n in $(sgdisk -p "$d" 2> /dev/null | awk '$NF ~ /^intentic-root-/ { print $1 }'); do sgdisk -u "$n:R" "$d" > /dev/null; done
-  reread "$d"
+  fill 3 "$2" "$3"
+  s=$(stick_disk); sgdisk -u "3:$4" "$s" > /dev/null; reread "$s"
   ;;
 # A job for the next start of the system under test, from standard input: job <seconds>
 job) echo "$2" > $metal/limit; cat > $metal/job; settle ;;
