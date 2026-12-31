@@ -1074,6 +1074,9 @@ def at_rest(image):
         for _ in range(6):
             minute_over(vm)
         steps = usage(vm, 6, "--steps 3")["steps"]
+        # What reads ahead has ended by now. The kernel's notes on the files it read are left, which are given back like the
+        # files are, and there were 3 to 15 MB of them on the same disk: it is held to what is not given back.
+        noted = int(vm.run("awk '$1 == \"slab_reclaimable\" { print $2 }' /sys/fs/cgroup/os/ahead/memory.stat")) if image == "desktop" else 0
         fetched = sum(s["machine"].get("received", 0) for s in steps)
         # The desktop received 10 MB in one run, most likely what its browser fetches for itself. An image would be far more.
         assert fetched < 50e6, f"{image} is not at rest: it received {fetched / 1e6:.0f} MB meanwhile"
@@ -1092,6 +1095,8 @@ def at_rest(image):
     busy = {name: typical([part(s, name)["cpuMs"] / s["seconds"] * 60 for s in steps]) / loop for name in names}
     # Without the files kept in memory, which are whoever's that read them first.
     memory = {name: typical([part(s, name)["memory"] - part(s, name).get("cache", 0) for s in steps]) / 1e6 for name in names - {"kernel/files"}}
+    if "ahead" in memory:
+        memory["ahead"] = max(0, memory["ahead"] - noted / 1e6)
     used = {name: {"work": round(busy[name], 4), "memory": round(memory[name], 1)} for name in names if not name.startswith("kernel")}
     # The kernel's work goes from one of its parts to another with how quick the host's disk is.
     used["the kernel"] = {"work": round(sum(ms for name, ms in busy.items() if name.startswith("kernel")), 4),
@@ -2112,7 +2117,9 @@ def signs_in(vm, page):
     opens(vm, page, "who=first&sign=1")
     page.wait("first", "hears", timeout=60)
     vm.type("ada\tenchantress-1843\n")
-    assert page.wait("first", "signed", timeout=20) == ["ada", "enchantress-1843"], page.seen[-6:]
+    # On its first start the machine fetches its own sandbox, 2 GB, beside this, and the page waits for the disk meanwhile: up to
+    # 16 s for one key, with three such machines on one host. None of 2000 was lost.
+    assert page.wait("first", "signed", timeout=90) == ["ada", "enchantress-1843"], page.seen[-6:]
     for _ in range(20):
         entries = keeper(vm, {"op": "list"})["entries"]
         if entries:
@@ -2151,7 +2158,7 @@ def test_passwords():
             if [said for said in list(page.seen) if said["who"] == who and said["kind"] == "pass"]:
                 break
             time.sleep(1)
-        assert page.wait(who, "pass") == "enchantress-1843", page.seen[-6:]
+        assert page.wait(who, "pass", timeout=60) == "enchantress-1843", page.seen[-6:]
         assert page.wait(who, "user") == "ada", page.seen[-6:]
 
     with VM(folder, [("main", folder / "disk.img", "nvme")], args=args) as vm:
