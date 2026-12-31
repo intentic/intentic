@@ -546,15 +546,8 @@ jobs:
   images-merge:
     needs: images
     if: ${{ needs.images.result == 'success' }}
-    # Hosted: it moves no bytes, and most of its time is spent waiting for an edge to roll.
+    # The runner has Node, curl and Docker Buildx. Starting ci-base for these manifest calls took 24 seconds.
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        - /var/run/docker.sock:/var/run/docker.sock
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     # 15 for the manifest calls, and up to 30 more for the gate below to wait out the edge roll of the same push.
     timeout-minutes: 45
     permissions:
@@ -566,6 +559,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions/ghcr-login
+            _tools/scripts/image
+            _tools/scripts/lib
+            _shared/sandbox-contract/src/protocol
       - uses: ./.github/actions/ghcr-login
         with:
           username: ${{ github.actor }}

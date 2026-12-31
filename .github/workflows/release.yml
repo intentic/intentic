@@ -62,32 +62,24 @@ jobs:
   # skipped; a release names the version before any platform-specific artifact is built.
   plan:
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/intentic/ci-base:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 20
-    # A job's `permissions` REPLACES the set it inherits, so every job whose container comes from ghcr has to
-    # name `packages` itself — the token is what pulls the image, and without it the pull is denied before the
-    # first step runs.
     permissions:
       contents: read
-      packages: read
-    env:
-      # A hosted runner's own paths, for the reasons verify.yml gives, in place of the fleet's /ci-cache above.
-      PNPM_STORE: /__w/_cache/pnpm-store
-      PNPM_METADATA: /__w/_cache/pnpm-metadata
-      TURBO_CACHE_DIR: /__w/_cache/turbo
     outputs:
       version: ${{ steps.release.outputs.version }}
     steps:
-      # The whole history and every tag: the version is worked out from the commits since the last release.
+      # The planner reads every tag and the commits since the last release. Only HEAD needs file contents.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ./.github/actions/pnpm-setup
+          filter: blob:none
+      # Only the root needs an install for semantic-release. The publish check reads manifests from disk.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - run: pnpm install --frozen-lockfile --filter "@intentic-monorepo/root"
       # AT MOST ONE RELEASE PER INTERVAL. A push whose last release is younger than RELEASE_MIN_INTERVAL_MINUTES plans
       # nothing (release-hold.mjs says why): it still verified, `images` publishes its `latest`, and its commits ride the
       # next release, which release-flush.yml dispatches once the interval is over if no push has. The variable is a

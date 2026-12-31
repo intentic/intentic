@@ -136,8 +136,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Depth 1; fetch-base.sh below fetches as far back as the base the diff needs, and says why not everything.
           persist-credentials: false
+          # Bring the recent bases with HEAD so Git can compare them without a second fetch.
+          # fetch-base.sh still deepens the checkout when a check last passed further back.
+          fetch-depth: 50
+          # Git compares whole commits. The dependency graph and image payload read only manifests from disk.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /pnpm-workspace.yaml
+            **/package.json
+            **/intentic-extension.json
+            /_extensions/delivery.json
+            /_tools/
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
