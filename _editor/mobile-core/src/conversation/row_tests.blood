@@ -191,14 +191,14 @@ test "counts a turn's machinery on its receipt" {
             let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
             let compacted: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Context compacted to free up space.\",\"noticeCode\":{\"code\":\"compacted\"}}")?
             let done: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"Done.\",\"usage\":{\"durationMs\":728000}}")?
-            let land: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Landed in your workspace.\",\"noticeCode\":{\"code\":\"landed\"}}")?
+            let land: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Applied in your workspace.\",\"noticeCode\":{\"code\":\"landed\"}}")?
             let rows: Vec<mobile.wire.TranscriptRow> = [go, compacted, done, land]
             assert drawn_among(rows[..], 1, []).kind == KIND_HIDDEN
             // The turn's last row is the land notice: it carries the receipt, with nothing of its own.
             let receipt: Drawn = drawn_among(rows[..], 3, [])
             assert receipt.kind == KIND_NOTICE
-            assert shown(receipt) == "◇ Done in 12m 8s · Landed\t2 events ◇"
-            assert shown(drawn_among(rows[..], 3, [PART_RECEIPT])).ends_with("\n◇ Context compacted to free up space.\n◇ Landed in your workspace.")
+            assert shown(receipt) == "◇ Done in 12m 8s · Applied\t2 events ◇"
+            assert shown(drawn_among(rows[..], 3, [PART_RECEIPT])).ends_with("\n◇ Context compacted to free up space.\n◇ Applied in your workspace.")
             // The answer keeps its words alone.
             assert shown(drawn_among(rows[..], 2, [])) == "Done."
         }
@@ -265,7 +265,7 @@ test "says how a turn failed without what its process printed" {
         provide { mobile.syntax.Colours.Own } {
             let words: str = "Internal error. stderr: 08:03:47 ERROR error=Internal error: {\\n  \\\"http_status\\\": 402\\n}"
             let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"$words\",\"noticeCode\":{\"code\":\"retrying\",\"params\":{\"message\":\"$words\",\"attempt\":2,\"of\":5}}}")?
-            let line: str = "◇ Internal error. Retrying: attempt 2 of 5. ◇"
+            let line: str = "◇ Internal error. Retrying: try 2 of 5. ◇"
             assert shown(render(row, Context {})) == line
             // The log itself is a press away.
             assert shown(render(row, Context { pressed: pressing([PART_DETAILS]) })) == "$line\n${row.text}"
@@ -651,7 +651,7 @@ test "says whether a card purchase's card was made, and draws a kind it does not
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {
             assert purchase("\"pending\"")? ==
-                "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this purchase"
+                "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this buy"
             assert purchase(r#""approved", "receipt": {"outcome": "issued", "last4": "4242"}"#)? == "◇ Pay 23.40 EUR by card?\tApproved ◇\n\nCard •••• 4242 made"
             assert purchase(r#""approved", "receipt": {"outcome": "failed", "reason": "declined"}"#)? == "◇ Pay 23.40 EUR by card?\tNo card ◇\n\nNo card made: declined"
             let gift: mobile.wire.TranscriptRow = read_row(r#"{"role": "assistant", "text": "", "giftOffer": {"requestId": "g", "status": "pending", "offer": {"title": "Send a mug to Ada?", "why": "She fixed the build."}}}"#)?

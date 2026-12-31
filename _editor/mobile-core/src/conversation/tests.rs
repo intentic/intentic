@@ -305,7 +305,7 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
             row(Role::Assistant, "Done.", Some("r")),
         ],
     );
-    let mut landed = row(Role::Notice, "Landed in your workspace.", Some("r"));
+    let mut landed = row(Role::Notice, "Applied in your workspace.", Some("r"));
     landed.notice_code = Some(serde_json::json!({"code": "landed"}));
     let changes = conversation.apply(TranscriptPatch::Append {
         row: Box::new(landed),
@@ -323,7 +323,7 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
     assert_eq!(conversation.ended(), [Change::Changed { at: 0, count: 3 }]);
     let receipt = conversation.rendered(2).unwrap().1.text.clone();
     assert!(
-        receipt.contains("Done") && receipt.contains("Landed"),
+        receipt.contains("Done") && receipt.contains("Applied"),
         "{receipt}"
     );
 }

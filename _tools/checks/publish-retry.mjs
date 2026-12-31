@@ -112,6 +112,10 @@ run timed-out buildkit_retry timed_out
                 "82a359227d2e: Layer already exists\nerror from registry: blob unknown to registry - sha256:cdd43f6a68f62b052f5cfe50b4036121a321f4bbb80de7b0b244e8b69f2e9532\nblob unknown to registry - sha256:82a359227d2e19f6c87898768dcb0d06c080174403ee2f69c93c11baf301ca90",
             ],
             [
+                "a layer pulled two minutes before, denied while its manifest was copied to another tag (killed images-merge on f8e8e3b)",
+                "ERROR: copy sha256:de9d8f6303ab1fc3c397813b5fa7af3478734ab5378b9f54a02b5d995a69bc30 from ghcr.io/intentic/sandbox:latest-amd64 to ghcr.io/intentic/sandbox:latest: failed to copy: httpReadSeeker: failed open: could not fetch content descriptor sha256:47856aa512a9e2acea7351f75677c407d734715609343c73101e1a69258f2439 (application/vnd.oci.image.layer.v1.tar+zstd) from remote: not found",
+            ],
+            [
                 "an upload session GHCR lost at its closing PUT, the HTML page following on its own line (killed 1.463.0)",
                 "[core] #96 ERROR: failed to push ghcr.io/intentic/sandbox:core-1.463.0-amd64: unexpected status from PUT request to https://ghcr.io/v2/intentic/sandbox/blobs/upload/16.65b74476-8ea0-4f87-bcd0-8b117f76e0c5?digest=sha256%3A31091514903e014b2a595d52448cf10532b96c904184584a90601aa6e33e4bf3: 400 Bad Request: ",
             ],

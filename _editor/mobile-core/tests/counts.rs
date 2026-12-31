@@ -301,7 +301,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     // Nor has the sandbox said how it runs: its rows speak git's words.
     let opened = core.call(Request::OpenSpecimen {
         agent: "cnv_read".into(),
-        json: json!([{"role": "notice", "text": "Landed.", "noticeCode": {"code": "landed", "params": {}}}])
+        json: json!([{"role": "notice", "text": "Applied.", "noticeCode": {"code": "landed", "params": {}}}])
             .to_string(),
     });
     until(
@@ -313,7 +313,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         let mut rows = rows.lock().unwrap();
         rows.rendered(0).unwrap().1.text.clone()
     };
-    assert!(row().contains("· Landed"), "{}", row());
+    assert!(row().contains("· Applied"), "{}", row());
 
     core.call(Request::Visible { visible: true });
     let wanted = BarCounts {

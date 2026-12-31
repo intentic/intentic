@@ -63,7 +63,7 @@ describe(`pickUpStatus`, () => {
     // what makes the line untrustworthy.
     it(`says whether anything ran, and when the allowance is back`, () => {
         expect(pickUpStatus({ reason: `limit`, held: { ran: true }, readyAt: NOW + 3_600_000 }, NOW)).toBe(
-            `Limit reached · work kept · allowance back about 60 min`,
+            `Limit reached · work kept · limit back about 60 min`,
         );
         expect(pickUpStatus({ reason: `limit`, held: { ran: false } }, NOW)).toBe(`Limit reached · nothing ran · reset time unknown`);
     });
@@ -79,11 +79,11 @@ describe(`pickUpStatus`, () => {
     it(`names a spent account's reopen beside any other ending, and not twice beside a limit`, () => {
         const spentUntil = NOW + 30 * 60_000;
         expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW, spentUntil)).toBe(
-            `Turn stopped short · work kept · allowance back about 30 min`,
+            `Turn stopped short · work kept · limit back about 30 min`,
         );
-        expect(pickUpStatus({ reason: `outage` }, NOW, spentUntil)).toBe(`Provider failed · work kept · allowance back about 30 min`);
+        expect(pickUpStatus({ reason: `outage` }, NOW, spentUntil)).toBe(`Provider failed · work kept · limit back about 30 min`);
         expect(pickUpStatus({ reason: `limit`, held: { ran: true }, readyAt: spentUntil }, NOW, spentUntil)).toBe(
-            `Limit reached · work kept · allowance back about 30 min`,
+            `Limit reached · work kept · limit back about 30 min`,
         );
         // A reopen already passed is a stale reading, said as nothing.
         expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW, NOW - 1)).toBe(`Turn stopped short · work kept`);
@@ -97,14 +97,14 @@ describe(`a spent allowance's turn nothing will send`, () => {
 
     it(`says it waits for the reader, and promises nothing whatever the answer`, () => {
         expect(waitsForPress(unheld)).toBe(true);
-        expect(pickUpStatus(unheld, NOW)).toBe(`Limit reached · work kept · allowance back about 16 min · waits for you`);
+        expect(pickUpStatus(unheld, NOW)).toBe(`Limit reached · work kept · limit back about 16 min · waits for you`);
         expect(pickUpNext(unheld, `resend`, NOW)).toBeUndefined();
     });
 
     it(`is not one the sandbox holds, whose question says what comes next, nor one it booked`, () => {
         for (const going of [{ ...unheld, held: { ran: true } }, { ...unheld, booked: true }] as const) {
             expect(waitsForPress(going)).toBe(false);
-            expect(pickUpStatus(going, NOW)).toBe(`Limit reached · work kept · allowance back about 16 min`);
+            expect(pickUpStatus(going, NOW)).toBe(`Limit reached · work kept · limit back about 16 min`);
             expect(pickUpNext(going, `resend`, NOW)).toBe(`Goes by itself about 16 min`);
         }
     });

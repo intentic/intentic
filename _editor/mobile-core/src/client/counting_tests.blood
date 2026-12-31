@@ -139,8 +139,8 @@ test "a sandbox's words are kept with its counts, and said again on its rows and
             s.fake.on("GET", "/sbx_1/settings/audience", json(sample_of("counts", "MemberAudienceSchema", "run hands-off")))
             let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
             s.link("sbx_1", .Live)
-            assert s.call(.OpenSpecimen { agent: "cnv_read", json: r#"[{"role": "notice", "text": "Landed.", "noticeCode": {"code": "landed", "params": {}}}]"# }) == .Done
-            assert s.text("cnv_read", 0).contains("· Landed")
+            assert s.call(.OpenSpecimen { agent: "cnv_read", json: r#"[{"role": "notice", "text": "Applied.", "noticeCode": {"code": "landed", "params": {}}}]"# }) == .Done
+            assert s.text("cnv_read", 0).contains("· Applied")
             let _ = s.begin(.Visible { visible: true })
             let _ = s.until("the mode") { event => event is .Counts { counts, .. } && counts.hands_off }
             let _ = s.until("the row again") { event => event is .Rows { agent, .. } && agent == "cnv_read" }

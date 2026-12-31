@@ -214,7 +214,8 @@ const look = (): void => {
     }
     if (late >= nextAt) {
         sight(late);
-        nextAt = late * 2;
+        // Never past the one that writes to the log: a first look at 1.6 s put the third at 7.
+        nextAt = late < SAID_FROM_MS ? Math.min(late * 2, SAID_FROM_MS) : late * 2;
     }
     // allow(product-polling): only while the loop stands still, which nothing can announce; its next turn ends it.
     timer = setTimeout(look, CHECK_MS);

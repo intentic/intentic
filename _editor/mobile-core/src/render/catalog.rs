@@ -1086,7 +1086,7 @@ pub const WALLET_PURCHASE_CARD: Word = Word([
 
 /// `wallet.purchase.railIssuing`
 pub const WALLET_PURCHASE_RAIL_ISSUING: Word = Word([
-    &[&[T("Virtual card for this purchase")]],
+    &[&[T("Virtual card for this buy")]],
     &[&[T("Virtuelle Karte für diesen Kauf")]],
     &[&[T("Tarjeta virtual para esta compra")]],
     &[&[T("Carte virtuelle pour cet achat")]],
@@ -1554,7 +1554,7 @@ pub const CHAT_SANDBOX_NOTICE_INSTALL_MORE: Word = Word([
 
 /// `chat.sandboxNotice.developer.landed`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED: Word = Word([
-    &[&[T("Landed in your workspace.")]],
+    &[&[T("Applied in your workspace.")]],
     &[&[T("In Ihrem Workspace gelandet.")]],
     &[&[T("Integrado en tu espacio de trabajo.")]],
     &[&[T("Intégré dans votre espace de travail.")]],
@@ -1563,7 +1563,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED: Word = Word([
 
 /// `chat.sandboxNotice.developer.homeLanded`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED: Word = Word([
-    &[&[T("Landed and committed.")]],
+    &[&[T("Applied and committed.")]],
     &[&[T("Gelandet und committet.")]],
     &[&[T("Integrado y con commit.")]],
     &[&[T("Intégré et committé.")]],
@@ -1572,7 +1572,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED: Word = Word([
 
 /// `chat.sandboxNotice.developer.landHeld`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD: Word = Word([
-    &[&[T("Finished: ready to land from this agent's review.")]],
+    &[&[T("Finished: ready to apply from this agent's review.")]],
     &[&[T("Fertig: bereit zum Landen aus der Prüfung dieses Agenten.")]],
     &[&[T("Terminado: listo para integrar desde la revisión de este agente.")]],
     &[&[T("Terminé : prêt à être intégré depuis la revue de cet agent.")]],
@@ -1581,7 +1581,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD: Word = Word([
 
 /// `chat.sandboxNotice.developer.landConflict`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT: Word = Word([
-    &[&[N("count"), T(" file couldn't land in "), N("repos"), T(": resolve in the agent's review.")], &[N("count"), T(" files couldn't land in "), N("repos"), T(": resolve in the agent's review.")]],
+    &[&[N("count"), T(" file couldn't apply in "), N("repos"), T(": resolve in the agent's review.")], &[N("count"), T(" files couldn't apply in "), N("repos"), T(": resolve in the agent's review.")]],
     &[&[N("count"), T(" Datei konnte in "), N("repos"), T(" nicht landen: in der Prüfung des Agenten lösen.")], &[N("count"), T(" Dateien konnten in "), N("repos"), T(" nicht landen: in der Prüfung des Agenten lösen.")]],
     &[&[N("count"), T(" archivo no se pudo integrar en "), N("repos"), T(": resuélvelo en la revisión del agente.")], &[N("count"), T(" archivos no se pudieron integrar en "), N("repos"), T(": resuélvelos en la revisión del agente.")]],
     &[&[N("count"), T(" fichier n'a pas pu s'intégrer dans "), N("repos"), T(" : résolvez dans la revue de l'agent.")], &[N("count"), T(" fichiers n'ont pas pu s'intégrer dans "), N("repos"), T(" : résolvez dans la revue de l'agent.")]],
@@ -1590,7 +1590,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT: Word = Word([
 
 /// `chat.sandboxNotice.developer.intoParent`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT: Word = Word([
-    &[&[T("Changes went into the parent agent's checkout; they land with it.")]],
+    &[&[T("Changes went into the parent agent's checkout; they apply with it.")]],
     &[&[T("Änderungen gingen in die Kopie des übergeordneten Agenten; sie landen mit ihm.")]],
     &[&[T("Los cambios fueron a la copia del agente padre; se integran con él.")]],
     &[&[T("Modifications envoyées dans la copie de l'agent parent ; elles s'intègrent avec lui.")]],
@@ -1599,7 +1599,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT: Word = Word([
 
 /// `chat.sandboxNotice.developer.intoParentClash`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH: Word = Word([
-    &[&[N("count"), T(" file clashes with the parent agent's edits; the parent was told.")], &[N("count"), T(" files clash with the parent agent's edits; the parent was told.")]],
+    &[&[N("count"), T(" file conflicts with the parent agent's edits; the parent was told.")], &[N("count"), T(" files conflict with the parent agent's edits; the parent was told.")]],
     &[&[N("count"), T(" Datei kollidiert mit Änderungen des übergeordneten Agenten; er weiß Bescheid.")], &[N("count"), T(" Dateien kollidieren mit Änderungen des übergeordneten Agenten; er weiß Bescheid.")]],
     &[&[N("count"), T(" archivo choca con las ediciones del agente padre; se le avisó.")], &[N("count"), T(" archivos chocan con las ediciones del agente padre; se le avisó.")]],
     &[&[N("count"), T(" fichier entre en conflit avec l'agent parent ; il a été informé.")], &[N("count"), T(" fichiers entrent en conflit avec l'agent parent ; il a été informé.")]],
@@ -1635,7 +1635,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED_BETWEEN_TOOLS_ON: Word = Word([
 
 /// `chat.sandboxNotice.developer.rebaseBlocked`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED: Word = Word([
-    &[&[T("Couldn't rebase in "), N("repos"), T("; its land may need a resolve.")]],
+    &[&[T("Couldn't rebase in "), N("repos"), T("; its apply may need a resolve.")]],
     &[&[T("Rebase in "), N("repos"), T(" nicht möglich; das Landen braucht evtl. eine Konfliktlösung.")]],
     &[&[T("No se pudo rebasar en "), N("repos"), T("; su integración puede requerir resolver conflictos.")]],
     &[&[T("Rebase impossible dans "), N("repos"), T(" ; son intégration pourra demander une résolution.")]],
@@ -1689,7 +1689,7 @@ pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT: Word = Word([
 
 /// `chat.sandboxNotice.maker.intoParentClash`
 pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH: Word = Word([
-    &[&[N("count"), T(" file clashes with the parent assistant's edits; it was told.")], &[N("count"), T(" files clash with the parent assistant's edits; it was told.")]],
+    &[&[N("count"), T(" file conflicts with the parent assistant's edits; it was told.")], &[N("count"), T(" files conflict with the parent assistant's edits; it was told.")]],
     &[&[N("count"), T(" Datei kollidiert mit Änderungen des übergeordneten Assistenten; er weiß es.")], &[N("count"), T(" Dateien kollidieren mit Änderungen des übergeordneten Assistenten; er weiß es.")]],
     &[&[N("count"), T(" archivo choca con las ediciones del asistente principal; se le avisó.")], &[N("count"), T(" archivos chocan con las ediciones del asistente principal; se le avisó.")]],
     &[&[N("count"), T(" fichier entre en conflit avec l'assistant parent ; il a été informé.")], &[N("count"), T(" fichiers entrent en conflit avec l'assistant parent ; il a été informé.")]],
@@ -1779,7 +1779,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_MEMORY: Word = Word([
 
 /// `chat.sandboxNotice.resumed.limit`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_LIMIT: Word = Word([
-    &[&[T("Sent again after the allowance ran out mid-turn.")]],
+    &[&[T("Sent again after the limit ran out mid-turn.")]],
     &[&[T("Erneut gesendet, nachdem das Kontingent mitten im Zug aufgebraucht war.")]],
     &[&[T("Reenviado tras agotarse el límite a mitad del turno.")]],
     &[&[T("Renvoyé après épuisement du quota en plein tour.")]],
@@ -1806,7 +1806,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_CARRIED: Word = Word([
 
 /// `chat.sandboxNotice.resumed.trimmed`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_TRIMMED: Word = Word([
-    &[&[T("Sent again after the allowance ran out, old tool output cleared.")]],
+    &[&[T("Sent again after the limit ran out, old tool output cleared.")]],
     &[&[T("Nach aufgebrauchtem Kontingent erneut gesendet, alte Werkzeugausgaben gelöscht.")]],
     &[&[T("Reenviado tras agotarse el límite, sin salidas antiguas de herramientas.")]],
     &[&[T("Renvoyé après épuisement du quota, anciennes sorties d'outils effacées.")]],
@@ -1815,7 +1815,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_TRIMMED: Word = Word([
 
 /// `chat.sandboxNotice.resumed.summarized`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_SUMMARIZED: Word = Word([
-    &[&[T("Sent again after the allowance ran out, from a summary.")]],
+    &[&[T("Sent again after the limit ran out, from a summary.")]],
     &[&[T("Nach aufgebrauchtem Kontingent erneut gesendet, ab einer Zusammenfassung.")]],
     &[&[T("Reenviado tras agotarse el límite, desde un resumen.")]],
     &[&[T("Renvoyé après épuisement du quota, à partir d'un résumé.")]],
@@ -1824,7 +1824,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_SUMMARIZED: Word = Word([
 
 /// `chat.sandboxNotice.resumed.refused`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_REFUSED: Word = Word([
-    &[&[T("Sent again after the allowance refused it: nothing had run.")]],
+    &[&[T("Sent again after the limit refused it: nothing had run.")]],
     &[&[T("Erneut gesendet, nachdem das Kontingent es abgelehnt hatte: Es war noch nichts gelaufen.")]],
     &[&[T("Enviado de nuevo después de que el cupo lo rechazara: no se había ejecutado nada.")]],
     &[&[T("Renvoyé après le refus du quota : rien ne s'était exécuté.")]],
@@ -1833,7 +1833,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_REFUSED: Word = Word([
 
 /// `chat.sandboxNotice.resumed.door`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_DOOR: Word = Word([
-    &[&[T("Sent again: the first attempt was turned away before anything ran.")]],
+    &[&[T("Sent again: the first try was turned away before anything ran.")]],
     &[&[T("Erneut gesendet: Der erste Versuch wurde abgewiesen, bevor etwas lief.")]],
     &[&[T("Enviado de nuevo: el primer intento se rechazó antes de ejecutar nada.")]],
     &[&[T("Renvoyé : la première tentative a été refusée avant que quoi que ce soit ne s'exécute.")]],
@@ -2148,7 +2148,7 @@ pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD: Word = Word([
 
 /// `chat.sandboxNotice.retrying`
 pub const CHAT_SANDBOX_NOTICE_RETRYING: Word = Word([
-    &[&[N("message"), T(" Retrying: attempt "), N("attempt"), T(" of "), N("of"), T(".")]],
+    &[&[N("message"), T(" Retrying: try "), N("attempt"), T(" of "), N("of"), T(".")]],
     &[&[N("message"), T(" Neuer Versuch: "), N("attempt"), T(" von "), N("of"), T(".")]],
     &[&[N("message"), T(" Reintentando: intento "), N("attempt"), T(" de "), N("of"), T(".")]],
     &[&[N("message"), T(" Nouvel essai : tentative "), N("attempt"), T(" sur "), N("of"), T(".")]],
@@ -2985,7 +2985,7 @@ pub const CHAT_NOTICE_RECEIPT_WARNINGS: Word = Word([
 
 /// `chat.noticeReceipt.land.developer.landed`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED: Word = Word([
-    &[&[T("Landed")]],
+    &[&[T("Applied")]],
     &[&[T("Gelandet")]],
     &[&[T("Integrado")]],
     &[&[T("Intégré")]],
@@ -2994,7 +2994,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED: Word = Word([
 
 /// `chat.noticeReceipt.land.developer.homeLanded`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED: Word = Word([
-    &[&[T("Landed and committed")]],
+    &[&[T("Applied and committed")]],
     &[&[T("Gelandet und committet")]],
     &[&[T("Integrado y confirmado")]],
     &[&[T("Intégré et commité")]],
@@ -3003,7 +3003,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED: Word = Word([
 
 /// `chat.noticeReceipt.land.developer.landHeld`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD: Word = Word([
-    &[&[T("Ready to land")]],
+    &[&[T("Ready to apply")]],
     &[&[T("Bereit zum Landen")]],
     &[&[T("Listo para integrar")]],
     &[&[T("Prêt à intégrer")]],
@@ -3012,7 +3012,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD: Word = Word([
 
 /// `chat.noticeReceipt.land.developer.landConflict`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_CONFLICT: Word = Word([
-    &[&[N("count"), T(" file didn't land")], &[N("count"), T(" files didn't land")]],
+    &[&[N("count"), T(" file didn't apply")], &[N("count"), T(" files didn't apply")]],
     &[&[N("count"), T(" Datei nicht gelandet")], &[N("count"), T(" Dateien nicht gelandet")]],
     &[&[N("count"), T(" archivo no se integró")], &[N("count"), T(" archivos no se integraron")]],
     &[&[N("count"), T(" fichier non intégré")], &[N("count"), T(" fichiers non intégrés")]],
@@ -3030,7 +3030,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT: Word = Word([
 
 /// `chat.noticeReceipt.land.developer.intoParentClash`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH: Word = Word([
-    &[&[T("Clashes with the parent")]],
+    &[&[T("Conflicts with the parent")]],
     &[&[T("Kollidiert mit dem übergeordneten Agenten")]],
     &[&[T("Choca con el agente padre")]],
     &[&[T("En conflit avec l'agent parent")]],
@@ -3084,7 +3084,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT: Word = Word([
 
 /// `chat.noticeReceipt.land.maker.intoParentClash`
 pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH: Word = Word([
-    &[&[T("Clashes with the parent")]],
+    &[&[T("Conflicts with the parent")]],
     &[&[T("Kollidiert mit dem übergeordneten Assistenten")]],
     &[&[T("Choca con el asistente padre")]],
     &[&[T("En conflit avec l'assistant parent")]],
@@ -3516,7 +3516,7 @@ pub const CHAT_NOTICE_NEWS_KIND_QUESTION: Word = Word([
 
 /// `chat.noticeNews.kind.landed`
 pub const CHAT_NOTICE_NEWS_KIND_LANDED: Word = Word([
-    &[&[T("landed")]],
+    &[&[T("applied")]],
     &[&[T("gelandet")]],
     &[&[T("integrado")]],
     &[&[T("intégré")]],
@@ -3525,7 +3525,7 @@ pub const CHAT_NOTICE_NEWS_KIND_LANDED: Word = Word([
 
 /// `chat.noticeNews.kind.landConflict`
 pub const CHAT_NOTICE_NEWS_KIND_LAND_CONFLICT: Word = Word([
-    &[&[T("Land hit a merge conflict")]],
+    &[&[T("Apply hit a merge conflict")]],
     &[&[T("Landen traf auf einen Merge-Konflikt")]],
     &[&[T("la integración dio un conflicto de merge")]],
     &[&[T("l'intégration a rencontré un conflit de fusion")]],
@@ -3588,7 +3588,7 @@ pub const CHAT_NOTICE_NEWS_BLOCKER_HELD: Word = Word([
 
 /// `chat.errands.resolvingLandConflict`
 pub const CHAT_ERRANDS_RESOLVING_LAND_CONFLICT: Word = Word([
-    &[&[T("Resolving the land conflict")]],
+    &[&[T("Resolving the apply conflict")]],
     &[&[T("Löst den Landekonflikt")]],
     &[&[T("Resolviendo el conflicto de integración")]],
     &[&[T("Résout le conflit d'intégration")]],
@@ -3597,7 +3597,7 @@ pub const CHAT_ERRANDS_RESOLVING_LAND_CONFLICT: Word = Word([
 
 /// `chat.errands.sentByAppLanding`
 pub const CHAT_ERRANDS_SENT_BY_APP_LANDING: Word = Word([
-    &[&[T("Sent by the app, landing this work refused")]],
+    &[&[T("Sent by the app, applying this work refused")]],
     &[&[T("Von der App gesendet, das Landen dieser Arbeit wurde verweigert")]],
     &[&[T("Enviado por la aplicación; integrar este trabajo fue rechazado")]],
     &[&[T("Envoyé par l'application ; intégrer ce travail a été refusé")]],
@@ -3624,7 +3624,7 @@ pub const CHAT_ERRANDS_SENT_BY_SANDBOX_TURN: Word = Word([
 
 /// `chat.errands.fixingWhatLandBroke`
 pub const CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE: Word = Word([
-    &[&[T("Fixing what its land broke")]],
+    &[&[T("Fixing what its apply broke")]],
     &[&[T("Behebt, was das Landen seiner Arbeit kaputt gemacht hat")]],
     &[&[T("Arreglando lo que rompió su integración")]],
     &[&[T("Répare ce que son intégration a cassé")]],
@@ -3633,7 +3633,7 @@ pub const CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE: Word = Word([
 
 /// `chat.errands.sentBySandboxLand`
 pub const CHAT_ERRANDS_SENT_BY_SANDBOX_LAND: Word = Word([
-    &[&[T("Sent by the sandbox, its land made the main tree's check fail")]],
+    &[&[T("Sent by the sandbox, its apply made the main tree's check fail")]],
     &[&[T("Von der Sandbox gesendet, das Landen seiner Arbeit hat die Prüfung des Hauptbaums fehlschlagen lassen")]],
     &[&[T("Enviado por el sandbox; integrar su trabajo hizo fallar la comprobación del árbol principal")]],
     &[&[T("Envoyé par le sandbox ; intégrer son travail a fait échouer la vérification de l'arbre principal")]],
@@ -3651,7 +3651,7 @@ pub const CHAT_ERRANDS_FIXING_FAILING_MAIN_LINE: Word = Word([
 
 /// `chat.errands.startedBySandboxFailingMain`
 pub const CHAT_ERRANDS_STARTED_BY_SANDBOX_FAILING_MAIN: Word = Word([
-    &[&[T("Started by the sandbox: main's check failed after work landed, and no conversation holding that work could take it")]],
+    &[&[T("Started by the sandbox: main's check failed after work applied, and no conversation holding that work could take it")]],
     &[&[T("Von der Sandbox gestartet: Die Prüfung von main ist nach dem Landen von Arbeit fehlgeschlagen, und keine Unterhaltung, die diese Arbeit hielt, konnte es übernehmen")]],
     &[&[T("Iniciado por el sandbox: la comprobación de main falló tras integrarse trabajo, y ninguna conversación que tuviera ese trabajo pudo encargarse")]],
     &[&[T("Lancé par le sandbox : la vérification de main a échoué après l'intégration de travail, et aucune conversation détenant ce travail n'a pu s'en charger")]],

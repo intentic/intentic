@@ -1084,7 +1084,7 @@ pub const WALLET_PURCHASE_CARD: Word = Word {
 
 /// `wallet.purchase.railIssuing`
 pub const WALLET_PURCHASE_RAIL_ISSUING: Word = Word {
-    en: "Virtual card for this purchase"
+    en: "Virtual card for this buy"
     de: "Virtuelle Karte für diesen Kauf"
     es: "Tarjeta virtual para esta compra"
     fr: "Carte virtuelle pour cet achat"
@@ -1552,7 +1552,7 @@ pub const CHAT_SANDBOX_NOTICE_INSTALL_MORE: Word = Word {
 
 /// `chat.sandboxNotice.developer.landed`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED: Word = Word {
-    en: "Landed in your workspace."
+    en: "Applied in your workspace."
     de: "In Ihrem Workspace gelandet."
     es: "Integrado en tu espacio de trabajo."
     fr: "Intégré dans votre espace de travail."
@@ -1561,7 +1561,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LANDED: Word = Word {
 
 /// `chat.sandboxNotice.developer.homeLanded`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED: Word = Word {
-    en: "Landed and committed."
+    en: "Applied and committed."
     de: "Gelandet und committet."
     es: "Integrado y con commit."
     fr: "Intégré et committé."
@@ -1570,7 +1570,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_HOME_LANDED: Word = Word {
 
 /// `chat.sandboxNotice.developer.landHeld`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD: Word = Word {
-    en: "Finished: ready to land from this agent's review."
+    en: "Finished: ready to apply from this agent's review."
     de: "Fertig: bereit zum Landen aus der Prüfung dieses Agenten."
     es: "Terminado: listo para integrar desde la revisión de este agente."
     fr: "Terminé : prêt à être intégré depuis la revue de cet agent."
@@ -1579,7 +1579,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_HELD: Word = Word {
 
 /// `chat.sandboxNotice.developer.landConflict`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT: Word = Word {
-    en: "{count} file couldn't land in {repos}: resolve in the agent's review.|{count} files couldn't land in {repos}: resolve in the agent's review."
+    en: "{count} file couldn't apply in {repos}: resolve in the agent's review.|{count} files couldn't apply in {repos}: resolve in the agent's review."
     de: "{count} Datei konnte in {repos} nicht landen: in der Prüfung des Agenten lösen.|{count} Dateien konnten in {repos} nicht landen: in der Prüfung des Agenten lösen."
     es: "{count} archivo no se pudo integrar en {repos}: resuélvelo en la revisión del agente.|{count} archivos no se pudieron integrar en {repos}: resuélvelos en la revisión del agente."
     fr: "{count} fichier n'a pas pu s'intégrer dans {repos} : résolvez dans la revue de l'agent.|{count} fichiers n'ont pas pu s'intégrer dans {repos} : résolvez dans la revue de l'agent."
@@ -1588,7 +1588,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_LAND_CONFLICT: Word = Word {
 
 /// `chat.sandboxNotice.developer.intoParent`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT: Word = Word {
-    en: "Changes went into the parent agent's checkout; they land with it."
+    en: "Changes went into the parent agent's checkout; they apply with it."
     de: "Änderungen gingen in die Kopie des übergeordneten Agenten; sie landen mit ihm."
     es: "Los cambios fueron a la copia del agente padre; se integran con él."
     fr: "Modifications envoyées dans la copie de l'agent parent ; elles s'intègrent avec lui."
@@ -1597,7 +1597,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT: Word = Word {
 
 /// `chat.sandboxNotice.developer.intoParentClash`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_INTO_PARENT_CLASH: Word = Word {
-    en: "{count} file clashes with the parent agent's edits; the parent was told.|{count} files clash with the parent agent's edits; the parent was told."
+    en: "{count} file conflicts with the parent agent's edits; the parent was told.|{count} files conflict with the parent agent's edits; the parent was told."
     de: "{count} Datei kollidiert mit Änderungen des übergeordneten Agenten; er weiß Bescheid.|{count} Dateien kollidieren mit Änderungen des übergeordneten Agenten; er weiß Bescheid."
     es: "{count} archivo choca con las ediciones del agente padre; se le avisó.|{count} archivos chocan con las ediciones del agente padre; se le avisó."
     fr: "{count} fichier entre en conflit avec l'agent parent ; il a été informé.|{count} fichiers entrent en conflit avec l'agent parent ; il a été informé."
@@ -1633,7 +1633,7 @@ pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASED_BETWEEN_TOOLS_ON: Word = Word {
 
 /// `chat.sandboxNotice.developer.rebaseBlocked`
 pub const CHAT_SANDBOX_NOTICE_DEVELOPER_REBASE_BLOCKED: Word = Word {
-    en: "Couldn't rebase in {repos}; its land may need a resolve."
+    en: "Couldn't rebase in {repos}; its apply may need a resolve."
     de: "Rebase in {repos} nicht möglich; das Landen braucht evtl. eine Konfliktlösung."
     es: "No se pudo rebasar en {repos}; su integración puede requerir resolver conflictos."
     fr: "Rebase impossible dans {repos} ; son intégration pourra demander une résolution."
@@ -1687,7 +1687,7 @@ pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT: Word = Word {
 
 /// `chat.sandboxNotice.maker.intoParentClash`
 pub const CHAT_SANDBOX_NOTICE_MAKER_INTO_PARENT_CLASH: Word = Word {
-    en: "{count} file clashes with the parent assistant's edits; it was told.|{count} files clash with the parent assistant's edits; it was told."
+    en: "{count} file conflicts with the parent assistant's edits; it was told.|{count} files conflict with the parent assistant's edits; it was told."
     de: "{count} Datei kollidiert mit Änderungen des übergeordneten Assistenten; er weiß es.|{count} Dateien kollidieren mit Änderungen des übergeordneten Assistenten; er weiß es."
     es: "{count} archivo choca con las ediciones del asistente principal; se le avisó.|{count} archivos chocan con las ediciones del asistente principal; se le avisó."
     fr: "{count} fichier entre en conflit avec l'assistant parent ; il a été informé.|{count} fichiers entrent en conflit avec l'assistant parent ; il a été informé."
@@ -1777,7 +1777,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_MEMORY: Word = Word {
 
 /// `chat.sandboxNotice.resumed.limit`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_LIMIT: Word = Word {
-    en: "Sent again after the allowance ran out mid-turn."
+    en: "Sent again after the limit ran out mid-turn."
     de: "Erneut gesendet, nachdem das Kontingent mitten im Zug aufgebraucht war."
     es: "Reenviado tras agotarse el límite a mitad del turno."
     fr: "Renvoyé après épuisement du quota en plein tour."
@@ -1804,7 +1804,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_CARRIED: Word = Word {
 
 /// `chat.sandboxNotice.resumed.trimmed`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_TRIMMED: Word = Word {
-    en: "Sent again after the allowance ran out, old tool output cleared."
+    en: "Sent again after the limit ran out, old tool output cleared."
     de: "Nach aufgebrauchtem Kontingent erneut gesendet, alte Werkzeugausgaben gelöscht."
     es: "Reenviado tras agotarse el límite, sin salidas antiguas de herramientas."
     fr: "Renvoyé après épuisement du quota, anciennes sorties d'outils effacées."
@@ -1813,7 +1813,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_TRIMMED: Word = Word {
 
 /// `chat.sandboxNotice.resumed.summarized`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_SUMMARIZED: Word = Word {
-    en: "Sent again after the allowance ran out, from a summary."
+    en: "Sent again after the limit ran out, from a summary."
     de: "Nach aufgebrauchtem Kontingent erneut gesendet, ab einer Zusammenfassung."
     es: "Reenviado tras agotarse el límite, desde un resumen."
     fr: "Renvoyé après épuisement du quota, à partir d'un résumé."
@@ -1822,7 +1822,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_SUMMARIZED: Word = Word {
 
 /// `chat.sandboxNotice.resumed.refused`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_REFUSED: Word = Word {
-    en: "Sent again after the allowance refused it: nothing had run."
+    en: "Sent again after the limit refused it: nothing had run."
     de: "Erneut gesendet, nachdem das Kontingent es abgelehnt hatte: Es war noch nichts gelaufen."
     es: "Enviado de nuevo después de que el cupo lo rechazara: no se había ejecutado nada."
     fr: "Renvoyé après le refus du quota : rien ne s'était exécuté."
@@ -1831,7 +1831,7 @@ pub const CHAT_SANDBOX_NOTICE_RESUMED_REFUSED: Word = Word {
 
 /// `chat.sandboxNotice.resumed.door`
 pub const CHAT_SANDBOX_NOTICE_RESUMED_DOOR: Word = Word {
-    en: "Sent again: the first attempt was turned away before anything ran."
+    en: "Sent again: the first try was turned away before anything ran."
     de: "Erneut gesendet: Der erste Versuch wurde abgewiesen, bevor etwas lief."
     es: "Enviado de nuevo: el primer intento se rechazó antes de ejecutar nada."
     fr: "Renvoyé : la première tentative a été refusée avant que quoi que ce soit ne s'exécute."
@@ -2146,7 +2146,7 @@ pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD: Word = Word {
 
 /// `chat.sandboxNotice.retrying`
 pub const CHAT_SANDBOX_NOTICE_RETRYING: Word = Word {
-    en: "{message} Retrying: attempt {attempt} of {of}."
+    en: "{message} Retrying: try {attempt} of {of}."
     de: "{message} Neuer Versuch: {attempt} von {of}."
     es: "{message} Reintentando: intento {attempt} de {of}."
     fr: "{message} Nouvel essai : tentative {attempt} sur {of}."
@@ -2983,7 +2983,7 @@ pub const CHAT_NOTICE_RECEIPT_WARNINGS: Word = Word {
 
 /// `chat.noticeReceipt.land.developer.landed`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED: Word = Word {
-    en: "Landed"
+    en: "Applied"
     de: "Gelandet"
     es: "Integrado"
     fr: "Intégré"
@@ -2992,7 +2992,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LANDED: Word = Word {
 
 /// `chat.noticeReceipt.land.developer.homeLanded`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED: Word = Word {
-    en: "Landed and committed"
+    en: "Applied and committed"
     de: "Gelandet und committet"
     es: "Integrado y confirmado"
     fr: "Intégré et commité"
@@ -3001,7 +3001,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_HOME_LANDED: Word = Word {
 
 /// `chat.noticeReceipt.land.developer.landHeld`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD: Word = Word {
-    en: "Ready to land"
+    en: "Ready to apply"
     de: "Bereit zum Landen"
     es: "Listo para integrar"
     fr: "Prêt à intégrer"
@@ -3010,7 +3010,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_HELD: Word = Word {
 
 /// `chat.noticeReceipt.land.developer.landConflict`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_LAND_CONFLICT: Word = Word {
-    en: "{count} file didn't land|{count} files didn't land"
+    en: "{count} file didn't apply|{count} files didn't apply"
     de: "{count} Datei nicht gelandet|{count} Dateien nicht gelandet"
     es: "{count} archivo no se integró|{count} archivos no se integraron"
     fr: "{count} fichier non intégré|{count} fichiers non intégrés"
@@ -3028,7 +3028,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT: Word = Word {
 
 /// `chat.noticeReceipt.land.developer.intoParentClash`
 pub const CHAT_NOTICE_RECEIPT_LAND_DEVELOPER_INTO_PARENT_CLASH: Word = Word {
-    en: "Clashes with the parent"
+    en: "Conflicts with the parent"
     de: "Kollidiert mit dem übergeordneten Agenten"
     es: "Choca con el agente padre"
     fr: "En conflit avec l'agent parent"
@@ -3082,7 +3082,7 @@ pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT: Word = Word {
 
 /// `chat.noticeReceipt.land.maker.intoParentClash`
 pub const CHAT_NOTICE_RECEIPT_LAND_MAKER_INTO_PARENT_CLASH: Word = Word {
-    en: "Clashes with the parent"
+    en: "Conflicts with the parent"
     de: "Kollidiert mit dem übergeordneten Assistenten"
     es: "Choca con el asistente padre"
     fr: "En conflit avec l'assistant parent"
@@ -3514,7 +3514,7 @@ pub const CHAT_NOTICE_NEWS_KIND_QUESTION: Word = Word {
 
 /// `chat.noticeNews.kind.landed`
 pub const CHAT_NOTICE_NEWS_KIND_LANDED: Word = Word {
-    en: "landed"
+    en: "applied"
     de: "gelandet"
     es: "integrado"
     fr: "intégré"
@@ -3523,7 +3523,7 @@ pub const CHAT_NOTICE_NEWS_KIND_LANDED: Word = Word {
 
 /// `chat.noticeNews.kind.landConflict`
 pub const CHAT_NOTICE_NEWS_KIND_LAND_CONFLICT: Word = Word {
-    en: "Land hit a merge conflict"
+    en: "Apply hit a merge conflict"
     de: "Landen traf auf einen Merge-Konflikt"
     es: "la integración dio un conflicto de merge"
     fr: "l'intégration a rencontré un conflit de fusion"
@@ -3586,7 +3586,7 @@ pub const CHAT_NOTICE_NEWS_BLOCKER_HELD: Word = Word {
 
 /// `chat.errands.resolvingLandConflict`
 pub const CHAT_ERRANDS_RESOLVING_LAND_CONFLICT: Word = Word {
-    en: "Resolving the land conflict"
+    en: "Resolving the apply conflict"
     de: "Löst den Landekonflikt"
     es: "Resolviendo el conflicto de integración"
     fr: "Résout le conflit d'intégration"
@@ -3595,7 +3595,7 @@ pub const CHAT_ERRANDS_RESOLVING_LAND_CONFLICT: Word = Word {
 
 /// `chat.errands.sentByAppLanding`
 pub const CHAT_ERRANDS_SENT_BY_APP_LANDING: Word = Word {
-    en: "Sent by the app, landing this work refused"
+    en: "Sent by the app, applying this work refused"
     de: "Von der App gesendet, das Landen dieser Arbeit wurde verweigert"
     es: "Enviado por la aplicación; integrar este trabajo fue rechazado"
     fr: "Envoyé par l'application ; intégrer ce travail a été refusé"
@@ -3622,7 +3622,7 @@ pub const CHAT_ERRANDS_SENT_BY_SANDBOX_TURN: Word = Word {
 
 /// `chat.errands.fixingWhatLandBroke`
 pub const CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE: Word = Word {
-    en: "Fixing what its land broke"
+    en: "Fixing what its apply broke"
     de: "Behebt, was das Landen seiner Arbeit kaputt gemacht hat"
     es: "Arreglando lo que rompió su integración"
     fr: "Répare ce que son intégration a cassé"
@@ -3631,7 +3631,7 @@ pub const CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE: Word = Word {
 
 /// `chat.errands.sentBySandboxLand`
 pub const CHAT_ERRANDS_SENT_BY_SANDBOX_LAND: Word = Word {
-    en: "Sent by the sandbox, its land made the main tree's check fail"
+    en: "Sent by the sandbox, its apply made the main tree's check fail"
     de: "Von der Sandbox gesendet, das Landen seiner Arbeit hat die Prüfung des Hauptbaums fehlschlagen lassen"
     es: "Enviado por el sandbox; integrar su trabajo hizo fallar la comprobación del árbol principal"
     fr: "Envoyé par le sandbox ; intégrer son travail a fait échouer la vérification de l'arbre principal"
@@ -3649,7 +3649,7 @@ pub const CHAT_ERRANDS_FIXING_FAILING_MAIN_LINE: Word = Word {
 
 /// `chat.errands.startedBySandboxFailingMain`
 pub const CHAT_ERRANDS_STARTED_BY_SANDBOX_FAILING_MAIN: Word = Word {
-    en: "Started by the sandbox: main's check failed after work landed, and no conversation holding that work could take it"
+    en: "Started by the sandbox: main's check failed after work applied, and no conversation holding that work could take it"
     de: "Von der Sandbox gestartet: Die Prüfung von main ist nach dem Landen von Arbeit fehlgeschlagen, und keine Unterhaltung, die diese Arbeit hielt, konnte es übernehmen"
     es: "Iniciado por el sandbox: la comprobación de main falló tras integrarse trabajo, y ninguna conversación que tuviera ese trabajo pudo encargarse"
     fr: "Lancé par le sandbox : la vérification de main a échoué après l'intégration de travail, et aucune conversation détenant ce travail n'a pu s'en charger"

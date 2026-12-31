@@ -3,7 +3,8 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { onTestFinished } from "bun:test";
+import { waitFor } from "@intentic/testing/bun";
 import type { LoopSighting } from "./loop-witness.js";
 
 const HERE = import.meta.dirname;
@@ -33,6 +34,8 @@ interface Said {
 
 const standing = (...args: string[]): { readonly child: ChildProcess; readonly said: Promise<readonly Said[]> } => {
     const child = spawn("node", [join(dir, "loop-witness.testing.js"), ...args], { stdio: ["ignore", "pipe", "inherit"] });
+    // A test that fails first leaves it held on a file nobody writes to, and the suite waiting for it.
+    onTestFinished(() => void child.kill("SIGKILL"));
     let text = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         text += chunk;
@@ -57,9 +60,9 @@ test.skipIf(process.platform !== "linux")("a loop held in the kernel is caught i
     const [fifo, log] = [join(dir, "waits"), join(dir, "daemon.log")];
     expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
     const { child, said } = standing("file", fifo, log);
-    // Longer than the stall that is written to the log from the thread itself.
     await once(child.stdout ?? child, "data");
-    await sleep(6_000);
+    // Written from the thread itself once the stall is long enough; the loop is held until the file is written to, below.
+    await waitFor(async () => expect(await readFile(log, "utf8")).toEndWith("\n"), { timeout: 20_000 });
     const line = JSON.parse((await readFile(log, "utf8")).split("\n")[0] ?? "") as { readonly level: string; readonly thread: string; readonly message: string };
     expect(line).toMatchObject({ level: "warn", message: expect.stringContaining("still stuck") });
     expect(line.thread).toContain(fifo);

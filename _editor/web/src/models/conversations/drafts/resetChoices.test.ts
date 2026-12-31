@@ -75,14 +75,14 @@ it.each<[string, AccountUsage | undefined, Parameters<typeof rows>[1], ReturnTyp
         { state: { kind: `spent`, reopensAt: seconds(at(5, 9)) } },
         [[`Weekly`, undefined, at(5, 9, 1), true]],
     ],
-    [`a reopen only a refusal names`, undefined, { state: { kind: `spent`, reopensAt: seconds(at(3, 1)) } }, [[`Allowance`, undefined, at(3, 1, 1), true]]],
+    [`a reopen only a refusal names`, undefined, { state: { kind: `spent`, reopensAt: seconds(at(3, 1)) } }, [[`Limit`, undefined, at(3, 1, 1), true]]],
     // A held turn goes at the reset its refusal named, whatever the account has read since.
     [
         `the reset a held turn waits for, on an account that reads open again`,
         reading(week(29, at(5, 9))),
         { heldUntil: at(2, 22, 17) },
         [
-            [`Allowance`, undefined, at(2, 22, 18), true],
+            [`Limit`, undefined, at(2, 22, 18), true],
             [`Weekly`, at(5, 8, 1), at(5, 9, 1), false],
         ],
     ],

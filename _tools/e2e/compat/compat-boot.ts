@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { GenericContainer, PullPolicy, type StartedTestContainer, Wait } from "testcontainers";
 import bootSignInStack from "../signin/boot.js";
@@ -95,6 +96,34 @@ const backendsUp = async (url: string): Promise<void> => {
     process.stdout.write(`compatibility tier: extension backends still not up after ${READY_MS / 1000}s (${state}); the pages go ahead\n`);
 };
 
+// The registry denying the released tag, which is always there: GHCR answered `not found` for it, and for layers of two
+// other images, within six minutes (2026-12-31). Any other tag that is not found was named wrong.
+const DENIED = `ghcr.io/intentic/sandbox:stable: not found`;
+const DENIED_WAITS_MS = [30_000, 60_000, 120_000];
+
+// Starts the daemon, pulling again where the pull and not the image was at fault. On a shared runner, containerd can lose
+// the pull's lease or a disk-pressure prune can remove the image between pull and create: once more, at once. Every other
+// registry error and any boot error fail the tier.
+const startedAgain = async (start: () => Promise<StartedTestContainer>): Promise<StartedTestContainer> => {
+    const waits = [...DENIED_WAITS_MS];
+    let lost = false;
+    for (;;) {
+        try {
+            return await start();
+        } catch (error) {
+            const reason = String(error);
+            const isLost: boolean = !lost && (reason.includes(`lease does not exist`) || reason.includes(`No such image: ${COMPAT_IMAGE}`));
+            const wait: number | undefined = isLost ? 0 : reason.includes(DENIED) ? waits.shift() : undefined;
+            if (wait === undefined) {
+                throw error;
+            }
+            lost ||= isLost;
+            process.stdout.write(`compatibility tier: ${reason.trim()}, pulling ${COMPAT_IMAGE} again in ${wait / 1000}s\n`);
+            await sleep(wait);
+        }
+    }
+};
+
 export default async function globalSetup(): Promise<() => Promise<void>> {
     const stopStack = await bootSignInStack();
     let container: StartedTestContainer | undefined;
@@ -127,18 +156,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
                 .withWaitStrategy(Wait.forHttp(`/health`, 8787).forStatusCode(200))
                 .withStartupTimeout(STARTUP_MS)
                 .start();
-        // On a shared runner, containerd can lose the pull's lease or a disk-pressure prune can remove the image
-        // between pull and create. Re-pull once when either happens. Registry and boot errors still fail the tier.
-        try {
-            container = await start();
-        } catch (error) {
-            const reason = String(error);
-            if (!reason.includes(`lease does not exist`) && !reason.includes(`No such image: ${COMPAT_IMAGE}`)) {
-                throw error;
-            }
-            process.stdout.write(`compatibility tier: ${reason.trim()}, pulling ${COMPAT_IMAGE} again\n`);
-            container = await start();
-        }
+        container = await startedAgain(start);
         const url = `http://${container.getHost()}:${container.getMappedPort(8787)}`;
         const health = await readyHealth(url);
         await backendsUp(url);

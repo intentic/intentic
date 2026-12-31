@@ -655,6 +655,6 @@ describe(`a notice`, () => {
         expect(element.querySelector(`[data-notice-wakes-count]`)?.textContent).toContain(`2`);
         await press(line(element)!);
         expect([...element.querySelectorAll(`[data-notice-wake]`)].map(spaced)).toEqual([`Matrices ×2 Failed`, `Quaternions Failed`]);
-        expect(element.querySelector(`[data-incident-attempts]`)?.textContent).toContain(`2 refused attempts`);
+        expect(element.querySelector(`[data-incident-attempts]`)?.textContent).toContain(`2 refused tries`);
     });
 });

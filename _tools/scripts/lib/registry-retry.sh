@@ -24,6 +24,8 @@ REGISTRY_RETRY_DELAY="${REGISTRY_RETRY_DELAY:-60}"
 # `docker push` without BuildKit says the same loss as a line of two words, `unknown blob` (killed 1.488.0's web image).
 # `blob unknown to registry` is the same registry refusing a manifest for layers it had just said it holds: a push sends
 # every layer before its manifest, so one missing by then was lost there (killed images-platform on 26a38b9).
+# A copy between tags reads a layer by the digest a manifest it just read names: `could not fetch content descriptor` and
+# `not found` is the registry denying what it holds (killed images-merge on f8e8e3b). A missing tag is worded otherwise.
 registry_retry_transient() {
     grep -Eqi \
         -e 'exceeded a secondary rate limit' \
@@ -34,6 +36,7 @@ registry_retry_transient() {
         -e 'blob_upload_(unknown|invalid)' \
         -e '^unknown blob *$' \
         -e 'blob unknown to registry' \
+        -e 'could not fetch content descriptor sha256:[0-9a-f]+ .*from remote: not found' \
         -e 'unexpected status from PUT request to https://ghcr\.io/v2/[^ ]+/blobs/upload/[^ ]+: 400 Bad Request: *$' \
         -e 'unexpected status: 50[0-9]' \
         -e '(502 bad gateway|503 service unavailable|504 gateway time)' \

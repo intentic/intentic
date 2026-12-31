@@ -255,7 +255,7 @@ it.each([
 // Decided against the freshly-read report, not the card, and before a turn is spent on a prompt with nothing in it. The
 // refusal still stands, so nothing is re-judged and the card goes back to its own lane.
 it.each([
-    [`every blocked path is the user's own uncommitted work`, { repo: `root`, clean: 4, paths: [{ path: `src/app.ts`, reason: `workspace` }] }, `Commit them, then land again`],
+    [`every blocked path is the user's own uncommitted work`, { repo: `root`, clean: 4, paths: [{ path: `src/app.ts`, reason: `workspace` }] }, `Commit them, then apply again`],
     [`the land could not reach a repository`, { repo: `docs`, clean: 0, paths: [] }, `couldn't reach your workspace's copy of docs`],
 ] as const)("refuses the ask when %s", async (_case, conflict, why) => {
     chat.conversations.value = [tab(`a1`)];

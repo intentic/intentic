@@ -684,7 +684,7 @@
                         "key": "environment",
                         "sentence": "bakes an environment fragment into the sandbox image"
                     },
-                    "description": "A Dockerfile fragment baked into the sandbox image so your tools are actually installed at runtime: a whisper binary, a psql client. The owner approves the composed overlay and rebuilds out of band, so this does not apply immediately.",
+                    "description": "A Dockerfile fragment baked into the sandbox image so your tools are actually installed at runtime: a whisper binary, a psql client. The owner approves the composed overlay and rebuilds out of band, so this does not take effect immediately.",
                     "additionalProperties": false
                 },
                 "capabilities": {
@@ -827,7 +827,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -835,7 +835,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {
@@ -1809,7 +1809,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -1817,7 +1817,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {
@@ -2210,7 +2210,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -2218,7 +2218,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {
@@ -2602,7 +2602,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -2610,7 +2610,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {
@@ -2999,7 +2999,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -3007,7 +3007,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {
@@ -3396,7 +3396,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "hint": {
-                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value applies. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
+                                                    "description": "Shown on hover behind an (i) beside the label, never as text under the control: for what the label alone cannot say, a host requirement, when a value takes effect. The card's own `hint` speaks for the whole card; this one is bound to the field it qualifies.",
                                                     "type": "string"
                                                 },
                                                 "hosted": {
@@ -3404,7 +3404,7 @@
                                                     "type": "boolean"
                                                 },
                                                 "rebuild": {
-                                                    "description": "This value only applies after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
+                                                    "description": "This value only takes effect after the sandbox is rebuilt, because it rides the image overlay. Shown as a chip beside the label: two switches side by side, identical in every visible way, can otherwise cost five seconds or five minutes with no way to tell which.",
                                                     "type": "boolean"
                                                 },
                                                 "default": {

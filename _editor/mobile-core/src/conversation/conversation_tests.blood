@@ -229,7 +229,7 @@ test "a head keeps what was opened in the rows it replaces" {
 }
 
 priv fn landed() -> mobile.wire.TranscriptRow {
-    let row: mobile.wire.TranscriptRow = of_run(.Notice, "Landed in your workspace.")
+    let row: mobile.wire.TranscriptRow = of_run(.Notice, "Applied in your workspace.")
     row.notice_code = .Some(jsonx.object([("code", .Str("landed"))]))
     row
 }
@@ -246,7 +246,7 @@ test "a row arriving redraws the rows of its turn that read it" {
             // The run ends: its rows are drawn again as settled, the receipt now saying how the turn ended.
             assert c.ended() == [.Changed { at: 0, count: 3 }]
             let receipt: str = drawn_text(mut c, 2)
-            assert receipt.contains("Done") && receipt.contains("Landed")
+            assert receipt.contains("Done") && receipt.contains("Applied")
         }
     }
 }

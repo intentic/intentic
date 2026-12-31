@@ -372,7 +372,7 @@ fn says_how_a_turn_failed_without_what_its_process_printed() {
         serde_json::json!({"code": "retrying", "params": {"message": words, "attempt": 2, "of": 5}}),
         words,
     );
-    let line = "◇ Internal error. Retrying: attempt 2 of 5. ◇";
+    let line = "◇ Internal error. Retrying: try 2 of 5. ◇";
     assert_eq!(shown(&render(&failed, &Context::default()).1), line);
     // The log itself is a press away.
     let opened = Context {
@@ -504,17 +504,17 @@ fn counts_a_turns_machinery_on_its_receipt() {
         ),
         notice(
             serde_json::json!({"code": "landed"}),
-            "Landed in your workspace.",
+            "Applied in your workspace.",
         ),
     ];
     assert_eq!(drawn(&rows, 1, 0).0, KIND_HIDDEN);
     // The turn's last row is the land notice: it carries the receipt, with nothing of its own.
     let (kind, receipt) = drawn(&rows, 3, 0);
     assert_eq!(kind, KIND_NOTICE);
-    assert_eq!(shown(&receipt), "◇ Done in 12m 8s · Landed\t2 events ◇");
+    assert_eq!(shown(&receipt), "◇ Done in 12m 8s · Applied\t2 events ◇");
     let opened = shown(&drawn(&rows, 3, 1 << PART_RECEIPT).1);
     assert!(
-        opened.ends_with("\n◇ Context compacted to free up space.\n◇ Landed in your workspace."),
+        opened.ends_with("\n◇ Context compacted to free up space.\n◇ Applied in your workspace."),
         "{opened}"
     );
     // The answer keeps its words alone.
@@ -1100,7 +1100,7 @@ fn says_whether_a_card_purchases_card_was_made_and_draws_a_kind_it_does_not_know
     };
     assert_eq!(
         purchase("pending", serde_json::Value::Null),
-        "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this purchase"
+        "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this buy"
     );
     assert_eq!(
         purchase(

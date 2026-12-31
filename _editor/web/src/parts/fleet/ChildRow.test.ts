@@ -98,7 +98,7 @@ it(`wears its news in its standing's seat until it is read, in the word a card's
         mount(ChildRow, { child: child({ unread: true, ...over }), provider: `codex`, selected: false, needle: ``, matchCase: false, menus: false, news })
             .querySelector(`[data-unread]`)
             ?.getAttribute(`aria-label`);
-    expect([markOn({}, true), markOn({ seenAt: 1 }, true), markOn({ seenAt: 1 }, false)]).toEqual([`New, Landed`, `Updated, Landed`, undefined]);
+    expect([markOn({}, true), markOn({ seenAt: 1 }, true), markOn({ seenAt: 1 }, false)]).toEqual([`New, Applied`, `Updated, Applied`, undefined]);
 });
 
 // On the board one panel answers for a row, from the standing at its end; a rail has none, and its rows keep their own hints.

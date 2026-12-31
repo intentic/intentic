@@ -68,7 +68,7 @@ it(`folds every warning about one resource into it, worst resource first`, () =>
         readoutOf(sandbox, { daemon: { rssBytes: 0, heapUsedBytes: 0, eventLoopPercent } }).strains.map(({ label, value, notes }) => [label, value, ...notes].join(` `));
     expect(
         strains({ memoryBytes: 15 * GIB, memoryRoom: room(0.5), swapBytes: 2 * GIB, swapLimitBytes: 2 * GIB, swapFull: true, pressure: { cpu: 12, memory: 30, io: 15 } }, 95),
-    ).toEqual([`Memory 15 / 16 GiB swap full 30% stalled`, `Disk 400 / 1,000 GiB 15% stalled`, `CPU 23% 12% stalled`, `Daemon event loop 95%`]);
+    ).toEqual([`Memory 15 / 16 GiB swap full 30% stalled`, `Disk 400 / 1,000 GiB 15% stalled`, `CPU 23% 12% stalled`, `Service event loop 95%`]);
     // Work merely queuing is no strain, nor is swap in use while it is not full.
     expect(strains({ swapBytes: GIB, pressure: { cpu: 2, memory: 0, io: 5 } })).toEqual([]);
 });

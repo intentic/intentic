@@ -88,12 +88,12 @@ See the migration guide.
 
 The filter is in and the tests pass.
 ── 6 · notice
-[check-circle] Done in 12m 8s · Landed	3 events [chevron-down]
+[check-circle] Done in 12m 8s · Applied	3 events [chevron-down]
 ── 6 opened · notice
-[check-circle] Done in 12m 8s · Landed	3 events [chevron-up]
+[check-circle] Done in 12m 8s · Applied	3 events [chevron-up]
 [info-circle] Context compacted to free up space.
 [info-circle] Rebased onto your latest 3 commits while this agent waited.
-[info-circle] Landed in your workspace.
+[info-circle] Applied in your workspace.
 ── 7 · box
 [users] Subagent reports  Soft deletes  1 finished  1 failed	10:59–11:01
 [check] admin page	10:59 [chevron-down]
@@ -177,7 +177,7 @@ List.vue:7
 [file-pdf] soft-deletes.pdf  PDF
 → file:out/soft-deletes.pdf · file:api/src/export.ts:18 · file:web/src/users/List.vue:7 · file:out/soft-deletes.pdf
 ── 16 · notice
-[exclamation-triangle] The provider is overloaded. Retrying: attempt 2 of 5.
+[exclamation-triangle] The provider is overloaded. Retrying: try 2 of 5.
 ── 17 · notice
 [check-circle] Done	[circle-fill] 1 event [chevron-down]
 ── 17 opened · notice
