@@ -659,6 +659,7 @@ pub(crate) fn facts(
             .collect(),
         land_requested: summary.land_requested.is_some(),
         uncommitted: None,
+        topics: takes_topics(summary, reader),
         harness: summary
             .picked
             .as_ref()
@@ -668,6 +669,16 @@ pub(crate) fn facts(
         thinking: summary.thinking.filter(|_| stays(summary)),
         fast: summary.fast.filter(|_| stays(summary)),
     }
+}
+
+/// Whether the reader may start a new topic in it (the web's `takesTopics`): it is kept for good, and no home of somebody
+/// else's.
+fn takes_topics(summary: &AgentSummary, reader: Option<&str>) -> bool {
+    summary.long_lived == Some(true)
+        && (summary.home != Some(true)
+            || reader
+                .zip(summary.started_by.as_deref())
+                .is_none_or(|(reader, starter)| same(starter, reader)))
 }
 
 /// A command it left running. What a server serves is opened in the web's preview; one on a runner is forwarded here first,
@@ -1127,6 +1138,23 @@ mod tests {
             with(serde_json::json!({"agent": "claude", "harness": "native", "model": "n"})),
             ("native".into(), None, None)
         );
+    }
+
+    #[test]
+    fn takes_a_new_topic_where_it_is_kept_for_good_and_no_home_of_somebody_elses() {
+        let takes =
+            |json: serde_json::Value, reader| facts(&summary(json), &[], reader, false).topics;
+        let ada = Some("ada@example.com");
+        assert!(!takes(serde_json::json!({}), ada));
+        assert!(takes(
+            serde_json::json!({"longLived": true, "startedBy": "bo@example.com"}),
+            ada
+        ));
+        let home =
+            serde_json::json!({"longLived": true, "home": true, "startedBy": "Ada@example.com"});
+        assert!(takes(home.clone(), ada));
+        assert!(takes(home.clone(), None));
+        assert!(!takes(home, Some("bo@example.com")));
     }
 
     #[test]

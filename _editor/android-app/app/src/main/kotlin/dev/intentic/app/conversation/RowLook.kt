@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.TextPaint
+import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
 import androidx.core.content.res.ResourcesCompat
@@ -60,9 +62,9 @@ class RowLook(private val context: Context) {
 
     fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, metrics)
 
-    private fun paint(size: Float, ink: Int) = ThreadLocal.withInitial {
+    private fun paint(size: Float, ink: Int, face: Typeface = sans) = ThreadLocal.withInitial {
         TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
-            typeface = sans
+            typeface = face
             textSize = sp(size)
             color = ink
         }
@@ -92,7 +94,14 @@ class RowLook(private val context: Context) {
     private val yearPattern = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMMy"), locale)
 
     /** The height a row's date takes above it. */
-    val dayHeight: Int = dated.get()!!.fontMetrics.let { (it.descent - it.ascent).roundToInt() } + dp(DAY_ROOM)
+    private val dayHeight: Int = heightOf(dated) + dp(DAY_ROOM)
+
+    /** The line over a new topic: the reader's place, in the link's ink; one of a topic since left, as quiet as a date. */
+    private val topic = paint(DATE, inks.link, TypefaceCompat.create(context, ResourcesCompat.getFont(context, R.font.public_sans), if (night) 500 else 600, false))
+    private val topicHeight: Int = heightOf(topic) + dp(TOPIC_ROOM)
+    private val rule = Paint().apply { strokeWidth = dp(1f).toFloat() }
+
+    private fun heightOf(paint: ThreadLocal<TextPaint>): Int = paint.get()!!.fontMetrics.let { (it.descent - it.ascent).roundToInt() }
 
     fun today(): Int = LocalDate.now().toEpochDay().toInt()
 
@@ -102,10 +111,35 @@ class RowLook(private val context: Context) {
         return date.format(if (date.year == LocalDate.now().year) dayPattern else yearPattern)
     }
 
-    /** Draws a row's date over the row, [width] wide: main thread only. */
-    fun drawDay(canvas: Canvas, day: String, width: Int) {
+    /** What the line over [row] says, where it opens a topic. */
+    fun topicOf(row: Built): String? = if (row.topic) context.getString(if (row.past) R.string.chat_session_memory_new_topic else R.string.chat_chat_topic_line_past_above) else null
+
+    /** The height what stands over [row] takes: the line of the topic it opens, then its date. */
+    fun over(row: Built): Int = (if (row.topic) topicHeight else 0) + (if (row.day == null) 0 else dayHeight)
+
+    /** Draws those over [row], [width] wide with [side] free at either end: main thread only. */
+    fun drawOver(canvas: Canvas, row: Built, width: Int, side: Int) {
+        val said = topicOf(row)
+        if (said != null) drawTopic(canvas, said, row.past, width, side)
+        val day = row.day ?: return
         val paint = dated.get()!!
-        canvas.drawText(day, (width - paint.measureText(day)) / 2, dayHeight - dp(DAY_ROOM) / 2f - paint.fontMetrics.descent, paint)
+        canvas.drawText(day, (width - paint.measureText(day)) / 2, over(row) - dp(DAY_ROOM) / 2f - paint.fontMetrics.descent, paint)
+    }
+
+    // The words in the middle of a hairline (the web's `Divider`).
+    private fun drawTopic(canvas: Canvas, said: String, past: Boolean, width: Int, side: Int) {
+        val paint = (if (past) dated else topic).get()!!
+        val words = TextUtils.ellipsize(said, paint, (width - 2 * side).toFloat(), TextUtils.TruncateAt.END).toString()
+        val wide = paint.measureText(words)
+        val start = (width - wide) / 2
+        val foot = topicHeight - dp(DAY_ROOM) / 2f
+        canvas.drawText(words, start, foot - paint.fontMetrics.descent, paint)
+        rule.color = if (past) cardLine else (inks.accent and 0x00FFFFFF) or RULE
+        val gap = dp(RULE_GAP)
+        val middle = foot - heightOf(if (past) dated else topic) / 2f
+        if (start - gap <= side) return
+        canvas.drawLine(side.toFloat(), middle, start - gap, middle, rule)
+        canvas.drawLine(start + wide + gap, middle, (width - side).toFloat(), middle, rule)
     }
 
     // One drawable per glyph, made the first time a row draws it and tinted as each draws it: main thread only.
@@ -140,5 +174,10 @@ class RowLook(private val context: Context) {
         const val LINE = 1.54f
         /** Above and below a row's date. */
         const val DAY_ROOM = 16f
+        /** The same of a topic's line, with more over it than under: it belongs to what it opens. */
+        const val TOPIC_ROOM = 28f
+        /** Between a topic's words and the rule either side of them, and that rule's share of its ink. */
+        const val RULE_GAP = 12f
+        const val RULE = 0x66 shl 24
     }
 }

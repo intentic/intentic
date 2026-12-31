@@ -32,7 +32,7 @@ class GrowthTest {
         val two = spans(0, 3, Spans.BOLD, 0, 8, 13, Spans.BOLD, 0)
         assertEquals(4, same(text, two, text, spans(0, 3, Spans.BOLD, 0, 4, 7, Spans.BOLD, 0, 8, 13, Spans.BOLD, 0)))
         // A press, a day and what a prompt said change nothing that is drawn of the words.
-        assertEquals(text.length, same(text, two, text, spans(0, 3, Spans.BOLD, 0, 0, 7, Spans.PRESS, 9, 8, 13, Spans.BOLD, 0, 0, 1, Spans.DAY, 3)))
+        assertEquals(text.length, same(text, two, text, spans(0, 3, Spans.BOLD, 0, 0, 7, Spans.PRESS, 9, 8, 13, Spans.BOLD, 0, 0, 1, Spans.DAY, 3, 0, 13, Spans.TOPIC, 0, 0, 13, Spans.PAST, 0)))
     }
 
     @Test

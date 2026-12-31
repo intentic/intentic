@@ -127,7 +127,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
 
     var row: Built? = null
         set(value) {
-            val resized = field?.height != value?.height || field?.bubbleWidth != value?.bubbleWidth || field?.kind != value?.kind || (field?.day == null) != (value?.day == null)
+            val resized = field?.height != value?.height || field?.bubbleWidth != value?.bubbleWidth || field?.kind != value?.kind || field?.let(look::over) != value?.let(look::over)
             field = value
             pressed = -1
             val wides = value?.wides?.size ?: 0
@@ -148,8 +148,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val height = when {
             row?.kind == Spans.VIEW_HIDDEN -> 0
             inBubble -> above() + text + 2 * paddingY + 2 * gap
-            boxed -> dated() + text + 2 * boxPadding + 2 * gap
-            else -> dated() + text + 2 * gap
+            boxed -> over() + text + 2 * boxPadding + 2 * gap
+            else -> over() + text + 2 * gap
         }
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), height)
     }
@@ -161,11 +161,11 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         else -> paddingLeft
     }
 
-    // The room its date takes above the row.
-    private fun dated(): Int = if (row?.day == null) 0 else look.dayHeight
+    // The room its topic's line and its date take above the row.
+    private fun over(): Int = row?.let(look::over) ?: 0
 
     // And what a prompt has over it.
-    private fun above(): Int = dated() + if (inBubble) look.dp(PROMPT_ROOM) else 0
+    private fun above(): Int = over() + if (inBubble) look.dp(PROMPT_ROOM) else 0
 
     /** Where the row's text starts under its top. */
     fun top(): Int = above() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
@@ -178,7 +178,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     override fun onDraw(canvas: Canvas) {
         val row = row ?: return
         if (row.kind == Spans.VIEW_HIDDEN) return
-        row.day?.let { look.drawDay(canvas, it, width) }
+        look.drawOver(canvas, row, width, paddingLeft)
         val above = above() + gap
         if (inBubble) {
             val right = width - paddingRight
@@ -455,7 +455,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     override fun getContentDescription(): CharSequence? {
         val row = row?.takeIf { it.kind != Spans.VIEW_HIDDEN } ?: return null
         val words = spoken(row.words, 0, row.words.length)
-        return row.day?.let { "$it. $words" } ?: words
+        val over = listOfNotNull(look.topicOf(row), row.day)
+        return if (over.isEmpty()) words else (over + words).joinToString(". ")
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {

@@ -1269,3 +1269,151 @@ fn a_run_says_what_it_is_at_besides_its_rows() {
     c.ended();
     assert_eq!(c.turn_moved(true), None);
 }
+
+/// The row that marks a new topic, with what its session was told under `note`.
+fn topic_mark(run: Option<&str>, note: Option<&str>) -> TranscriptRow {
+    let mut json = serde_json::json!({
+        "role": "notice", "text": "New topic", "run": run,
+        "noticeCode": { "code": "freshStart", "params": { "why": "topic" } },
+    });
+    if let Some(title) = note {
+        json["notes"] = serde_json::json!([{ "title": title, "text": "Answer in Polish." }]);
+    }
+    serde_json::from_value(json).unwrap()
+}
+
+/// `|` over each row that opens a topic, `-` for one past, `=` for one that is not, `.` for one not drawn.
+fn look(c: &mut Conversation) -> String {
+    (0..c.len())
+        .map(|at| {
+            let drawn = c.rendered(at).unwrap();
+            let has = |kind| drawn.1.spans.chunks(4).any(|quad| quad[2] == kind);
+            let line = if has(crate::render::SPAN_TOPIC) {
+                "|"
+            } else {
+                ""
+            };
+            let shade = match drawn.0 {
+                row::KIND_HIDDEN => ".",
+                _ if has(crate::render::SPAN_PAST) => "-",
+                _ => "=",
+            };
+            format!("{line}{shade}")
+        })
+        .collect()
+}
+
+fn look_of(rows: Vec<TranscriptRow>) -> String {
+    let mut c = Conversation::default();
+    c.reset(page(rows, 0, false));
+    look(&mut c)
+}
+
+#[test]
+fn the_latest_topic_has_a_line_over_it_and_what_stands_above_it_is_past() {
+    let mut rows = vec![
+        row(Role::User, "Fix the header", Some("a")),
+        row(Role::Assistant, "Fixed.", Some("a")),
+    ];
+    assert_eq!(look_of(rows.clone()), "==");
+    rows.extend([
+        row(Role::User, "Plan the trip", Some("b")),
+        topic_mark(Some("b"), None),
+        row(Role::Assistant, "Where to?", Some("b")),
+    ]);
+    assert_eq!(look_of(rows.clone()), "--|=.=");
+    // The line of a topic since left fades with it.
+    rows.extend([
+        row(Role::User, "The invoice", Some("c")),
+        topic_mark(Some("c"), None),
+    ]);
+    assert_eq!(look_of(rows), "--|-.-|=.");
+    // Rows that name no run: the words said just above the mark.
+    let unnamed = vec![
+        row(Role::User, "Hi", None),
+        row(Role::Assistant, "Hello.", None),
+        row(Role::User, "Now this", None),
+        topic_mark(None, None),
+    ];
+    assert_eq!(look_of(unnamed), "--|=.");
+    // Nothing above to leave: the mark says it where it stands.
+    let first = vec![
+        row(Role::User, "Plan the trip", Some("b")),
+        topic_mark(Some("b"), None),
+    ];
+    assert_eq!(look_of(first), "==");
+}
+
+#[test]
+fn a_topic_a_report_opened_starts_a_turn_of_its_own() {
+    let report = |run: &str| -> TranscriptRow {
+        serde_json::from_value(serde_json::json!({
+            "role": "user", "text": "Your subagent finished.", "run": run,
+            "agentWords": { "kind": "child", "from": "w", "sent": "It passes." },
+        }))
+        .unwrap()
+    };
+    // Its report is drawn in no block of the topic before it.
+    let mut rows = vec![
+        row(Role::User, "Fix the header", Some("a")),
+        report("a"),
+        report("b"),
+        topic_mark(Some("b"), None),
+        row(Role::Assistant, "It passes.", Some("b")),
+    ];
+    assert_eq!(look_of(rows.clone()), "--|=.=");
+    assert_eq!(layout::turn_of(&rows, 1), (0, 2));
+    assert_eq!(layout::turn_of(&rows, 4), (2, 5));
+    rows.truncate(3);
+    assert_eq!(layout::turn_of(&rows, 1), (0, 3));
+}
+
+#[test]
+fn what_a_topics_session_was_told_stays_under_its_line() {
+    let rows = vec![
+        row(Role::Assistant, "Fixed.", Some("a")),
+        row(Role::User, "Plan the trip", Some("b")),
+        topic_mark(Some("b"), Some("Standing preferences")),
+    ];
+    assert_eq!(look_of(rows.clone()), "-|==");
+    let mut c = Conversation::default();
+    c.reset(page(rows, 0, false));
+    let told = c.rendered(2).unwrap().1.text.clone();
+    assert!(told.contains("Standing preferences") && !told.contains("New topic"));
+}
+
+#[test]
+fn a_topic_that_starts_draws_every_row_again_and_one_paged_in_above_moves_nothing() {
+    let mut c = Conversation::default();
+    c.reset(page(
+        vec![
+            row(Role::User, "Fix the header", Some("a")),
+            row(Role::Assistant, "Fixed.", Some("a")),
+        ],
+        2,
+        true,
+    ));
+    c.attached(
+        "b".into(),
+        vec![row(Role::User, "Plan the trip", Some("b"))],
+    );
+    assert_eq!(look(&mut c), "===");
+    let changes = c.apply(TranscriptPatch::Append {
+        row: Box::new(topic_mark(Some("b"), None)),
+    });
+    assert_eq!(changes.last(), Some(&Change::Changed { at: 0, count: 4 }));
+    assert_eq!(look(&mut c), "--|=.");
+    let older = page(
+        vec![
+            row(Role::User, "Hi", Some("z")),
+            row(Role::Assistant, "Hello.", Some("z")),
+        ],
+        0,
+        false,
+    );
+    assert!(
+        !c.older(older)
+            .contains(&Change::Changed { at: 0, count: 6 })
+    );
+    assert_eq!(look(&mut c), "----|=.");
+}

@@ -1,13 +1,14 @@
 //! A background job as the row that started it draws it: how it is going, off its agent's card (`jobPhase.ts` on the
 //! web), and what it printed while the agent worked on, which opens under it (`ChatJobBody.vue`).
 
-use super::layout::{Context, starts_turn};
+use super::layout::Context;
 use super::row::{HANG, PART_TOOLS, chevron, clock, cut, elapsed, glyph, mono, opener};
 use super::steps::{
     COMMAND_CHARS, OUTPUT_LINES, block, close_line, command_line, key, lines_with_words,
 };
 use super::stretch::is_named;
 use super::tool_words::plain_words;
+use super::topics::opens_turn;
 use crate::render::catalog as w;
 use crate::render::words::{Arg, Word};
 use crate::render::{
@@ -57,7 +58,7 @@ pub fn drawn_at(rows: &[TranscriptRow], index: usize) -> Option<usize> {
     let news = rows[index].job_news.as_ref()?;
     let mut first = index;
     for at in (0..index).rev() {
-        if starts_turn(&rows[at + 1]) {
+        if opens_turn(rows, at + 1) {
             break;
         }
         let row = &rows[at];
@@ -108,7 +109,7 @@ fn elapsed_ms(said: &str) -> i64 {
 
 fn news_from(rows: &[TranscriptRow], index: usize, id: &str) -> impl Iterator<Item = JobNews> {
     let end = (index + 1..rows.len())
-        .find(|&at| starts_turn(&rows[at]))
+        .find(|&at| opens_turn(rows, at))
         .unwrap_or(rows.len());
     rows[index..end]
         .iter()

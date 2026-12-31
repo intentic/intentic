@@ -14,11 +14,12 @@ use crate::wire::act::{
     ARCHIVE, ARCHIVED, AUTO_APPROVE, AgentAutoApprove, AgentIds, AgentReact, AgentRename,
     AgentSearchResult, AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved,
     AgentsRemoved, AutoApproved, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch,
-    ModelPick, PURGE, Placement, REACT, RENAME, Reply, SEARCH, STOP, STOP_FAMILY, STOP_WATCHING,
-    SendMessage, StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
+    ModelPick, NEW_TOPIC, PURGE, Placement, REACT, RENAME, Reply, SEARCH, STOP, STOP_FAMILY,
+    STOP_WATCHING, SendMessage, StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
 };
 use crate::wire::agents::{AgentSummary, AgentsList};
 use crate::wire::lenient::True;
+use crate::wire::session_acts::AgentId;
 use crate::wire::transcript::TranscriptRow;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -321,6 +322,14 @@ impl Client {
             .post_input(&sandbox, RENAME, &AgentRename { id: agent, title })
             .await?;
         self.cards_answered(&sandbox, vec![card]);
+        Ok(Outcome::Done)
+    }
+
+    pub(super) async fn new_topic(&self, agent: String) -> Result<Outcome, SessionError> {
+        let sandbox = self.open_sandbox().await?;
+        let _: serde::de::IgnoredAny = self
+            .post_input(&sandbox, NEW_TOPIC, &AgentId { id: agent })
+            .await?;
         Ok(Outcome::Done)
     }
 

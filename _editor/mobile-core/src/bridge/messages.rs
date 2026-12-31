@@ -125,6 +125,11 @@ pub enum Request {
         agent: String,
         title: String,
     },
+    /// Has the next message of a conversation kept for good open a new topic, where this reader may (`SessionFacts.topics`): its
+    /// messages stay, and the agent is told nothing of them.
+    NewTopic {
+        agent: String,
+    },
     /// Merges a conversation's work into the workspace; answered with [`Outcome::LandRefused`] when the daemon applied nothing.
     /// `sandbox` absent means the open one; named, it lands there with nothing open (redesign area 2: a notification's Land).
     Land {
@@ -1961,6 +1966,9 @@ pub struct SessionFacts {
     pub land_requested: bool,
     /// How many files it landed that no commit holds yet, where this reader commits them.
     pub uncommitted: Option<u32>,
+    /// It is kept for good and this reader's to start a new topic in ([`Request::NewTopic`]).
+    #[serde(default)]
+    pub topics: bool,
     /// The loop its next turn runs on ([`LoopChoice::id`]).
     pub harness: String,
     /// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or

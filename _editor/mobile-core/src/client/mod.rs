@@ -698,6 +698,9 @@ impl Client {
             Request::Rename { agent, title } => {
                 return self.rename(agent, title).await.unwrap_or_else(failed);
             }
+            Request::NewTopic { agent } => {
+                return self.new_topic(agent).await.unwrap_or_else(failed);
+            }
             Request::Land { agent, sandbox } => {
                 return self.land(agent, sandbox).await.unwrap_or_else(failed);
             }

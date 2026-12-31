@@ -1,0 +1,106 @@
+namespace mobile.conversation
+
+priv fn topic_row(role: mobile.wire.Role, text: str, run: Option<str>) -> mobile.wire.TranscriptRow {
+    mobile.wire.TranscriptRow { role: role.clone(), text: text.clone(), run: run.clone() }
+}
+
+/// The row that marks a new topic, with what its session was told under `note`.
+priv fn topic_mark(run: Option<str>, note: Option<str>) -> mobile.wire.TranscriptRow {
+    let row: mobile.wire.TranscriptRow = topic_row(.Notice, "New topic", run)
+    row.notice_code = .Some(jsonx.object([("code", .Str("freshStart")), ("params", jsonx.object([("why", .Str("topic"))]))]))
+    if note is .Some(title) { row.notes = .Some([mobile.wire.TurnNote { title: title.clone(), text: "Answer in Polish." }]) }
+    row
+}
+
+/// A subagent's report, which opened the run it stands in.
+priv fn topic_report(run: str) -> mobile.wire.TranscriptRow {
+    let row: mobile.wire.TranscriptRow = topic_row(.User, "Your subagent finished.", .Some(run.clone()))
+    row.agent_words = .Some(mobile.wire.AgentWords { kind: "child", from: "w", sent: "It passes." })
+    row
+}
+
+/// `|` over each row that opens a topic, `-` for one past, `=` for one that is not, `.` for one not drawn.
+priv fn topics_drawn(mut c: Conversation) -> str needs { mobile.syntax.Colours } {
+    let out: str = ""
+    for i in 0..c.len() {
+        let .Some(drawn) = c.rendered(i) else { continue }
+        let (topic, past): (bool, bool) = (false, false)
+        for at in 0..drawn.rendered.spans.len() / 4 {
+            if drawn.rendered.spans[at * 4 + 2] == mobile.render.SPAN_TOPIC { topic = true }
+            if drawn.rendered.spans[at * 4 + 2] == mobile.render.SPAN_PAST { past = true }
+        }
+        out.push(if topic { "|" } else { "" })
+        out.push(if drawn.kind == KIND_HIDDEN { "." } else if past { "-" } else { "=" })
+    }
+    out
+}
+
+priv fn drawn_of(move rows: Vec<mobile.wire.TranscriptRow>, plain: bool = false) -> str needs { mobile.syntax.Colours } {
+    let c: Conversation = Conversation.new(Settings { plain })
+    let _ = c.local(rows)
+    topics_drawn(mut c)
+}
+
+test "the latest topic has a line over it and what stands above it is past" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let first: Vec<mobile.wire.TranscriptRow> = [topic_row(.User, "Fix the header", .Some("a")), topic_row(.Assistant, "Fixed.", .Some("a"))]
+            assert drawn_of(first.clone()) == "=="
+            let second: Vec<mobile.wire.TranscriptRow> = first
+            second.append_move([topic_row(.User, "Plan the trip", .Some("b")), topic_mark(.Some("b"), .None), topic_row(.Assistant, "Where to?", .Some("b"))])
+            assert drawn_of(second.clone()) == "--|=.="
+            // The line of a topic since left fades with it.
+            second.append_move([topic_row(.User, "The invoice", .Some("c")), topic_mark(.Some("c"), .None)])
+            assert drawn_of(second) == "--|-.-|=."
+            // Rows that name no run: the words said just above the mark.
+            assert drawn_of([topic_row(.User, "Hi", .None), topic_row(.Assistant, "Hello.", .None), topic_row(.User, "Now this", .None), topic_mark(.None, .None)]) == "--|=."
+            // Nothing above to leave: the mark says it where it stands.
+            assert drawn_of([topic_row(.User, "Plan the trip", .Some("b")), topic_mark(.Some("b"), .None)]) == "=="
+        }
+    }
+}
+
+test "a topic a report opened starts a turn of its own" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            // Its report is drawn in no block of the topic before it.
+            let rows: Vec<mobile.wire.TranscriptRow> = [topic_row(.User, "Fix the header", .Some("a")), topic_report("a"), topic_report("b"), topic_mark(.Some("b"), .None), topic_row(.Assistant, "It passes.", .Some("b"))]
+            assert drawn_of(rows.clone()) == "--|=.="
+            assert turn_of(rows[..], 1) == (0, 2)
+            assert turn_of(rows[..], 4) == (2, 5)
+            rows.truncate(3)
+            assert turn_of(rows[..], 1) == (0, 3)
+        }
+    }
+}
+
+test "what a topic's session was told stays under its line, but for who reads plain words" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [topic_row(.Assistant, "Fixed.", .Some("a")), topic_row(.User, "Plan the trip", .Some("b")), topic_mark(.Some("b"), .Some("Standing preferences"))]
+            assert drawn_of(rows.clone()) == "-|=="
+            assert drawn_of(rows.clone(), true) == "-|=."
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.local(rows)
+            let .Some(drawn) = c.rendered(2) else { return assert false }
+            assert drawn.rendered.text.contains("Standing preferences") && !drawn.rendered.text.contains("New topic")
+        }
+    }
+}
+
+test "a topic that starts draws every row again, and one paged in above moves nothing" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.reset(mobile.wire.AgentTranscript { messages: [topic_row(.User, "Fix the header", .Some("a")), topic_row(.Assistant, "Fixed.", .Some("a"))], from: 2, more: true })
+            let _ = c.attached("b", [topic_row(.User, "Plan the trip", .Some("b"))])
+            assert topics_drawn(mut c) == "==="
+            let changes: Vec<Change> = c.apply(.Append { row: Box.new(topic_mark(.Some("b"), .None)) })
+            assert changes[changes.len() - 1] == .Changed { at: 0, count: 4 }
+            assert topics_drawn(mut c) == "--|=."
+            let older: mobile.wire.AgentTranscript = mobile.wire.AgentTranscript { messages: [topic_row(.User, "Hi", .Some("z")), topic_row(.Assistant, "Hello.", .Some("z"))], from: 0, more: false }
+            assert !c.older(older).contains(.Changed { at: 0, count: 6 })
+            assert topics_drawn(mut c) == "----|=."
+        }
+    }
+}

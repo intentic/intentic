@@ -15,6 +15,7 @@ pub mod row;
 mod steps;
 mod stretch;
 mod tool_words;
+mod topics;
 mod turn;
 
 pub(crate) use tool_words::plain_words;
@@ -129,6 +130,8 @@ pub struct Conversation {
     watches: Vec<String>,
     /// More than one person wrote in it, so each prompt says whose it is.
     several: bool,
+    /// The row the topic it is on begins at (`topics::topic_now`).
+    topic: usize,
     /// Where the sandbox keeps its notes, once it was asked.
     note_folders: Option<Vec<String>>,
     turn: turn::Turn,
@@ -161,6 +164,7 @@ impl Conversation {
         let mut context = layout::context(&self.rows, index, open, keys, live_from, &self.jobs);
         context.offer = notices::offered(&self.rows, index, self.live, &self.watches);
         context.named = self.several;
+        context.past = index < self.topic;
         context.notes = files::notes_among(
             &context.files.markdown,
             self.note_folders.as_deref().unwrap_or_default(),
@@ -298,6 +302,7 @@ impl Conversation {
         self.run_rows = 0;
         self.live = false;
         self.several = row::several_wrote(&self.rows);
+        self.topic = topics::topic_now(&self.rows);
         Change::Reset
     }
 
@@ -378,6 +383,7 @@ impl Conversation {
             changes.extend(self.changed(last));
         }
         changes.extend(self.names());
+        changes.extend(self.topics());
         changes
     }
 
@@ -407,6 +413,16 @@ impl Conversation {
                     .then(|| self.changed(at))?
             })
             .collect()
+    }
+
+    /// Every row, where the topic the conversation is on now begins at another: those above it are past, and its line says
+    /// so.
+    fn topics(&mut self) -> Option<Change> {
+        let now = topics::topic_now(&self.rows);
+        if now == std::mem::replace(&mut self.topic, now) {
+            return None;
+        }
+        self.redraw()
     }
 
     /// How many rows at the end this phone sent and still waits for the daemon's copy of.
@@ -733,11 +749,15 @@ impl Conversation {
         self.rendered.splice(0..0, slots);
         self.from = page.from;
         self.more = page.more;
+        if self.topic > 0 {
+            self.topic += count;
+        }
         if let Some((_, start)) = &mut self.run {
             *start += count;
         }
         let mut changes = vec![Change::Inserted { at: 0, count }];
         changes.extend(self.names());
+        changes.extend(self.topics());
         if count == 0 || count == self.rows.len() {
             return changes;
         }
@@ -823,6 +843,7 @@ impl Conversation {
             changes.extend(self.changed(at));
         }
         changes.extend(self.names());
+        changes.extend(self.topics());
         changes
     }
 
@@ -893,6 +914,7 @@ impl Conversation {
                 changes.extend(self.neighbours(at));
             }
             changes.extend(self.names());
+            changes.extend(self.topics());
         } else if let Change::Changed { at, .. } = change {
             changes.extend(self.above(at));
         }

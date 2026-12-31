@@ -146,6 +146,7 @@ test "acting on agents" {
             UNARCHIVE,
             PURGE,
             RENAME,
+            NEW_TOPIC,
             LAND,
             REACT,
             AUTO_APPROVE,

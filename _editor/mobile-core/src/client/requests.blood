@@ -54,6 +54,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Archive { agents } => return archive(core, agents, errand)?
         .Restore { agents } => return restore(core, agents, errand)?
         .Rename { agent, title } => return rename(core, agent, title, errand)?
+        .NewTopic { agent } => return new_topic(core, agent, errand)?
         .Land { agent, sandbox } => return land(core, agent, sandbox, errand)?
         .React { agent, emoji, on } => return react(core, agent, emoji, on, errand)?
         .AutoApprove { agents, on } => return auto_approve(core, agents, on, errand)?

@@ -75,6 +75,11 @@ pub const SPAN_SAID: i32 = 27;
 pub const SPAN_HANG: i32 = 28;
 /// The steps above a card or page, followed by a newline before its frame.
 pub const SPAN_LEAD: i32 = 29;
+/// The row opens a new topic: over all its text. The app draws a line above the row, over its date, in its own words for
+/// one.
+pub const SPAN_TOPIC: i32 = 30;
+/// The row is of a topic the conversation has left, which the app draws faded: over all its text.
+pub const SPAN_PAST: i32 = 31;
 
 // What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
 // and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing

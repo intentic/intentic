@@ -51,6 +51,16 @@ test "hears everything of a conversation it took part in unless it said otherwis
     assert facts(summary(r#""startedBy": "agent:ada@example.com""#)?, [], .Some("agent:ada@example.com"), false).notify == .Some(.Nothing)
 }
 
+test "takes a new topic where it is kept for good and no home of somebody else's" {
+    let ada: Option<str> = .Some("ada@example.com")
+    assert !facts(summary("")?, [], ada, false).topics
+    assert facts(summary(r#""longLived": true, "startedBy": "bo@example.com""#)?, [], ada, false).topics
+    let home = summary(r#""longLived": true, "home": true, "startedBy": "Ada@example.com""#)?
+    assert facts(home, [], ada, false).topics
+    assert facts(home, [], .None, false).topics
+    assert !facts(home, [], .Some("bo@example.com"), false).topics
+}
+
 test "says the workspace's own edits are in the way only where nothing else is" {
     for (causes, in_way) in [(r#"["workspace"]"#, true), (r#"["workspace", "diverged"]"#, false), ("[]", false)] {
         assert facts(summary("\"status\": \"conflict\", \"conflictCauses\": $causes")?, [], .None, false).edits_in_way == in_way

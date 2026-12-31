@@ -104,6 +104,12 @@ pub struct AgentSummary {
     pub context_tokens: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<f64>,
+    /// It is kept for good, so its person may start a new topic in it; a home of one's own is one, and nobody else's to
+    /// start over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_lived: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<bool>,
     /// Whether its next message is cheaper in a fresh session of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_pays: Option<FreshPays>,

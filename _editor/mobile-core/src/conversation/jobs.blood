@@ -36,7 +36,7 @@ fn told_at(rows: [mobile.wire.TranscriptRow], index: u64) -> Option<u64> {
     let .Some(news) = rows[index].job_news else { return .None }
     let first: u64 = index
     let at: u64 = index
-    while at > 0 && !starts_turn(rows[at]) {
+    while at > 0 && !opens_turn(rows, at) {
         at -= 1
         if rows[at].background_job is .Some(job) && job.id == news.job { return .Some(at) }
         if is_news_of(rows[at], news.job) { first = at }
@@ -72,7 +72,7 @@ priv fn elapsed_ms(said: str) -> i64 {
 priv fn news_from(rows: [mobile.wire.TranscriptRow], index: u64, id: str) -> Vec<mobile.wire.JobNews> {
     let found: Vec<mobile.wire.JobNews> = []
     for at in index..rows.len() {
-        if at > index && starts_turn(rows[at]) { break }
+        if at > index && opens_turn(rows, at) { break }
         if rows[at].job_news is .Some(news) && news.job == id { found.push(news.clone()) }
     }
     found

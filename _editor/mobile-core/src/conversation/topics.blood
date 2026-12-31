@@ -1,0 +1,43 @@
+/// Where a conversation's topics begin in the rows held, by the sandbox's own rule
+/// (`_shared/sandbox-contract/src/events/topic.ts`). The row that marks one stands below what opened it: the message, or the
+/// report, that set its turn off. What stands above the last topic is past: kept to read, and no longer known to the agent.
+namespace mobile.conversation
+
+/// Whether a row marks a new topic.
+fn marks_topic(row: mobile.wire.TranscriptRow) -> bool { notice_code(row) == "freshStart" && fact_text(row, "why") == .Some("topic") }
+
+/// The row the topic marked at `mark` opens on: the first of its run, or, where rows name no run, of the words said just above
+/// it. Where a turn starts among those, the row that starts it.
+fn topic_start(rows: [mobile.wire.TranscriptRow], mark: u64) -> u64 {
+    let from: u64 = mark
+    while from > 0 && (if rows[mark].run is .Some(_) { rows[from - 1].run == rows[mark].run } else { rows[from - 1].role is .User }) { from -= 1 }
+    for at in from..mark { if starts_turn(rows[at]) { return at } }
+    from
+}
+
+/// Whether row `index` opens a topic that has rows above it to leave behind.
+fn opens_topic(rows: [mobile.wire.TranscriptRow], index: u64) -> bool {
+    if index == 0 { return false }
+    for at in index..rows.len() {
+        if at > index && (rows[at].run != rows[index].run || rows[at].run is .None && !(rows[at - 1].role is .User)) { return false }
+        if marks_topic(rows[at]) { return topic_start(rows, at) == index }
+    }
+    false
+}
+
+/// Whether row `index` starts a turn of its own: one that starts any ([[starts_turn]]), or a report that opened a topic, which
+/// joined the last turn of the topic before it.
+fn opens_turn(rows: [mobile.wire.TranscriptRow], index: u64) -> bool {
+    if starts_turn(rows[index]) { return true }
+    index > 0 && (rows[index].run is .None || rows[index].run != rows[index - 1].run) && opens_topic(rows, index)
+}
+
+/// Where the topic the conversation is on begins; 0 with nothing above it.
+fn topic_now(rows: [mobile.wire.TranscriptRow]) -> u64 {
+    let at: u64 = rows.len()
+    while at > 0 {
+        at -= 1
+        if marks_topic(rows[at]) { return topic_start(rows, at) }
+    }
+    0
+}

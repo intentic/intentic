@@ -72,6 +72,9 @@ pub struct AgentSummary {
     @jsonx.Json(omit: true) pub cost_usd: Option<f64> = .None
     @jsonx.Json(omit: true) pub context_tokens: Option<f64> = .None
     @jsonx.Json(omit: true) pub context_window: Option<f64> = .None
+    /// It is kept for good, so its person may start a new topic in it; a home of one's own is one, and nobody else's to start over.
+    @jsonx.Json(omit: true) pub long_lived: Option<bool> = .None
+    @jsonx.Json(omit: true) pub home: Option<bool> = .None
     /// Whether its next message is cheaper in a fresh session of it.
     @jsonx.Json(omit: true) pub fresh_pays: Option<FreshPays> = .None
     /// The clock of the cache its next message would read back; absent where nobody knows it.

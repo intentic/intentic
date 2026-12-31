@@ -62,6 +62,8 @@ pub struct SessionFacts {
     @jsonx.Json(default: true) pub land_requested: bool = false
     /// How many files it landed that no commit holds yet, where this reader commits them.
     pub uncommitted: Option<u32> = .None
+    /// It is kept for good and this reader's to start a new topic in ([`Request::NewTopic`]).
+    @jsonx.Json(default: true) pub topics: bool = false
     /// The loop its next turn runs on ([`LoopChoice::id`]).
     pub harness: str
     /// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or

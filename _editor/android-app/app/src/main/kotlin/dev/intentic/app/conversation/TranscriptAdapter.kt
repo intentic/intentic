@@ -101,6 +101,7 @@ class TranscriptAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val row = cache().get(position)
+        holder.itemView.alpha = if (row.past) PAST else 1f
         when (val view = holder.itemView) {
             is SelectableRow -> view.bind(row, side, touchX, touchY)
             is RowView -> view.show(row, position)
@@ -156,6 +157,8 @@ class TranscriptAdapter(
 
     companion object {
         const val SIDE = 16f
+        /** What a topic since left is drawn at (the web's `.chat-past`): plainly behind, its words still past 4.5:1 to read. */
+        private const val PAST = 0.65f
         /** How many rows either side of a bound one are laid out ahead of the scroll. */
         const val AHEAD = 12
         private const val TEXT = 0

@@ -679,6 +679,9 @@
     <string name="chat_slash_commands_effort">Ustaw, ile model ma myśleć</string>
     <string name="chat_slash_commands_status">Pokaż model, wysiłek i tryb tego czatu</string>
     <string name="chat_slash_commands_clear">Zacznij nowy czat; ten zostaje na swoim miejscu</string>
+    <string name="chat_slash_commands_clear_topic">Rozpocznij tu nowy temat; Twoje wiadomości zostają</string>
+    <string name="chat_session_memory_pending_topic">Twoja następna wiadomość rozpocznie nowy temat. Wszystko powyżej zostaje, wyblakłe.</string>
+    <string name="chat_session_memory_busy">Właśnie pracuje: poczekaj, aż skończy, albo najpierw go zatrzymaj.</string>
     <string name="chat_slash_commands_stop">Zatrzymaj trwającą turę</string>
     <string name="chat_slash_commands_usage">Pokaż wykorzystanie planu w tym czacie i kiedy się odnowi</string>
     <string name="chat_slash_commands_context">Pokaż, jak pełne jest okno kontekstu tego czatu</string>
@@ -1011,6 +1014,8 @@
     <string name="recovery_keys_none">Brak kluczy odzyskiwania na tym telefonie</string>
     <string name="recovery_keys_none_how">Zeskanuj aparatem tego telefonu kod, który komputer z Intentic OS pokazuje obok swojego klucza odzyskiwania.</string>
     <string name="recovery_keys_unreadable">Kluczy odzyskiwania zachowanych tutaj nie da się już otworzyć na tym telefonie. Zeskanuj jeszcze raz kod każdego komputera.</string>
+    <string name="chat_chat_topic_line_past_above">Powyżej przeszłe, poniżej nowe</string>
+    <string name="chat_session_memory_new_topic">Nowy temat</string>
     <string name="alerts_card_left">Jeszcze %1$s</string>
     <plurals name="alerts_missed_title">
         <item quantity="one">Minął czas %1$s alertu</item>

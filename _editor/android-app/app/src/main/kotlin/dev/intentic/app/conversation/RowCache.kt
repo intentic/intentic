@@ -149,6 +149,10 @@ class Built(
     val spans: IntArray? = null,
     /** What stands over a card's or a page's frame: the steps that led to it. */
     val lead: Built? = null,
+    /** It opens a new topic: a line stands above it, over its date. */
+    val topic: Boolean = false,
+    /** It is of a topic the conversation has left, so it is drawn faded. */
+    val past: Boolean = false,
 ) {
     /** [words] with every style on them, for a view that lays them out itself: made when one first asks. */
     val text: Spannable by lazy(styled)
@@ -268,6 +272,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val row = Built(
             if (spans == null) -1 else version, kind, text, laid.text?.let { { it } } ?: { whole(text, spans, kind, available) }, laid.pieces, laid.wides, laid.height,
             ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) spans else null, lead,
+            topic = answer != null && spanOf(answer, Spans.TOPIC) != null, past = answer != null && spanOf(answer, Spans.PAST) != null,
         )
         if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
             set.built.set(index, row)

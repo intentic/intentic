@@ -1491,6 +1491,8 @@ data class SessionFacts (
 	val landRequested: Boolean? = null,
 	/// How many files it landed that no commit holds yet, where this reader commits them.
 	val uncommitted: UInt? = null,
+	/// It is kept for good and this reader's to start a new topic in ([`Request::NewTopic`]).
+	val topics: Boolean? = null,
 	/// The loop its next turn runs on ([`LoopChoice::id`]).
 	val harness: String,
 	/// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or
@@ -2435,6 +2437,12 @@ data class RequestRenameInner (
 	val title: String
 )
 
+/// Generated type representing the anonymous struct variant `NewTopic` of the `Request` Rust enum
+@Serializable
+data class RequestNewTopicInner (
+	val agent: String
+)
+
 /// Generated type representing the anonymous struct variant `Land` of the `Request` Rust enum
 @Serializable
 data class RequestLandInner (
@@ -2901,6 +2909,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("Rename")
 	data class Rename(val content: RequestRenameInner): Request()
+	/// Has the next message of a conversation kept for good open a new topic, where this reader may (`SessionFacts.topics`): its
+	/// messages stay, and the agent is told nothing of them.
+	@Serializable
+	@SerialName("NewTopic")
+	data class NewTopic(val content: RequestNewTopicInner): Request()
 	/// Merges a conversation's work into the workspace; answered with [`Outcome::LandRefused`] when the daemon applied nothing.
 	/// `sandbox` absent means the open one; named, it lands there with nothing open (redesign area 2: a notification's Land).
 	@Serializable

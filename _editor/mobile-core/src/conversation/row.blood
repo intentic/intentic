@@ -55,6 +55,8 @@ fn render(row: mobile.wire.TranscriptRow, c: Context) -> Drawn needs { mobile.sy
     let kind: i32 = body(mut b, row, c)
     if c.receipt is .Some(r) { receipt_line(mut b, r, c) }
     if c.day is .Some(day) { b.span(0, b.at(), mobile.render.SPAN_DAY, day) }
+    if c.topic { b.span(0, b.at(), mobile.render.SPAN_TOPIC, 0) }
+    if c.past { b.span(0, b.at(), mobile.render.SPAN_PAST, 0) }
     Drawn { kind, rendered: b.finish() }
 }
 
@@ -104,10 +106,10 @@ priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
                 return KIND_ASSISTANT
             }
             if c.receipt is .None {
-                notice(mut b, row, c)
+                if !c.lined { notice(mut b, row, c) }
                 // A conversation that started fresh holds here what its fresh session was told, summary and all.
                 if has_notes(row) {
-                    b.push("\n")
+                    if !c.lined { b.push("\n") }
                     let start: i32 = b.at()
                     notes(mut b, row, c)
                     b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)

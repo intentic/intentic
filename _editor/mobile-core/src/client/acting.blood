@@ -254,6 +254,11 @@ fn rename(core: Core, agent: str, title: str, errand: mobile.net.Errand) -> mobi
     .Done
 }
 
+fn new_topic(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let _ = to_agent<std.json.Value>(core, open_sandbox(core)?, mobile.wire.NEW_TOPIC, agent, "{}", errand)?
+    .Done
+}
+
 fn first_chars(text: str, most: u64) -> str {
     let kept = ""
     let count: u64 = 0

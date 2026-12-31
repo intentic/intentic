@@ -658,6 +658,9 @@
     <string name="chat_slash_commands_effort">Régler combien le modèle réfléchit</string>
     <string name="chat_slash_commands_status">Afficher le modèle, l\'effort et le mode de ce chat</string>
     <string name="chat_slash_commands_clear">Commencer un nouveau chat ; celui-ci reste où il est</string>
+    <string name="chat_slash_commands_clear_topic">Commencer un nouveau sujet ici ; vos messages restent</string>
+    <string name="chat_session_memory_pending_topic">Votre prochain message démarre un nouveau sujet. Tout ce qui précède reste, estompé.</string>
+    <string name="chat_session_memory_busy">Il travaille en ce moment : attendez qu\'il finisse, ou arrêtez-le d\'abord.</string>
     <string name="chat_slash_commands_stop">Arrêter le tour en cours</string>
     <string name="chat_slash_commands_usage">Afficher la consommation de l\'offre pour ce chat et sa réinitialisation</string>
     <string name="chat_slash_commands_context">Afficher le remplissage de la fenêtre de contexte de ce chat</string>
@@ -978,6 +981,8 @@
     <string name="recovery_keys_none">Aucune clé de récupération sur ce téléphone</string>
     <string name="recovery_keys_none_how">Scannez avec l’appareil photo de ce téléphone le code qu’un PC sous Intentic OS affiche à côté de sa clé de récupération.</string>
     <string name="recovery_keys_unreadable">Les clés de récupération gardées ici ne peuvent plus être ouvertes sur ce téléphone. Scannez de nouveau le code de chaque PC.</string>
+    <string name="chat_chat_topic_line_past_above">Le passé au-dessus, le nouveau en dessous</string>
+    <string name="chat_session_memory_new_topic">Nouveau sujet</string>
     <string name="alerts_card_left">Encore %1$s</string>
     <plurals name="alerts_missed_title">
         <item quantity="one">Le temps s\'est écoulé pour une alerte</item>

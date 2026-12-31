@@ -116,6 +116,11 @@ pub enum Request {
         agent: str
         title: str
     }
+    /// Has the next message of a conversation kept for good open a new topic, where this reader may (`SessionFacts.topics`): its
+    /// messages stay, and the agent is told nothing of them.
+    NewTopic {
+        agent: str
+    }
     /// Merges a conversation's work into the workspace; answered with [`Outcome::LandRefused`] when the daemon applied nothing.
     /// `sandbox` absent means the open one; named, it lands there with nothing open (redesign area 2: a notification's Land).
     Land {

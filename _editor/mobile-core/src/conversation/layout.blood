@@ -86,6 +86,12 @@ struct Context {
     group: Vec<mobile.wire.TranscriptRow> = []
     /// The day it opens a turn on, where the row before it was on another ([[opens_day]]).
     day: Option<i32> = .None
+    /// It opens a new topic, and the line above it says so ([[opens_topic]]).
+    topic: bool = false
+    /// It stands above the topic the conversation is on.
+    past: bool = false
+    /// It marks a topic whose line says it already: only what the topic's session was told is left to say here.
+    lined: bool = false
     /// What a notice lets the reader do about it.
     offer: Option<Offer> = .None
     /// A prompt says who wrote it: more than one person has here.
@@ -222,9 +228,9 @@ priv fn carries_receipt(row: mobile.wire.TranscriptRow) -> bool {
 /// Where the turn holding row `index` starts and ends (exclusive).
 fn turn_of(rows: [mobile.wire.TranscriptRow], index: u64) -> (u64, u64) {
     let start: u64 = index
-    while start > 0 && !starts_turn(rows[start]) { start -= 1 }
+    while start > 0 && !opens_turn(rows, start) { start -= 1 }
     let end: u64 = index + 1
-    while end < rows.len() && !starts_turn(rows[end]) { end += 1 }
+    while end < rows.len() && !opens_turn(rows, end) { end += 1 }
     (start, end)
 }
 
@@ -238,8 +244,16 @@ fn context_of(
     jobs: [mobile.wire.AgentJob] = [],
 ) -> Context {
     let day: Option<i32> = opens_day(rows, index, settings.clock_offset)
-    let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from, day }
+    let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from, day, topic: opens_topic(rows, index) }
     let row: view mobile.wire.TranscriptRow = rows[index]
+    if marks_topic(row) && topic_start(rows, index) > 0 {
+        c.lined = true
+        // What the session was told is not said in plain words, as on the web.
+        if settings.plain || !has_notes(row) {
+            c.hidden = true
+            return c
+        }
+    }
     let (start, end) = turn_of(rows, index)
     // A report or news right after another of its family is drawn in that one's block.
     let own: Family = family(row)
@@ -310,7 +324,7 @@ pub fn row_time(row: mobile.wire.TranscriptRow) -> Option<i64> {
 /// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that says
 /// a time was on another day, or none does: a clock alone does not say which day's `15:45` it is.
 fn opens_day(rows: [mobile.wire.TranscriptRow], index: u64, offset_minutes: i32) -> Option<i32> {
-    if !starts_turn(rows[index]) { return .None }
+    if !opens_turn(rows, index) { return .None }
     let day: i64 = day_of(row_time(rows[index])?, offset_minutes)
     let at: u64 = index
     while at > 0 {

@@ -198,6 +198,7 @@ fn acting_on_agents() {
         act::UNARCHIVE,
         act::PURGE,
         act::RENAME,
+        act::NEW_TOPIC,
         act::LAND,
         act::REACT,
         act::AUTO_APPROVE,

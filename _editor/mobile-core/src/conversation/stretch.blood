@@ -152,7 +152,7 @@ fn drawn_in(rows: [mobile.wire.TranscriptRow], index: u64) -> u64 {
     if !holds_steps(rows[index]) { return index }
     let first: u64 = index
     let at: u64 = index
-    while at > 0 && !starts_turn(rows[at]) {
+    while at > 0 && !opens_turn(rows, at) {
         at -= 1
         if only_steps(rows[at]) { first = at } else if !is_aside(rows, at) { break }
     }

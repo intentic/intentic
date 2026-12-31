@@ -51,6 +51,7 @@ import dev.intentic.app.core.RequestCommandsInner
 import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
+import dev.intentic.app.core.RequestNewTopicInner
 import dev.intentic.app.core.RequestParkDraftInner
 import dev.intentic.app.core.RequestRenameInner
 import dev.intentic.app.core.RequestSessionFactsInner
@@ -1292,7 +1293,7 @@ class Composer(
             LocalCommand.CLEAR -> {
                 input.text.clear()
                 // A new agent: the sheet over the board, or this one's box emptied when it is that sheet.
-                if (!sheet) activity.startActivity(NewAgent.intent(activity))
+                if (topics) startTopic() else if (!sheet) activity.startActivity(NewAgent.intent(activity))
             }
             LocalCommand.STOP -> {
                 input.text.clear()
@@ -1324,6 +1325,17 @@ class Composer(
         }
     }
 
+    // Whether the chat is kept for good and the reader's to start a new topic in, which `/clear` then does.
+    private val topics: Boolean get() = !sheet && session?.topics == true
+
+    private fun startTopic() {
+        val here = agent ?: return
+        if (turn == true) return say(words(R.string.chat_session_memory_busy))
+        Calls.send(Request.NewTopic(RequestNewTopicInner(here))) { outcome ->
+            if (outcome is Outcome.Failed) say(outcome.content.message) else tell(words(R.string.chat_session_memory_pending_topic))
+        }
+    }
+
     private fun rename(title: String) {
         val named = agent ?: return
         input.text.clear()
@@ -1337,6 +1349,7 @@ class Composer(
     private fun offers(command: LocalCommand): Boolean = when (command) {
         LocalCommand.HELP, LocalCommand.STOP -> true
         LocalCommand.CONTEXT, LocalCommand.TODOS, LocalCommand.RENAME, LocalCommand.COPY -> !assistant && !opening && chat != null
+        LocalCommand.CLEAR -> !assistant || topics
         LocalCommand.CONFIG -> !assistant && SandboxSheet.atLeast(AppState.snapshot.openSandbox?.role, "maintainer")
         else -> !assistant
     }
@@ -1417,7 +1430,7 @@ class Composer(
             LocalCommand.MODEL -> R.string.chat_slash_commands_model
             LocalCommand.EFFORT -> R.string.chat_slash_commands_effort
             LocalCommand.STATUS -> R.string.chat_slash_commands_status
-            LocalCommand.CLEAR -> R.string.chat_slash_commands_clear
+            LocalCommand.CLEAR -> if (topics) R.string.chat_slash_commands_clear_topic else R.string.chat_slash_commands_clear
             LocalCommand.STOP -> R.string.chat_slash_commands_stop
         }.let { words(it) }
 

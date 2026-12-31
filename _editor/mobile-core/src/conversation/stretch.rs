@@ -5,6 +5,7 @@ use super::jobs::{self, Told};
 use super::layout::{folds_into_receipt, starts_turn};
 use super::row::{cut, glyph, has_notes, latest};
 use super::steps::{delegates, key, walk};
+use super::topics::opens_turn;
 use crate::wire::agents::AgentJob;
 use crate::wire::cards::CardStatus;
 use crate::wire::transcript::{
@@ -201,7 +202,7 @@ pub fn drawn_in(rows: &[TranscriptRow], index: usize) -> usize {
     }
     let mut first = index;
     for at in (0..index).rev() {
-        if starts_turn(&rows[at + 1]) {
+        if opens_turn(rows, at + 1) {
             break;
         }
         if only_steps(&rows[at]) {

@@ -7,6 +7,7 @@ use super::files::Files;
 use super::jobs::{self, Told};
 use super::notices::{self, Offer};
 use super::stretch::{self, Steps};
+use super::topics::{marks_topic, opens_topic, opens_turn, topic_start};
 use crate::render::settled::Settled;
 use crate::wire::agents::AgentJob;
 use crate::wire::transcript::{Role, Speaker, TodoItem, TranscriptRow};
@@ -87,6 +88,12 @@ pub struct Context {
     pub group: Vec<TranscriptRow>,
     /// The day it opens a turn on, where the row before it was on another ([`opens_day`]).
     pub day: Option<i32>,
+    /// It opens a new topic, and the line above it says so ([`opens_topic`]).
+    pub topic: bool,
+    /// It stands above the topic the conversation is on.
+    pub past: bool,
+    /// It marks a topic whose line says it already: only what the topic's session was told is left to say here.
+    pub lined: bool,
     /// What a notice lets the reader do about it.
     pub offer: Option<Offer>,
     /// A prompt says who wrote it: more than one person has here.
@@ -304,10 +311,10 @@ fn receipt_holder(rows: &[TranscriptRow], start: usize, end: usize) -> Option<us
 pub fn turn_of(rows: &[TranscriptRow], index: usize) -> (usize, usize) {
     let start = (0..=index.min(rows.len().saturating_sub(1)))
         .rev()
-        .find(|&at| starts_turn(&rows[at]))
+        .find(|&at| opens_turn(rows, at))
         .unwrap_or(0);
     let end = (index + 1..rows.len())
-        .find(|&at| starts_turn(&rows[at]))
+        .find(|&at| opens_turn(rows, at))
         .unwrap_or(rows.len());
     (start, end)
 }
@@ -334,6 +341,15 @@ pub fn context(
         return context;
     };
     context.day = opens_day(rows, index, context.clock_offset);
+    context.topic = opens_topic(rows, index);
+    if marks_topic(row) && topic_start(rows, index) > 0 {
+        context.lined = true;
+        // What the session was told is not said in plain words, as on the web.
+        if context.plain || !super::row::has_notes(row) {
+            context.hidden = true;
+            return context;
+        }
+    }
     let (start, end) = turn_of(rows, index);
     // A report or news right after another of its family is drawn in that one's block.
     let family = family(row);
@@ -430,7 +446,7 @@ pub fn row_time(row: &TranscriptRow) -> Option<i64> {
 /// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that
 /// says a time was on another day, or none does: a clock alone does not say which day's `15:45` it is.
 fn opens_day(rows: &[TranscriptRow], index: usize, offset_minutes: i32) -> Option<i32> {
-    let row = rows.get(index).filter(|row| starts_turn(row))?;
+    let row = rows.get(index).filter(|_| opens_turn(rows, index))?;
     let day = super::row::day_of(row_time(row)?, offset_minutes);
     let before = rows[..index]
         .iter()

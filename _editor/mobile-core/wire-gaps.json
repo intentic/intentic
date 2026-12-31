@@ -8,8 +8,6 @@
     "AgentSummary.commits": "Said on the card by the page's own words (`NativeFace`, agentFace.ts).",
     "AgentSummary.delivery": "Said on the card by the page's own words (`NativeFace`, agentFace.ts).",
     "AgentSummary.freshPending": "The assistant's memory is the web's Home page.",
-    "AgentSummary.home": "The app knows the assistant's conversation from its own access.",
-    "AgentSummary.longLived": "How a long-lived chat's memory starts over is the web's chat, as `freshPending` is.",
     "AgentSummary.inputTokens": "Totals stand in the web's usage pages, which the app opens.",
     "AgentSummary.keepWarm": "Kept warm, and shown so, on the web's page of the conversation.",
     "AgentSummary.landedMessage": "The commit's words are written in the web's changes, which the app opens to commit.",

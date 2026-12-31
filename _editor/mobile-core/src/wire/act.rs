@@ -531,6 +531,8 @@ pub const UNARCHIVE: Endpoint = Endpoint::post("/agents/unarchive");
 pub const PURGE: Endpoint = Endpoint::post("/agents/purge");
 /// [`AgentRename`] in, the card out.
 pub const RENAME: Endpoint = Endpoint::post("/agents/{id}/rename");
+/// Has a long-lived conversation's next message open a new topic: [`AgentId`] in.
+pub const NEW_TOPIC: Endpoint = Endpoint::post("/agents/{id}/topic");
 /// Merges a conversation's work into the workspace: [`AgentLand`] in, [`LandResult`] out.
 pub const LAND: Endpoint = Endpoint::post("/agents/{id}/land");
 /// [`AgentReact`] in, the card out.

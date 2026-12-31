@@ -85,6 +85,8 @@ pub struct Conversation {
     watches: Vec<str> = []
     /// More than one person wrote in it, so each prompt says whose it is.
     several: bool = false
+    /// The row the topic it is on begins at ([[topic_now]]).
+    topic: u64 = 0
     /// Where the sandbox keeps its notes, once it was asked.
     note_folders: Option<Vec<str>> = .None
     turn: TurnHeard = TurnHeard {}
@@ -175,6 +177,7 @@ fn Conversation.context(c: Conversation, index: u64) -> Context {
     let context: Context = context_of(c.rows[..], index, c.slots[index].pressed, live_from, c.settings, c.jobs[..])
     context.offer = offered(c.rows[..], index, c.live, c.watches)
     context.named = c.several
+    context.past = index < c.topic
     context.notes = notes_among(context.files.markdown, c.note_folders ?? [])
     context
 }
@@ -197,6 +200,11 @@ pub fn Conversation.fold(mut c: Conversation, index: u64, part: u32) -> Option<C
 pub fn Conversation.set(mut c: Conversation, settings: Settings) -> Option<Change> {
     if c.settings == settings { return .None }
     c.settings = settings
+    c.redraw()
+}
+
+/// Every row drawn again, keeping what was opened in it.
+priv fn Conversation.redraw(mut c: Conversation) -> Option<Change> {
     for index in 0..c.rows.len() { let _ = c.changed(index) }
     if c.rows.len() > 0 { .Some(.Changed { at: 0, count: c.rows.len() }) } else { .None }
 }
@@ -228,6 +236,7 @@ pub fn Conversation.reset(mut c: Conversation, move page: mobile.wire.AgentTrans
     c.run = .None
     c.live = false
     c.several = several_wrote(c.rows[..])
+    c.topic = topic_now(c.rows[..])
     .Reset
 }
 
@@ -277,6 +286,7 @@ pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTra
     if end - start > both && holds_steps(c.rows[last]) && !drawn.contains(last) { drawn.push(last) }
     for at in drawn { if !moved.contains(at) && c.changed(at) is .Some(change) { changes.push(change) } }
     c.names(mut changes)
+    c.topics(mut changes)
     changes
 }
 
@@ -559,12 +569,14 @@ pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTrans
     c.slots = slots
     c.from = page.from
     c.more = page.more
+    if c.topic > 0 { c.topic += count }
     if c.run is .Some(run) {
         let (start, held): (u64, u64) = (run.start, run.rows)
         c.move_run(start + count, held)
     }
     changes.push(.Inserted { at: 0, count })
     c.names(mut changes)
+    c.topics(mut changes)
     if count == 0 || count == c.rows.len() { return changes }
     if c.changed(count) is .Some(change) { changes.push(change) }
     // News may now stand on the row above that started its job.
@@ -636,6 +648,7 @@ pub fn Conversation.attached(mut c: Conversation, move name: str, move rows: Vec
         break
     }
     c.names(mut changes)
+    c.topics(mut changes)
     changes
 }
 
@@ -656,6 +669,14 @@ priv fn Conversation.names(mut c: Conversation, mut changes: Vec<Change>) {
     if several == c.several { return }
     c.several = several
     for at in 0..c.rows.len() { if author_of(c.rows[at]) is .Some(_) && c.changed(at) is .Some(change) { changes.push(change) } }
+}
+
+/// Every row, where the topic the conversation is on now begins at another: those above it are past, and its line says so.
+priv fn Conversation.topics(mut c: Conversation, mut changes: Vec<Change>) {
+    let now: u64 = topic_now(c.rows[..])
+    if now == c.topic { return }
+    c.topic = now
+    if c.redraw() is .Some(change) { changes.push(change) }
 }
 
 /// The row above the run at `start` that draws the run's first steps with its own, where one does: drawn again.
@@ -705,6 +726,7 @@ pub fn Conversation.apply(mut c: Conversation, move patch: mobile.wire.Transcrip
     // What else the change moved: the rows of its turn that read it.
     for other in dependents(c.rows[..], at) { if c.changed(other) is .Some(moved) { changes.push(moved) } }
     c.names(mut changes)
+    c.topics(mut changes)
     changes
 }
 

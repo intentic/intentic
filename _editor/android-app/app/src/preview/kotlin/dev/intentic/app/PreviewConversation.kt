@@ -101,6 +101,7 @@ internal const val FIXTURE = "soft-deletes.json"
  * account `studio`: `--es account work` (or `lab`, signed out) puts it on another, and `none` on none, which leaves it to the sandbox.
  * `--es stands server` (or `several`, `watch`, `child`, `asked`, `committing`, `runner`, `requested`) is what the strips over the
  * composer say of it, and `--es role collaborator` who reads it.
+ * `--ez topics true` makes it a chat kept for good, where `/clear` starts a new topic.
  * `--es mode hands-off` (or `unsaid`) is how the sandbox runs: how it lands finished work ([PreviewStage.defaults]) and the
  * words it says it in. `--es alert open` (or `late`, `failed`, `missed`) has an agent's alert stand over it ([PreviewFrame]).
  */
@@ -266,7 +267,7 @@ class PreviewConversation : ConversationActivity() {
             asksToRead = if (stands == "asked") listOf("Bo Lindqvist", "cy@example.com") else emptyList(),
             uncommitted = 3u.takeIf { stands == "committing" }, landRequested = stands == "requested",
             wayOut = WayOut(workspace = false, repeats = 1u, runner = "gpu-box").takeIf { stands == "runner" },
-            left = left, secrets = true,
+            left = left, secrets = true, topics = intent.getBooleanExtra("topics", false),
             keptSeparate = state == SEPARATE, editsInWay = false, press = intent.getStringExtra("press")?.let(::press), harness = "native",
             cameFrom = CameFromKind.entries.firstOrNull { it.name.equals(intent.getStringExtra("from"), ignoreCase = true) }?.let { CameFrom(agent = "source", kind = it, title = "Rename the billing module", gone = false) },
             elsewhere = if (!intent.getBooleanExtra("elsewhere", false)) emptyList() else listOf(

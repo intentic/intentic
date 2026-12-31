@@ -637,6 +637,9 @@
     <string name="chat_slash_commands_effort">Festlegen, wie viel das Modell nachdenkt</string>
     <string name="chat_slash_commands_status">Modell, Aufwand und Modus dieses Chats anzeigen</string>
     <string name="chat_slash_commands_clear">Einen neuen Chat beginnen; dieser bleibt, wo er ist</string>
+    <string name="chat_slash_commands_clear_topic">Hier ein neues Thema beginnen; Ihre Nachrichten bleiben</string>
+    <string name="chat_session_memory_pending_topic">Ihre nächste Nachricht beginnt ein neues Thema. Alles darüber bleibt, verblasst.</string>
+    <string name="chat_session_memory_busy">Hier wird gerade gearbeitet: Warten Sie, bis das fertig ist, oder stoppen Sie es zuerst.</string>
     <string name="chat_slash_commands_stop">Den laufenden Zug stoppen</string>
     <string name="chat_slash_commands_usage">Den Tarifverbrauch dieses Chats anzeigen und wann er zurückgesetzt wird</string>
     <string name="chat_slash_commands_context">Anzeigen, wie voll das Kontextfenster dieses Chats ist</string>
@@ -945,6 +948,8 @@
     <string name="recovery_keys_none">Keine Wiederherstellungsschlüssel auf diesem Handy</string>
     <string name="recovery_keys_none_how">Scannen Sie den Code, den ein PC mit Intentic OS neben seinem Wiederherstellungsschlüssel zeigt, mit der Kamera dieses Handys.</string>
     <string name="recovery_keys_unreadable">Die hier aufbewahrten Wiederherstellungsschlüssel lassen sich auf diesem Handy nicht mehr öffnen. Scannen Sie den Code jedes PCs noch einmal.</string>
+    <string name="chat_chat_topic_line_past_above">Oben Vergangenes, unten Neues</string>
+    <string name="chat_session_memory_new_topic">Neues Thema</string>
     <string name="alerts_card_left">Noch %1$s</string>
     <plurals name="alerts_missed_title">
         <item quantity="one">Für einen Alarm lief die Zeit ab</item>

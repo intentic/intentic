@@ -637,6 +637,9 @@
     <string name="chat_slash_commands_effort">Set how much the model thinks</string>
     <string name="chat_slash_commands_status">Show this chat\'s model, effort and mode</string>
     <string name="chat_slash_commands_clear">Start a new chat; this one stays where it is</string>
+    <string name="chat_slash_commands_clear_topic">Start a new topic here; your messages stay</string>
+    <string name="chat_session_memory_pending_topic">Your next message starts a new topic. Everything above stays, faded.</string>
+    <string name="chat_session_memory_busy">It\'s working right now: wait for it to finish, or stop it first.</string>
     <string name="chat_slash_commands_stop">Stop the running turn</string>
     <string name="chat_slash_commands_usage">Show this chat\'s plan usage and when it resets</string>
     <string name="chat_slash_commands_context">Show how full this chat\'s context window is</string>
@@ -945,6 +948,8 @@
     <string name="recovery_keys_none">No recovery keys on this phone</string>
     <string name="recovery_keys_none_how">Scan the code an Intentic OS PC shows beside its recovery key with this phone\'s camera.</string>
     <string name="recovery_keys_unreadable">The recovery keys kept here can no longer be opened on this phone. Scan the code on each PC again.</string>
+    <string name="chat_chat_topic_line_past_above">Past above, new below</string>
+    <string name="chat_session_memory_new_topic">New topic</string>
     <string name="alerts_card_left">%1$s left</string>
     <plurals name="alerts_missed_title">
         <item quantity="one">Time ran out on an alert</item>

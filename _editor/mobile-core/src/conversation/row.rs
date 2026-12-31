@@ -14,8 +14,8 @@ use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
     ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_BOLD, SPAN_DAY, SPAN_INDENT, SPAN_LEAD,
-    SPAN_MONO, SPAN_PRESS, SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, SPAN_TONE, TONE_MUTED,
-    TONE_SUBTLE, press,
+    SPAN_MONO, SPAN_PAST, SPAN_PRESS, SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, SPAN_TONE,
+    SPAN_TOPIC, TONE_MUTED, TONE_SUBTLE, press,
 };
 use crate::wire::cards::{CardKind, CardStatus};
 use crate::wire::transcript::{Role, Speaker, TranscriptRow};
@@ -199,10 +199,14 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
             }
             Role::Notice => {
                 if context.receipt.is_none() {
-                    notices::notice(&mut builder, row, context);
+                    if !context.lined {
+                        notices::notice(&mut builder, row, context);
+                    }
                     // A conversation that started fresh holds here what its fresh session was told, summary and all.
                     if has_notes(row) {
-                        builder.push("\n");
+                        if !context.lined {
+                            builder.push("\n");
+                        }
                         let start = builder.utf16();
                         notes(&mut builder, row, context);
                         builder.span(start, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
@@ -223,6 +227,12 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
     }
     if let Some(day) = context.day {
         builder.span(0, builder.utf16(), SPAN_DAY, day);
+    }
+    if context.topic {
+        builder.span(0, builder.utf16(), SPAN_TOPIC, 0);
+    }
+    if context.past {
+        builder.span(0, builder.utf16(), SPAN_PAST, 0);
     }
     (kind, builder.finish())
 }

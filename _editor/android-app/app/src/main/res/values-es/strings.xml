@@ -658,6 +658,9 @@
     <string name="chat_slash_commands_effort">Ajustar cuánto piensa el modelo</string>
     <string name="chat_slash_commands_status">Ver el modelo, el esfuerzo y el modo de este chat</string>
     <string name="chat_slash_commands_clear">Empezar un chat nuevo; este se queda donde está</string>
+    <string name="chat_slash_commands_clear_topic">Empezar un tema nuevo aquí; tus mensajes se quedan</string>
+    <string name="chat_session_memory_pending_topic">Tu próximo mensaje empieza un tema nuevo. Todo lo anterior se queda, atenuado.</string>
+    <string name="chat_session_memory_busy">Está trabajando ahora: espera a que termine o detenlo primero.</string>
     <string name="chat_slash_commands_stop">Detener el turno en curso</string>
     <string name="chat_slash_commands_usage">Ver el uso del plan de este chat y cuándo se renueva</string>
     <string name="chat_slash_commands_context">Ver cuánto ocupa la ventana de contexto de este chat</string>
@@ -978,6 +981,8 @@
     <string name="recovery_keys_none">No hay claves de recuperación en este móvil</string>
     <string name="recovery_keys_none_how">Escanea con la cámara de este móvil el código que un PC con Intentic OS muestra junto a su clave de recuperación.</string>
     <string name="recovery_keys_unreadable">Las claves de recuperación guardadas aquí ya no se pueden abrir en este móvil. Vuelve a escanear el código de cada PC.</string>
+    <string name="chat_chat_topic_line_past_above">Arriba lo pasado, abajo lo nuevo</string>
+    <string name="chat_session_memory_new_topic">Tema nuevo</string>
     <string name="alerts_card_left">Quedan %1$s</string>
     <plurals name="alerts_missed_title">
         <item quantity="one">Se acabó el tiempo de una alerta</item>

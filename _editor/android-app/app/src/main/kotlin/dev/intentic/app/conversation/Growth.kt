@@ -50,9 +50,10 @@ object Growth {
     private fun next(spans: IntArray, from: Int): Int {
         var at = from
         while (at + QUAD <= spans.size) {
-            val kind = spans[at + 2]
-            if (kind != Spans.PRESS && kind != Spans.DAY && kind != Spans.SAID) return at
-            at += QUAD
+            when (spans[at + 2]) {
+                Spans.PRESS, Spans.DAY, Spans.SAID, Spans.TOPIC, Spans.PAST -> at += QUAD
+                else -> return at
+            }
         }
         return spans.size
     }

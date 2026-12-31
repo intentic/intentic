@@ -593,6 +593,9 @@ chat.slashCommands.model
 chat.slashCommands.effort
 chat.slashCommands.status
 chat.slashCommands.clear
+chat.slashCommands.clearTopic
+chat.sessionMemory.pendingTopic
+chat.sessionMemory.busy
 chat.slashCommands.stop
 chat.slashCommands.usage
 chat.slashCommands.context
@@ -910,6 +913,10 @@ recoveryKeys.scanAgain
 recoveryKeys.none
 recoveryKeys.noneHow
 recoveryKeys.unreadable
+
+# The line over a new topic in the transcript (conversation/RowLook.kt).
+chat.chatTopicLine.pastAbove
+chat.sessionMemory.newTopic
 
 # An agent's alert over the app's own screens (shell/AlertDesk.kt).
 alerts.card.left

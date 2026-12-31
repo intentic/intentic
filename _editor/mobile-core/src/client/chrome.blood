@@ -51,10 +51,18 @@ pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary],
         sealed: if summary.seal is .Some(seal) { seal.sealed is .Some(_) } else { false }
         asks_to_read: asks_to_read(summary)
         land_requested: summary.land_requested is .Some(_)
+        topics: takes_topics(summary, reader)
         harness: loop_word(match summary.picked { .Some(picked) => picked.harness.clone(), .None => summary.harness.clone() })
         thinking: if stays(summary) { summary.thinking } else { .None }
         fast: if stays(summary) { summary.fast } else { .None }
     }
+}
+
+/// Whether the reader may start a new topic in it (the web's `takesTopics`): it is kept for good, and no home of somebody else's.
+priv fn takes_topics(summary: mobile.wire.AgentSummary, reader: Option<str>) -> bool {
+    if summary.long_lived != .Some(true) { return false }
+    if summary.home != .Some(true) { return true }
+    if reader is .Some(reader) && summary.started_by is .Some(starter) { same(starter, reader) } else { true }
 }
 
 /// A command it left running. What a server serves is opened in the web's preview; one on a runner is forwarded here first, which its

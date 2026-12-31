@@ -70,6 +70,10 @@ object Spans {
     const val HANG = 28
     /** What a card's or a page's row says over its frame: the steps that led to it, and the newline after them the frame's. */
     const val LEAD = 29
+    /** The row opens a new topic: a line is drawn above it, over its date. */
+    const val TOPIC = 30
+    /** The row is of a topic the conversation has left: drawn faded. */
+    const val PAST = 31
 
     // What a press does.
     /** Opens or folds part `value` of the row: Request.Fold. */
