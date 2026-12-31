@@ -1,4 +1,4 @@
-import { type Box, lightFor } from "../boardLight";
+import { type Box, lightFor, lightOn } from "../../../../../skins/lightFor";
 
 // Pins where the Sunset skin's picture is lit: in the widest gap the cards leave over its horizon, as strongly as that gap
 // is open, held where it is while the board shifts a little.
@@ -36,5 +36,11 @@ describe(`the light behind the board`, () => {
 
     it(`has nowhere to stand on a board that shows none of the horizon`, () => {
         expect(lightFor({ ...BOARD, bottom: 200 }, [], SCREEN)).toBeUndefined();
+    });
+
+    it(`is drawn on a picture the window sits inside, and is itself where the picture is the window`, () => {
+        const light = lightFor(BOARD, [], SCREEN)!;
+        expect(lightOn(light, { x: 0, y: 0 })).toBe(light);
+        expect(lightOn(light, { x: 300, y: 143 })).toEqual({ ...light, x: light.x + 300, y: light.y + 143 });
     });
 });

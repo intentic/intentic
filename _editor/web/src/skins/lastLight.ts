@@ -19,3 +19,6 @@ export const lightStyle = ({ x, y, reach, strength }: Light): CSSProperties => (
 /** The light the agents board was last seen in (features/agents/board/BoardLight.vue), for a ground painted as the board's
  *  own to stand in (LastLight.vue). */
 export const lastLight = shallowRef<Light>();
+
+/** Sunset's own picture, the one the light above is let through over. */
+export const duskWorn = (skin: string | undefined, wallpaper: string | undefined): boolean => skin === `sanctum-sunset` && wallpaper === `sunset`;

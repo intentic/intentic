@@ -14,11 +14,21 @@ import { focusComposer } from "../../models/conversations/tabs/useChat-tabs";
 import { desktopAssistant } from "../../models/home/desktopAssistant";
 import { homeConversation } from "../../models/home/homeChat";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
+import DuskLight from "../../skins/DuskLight.vue";
+import { duskWorn } from "../../skins/lastLight";
+import { useSkin } from "../../skins/useSkin";
+import { useWallpaper } from "../../skins/useWallpaper";
 import MasterHomeView from "./MasterHomeView.vue";
+import { ROOM_PLATES } from "./room/roomPlates";
 
 const route = useRoute();
 const router = useRouter();
 const sandbox = useSandbox();
+const { skin } = useSkin();
+const { wallpaper } = useWallpaper();
+// The picture at rest, lit where the box and its cards leave the horizon open (skins/DuskLight.vue). The strip beside this
+// page draws the same picture at rest while this one is on it.
+const sun = computed(() => duskWorn(skin.value, wallpaper.value));
 
 /* WHOSE IT IS. The app always opens the one this PC came with. */
 const listed = computed(() => switchableSandboxes(sandbox.sandboxes.value));
@@ -88,7 +98,9 @@ const onKey = (event: KeyboardEvent): void => {
 
 <template>
     <div class="assistant-alone relative h-full min-h-0 overflow-hidden" data-assistant-alone @keydown="onKey">
-        <div class="os-desktop os-desktop-part absolute" :style="picture" aria-hidden="true"></div>
+        <div class="os-desktop os-desktop-part absolute" :style="picture" aria-hidden="true">
+            <DuskLight v-if="sun" :plates="ROOM_PLATES" :remember="false" part within=".assistant-alone" />
+        </div>
         <MasterHomeView v-if="!isOnItsWay" class="relative" />
     </div>
 </template>

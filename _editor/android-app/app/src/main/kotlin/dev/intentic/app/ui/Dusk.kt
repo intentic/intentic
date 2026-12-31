@@ -202,7 +202,7 @@ class Dusk(private val ui: Ui, private val host: View) : Drawable() {
         const val WELL = 158.4f
         const val WELL_MIDDLE = 3.25f / 9f
 
-        // The pool (sunset.css `.board-light`, boardLight.ts): how far it reaches, how flat it lies, and its light by the way out.
+        // The pool (sunset.css `.board-light`, the web's skins/lightFor.ts): how far it reaches, how flat it lies, and its light by the way out.
         const val REACH = 0.85f
         const val REACH_LEAST = 420f
         const val REACH_MOST = 1_100f
@@ -244,7 +244,7 @@ class Pool(val y: Float, val strength: Float) {
         private const val BUSY = 0.4f
 
         /**
-         * The light for a window [width] by [height] with [plates] on it (their tops and feet): the web's boardLight.ts for
+         * The light for a window [width] by [height] with [plates] on it (their tops and feet): the web's skins/lightFor.ts for
          * a board of one column, where a card is as wide as the window and only how far down it is matters.
          */
         fun between(plates: List<Pair<Float, Float>>, width: Float, height: Float): Pool {

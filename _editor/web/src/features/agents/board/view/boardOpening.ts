@@ -1,5 +1,5 @@
 import { useLoadingReveal } from "@intentic/ui/loading-reveal";
-import { computed, type InjectionKey, nextTick, onBeforeUnmount, type Ref, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, type Ref, ref, shallowRef, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import { type LaneFillsHost, useLaneFills } from "./laneFill";
 import type { LaneGroup } from "./laneGroups";
@@ -21,8 +21,7 @@ import type { LaneGroup } from "./laneGroups";
 // A ROSTER STILL ON ITS WAY keeps the cover on for the moment an answer may yet take, then gives way to the lanes'
 // placeholders. The cards take their places in one frame, with no second cover over what the reader is already looking at.
 
-/** Whether the cover stands: the page's own (Agents.vue), handed down so that lifting it redraws neither page nor board. */
-export const BOARD_COVER: InjectionKey<Ref<boolean>> = Symbol(`board cover`);
+export { BOARD_COVER } from "./boardCoverKey";
 
 // A board of this many cards or fewer is drawn whole.
 const WHOLE = 4;

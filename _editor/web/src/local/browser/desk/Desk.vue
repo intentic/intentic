@@ -14,11 +14,12 @@ const { roster } = defineProps<{ roster: LocalBrowserRoster | undefined }>();
 
 const desk = useDeskHere();
 // While anything hangs over the desktop the assistant is under this page, and seen through what is left free for it.
+// While it is on the picture, this strip of it is the one at rest, as the assistant's page draws its own part (sunset.css).
 const isLaid = computed(() => desk?.room.value?.laid === true);
 </script>
 
 <template>
-    <div class="desk absolute inset-0 flex flex-col overflow-hidden" data-desk>
+    <div class="desk absolute inset-0 flex flex-col overflow-hidden" data-desk :data-room="isLaid ? `` : undefined">
         <div class="os-desktop absolute inset-x-0 bottom-0" :class="isLaid ? `h-(--desk-row)` : `top-0`" aria-hidden="true"></div>
         <DeskRoom class="picture-words relative" :roster="roster" />
         <DeskRow class="picture-words relative h-(--desk-row) shrink-0 px-4 pt-3" :roster="roster" @leave="desk?.does(`keys`)" />

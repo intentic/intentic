@@ -184,24 +184,31 @@
 }
 
 /* ITS OWN PICTURE is Sunset's landscape without the sun, in two cuts that line up (wallpaper-art.mjs): at rest, dark and
-   nearly drained of orange, and lit. The one at rest is the board's wallpaper. The lit one lies over it in a single soft
-   pool where the cards leave room (BoardLight.vue), so a full board is read over something calm and an empty one glows
-   (2026-12-26, the owner: the bright sunset was competing with the cards). */
+   nearly drained of orange, and lit. The one at rest is the board's wallpaper, and the assistant's. The lit one lies over
+   it in a single soft pool where the cards, or the assistant's box, leave room (DuskLight.vue), so a full page is read
+   over something calm and an empty one glows (2026-12-26, the owner: the bright sunset was competing with the cards). */
 [data-skin="sanctum-sunset"][data-wallpaper="sunset"] {
-    --wallpaper-art: url("/assets/wallpaper/dusk-rest-1600.avif");
+    --dusk-rest: url("/assets/wallpaper/dusk-rest-1600.avif");
+    --wallpaper-art: var(--dusk-rest);
     --wallpaper-ground: linear-gradient(#04182f, #2b2336, #0a1c36);
     --wallpaper-veil: rgb(0 0 0 / 0.1);
     --dusk-lit: url("/assets/wallpaper/dusk-lit-1600.avif");
 }
 @media (max-width: 40rem) and (max-resolution: 1.5dppx) {
     [data-skin="sanctum-sunset"][data-wallpaper="sunset"] {
-        --wallpaper-art: url("/assets/wallpaper/dusk-rest-900.avif");
+        --dusk-rest: url("/assets/wallpaper/dusk-rest-900.avif");
         --dusk-lit: url("/assets/wallpaper/dusk-lit-900.avif");
     }
 }
-/* The picture alone has nothing on it to read (wallpapers.css). */
-[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .os-desktop {
+/* The picture alone has nothing on it to read, so it wears the lit cut whole (wallpapers.css `.os-desktop`). The
+   assistant's page is a piece of that picture with the box on it, so its piece stays the one at rest and the light above
+   is let through it, and the strip of picture beside the assistant does too: the two are one picture. The piece sets the
+   rest cut on itself: it can sit inside a picture that is lit whole, and a custom property inherits. */
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .os-desktop:not(.os-desktop-part) {
     --wallpaper-art: var(--dusk-lit);
+}
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] :is(.os-desktop-part, [data-room] .os-desktop, [data-room-over].os-desktop) {
+    --wallpaper-art: var(--dusk-rest);
 }
 .board-light {
     position: absolute;
@@ -223,6 +230,11 @@
     -webkit-mask-image: var(--light-pool);
     mask-image: var(--light-pool);
     transition: opacity 1.8s ease-in-out;
+}
+/* A piece of a larger picture (the assistant on Intentic OS): the piece is already placed, and fixed would pin the lit
+   copy to this window instead of to that picture. */
+.board-light-part {
+    background-attachment: scroll;
 }
 
 /* Session cards and panels of rows keep their state colours on solid slate. Usage left, a raised card's child tray and the off-board search list (`[data-beyond]`) share the glass below. */

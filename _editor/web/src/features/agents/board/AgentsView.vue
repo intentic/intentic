@@ -100,6 +100,7 @@ import { useBoardBar } from "./view/boardBar";
 import { useBoardSearch } from "./view/boardSearch";
 import { useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
+import { duskWorn } from "../../../skins/lastLight";
 import { useSkin } from "../../../skins/useSkin";
 import { useWallpaper } from "../../../skins/useWallpaper";
 // Kanban across Attention/Active/Finished, pure projections of laneOf; a drop runs the action that causes a lane change
@@ -308,7 +309,7 @@ const { wallpaper } = useWallpaper();
 const papered = computed(() => wallpaper.value !== `none`);
 // The Sunset skin lights its own picture (sunset.css). Not on a phone, whose cards cover all of it.
 const { skin } = useSkin();
-const lit = computed(() => skin.value === `sanctum-sunset` && wallpaper.value === `sunset` && !mobile.value);
+const lit = computed(() => duskWorn(skin.value, wallpaper.value) && !mobile.value);
 useAttentionAsk({
     board: boardEl,
     filtering,

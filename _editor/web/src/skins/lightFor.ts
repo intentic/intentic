@@ -1,7 +1,7 @@
-// WHERE THE DUSK IS LIT behind a board of cards (BoardLight.vue). The Sunset skin's picture lies there with its light gone
-// down, so a full board is read over something dark and even, and its lit copy comes through in one soft pool, only where
-// the cards leave the horizon open: the more of it is open, there and over the whole board, the stronger. Nothing here is a state of the work.
-import type { Light } from "../../../../skins/lastLight";
+// WHERE THE DUSK IS LIT (DuskLight.vue). The Sunset skin's picture lies there with its light gone down, so a full page is
+// read over something dark and even, and its lit copy comes through in one soft pool, only where what stands on it leaves
+// the horizon open: the more of it is open, there and over the whole of it, the stronger. Nothing here is a state of the work.
+import type { Light } from "./lastLight";
 
 export interface Box {
     readonly left: number;
@@ -18,7 +18,7 @@ const BAND = { top: 0.46, bottom: 0.86 };
 // Openness at which the light starts to show and at which it is full.
 const FAINT = 0.12;
 const FULL = 0.62;
-// What a light at its brightest keeps of itself on a board covered everywhere else: a glow, with work standing round it.
+// What a light at its brightest keeps of itself on a page covered everywhere else: a glow, with work standing round it.
 const BUSY = 0.4;
 // A light stays as it is until somewhere else is this much more open, or its room has grown or shrunk by this share, so
 // one card coming or going never moves it.
@@ -32,14 +32,14 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 const smooth = (value: number): number => value * value * (3 - 2 * value);
 
 // Where the band stands in a window the 16:9 picture covers from its middle, as the board draws it (wallpapers.css).
-const bandIn = (screen: { readonly width: number; readonly height: number }): { readonly top: number; readonly bottom: number } => {
+const bandIn = (screen: { readonly width: number; readonly height: number }) => {
     const tall = Math.max(screen.height, (screen.width * 9) / 16);
     const top = (screen.height - tall) / 2;
     return { top: top + tall * BAND.top, bottom: top + tall * BAND.bottom };
 };
 
 // What the plates leave of `from`–`to` at `x`: how much, and the middle of it.
-const openAt = (x: number, from: number, to: number, plates: readonly Box[]): { readonly open: number; readonly middle: number } => {
+const openAt = (x: number, from: number, to: number, plates: readonly Box[]) => {
     const over = plates.filter((plate) => plate.left < x && plate.right > x && plate.bottom > from && plate.top < to).toSorted((a, b) => a.top - b.top);
     let at = from;
     let open = 0;
@@ -67,7 +67,7 @@ const roomAround = (at: number, columns: readonly { readonly open: number }[]): 
     return to - from + 1;
 };
 
-/** The light for a board standing at `board` in the window with `plates` on it, `now` being the one it has. */
+/** The light for a page standing at `board` in the window with `plates` on it, `now` being the one it has. */
 export const lightFor = (
     board: Box,
     plates: readonly Box[],
@@ -83,7 +83,7 @@ export const lightFor = (
     }
     const columns = Array.from({ length: count }, (_, at) => openAt(board.left + (at + 0.5) * COLUMN, from, to, plates));
     const near = Math.round(AROUND / COLUMN);
-    // Averaged over what stands around it. Past the board's edge is not open, so the light keeps off the rail and the chat.
+    // Averaged over what stands around it. Past the page's edge is not open, so the light keeps off the rail and the chat.
     const spots = columns.map((_, at) => {
         const around = columns.slice(Math.max(0, at - near), at + near + 1);
         const open = around.reduce((sum, column) => sum + column.open, 0);
@@ -113,3 +113,8 @@ export const lightFor = (
     }
     return { x: (chosen + 0.5) * COLUMN, y: spots[chosen]!.middle - board.top, reach, strength: strengthAt(chosen) };
 };
+
+/** `light`, worked out for one window, drawn on a picture that window's corner sits `by` pixels into. The same light where
+ *  the picture is the window. */
+export const lightOn = (light: Light, by: { readonly x: number; readonly y: number }): Light =>
+    by.x === 0 && by.y === 0 ? light : { ...light, x: light.x + by.x, y: light.y + by.y };
