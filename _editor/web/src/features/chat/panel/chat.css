@@ -786,11 +786,14 @@
 /* A BAND SAYS THE TIME IN ITS DOTS (ChatSpineWash), at rest or while its row is asked (tellTimes.ts): they part and stand on
    either side of it, so nothing is laid over them. The band keeps its height and the seam keeps its own: the figures are
    taller than a quiet band, and stand in the gap above and below it. */
-.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told])) {
+.chat-spine-wash.chat-spine-wash-marked,
+.chat-spine-wash:has(> [data-told]) {
     background: none;
 }
-.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told]))::before,
-.chat-spine-wash:is(.chat-spine-wash-marked, :has(> [data-told]))::after {
+.chat-spine-wash.chat-spine-wash-marked::before,
+.chat-spine-wash.chat-spine-wash-marked::after,
+.chat-spine-wash:has(> [data-told])::before,
+.chat-spine-wash:has(> [data-told])::after {
     content: "";
     flex: 1;
     height: 100%;
