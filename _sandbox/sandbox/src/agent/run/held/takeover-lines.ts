@@ -1,6 +1,8 @@
+import { isAskedAgain, UNKNOWN_OUTCOME } from "./asked-again.js";
+import type { HeldLines, TakeoverPorts } from "./held-engine.js";
 import { messageIn, type SaidLine, stamped, typeOf } from "./said-lines.js";
 
-// WHAT PASSES BETWEEN A RUNNING CLI AND AN SDK THAT DID NOT START IT. A daemon taking an agent over opens a query as it
+// WHAT PASSES BETWEEN A RUNNING CLAUDE CODE AND AN SDK THAT DID NOT START IT (held-engine.ts). A daemon taking an agent over opens a query as it
 // always does, and the SDK believes it is starting a CLI. Everything the agent has said is played to it from the first
 // byte, so it and what folds its messages stand where the daemon before stood, and the two sides' own requests are told
 // apart here:
@@ -11,16 +13,8 @@ import { messageIn, type SaidLine, stamped, typeOf } from "./said-lines.js";
 // - The CLI's answers to requests of an earlier daemon go nowhere.
 // - The CLI's own requests (may I run this tool, run this hook, call this in-process tool) that were answered go nowhere;
 //   one still waiting is asked again, once everything said before it has been handled.
-// - A call to an in-process tool that was running may have done its work. One that only asks or shows is made again; any
-//   other is answered that nobody knows, and the agent looks.
+// - A call to an in-process tool that was running may have done its work, so not every one is made again (asked-again.ts).
 
-// The in-process servers whose tools wait on a person, show something or load tools, and the tools of others that only wait
-// or look: made again, they are the same call.
-const ASKED_AGAIN: ReadonlySet<string> = new Set(["ui", "terminal", "reach", "accounts", "subagents wait", "subagents providers"]);
-
-const isAskedAgain = (server: unknown, tool: unknown): boolean => ASKED_AGAIN.has(String(server)) || ASKED_AGAIN.has(`${String(server)} ${String(tool)}`);
-
-const UNKNOWN_OUTCOME = "The sandbox restarted while this call was running, so what it did is not known. Look at what is there before making it again.";
 const HOOK_UNKNOWN = "The sandbox restarted while this call was being checked, so it was not made. Make it again.";
 
 /** What an earlier daemon told the agent, as its input log has it. */
@@ -74,15 +68,6 @@ const line = (message: object): Buffer => Buffer.from(`${JSON.stringify(message)
 
 const answerTo = (requestId: string, response: object): Buffer => line({ type: "control_response", response: { subtype: "success", request_id: requestId, response } });
 
-export interface TakeoverPorts {
-    // To the SDK, as if the CLI had just said it.
-    readonly toSdk: (bytes: Buffer) => void;
-    // To the CLI, as if this daemon's SDK had said it.
-    readonly toCli: (bytes: Buffer) => void;
-    // The output the agent had made when this daemon arrived: what lies before it is played, what follows is live.
-    readonly said: number;
-}
-
 // A request of the CLI's with no answer yet. `after`: the message it came behind. `past`: said before this daemon came, so
 // the one before may have begun on it. `oldHooks`: said before the CLI took this daemon's hooks, so its hook is by the old
 // list.
@@ -95,7 +80,7 @@ interface Waiting {
     readonly oldHooks: boolean;
 }
 
-export class TakeoverLines {
+export class TakeoverLines implements HeldLines {
     private readonly withdrawn = new Set<string>();
     private readonly waiting: Waiting[] = [];
     // The CLI's answer to the first `initialize`, and who waits for it.
@@ -116,10 +101,9 @@ export class TakeoverLines {
         private readonly ports: TakeoverPorts,
     ) {}
 
-    /** One line the agent said, ending at `end`. */
-    fromCli(text: Buffer, end: number): void {
+    fromAgent(text: Buffer, end: number): void {
         if (this.plain) {
-            this.ports.toSdk(stamped(text, end));
+            this.ports.toClient(stamped(text, end));
             return;
         }
         const type = typeOf(text);
@@ -133,7 +117,7 @@ export class TakeoverLines {
                 return;
             case "control_cancel_request":
                 this.withdrawn.add(String(message.request_id));
-                this.ports.toSdk(stamped(text, end));
+                this.ports.toClient(stamped(text, end));
                 return;
             default:
                 break;
@@ -147,33 +131,30 @@ export class TakeoverLines {
         if (type !== "keep_alive" && message?.sdk_host_only !== true) {
             this.handed = end;
         }
-        this.ports.toSdk(stamped(text, end));
+        this.ports.toClient(stamped(text, end));
     }
 
-    /** The bytes handed over so far, an unfinished line's included: past `said`, everything said before this daemon came is in. */
+    /** Past `said`, everything said before this daemon came is in. */
     reached(position: number): void {
         this.played ||= position >= this.ports.said;
         this.settle();
     }
 
-    /** Everything up to `end` has been folded and drawn. */
     done(end: number): void {
         this.handled = Math.max(this.handled, end);
         this.settle();
     }
 
-    /** Whoever reads the messages has waited a while for the next one: whatever was handed over has been handled, or went no further. */
     starved(): void {
         this.done(this.handed);
     }
 
-    /** Nothing of the past is left to settle, and the lines pass as they are. */
+    /** The lines pass as they are. */
     get settled(): boolean {
         return this.plain;
     }
 
-    /** One line the SDK says: what of it goes to the CLI, undefined for nothing. */
-    fromSdk(text: string): Buffer | undefined {
+    fromClient(text: string): Buffer | undefined {
         const bytes = Buffer.from(`${text}\n`, "utf8");
         const type = typeOf(text);
         if (type === "user" && !this.promptGone) {
@@ -203,7 +184,7 @@ export class TakeoverLines {
         if (this.told.asked.has(id)) {
             return;
         }
-        this.ports.toSdk(stamped(text, end));
+        this.ports.toClient(stamped(text, end));
         if (id === this.owedTo) {
             this.opened = true;
             this.settle();
@@ -215,7 +196,7 @@ export class TakeoverLines {
             return;
         }
         this.opened = true;
-        this.ports.toSdk(line({ ...this.opening, response: { ...this.opening.response, request_id: this.owedTo } }));
+        this.ports.toClient(line({ ...this.opening, response: { ...this.opening.response, request_id: this.owedTo } }));
         this.settle();
     }
 
@@ -242,9 +223,9 @@ export class TakeoverLines {
         }
         const instead = this.asOfBefore(waiting);
         if (instead === undefined) {
-            this.ports.toSdk(waiting.bytes);
+            this.ports.toClient(waiting.bytes);
         } else {
-            this.ports.toCli(instead);
+            this.ports.toAgent(instead);
         }
     }
 

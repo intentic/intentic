@@ -157,6 +157,8 @@
                 // Started by path: the rebuilt extension host's process, and the threads it starts.
                 "src/extensions/backend/threads/backend-thread{,s-main}.ts",
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
+                // Started by path, beside each held agent that reaches the daemon's door through it (door-relay.ts).
+                "src/agent/run/held/relay/door-relay-main.ts",
                 // Run by path by sshd, for a computer paired for ports alone (mirror-key.ts).
                 "src/hosts/mirror/mirror-shell.ts",
                 "{src,bench,native}/**/*.test.{ts,mts,mjs}",

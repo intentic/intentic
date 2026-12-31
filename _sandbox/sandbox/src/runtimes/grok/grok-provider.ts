@@ -24,6 +24,7 @@ import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
 import { type GrokAccountDeps, grokAccountDoor, openCodeGrokHeadroom } from "./grok-accounts.js";
 import { type GrokCatalogDeps, grokModels } from "./grok-catalog.js";
+import { OPENCODE_HELD } from "../opencode/held/opencode-held.js";
 import { isChatModel, OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS } from "../opencode/xai-models.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import { type OpenCodeHostedDeps, openCodeRouteHealth, planOpenCodeRouteTurn } from "../opencode/hosted/opencode-hosted.js";
@@ -107,6 +108,7 @@ export const planGrokTurn = doorServed<GrokAdapterDeps, OpenCodeCredential, Agen
 // its route. Health keys off the runtime, so the runtime's own answer is Grok's and each hosted provider has its own.
 const OPENCODE_ADAPTER: AgentAdapter<"opencode", GrokAdapterDeps & OpenCodeHostedDeps> = {
     runtime: "opencode",
+    held: OPENCODE_HELD,
     // Serves helpers too (a commit subject, a title): the OpenCode loop reads `policy.sealed`, and denies every tool.
     sealed: true,
     preflight: (services, input, context, granted) =>

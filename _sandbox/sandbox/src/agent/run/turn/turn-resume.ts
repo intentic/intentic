@@ -1,4 +1,5 @@
 import { fnvDigest, isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentTurn, profileOf, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -62,6 +63,7 @@ import { type AuthWatches, runAuthHold, stillHeld } from "./holds/auth-hold.js";
 import { withSaid } from "./unsent/carried-words.js";
 import { rebuilt } from "../../../seams/rebuilt-parts.js";
 import { HeldRun } from "../held/held-run.js";
+import { heldSessionsOf } from "../held/held-turn.js";
 import { heldLogs } from "../../../sessions/held-files.js";
 
 // Re-runs a turn once its blocker clears. Two kinds live here and should not be confused: the daemon's own bookkeeping
@@ -306,10 +308,17 @@ const HOLDS_AGENTS = rebuilt("held-agents");
 
 // Every turn the journal holds may have its agent held outside the daemon, where it turns out to run one that can be
 // (agent/run/held/held-turn.ts).
-const heldWhereOn = (services: Pick<Services, "config" | "conversations" | "logger">, conversationId: string): RunOptions["hold"] =>
-    HOLDS_AGENTS && isConversationId(conversationId)
-        ? ({ id }) => new HeldRun({ conversations: services.conversations, logger: services.logger, conversationId, run: id, logs: heldLogs(services, conversationId, id) })
-        : undefined;
+const heldWhereOn = (services: Pick<Services, "adapters" | "config" | "conversations" | "logger">, { conversationId, ...sent }: ConversationTurn): RunOptions["hold"] => {
+    if (!HOLDS_AGENTS || !isConversationId(conversationId)) {
+        return undefined;
+    }
+    const { agent, harness } = withRuntimeDefaults(sent);
+    const sessions = heldSessionsOf(services, capabilitiesOf(agent, harness).runtime);
+    return ({ id }) => {
+        const deps = { conversations: services.conversations, logger: services.logger, conversationId, run: id, logs: heldLogs(services, conversationId, id) };
+        return sessions === undefined ? new HeldRun(deps) : sessions.hold(deps);
+    };
+};
 
 // The one path every detached turn the daemon announces starts through, so the announcements and the journal entry live
 // here once, not at each call site; `body` is the turn itself. A refusal names why no run was made.
@@ -317,7 +326,7 @@ export const startConversationTurn = async (
     services: Services,
     body: TurnStarter["stream"],
     sent: ConversationTurn,
-    { attempts = 0, senderKeeps = false, continues, words, hold = heldWhereOn(services, sent.conversationId) }: StartOptions & Pick<RunOptions, "continues" | "hold"> = {},
+    { attempts = 0, senderKeeps = false, continues, words, hold = heldWhereOn(services, sent) }: StartOptions & Pick<RunOptions, "continues" | "hold"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
     const { conversationId, prompt } = sent;
     // A subagent's turn nobody watches is its parent's to send again: the parent hears its ending as it always has, and a

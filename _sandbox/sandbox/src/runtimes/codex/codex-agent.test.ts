@@ -218,6 +218,24 @@ test.each(["completed", "failed", "interrupted"] as const)("a Codex browser tool
     }
 });
 
+test("an answer that broke off and is said again takes the broken half back, for a held agent alone", async () => {
+    const message = (id: string, ...texts: readonly string[]): CodexEvent[] => [
+        { type: "item.started", item: { id, type: "agent_message", text: "" } },
+        ...texts.map((text): CodexEvent => ({ type: "item.delta", item_id: id, channel: "message", text })),
+    ];
+    const events: CodexEvent[] = [
+        ...message("m1", "Done."),
+        { type: "item.completed", item: { id: "m1", type: "agent_message", text: "Done." } },
+        ...message("m2", "All ", "o"),
+        { type: "error", message: "Reconnecting... 1/5", willRetry: true },
+        ...message("m3", "All of it."),
+        { type: "item.completed", item: { id: "m3", type: "agent_message", text: "All of it." } },
+    ];
+    const back = async (over?: Partial<CodexRequest>) => ofKind(await play(events, over), "unsaid");
+    expect(await back(spec({ held: unstubbed("held", { tainting: () => undefined }) }))).toEqual([{ kind: "unsaid", text: 5, thinking: 0 }]);
+    expect(await back()).toEqual([]);
+});
+
 test("prose and reasoning stream as Codex writes them, and their completion adds only what was not yet said", async () => {
     expect(
         await play([

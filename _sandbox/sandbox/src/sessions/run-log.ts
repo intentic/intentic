@@ -38,7 +38,7 @@ const RUNNING = "running-";
 // The one file a build before 2026-12-24 wrote every run of a conversation to, still read at the boot that follows it.
 const SHARED_LOG = "running.jsonl";
 
-const runLogPath = (dir: string, run: string): string => join(dir, `${RUNNING}${run}.jsonl`);
+export const runLogPath = (dir: string, run: string): string => join(dir, `${RUNNING}${run}.jsonl`);
 const UNRECORDED = "unrecorded-";
 
 /** How long a run's patches wait before they are written, unless a card parks the turn first. */

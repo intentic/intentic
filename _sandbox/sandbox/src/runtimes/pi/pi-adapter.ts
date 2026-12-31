@@ -23,6 +23,7 @@ import { requireRootAgentExecution } from "../../workload/agent-execution.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { profileSettings } from "../../agent/run/decide/harness-profile.js";
 import type { PiEndpointLaunch } from "./pi-agent.js";
+import { PI_HELD } from "./pi-held.js";
 import { PI_MISSING, piLoadsSkills, type PiEndpointDeps, planPiEndpoint } from "./pi-endpoint-plan.js";
 
 // The Pi row: the reserved `pi` agent-kind capability, served over Pi's own RPC protocol, and the loop an
@@ -92,6 +93,7 @@ export const planPiTurn = doorServed<PiAdapterDeps, ContainerCredential>(async (
 export const PI_ADAPTER: AgentAdapter<"pi", PiAdapterDeps> = {
     runtime: "pi",
     preflight: planPiTurn,
+    held: PI_HELD,
     // The same RPC/auth availability as the capability card; an installed binary alone cannot serve a turn.
     health: async (services) => {
         const installed = await attemptProbe(() => services.capabilities.list());

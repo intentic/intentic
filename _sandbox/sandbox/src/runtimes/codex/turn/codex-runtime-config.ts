@@ -1,5 +1,5 @@
 import type { AgentRequest, CodexCredential, TurnTools } from "../../../agent/providers/agent-request.js";
-import { GATE_SERVER } from "../../daemon-tools/policy-gate-server.js";
+import { GATE_SERVER } from "../../../guard/gate-words.js";
 import type { JsonValue } from "../codex-app-server.js";
 import { PROJECT_DOC_CONFIG } from "../codex-instructions.js";
 import { modelCatalogConfig } from "../startup/codex-model-row.js";

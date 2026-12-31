@@ -7,9 +7,12 @@ import type { TurnTools } from "../../agent/providers/agent-request.js";
 import type { BackgroundJobSeed } from "../../agent/tools/jobs/background-jobs.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { toolAllowed } from "../../agent/tools/tool-allowlist.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import type { EditReviewer } from "../../agent/verification/agent-diagnostics.js";
 import type { TurnPlacement } from "../../conversations/worktrees/isolation.js";
-import { GATE_SERVER, type GateCall, type GateHooks, NOT_A_HOOK } from "../daemon-tools/policy-gate-server.js";
+import { gateNotesOf } from "../daemon-tools/gate-notes.js";
+import { GATE_SERVER } from "../../guard/gate-words.js";
+import { type GateCall, type GateHooks, NOT_A_HOOK } from "../daemon-tools/policy-gate-server.js";
 import type { PolicyInput, PolicyVerdict } from "../daemon-tools/policy-gate.js";
 import { opt } from "../../opt.js";
 import type { JsonValue } from "./codex-app-server.js";
@@ -184,7 +187,7 @@ export interface CodexGateRecord {
     // Reaching the answer put a card in front of a person, so Codex's own approval request for it must not ask again.
     readonly asked: boolean;
     // The command as the model wrote it, where the one Codex runs is its wrapper.
-    readonly said?: string;
+    readonly said?: string | undefined;
 }
 
 export interface CodexHookSessionOptions {
@@ -197,6 +200,9 @@ export interface CodexHookSessionOptions {
     readonly push: (event: AgentEvent) => void;
     // Whether shell commands run through the terminal panel's tmux wrapper; the image's own answer by default.
     readonly terminals?: boolean;
+    // Set where the turn's agent outlives the daemon: each answer is noted there, and one taken over goes on with the key
+    // and the answers it had.
+    readonly held?: HeldRun | undefined;
     // Where a command that comes back still running is filed as a job (AgentRequest.hooks.backgroundJobs).
     readonly jobs?: BackgroundJobSeed | undefined;
 }
@@ -219,8 +225,9 @@ const CommandInputSchema = z.object({ command: z.string() }).loose();
  * command the rules let through (the terminal panel's wrapper, secret references, the masking wrapper).
  */
 export const createCodexHookSession = (options: CodexHookSessionOptions): CodexHookSession => {
-    const key = randomUUID();
-    const records = new Map<string, CodexGateRecord>();
+    const key = options.held?.takeover?.past.hookKey ?? randomUUID();
+    const notes = gateNotesOf(options.held);
+    const records = new Map<string, CodexGateRecord>(notes.records);
     // The one command runner every judged shell shares (shell-line.ts): Codex reads a command's output itself, so it is masked.
     const shell = createShellLines({
         tools: options.tools,
@@ -235,29 +242,30 @@ export const createCodexHookSession = (options: CodexHookSessionOptions): CodexH
         shell.line(command, { session: call.session, cwd: call.cwd ?? options.cwd, id: call.id }, AbortSignal.timeout(60_000));
 
     const settle = async (call: GateCall, policy: PolicyVerdict, asked: boolean): Promise<PolicyVerdict> => {
-        const remember = (record: CodexGateRecord): void => {
+        const remember = async (record: CodexGateRecord): Promise<void> => {
             if (call.id !== undefined) {
                 records.set(call.id, record);
+                await notes.keep(call, policy, record);
             }
         };
         // The gate's own tools are offered to the model beside every other server's; they are the hooks' way in, not its.
         const verdict: PolicyVerdict = call.tool.startsWith(`mcp__${GATE_SERVER}__`) ? { decision: "deny", reason: NOT_A_HOOK } : policy;
         if (verdict.decision === "deny") {
-            remember({ allowed: false, asked });
+            await remember({ allowed: false, asked });
             return verdict;
         }
         const input = verdict.decision === "rewrite" ? verdict.input : call.input;
         const command = call.tool === "Bash" ? CommandInputSchema.safeParse(input).data?.command : undefined;
         if (command === undefined) {
-            remember({ allowed: true, asked });
+            await remember({ allowed: true, asked });
             return verdict;
         }
         const outcome = await shellRewrite(command, call);
         if ("refuse" in outcome) {
-            remember({ allowed: false, asked });
+            await remember({ allowed: false, asked });
             return { decision: "deny", reason: outcome.refuse };
         }
-        remember({ allowed: true, asked, ...opt("said", outcome.command === command ? undefined : command) });
+        await remember({ allowed: true, asked, ...opt("said", outcome.command === command ? undefined : command) });
         if (outcome.command === command && verdict.decision === "allow") {
             return verdict;
         }
@@ -299,6 +307,10 @@ export const createCodexHookSession = (options: CodexHookSessionOptions): CodexH
             key,
             listName: codexListName,
             paths: codexPaths,
+            decided: (call) => {
+                const given = notes.given(call);
+                return given === undefined ? undefined : { verdict: given.verdict, asked: given.record?.asked === true };
+            },
             settle,
             original: (call) => {
                 const said = call.id === undefined ? undefined : records.get(call.id)?.said;

@@ -17,7 +17,8 @@ export const vendorTurnGate = (
         ...opt("safetyPolicy", policy.safetyPolicy),
         ...opt("judging", policy.judging),
         ...opt("unattended", policy.unattended),
-        ...opt("outsideWake", policy.outsideWake),
+        // One that goes on with an agent an earlier daemon started (agent/run/held) starts as tainted as that one stood.
+        ...opt("outsideWake", policy.outsideWake ?? spec.held?.takeover?.mark.tainted),
         ...opt("rulebook", policy.rulebook),
         ...opt("outward", hooks.outward),
         ...opt("outwardCommands", policy.outwardCommands),
@@ -34,6 +35,7 @@ export const vendorTurnGate = (
         signal: AbortSignal.any([signal, ended.signal]),
         cards: hooks.cards,
     });
+    spec.held?.tainting(turn.taint);
     const detach = sink === undefined ? undefined : hooks.relay?.attach({ ...sink, guard: { gate: turn.gate, taint: turn.taint } });
     return {
         ...turn,

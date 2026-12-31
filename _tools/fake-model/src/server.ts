@@ -23,7 +23,7 @@ import {
 // One step of a scripted conversation, consumed in order; the last one repeats so an extra request (a retry, a
 // follow-up) gets it again instead of a 500.
 export interface ScriptedStep {
-    /** Answer with prose and end the turn. */
+    /** Answer with prose and end the turn; on the chat-completions surface, a step with a call as well says it first. */
     readonly text?: string;
     /** Run a shell command, through whichever shell tool the request offered. */
     readonly shell?: string;
@@ -38,8 +38,7 @@ export interface ScriptedStep {
     // Take the request and never answer it, the connection held open until the model closes: how a provider that went
     // silent mid-request is scripted (a stall watchdog's case, or a turn stopped while it waits).
     readonly hang?: true;
-    // Say it over this long, prose a word at a time: how a turn is caught while the model is talking. The Messages surface's
-    // own; the others say it at once.
+    // Say it over this long, prose a word at a time: how a turn is caught while the model is talking.
     readonly overMs?: number;
     // With `overMs`: half of it said, the rest waits for this, with the pings a provider sends meanwhile. For a model that has
     // to be talking still, however long the machine takes over what happens in between.
@@ -72,40 +71,60 @@ export interface FakeModel {
 
 const EVENT_STREAM = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
 
-const sendSse = (response: ServerResponse, frames: readonly SseFrame[]): void => {
-    response.writeHead(200, EVENT_STREAM);
-    for (const [event, data] of frames) {
-        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    }
-    response.end();
-};
-
 const WORDS = /\S+\s*/gu;
+const wordsOf = (text: string): readonly string[] => text.match(WORDS) ?? [text];
+
+type Pace = Pick<ScriptedStep, "overMs" | "until">;
 
 const PING_MS = 1_000;
+// Anthropic's is an event of its own; a client of the other surfaces would read one as a piece of the answer, so theirs is a comment.
+const ANTHROPIC_PING = `event: ping\ndata: {"type":"ping"}\n\n`;
+const COMMENT_PING = ": ping\n\n";
 
-const sendPaced = async (response: ServerResponse, frames: readonly SseFrame[], overMs: number, until: ScriptedStep["until"]): Promise<void> => {
+// A reply's events, all at once or spread over `overMs`.
+const send = async (response: ServerResponse, events: readonly string[], { overMs, until }: Pace, ping: string = COMMENT_PING): Promise<void> => {
     response.writeHead(200, EVENT_STREAM);
-    for (const [at, [event, data]] of frames.entries()) {
-        if (until !== undefined && at === Math.floor(frames.length / 2)) {
-            const ping = setInterval(() => response.write(`event: ping\ndata: {"type":"ping"}\n\n`), PING_MS);
-            await until().finally(() => clearInterval(ping));
+    for (const [at, event] of events.entries()) {
+        if (overMs !== undefined && until !== undefined && at === Math.floor(events.length / 2)) {
+            const pings = setInterval(() => response.write(ping), PING_MS);
+            await until().finally(() => clearInterval(pings));
         }
-        response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        await sleep(overMs / frames.length);
+        response.write(event);
+        if (overMs !== undefined) {
+            await sleep(overMs / events.length);
+        }
     }
     response.end();
 };
+
+const sendSse = (response: ServerResponse, frames: readonly SseFrame[], pace: Pace, ping?: string): void =>
+    void send(
+        response,
+        frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+        pace,
+        ping,
+    );
 
 // Chat Completions streams nameless frames and ends with a literal [DONE] instead of a typed event, so it can't share
 // sendSse. A stream that merely stopped would hang the reader until a timeout.
-const sendChatSse = (response: ServerResponse, chunks: readonly JsonValue[]): void => {
-    response.writeHead(200, EVENT_STREAM);
-    for (const chunk of chunks) {
-        response.write(`data: ${JSON.stringify(chunk)}\n\n`);
-    }
-    response.write("data: [DONE]\n\n");
-    response.end();
+const sendChatSse = (response: ServerResponse, chunks: readonly JsonValue[], pace: Pace): void =>
+    void send(response, [...chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`), "data: [DONE]\n\n"], pace);
+
+// The same answer whole, for a request that asked for no stream: the chunks put together, as the API itself would.
+const sendChatWhole = (response: ServerResponse, chunks: readonly JsonValue[]): void => {
+    // SAFETY: the chunks are chatChunks' own.
+    const parts = chunks as unknown as readonly { readonly choices: readonly [{ readonly delta: { readonly content?: string; readonly tool_calls?: JsonValue }; readonly finish_reason: string | null }]; readonly usage?: JsonValue }[];
+    const calls = parts.find(({ choices: [{ delta }] }) => delta.tool_calls !== undefined)?.choices[0].delta.tool_calls;
+    const message = { role: "assistant", content: parts.map(({ choices: [{ delta }] }) => delta.content ?? "").join(""), ...(calls === undefined ? {} : { tool_calls: calls }) };
+    const last = parts.at(-1);
+    sendJson(response, 200, {
+        id: "chatcmpl_whole",
+        object: "chat.completion",
+        created: 0,
+        model: "fake-model",
+        choices: [{ index: 0, message, finish_reason: last?.choices[0].finish_reason ?? "stop" }],
+        usage: last?.usage ?? {},
+    });
 };
 
 // Empty script answers with prose, so the simplest turn needs no script at all.
@@ -129,7 +148,8 @@ const framesFor = (step: ScriptedStep, index: number, request: ResponsesRequest)
     if (step.custom !== undefined) {
         return responseFrames(id, customToolCall(callId, step.custom.name, step.custom.input), step.usage ?? {});
     }
-    return responseFrames(id, assistantMessage(`msg_${index + 1}`, step.text ?? "ok"), step.usage ?? {});
+    const text = step.text ?? "ok";
+    return responseFrames(id, assistantMessage(`msg_${index + 1}`, text), step.usage ?? {}, step.overMs === undefined ? [] : wordsOf(text));
 };
 
 // One chat tool call: the call as a delta.tool_calls fragment, then the finish that hands the turn to the tool.
@@ -154,20 +174,26 @@ const chatOffers = (request: ResponsesRequest, name: string): boolean => {
 };
 
 // OpenCode's dialect: tool calls arrive as delta.tool_calls fragments, and finish_reason ends the turn, not a typed
-// event. id/created are fixed so a fixture diffs cleanly across CLI versions. A shell step is OpenCode's own shell tool:
-// `shell` in OpenCode 2, `bash` before it, picked from what the request offered.
+// event. id/created are fixed so a fixture diffs cleanly across CLI versions. A shell step is the caller's own shell tool,
+// picked from what the request offered: `shell` in OpenCode 2, `exec_command` in a Codex whose Responses a translator puts
+// as chat, else `bash` (OpenCode before 2, Pi).
 const chatChunks = (step: ScriptedStep, index: number, request: ResponsesRequest): readonly JsonValue[] => {
     const id = `chatcmpl_${index + 1}`;
     const head = { id, object: "chat.completion.chunk", created: 0, model: "fake-model" };
+    const said = (text: string): JsonValue[] =>
+        (step.overMs === undefined ? [text] : wordsOf(text)).map((content) => ({ ...head, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] }));
+    const first = step.text === undefined ? [] : said(step.text);
     if (step.shell !== undefined) {
-        return chatToolCall(head, index, chatOffers(request, "shell") ? "shell" : "bash", { command: step.shell });
+        return chatOffers(request, "exec_command")
+            ? [...first, ...chatToolCall(head, index, "exec_command", { cmd: step.shell })]
+            : [...first, ...chatToolCall(head, index, chatOffers(request, "shell") ? "shell" : "bash", { command: step.shell })];
     }
     if (step.call !== undefined) {
-        return chatToolCall(head, index, step.call.name, step.call.args);
+        return [...first, ...chatToolCall(head, index, step.call.name, step.call.args)];
     }
     const { inputTokens: input = 1, outputTokens: output = 1 } = step.usage ?? {};
     return [
-        { ...head, choices: [{ index: 0, delta: { role: "assistant", content: step.text ?? "ok" }, finish_reason: null }] },
+        ...said(step.text ?? "ok"),
         {
             ...head,
             choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
@@ -210,19 +236,28 @@ interface Surface {
 }
 
 const SURFACES: readonly (readonly [string, Surface])[] = [
-    ["/responses", { read: (body) => ({ ...body, input: Array.isArray(body["input"]) ? body["input"] : [] }), send: (response, step, index, request) => sendSse(response, framesFor(step, index, request)) }],
-    ["/chat/completions", { read: chatRequest, send: (response, step, index, request) => sendChatSse(response, chatChunks(step, index, request)) }],
+    ["/responses", { read: (body) => ({ ...body, input: Array.isArray(body["input"]) ? body["input"] : [] }), send: (response, step, index, request) => sendSse(response, framesFor(step, index, request), step) }],
+    [
+        "/chat/completions",
+        {
+            read: chatRequest,
+            send: (response, step, index, request) => {
+                const chunks = chatChunks(step, index, request);
+                if ((request as Record<string, unknown>)["stream"] === false) {
+                    sendChatWhole(response, chunks);
+                    return;
+                }
+                sendChatSse(response, chunks, step);
+            },
+        },
+    ],
     [
         "/messages",
         {
             read: anthropicRequest,
             send: (response, step, index) => {
-                const { overMs, until, usage = {} } = step;
-                if (overMs === undefined) {
-                    sendSse(response, anthropicFrames(anthropicReply(step), index, usage));
-                } else {
-                    void sendPaced(response, anthropicFrames(anthropicReply(step), index, usage, (text) => text.match(WORDS) ?? [text]), overMs, until);
-                }
+                const { overMs, usage = {} } = step;
+                sendSse(response, anthropicFrames(anthropicReply(step), index, usage, overMs === undefined ? undefined : wordsOf), step, ANTHROPIC_PING);
             },
         },
     ],

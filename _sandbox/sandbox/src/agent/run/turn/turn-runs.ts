@@ -28,7 +28,7 @@ import { settledOf } from "./settle/turn-closing.js";
 import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
 import { NO_RUN_LOG, type RunLog, type RunLogHead, type RunMark } from "../../../sessions/run-log.js";
-import { type HeldRun, TakeoverFailed } from "../held/held-run.js";
+import { type Held, TakeoverFailed } from "../held/held.js";
 import { RunRowIds } from "@intentic/sandbox-contract/ids/run-row-ids";
 
 // Turn execution decoupled from any client connection: POST /agent starts a run, folds the transcript frame by frame,
@@ -352,7 +352,7 @@ export interface RunOptions extends RecordPorts {
     // id, its start, and the rows it had drawn, which stand in for `opening`. Absent, the run is a new one.
     readonly continues?: ContinuedRun;
     // Holds the run's agent outside this daemon, or goes on with one that is (agent/run/held).
-    readonly hold?: (run: Pick<TurnRun, "id">) => HeldRun | undefined;
+    readonly hold?: (run: Pick<TurnRun, "id">) => Held | undefined;
     // The turn journal does not hold it, but its starter's own does, and records it at boot (DetachedRunOptions): it keeps a
     // log as a journalled run does.
     readonly logged?: boolean;

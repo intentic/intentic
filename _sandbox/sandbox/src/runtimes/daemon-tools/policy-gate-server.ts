@@ -6,6 +6,7 @@ import { type TurnChecks, turnCheckReports, turnChecksNote } from "../../agent/r
 import { sdk } from "../../engines/claude-sdk.js";
 import { ShellResultTextSchema } from "../../agent/tools/agent-terminals.js";
 import { sealOutside } from "../../guard/outside-results.js";
+import { GATE_SERVER, PRE_TOOL_USE, refusal } from "../../guard/gate-words.js";
 import { consultPolicy, guardFailed, type PolicyCall, type PolicyInput, type PolicyTurn, type PolicyVerdict } from "./policy-gate.js";
 
 // The policy gate (policy-gate.ts) as an MCP server a turn mounts on the daemon's door, for a runtime whose own hooks can
@@ -15,8 +16,6 @@ import { consultPolicy, guardFailed, type PolicyCall, type PolicyInput, type Pol
 // `permissionDecision: "allow"` without an `updatedInput`, no rewritten tool output (Codex refuses both, and a refused
 // answer is a failed hook, which Codex lets through). The turn is the server's own: one instance per turn's lease, so
 // nothing in a call can name another turn, and a call before the loop attached its gate is refused (fail closed).
-
-export const GATE_SERVER = "gate";
 
 // One call as the runtime's hook hands it over.
 export interface GateCall {
@@ -42,6 +41,9 @@ export interface GateHooks {
     // The files a call touches, where the input names them in a shape the gate cannot read (a Codex patch), for the
     // role's folder fence.
     readonly paths?: (call: GateCall) => readonly string[] | undefined;
+    // What an earlier daemon's policy said of this very call, whose answer never reached the runtime (gate-notes.ts): the
+    // policy is not asked again.
+    readonly decided?: (call: GateCall) => { readonly verdict: PolicyVerdict; readonly asked: boolean } | undefined;
     // Runs after the policy answered, on its verdict: the loop's own rewrite of a call the rules let through (its shell
     // wrapper, a secret resolved), and its record of what was answered. `asked` says a card went to a person on the way.
     readonly settle?: (call: GateCall, verdict: PolicyVerdict, asked: boolean) => Promise<PolicyVerdict>;
@@ -81,7 +83,7 @@ const json = (value: HookDecision) => ({ content: [{ type: "text" as const, text
 // A verdict as a PreToolUse hook's answer. An allow carries no decision: the call simply goes ahead, with any note.
 const preToolUseAnswer = (verdict: PolicyVerdict): HookDecision => {
     if (verdict.decision === "deny") {
-        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: verdict.reason } };
+        return refusal(verdict.reason);
     }
     const context = verdict.context === undefined ? {} : { additionalContext: verdict.context };
     if (verdict.decision === "rewrite") {
@@ -132,7 +134,7 @@ export const gateServer = (deps: GateServerDeps): McpSdkServerConfigWithInstance
         name: GATE_SERVER,
         tools: [
             sdk().tool(
-                "pre_tool_use",
+                PRE_TOOL_USE,
                 "The sandbox's policy, asked by the runtime before each tool runs. Not for the model to call.",
                 {
                     tool_name: z.string().describe("The tool about to run, as the runtime names it"),
@@ -150,7 +152,7 @@ export const gateServer = (deps: GateServerDeps): McpSdkServerConfigWithInstance
                     try {
                         const hooks = deps.hooks?.();
                         const call: GateCall = { tool: tool_name, input: tool_input, cwd, id: tool_use_id, session: session_id };
-                        const { verdict, asked } = await noticingCards(deps.turn(), (turn) => consultPolicy(turn, policyCallOf(hooks, call)));
+                        const { verdict, asked } = hooks?.decided?.(call) ?? (await noticingCards(deps.turn(), (turn) => consultPolicy(turn, policyCallOf(hooks, call))));
                         const settled = hooks?.settle === undefined ? verdict : await hooks.settle(call, verdict, asked);
                         return json(preToolUseAnswer(settled));
                     } catch (error) {

@@ -1,5 +1,6 @@
 import { sleep } from "@intentic/base/async";
 import { escapeRegExp } from "@intentic/base/escape";
+import { type HeldRun, heldProcessOf } from "../../agent/run/held/held-run.js";
 import { vendorShellEnv } from "../../agent/run/vendor-shell-env.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -47,7 +48,7 @@ import { codexInstructions } from "./codex-instructions.js";
 import { runtimeConfigOf } from "./turn/codex-runtime-config.js";
 import { answerCommand, answerFileChange, answerPermissions, codexPosture, type CodexPosture } from "./codex-approvals.js";
 import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCodexHookSession, HOOK_TRUST_WARNING, listKeepsImageGeneration } from "./codex-hooks.js";
-import { GATE_SERVER } from "../daemon-tools/policy-gate-server.js";
+import { GATE_SERVER } from "../../guard/gate-words.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { CODEX_FAST_TIER } from "./codex-model-list.js";
 import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING } from "./codex-models.js";
@@ -365,6 +366,8 @@ interface CodexStreamContext {
     // gave Codex: Codex's every-turn notice that it fell back to default metadata for an id outside OpenAI's catalog
     // tells the reader nothing, so it is dropped.
     readonly hosted?: true;
+    // The agent outlives the daemon (agent/run/held/), so an answer can break off halfway without its turn ending.
+    readonly held?: true;
 }
 
 // Codex's own question for the person. The stream parks on the answer, since app-server is blocked on it too.
@@ -384,6 +387,8 @@ interface StreamState {
     readonly browserHolds: Map<string, () => void>;
     // Text each running message or reasoning item has streamed so far.
     readonly streamed: Map<string, string>;
+    // The message and the reasoning item the turn's own thread opened last, by kind.
+    readonly opened: Map<string, string>;
     // The summary part each reasoning item streamed last, so a new part starts a new paragraph.
     readonly parts: Map<string, number>;
     // Each running command's output so far, and when it next goes out.
@@ -396,7 +401,7 @@ interface StreamState {
     planned: boolean;
 }
 
-const streamState = (): StreamState => ({ browserHolds: new Map(), streamed: new Map(), parts: new Map(), output: runningOutputs(), patches: new Map(), retries: { count: 0 }, planned: false });
+const streamState = (): StreamState => ({ browserHolds: new Map(), streamed: new Map(), opened: new Map(), parts: new Map(), output: runningOutputs(), patches: new Map(), retries: { count: 0 }, planned: false });
 
 // What an item's whole text adds to what its deltas already showed. Should the two disagree, the deltas stand, since
 // the reader has them already and a second copy would read as the agent repeating itself.
@@ -409,6 +414,24 @@ const unsaid = (state: StreamState, id: string, whole: string): string => {
     }
     return whole.startsWith(said) ? whole.slice(said.length) : "";
 };
+
+// An answer that broke off is asked for again whole, as an item of its own, and the one it broke off in never completes: what
+// that one had said is taken back as the next of its kind opens. A held agent's answer breaks off with every daemon that goes,
+// where the way to its model runs through the daemon's own translator.
+function* takenBack({ item }: CodexItemEvent, state: StreamState): Generator<AgentEvent> {
+    if (item.type !== "agent_message" && item.type !== "reasoning") {
+        return;
+    }
+    const last = state.opened.get(item.type);
+    state.opened.set(item.type, item.id);
+    const said = last === undefined ? undefined : state.streamed.get(last);
+    if (last === undefined || said === undefined) {
+        return;
+    }
+    state.streamed.delete(last);
+    state.parts.delete(last);
+    yield { kind: "unsaid", text: item.type === "agent_message" ? said.length : 0, thinking: item.type === "reasoning" ? said.length : 0 };
+}
 
 // Live text of a running item: a message's prose, a reasoning summary, a command's output. A planning phase holds its
 // prose back (it may be the plan), so only its reasoning and output stream.
@@ -844,6 +867,11 @@ async function* streamEvents(
                 yield { kind: "session", sessionId: event.thread_id };
                 break;
             case "item.started":
+                if (context.held === true) {
+                    yield* takenBack(event, state);
+                }
+                yield* itemFrames(event, context, capture, state);
+                break;
             case "item.updated":
             case "item.completed":
                 yield* itemFrames(event, context, capture, state);
@@ -941,6 +969,7 @@ const codexPhase = (
                           }
                         : {}),
                     options: threadOptions(request, phase, context.gate?.enforcing === true),
+                    ...opt("held", heldProcessOf(request.spec)),
                     signal: AbortSignal.any(stops),
                 }),
                 {
@@ -1011,11 +1040,12 @@ const codexPlan = (request: CodexRequest, phase: ReturnType<typeof codexPhase>):
 };
 
 // Frames the door's daemon tools push while the turn runs, held until the running phase's app-server loop reads them.
-const frameInbox = (): CodexFrameInbox & { readonly push: (event: AgentEvent) => void } => {
+const frameInbox = (held: HeldRun | undefined): CodexFrameInbox & { readonly push: (event: AgentEvent) => void } => {
     const frames: AgentEvent[] = [];
     let wake: (() => void) | undefined;
     return {
         push: (event) => {
+            held?.aside(event);
             frames.push(event);
             wake?.();
         },
@@ -1048,8 +1078,10 @@ const codexRunGate = (request: CodexRequest, guard: { readonly gate: CommandGuar
     if (relay === undefined || !remote.some((tool) => tool.name === GATE_SERVER)) {
         return undefined;
     }
-    const inbox = frameInbox();
+    const held = heldProcessOf(request.spec);
+    const inbox = frameInbox(held);
     const session = createCodexHookSession({
+        ...opt("held", held),
         cwd: request.spec.cwd,
         isolation: request.spec.isolation,
         conversationId: request.spec.conversationId,
@@ -1058,7 +1090,7 @@ const codexRunGate = (request: CodexRequest, guard: { readonly gate: CommandGuar
         push: inbox.push,
         jobs: doorJobSeed(request),
     });
-    const detach = relay.attach({ push: inbox.push, guard, gateHooks: session.gateHooks });
+    const detach = relay.attach({ push: inbox.push, guard, gateHooks: session.gateHooks, ...opt("written", held === undefined ? undefined : () => held.written()) });
     const halted = new AbortController();
     const allowlist = codexAllowlistConfig(
         request.policy.allowedTools,
@@ -1089,7 +1121,7 @@ interface CodexAgentOptions {
 // approvals and the skill list all come from app-server; daemon-side SDK servers and plugins stay absent.
 export const createCodexAgent = (options: CodexAgentOptions) => {
     const runner = options.runner ?? createCodexAppServerRunner();
-    return async function* runCodexAgent(request: CodexRequest): AsyncGenerator<AgentEvent> {
+    async function* runCodexAgent(request: CodexRequest): AsyncGenerator<AgentEvent> {
         // The sandbox-wide CODEX_HOME; a subscription turn's bearer rides CODEX_API_KEY instead.
         const activeCodexHome = options.codexHome;
         const inherited = codexEnv(activeCodexHome, request.tools.cliEnv, request.spec.conversationId);
@@ -1148,6 +1180,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
             ...opt("halt", runGate?.halt),
             ...opt("conversationId", request.spec.conversationId),
             ...opt("hosted", hostedTurn(credential)),
+            ...opt("held", request.spec.held === undefined ? undefined : (true as const)),
         };
         const { images, others } = splitAttachments(request.spec.attachments);
         const phase = codexPhase(request, runner, turnBase, context, browser, channel, runGate?.phase);
@@ -1179,6 +1212,12 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
                 if (outcome.waitMs === undefined) {
                     break;
                 }
+                // What a turn is opened with is not planned again for an agent taken over, so a fresh one is the turn's to
+                // start (agent/run/held/held-attach.ts).
+                if (request.spec.held?.takeover !== undefined) {
+                    request.spec.held.giveUp();
+                    break;
+                }
                 yield { kind: "provider_retry", attempt, maxAttempts: UPSTREAM_ATTEMPTS, nextAttemptAt: Date.now() + outcome.waitMs };
                 await sleep(outcome.waitMs, { signal: request.signal });
                 // A turn cancelled while it waited has no second attempt to run.
@@ -1193,5 +1232,6 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
             release();
         }
         yield { kind: "done" };
-    };
+    }
+    return (request: CodexRequest): AsyncGenerator<AgentEvent> => heldProcessOf(request.spec)?.pulled(runCodexAgent(request), request.signal) ?? runCodexAgent(request);
 };

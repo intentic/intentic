@@ -80,7 +80,7 @@ export interface OpenCodeGeminiConfig {
 }
 
 // One Google model as the server is told about it.
-interface GeminiModelRow {
+export interface GeminiModelRow {
     readonly id: string;
     readonly inputModalities: readonly InputModality[];
     // The shared tiers (EFFORT_TIERS) the translator takes as this model's `reasoning_effort`; absent or empty, none.

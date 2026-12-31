@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { OPENCODE_HELD } from "../opencode/held/opencode-held.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
@@ -116,6 +117,7 @@ export const planGeminiTurn = doorServed<GeminiAdapterDeps, ContainerCredential,
 // (CLIProxyAPI does); the binary is Grok's, so if `opencode` is missing, neither runs.
 const OPENCODE_GEMINI_ADAPTER: AgentAdapter<"opencode-gemini", GeminiAdapterDeps> = {
     runtime: "opencode-gemini",
+    held: OPENCODE_HELD,
     // Serves helpers too: the OpenCode loop reads `policy.sealed`.
     sealed: true,
     preflight: planGeminiTurn,

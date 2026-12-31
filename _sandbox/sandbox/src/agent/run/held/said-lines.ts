@@ -73,3 +73,15 @@ const TYPE_WITHIN = 512;
 /** A line's message type without parsing it, for lines that run to megabytes (a picture in a tool's answer). */
 export const typeOf = (line: Buffer | string): string | undefined =>
     TYPE.exec(typeof line === "string" ? line.slice(0, TYPE_WITHIN) : line.toString("latin1", 0, TYPE_WITHIN))?.[1];
+
+/** The messages of an output whose lines hold `marker`, without reading the rest of it. */
+export function* messagesWith(output: Buffer, marker: string): Generator<object> {
+    for (let at = output.indexOf(marker); at !== -1; ) {
+        const end = output.indexOf(NEWLINE, at);
+        const message = messageIn(output.subarray(output.lastIndexOf(NEWLINE, at) + 1, end === -1 ? undefined : end));
+        if (message !== undefined) {
+            yield message;
+        }
+        at = end === -1 ? -1 : output.indexOf(marker, end);
+    }
+}

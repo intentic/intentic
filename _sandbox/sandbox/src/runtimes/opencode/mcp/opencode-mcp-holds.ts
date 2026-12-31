@@ -81,16 +81,29 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
             .catch(() => false);
     };
 
+    // The servers of a directory that are connected already, as an earlier daemon's turn mounted them.
+    const connected = async ({ client: opencode }: McpServerHost, directory: string): Promise<ReadonlySet<string>> => {
+        // a list that cannot be read has every server mounted afresh
+        const listed = await opencode.mcp.list({ location: { directory } }).catch(() => undefined);
+        return new Set((listed?.data ?? []).flatMap(({ name, status }) => (status.status === "connected" ? [name] : [])));
+    };
+
     return {
-        mount: async (directory: string, servers: readonly OpenCodeMcpServer[]): Promise<() => Promise<void>> => {
+        // `goesOn`: the turn is one an earlier daemon mounted these for, whose session may be in a call to one right now, so
+        // those still connected stay as they are.
+        mount: async (directory: string, servers: readonly OpenCodeMcpServer[], goesOn = false): Promise<() => Promise<void>> => {
             if (servers.length === 0) {
                 return async () => {};
             }
             const served = await host();
             const id = Symbol("mount");
+            const standing = goesOn ? await connected(served, directory) : undefined;
             for (const server of servers) {
                 const key = keyOf(directory, server.name);
                 holders.set(key, [...(holders.get(key) ?? []), { id, config: server.config }]);
+                if (standing?.has(server.name) === true) {
+                    applied.set(key, id);
+                }
             }
             const changed = await Promise.all(servers.map((server) => settle(served, directory, server.name)));
             if (changed.some(Boolean)) {

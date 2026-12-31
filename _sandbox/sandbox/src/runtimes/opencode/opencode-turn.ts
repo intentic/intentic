@@ -17,6 +17,7 @@ import {
 import { mountedServer, type OpenCodeMounts } from "./opencode-mcp.js";
 import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
+import type { CaughtUp, HeldMessage } from "./held/held-message.js";
 import { retryHandover } from "./opencode-failures.js";
 import { outsideSourceOf } from "../../guard/outside-results.js";
 import type { Person } from "../../agent/person/person.js";
@@ -62,10 +63,10 @@ interface SettledForm {
     readonly formID: string;
 }
 // What the daemon puts on a turn's queue for itself, rather than OpenCode's events or the cards its judge raised.
-export type DaemonItem = Steer | Resumed | Wake | StandingForm | SettledForm;
+export type DaemonItem = Steer | Resumed | Wake | StandingForm | SettledForm | CaughtUp;
 type QueueItem = OpenCodeEvent | RaisedFrame | DaemonItem;
 
-const DAEMON_ITEMS: ReadonlySet<string> = new Set(["intentic.steer", "intentic.resumed", "intentic.wake", "intentic.form", "intentic.form-settled"]);
+const DAEMON_ITEMS: ReadonlySet<string> = new Set(["intentic.steer", "intentic.resumed", "intentic.wake", "intentic.form", "intentic.form-settled", "intentic.caught-up"]);
 export const isDaemonItem = (item: QueueItem): item is DaemonItem => DAEMON_ITEMS.has(item.type);
 
 // What a read answers once the follow-up wait passed with nothing new.
@@ -152,7 +153,19 @@ export interface TurnReading {
     // The family's sessions, read back after a reopened stream.
     readonly members: () => ReadonlySet<string>;
     readonly signal: AbortSignal;
+    // The message as a turn that outlives the daemon keeps it (held/held-session.ts); absent, the turn ends with the daemon.
+    readonly held?: HeldMessage;
 }
+
+/** Puts a frame the daemon raised for the turn (a card, its answer) on its queue, in order with the session's events. */
+export const raiseOn = (queue: Pick<TurnQueue, "push">, held: HeldMessage | undefined, frame: AgentEvent): void => {
+    const push = (): void => queue.push({ type: "intentic.frame", frame });
+    if (held === undefined) {
+        push();
+    } else {
+        held.aside(frame, push);
+    }
+};
 
 // A turn's own state while it is read: its executions, its steers, its forms, its shells' waits, what it has heard.
 export interface TurnProgress {
@@ -331,11 +344,14 @@ export const noteInbox = (progress: TurnProgress, event: OpenCodeEvent, own: str
  */
 export const sendSteer = async (reading: TurnReading, progress: TurnProgress, text: string): Promise<void> => {
     progress.sending += 1;
-    try {
+    const send = async (): Promise<void> => {
         const sent = await reading.client.session.prompt({ sessionID: reading.sessionId, text, delivery: "steer" });
         if (!progress.delivered.has(sent.id)) {
             progress.steers.add(sent.id);
         }
+    };
+    try {
+        await (reading.held === undefined ? send() : reading.held.steering(send));
     } finally {
         progress.sending -= 1;
     }
@@ -397,10 +413,11 @@ export const answerForm = (reading: TurnReading, progress: TurnProgress, form: O
         try {
             const reply = await person.ask(
                 { questions: questions.map((entry) => entry.question), consent: isAppForm(form), signal: over.signal },
-                { push: (frame) => reading.queue.push({ type: "intentic.frame", frame }), hold: reading.clock.hold },
+                { push: (frame) => raiseOn(reading.queue, reading.held, frame), hold: reading.clock.hold },
             );
             // Settled at OpenCode while its card was up, so there is nothing left to answer.
             if (over.signal.reason !== FORM_SETTLED) {
+                await reading.held?.settled();
                 await replyToForm(reading.client, form, formAnswer(questions, reply), directory);
             }
         } catch {
@@ -582,26 +599,25 @@ const readEndings = async (reading: TurnReading, progress: TurnProgress): Promis
     }
 };
 
-// Forms the family's sessions, and the MCP servers the turn mounted, raised while nobody heard, as the events that would
-// have carried them. One already on a card is still standing, and answerForm knows it.
-const readForms = async (reading: TurnReading): Promise<void> => {
-    for (const session of reading.members()) {
-        // forms that cannot be listed stay standing, which the session's own wait ends
-        for (const form of await reading.client.session.form.list({ sessionID: session }).catch(() => [])) {
-            reading.queue.push({ type: "intentic.form", form });
-        }
-    }
-    const { apps } = reading;
+/**
+ * The forms standing now that the family's sessions, and the MCP servers the turn mounted, raised: what a stream that was
+ * down, or a daemon that was not there, never heard of. One already on a card is among them, and answerForm knows it.
+ */
+export const standingForms = async ({ client, members, apps }: Pick<TurnReading, "client" | "members" | "apps">): Promise<readonly OpenCodeForm[]> => {
+    // forms that cannot be listed stay standing, which the session's own wait ends
+    const raised = await Promise.all([...members()].map((session) => client.session.form.list({ sessionID: session }).catch(() => [])));
     if (apps === undefined) {
-        return;
+        return raised.flat();
     }
     // Every form of the directory, other conversations' among them; one that is nobody's went with its server, which its
     // turn unmounted as it ended.
-    const listed = await reading.client.form.list({ location: { directory: apps.directory } }).catch(() => undefined);
-    for (const form of listed?.data ?? []) {
-        if (appAsking(apps, form) !== undefined) {
-            reading.queue.push({ type: "intentic.form", form });
-        }
+    const listed = await client.form.list({ location: { directory: apps.directory } }).catch(() => undefined);
+    return [...raised.flat(), ...(listed?.data ?? []).filter((form) => appAsking(apps, form) !== undefined)];
+};
+
+const readForms = async (reading: TurnReading): Promise<void> => {
+    for (const form of await standingForms(reading)) {
+        reading.queue.push({ type: "intentic.form", form });
     }
 };
 

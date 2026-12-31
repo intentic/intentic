@@ -21,11 +21,14 @@ const OUTPUT_TAIL_CHARS = 4_000;
 
 // What the server prints once it accepts connections (2.0.26: `server listening on http://127.0.0.1:41235`). Read to the
 // line's end: a pipe can hand the line over in two reads, and the first may stop partway through the port.
-const LISTENING = /listening on (http:\/\/\S+)\r?\n/u;
+export const LISTENING = /listening on (http:\/\/\S+)\r?\n/u;
 
 // How long a server that exited before it was ready gets for its pipes to close, which is what says all it printed has
 // been read. Bounded, since anything it started that kept a pipe open would hold them open for as long as it runs.
 const LAST_WORDS_MS = 500;
+
+/** Port 0 lets the kernel pick a free one, which the listening line then names. */
+export const SERVE_ARGS = ["serve", "--hostname", "127.0.0.1", "--port", "0"] as const;
 
 export interface ServeRequest {
     // The `opencode` binary to run.
@@ -53,10 +56,9 @@ export type SpawnServer = (request: ServeRequest) => Promise<ServedServer>;
  * first is killed and the boot rejects with the tail of what it printed, the only account of why there is.
  */
 export const spawnOpencodeServe: SpawnServer = async ({ binary, env, timeoutMs = BOOT_TIMEOUT_MS }) => {
-    // Port 0 lets the kernel pick a free one, which the listening line then names.
     // OpenCode answers every request with a 401 unless it carries this; nothing but this daemon is handed it.
     const password = randomBytes(24).toString("base64url");
-    const child = spawnAs({ class: "agentRuntime", spawnDepth: 0 }, binary, ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
+    const child = spawnAs({ class: "agentRuntime", spawnDepth: 0 }, binary, [...SERVE_ARGS], {
         env: { ...process.env, ...env, OPENCODE_SERVER_PASSWORD: password },
         stdio: ["ignore", "pipe", "pipe"],
     });
@@ -110,16 +112,19 @@ export const spawnOpencodeServe: SpawnServer = async ({ binary, env, timeoutMs =
     });
     return {
         url,
-        headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` },
+        headers: credentialOf(password),
         running: () => running,
         exited,
         kill: (signal) => void child.kill(signal),
     };
 };
 
+/** The HTTP basic credential OpenCode takes its server's password as. */
+export const credentialOf = (password: string): { readonly authorization: string } => ({ authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` });
+
 const endingOf = (code: number | null, signal: NodeJS.Signals | null): string => signal ?? `code ${String(code)}`;
 
-const tail = (output: string): string => {
+export const tail = (output: string): string => {
     const trimmed = output.trim();
     return trimmed === "" ? "" : ` It said: ${trimmed.slice(-1_000)}`;
 };

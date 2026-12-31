@@ -7,6 +7,7 @@ import type { Readable, Writable } from "node:stream";
 import { whenAborted } from "@intentic/base/async";
 import { PI_MCP_SINCE } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { NamespaceEntryReference } from "../../workload/namespace-entry.js";
 import { namespaceTargetOf, nsenterArgv } from "../../workload/namespace-entry.js";
@@ -17,10 +18,11 @@ import { spawnAs } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
 import { jsonLines } from "@intentic/base/json-lines";
-import { outputTail } from "../stdio/child-output.js";
+import { type OutputTail, outputTail } from "../stdio/child-output.js";
 import { createHookSocket, type HookEndpoint } from "../daemon-tools/hook-socket.js";
 import type { PiAgentDir } from "./pi-endpoint.js";
 import { PI_EXTENSION_SOURCE, PI_TURN_ENV, type PiTurnFile } from "./pi-extension.js";
+import { noteDir, notedDir } from "./pi-held.js";
 import { parseJsonOr } from "@intentic/base/json";
 
 // Pi RPC transport: spawns `<command> --mode rpc` and speaks its strict-LF JSONL protocol over stdio. Commands carry a
@@ -35,6 +37,10 @@ import { parseJsonOr } from "@intentic/base/json";
 // puts every tool call and result to the turn's hook socket (pi-hooks.ts). `-e` loads it even where the card's command
 // turns Pi's own extension discovery off (`--no-extensions`). Every file handed over is written to a per-turn directory the process can read at the same path (an anchored turn's
 // handoff dir, inside its namespace too), and goes with the process.
+//
+// A turn whose Pi is held outside the daemon (PiLaunch.held, agent/run/held) is spawned through that, and one an earlier
+// daemon started goes on in the directory it was given: nothing is written there again, and its hook socket is listened on
+// at the same path.
 
 // One process serves one turn, unlike ACP's warm sessions (Pi's persist as files). The stderr tail folds into surfaced
 // errors (acp-spawn precedent): a bare "exited" is undebuggable.
@@ -94,6 +100,8 @@ export interface PiLaunch {
     readonly offline?: boolean;
     // How much the extension mends what the model writes (pi-output.ts); absent leaves it to Pi.
     readonly outputRepair?: PiTurnFile["outputRepair"];
+    // What holds the turn's Pi outside the daemon, where one does.
+    readonly held?: HeldRun;
     // An anchored turn's namespace: Pi is entered into it, so its shell and edits see the worktree at /work.
     readonly anchor?: {
         readonly pid: number;
@@ -164,13 +172,13 @@ export const createVersionProbe = () => {
 
 const nonBlank = (text: string | undefined): string | undefined => (text === undefined || text.trim() === "" ? undefined : text);
 
+interface TurnFlags {
+    readonly args: string[];
+    readonly env: Record<string, string>;
+}
+
 // The flags one turn adds, naming the files it wrote into `dir`; `hooks` is the turn's socket, when it has one.
-const turnFlags = async (
-    dir: string,
-    launch: PiLaunch,
-    mcp: boolean,
-    hooks: string | undefined,
-): Promise<{ readonly args: string[]; readonly env: Record<string, string> }> => {
+const turnFlags = async (dir: string, launch: PiLaunch, mcp: boolean, hooks: string | undefined): Promise<TurnFlags> => {
     const args = ["--no-context-files", "--no-skills"];
     // As files, which Pi reads when a flag's value names one: an instruction set runs to tens of kilobytes, past what
     // one argv entry may hold, and a file keeps it out of the process list.
@@ -197,6 +205,7 @@ const turnFlags = async (
     const turnFile: PiTurnFile = {
         mcp: servers.map((tool) => ({ name: tool.name, url: tool.url, ...opt("token", tool.token), ...opt("timeoutMs", tool.timeoutMs) })),
         ...opt("hooks", hooks),
+        ...opt("waits", launch.held === undefined ? undefined : true),
         ...opt("outputRepair", launch.outputRepair),
     };
     await writeFile(join(dir, "turn.json"), JSON.stringify(turnFile), { mode: 0o600 });
@@ -226,6 +235,17 @@ const PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
 // entrant gets a HOME of its own (namespace-entry.ts), where Pi would find no sign-in.
 const piAgentDir = (): string => process.env[PI_AGENT_DIR_ENV] ?? join(homedir(), ".pi", "agent");
 
+// The process one turn's Pi is: a child of the daemon's, or one held outside it.
+interface PiChild {
+    readonly proc: Pick<ChildProcessByStdio<Writable, Readable, Readable>, "stdin" | "stdout" | "on" | "once">;
+    readonly stop: () => void;
+}
+
+const plain = (proc: ChildProcessByStdio<Writable, Readable, Readable>, stderr: OutputTail): PiChild => {
+    stderr.follow(proc.stderr);
+    return { proc, stop: () => stopTree(proc) };
+};
+
 // Starts one turn's Pi: the version asked, the turn's files written, the process spawned, entered into the turn's
 // namespace when it is anchored, as Codex's app-server and Cursor's runtime are (nsenter execs it there and stays a
 // direct child, its cwd /work as the namespace sees it). The turn's files go with the process.
@@ -234,12 +254,15 @@ const startPi = async (
     versionOf: ReturnType<typeof createVersionProbe>,
     config: AcpAgentConfig,
     launch: PiLaunch,
-): Promise<{ readonly proc: ChildProcessByStdio<Writable, Readable, Readable> } & PiStarted> => {
+    stderr: OutputTail,
+): Promise<PiChild & PiStarted> => {
     const [head = "pi", ...rest] = splitCommand(config.command);
     const cardEnv = parseEnvBlock(config.env);
     const version = await versionOf([head, ...rest], cardEnv);
     const mcpMounted = (launch.tools ?? []).length > 0 && versionAtLeast(version, PI_MCP_SINCE);
-    const dir = await mkdtemp(join(launch.anchor?.handoff ?? tmpdir(), "intentic-pi-"));
+    const { held } = launch;
+    const begun = notedDir(held);
+    const dir = begun ?? (await mkdtemp(join(launch.anchor?.handoff ?? tmpdir(), "intentic-pi-")));
     // In the turn's directory, which an anchored turn's Pi reads at the same path; listening before Pi starts, so its
     // first call finds it, and closed with the process.
     const socket = launch.hooks === undefined ? undefined : createHookSocket(join(dir, "hooks.sock"), launch.hooks);
@@ -247,10 +270,10 @@ const startPi = async (
         await socket?.close();
         await rm(dir, { recursive: true, force: true });
     };
-    let flags: Awaited<ReturnType<typeof turnFlags>>;
+    let flags: TurnFlags;
     try {
         await socket?.listen();
-        flags = await turnFlags(dir, launch, mcpMounted, socket === undefined ? undefined : join(dir, "hooks.sock"));
+        flags = begun === undefined ? await turnFlags(dir, launch, mcpMounted, socket === undefined ? undefined : join(dir, "hooks.sock")) : { args: [], env: {} };
     } catch (error) {
         await clear();
         throw error;
@@ -263,19 +286,36 @@ const startPi = async (
         env[PI_AGENT_DIR_ENV] = piAgentDir();
     }
     // Ranked like the ACP agents, at the top of the spawn tree.
-    const proc: ChildProcessByStdio<Writable, Readable, Readable> = spawnAs({ class: "agentRuntime", spawnDepth: launch.spawnDepth ?? 0 }, entry.command, entry.args, {
+    const workload = { class: "agentRuntime", spawnDepth: launch.spawnDepth ?? 0 } as const;
+    const options = {
         // An entered process takes its directory from nsenter, inside the namespace.
         ...opt("cwd", anchor === undefined ? launch.cwd : undefined),
         // One process per turn, so it is the conversation's, as a Claude turn's CLI is: once the turn ends, whatever it
         // or its tools left running is the reaper's (2026-10-05; stamped `daemon` before, which nothing reaps while the
         // daemon runs). A spawn that names no conversation stays the daemon's.
         env: { ...env, ...cardEnv, ...flags.env, ...workloadStamp(launch.owner ?? DAEMON_OWNER) },
-        stdio: ["pipe", "pipe", "pipe"],
+    };
+    const started = (): ChildProcessByStdio<Writable, Readable, Readable> =>
         // Leads a process group, so its stop (stopTree) ends the MCP servers and tool children it started with it.
-        detached: true,
-    });
-    proc.once("close", () => void clear());
-    return { proc, ...opt("version", version), mcpMounted };
+        spawnAs(workload, entry.command, entry.args, { ...options, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const outside = held?.spawn({ workload, ...entry, ...options, onStderr: stderr.append, dispose: async () => undefined, tree: true, direct: started });
+    if (held === undefined || outside === undefined) {
+        if (begun !== undefined) {
+            // Never one with nothing in front of its tools: the turn starts its own, with its own files.
+            await clear();
+            throw new Error("the turn's Pi could not be gone on with");
+        }
+        const child = plain(started(), stderr);
+        child.proc.once("close", () => void clear());
+        return { ...child, ...opt("version", version), mcpMounted };
+    }
+    // SAFETY: a HeldProcess tells its exit and its failure to start as a child process does.
+    const proc = outside as unknown as PiChild["proc"];
+    proc.once("exit", () => void clear());
+    if (begun === undefined) {
+        await noteDir(held, dir);
+    }
+    return { proc, stop: () => void outside.kill(), ...opt("version", version), mcpMounted };
 };
 
 // Builds the production spawner for one sessions directory, created eagerly: a missing dir should fail here, at
@@ -285,10 +325,8 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
     mkdirSync(sessionDir, { recursive: true });
     const versionOf = createVersionProbe();
     return async (config, launch, handlers) => {
-        const { proc, ...started } = await startPi(sessionDir, versionOf, config, launch);
-
         const stderr = outputTail(STDERR_TAIL);
-        stderr.follow(proc.stderr);
+        const { proc, stop, ...started } = await startPi(sessionDir, versionOf, config, launch, stderr);
 
         let dead = false;
         let nextId = 0;
@@ -347,7 +385,7 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
         })().catch(() => {
             // A stdout that broke leaves no way to read a response; ending the process settles every waiter through
             // its exit.
-            stopTree(proc);
+            stop();
         });
 
         const send = (command: Record<string, unknown>): void => {
@@ -386,7 +424,7 @@ export const piSpawner = (sessionDir: string): PiSpawn => {
             stderrTail: stderr.text,
             kill: () => {
                 dead = true;
-                stopTree(proc);
+                stop();
             },
         };
     };

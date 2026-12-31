@@ -6,7 +6,8 @@ import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/setting
 import { jsExecutionServer } from "../../execution/js-tool.js";
 import { JS_SUBJECT } from "../../guard/command-guard.js";
 import { sealedDoor } from "../../guard/outside-results.js";
-import { GATE_SERVER, gateServer } from "./policy-gate-server.js";
+import { GATE_SERVER } from "../../guard/gate-words.js";
+import { gateServer } from "./policy-gate-server.js";
 import { policyLimitsOf } from "./policy-gate.js";
 import { fileRefusalOf } from "../../roles/role-scope.js";
 import type { TurnRole } from "../../roles/roles.js";
@@ -36,7 +37,7 @@ import { uiServer } from "../../agent/pages/ui-server.js";
 import { sdkServerDoor } from "./sdk-door.js";
 import type { TurnRemoteTools } from "../../agent/tools/turn-tools.js";
 import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
-import { createTurnRelay, type TurnRelay } from "./turn-relay.js";
+import { createTurnRelay, heldDoor, type TurnRelay } from "./turn-relay.js";
 import { ownedAgentSession, terminalHelpServer } from "../../terminal/terminal-help.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { terminalMounted } from "../../agent/prompt/system-prompt.js";
@@ -106,23 +107,6 @@ const TIMEOUTS = new Map([
     ["deps", CHILD_WAIT_MS],
     ["phones", CARD_WAIT_MS],
 ]);
-
-// A door call the daemon answers holds the turn's watchdog for as long as it runs: the turn is waiting on the daemon (a
-// card open on a person, a child it supervises), not on its vendor, and silence then is not a hang.
-const heldDoor = (server: InProcessServer, relay: TurnRelay): InProcessServer => ({
-    handle: async (message, signal) => {
-        if (message.method !== "tools/call") {
-            return server.handle(message, signal);
-        }
-        const release = relay.hold();
-        try {
-            return await server.handle(message, signal);
-        } finally {
-            release();
-        }
-    },
-    close: server.close,
-});
 
 // What a person said that no call can hand over (an answer after its call stopped waiting, a note beside a no on a
 // protocol with no room for one), said into the conversation by the one door for the sandbox's own words: into the live

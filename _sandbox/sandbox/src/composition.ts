@@ -300,6 +300,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         routes: () => openCodeRouteEntries(whole()),
         // OpenCode's shell runs through the daemon's script, its socket beside it (runtimes/opencode/shell/opencode-shell.ts).
         shellDir: join(authRoot, "opencode-shell"),
+        ...(rebuilt("held-agents") && rebuilt("held-engines") ? { held: { logger, door: `http://127.0.0.1:${String(config.sandbox.port)}` } } : {}),
         ...(config.translator.url === ""
             ? {}
             : {

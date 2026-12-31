@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { access, appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -28,6 +28,8 @@ const HeldRecordSchema = z.object({
     conversationId: z.string(),
     // The turn's id in the activity log and the usage ledger, kept so its rows stay one turn's.
     turnId: z.string(),
+    // The runtime the agent is of (agent-runtimes.ts); none is Claude Code, whose were the first to be held.
+    runtime: z.string().optional(),
     // The CLI the agent runs, by its package and version: what is said to it has to be in its words.
     engine: z.string(),
     // The account the turn runs on, and the session it resumed.
@@ -44,6 +46,11 @@ const HeldRecordSchema = z.object({
     agent: IdentitySchema,
     // The process holding the turn's mount namespace open, for an isolated turn.
     anchor: IdentitySchema.optional(),
+    // What the agent reaches the daemon's door through, and where that answers (agent/run/held/relay).
+    relay: IdentitySchema.extend({ origin: z.string() }).optional(),
+    // The holder of the server its session is on, for an agent that is one server for every turn (runtimes/opencode/held).
+    // `relay` is what every session of that server reaches the daemon's door through; it ends with the server, not with a turn.
+    server: IdentitySchema.extend({ relay: IdentitySchema.optional() }).optional(),
     // The folder of the holder's logs.
     logs: z.string(),
     // The turn's settlement had begun: what it spent may be on the ledger already.
@@ -110,6 +117,7 @@ export const endHeld = async (run: string, record: HeldRecord | undefined, root:
     // The agent goes with its holder (its README), and is gone before the same turn starts another in its place.
     killIdentity(record?.holder);
     killIdentity(record?.anchor);
+    killIdentity(record?.relay);
     // allow(product-polling): processes that are not this daemon's children announce no end in Node (no pidfd); bounded, and over in milliseconds.
     for (const end = Date.now() + ENDED_WITHIN_MS; Date.now() < end && [record?.holder, record?.agent].some(stillRuns); ) {
         await setTimeout(LOOK_MS);
@@ -146,6 +154,20 @@ export const killIdentity = (identity: ProcessIdentity | undefined, signal: Node
 
 // What the holder leaves in its log folder (_sandbox/run-holder).
 export const HOLDER_FILES = { output: "out.log", input: "in.log", errors: "err.log", exit: "exit", whole: "whole" } as const;
+
+// What a turn's loop notes beside them, one JSON value a line: what the daemon after this one has no other way to know.
+const NOTES = "notes.jsonl";
+
+export const appendNote = (logs: string, note: unknown): Promise<void> => appendFile(join(logs, NOTES), `${JSON.stringify(note)}\n`, { mode: 0o600 });
+
+/** The notes a loop kept. What a daemon was cut in the middle of writing was acted on by nobody. */
+export const readNotes = async (logs: string): Promise<readonly unknown[]> =>
+    ((await readTextIfExists(join(logs, NOTES))) ?? "")
+        .split("\n")
+        .flatMap((line) => {
+            const note = parseJsonOr(line, undefined);
+            return note === undefined ? [] : [note];
+        });
 
 export const present = (path: string): Promise<boolean> =>
     access(path).then(

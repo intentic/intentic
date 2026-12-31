@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { shellScript } from "../../src/runtimes/opencode/shell/opencode-shell-script.js";
 import { compile, compiler } from "./compile.js";
@@ -276,6 +278,36 @@ describe.skipIf(!native.runs)(native.title("the native opencode shell"), () => {
             }
             await chmod(path, 0o755);
             expect(await seen({ ...shell, path }, {})).toEqual({ stdout: "Not run: the sandbox daemon could not be reached to prepare this command.\n", stderr: "", code: 1, asked: [] });
+        }
+    });
+
+    it("waits for a daemon as long as the file beside its socket says, and says it was not run past that", async () => {
+        for (const { name, path: built } of shells) {
+            const dir = join(root, `${name}-waits`);
+            await mkdir(dir);
+            const path = join(dir, "bash");
+            await (name === "native" ? copyFile(built, path) : writeFile(path, shellScript(join(dir, "shell.sock"), process.env["NODE_BINARY"] ?? "/usr/bin/env node")));
+            await chmod(path, 0o755);
+            const shell = { name, dir, path };
+            const notRun = { stdout: "Not run: the sandbox daemon could not be reached to prepare this command.\n", code: 1 };
+            await writeFile(join(dir, "held"), "300");
+            expect(await seen(shell, {})).toMatchObject(notRun);
+
+            await writeFile(join(dir, "held"), "60000");
+            answer = prepares({ argv: sh("echo SECRET"), masked: true, run: "r1" });
+            // A daemon that goes with each call it was given, until another is there.
+            let dropped = 0;
+            const dying = createSocketServer((call) => {
+                dropped += 1;
+                call.destroy();
+            });
+            await new Promise<void>((settle) => dying.listen(join(dir, "shell.sock"), settle));
+            const running = seen(shell, {});
+            await waitFor(() => expect(dropped).toBeGreaterThan(1), { timeout: 10_000 });
+            await new Promise((settle) => dying.close(settle));
+            expect(asked).toEqual([]);
+            servers.push(await listen(join(dir, "shell.sock")));
+            expect({ name, ...(await running) }).toMatchObject({ name, stdout: "***\n", code: 0, asked: [{ path: "/prepare" }, { path: "/output" }, { path: "/done" }] });
         }
     });
 });

@@ -15,6 +15,7 @@ import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import { type ClaudeAccountDeps, claudeAccountDoor } from "./claude-accounts.js";
 import { claudeWarm, type ClaudeWarmDeps } from "./claude-warm.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
+import { CLAUDE_CODE_HELD } from "../../agent/run/held/claude-code-held.js";
 import { stallGuarded } from "../decorators/stall-guard.js";
 
 // Everything Claude contributes to the daemon (listed in runtimes/runtime-table.ts). Claude is the anchor module:
@@ -64,6 +65,7 @@ const stallGuardedLoop = <T extends Pick<Services, "agent">>(services: T): T => 
 
 const CLAUDE_CODE_ADAPTER: AgentAdapter<"claude-code", ClaudeCodeDeps> = {
     runtime: "claude-code",
+    held: CLAUDE_CODE_HELD,
     // Serves helpers too: the harness arm and the Claude Code loop read `policy.sealed` (harness-plan.ts, agent.ts).
     sealed: true,
     preflight: (services, input, context, installed) => planHarnessTurn(stallGuardedLoop(services), input, context, installed),

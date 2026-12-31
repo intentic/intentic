@@ -1,6 +1,6 @@
 import type { SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import { listSubagentSessions } from "../agent/subagents/subagents.js";
-import { heldRunOf } from "../agent/run/held/held-run.js";
+import { heldRunOf } from "../agent/run/held/held.js";
 import { awaitingJobs } from "../agent/tools/jobs/background-jobs.js";
 import { armedWatcherCount } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";

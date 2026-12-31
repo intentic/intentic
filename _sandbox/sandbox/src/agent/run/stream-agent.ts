@@ -46,8 +46,8 @@ import { briefingOf, type TurnBriefing } from "../prompt/turn-briefing.js";
 import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
 import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { RefSnapshot } from "../../conversations/worktrees/stray-work.js";
-import { type HeldRun, heldRunOf, type Takeover, TakeoverFailed } from "./held/held-run.js";
-import { believeTokens, heldFor, placementTaken, reclaimingCards } from "./held/held-turn.js";
+import { type Held, heldRunOf, type Takeover, TakeoverFailed } from "./held/held.js";
+import { believeTokens, heldFor, placementTaken, reclaimingCards, toolsHeld } from "./held/held-turn.js";
 import { type AskServices, askDepsOf, toolGrantsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
@@ -836,7 +836,7 @@ const prepareTakenOver = async (
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     steering: SteeringQueue | undefined,
-    held: HeldRun,
+    held: Held,
     takeover: Takeover,
 ): Promise<PreparedTurn> => {
     const { record } = takeover;
@@ -870,7 +870,7 @@ const prepareTakenOver = async (
         throw new TakeoverFailed(plan.ok ? "its account is not the one this turn would run on" : plan.message);
     }
     dropIfStopped(plan, signal);
-    believeTokens(services, plan.request, input.conversationId, takeover);
+    believeTokens(services, plan.request, input.conversationId, held, takeover);
     return {
         asked,
         plan,
@@ -1040,7 +1040,7 @@ async function* runPreparedTurn(
     let fingerprint: PromptFingerprint | undefined;
     try {
         // A stopped runtime that never winds down is walked away from, so the stop frees the conversation.
-        const stoppable = endedAfterStop(runtimeFrames(services, input, plan.run(spec), request.spec.timeouts), signal, () =>
+        const stoppable = endedAfterStop(runtimeFrames(services, input, plan.run(spec, toolsHeld(held, request.tools)), request.spec.timeouts), signal, () =>
             services.logger.warn(
                 { conversationId: input.conversationId, provider, harness: input.harness, turnId },
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",

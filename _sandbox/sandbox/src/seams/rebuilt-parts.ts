@@ -11,6 +11,8 @@ export const REBUILT_PARTS = [
     "extension-threads",
     // Agents held outside the daemon's process group (part 3).
     "held-agents",
+    // The same for the engines that are not Claude Code; needs held-agents as well.
+    "held-engines",
     // Files served beside the daemon (part 4).
     "filesd",
     // Areas that open on their own (part 5).
@@ -21,8 +23,8 @@ export const REBUILT_PARTS = [
 
 export type RebuiltPart = (typeof REBUILT_PARTS)[number];
 
-// On in every released sandbox.
-const ON: readonly RebuiltPart[] = REBUILT_PARTS;
+// On in every released sandbox: all but what is still being built.
+const ON: readonly RebuiltPart[] = REBUILT_PARTS.filter((part) => part !== "held-engines");
 
 // Comma-separated: `-<part>` keeps one off, `none` every one but those named, `<part>` or `all` switches on what is off by
 // default. For tests, the fault suite and going back in one sandbox: `docker run -e INTENTIC_REBUILT_PARTS=-filesd`.

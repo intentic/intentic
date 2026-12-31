@@ -875,6 +875,22 @@ describe("MCP mounting", () => {
         ]);
     });
 
+    // A turn that goes on over a restart of the daemon (held/): its session may be in a call to one of them right now.
+    test("a turn an earlier daemon mounted for keeps the servers still connected as they are, and mounts the rest", async () => {
+        const fake = await booted();
+        const opencode = fake.at(0).fake;
+        const OTHER = "intentic_0a1b2c3d_ui";
+        const connected = (name: string) => ({ name, status: { status: "connected" as const } });
+        opencode.mcp.list.mockResolvedValueOnce({ location: { directory: DIRECTORY }, data: [connected(NAME)] }).mockResolvedValue({ location: { directory: DIRECTORY }, data: [connected(NAME), connected(OTHER)] });
+
+        const mounting = fake.service.mount(DIRECTORY, [serverFor("turn-1"), { ...serverFor("turn-1"), name: OTHER }], true);
+        await advanceTimersByTimeAsync(SETTLE_MS);
+        const release = await mounting;
+        expect(opencode.mcpCalls.map(({ call, server }) => [call, server])).toEqual([["add", OTHER]]);
+        await release();
+        expect(opencode.mcpCalls.slice(1).map(({ call, server }) => [call, server])).toEqual([["remove", NAME], ["remove", OTHER]]);
+    });
+
     test("the older holder letting go first leaves the newer turn's config in place", async () => {
         const fake = await booted();
         const opencode = fake.at(0).fake;

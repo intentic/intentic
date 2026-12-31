@@ -1,7 +1,8 @@
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { within } from "@intentic/base/async";
 import { OpenCode, type OpenCodeClient } from "@opencode/client";
+import type { Logger } from "pino";
 import { engineBinary } from "../../engines/engine-resolve.js";
 import { DAEMON_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 import { geminiProviderConfig, OPENCODE_LOCKDOWN_ENV, type OpenCodeConfig, type OpenCodeGeminiConfig, serverConfig, variantOf, xaiProviderConfig } from "./opencode-config.js";
@@ -14,6 +15,10 @@ import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
 import { permissionAnswers, permissionAskOf, type SessionJudge, type SessionJudges } from "./opencode-permissions.js";
 import { type IdleStop, idleStop, type ServedServer, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
 import { cancelForm } from "./opencode-turn.js";
+import { type HeldServer, type HeldServers, type LeftServer, leftServer, reachedThrough, recordServer, type ServerFacts, spawnHeldServe, type Tapped } from "./held/held-server.js";
+import { type LeftSessions, leftSessions } from "./held/left-sessions.js";
+import { readServerRecord } from "./held/server-record.js";
+import { sessionDoor } from "./held/session-door.js";
 import { shellHost } from "./shell/opencode-shell.js";
 import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
@@ -32,6 +37,12 @@ export interface OpenCodeLease {
     readonly listen: (listener: OpenCodeListener) => () => void;
     // Held through setup and cleanup, not just while a session has a permission judge; idempotent.
     readonly release: () => void;
+    // The server where it outlives the daemon, for a turn that is to go on over a restart (held/held-session.ts).
+    readonly tapped?: Tapped;
+    // Reads back and answers what the judged sessions asked while nobody heard.
+    readonly reread?: () => Promise<void>;
+    // Ends what a session is still doing for a turn an earlier daemon was cut with, before another turn speaks to it.
+    readonly alone?: (sessionId: string) => Promise<void>;
 }
 
 export interface OpenCodeService {
@@ -46,8 +57,8 @@ export interface OpenCodeService {
     // own shutdown, and the service itself once the server has sat idle for OPENCODE_IDLE_STOP_MS (2026-10-05).
     readonly stop: () => Promise<void>;
     // Mounts a turn's MCP servers on its directory and returns their release, which the turn owes once it ends. A server
-    // OpenCode could not reach is left out rather than failing the turn.
-    readonly mount: (directory: string, servers: readonly OpenCodeMcpServer[]) => Promise<() => Promise<void>>;
+    // OpenCode could not reach is left out rather than failing the turn. `goesOn`: a turn an earlier daemon mounted them for.
+    readonly mount: (directory: string, servers: readonly OpenCodeMcpServer[], goesOn?: boolean) => Promise<() => Promise<void>>;
     // Where a turn registers who answers its sessions' permission asks, which this server's event stream reads.
     readonly judges: SessionJudges;
     // Whether a provider (e.g. "xai") holds an OAuth sign-in, read where OpenCode keeps it, without booting the server.
@@ -75,6 +86,9 @@ export interface OpenCodeService {
     // The variant a turn's effort names on one model of the running server, as its config declared it: undefined where
     // the model declares no such tier (or no server runs), since OpenCode refuses a variant a model lacks.
     readonly variant: (providerID: string, modelID: string, effort: string | undefined) => string | undefined;
+    // The sessions an earlier daemon left at work, once the server they are on is in use here; absent where servers end with
+    // their daemon.
+    readonly left?: () => Promise<LeftSessions | undefined>;
 }
 
 // How long `opencode serve` may sit with no turn, no session judge and no call before it is stopped; the next turn boots
@@ -124,11 +138,14 @@ const providersFor = async (input: {
 };
 
 // A lease on a booted server, held in `idle` until the turn lets go; letting go twice counts once.
-const leaseOn = (booted: Booted, idle: IdleStop): OpenCodeLease => {
+const leaseOn = (booted: Booted, idle: IdleStop, standing: (client: OpenCodeClient) => () => Promise<void>): OpenCodeLease => {
     let released = false;
     return {
         client: booted.client,
         listen: booted.events.listen,
+        reread: standing(booted.client),
+        ...opt("tapped", booted.tapped),
+        ...opt("alone", booted.left?.alone),
         release: () => {
             if (!released) {
                 released = true;
@@ -191,6 +208,10 @@ interface Booted {
     readonly routes: readonly OpenCodeRouteEntry[];
     // Which decide what variant a turn's effort can name.
     readonly providers: NonNullable<OpenCodeConfig["providers"]>;
+    // Set where the daemon after this one would find it.
+    readonly tapped?: Tapped;
+    // Set where an earlier daemon started it.
+    readonly left?: LeftSessions;
 }
 
 // Options bag rather than more positionals, so a production option never has to land after the test's fetch-injection
@@ -215,6 +236,8 @@ interface OpenCodeServiceOptions {
     // Where the daemon's shell script and the socket it asks over live (shell/opencode-shell.ts); absent leaves OpenCode
     // its own shell, as a test standing in for the server does.
     readonly shellDir?: string;
+    // Set where the server outlives the daemon, so its turns go on over a restart (held/); absent, it ends with it.
+    readonly held?: HeldServers;
 }
 
 export const createOpenCodeService = (
@@ -226,7 +249,8 @@ export const createOpenCodeService = (
         route,
         routes,
         fetchImpl = fetch,
-        spawnServer = spawnOpencodeServe,
+        held,
+        spawnServer = held === undefined ? spawnOpencodeServe : spawnHeldServe(held),
         // OpenCode expires idle HTTP connections. A fresh loopback connection keeps the next RPC from racing the
         // closure of a pooled socket. The event stream keeps its connection until the stream ends.
         makeClient = ({ url, headers }) => OpenCode.make({ baseUrl: url, headers: { ...headers, connection: "close" } }),
@@ -236,7 +260,7 @@ export const createOpenCodeService = (
     // When anything last used the server, and the timer that stops it once that is long enough ago.
     const idle = idleStop(
         OPENCODE_IDLE_STOP_MS,
-        () => ({ booted: booting !== undefined, judges: sessionJudges.size }),
+        () => ({ booted: booting !== undefined, judges: sessionJudges.size + (running?.tapped?.turns.size ?? 0) + (door?.waiting() === true ? 1 : 0) }),
         () => void closeServer().then(ignored, ignored),
     );
     const opencodeDir = join(xdgDataHome, "opencode");
@@ -249,12 +273,16 @@ export const createOpenCodeService = (
     let generation = 0;
     let running: Booted | undefined;
     const sessionJudges = new Map<string, SessionJudge>();
-    const asks = permissionAnswers(sessionJudges);
+    // Who speaks for a session no turn is registered for, where the server outlives the daemon (held/session-door.ts).
+    const door = held === undefined ? undefined : sessionDoor(sessionJudges);
+    const asks = permissionAnswers(sessionJudges, door);
     // The shell every session's commands run through, placed by session on the judges registered here.
-    const shell = shellHost(options.shellDir, sessionJudges);
+    const shell = shellHost(options.shellDir, sessionJudges, door === undefined ? undefined : { door });
+    // Looked for once: from the first boot on, the server on record is this daemon's own.
+    let looked = false;
 
-    const boot = async (known: KnownCatalogs = {}): Promise<Booted> => {
-        const own = (generation += 1);
+    // A server of this daemon's own, and what it was configured with.
+    const start = async (command: string, known: KnownCatalogs): Promise<{ readonly server: HeldServer; readonly facts: ServerFacts }> => {
         // xAI stores request/response server-side by default; every known model opts out (xaiProviderConfig). Config is
         // fixed at spawn, so a self-healed model lacks the flag until the next restart.
         const storeOptOut = [...new Set([...SEED_XAI_MODELS, ...(await xai.persisted())])];
@@ -262,10 +290,11 @@ export const createOpenCodeService = (
         const geminiModels = known.gemini ?? (await readCatalog(gemini?.models)) ?? [];
         const hosted = known.routes ?? (await readCatalog(routes)) ?? [];
         const { providers, shielded } = await providersFor({ route, gemini, geminiModels, storeOptOut, hosted });
+        // The shells of the server before this one went with it.
+        await shell.forget();
         const config = serverConfig(providers, await shell.path(), skillRoots);
-        const stored = await engineBinary("opencode");
         const server = await spawnServer({
-            binary: stored ?? "opencode",
+            binary: command,
             env: {
                 ...OPENCODE_LOCKDOWN_ENV,
                 // Inline config is loaded last, so it outranks every config file a person or a repo could write.
@@ -274,22 +303,68 @@ export const createOpenCodeService = (
                 // survives a restart.
                 XDG_DATA_HOME: xdgDataHome,
                 // An `opencode` the server starts for itself is the same pinned one.
-                ...(stored === undefined ? {} : { PATH: `${dirname(stored)}:${process.env["PATH"] ?? ""}` }),
+                ...(isAbsolute(command) ? { PATH: `${dirname(command)}:${process.env["PATH"] ?? ""}` } : {}),
                 // Shared by every conversation, so the daemon's; stamped so a later boot ends one a dead daemon left
                 // running (system/boot/generation-sweep.ts).
                 [WORKLOAD_ENV]: DAEMON_OWNER,
             },
         });
+        return { server, facts: { shielded, geminiModels, routes: hosted, providers } };
+    };
+
+    // Makes the server an earlier daemon left ready for its cut turns to be gone on with: whatever else is at work on it ends
+    // first. Throws where something will not.
+    const takeOver = async ({ server, holder }: LeftServer, client: OpenCodeClient, events: OpenCodeEvents, heard: (sessions: LeftSessions) => void): Promise<void> => {
+        let ready = false;
+        let stuck: string | undefined;
+        const sessions = leftSessions({
+            server: holder,
+            client,
+            events,
+            door: door!,
+            judged: (session) => sessionJudges.has(session),
+            endServer: async (why) => {
+                if (!ready) {
+                    stuck ??= why;
+                    return;
+                }
+                held?.logger.warn({ why }, "opencode: a cut turn's session would not end, so the server it is on is ended with every turn on it");
+                server.kill("SIGKILL");
+                await server.exited;
+            },
+        });
+        heard(sessions);
+        await sessions.endStrays();
+        if (stuck !== undefined) {
+            throw new Error(stuck);
+        }
+        ready = true;
+    };
+
+    const boot = async (known: KnownCatalogs = {}): Promise<Booted> => {
+        const own = (generation += 1);
+        const command = (await engineBinary("opencode")) ?? "opencode";
+        const left = held === undefined || looked ? undefined : await leftServer(command, held.logger);
+        looked = true;
+        if (left !== undefined) {
+            // Before its events are read: whatever they ask waits for its turn (session-door.ts), and its shells for the door.
+            door?.expect(left.sessions);
+            await shell.path();
+        }
+        const { server, facts } = left ?? (await start(command, known));
+        let leftHere: LeftSessions | undefined;
         const discard = async (): Promise<void> => {
             server.kill("SIGTERM");
             await waitForExit(server).catch(ignored);
         };
         const client = makeClient(server);
         // Opened before the boot is handed to anyone, so no turn can prompt before its events have a reader.
+        let opened: OpenCodeEvents | undefined;
         let events: OpenCodeEvents;
         try {
-            events = await openEventStream(client, {
+            events = opened = await openEventStream(client, {
                 onEvent: (event) => {
+                    leftHere?.heard(event);
                     const ask = permissionAskOf(event);
                     if (ask !== undefined) {
                         asks.answer(client, ask);
@@ -299,7 +374,8 @@ export const createOpenCodeService = (
                 // first, so it never asks).
                 alive: server.running,
                 // An MCP server asking somebody no turn here speaks for (its turn just ended) would wait for ever.
-                onUnclaimedForm: (form, directory) => void cancelForm(client, form, FORM_UNRENDERABLE, directory).catch(ignored),
+                // One whose turn may still come back stands until it does, and is read then.
+                onUnclaimedForm: (form, directory) => (door?.waiting() === true ? undefined : void cancelForm(client, form, FORM_UNRENDERABLE, directory).catch(ignored)),
                 // An ask raised while the stream was down was never heard: the judged sessions' standing asks are
                 // read back and answered.
                 onResume: asks.standing(client),
@@ -310,9 +386,16 @@ export const createOpenCodeService = (
                     }
                 },
             });
+            await (left === undefined ? undefined : takeOver(left, client, events, (sessions) => (leftHere = sessions)));
         } catch (error) {
+            // Closed first, so its end is not taken for this boot's server going.
+            opened?.close();
             await discard();
-            throw error;
+            if (left === undefined || generation !== own) {
+                throw error;
+            }
+            held?.logger.info({ err: error }, "opencode: the server an earlier daemon left could not be used, so it is ended and another is started");
+            return boot(known);
         }
         // Stopped while it started (the daemon's shutdown, a privacy change): this server is nobody's, so it goes.
         if (generation !== own) {
@@ -327,9 +410,20 @@ export const createOpenCodeService = (
                 forget();
             }
         });
-        running = { client, events, server, shielded, geminiModels, routes: hosted, providers };
+        running = { client, events, server, ...facts, ...opt("tapped", left === undefined ? await onRecord(server, facts, command) : server.tapped), ...opt("left", leftHere) };
         idle.rearm();
         return running;
+    };
+
+    // What the turns of a server of this daemon's go on with: nothing where the daemon after this one would not find it.
+    const onRecord = async (server: HeldServer, facts: ServerFacts, command: string): Promise<Tapped | undefined> => {
+        try {
+            await recordServer(server, facts, command);
+            return server.tapped;
+        } catch (error) {
+            held?.logger.warn({ err: error }, "opencode: the server could not be put on record, so its turns end with the daemon as before");
+            return undefined;
+        }
     };
 
     let stoppingServer: ServedServer | undefined;
@@ -394,7 +488,7 @@ export const createOpenCodeService = (
         return booting;
     };
     // Nothing but this acquisition holds the server, so restarting it strands no turn.
-    const idleBut = (): boolean => idle.turns() === 1 && sessionJudges.size === 0;
+    const idleBut = (): boolean => idle.turns() === 1 && sessionJudges.size === 0 && door?.waiting() !== true;
     // The server a turn of this provider runs on. A hosted route's acquisition rereads the routes; Google's, Google's
     // catalog. A Grok turn waits on neither, and a newly listed model is registered by the next turn of its own provider
     // that finds the runtime idle.
@@ -428,7 +522,7 @@ export const createOpenCodeService = (
         try {
             const booted = await serverFor(model);
             // The turn's directory lists the skills on disk before its prompt goes out (skills/opencode-skills.ts).
-            return leaseOn(directory === undefined ? booted : await skills.sync(booted, directory, () => (idleBut() ? restart({}) : undefined)), idle);
+            return leaseOn(directory === undefined ? booted : await skills.sync(booted, directory, () => (idleBut() ? restart({}) : undefined)), idle, asks.standing);
         } catch (error) {
             idle.letGo();
             throw error;
@@ -448,13 +542,18 @@ export const createOpenCodeService = (
         client: async () => (await ensure()).client,
         acquire,
         stop: async () => {
+            // The daemon after this one goes on with its turns.
+            if ((running?.tapped?.turns.size ?? 0) > 0 || (running?.left !== undefined && door?.waiting() === true)) {
+                return;
+            }
             await closeServer();
             await shell.close();
         },
-        mount: mounts.mount,
+        mount: (directory, servers, goesOn) => mounts.mount(directory, reachedThrough(running?.tapped?.relay, servers), goesOn),
         judges: {
             register: (sessionId, judge) => {
                 sessionJudges.set(sessionId, judge);
+                door?.changed();
                 idle.rearm();
             },
             release: (sessionId) => {
@@ -462,6 +561,7 @@ export const createOpenCodeService = (
                 idle.rearm();
             },
         },
+        ...opt("left", held === undefined ? undefined : async () => ((await readServerRecord()) === undefined ? undefined : (await ensure()).left)),
         connected: credentials.connected,
         sessionExists: async (sessionId) => {
             const { client } = await ensure();
@@ -497,7 +597,7 @@ export const createOpenCodeService = (
                 return true;
             }
             // Idle: the next turn boots routed the way the shield now wants. Judges cover legacy callers too.
-            if (idle.turns() === 0 && sessionJudges.size === 0) {
+            if (idle.turns() === 0 && sessionJudges.size === 0 && door?.waiting() !== true) {
                 await closeServer();
                 return true;
             }

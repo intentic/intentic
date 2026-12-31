@@ -1,6 +1,8 @@
+import { setImmediate } from "node:timers/promises";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
 import type { AgentRequest, TurnHooks, TurnPolicy, TurnTools } from "../../agent/providers/agent-request.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import { TMUX_RUN_BIN } from "../../terminal/terminal-run.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
@@ -56,6 +58,25 @@ test("a call before the loop attached is refused, as is one the daemon cannot re
     expect(await hooks.endpoints["/tool-call"]?.answer({ tool: "bash", input: { command: "ls" } })).toEqual({ block: true, reason: NO_TURN });
     expect(await hooks.endpoints["/tool-call"]?.answer(42)).toEqual({ block: true, reason: UNREADABLE_CALL });
     expect(hooks.endpoints["/tool-call"]?.unreadable).toEqual({ block: true, reason: UNREADABLE_CALL });
+});
+
+// Answered sooner, its card would be drawn above the call it is about, which the turn has yet to be told of.
+test("a call of a Pi an earlier daemon started waits for the loop, and for the loop to be where that Pi is", async () => {
+    const played = Promise.withResolvers<void>();
+    // SAFETY: the parts of a held run a hook asks for.
+    const held = { takeover: { notes: [] }, pastPlayed: played.promise, note: async () => undefined, written: async () => undefined } as unknown as HeldRun;
+    const turn = request({ policy: { allowedTools: ["Read"] } });
+    const hooks = createPiHooks(turn, { tmux: false, sealedAtDoor: new Set(), held });
+    let answer: unknown;
+    void Promise.resolve(hooks.endpoints["/tool-call"]?.answer({ tool: "bash", input: { command: "ls" }, id: "c1" })).then((said) => (answer = said));
+    await setImmediate();
+    expect(answer).toBeUndefined();
+    hooks.attach({ ...vendorTurnGate(turn), push: () => undefined, hold: () => () => undefined });
+    await setImmediate();
+    expect(answer).toBeUndefined();
+    played.resolve();
+    await setImmediate();
+    expect(answer).toMatchObject({ block: true });
 });
 
 test("a call off the turn's tool list is refused under the name the list is written in; a listed one runs as it is", async () => {

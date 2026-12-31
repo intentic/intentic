@@ -27,10 +27,13 @@ const usageBlock = (usage: FakeUsage): JsonValue => {
     };
 };
 
-// Minimal valid stream: Codex reads the item whole from response.output_item.done rather than assembling deltas. A test
-// needing partial-delta behaviour scripts its own frames.
-export const responseFrames = (id: string, item: JsonValue, usage: FakeUsage = {}): readonly SseFrame[] => [
+// Minimal valid stream: Codex reads the item whole from response.output_item.done rather than assembling deltas.
+// `pieces`: a message said in this many deltas ahead of it, for a model that is still talking; Codex takes a delta only of
+// an item it was told of.
+export const responseFrames = (id: string, item: JsonValue, usage: FakeUsage = {}, pieces: readonly string[] = []): readonly SseFrame[] => [
     ["response.created", { type: "response.created", response: { id } }],
+    ...(pieces.length === 0 ? [] : [["response.output_item.added", { type: "response.output_item.added", item: { ...(item as object), status: "in_progress", content: [] } }] as SseFrame]),
+    ...pieces.map((delta): SseFrame => ["response.output_text.delta", { type: "response.output_text.delta", delta }]),
     ["response.output_item.done", { type: "response.output_item.done", item }],
     ["response.completed", { type: "response.completed", response: { id, usage: usageBlock(usage) } }],
 ];

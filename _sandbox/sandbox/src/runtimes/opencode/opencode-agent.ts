@@ -39,6 +39,9 @@ import { mcpServersOf, mcpToolNameOf, openCodeMounts, type OpenCodeMounts } from
 import { openCodeSubagents } from "./opencode-subagents.js";
 import { commandIn, commandsAt } from "./opencode-commands.js";
 import { handBack, leaveTurn, noticeVia } from "./shell/opencode-leftovers.js";
+import type { CaughtUp, HeldMessage } from "./held/held-message.js";
+import { type HeldSession, heldSessionOf } from "./held/held-session.js";
+import type { SentMessage } from "./held/turn-file.js";
 import {
     answerForm,
     appAsking,
@@ -57,10 +60,12 @@ import {
     noteInbox,
     ownHandover,
     type RaisedFrame,
+    raiseOn,
     readBack,
     sendSteer,
     SETTLED,
     settling,
+    standingForms,
     type TurnProgress,
     turnProgress,
     turnQueue,
@@ -136,6 +141,8 @@ export interface OpenCodeTurn {
     // The turn's hard cap in place of the runner's default (the owner's setting), and a local server's longer waits.
     readonly limits?: TurnLimits;
     readonly signal: AbortSignal;
+    // Set where the turn outlives the daemon, or an earlier daemon started it (held/held-session.ts).
+    readonly held?: HeldSession;
 }
 
 // The session's own instruction entry the turn's standing instructions ride in; one key, replaced by every message.
@@ -157,12 +164,15 @@ export type OpenCodeRunner = (turn: OpenCodeTurn) => AsyncIterable<OpenCodeTurnE
 // rules its parent does, since its asks carry its own session id. Also the background shells the family started, whose
 // endings are the turn's business though their events name no session, as is a form an MCP server it mounted raises
 // (`apps`), which names one that is none.
-const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges, apps: TurnReading["apps"]) => {
+const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges, apps: TurnReading["apps"], judged = true) => {
     const members = new Set<string>();
     const shells = new Set<string>();
+    let answers = judged;
     const join = (session: string): void => {
         members.add(session);
-        judges.register(session, judge);
+        if (answers) {
+            judges.register(session, judge);
+        }
     };
     join(root);
     return {
@@ -192,6 +202,14 @@ const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges,
         shells: (): ReadonlySet<string> => shells,
         // The family's sessions, its own first.
         members: (): ReadonlySet<string> => members,
+        // Answers for the family from here on, where it did not from the start: a turn that goes on with sessions an earlier
+        // daemon left first reads what they have done meanwhile, so what they ask is drawn after it.
+        judge: (): void => {
+            answers = true;
+            for (const member of members) {
+                judges.register(member, judge);
+            }
+        },
         // The judges die with their phase; a later permission belongs to no session judging it and gets the standing yes
         // (opencode-permissions.ts answerPermission).
         release: (): void => {
@@ -253,6 +271,8 @@ interface Consumed {
     heal: ((suggestions: string[]) => Promise<void>) | undefined;
     // A mounted tool's key as the daemon spells an MCP call, for what its result brings in (opencode-mcp.ts).
     readonly outsideName: (raw: string) => string;
+    // Everything the session did before this daemon came is read: the turn answers for it from here on.
+    readonly goOn: () => Promise<void>;
 }
 
 // Whether the turn is done waiting once its own work ended. Its steering closes last, and a message that made it in
@@ -289,7 +309,8 @@ const ownEnding = async (consumed: Consumed, item: OpenCodeEvent, label: string)
         if (suggestions[0] !== undefined) {
             const healing = consumed.heal;
             consumed.heal = undefined;
-            await healing(suggestions);
+            // Said before this daemon came, with the session at work again since: the one before asked it again.
+            await (consumed.reading.held?.superseded(item) === true ? undefined : healing(suggestions));
             return "healed";
         }
     }
@@ -318,6 +339,9 @@ const daemonItem = async (consumed: Consumed, progress: TurnProgress, item: Daem
         case "intentic.form-settled":
             formSettled(progress, item.formID);
             return;
+        case "intentic.caught-up":
+            await consumed.goOn();
+            return;
         case "intentic.wake":
             return;
     }
@@ -332,13 +356,19 @@ async function* consumeTurn(consumed: Consumed): AsyncGenerator<OpenCodeTurnEven
     const { sessionId, queue, clock } = reading;
     const label = openCodeBackendLabel(turn.provider);
     const { progress } = consumed;
+    const { held } = reading;
+    // Nothing is over while what the session did without this daemon is still being read.
+    const next = () => queue.next(clock, held?.behind === true ? undefined : progress.followUpUntil);
     for (;;) {
-        const item = await queue.next(clock, progress.followUpUntil);
+        const item = await (held === undefined ? next() : held.next(next));
         if (item === EXPIRED) {
-            await interrupt(reading.client, sessionId);
             // Named by the loop that actually ran it: Gemini and Grok turns run on OpenCode whatever loop the
             // conversation's card names.
-            yield expired(consumed, label);
+            const over = expired(consumed, label);
+            await held?.closing(over.frame);
+            await interrupt(reading.client, sessionId);
+            await held?.passed();
+            yield over;
             return;
         }
         if (item === SETTLED) {
@@ -364,7 +394,7 @@ async function* consumeTurn(consumed: Consumed): AsyncGenerator<OpenCodeTurnEven
         } else if ((yield* ownEvent(consumed, progress, item, label)) === "ended") {
             return;
         }
-        if (progress.ownEnded && progress.running.size === 0 && (await finished(consumed, progress))) {
+        if (held?.behind !== true && progress.ownEnded && progress.running.size === 0 && (await finished(consumed, progress))) {
             return;
         }
     }
@@ -379,7 +409,7 @@ async function* ownEvent(
     label: string,
 ): AsyncGenerator<OpenCodeTurnEvent, "ended" | undefined> {
     const { reading } = consumed;
-    const { sessionId, clock } = reading;
+    const { sessionId, clock, held } = reading;
     if (heardBefore(progress, item)) {
         return undefined;
     }
@@ -387,6 +417,9 @@ async function* ownEvent(
     const session = sessionOf(item);
     noteExecution(progress, item, sessionId);
     noteInbox(progress, item, sessionId);
+    if (item.type === "session.inbox.enqueued" && held?.steer(item.data.inboxID) === true) {
+        progress.steers.add(item.data.inboxID);
+    }
     noteCall(progress, item, clock);
     noteOutside(progress, item, consumed.outsideName, consumed.turn.taint.mark);
     // A background shell or subagent that ended after the turn's own work did is what the session is woken with.
@@ -396,15 +429,23 @@ async function* ownEvent(
         progress.backgroundUntil = undefined;
     }
     if (item.type === "form.created") {
-        answerForm(reading, progress, item.data.form);
+        // One raised before this daemon came is asked about if it still stands once the turn has caught up (goOn).
+        if (held?.behind !== true) {
+            answerForm(reading, progress, item.data.form);
+        }
         return undefined;
     }
     if (session === sessionId) {
         const handed = ownHandover(progress, item, sessionId, clock);
-        if (handed !== undefined) {
+        // A model asked in vain while no daemon was there says nothing of the model, whose requests may go through the daemon:
+        // the next try does.
+        const unmet = held?.behind === true && handed?.frame.kind === "error" && handed.frame.code === "provider-outage";
+        if (handed !== undefined && !unmet && held?.superseded(item) !== true) {
+            await held?.closing(handed.frame);
             await interrupt(reading.client, sessionId);
             // The event is filed as every one is (a retry, a compaction), then the turn ends on why it was stopped.
             yield item;
+            await held?.passed();
             yield handed;
             return "ended";
         }
@@ -464,11 +505,13 @@ const instruct = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn
 };
 
 // Sends the turn's message: as the command it names, its notes first as context its execution takes in, or as a prompt.
-const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn, commands: readonly AgentCommand[]): Promise<void> => {
+const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn, commands: readonly AgentCommand[], held: HeldMessage | undefined): Promise<void> => {
     const files = turn.images === undefined ? undefined : [...turn.images];
     const command = commandIn(turn.prompt, commands);
+    const id = await held?.sending(command !== undefined);
+    await held?.settled();
     if (command === undefined) {
-        await c.session.prompt({ sessionID, text: turn.prompt, ...opt("files", files) });
+        await c.session.prompt({ sessionID, text: turn.prompt, ...opt("id", id), ...opt("files", files) });
         return;
     }
     if (command.notes !== "") {
@@ -479,19 +522,49 @@ const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTu
 
 // The judge a turn's sessions answer to: its rulebook, its cards, its hold on the watchdog, and in `default` mode the
 // per-tool card.
-const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock: TurnWatchdog): SessionJudge => {
-    const push = (frame: AgentEvent): void => queue.push({ type: "intentic.frame", frame });
+const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock: TurnWatchdog, held: HeldMessage | undefined): SessionJudge => {
+    const push = (frame: AgentEvent): void => raiseOn(queue, held, frame);
     const via = { push, hold: clock.hold };
     const { person } = turn;
     return {
         gate: turn.gate,
         ...via,
+        ...opt("settled", held === undefined ? undefined : () => held.settled()),
         ...opt("allowedTools", turn.allowedTools),
         ...opt("role", turn.role),
         ...opt("shell", turn.shell?.(sessionId, push)),
         ...opt("approve", person === undefined || turn.approves !== true ? undefined : (ask: PermissionAsk) => person.approve(callAskOf(ask), via)),
     };
 };
+
+// A message an earlier daemon's loop was done with (held/held-message.ts), read again for what the loops after it stand on:
+// its words, its spend, its calls. The session is told nothing, and nothing is asked.
+async function* readAgain(turn: OpenCodeTurn, held: HeldMessage, sent: SentMessage, judges: SessionJudges, timeouts: TurnTimeouts): AsyncGenerator<OpenCodeTurnEvent> {
+    const progress = turnProgress();
+    const clock = turnWatchdog(timeouts);
+    const family = sessionFamily(sent.sessionId, { gate: turn.gate, push: () => undefined, hold: clock.hold }, judges, undefined, false);
+    yield sessionSaid(sent.sessionId, sent);
+    for await (const event of held.again()) {
+        const whose = event.type === "form.created" ? undefined : family.whose(event);
+        // A failure with more after it was healed (healOf).
+        if (whose === undefined || whose === "shell" || heardBefore(progress, event) || (event.type === "session.execution.failed" && held.superseded(event))) {
+            continue;
+        }
+        noteCall(progress, event, clock);
+        noteOutside(progress, event, mcpToolNameOf(turn.mounts), turn.taint.mark);
+        yield event;
+    }
+    if (sent.handed !== undefined) {
+        yield { type: "intentic.failed", frame: sent.handed };
+    }
+}
+
+const sessionSaid = (sessionId: string, { created, spent }: { readonly created: boolean; readonly spent?: TurnTokens | undefined }): TurnSession => ({
+    type: "intentic.session",
+    sessionId,
+    created,
+    ...opt("spent", spent),
+});
 
 // Runs on a leased client; even setup before the session has a judge belongs to this turn's server lifetime.
 async function* runOpenCodeTurn(
@@ -501,6 +574,13 @@ async function* runOpenCodeTurn(
     timeouts: TurnTimeouts,
 ): AsyncGenerator<OpenCodeTurnEvent> {
     const c = lease.client;
+    const held = await turn.held?.nextMessage(lease.tapped);
+    // What an earlier daemon told the session, this one does not say again.
+    const sent = held?.sent;
+    if (held?.over === true && sent !== undefined) {
+        yield* readAgain(turn, held, sent, openCode.judges, timeouts);
+        return;
+    }
     let family: ReturnType<typeof sessionFamily> | undefined;
     let route: ShellRoute | undefined;
     const progress = turnProgress();
@@ -515,8 +595,9 @@ async function* runOpenCodeTurn(
     let stopping: Promise<void> | undefined;
     try {
         const { mounts, provider } = turn;
+        await (sent === undefined && turn.sessionId !== undefined ? lease.alone?.(turn.sessionId) : undefined);
         const variant = turn.model === undefined ? undefined : openCode.variant(provider, turn.model, turn.effort);
-        const session = await sessionFor(c, turn, sessionRulesOf(turn, mounts), variant);
+        const session = sent === undefined ? await sessionFor(c, turn, sessionRulesOf(turn, mounts), variant) : { id: sent.sessionId, created: sent.created, spent: sent.spent };
         const sessionId = session.id;
         sealedSession = turn.sealed === true ? sessionId : undefined;
         const queue = turnQueue();
@@ -526,23 +607,24 @@ async function* runOpenCodeTurn(
             stopping = interrupt(c, sessionId);
             queue.lose(new Error("The turn was stopped."));
         });
-        await instruct(c, sessionId, turn, session.created);
+        await (sent === undefined ? instruct(c, sessionId, turn, session.created) : undefined);
         if (turn.env !== undefined && turn.sealed !== true) {
             await c.session.environment({ sessionID: sessionId, variables: { ...turn.env } });
         }
         const clock = turnWatchdog(turnTimeoutsFor(timeouts, turn.limits ?? {}));
-        detachRelay = attachRelay(turn, queue, clock);
-        const judge = judgeOf(turn, sessionId, queue, clock);
+        detachRelay = attachRelay(turn, queue, clock, held);
+        const judge = judgeOf(turn, sessionId, queue, clock, held);
         route = judge.shell;
         // A sealed request mounts nothing, whatever its conversation's own turn has mounted.
         const apps = turn.sealed === true ? undefined : { mounts, directory: turn.cwd };
-        const own = sessionFamily(sessionId, judge, openCode.judges, apps);
+        const own = sessionFamily(sessionId, judge, openCode.judges, apps, sent === undefined);
         family = own;
         // Listening starts before the prompt, so none of the session's events is missed; the stream itself is the
         // server's, open since it booted.
-        stopListening = listenFor(lease, own, queue, apps);
-        unmount = await openCode.mount(turn.cwd, turn.sealed === true ? [] : mcpServersOf(mounts));
-        yield { type: "intentic.session", sessionId, created: session.created, ...opt("spent", session.spent) };
+        stopListening = listenFor(lease, own, queue, apps, held);
+        await held?.begin({ sessionId, created: session.created, spent: session.spent }, queueing(own, queue, "tape"));
+        unmount = await openCode.mount(turn.cwd, turn.sealed === true ? [] : mcpServersOf(mounts), sent !== undefined);
+        yield sessionSaid(sessionId, session);
         const commands = turn.commands === true && turn.sealed !== true ? await commandsAt(c, turn.cwd) : [];
         if (commands.length > 0) {
             yield { type: "intentic.frame", frame: { kind: "commands", items: commands } };
@@ -553,25 +635,42 @@ async function* runOpenCodeTurn(
             if (turn.signal.aborted) {
                 return;
             }
-            await sendPrompt(c, sessionId, turn, commands);
+            await sendPrompt(c, sessionId, turn, commands, held);
             // Stopped while the prompt went out: that interrupt may have reached the session before this execution did.
             if (turn.signal.aborted) {
                 stopping = interrupt(c, sessionId);
             }
         };
-        await prompt();
+        await (sent === undefined ? prompt() : undefined);
         clock.touch();
         steering = pumpSteering(turn, queue);
+        const reading: TurnReading = { client: c, sessionId, queue, clock, person: turn.person, ...opt("apps", apps), members: own.members, signal: turn.signal, ...opt("held", held) };
         yield* consumeTurn({
             turn,
-            reading: { client: c, sessionId, queue, clock, person: turn.person, ...opt("apps", apps), members: own.members, signal: turn.signal },
+            reading,
             progress,
             family: own,
             handBack: () => handBack(route),
             steering,
             heal: healOf(openCode, c, provider, sessionId, prompt),
             outsideName: mcpToolNameOf(mounts),
+            goOn: async () => {
+                held?.caughtUp();
+                own.judge();
+                turn.held?.stands();
+                await lease.reread?.();
+                for (const form of await standingForms(reading)) {
+                    answerForm(reading, progress, form);
+                }
+                // A question nobody waits on any more: whoever asked gave up, or went with the last daemon. Where a call still
+                // runs, it may be the one that asks again, and what it does not ask comes down with the turn.
+                for (const requestId of held?.calling === true ? [] : (turn.held?.unasked(["question"]) ?? [])) {
+                    raiseOn(queue, held, { kind: "resolved", requestId });
+                }
+            },
         });
+        await held?.closing();
+        await held?.passed();
     } finally {
         unwatchAbort();
         // A turn that ended any other way than settling still closes its steering, so a later message is the next turn.
@@ -590,30 +689,57 @@ async function* runOpenCodeTurn(
 // The daemon's servers attached to this message: their frames on its queue in order with OpenCode's, their calls holding
 // its watchdog, their scripts consulted against its gate; detached as the message ends, so the next phase's attach takes
 // over and anything a tool does in between waits in the relay.
-const attachRelay = (turn: OpenCodeTurn, queue: TurnQueue, clock: TurnWatchdog): (() => void) =>
+const attachRelay = (turn: OpenCodeTurn, queue: TurnQueue, clock: TurnWatchdog, held: HeldMessage | undefined): (() => void) =>
     turn.relay?.attach({
-        push: (frame) => queue.push({ type: "intentic.frame", frame }),
+        push: (frame) => raiseOn(queue, held, frame),
         hold: clock.hold,
         guard: { gate: turn.gate, taint: turn.taint },
     }) ?? (() => {});
 
-// The turn's own reading of the server's one stream: its family's events, the stream's loss, and its reopening. That an
-// MCP server's form is settled is heard whoever mounted it, since the event names the form and not the server.
-const listenFor = (lease: OpenCodeLease, own: ReturnType<typeof sessionFamily>, queue: TurnQueue, apps: TurnReading["apps"]): (() => void) =>
-    lease.listen({
+// Puts one of the server's events on the turn's queue where it is the turn's, and answers what it put there. An MCP
+// server's form names no session and goes to one turn alone, which only the server's own stream can say (opencode-events.ts
+// takes), so a turn that reads a tape leaves it to that. That one is settled is heard whoever mounted its server, since the
+// event names the form and not the server.
+const queueing =
+    (own: ReturnType<typeof sessionFamily>, queue: TurnQueue, from: "stream" | "tape") =>
+    (event: OpenCodeEvent | CaughtUp): OpenCodeEvent | DaemonItem | undefined => {
+        const item = queuedAs(own, event, from);
+        if (item !== undefined) {
+            queue.push(item);
+        }
+        return item;
+    };
+
+const queuedAs = (own: ReturnType<typeof sessionFamily>, event: OpenCodeEvent | CaughtUp, from: "stream" | "tape"): OpenCodeEvent | DaemonItem | undefined => {
+    if (event.type === "intentic.caught-up") {
+        return event;
+    }
+    if (event.type === "form.created" && from === "tape" && isAppForm(event.data.form)) {
+        return undefined;
+    }
+    if ((event.type === "form.replied" || event.type === "form.cancelled") && (isAppForm(event.data) || own.whose(event) !== undefined)) {
+        return { type: "intentic.form-settled", formID: event.data.id };
+    }
+    return own.whose(event) === undefined ? undefined : event;
+};
+
+// The turn's own reading of the server's one stream: its family's events, the stream's loss, and its reopening. A turn that
+// reads them from its tape keeps the stream's as a second copy, for a tape that ends before the turn does.
+const listenFor = (lease: OpenCodeLease, own: ReturnType<typeof sessionFamily>, queue: TurnQueue, apps: TurnReading["apps"], held: HeldMessage | undefined): (() => void) => {
+    const queued = queueing(own, queue, "stream");
+    return lease.listen({
         takes: (form) => appAsking(apps, form) !== undefined,
         event: (event) => {
-            if ((event.type === "form.replied" || event.type === "form.cancelled") && (isAppForm(event.data) || own.whose(event) !== undefined)) {
-                queue.push({ type: "intentic.form-settled", formID: event.data.id });
-                return;
-            }
-            if (own.whose(event) !== undefined) {
-                queue.push(event);
+            if (held === undefined || (event.type === "form.created" && isAppForm(event.data.form))) {
+                queued(event);
+            } else {
+                held.heardBeside(event, own.members().has(sessionOf(event) ?? ""));
             }
         },
         lost: queue.lose,
         resumed: () => queue.push({ type: "intentic.resumed" }),
     });
+};
 
 // xAI names the account's valid models when it rejects a stale or renamed id: they are recorded and the same session
 // asked again once on the first of them; a second failure falls through as a real error. xAI's only: Google must never
@@ -661,6 +787,8 @@ const googleRefusalFrame = (provider: string, model: string | undefined, message
 interface StreamContext {
     readonly view: TurnView;
     readonly target: FailureTarget;
+    // The turn outlives the daemon (held/held-session.ts), and with the daemon go the model's answers that stream through it.
+    readonly held?: true;
 }
 
 // A turn's spend: each model step's (an agentic turn has several), and its own session's running total, which also
@@ -730,7 +858,7 @@ async function* streamTurn(
     const cards = toolCards(context.view);
     // The subagents this turn's calls start, and their sessions' events put under those calls.
     const subagents = openCodeSubagents(cards, spend.usage);
-    const prose = openCodeProse(capture, holdText);
+    const prose = openCodeProse(capture, holdText, context.held === true);
 
     for await (const event of events) {
         if (event.type === "intentic.frame" || event.type === "intentic.failed" || event.type === "intentic.session") {
@@ -768,6 +896,11 @@ async function* streamTurn(
                 capture.errored = true;
                 return capture;
             default: {
+                if (event.type === "session.tool.called") {
+                    prose.called();
+                } else if (event.type === "session.retry.scheduled") {
+                    yield* prose.again(event.data.assistantMessageID);
+                }
                 const notice = sessionNotice(event);
                 if (notice !== undefined) {
                     yield notice;
@@ -879,6 +1012,7 @@ const openCodeTurnOf =
             ...opt("sealed", sealed ? (true as const) : undefined),
             ...opt("limits", turnLimitsOf(request.spec)),
             signal: request.signal,
+            ...opt("held", sealed ? undefined : heldSessionOf(request.spec)),
         };
     };
 
@@ -991,8 +1125,8 @@ const PLANS_BY_EMULATION = { permissions: "plan" } as const;
 
 // A provider's loop on OpenCode's `backend` provider; capability limits are declared in the contract's agent-catalog.ts.
 // A hosted route's request names its own provider entry instead (opencode-routes.ts), so one loop serves them all.
-export const createOpenCodeAgent = (runner: OpenCodeRunner, backend: string = OPENCODE_XAI_PROVIDER) =>
-    async function* runOpenCodeAgent(request: AgentRequest<OpenCodeCredential>): AsyncGenerator<AgentEvent> {
+export const createOpenCodeAgent = (runner: OpenCodeRunner, backend: string = OPENCODE_XAI_PROVIDER) => {
+    async function* runOpenCodeAgent(request: AgentRequest<OpenCodeCredential>, held: HeldSession | undefined): AsyncGenerator<AgentEvent> {
         const provider = request.credential.kind === "opencode-route" ? request.credential.providerID : backend;
         // Pictures go to the model as pictures; everything else, including an unreadable picture, is named in the prompt
         // for the read tool.
@@ -1011,6 +1145,7 @@ export const createOpenCodeAgent = (runner: OpenCodeRunner, backend: string = OP
         const context: StreamContext = {
             view: { cwd: request.spec.cwd, toolName: mcpToolNameOf(mounts) },
             target: { provider, model: request.spec.model },
+            ...opt("held", held === undefined ? undefined : (true as const)),
         };
         const base = await turnBaseOf(request, provider, { gate, taint }, mounts);
         const run = phaseRun(runner, base, openCodeTurnOf(base));
@@ -1027,7 +1162,14 @@ export const createOpenCodeAgent = (runner: OpenCodeRunner, backend: string = OP
                 surfacedError ||= event.kind === "error";
                 yield surfaced(event, provider, request.spec.model);
             }
+            // A card of the last daemon's that nothing waits on any more comes down with the turn.
+            for (const requestId of held?.unasked(["plan", "question", "permission"]) ?? []) {
+                yield { kind: "resolved", requestId };
+            }
         } catch (error) {
+            if (!request.signal.aborted) {
+                held?.failing();
+            }
             if (!surfacedError) {
                 const message =
                     unreachableServer(error, provider) ?? (error instanceof Error ? error.message : `${openCodeBackendLabel(provider)} agent failed`);
@@ -1040,4 +1182,11 @@ export const createOpenCodeAgent = (runner: OpenCodeRunner, backend: string = OP
             request.spec.steering?.close();
         }
         yield { kind: "done" };
+    }
+    return (request: AgentRequest<OpenCodeCredential>): AsyncGenerator<AgentEvent> => {
+        const held = heldSessionOf(request.spec);
+        return held === undefined
+            ? runOpenCodeAgent(request, undefined)
+            : held.pulled(runOpenCodeAgent({ ...request, hooks: { ...request.hooks, cards: held.keepingPlans(request.hooks.cards) } }, held));
     };
+};

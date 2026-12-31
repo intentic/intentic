@@ -3,6 +3,7 @@ import { type CommandGuard, consultWith, type CommandWhere, type GuardOutcome, t
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import type { Approval, CallAsk } from "../../agent/person/person.js";
 import type { GateHooks } from "./policy-gate-server.js";
+import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
 
 // The late half of a daemon tool served over the door (daemon-servers.ts). The tool is built when the turn is planned, but
 // what it needs of the running turn exists only once the runtime's loop runs: the stream its cards' frames go into, the
@@ -26,6 +27,9 @@ export interface RelaySink {
     // What a loop whose own hooks call the door's gate server adds to it (policy-gate-server.ts): the key its hook
     // configuration carries, its rewrite of what the rules let through, its record of each answer.
     readonly gateHooks?: GateHooks;
+    // Resolves once what this turn drew is on disk, where its agent outlives the daemon (agent/run/held): asked before a
+    // tool's answer goes out, so no daemon after this one shows again what the answer was about.
+    readonly written?: () => Promise<void>;
 }
 
 export interface TurnRelay {
@@ -47,6 +51,10 @@ export interface TurnRelay {
     // Loop side: attaches what the loop has; returns the detach, which takes back exactly what it attached. Frames and
     // marks that arrived before flow to it at once.
     readonly attach: (sink: RelaySink) => () => void;
+    // Runs `then` once a loop has attached its gate, or now where one has.
+    readonly whenGuarded: (then: () => void) => void;
+    // Tool side: the loop's `written`.
+    readonly written: () => Promise<void>;
 }
 
 // The most frames held for a loop that has not attached. A tool that pushes before the loop runs pushes a card and its
@@ -64,11 +72,20 @@ const stillAttached = (loop: RelaySink, sink: RelaySink): RelaySink =>
 export const createTurnRelay = (): TurnRelay => {
     const frames: AgentEvent[] = [];
     const marks: string[] = [];
+    const awaitingGuard: (() => void)[] = [];
     // What the loops attached now hand over, the last one's of each kind.
     let loop: RelaySink = {};
     // Holds open now, each with the loop-side release it took, if a loop's watchdog was there to take one.
     const open = new Set<{ taken: (() => void) | undefined }>();
     const relay: TurnRelay = {
+        whenGuarded: (then) => {
+            if (loop.guard === undefined) {
+                awaitingGuard.push(then);
+            } else {
+                then();
+            }
+        },
+        written: async () => loop.written?.(),
         push: (event) => {
             if (loop.push !== undefined) {
                 loop.push(event);
@@ -131,6 +148,9 @@ export const createTurnRelay = (): TurnRelay => {
                 for (const source of marks.splice(0)) {
                     sink.guard.taint.mark(source);
                 }
+                for (const then of awaitingGuard.splice(0)) {
+                    then();
+                }
             }
             for (const entry of open) {
                 entry.taken ??= sink.hold?.();
@@ -149,3 +169,24 @@ export const createTurnRelay = (): TurnRelay => {
     };
     return relay;
 };
+
+/**
+ * A door server whose every call holds the turn's watchdog for as long as it runs: the turn is waiting on the daemon (a
+ * card open on a person, a child it supervises), not on its vendor, and silence then is not a hang.
+ */
+export const heldDoor = (server: InProcessServer, relay: Pick<TurnRelay, "hold" | "written">): InProcessServer => ({
+    handle: async (message, signal) => {
+        if (message.method !== "tools/call") {
+            return server.handle(message, signal);
+        }
+        const release = relay.hold();
+        try {
+            const answer = await server.handle(message, signal);
+            await relay.written();
+            return answer;
+        } finally {
+            release();
+        }
+    },
+    close: server.close,
+});

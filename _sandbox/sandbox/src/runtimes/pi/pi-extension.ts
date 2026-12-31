@@ -15,6 +15,9 @@ export interface PiTurnFile {
     readonly mcp: readonly { readonly name: string; readonly url: string; readonly token?: string; readonly timeoutMs?: number }[];
     // The turn's hook socket (pi-hooks.ts); absent, every call is refused, since none can be asked about.
     readonly hooks?: string;
+    // The turn's Pi outlives the daemon (agent/run/held): a hook that finds nobody at the socket waits for the next daemon,
+    // which listens there again.
+    readonly waits?: true;
     // How much the model's output is repaired (pi-output.ts), its harness profile's `outputRepair`; absent leaves it to Pi.
     readonly outputRepair?: HarnessProfileSettings["outputRepair"];
 }
@@ -26,6 +29,7 @@ export const PI_EXTENSION_SOURCE = [
     `// managed by intentic: written for every Pi turn the daemon starts (src/runtimes/pi/pi-extension.ts).`,
     `import { readFileSync, rmSync } from "node:fs";`,
     `import { request } from "node:http";`,
+    `import { setTimeout as sleep } from "node:timers/promises";`,
     ``,
     `const readTurn = () => {`,
     `    const file = process.env.${PI_TURN_ENV};`,
@@ -56,7 +60,7 @@ export const PI_EXTENSION_SOURCE = [
     ``,
     `// One question to the daemon over the turn's socket, answered with a JSON object. No deadline: a call the owner's`,
     `// rules hold waits on a person. Pi's own signal ends the wait, and an ended wait is a refusal.`,
-    `const ask = (path, body, signal) =>`,
+    `const askOnce = (path, body, signal) =>`,
     `    new Promise((resolve, reject) => {`,
     `        if (!turn.hooks) {`,
     `            reject(new Error("this Pi was started without the sandbox's hook socket"));`,
@@ -81,6 +85,23 @@ export const PI_EXTENSION_SOURCE = [
     `        sent.on("error", reject);`,
     `        sent.end(JSON.stringify(body));`,
     `    });`,
+    ``,
+    `// Nobody at the socket, or gone before it answered: the daemon is restarting, and the next one has this turn. The question is`,
+    `// put again until one answers it; past the time a daemon has to come back in, it is the refusal it always was.`,
+    `const AWAY = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);`,
+    `const WAITS_MS = 10 * 60_000;`,
+    `const ask = async (path, body, signal) => {`,
+    `    for (const until = Date.now() + WAITS_MS; ; ) {`,
+    `        try {`,
+    `            return await askOnce(path, body, signal);`,
+    `        } catch (error) {`,
+    `            if (!turn.waits || !AWAY.has(error && error.code) || (signal && signal.aborted) || Date.now() > until) {`,
+    `                throw error;`,
+    `            }`,
+    `            await sleep(200, undefined, { signal });`,
+    `        }`,
+    `    }`,
+    `};`,
     ``,
     `const reasonOf = (error) => String(error && error.message ? error.message : error);`,
     ``,

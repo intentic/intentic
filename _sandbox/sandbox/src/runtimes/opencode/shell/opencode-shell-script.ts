@@ -3,12 +3,15 @@
 // bash; it runs every command in /bin/bash itself. CommonJS, since a file named `bash` has no extension to make node read
 // it as a module; plain JavaScript with no template literals, so nothing in it reads as this file's interpolation.
 
+import { dirname, join } from "node:path";
+import { SHELL_WAITS_FILE } from "./shell-runs.js";
+
 // The file name OpenCode is told to run.
 export const SHELL_SCRIPT_NAME = "bash";
 
 // The daemon's end, as the script reaches it: one request over the socket, and the run let go of.
 const CLIENT = [
-    `const ask = (path, body) =>`,
+    `const once = (path, body) =>`,
     `    new Promise((settle, fail) => {`,
     `        const call = request({ socketPath: SOCKET, path, method: "POST", headers: { "content-type": "application/json" } }, (response) => {`,
     `            const parts = [];`,
@@ -25,6 +28,29 @@ const CLIENT = [
     `        call.on("error", fail);`,
     `        call.end(JSON.stringify(body));`,
     `    });`,
+    ``,
+    `// How long a daemon that does not answer is waited for, as the file beside the socket says: OpenCode's server may`,
+    `// outlive one, and the next listens at the same path. No file, no wait.`,
+    `const waitsFor = () => {`,
+    `    try {`,
+    `        return Number(readFileSync(WAITS, "utf8")) || 0;`,
+    `    } catch {`,
+    `        return 0;`,
+    `    }`,
+    `};`,
+    `const ask = async (path, body) => {`,
+    `    const since = Date.now();`,
+    `    for (;;) {`,
+    `        try {`,
+    `            return await once(path, body);`,
+    `        } catch (error) {`,
+    `            if (Date.now() - since >= waitsFor()) {`,
+    `                throw error;`,
+    `            }`,
+    `        }`,
+    `        await sleep(200);`,
+    `    }`,
+    `};`,
     ``,
     `// Lets go of a run the daemon prepared, printing what it has to add after the command's output (a command that came`,
     `// back still running, filed as a background job), then exits with the command's own code.`,
@@ -178,9 +204,12 @@ export const shellScript = (socketPath: string, node: string): string =>
         `"use strict";`,
         `const { request } = require("node:http");`,
         `const { spawn } = require("node:child_process");`,
+        `const { readFileSync } = require("node:fs");`,
         `const { StringDecoder } = require("node:string_decoder");`,
+        `const { setTimeout: sleep } = require("node:timers/promises");`,
         ``,
         `const SOCKET = ${JSON.stringify(socketPath)};`,
+        `const WAITS = ${JSON.stringify(join(dirname(socketPath), SHELL_WAITS_FILE))};`,
         `const BASH = "/bin/bash";`,
         `const NOT_RUN = "Not run: the sandbox daemon could not be reached to prepare this command.\\n";`,
         `const WITHHELD = "\\n[The rest of this command's output was withheld: the sandbox daemon could not be reached to mask it.]\\n";`,

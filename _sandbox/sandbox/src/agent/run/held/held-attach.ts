@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { agentSessionName } from "@intentic/sandbox-contract/session-names";
+import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { errorMessage } from "@intentic/base/errors";
 import type { Services } from "../../../composition.js";
@@ -15,22 +15,19 @@ import { streamAgent } from "../stream-agent.js";
 import { carriedRun } from "../turn/recovery/cut-turn-rows.js";
 import { startConversationTurn } from "../turn/turn-resume.js";
 import type { TurnRun } from "../turn/turn-runs.js";
-import { endHeld, heldPaths, type HeldRecord, HOLDER_FILES, present, readHeldRecord, removeOrphanLogs, stillRuns, writeHeldRecord } from "../../../sessions/held-files.js";
-import { HeldRun, sourceOfHolder, sourceOfLogs, type Takeover } from "./held-run.js";
-import { engineNow } from "./held-turn.js";
-import { toldIn } from "./takeover-lines.js";
+import { endHeld, heldPaths, type HeldRecord, HOLDER_FILES, present, readHeldRecord, readNotes, removeOrphanLogs, stillRuns, writeHeldRecord } from "../../../sessions/held-files.js";
+import type { HeldEngine } from "./held-engine.js";
+import { HeldRun, type HeldTakeover, sourceOfHolder, sourceOfLogs } from "./held-run.js";
+import { heldEngineOf, heldSessionsOf, heldTerminalOf } from "./held-turn.js";
 
 // THE TURN A RESTART CUT WHOSE AGENT DID NOT STOP. A boot goes on with it where everything of it is there: the record, the
 // holder or the logs it left, the run's rows with a mark in them, and the CLI this daemon would start being the one that
-// runs. Anything missing ends the agent and leaves the turn to what every cut turn gets (turn-resume.ts).
+// runs. What else a runtime cannot go on from is its engine's to say (held-engine.ts). Anything missing ends the agent and leaves the turn to what every cut turn gets (turn-resume.ts).
 
 // An agent whose daemons keep dying under it may be why they do: taken over this often in this long, it is run again
 // instead, under the bars that stop a turn which kills the daemon.
 const TAKEN_MOST = 3;
 const TAKEN_WITHIN_MS = 30 * 60_000;
-
-// What a prune's CLI goes on from is a session the first one's logs know nothing of (harness/prune/context-prune.ts).
-const PRUNED = '"name":"mcp__context__prune"';
 
 class NotTaken extends Error {
     override readonly name = "NotTaken";
@@ -42,13 +39,19 @@ const refuse = (why: string): never => {
 
 const sizeOf = async (path: string): Promise<number> => (await stat(path)).size;
 
-const takeoverOf = async (services: Services, entry: JournalledTurn, record: HeldRecord, now: number): Promise<{ readonly takeover: Takeover; readonly rows: Parameters<typeof carriedRun>[2] }> => {
+/** What is left of the run in `rowsIn`'s log to go on with; throws why not. `parked`: the cards that were up. */
+export const takeoverOf = async (
+    { rowsIn, parked }: { readonly rowsIn: string; readonly parked: HeldTakeover["parked"] },
+    record: HeldRecord,
+    engine: HeldEngine,
+    now: number,
+): Promise<{ readonly takeover: HeldTakeover; readonly rows: Parameters<typeof carriedRun>[2] }> => {
     const { logs } = record;
     if (record.taken.filter((at) => at > now - TAKEN_WITHIN_MS).length >= TAKEN_MOST) {
         refuse(`it was taken over ${String(TAKEN_MOST)} times in half an hour already`);
     }
-    if ((await engineNow()) !== record.engine) {
-        refuse("Claude Code moved to another version meanwhile");
+    if ((await engine.now()) !== record.engine) {
+        refuse(`${engine.name} moved to another version meanwhile`);
     }
     if (record.anchor !== undefined && !stillRuns(record.anchor)) {
         refuse("its namespace is gone");
@@ -56,15 +59,17 @@ const takeoverOf = async (services: Services, entry: JournalledTurn, record: Hel
     if (!(await present(join(logs, HOLDER_FILES.whole)))) {
         refuse("its logs do not hold everything it said");
     }
-    const drawn = (await readMarkedRunLog(runLogDir(services, entry.turn.conversationId), record.run)) ?? refuse("its rows say nothing of how far they go");
-    const told = toldIn(await readFile(join(logs, HOLDER_FILES.input), "utf8"));
-    if (told.initialize === undefined || told.messages === 0) {
-        refuse("it had not been told its prompt yet");
-    }
-    if ((await readFile(join(logs, HOLDER_FILES.output))).includes(PRUNED)) {
-        refuse("it had cleared its own context");
+    const drawn = (await readMarkedRunLog(rowsIn, record.run)) ?? refuse("its rows say nothing of how far they go");
+    const notes = await readNotes(logs);
+    const ended = await present(join(logs, HOLDER_FILES.exit));
+    const past = engine.past({ notes, ended, input: await readFile(join(logs, HOLDER_FILES.input), "utf8"), output: await readFile(join(logs, HOLDER_FILES.output)) });
+    if ("not" in past) {
+        return refuse(past.not);
     }
     const cutAt = (await stat(join(logs, HOLDER_FILES.input))).mtimeMs;
+    if (record.relay !== undefined && stillRuns(record.holder) && !stillRuns(record.relay)) {
+        refuse("what it reaches the daemon through is gone");
+    }
     // The holder first: one that ends in between has written its last to the logs.
     const source = stillRuns(record.holder)
         ? await sourceOfHolder(heldPaths(record.run).socket)
@@ -77,17 +82,25 @@ const takeoverOf = async (services: Services, entry: JournalledTurn, record: Hel
     }
     const taken = { ...record, taken: [...record.taken, now] };
     await writeHeldRecord(taken);
-    return { takeover: { record: taken, mark: drawn.mark, told, source, parked: entry.parked ?? [], cutAt }, rows: drawn.rows };
+    return { takeover: { record: taken, engine, past, notes, mark: drawn.mark, source, parked, cutAt }, rows: drawn.rows };
 };
 
 /** What `takeUpHeld` did: the turn goes on, or its agent is ended and the turn is anybody's cut turn. */
-type TakenUp = "goes-on" | "not-held";
+export type TakenUp = "goes-on" | "not-held";
+
+/** `not`: why this boot goes on with none. `again` runs the turn again, for a takeover that turns out not to hold once its turn has begun. */
+export interface TakeUpTerms {
+    readonly not: string | undefined;
+    readonly again: () => Promise<void>;
+}
+
+/** How a runtime whose turns are sessions on one server goes on with one (HeldSessions, held-engine.ts). */
+export type TakeUpSession = (services: Services, entry: JournalledTurn, record: HeldRecord | undefined, terms: TakeUpTerms, now: number) => Promise<TakenUp | undefined>;
 
 /**
- * Goes on with a cut turn's agent where it is still at work, or ended by itself while no daemon was there. `not`: why this
- * boot goes on with none. `again` runs the turn again, for a takeover that turns out not to hold once its turn has begun.
+ * Goes on with a cut turn's agent where it is still at work, or ended by itself while no daemon was there.
  */
-export const takeUpHeld = async (services: Services, entry: JournalledTurn, { not, again }: { readonly not: string | undefined; readonly again: () => Promise<void> }, now: number = Date.now()): Promise<TakenUp> => {
+export const takeUpHeld = async (services: Services, entry: JournalledTurn, { not, again }: TakeUpTerms, now: number = Date.now()): Promise<TakenUp> => {
     const { conversationId } = entry.turn;
     const run = entry.run?.id;
     // Whatever fails here fails the takeover alone: the turn is recovered as before.
@@ -96,6 +109,11 @@ export const takeUpHeld = async (services: Services, entry: JournalledTurn, { no
         return undefined;
     };
     const record = run === undefined ? undefined : await readHeldRecord(run).catch(unheld);
+    const { agent, harness } = withRuntimeDefaults(entry.turn);
+    const onServer = await heldSessionsOf(services, record === undefined ? capabilitiesOf(agent, harness).runtime : record.runtime)?.takeUp(services, entry, record, { not, again }, now);
+    if (onServer !== undefined) {
+        return onServer;
+    }
     if (run === undefined || record === undefined) {
         await removeOrphanLogs(runLogDir(services, conversationId)).catch(unheld);
         return "not-held";
@@ -111,9 +129,13 @@ export const takeUpHeld = async (services: Services, entry: JournalledTurn, { no
     if (not !== undefined) {
         return notTaken(not);
     }
+    const engine = heldEngineOf(services, record.runtime);
+    if (engine === undefined) {
+        return notTaken(`held agents of its runtime (${String(record.runtime)}) are switched off`);
+    }
     let made: Awaited<ReturnType<typeof takeoverOf>>;
     try {
-        made = await takeoverOf(services, entry, record, now);
+        made = await takeoverOf({ rowsIn: runLogDir(services, conversationId), parked: entry.parked ?? [] }, record, engine, now);
     } catch (error) {
         return notTaken(errorMessage(error));
     }
@@ -148,11 +170,12 @@ const runAgainIfGivenUp = async (services: Services, entry: JournalledTurn, reco
     await again();
 };
 
-const endForGood = async ({ conversations, logger }: Pick<Services, "conversations" | "logger">, entry: JournalledTurn, record: HeldRecord): Promise<void> => {
+const endForGood = async (services: Pick<Services, "adapters" | "conversations" | "logger">, entry: JournalledTurn, record: HeldRecord): Promise<void> => {
+    const { conversations, logger } = services;
     await endHeld(record.run, record);
     // The command it waited on runs in a terminal of its session, where the same session's next agent would find it. One
     // that also holds a job it had put in the background stays, as it does over any restart.
-    const terminal = entry.sessionId === undefined ? undefined : agentSessionName(entry.sessionId);
+    const terminal = heldTerminalOf(services, record.runtime, entry.sessionId);
     if (terminal !== undefined && !backgroundJobSessions(conversations).has(terminal)) {
         await killTmuxSession(terminal, logger);
     }

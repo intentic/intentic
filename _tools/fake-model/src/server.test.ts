@@ -44,14 +44,7 @@ describe("the script", () => {
         expect(said).toEqual(["matched", "matched", "fallback"]);
     });
 
-    test("overMs says a Messages answer a word at a time, and the same words", async () => {
-        await start({ script: [{ text: "one two three", overMs: 5 }] });
-        const said = frames((await post("messages")).text);
-        expect(said.flatMap((frame) => (frame.type === "content_block_delta" ? [frame.delta.text] : []))).toEqual(["one ", "two ", "three"]);
-        expect(said.at(-1)).toMatchObject({ type: "message_stop" });
-    });
-
-    test("until holds the rest of an answer said over a time, and lets it go on whole", async () => {
+    test.each(["messages", "chat/completions", "responses"])("until holds the rest of an answer said over a time on %s, and lets it go on whole", async (surface) => {
         const gate = Promise.withResolvers<void>();
         let waits = 0;
         const until = (): Promise<void> => {
@@ -59,15 +52,23 @@ describe("the script", () => {
             return gate.promise;
         };
         await start({ respond: () => ({ text: "one two three", overMs: 5, until }) });
+        const response = await fetch(`${model.baseUrl}/v1/${surface}`, { method: "POST", body: JSON.stringify({ model: "fake" }) });
+        let text = "";
         let over = false;
-        const answer = post("messages").finally(() => (over = true));
-        await waitFor(() => expect(waits).toBe(1));
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        const answer = (async () => {
+            for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+                text += chunk;
+            }
+            over = true;
+        })();
+        // A ping has to leave the answer as it is.
+        await waitFor(() => expect(text).toContain("ping"), { timeout: 5_000 });
         expect(over).toBe(false);
         gate.resolve();
-        const said = frames((await answer).text);
-        expect(said.flatMap((frame) => (frame.type === "content_block_delta" ? [frame.delta.text] : []))).toEqual(["one ", "two ", "three"]);
-        expect(said.at(-1)).toMatchObject({ type: "message_stop" });
+        await answer;
+        const said = [...text.matchAll(/"(?:text|content|delta)":"((?:one|two|three) ?)"/gu)].map(([, word]) => word);
+        expect(said).toEqual(["one ", "two ", "three"]);
+        expect(waits).toBe(1);
     });
 
     test("port is the one it listens on", async () => {
@@ -159,8 +160,26 @@ describe("the Anthropic surface", () => {
     });
 });
 
+test("a paced step says its prose a word at a time on every surface", async () => {
+    await start({ script: [{ text: "one two three", overMs: 30 }] });
+    const responses = frames((await post("responses")).text);
+    expect(responses.flatMap((frame) => (frame.type === "response.output_text.delta" ? [frame.delta] : []))).toEqual(["one ", "two ", "three"]);
+    // The item whole at the end, as an answer said at once has it.
+    expect(responses.at(-2).item.content).toEqual([{ type: "output_text", text: "one two three" }]);
+    const chat = frames((await post("chat/completions")).text);
+    expect(chat.slice(0, -1).map((chunk) => chunk.choices[0].delta.content)).toEqual(["one ", "two ", "three"]);
+    const messages = frames((await post("messages")).text);
+    expect(messages.flatMap((frame) => (frame.type === "content_block_delta" ? [frame.delta.text] : []))).toEqual(["one ", "two ", "three"]);
+});
+
+test("a chat completion with prose and a call says the prose, then calls", async () => {
+    await start({ script: [{ text: "let me look", shell: "ls", overMs: 30 }] });
+    const chunks = frames((await post("chat/completions")).text).map(({ choices }) => [choices[0].delta.content ?? choices[0].delta.tool_calls?.[0].function.name, choices[0].finish_reason]);
+    expect(chunks).toEqual([["let ", null], ["me ", null], ["look", null], ["bash", null], [undefined, "tool_calls"]]);
+});
+
 test("the chat-completions surface streams nameless chunks ending in [DONE], a shell step calling the shell tool on offer", async () => {
-    await start({ script: [{ text: "opencode-shaped" }, { shell: "ls" }, { shell: "ls" }, { call: { name: "echo_say", args: { text: "hi" } } }] });
+    await start({ script: [{ text: "opencode-shaped" }, { shell: "ls" }, { shell: "ls" }, { shell: "ls" }, { call: { name: "echo_say", args: { text: "hi" } } }] });
     const { text } = await post("chat/completions", { messages: [{ role: "user", content: "hello there" }] });
     expect(text).not.toContain("event: ");
     expect(text).toEndWith("data: [DONE]\n\n");
@@ -168,11 +187,24 @@ test("the chat-completions surface streams nameless chunks ending in [DONE], a s
     // The same readers work across dialects.
     expect(userMessages(model.requests[0]!)).toEqual(["hello there"]);
     const calls = [];
-    // OpenCode 2 renamed its shell tool.
-    for (const tools of [[], [{ type: "function", function: { name: "shell" } }], []]) {
+    // OpenCode 2 renamed its shell tool, and Codex's comes through a translator.
+    for (const tools of [[], [{ type: "function", function: { name: "shell" } }], [{ type: "function", function: { name: "exec_command" } }], []]) {
         const [call, ended] = frames((await post("chat/completions", { tools })).text);
         const { name, arguments: args } = call.choices[0].delta.tool_calls[0].function;
         calls.push([name, args, ended.choices[0].finish_reason]);
     }
-    expect(calls).toEqual([["bash", `{"command":"ls"}`, "tool_calls"], ["shell", `{"command":"ls"}`, "tool_calls"], ["echo_say", `{"text":"hi"}`, "tool_calls"]]);
+    expect(calls).toEqual([["bash", `{"command":"ls"}`, "tool_calls"], ["shell", `{"command":"ls"}`, "tool_calls"], ["exec_command", `{"cmd":"ls"}`, "tool_calls"], ["echo_say", `{"text":"hi"}`, "tool_calls"]]);
+});
+
+test("a chat completion asked for with no stream comes whole", async () => {
+    await start({ script: [{ text: "one two", overMs: 1_000 }, { call: { name: "get_weather", args: { city: "Paris" } } }] });
+    const answers = [];
+    for (let turn = 0; turn < 2; turn += 1) {
+        const { choices } = JSON.parse((await post("chat/completions", { stream: false })).text);
+        answers.push([choices[0].message.content, choices[0].message.tool_calls?.[0].function, choices[0].finish_reason]);
+    }
+    expect(answers).toEqual([
+        ["one two", undefined, "stop"],
+        ["", { name: "get_weather", arguments: `{"city":"Paris"}` }, "tool_calls"],
+    ]);
 });

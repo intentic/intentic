@@ -34,6 +34,7 @@
 #define LINE_WAIT_MS 200
 #define READ_BYTES 65536
 #define JSON_DEPTH 64
+#define ASK_AGAIN_MS 200
 
 extern char **environ;
 
@@ -503,7 +504,7 @@ static bool unchunk(const char *from, const char *end, Text *body) {
     }
 }
 
-static bool ask(const char *path, const Text *body, Reply *reply) {
+static bool ask_once(const char *path, const Text *body, Reply *reply) {
     const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         return false;
@@ -564,6 +565,50 @@ static bool ask(const char *path, const Text *body, Reply *reply) {
     const bool understood = whole && read_reply(&text, reply);
     clear(&text);
     return understood;
+}
+
+static int64_t now_ms(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+// How long a daemon that does not answer is waited for, as `<dir>/held` says (opencode-shell.ts writes it): OpenCode's
+// server may outlive one, and the next listens at the same path. No file, no wait.
+static int64_t waits_for(void) {
+    char path[sizeof daemon_socket.sun_path];
+    memcpy(path, daemon_socket.sun_path, sizeof path);
+    char *slash = strrchr(path, '/');
+    if (slash == NULL || (size_t)(path + sizeof path - slash) <= sizeof "/held") {
+        return 0;
+    }
+    memcpy(slash, "/held", sizeof "/held");
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 0;
+    }
+    char digits[24];
+    const ssize_t got = read(fd, digits, sizeof digits - 1);
+    close(fd);
+    if (got <= 0) {
+        return 0;
+    }
+    digits[got] = '\0';
+    const long long wait = strtoll(digits, NULL, 10);
+    return wait > 0 ? (int64_t)wait : 0;
+}
+
+static bool ask(const char *path, const Text *body, Reply *reply) {
+    const int64_t since = now_ms();
+    while (!ask_once(path, body, reply)) {
+        if (now_ms() - since >= waits_for()) {
+            return false;
+        }
+        clear_reply(reply);
+        const struct timespec pause = {.tv_nsec = ASK_AGAIN_MS * 1000000};
+        nanosleep(&pause, NULL);
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -715,12 +760,6 @@ typedef struct {
     bool withheld;
     int64_t flush_at; // when the whole lines held are sent whatever has come since; -1 while nothing waits
 } Mask;
-
-static int64_t now_ms(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
 
 // The first `cut` bytes held, masked and written. After one the daemon did not mask, nothing more is shown: the command
 // runs on with its output read and dropped.

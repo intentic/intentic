@@ -8,11 +8,12 @@ import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/setting
 import type { TurnRole } from "../../roles/roles.js";
 import type { SteeringQueue } from "../checkpoints/agent-steering.js";
 import type { TurnTrim } from "../prompt/window/context-trim.js";
+import type { HeldEngine } from "../run/held/held-engine.js";
 import type { MainCatchUp } from "../run/main-catch-up.js";
 import { opt } from "../../opt.js";
 import type { ChildSupervisor } from "../subagents/children.js";
 import type { ScriptRunDoor } from "../subagents/workflows/script-runs.js";
-import type { AgentRequest, TurnBase, TurnCredential, TurnSpec } from "./agent-request.js";
+import type { AgentRequest, TurnBase, TurnCredential, TurnSpec, TurnTools } from "./agent-request.js";
 import { assertAgentExecution, type AgentExecutionContext } from "../../workload/agent-execution.js";
 
 // The seam every agent runtime sits behind, and everything that crosses it: what the planner hands an arm (TurnContext),
@@ -71,7 +72,8 @@ export const privacyTurnRefusal = (refusal: PrivacyRefusal): TurnRefusal => ({
 // but the words, which are all the route may still change. Nothing about experiments or the preamble.
 export interface ArmPlan {
     readonly ok: true;
-    readonly run: (spec: TurnSpec) => AsyncGenerator<AgentEvent>;
+    // `tools`: the request's, where the turn's agent reaches them another way than planned (agent/run/held/relay).
+    readonly run: (spec: TurnSpec, tools?: TurnTools) => AsyncGenerator<AgentEvent>;
     // The provider account serving this turn, stamped onto usage/rate-limit frames and the activity log;
     // undefined for a container-env credential or an untracked translator subscription.
     readonly account?: string;
@@ -92,9 +94,9 @@ export const armPlan = <C extends TurnCredential>(
     const execution = request.execution;
     return {
         ok: true,
-        run: (spec) => {
+        run: (spec, tools = request.tools) => {
             assertAgentExecution(execution, spec);
-            return loop({ ...request, execution, spec });
+            return loop({ ...request, execution, spec, tools });
         },
         ...opt("account", account),
         request,
@@ -173,4 +175,6 @@ export interface AgentAdapter<R extends AgentCapabilities["runtime"], D> {
     // This runtime's arm and loop honour `policy.sealed` (agent-request.ts): a helper's request, no tools, no session,
     // answered once. Absent, nothing sealed is sent to it, since a loop that ignored the flag would run with its tools.
     readonly sealed?: true;
+    // How this runtime's agents outlive the daemon (agent/run/held). Absent, they end with it and their turns run again.
+    readonly held?: HeldEngine;
 }

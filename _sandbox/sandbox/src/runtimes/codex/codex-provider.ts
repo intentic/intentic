@@ -23,6 +23,7 @@ import { createCodexAgent } from "./codex-agent.js";
 import { stallGuarded } from "../decorators/stall-guard.js";
 import { type CodexCatalog, createCodexCatalog } from "./codex-catalog.js";
 import { writeCodexConfig } from "./codex-config.js";
+import { CODEX_HELD } from "./codex-held.js";
 import { codexUnready, CONNECT_CHATGPT, NO_TRANSLATOR } from "./codex-readiness.js";
 import { CODEX_BINARY_MISSING, codexBinary } from "./codex-path.js";
 import { resolveRoute, type RouteDeps, routeReadiness, routeSlug } from "../../agent/providers/routes/model-routes.js";
@@ -209,6 +210,7 @@ export type CodexAdapterDeps = CodexPlanDeps & Pick<Services, "authRoot" | "code
 
 const CODEX_ADAPTER: AgentAdapter<"codex", CodexAdapterDeps> = {
     runtime: "codex",
+    held: CODEX_HELD,
     preflight: planCodexTurn,
     // Same question planCodexTurn answers, without building a turn (codex-readiness.ts).
     health: async (services) => {

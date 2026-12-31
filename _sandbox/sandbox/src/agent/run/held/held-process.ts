@@ -20,8 +20,8 @@ export interface Behind {
 const END_GRACE_MS = 12_000;
 
 export interface HeldProcessDeps {
-    // One line the SDK says, passed on with `say` or not at all; the next one waits for it.
-    readonly fromSdk: (line: string, say: (bytes: Buffer) => Promise<void>) => Promise<void>;
+    // One line the client says, passed on with `say` or not at all; the next one waits for it.
+    readonly fromClient: (line: string, say: (bytes: Buffer) => Promise<void>) => Promise<void>;
     // Ends whatever is behind the process for good, when it did not end by itself.
     readonly endForGood: () => void;
 }
@@ -71,7 +71,7 @@ export class HeldProcess extends EventEmitter implements SpawnedProcess {
         this.unfinished = lines.pop() ?? "";
         for (const line of lines) {
             if (!this.over) {
-                await this.deps.fromSdk(line, behind.say);
+                await this.deps.fromClient(line, behind.say);
             }
         }
     }
@@ -92,7 +92,8 @@ export class HeldProcess extends EventEmitter implements SpawnedProcess {
         }
     }
 
-    ended(code: number | null, signal: NodeJS.Signals | null): void {
+    /** The program is gone. `read`: its end is told once the client has read all it said, and not before. */
+    ended(code: number | null, signal: NodeJS.Signals | null, { read = false }: { readonly read?: boolean } = {}): void {
         if (this.over) {
             return;
         }
@@ -100,8 +101,13 @@ export class HeldProcess extends EventEmitter implements SpawnedProcess {
         clearTimeout(this.lastResort);
         this.exitCode = code;
         this.signalCode = signal;
+        if (read) {
+            this.stdout.once("end", () => this.emit("exit", code, signal));
+        }
         this.stdout.push(null);
-        this.emit("exit", code, signal);
+        if (!read) {
+            this.emit("exit", code, signal);
+        }
     }
 
     get hasEnded(): boolean {

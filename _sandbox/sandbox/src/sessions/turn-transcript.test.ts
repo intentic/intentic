@@ -7,7 +7,8 @@ import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import { foldTurn, TranscriptFold } from "@intentic/sandbox-contract/transcript-fold";
 import { withRuntimeHistory } from "./vocabulary/runtime-history.js";
 import { restoredSessionMessages } from "./sessions.js";
-import { openingRows } from "./turn-transcript.js";
+import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
+import { openingRows, recordTurnTranscript } from "./turn-transcript.js";
 
 // When the turn started: what its user row is stamped with (`TranscriptRow.sentAt`).
 const SENT_AT = 1_767_225_600_000;
@@ -173,4 +174,24 @@ describe("a prompt nobody typed", () => {
             expect(rows[0]?.text).toBe("fix the build");
         }
     });
+});
+
+// Filed one message early, a rewind to the first would bring back the files as they stood at the second.
+test("what is left of a turn's rewind points after a daemon restart is filed under the last of its messages", async () => {
+    const { conversations } = memoryFleet();
+    const slot = conversations.send("c1", { kind: "steer-reserved" }).reply!;
+    conversations.send("c1", { kind: "steer-captured", slot, checkpoint: { kind: "tree", snapshot: "snap-2" } });
+    const filed: unknown[] = [];
+    await recordTurnTranscript(
+        {
+            conversations,
+            transcripts: { count: async () => 10, append: async () => undefined },
+            turnCheckpoints: { record: async (...point: unknown[]) => void filed.push(point) },
+            logger: { warn: jest.fn() },
+        } as never,
+        { conversationId: "c1", prompt: "go" } as never,
+        [],
+        [2, 4],
+    );
+    expect(filed).toEqual([["c1", 14, { kind: "tree", snapshot: "snap-2" }]]);
 });

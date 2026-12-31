@@ -3,6 +3,8 @@ import { spawnAs } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
 import { whenAborted } from "@intentic/base/async";
 import type { NamespaceEntryReference } from "../../workload/namespace-entry.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
+import { endOf } from "../../agent/run/held/said-lines.js";
 import { codexAppServerArgv } from "./startup/codex-cli-config.js";
 import { requiredServers } from "./startup/required-mcp.js";
 import { CODEX_BINARY_MISSING, codexBinary } from "./codex-path.js";
@@ -10,7 +12,7 @@ import { type CodexSubagentThreads, codexSubagentThreads } from "./codex-subagen
 import { opt } from "../../opt.js";
 import { publishedCommands, reviewFrames, reviewProse, reviewTargetIn, skillInput } from "./commands/codex-commands.js";
 import { jsonLines } from "@intentic/base/json-lines";
-import { outputTail } from "../stdio/child-output.js";
+import { type OutputTail, outputTail } from "../stdio/child-output.js";
 import { CodexRpcError, codexSteering } from "./turn/codex-steering.js";
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -103,6 +105,8 @@ export interface CodexTurn {
     // What a bare `/review` reviews instead of the uncommitted changes (codex-commands.ts reviewTargetIn).
     readonly reviewScope?: string;
     readonly frames?: CodexFrameInbox;
+    // What holds the turn's app-server outside the daemon, where one does (agent/run/held).
+    readonly held?: HeldRun;
     readonly signal: AbortSignal;
 }
 
@@ -444,9 +448,10 @@ export interface AppServerNotification {
 
 // Notifications and requests share one queue: splitting them could render a question card after the next tool call.
 // Unhandled requests are refused on arrival (HANDLED_REQUESTS), since app-server can block before turn/start returns.
+// `at`: where the message ends in the output of an app-server held outside the daemon.
 export type AppServerMessage =
-    | ({ readonly kind: "notification" } & AppServerNotification)
-    | ({ readonly kind: "request"; readonly respond: (result: JsonValue) => void } & AppServerNotification);
+    | ({ readonly kind: "notification"; readonly at?: number } & AppServerNotification)
+    | ({ readonly kind: "request"; readonly at?: number; readonly respond: (result: JsonValue) => void } & AppServerNotification);
 
 export interface CodexAppServerConnection {
     readonly request: (method: string, params: unknown) => Promise<unknown>;
@@ -557,9 +562,20 @@ type CodexSpawn = (binary: string, args: readonly string[], env: Record<string, 
 const spawnCodex: CodexSpawn = (binary, args, env, spawnDepth) =>
     spawnAs({ class: "agentRuntime", spawnDepth }, binary, args, { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
 
+// The app-server of one turn: a child of the daemon's, or one held outside it.
+interface CodexProcess extends Pick<ChildProcessWithoutNullStreams, "stdin" | "stdout"> {
+    once(event: "error", listener: (error: Error) => void): unknown;
+    once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+}
+
 // How long an app-server whose input was closed gets to end by itself (it still writes the thread's rollout) before it is
 // stopped, so one that ignores the close is not left running after its turn.
 const CLOSE_GRACE_MS = 10_000;
+
+const plain = (child: ChildProcessWithoutNullStreams, stderr: OutputTail): { readonly child: CodexProcess; readonly stop: () => void } => {
+    stderr.follow(child.stderr);
+    return { child, stop: () => stopTree(child) };
+};
 
 export const stdioConnector =
     (binaryPath: () => Promise<string | undefined> = codexBinary, spawnProcess: CodexSpawn = spawnCodex): CodexAppServerConnector =>
@@ -569,20 +585,30 @@ export const stdioConnector =
             throw new Error(CODEX_BINARY_MISSING);
         }
         const argv = codexAppServerArgv(binary, turn);
-        const child = spawnProcess(argv.command, argv.args, turn.env, turn.spawnDepth ?? 0);
+        // What the server said on the way down, folded into the error that ends the turn.
+        const stderr = outputTail(4_096);
+        const started = (): ChildProcessWithoutNullStreams => spawnProcess(argv.command, argv.args, turn.env, turn.spawnDepth ?? 0);
+        const held = turn.held?.spawn({
+            workload: { class: "agentRuntime", spawnDepth: turn.spawnDepth ?? 0 },
+            ...argv,
+            env: turn.env,
+            onStderr: stderr.append,
+            dispose: async () => undefined,
+            tree: true,
+            direct: started,
+        });
+        const { child, stop } = held === undefined ? plain(started(), stderr) : { child: held as CodexProcess, stop: () => void held.kill() };
         const messages = new WatchedQueue();
         const pending = new Map<number, { readonly resolve: (value: unknown) => void; readonly reject: (error: unknown) => void }>();
         let requestId = 0;
         let closing = false;
-        // What the server said on the way down, folded into the error that ends the turn.
-        const stderr = outputTail(4_096);
         let ownThreadId: string | undefined;
         let active: { threadId: string; turnId: string } | undefined;
         let interrupted: string | undefined;
         let stopTimer: ReturnType<typeof setTimeout> | undefined;
         const killAfter = (graceMs: number): void => {
             clearTimeout(stopTimer);
-            stopTimer = setTimeout(() => stopTree(child), graceMs);
+            stopTimer = setTimeout(stop, graceMs);
             stopTimer.unref();
         };
         const request: CodexAppServerConnection["request"] = (method, params) => {
@@ -631,7 +657,6 @@ export const stdioConnector =
             }
             pending.clear();
         };
-        stderr.follow(child.stderr);
         child.stdin.on("error", fail);
         child.once("error", fail);
         const died = (how: string): void => {
@@ -672,6 +697,7 @@ export const stdioConnector =
                     const message = object(JSON.parse(line) as unknown, "JSON-RPC message");
                     const id = message["id"];
                     const method = message["method"];
+                    const at = endOf(message);
                     if (typeof id === "number" && typeof method === "string") {
                         if (!HANDLED_REQUESTS.has(method)) {
                             write({ id, error: { code: -32601, message: `Intentic does not handle app-server request ${method}` } });
@@ -679,6 +705,7 @@ export const stdioConnector =
                         }
                         messages.push({
                             kind: "request",
+                            ...opt("at", at),
                             method,
                             params: message["params"],
                             respond: (result) => write({ id, result }),
@@ -693,7 +720,7 @@ export const stdioConnector =
                         if (method === "turn/started" || method === "turn/completed") {
                             observeTurn(method, TurnScopeSchema.parse(message["params"]));
                         }
-                        messages.push({ kind: "notification", method, params: message["params"] });
+                        messages.push({ kind: "notification", ...opt("at", at), method, params: message["params"] });
                     }
                 }
                 if (!closing) {
@@ -1491,6 +1518,11 @@ async function* startCodexTurn(connection: CodexAppServerConnection, turn: Codex
 // What the turn's single consumer reads: app-server's own messages, and wake-ups for steering input and tool frames.
 type TurnMessage = AppServerMessage | { readonly kind: "steering" } | { readonly kind: "frames" };
 
+// The same messages, with the run told as the turn is done with each (held-position.ts).
+const followed = (held: HeldRun, messages: AsyncQueue<TurnMessage>): AsyncIterable<TurnMessage> => ({
+    [Symbol.asyncIterator]: () => held.follow(messages[Symbol.asyncIterator](), (message) => ({ at: "at" in message ? message.at : undefined })),
+});
+
 // The frames the daemon's tools raised, as this turn's events; nothing when the turn carries no inbox.
 function* framesOf(inbox: CodexFrameInbox | undefined): Generator<CodexEvent> {
     for (const frame of inbox?.take() ?? []) {
@@ -1573,7 +1605,7 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
                 turn.closeSteering?.();
             };
             let tokens: TurnTokens | undefined;
-            for await (const notification of messages) {
+            for await (const notification of turn.held === undefined ? messages : followed(turn.held, messages)) {
                 if (notification.kind === "steering") {
                     yield* steering.steer(turnId, follow);
                     continue;

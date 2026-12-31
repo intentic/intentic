@@ -5,6 +5,8 @@ import type { OutputRepairs } from "@intentic/sandbox-contract/schemas/providers
 import { PI } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { whenAborted, withDeadline } from "@intentic/base/async";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
+import { type HeldRun, heldProcessOf } from "../../agent/run/held/held-run.js";
+import { endOf } from "../../agent/run/held/said-lines.js";
 import { personOfTurn } from "../../agent/person/person.js";
 import { imageBlock } from "../../agent/prompt/attachment-images.js";
 import {
@@ -81,6 +83,7 @@ const launchOf = (request: AgentRequest, options: PiTurnOptions, hooks: PiHooks)
     const anchor = request.spec.isolation?.anchor;
     return {
         hooks: hooks.endpoints,
+        ...opt("held", heldProcessOf(request.spec)),
         cwd: request.spec.cwd,
         ...opt("owner", request.spec.conversationId),
         ...opt("spawnDepth", request.spec.spawnDepth),
@@ -147,6 +150,14 @@ const UNHOOKED =
 class Relayed {
     constructor(readonly frame: AgentEvent) {}
 }
+
+// The same pull, with the run told as the turn is done with each of Pi's events (agent/run/held/held-position.ts).
+const followed = <T>(held: HeldRun, pull: () => Promise<PiEvent | Relayed | T>): typeof pull => {
+    const events = held.follow({ next: async () => ({ done: false, value: await pull() }) }, (next) => ({
+        at: typeof next === "object" && next !== null && !(next instanceof Relayed) ? endOf(next) : undefined,
+    }));
+    return async () => (await events.next()).value;
+};
 
 // The per-process event plumbing the turn loop drains: pushed by the transport's handler, pulled by runPiTurn under the
 // turn's deadlines (the acp-agent pattern).
@@ -276,7 +287,8 @@ async function* runPiTurn(
 
         const clock = turnWatchdog(turnTimeoutsFor(timeouts, request.spec));
         state.clock = clock;
-        const pull = watchedPull({
+        const held = heldProcessOf(request.spec);
+        const watched = watchedPull({
             take: () => state.queue.shift(),
             settled: () => state.exited,
             clock,
@@ -285,6 +297,7 @@ async function* runPiTurn(
             // never, and the user has already asked for their turn back.
             until: () => (request.signal.aborted ? Date.now() + ABORT_GRACE_MS : undefined),
         });
+        const pull = held === undefined ? watched : followed(held, watched);
         for (let next = await pull(); next !== EXPIRED; next = await pull()) {
             if (next === SETTLED) {
                 if (request.signal.aborted) {
@@ -373,12 +386,14 @@ async function* hooksReady(hooks: PiHooks, proc: PiProcess, stop: AbortSignal): 
 
 // Builds the Pi provider for the Services seam. `config` comes from the turn's resolved `pi` capability (planPiTurn); a
 // spawn failure surfaces as an error frame, then done.
-export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS) =>
-    async function* runPiAgent(config: AcpAgentConfig, request: AgentRequest<ContainerCredential>, options: PiTurnOptions = {}): AsyncGenerator<AgentEvent> {
+export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS) => {
+    async function* runPiAgent(config: AcpAgentConfig, request: AgentRequest<ContainerCredential>, options: PiTurnOptions): AsyncGenerator<AgentEvent> {
         const state: PiTurnState = { queue: [], exited: false, exitCode: null, wait: idleWait() };
-        const hooks = createPiHooks(request, { tmux: tmuxRunEnabled(), sealedAtDoor: new Set(request.tools.sealedAtDoor ?? []) });
+        const held = heldProcessOf(request.spec);
+        const hooks = createPiHooks(request, { tmux: tmuxRunEnabled(), sealedAtDoor: new Set(request.tools.sealedAtDoor ?? []), held });
         // Where the daemon's own frames enter the turn: its queue, beside Pi's events.
         const relayed = (event: AgentEvent): void => {
+            held?.aside(event);
             state.queue.push(new Relayed(event));
             state.wait.wake();
         };
@@ -448,7 +463,7 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
         // prompt settled still reaches the stream.
         async function* serve(proc: PiProcess & Partial<PiStarted>, gate: CommandGuard, taint: TurnTaint): AsyncGenerator<AgentEvent> {
             const detachHooks = hooks.attach({ gate, taint, push: relayed, hold });
-            const detachRelay = request.hooks.relay?.attach({ push: relayed, hold, guard: { gate, taint } });
+            const detachRelay = request.hooks.relay?.attach({ push: relayed, hold, guard: { gate, taint }, ...opt("written", held === undefined ? undefined : () => held.written()) });
             try {
                 yield* turn(proc);
                 for (const item of state.queue.splice(0)) {
@@ -484,4 +499,9 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
             },
             serve,
         });
+    }
+    return (config: AcpAgentConfig, request: AgentRequest<ContainerCredential>, options: PiTurnOptions = {}): AsyncGenerator<AgentEvent> => {
+        const frames = runPiAgent(config, request, options);
+        return heldProcessOf(request.spec)?.pulled(frames, request.signal) ?? frames;
     };
+};

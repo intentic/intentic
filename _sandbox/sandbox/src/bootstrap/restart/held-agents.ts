@@ -1,5 +1,5 @@
-import { agentSessionName } from "@intentic/sandbox-contract/session-names";
-import { HELD_RUNS } from "../../agent/run/held/held-run.js";
+import { HELD_RUNS } from "../../agent/run/held/held.js";
+import { heldEngineOf, heldTerminalOf } from "../../agent/run/held/held-turn.js";
 import { endHeld, type HeldRecord, heldRecords, stillRuns } from "../../sessions/held-files.js";
 import { adoptBackgroundJobs } from "../../agent/tools/jobs/background-adoption.js";
 import { sparedJails } from "../../agent/tools/jobs/jailed/jailed-jobs.js";
@@ -17,19 +17,22 @@ import type { BootPhase } from "../boot-phase.js";
 // with everything they left running where no turn took them.
 
 /** The held agents this boot may go on with, for the sweeps to spare, and the terminals their commands run in. */
-export const heldAtBoot = async ({ turnJournal, logger }: Pick<Services, "turnJournal" | "logger">): Promise<HeldAgents & { readonly terminals: readonly string[] }> => {
+export const heldAtBoot = async (services: Pick<Services, "turnJournal" | "logger" | "adapters">): Promise<HeldAgents & { readonly terminals: readonly string[] }> => {
     const none = { pids: new Set<number>(), owners: new Set<string>(), terminals: [] };
+    const { turnJournal, logger } = services;
     if (!rebuilt("held-agents")) {
         return none;
     }
     try {
-        const records = (await heldRecords()).flatMap(({ record }) => (record !== undefined && stillRuns(record.holder) ? [record] : []));
+        const records = (await heldRecords()).flatMap(({ record }) => (record !== undefined && stillRuns(record.holder) && heldEngineOf(services, record.runtime) !== undefined ? [record] : []));
         if (records.length === 0) {
             return none;
         }
         const turns = (await turnJournal.list()).flatMap((entry) => (entry.kind === "turn" && goesOn(entry) ? [entry] : []));
         const runs = new Set(turns.map((entry) => entry.run?.id));
-        return { ...agentsOf(records.filter((record) => runs.has(record.run))), terminals: turns.flatMap((entry) => (entry.sessionId === undefined ? [] : (agentSessionName(entry.sessionId) ?? []))) };
+        const runtimes = new Map(records.map((record) => [record.run, record.runtime]));
+        const terminals = turns.flatMap((entry) => heldTerminalOf(services, entry.run === undefined ? undefined : runtimes.get(entry.run.id), entry.sessionId) ?? []);
+        return { ...agentsOf(records.filter((record) => runs.has(record.run))), terminals };
     } catch (error) {
         logger.warn({ err: error }, "boot: the agents held over the restart could not be read, so they are ended and their turns run again");
         return none;
@@ -40,7 +43,7 @@ export const heldAtBoot = async ({ turnJournal, logger }: Pick<Services, "turnJo
 const goesOn = ({ run }: JournalledTurn): boolean => run !== undefined && run.settled !== true && run.stopped !== true;
 
 const agentsOf = (records: readonly HeldRecord[]): HeldAgents => ({
-    pids: new Set(records.flatMap(({ holder, anchor }) => (anchor === undefined ? [holder.pid] : [holder.pid, anchor.pid]))),
+    pids: new Set(records.flatMap(({ holder, anchor, server }) => [holder, anchor, server, server?.relay].flatMap((spared) => (spared === undefined ? [] : [spared.pid])))),
     owners: new Set(records.map((record) => record.conversationId)),
 });
 
@@ -72,9 +75,14 @@ export const heldAgentsInFlight = defineInFlight({
             }
             logger.info({ run, conversationId: record?.conversationId }, "held agents: an agent the restart left at work was not gone on with, so it was ended");
         }
+        // A server that outlived the restart keeps the sessions of turns nobody goes on with (runtimes/opencode/held).
+        const sessions = left.some(({ record }) => record?.server !== undefined) ? await services.openCode.left?.() : undefined;
+        await sessions?.recovered();
         // What those that ended had started outlived the boot's sweep, which spared it with them.
         if (left.some(({ run }) => !taken.has(run))) {
-            await endEarlierRuns({ logger, role: { roots: true }, services }, agentsOf(left.flatMap(({ run, record }) => (record !== undefined && taken.has(run) ? [record] : []))));
+            const held = agentsOf(left.flatMap(({ run, record }) => (record !== undefined && taken.has(run) ? [record] : [])));
+            // That server is in use by now, for the turns that ran again as well.
+            await endEarlierRuns({ logger, role: { roots: true }, services }, sessions === undefined ? held : { ...held, pids: new Set([...held.pids, sessions.server.pid]) });
         }
     },
 });

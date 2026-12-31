@@ -9,13 +9,13 @@ import { otherRuntime, type RuntimeFacts } from "../../agent/prompt/guidance/gui
 import { devicesFull } from "../../agent/prompt/guidance/guidance-reach.js";
 import { loadedNoteOf, purposeOf, REACH_SERVER } from "../../agent/run/harness/devices-on-demand.js";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
-import type { InProcessServer, RpcMessage, TurnLease } from "../../agent/tools/turn-mounts.js";
+import type { RpcMessage, TurnLease } from "../../agent/tools/turn-mounts.js";
 import { sdk } from "../../engines/claude-sdk.js";
 import { outsideSourceOf, sealResult } from "../../guard/outside-results.js";
 import type { HostDeviceReach } from "../../hosts/self-host.js";
 import { opt } from "../../opt.js";
 import { sdkServerDoor } from "./sdk-door.js";
-import type { TurnRelay } from "./turn-relay.js";
+import { heldDoor, type TurnRelay } from "./turn-relay.js";
 
 // ON-DEMAND MCP SERVERS FOR DOOR-SERVED RUNTIMES (OpenCode, Codex, Pi).
 //
@@ -173,22 +173,6 @@ const recordLoaded = async (path: string | undefined): Promise<void> => {
     // as above
     await writeFile(path, `${new Date().toISOString()}\n`).catch(() => undefined);
 };
-
-// Wraps the `reach` server in a watchdog hold while forwarding calls.
-const heldReach = (server: InProcessServer, relay: TurnRelay): InProcessServer => ({
-    handle: async (message, signal) => {
-        if (message.method !== "tools/call") {
-            return server.handle(message, signal);
-        }
-        const release = relay.hold();
-        try {
-            return await server.handle(message, signal);
-        } finally {
-            release();
-        }
-    },
-    close: server.close,
-});
 
 export interface DoorReachInput {
     readonly tools: readonly AgentTool[];
@@ -350,7 +334,7 @@ export const doorReachOf = async (input: DoorReachInput): Promise<DoorReachResul
     );
 
     const reachSdk = sdk().createSdkMcpServer({ name: REACH_SERVER, tools: [...loaderTools, callTool] });
-    const reachDoor = heldReach(sdkServerDoor(reachSdk), input.relay);
+    const reachDoor = heldDoor(sdkServerDoor(reachSdk), input.relay);
     const reachTool = input.lease.open({ name: REACH_SERVER, target: { kind: "daemon", server: reachDoor }, timeoutMs: REACH_TIMEOUT_MS });
     return {
         tools: [...immediate, reachTool],

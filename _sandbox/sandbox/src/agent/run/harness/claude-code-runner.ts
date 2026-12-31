@@ -55,7 +55,9 @@ import { sessionHandle, startingServersOf } from "./devices-on-demand.js";
 import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
 import { sessionOfShell, terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { EventQueue } from "../event-queue.js";
-import type { HeldRun, Reached } from "../held/held-run.js";
+import type { Reached } from "../held/held-position.js";
+import { heldProcessOf, type HeldRun } from "../held/held-run.js";
+import { followingHeld } from "./held-query.js";
 import { insideRel } from "@intentic/base/contained";
 import { planApprovalContext, type PlanApprovalContext } from "./planning/approval.js";
 import { planApprovalDecision } from "./planning/plan-decision.js";
@@ -198,7 +200,7 @@ const turnEnv = (request: HarnessRequest) => ({
     ...unwatchedEnv(request.spec.spawnDepth, request.policy.unattended === true),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if
     // needed. A fenced turn's sandbox has a tmux server of its own instead, and its own temp and log dirs.
-    ...anchorEnv(request.spec.isolation?.anchor, request.spec.held),
+    ...anchorEnv(request.spec.isolation?.anchor, heldProcessOf(request.spec)),
     // Whose work this is, for the leftovers sweep; unstamped with no conversation rather than a made-up owner.
     ...(request.spec.conversationId !== undefined ? workloadStamp(request.spec.conversationId) : {}),
 });
@@ -450,7 +452,7 @@ const baseOptions = (
     approval: PlanApprovalContext,
 ): Options => {
     // This turn's outside-content bit, set once here; the wrap hook sets it, the gate reads it per command.
-    const { held } = request.spec;
+    const held = heldProcessOf(request.spec);
     const taint = createTurnTaint(request.policy.outsideWake ?? held?.takeover?.mark.tainted);
     held?.tainting(taint);
     // The per-edit checks and the turn-end type check, placed by the turn's isolation, since an anchored turn's
@@ -835,10 +837,10 @@ export async function* runAgent(
     // Pins which installed Claude Code copy this turn uses, so the query fn, tool servers and CLI binary all match.
     await refreshClaudeSdk();
 
-    const { held } = request.spec;
+    const held = heldProcessOf(request.spec);
     const queue = new EventQueue<AgentEvent | Reached>();
     const push = (event: AgentEvent): void => {
-        held?.aside();
+        held?.aside(event);
         queue.push(event);
     };
 
@@ -863,7 +865,7 @@ export async function* runAgent(
     // Writes seen but not yet settled, keyed by call id; a Write's content is known at call time but can still fail.
     const writing = new Map<string, RequestDocument>();
     const stderr = cliStderr();
-    const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId, held?.takeover?.told.added);
+    const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId, held?.takeover?.past.added);
     // The rarely used servers wait behind their loaders on `reach` (devices-on-demand.ts), `devices` among them.
     const onDemand = await startingServersOf(request, session);
     const prune = contextPruneOf(conversations, request);
@@ -967,7 +969,7 @@ export async function* runAgent(
             for await (const event of turnStream(
                 prune,
                 {
-                    queryFn: held === undefined ? queryFn : held.following(queryFn, (mark) => queue.push(mark)),
+                    queryFn: held === undefined ? queryFn : followingHeld(held, queryFn, (mark) => queue.push(mark)),
                     session,
                     options,
                     cwd: request.spec.cwd,

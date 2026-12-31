@@ -24,14 +24,14 @@ const taking = ({ told, said }: { readonly told: Said[]; readonly said: Said[] }
     const toSdk: Said[] = [];
     const toCli: Said[] = [];
     const lines = new TakeoverLines(toldIn(linesOf(...told)), {
-        toSdk: (bytes) => toSdk.push(JSON.parse(bytes.toString("utf8")) as Said),
-        toCli: (bytes) => toCli.push(JSON.parse(bytes.toString("utf8")) as Said),
+        toClient: (bytes) => toSdk.push(JSON.parse(bytes.toString("utf8")) as Said),
+        toAgent: (bytes) => toCli.push(JSON.parse(bytes.toString("utf8")) as Said),
         said: past.length,
     });
     const cutter = new LineCutter();
     const cli = (bytes: Buffer): void => {
         for (const { line, end } of cutter.take(bytes)) {
-            lines.fromCli(line, end);
+            lines.fromAgent(line, end);
         }
         lines.reached(cutter.taken);
     };
@@ -43,7 +43,7 @@ const taking = ({ told, said }: { readonly told: Said[]; readonly said: Said[] }
         says: (...more: Said[]) => cli(Buffer.from(linesOf(...more))),
         // What reaches the CLI of what this daemon's SDK says.
         sdk: (message: Said): Said | undefined => {
-            const bytes = lines.fromSdk(JSON.stringify(message));
+            const bytes = lines.fromClient(JSON.stringify(message));
             return bytes === undefined ? undefined : (messageIn(bytes) as Said);
         },
         // The turn has drawn every message it was handed.

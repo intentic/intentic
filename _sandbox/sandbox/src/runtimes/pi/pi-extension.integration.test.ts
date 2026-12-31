@@ -1,7 +1,10 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { createHookSocket, type HookEndpoint, type HookSocket } from "../daemon-tools/hook-socket.js";
 import { PI_ASK_TOOL, PI_EXTENSION_SOURCE, PI_TURN_ENV } from "./pi-extension.js";
 
@@ -123,6 +126,30 @@ test("every call is put to the socket first: refused, run with its input changed
         expect(await handlers.get("project_trust")?.({}, {})).toEqual({ trusted: "no" });
     } finally {
         await socket.close();
+    }
+});
+
+// The safety of a Pi that outlives its daemon: a call made while nobody listens, or whose asker died, runs only once somebody
+// said so.
+test("a turn that waits for a daemon asks again at the same path, where nobody was and where one went without a word", async () => {
+    const file = join(dir, "turn.json");
+    writeFileSync(file, JSON.stringify({ mcp: [], hooks: join(dir, "hooks.sock"), waits: true }));
+    process.env[PI_TURN_ENV] = file;
+    let asked = 0;
+    const went = createServer((request) => void (asked += request.url === "/tool-call" ? 1 : 0)).listen(join(dir, "hooks.sock"));
+    const { handlers } = await load(false);
+    const call = (id: string) => handlers.get("tool_call")?.({ toolName: "bash", toolCallId: id, input: { command: "ls" } }, {});
+    const cut = call("1");
+    await waitFor(() => expect(asked).toBe(1), SETTLES);
+    went.close();
+    went.closeAllConnections();
+    const answers = [cut, call("2")];
+    expect(await Promise.race([...answers, sleep(600).then(() => "waits")])).toBe("waits");
+    const next = await withSocket({ "/tool-call": { answer: (payload) => ((payload as { readonly id: string }).id === "2" ? { block: true, reason: "no" } : {}), unreadable: { block: true } } });
+    try {
+        expect(await Promise.all(answers)).toEqual([undefined, { block: true, reason: "no" }]);
+    } finally {
+        await next.close();
     }
 });
 

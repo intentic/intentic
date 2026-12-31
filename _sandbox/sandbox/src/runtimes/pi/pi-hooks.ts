@@ -6,6 +6,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { type OutputRepairs, OutputRepairKindSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { z } from "zod";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import { WITHHELD, redactionHooks, withheld } from "../../agent/tools/agent-redaction.js";
 import { doorJobSeed, ShellResultTextSchema } from "../../agent/tools/agent-terminals.js";
 import { createShellLines } from "../decorators/shell-line.js";
@@ -13,8 +14,10 @@ import type { CommandGuard } from "../../guard/command-guard.js";
 import { mcpServerOf, sealOutside } from "../../guard/outside-results.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { globFolder } from "../../roles/role-scope.js";
+import { gateNotesOf, type NotedCall } from "../daemon-tools/gate-notes.js";
 import type { HookAnswer, HookEndpoint } from "../daemon-tools/hook-socket.js";
-import { createPolicyGate, guardFailed, policyLimitsOf } from "../daemon-tools/policy-gate.js";
+import { createPolicyGate, guardFailed, policyLimitsOf, type PolicyVerdict } from "../daemon-tools/policy-gate.js";
+import { piSessionKey } from "./pi-held.js";
 
 // The daemon's end of the Pi extension's tool hooks (pi-extension.ts): one turn's Pi posts every tool call to a socket
 // of this turn's own (pi-rpc.ts) before it runs, and every result after, and does what the answer says. Before a call:
@@ -25,6 +28,9 @@ import { createPolicyGate, guardFailed, policyLimitsOf } from "../daemon-tools/p
 // owner's `file.edited` checks run on a file an edit or write tool changed. Every answer the daemon cannot give is a
 // refusal or a withheld result, never a call let through unchecked. The extension's output repair (pi-output.ts) also
 // posts each intervention it makes, which is tallied here for the turn's usage row.
+//
+// A Pi held outside the daemon asks again whatever a restart left unanswered (pi-extension.ts). Each verdict is noted before
+// it is given, so the next daemon gives the same one, and that daemon answers nothing until the turn's loop is attached.
 
 // The one key the turn's calls are placed under: the socket is this turn's alone, so nothing else can be asking.
 const TURN_KEY = "turn";
@@ -151,13 +157,9 @@ export interface PiHooksOptions {
     // The daemon's own servers, whose results the door already sealed (daemon-servers.ts): sealed again here they would
     // carry two envelopes.
     readonly sealedAtDoor: ReadonlySet<string>;
+    // Set where the turn's Pi outlives the daemon.
+    readonly held?: HeldRun | undefined;
 }
-
-/** The id Pi's session file names (`<timestamp>_<uuid>.jsonl`): its uuid, which the panel's session name is cut from. */
-const piSessionKey = (sessionFile: string): string => {
-    const base = sessionFile.slice(sessionFile.lastIndexOf("/") + 1).replace(/\.jsonl$/u, "");
-    return base.slice(base.lastIndexOf("_") + 1);
-};
 
 // A type rather than an interface: a JSON value, which an interface's open shape is not.
 type TextBlock = { readonly type: "text"; readonly text: string };
@@ -179,14 +181,25 @@ const postToolUse = (tool: string, input: ToolInput, response: Content, cwd: str
 // What a hook said, or undefined for an answer that changes nothing or that this reading does not recognise.
 const saidBy = (output: HookJSONOutput): HookSaid | undefined => HookSaidSchema.safeParse(output).data?.hookSpecificOutput;
 
-// The output repair's interventions as the socket tallies them, taken by each prompt's usage frame.
-const repairTally = () => {
+// The output repair's interventions as the socket tallies them, taken by each prompt's usage frame. The daemon that goes on
+// with a turn has the one prompt it is on to count for (pi-held.ts), so it starts from all that were noted.
+const repairTally = (held: HeldRun | undefined) => {
     let repaired: OutputRepairs = {};
+    const count = (kind: keyof OutputRepairs): void => {
+        repaired[kind] = (repaired[kind] ?? 0) + 1;
+    };
+    for (const note of held?.takeover?.notes ?? []) {
+        const kind = RepairSchema.safeParse(note).data?.kind;
+        if (kind !== undefined) {
+            count(kind);
+        }
+    }
     const endpoint: HookEndpoint = {
-        answer: (payload) => {
+        answer: async (payload) => {
             const kind = RepairSchema.safeParse(payload).data?.kind;
             if (kind !== undefined) {
-                repaired[kind] = (repaired[kind] ?? 0) + 1;
+                count(kind);
+                await held?.note({ kind } satisfies z.infer<typeof RepairSchema>);
             }
             return {};
         },
@@ -202,6 +215,11 @@ const repairTally = () => {
 
 export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): PiHooks => {
     const policy = createPolicyGate();
+    const { held } = options;
+    const verdicts = gateNotesOf(held);
+    let settleAttached: () => void = () => {};
+    // A call is placed in a turn that runs, or refused; one of a Pi an earlier daemon started waits for its turn to.
+    const attached = held?.takeover === undefined ? undefined : new Promise<void>((settle) => (settleAttached = settle));
     let live: PiHookTurn | undefined;
     let sessionKey: string | undefined;
     // Marks a result made before the loop attached: the taint bit may only err toward set, so none is dropped.
@@ -213,11 +231,10 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         }
         live.taint.mark(source);
     };
-    const tally = repairTally();
+    const tally = repairTally(held);
     let settleReady: () => void = () => {};
-    const ready = new Promise<void>((settle) => {
-        settleReady = settle;
-    });
+    // One an earlier daemon started said so before it was told its prompt.
+    const ready = held?.takeover === undefined ? new Promise<void>((settle) => (settleReady = settle)) : Promise.resolve();
 
     const tools = request.tools;
     const maskHook: HookCallback | undefined = tools.secrets === undefined ? undefined : redactionHooks(tools.secrets.list).PostToolUse?.[0]?.hooks[0];
@@ -245,6 +262,17 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         return "refuse" in said ? said : { input: said.command === command ? input : { ...input, command: said.command } };
     };
 
+    // The policy's word on a call, a card included: the one an earlier daemon had already given, where its answer was lost.
+    const verdictOf = async (made: NotedCall, call: Parameters<typeof policy.consult>[1]): Promise<PolicyVerdict> => {
+        const given = verdicts.given(made)?.verdict;
+        if (given !== undefined) {
+            return given;
+        }
+        const verdict = await policy.consult(TURN_KEY, call, { failed: guardFailed });
+        await verdicts.keep(made, verdict);
+        return verdict;
+    };
+
     const toolCall = async (payload: JsonValue): Promise<HookAnswer> => {
         const parsed = ToolCallSchema.safeParse(payload);
         if (!parsed.success) {
@@ -253,11 +281,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         const { tool, input, id = "", cwd = request.spec.cwd } = parsed.data;
         const name = piToolName(tool);
         const program = tool === POWERSHELL ? CommandSchema.safeParse(input).data?.command : undefined;
-        const verdict = await policy.consult(
-            TURN_KEY,
-            { tool: name, input, cwd, program, paths: piPaths(name, input), session: sessionKey },
-            { failed: guardFailed },
-        );
+        const verdict = await verdictOf(parsed.data, { tool: name, input, cwd, program, paths: piPaths(name, input), session: sessionKey });
         if (verdict.decision === "deny") {
             return { block: true, reason: verdict.reason };
         }
@@ -332,6 +356,18 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         return content === parsed.data.content ? {} : { content };
     };
 
+    // Answered once the turn runs and stands where its Pi does, and once what it drew is on disk, where a daemon after this one may
+    // go on with it.
+    const answering =
+        (answer: (payload: JsonValue) => Promise<HookAnswer>): HookEndpoint["answer"] =>
+        async (payload) => {
+            await attached;
+            await held?.pastPlayed;
+            const answered = await answer(payload);
+            await held?.written();
+            return answered;
+        };
+
     return {
         endpoints: {
             "/ready": {
@@ -342,12 +378,12 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
                 unreadable: {},
             },
             "/tool-call": {
-                answer: toolCall,
+                answer: answering(toolCall),
                 unreadable: { block: true, reason: UNREADABLE_CALL },
                 failed: (error) => ({ block: true, reason: guardFailed(error) }),
             },
             "/tool-result": {
-                answer: toolResult,
+                answer: answering(toolResult),
                 unreadable: { content: [textBlock(WITHHELD)] },
                 failed: (error) => ({ content: [textBlock(withheld(error))] }),
             },
@@ -371,6 +407,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
                 hold: turn.hold,
                 ...policyLimitsOf(request.policy),
             });
+            settleAttached();
             return () => {
                 retire();
                 if (live === turn) {

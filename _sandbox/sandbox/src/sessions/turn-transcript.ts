@@ -171,9 +171,11 @@ const recordSteerAnchors = async (
     if (base === undefined) {
         return;
     }
+    // A turn that outlived a daemon (agent/run/held) has lost the boxes of what was said before that one went.
+    const lost = Math.max(0, positions.length - anchors.length);
     await Promise.all(
         positions.map(async (position, at) => {
-            const anchor = anchors[at];
+            const anchor = anchors[at - lost];
             if (anchor === undefined) {
                 return;
             }

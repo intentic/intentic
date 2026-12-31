@@ -1,19 +1,21 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createHoldingsIndex, type Share } from "../../../conversations/actor/conversation-holdings.js";
-import { openRunLog, readMarkedRunLog } from "../../../sessions/run-log.js";
+import { openRunLog } from "../../../sessions/run-log.js";
 import { EventQueue } from "../event-queue.js";
 import type { AgentQuery } from "../harness/claude-code-stream.js";
 import { TurnRun } from "../turn/turn-runs.js";
-import { heldPaths, HOLDER_FILES, readHeldRecord, stillRuns } from "../../../sessions/held-files.js";
-import { HeldRun, type Reached, sourceOfHolder, sourceOfLogs, type Takeover } from "./held-run.js";
-import { toldIn } from "./takeover-lines.js";
+import { readHeldRecord } from "../../../sessions/held-files.js";
+import { followingHeld } from "../harness/held-query.js";
+import { CLAUDE_CODE_HELD } from "./claude-code-held.js";
+import { takeoverOf } from "./held-attach.js";
+import type { Reached } from "./held-position.js";
+import { HeldRun } from "./held-run.js";
 
 /* One daemon of held-run.integration.test.ts, as a process of its own so a test can kill it with -9: `bun held-daemon.testing.ts
  * <dir>`. It starts the agent of the one run in `dir`, or takes it over where a daemon before it left one, draws its rows as
@@ -81,14 +83,9 @@ const least = (held: HeldRun, asked: () => Promise<void>): AgentQuery => {
     })();
 };
 
-const takeoverIn = async (): Promise<{ readonly takeover: Takeover; readonly rows: readonly TranscriptRow[] } | undefined> => {
+const takeoverIn = async (): Promise<Awaited<ReturnType<typeof takeoverOf>> | undefined> => {
     const record = await readHeldRecord(RUN);
-    const drawn = await readMarkedRunLog(dir, RUN);
-    if (record === undefined || drawn === undefined) {
-        return undefined;
-    }
-    const source = stillRuns(record.holder) ? await sourceOfHolder(heldPaths(RUN).socket) : sourceOfLogs(record.logs, statSync(join(record.logs, HOLDER_FILES.output)).size);
-    return { takeover: { record, mark: drawn.mark, told: toldIn(readFileSync(join(record.logs, HOLDER_FILES.input), "utf8")), source, parked: [], cutAt: Date.now() }, rows: drawn.rows };
+    return record === undefined ? undefined : takeoverOf({ rowsIn: dir, parked: [] }, record, { ...CLAUDE_CODE_HELD, now: async () => process.execPath }, Date.now());
 };
 
 const daemon = async (): Promise<void> => {
@@ -103,7 +100,7 @@ const daemon = async (): Promise<void> => {
     // SAFETY: what a held run says goes through these two and nothing else of a logger.
     const held = new HeldRun({ conversations: createHoldingsIndex(() => share), logger: logger as never, conversationId: "conv-1", run: RUN, logs: join(dir, `held-${RUN}`) }, left?.takeover);
     held.keptBy({ rows: () => run.rowCount, standing: () => run.standing, log });
-    held.prepare({ turnId: "turn-1", engine: process.execPath, tokens: {} }, "ns");
+    held.prepare({ turnId: "turn-1", engine: process.execPath, tokens: {} }, "ns", CLAUDE_CODE_HELD);
     held.watch({ posture: { mode: "default" }, carriedCostUsd: 0 });
     const queue = new EventQueue<AgentEvent | Reached>();
     // The one thing it asks waits for a person, whom the test plays.
@@ -113,7 +110,7 @@ const daemon = async (): Promise<void> => {
             await sleep(5);
         }
     };
-    const messages = held.following(() => least(held, asked), (mark) => queue.push(mark))({ prompt: "go", options: {} });
+    const messages = followingHeld(held, () => least(held, asked), (mark) => queue.push(mark))({ prompt: "go", options: {} });
     void (async () => {
         for await (const message of messages) {
             const event: AgentEvent = message.type === "assistant" ? { kind: "delta", text: (message.message.content[0] as { readonly text: string }).text } : { kind: "text_end" };

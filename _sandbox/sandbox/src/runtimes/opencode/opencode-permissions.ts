@@ -9,6 +9,7 @@ import { opt } from "../../opt.js";
 import { allowlistRefusal, toolAllowed } from "../../agent/tools/tool-allowlist.js";
 import type { ShellRoute } from "./shell/opencode-shell.js";
 import { z } from "zod";
+import type { SessionDoor } from "./held/session-door.js";
 import { answerVendorAsk, askCwdOf, askProgramOf, VendorToolInputSchema } from "../decorators/vendor-ask.js";
 
 // Who answers OpenCode's permission asks. The server's rules ask about every shell command (opencode-config.ts), and a
@@ -22,6 +23,9 @@ export interface SessionJudge {
     readonly gate: CommandGuard;
     readonly push: (event: AgentEvent) => void;
     readonly hold: () => () => void;
+    // Everything the turn drew is on disk, waited for before the session hears an answer (held/held-session.ts). Absent for
+    // a turn no later daemon goes on with.
+    readonly settled?: () => Promise<void>;
     // A turn in `default` mode: the per-tool card an ask the rulebook let through goes to, answered by a person. Absent,
     // the rulebook's yes is the answer.
     readonly approve?: (ask: PermissionAsk) => Promise<Approval>;
@@ -44,7 +48,8 @@ export const DEFAULT_MODE_ASKS: readonly PermissionRule[] = [
 ];
 
 // Who answers each session's asks while its turn runs, keyed by OpenCode session id, the only key the detached stream
-// and a turn's rules share; an ask for a session with none gets the standing yes.
+// and a turn's rules share; an ask for a session with none gets the standing yes, or, on a server that outlives the daemon,
+// waits for its turn and is refused where none comes (held/session-door.ts).
 export interface SessionJudges {
     readonly register: (sessionId: string, judge: SessionJudge) => void;
     readonly release: (sessionId: string) => void;
@@ -147,6 +152,13 @@ const askRoleRefusal = async (judge: SessionJudge | undefined, ask: PermissionAs
         : roleRefusal(judge.role, { tool, cwd: ask.cwd, session: ask.sessionID.slice(-8), ...askTargetOf(ask) });
 };
 
+const refuse = (client: OpenCodeClient, ask: PermissionAsk, message: string): Promise<unknown> =>
+    client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, decision: "reject", message });
+
+// What a call is refused with where the server outlives the daemon and no turn answers for its session: a yes with nobody
+// behind it could be a command the owner's rules would have refused.
+const NOBODY_ANSWERS = "Not run: the turn this call belongs to has ended in the sandbox, so nobody could answer for it.";
+
 /**
  * Answers one permission: a command off the turn's tool list is refused outright; then the owner's rulebook if this
  * session has a judge and the ask is a command, then, for a turn in `default` mode, a person on a per-tool card; the
@@ -158,12 +170,13 @@ export const answerPermission = async (client: OpenCodeClient, judge: SessionJud
     const program = ask.kind === RULEBOOK_READS ? ask.program : undefined;
     const listed = listRefusal(judge, ask, program) ?? (await askRoleRefusal(judge, ask));
     if (listed !== undefined) {
-        await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, decision: "reject", message: listed });
+        await refuse(client, ask, listed);
         return;
     }
     const ruled = await answerVendorAsk(judge, { tool: displayNameOf(ask.kind), program, cwd: ask.cwd, canRefuse: true });
     const carded = ruled.allow && !ruled.asked && !SEARCH_ASKS.has(ask.kind);
     const answer = carded && judge?.approve !== undefined ? await judge.approve(ask) : ruled;
+    await judge?.settled?.();
     const reply: PermissionReply = answer.allow ? { decision: "once" } : { decision: "reject", message: answer.reason };
     await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, ...reply });
 };
@@ -171,16 +184,21 @@ export const answerPermission = async (client: OpenCodeClient, judge: SessionJud
 /**
  * Answers every ask the server raises, once each: one heard live and again in a read-back after a reopened stream
  * (`standing`, which reads every judged session's open asks) is answered by whichever came first. An id is forgotten
- * once its reply went out.
+ * once its reply went out. With a `door` (a server that outlives the daemon) an ask with no judge waits for its turn, and
+ * is refused where none comes.
  */
-export const permissionAnswers = (judges: ReadonlyMap<string, SessionJudge>) => {
+export const permissionAnswers = (judges: ReadonlyMap<string, SessionJudge>, door?: Pick<SessionDoor, "judgeOf">) => {
+    const answered = async (client: OpenCodeClient, ask: PermissionAsk): Promise<void> => {
+        const judge = judges.get(ask.sessionID) ?? (await door?.judgeOf(ask.sessionID));
+        await (judge === undefined && door !== undefined ? refuse(client, ask, NOBODY_ANSWERS) : answerPermission(client, judge, ask));
+    };
     const answering = new Set<string>();
     const answer = (client: OpenCodeClient, ask: PermissionAsk): void => {
         if (answering.has(ask.id)) {
             return;
         }
         answering.add(ask.id);
-        void answerPermission(client, judges.get(ask.sessionID), ask)
+        void answered(client, ask)
             // a failed reply just leaves the ask standing, which the turn's watchdog ends
             .catch(() => {})
             .finally(() => answering.delete(ask.id));
