@@ -12737,6 +12737,7 @@
                 "phone-apps-open": "Ponownie otwarto aplikacje na telefonie",
                 "phone-recovery-read": "Otwarto kod odzyskiwania telefonu",
                 "sandbox-move": "Przeniesiono sandbox na inny komputer",
+                "sandbox-second": "Wyznaczono komputer, który przejmie sandbox",
                 "sandbox-copy-offer": "Pozwolono innemu sandboxowi kopiować z tego",
                 "sandbox-copy-revoke": "Zatrzymano kopiowanie przez inny sandbox",
                 "sandbox-copy": "Skopiowano z innego sandboxa",

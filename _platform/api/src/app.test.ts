@@ -425,6 +425,8 @@ describe(`POST /sandbox/announce`, () => {
         firstTurnAt: null,
         seenInstances: null,
         duplicateSince: null,
+        secondHost: null,
+        secondDroppedAt: null,
         ...over,
     });
     const announce = (table: Registry, body: object = {}, ask: Ask = {}) => post(table, `/sandbox/announce`, { daemonUrl, ...body }, { token: `tok`, ...ask });
@@ -509,8 +511,11 @@ describe(`POST /sandbox/announce`, () => {
         const answer = await (await announce(table, { ...copy, takeover: { v: 1, at, by: `claim`, machineId: `m-z440`, host: `z440` } })).json();
         const moved = { machineId: `m-z440`, host: `z440`, os: `linux`, manager: `compose`, since: new Date(at).toISOString() };
         expect(answer).toMatchObject({ active: true, activeHost: moved, activeEpoch: 5 });
-        // Guarded by the epoch it was read at.
-        expect(table.sandbox.updateMany).toHaveBeenLastCalledWith({ where: { id: `s1`, activeEpoch: 4 }, data: { activeHost: moved, activeEpoch: 5 } });
+        // Guarded by the epoch it was read at. A person's word ends what an earlier takeover by a named computer left.
+        expect(table.sandbox.updateMany).toHaveBeenLastCalledWith({
+            where: { id: `s1`, activeEpoch: 4 },
+            data: { activeHost: moved, activeEpoch: 5, takenOver: Prisma.DbNull },
+        });
     });
 
     // Every sandbox learns the keys that verify the platform's assertions here, so a rotation reaches it within the hour.
@@ -524,6 +529,8 @@ describe(`POST /sandbox/announce`, () => {
             identityKey: keys.publicKey,
             identityKeyPq: hybridPublicKeyText(hybridSigningKeyOf(seed).public),
             presentationDigest: `d2e9f563419699d12f7be092973f94a2`,
+            // No second computer named, and said so.
+            second: {},
         };
         const known = registry(row(), { platformIdentity: { findUnique: jest.fn().mockResolvedValue({ id: 1, identity: `id-1`, createdAt: new Date(0) }) } });
         expect(await (await announce(known, {}, signing)).json()).toEqual({ ...answer, identity: `id-1` });

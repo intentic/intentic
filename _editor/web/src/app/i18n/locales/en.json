@@ -13882,6 +13882,7 @@
                 "phone-apps-open": "Phone apps opened again",
                 "phone-recovery-read": "Phone's recovery code opened",
                 "sandbox-move": "Sandbox moved to another computer",
+                "sandbox-second": "Computer named to take over",
                 "sandbox-copy-offer": "Another sandbox allowed to copy from this one",
                 "sandbox-copy-revoke": "Copying by another sandbox stopped",
                 "sandbox-copy": "Copied from another sandbox",

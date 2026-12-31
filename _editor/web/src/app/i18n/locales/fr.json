@@ -13882,6 +13882,7 @@
                 "phone-apps-open": "Applis du téléphone rouvertes",
                 "phone-recovery-read": "Code de récupération du téléphone ouvert",
                 "sandbox-move": "Sandbox déplacé vers un autre ordinateur",
+                "sandbox-second": "Ordinateur désigné pour prendre le relais",
                 "sandbox-copy-offer": "Autre sandbox autorisé à copier celui-ci",
                 "sandbox-copy-revoke": "Copie par un autre sandbox arrêtée",
                 "sandbox-copy": "Copié depuis un autre sandbox",
