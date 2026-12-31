@@ -12,13 +12,11 @@ const { reach } = defineProps<{ reach: PushReach }>();
 const t = useT();
 
 const title = computed(() =>
-    t(
-        reach === `all`
-            ? `settings.settingsNotifications.reachAllLine`
-            : reach === `smart`
-              ? `settings.settingsNotifications.reachSmartLine`
-              : `settings.settingsNotifications.reachAsksLine`,
-    ),
+    reach === `all`
+        ? t(`settings.settingsNotifications.reachAllLine`)
+        : reach === `smart`
+          ? t(`settings.settingsNotifications.reachSmartLine`)
+          : t(`settings.settingsNotifications.reachAsksLine`),
 );
 
 interface OutcomeItem {
