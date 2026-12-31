@@ -118,6 +118,9 @@ const RAW_JSON_WRITERS = [
     // machine agent's keeper to read through `docker exec`: a reading for another program, never a file kept across
     // versions, with its shape fixed in sandbox-contract (RunnerLinkReadingSchema).
     "runners/runner-link.ts",
+    // This daemon's word that its program may be switched (switch.json in /run/intentic, gone with the container), read by
+    // `ic` and netd: programs that are not this build, so its shape is fixed in the module, with its own `format`.
+    "seams/restart/switch-in-place.ts",
     // What a daemon needs to take over an agent that outlived the last one: a file per held run in /run/intentic/held, beside
     // the holder's socket and gone with the container, its shape fixed in the module (HeldRecordSchema). A build that
     // changes it changes its `v`, and a record of another version is only ever cleared.

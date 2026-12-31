@@ -176,7 +176,8 @@ const defaultRunner: ProcessRunner = {
     },
     endLeftovers: endPanes,
     servers: async () => {
-        const { stdout } = await forkedExec("tmux", ["list-sessions", "-F", `#{session_name}\t#{${SERVER_MARK}}\t#{session_path}`]).catch(
+        // `-u`: without a UTF-8 locale tmux prints the tabs as `_`, and no line would read as a server.
+        const { stdout } = await forkedExec("tmux", ["-u", "list-sessions", "-F", `#{session_name}\t#{${SERVER_MARK}}\t#{session_path}`]).catch(
             (error: unknown) => {
                 if (isNoTmuxServer(error)) {
                     return { stdout: "" };
