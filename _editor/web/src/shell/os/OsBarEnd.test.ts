@@ -162,6 +162,29 @@ describe(`the machine's end of the bar`, () => {
         expect(other.place.querySelector(`[data-os-sign]`)).toBeNull();
     });
 
+    it(`draws the battery as full as it is, with a bolt on the charger, and its number in words only`, async () => {
+        const { sign } = await running();
+        const drawn = async (percent: number, charging: boolean | null) => {
+            window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: { ...bare, power: { battery: true, percent, charging } } }));
+            await nextTick();
+            const mark = sign(`battery`);
+            return {
+                fill: Number(mark?.querySelector(`[data-battery-fill]`)?.getAttribute(`width`)),
+                bolt: mark?.querySelector(`[data-battery-bolt]`) !== null,
+                said: [mark?.textContent.trim(), mark?.getAttribute(`aria-label`)],
+            };
+        };
+        const full = await drawn(100, false);
+        expect(full).toMatchObject({ bolt: false, said: [``, `Battery 100%`] });
+        expect((await drawn(50, false)).fill).toBe(full.fill / 2);
+        // The charger changes nothing of how full it looks.
+        expect(await drawn(50, true)).toEqual({ fill: full.fill / 2, bolt: true, said: [``, `Charging, 50%`] });
+        expect((await drawn(1, false)).fill).toBeGreaterThan(1);
+        expect((await drawn(0, false)).fill).toBe(0);
+        // One that does not say whether it charges.
+        expect((await drawn(50, null)).bolt).toBe(false);
+    });
+
     it(`opens a sign's panel over the page, one at a time, and puts it away at the same sign or its own word`, async () => {
         const { sign, panel } = await running();
         expect(panel()).toBeNull();

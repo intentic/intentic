@@ -19,12 +19,17 @@ export type OsStatus = IntenticOsBarStatus;
 export const osStatusOf = (event: Event): OsStatus | undefined =>
     event instanceof CustomEvent ? IntenticOsBarStatusSchema.safeParse(event.detail).data : undefined;
 
+/** How full the battery is, 0 to 100, and whether it is on the charger, as the bar draws it (BatteryMark.vue). */
+export interface BatteryCharge {
+    readonly percent: number;
+    readonly charging: boolean;
+}
+
 /** One thing the bar's corner says about this computer: a glyph, and the words a reader hears and sees on hover. */
 export interface OsSign {
     readonly id: IntenticOsPanel;
-    readonly icon: IconName;
-    /** Drawn beside the glyph: only the battery's level, the one number worth reading at a glance. */
-    readonly text?: string;
+    /** The battery is no glyph of the kit's but itself, as full as it is. */
+    readonly icon: IconName | BatteryCharge;
     readonly label: string;
     /** Wants the reader: offline, a battery nearly empty, a connected device's too. */
     readonly warn?: boolean;
@@ -99,8 +104,7 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open
         const charging = power.charging === true;
         signs.push({
             id: `battery`,
-            icon: charging ? `bolt` : `battery`,
-            text: `${percent}%`,
+            icon: { percent, charging },
             label: charging ? words.charging(percent) : words.battery(percent),
             warn: !charging && percent <= BATTERY_LOW,
         });

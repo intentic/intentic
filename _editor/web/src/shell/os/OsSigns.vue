@@ -13,6 +13,7 @@ import { useT } from "@intentic/ui/i18n";
 import { type Component, computed, ref } from "vue";
 import { openSystemSettings } from "../../app/environments/osScreen";
 import { joinBar } from "../../local/browser/strip/barPanels";
+import BatteryMark from "./BatteryMark.vue";
 import { useBatteryNotice } from "./batteryNotice";
 import { osSignsOf, type OsSignWords, useOsStatus } from "./osStatus";
 
@@ -127,8 +128,8 @@ const arrivals = new Map(
             @pointerenter="arrivals.get(sign.id)?.($event)"
             @click="press(sign.id)"
         >
-            <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
-            <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>
+            <BatteryMark v-if="typeof sign.icon === `object`" v-bind="sign.icon" class="text-sm" />
+            <Icon v-else :name="sign.icon" class="text-sm" aria-hidden="true" />
         </button>
     </div>
     <!-- The same overlay the clock's inbox and the account's menu are, beside it. -->

@@ -56,9 +56,9 @@ describe(`osSignsOf`, () => {
         const offline = osSignsOf({ ...quiet, network: { connected: false, kind: `none`, name: null, signal: null } }, words);
         expect(offline).toEqual([{ id: `network`, icon: `wifi`, label: `Offline`, warn: true }, POWER]);
         const low = osSignsOf({ ...quiet, power: { battery: true, percent: 9, charging: false } }, words);
-        expect(low[0]).toMatchObject({ id: `battery`, icon: `battery`, warn: true, label: `Battery 9%` });
+        expect(low[0]).toMatchObject({ id: `battery`, icon: { percent: 9, charging: false }, warn: true, label: `Battery 9%` });
         const charging = osSignsOf({ ...quiet, power: { battery: true, percent: 9, charging: true } }, words);
-        expect(charging[0]).toMatchObject({ icon: `bolt`, warn: false });
+        expect(charging[0]).toMatchObject({ icon: { percent: 9, charging: true }, warn: false, label: `Charging 9%` });
     });
 
     it(`shows Bluetooth only while it is on, and warns when what is connected runs down`, () => {
