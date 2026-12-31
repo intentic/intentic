@@ -17,7 +17,7 @@ import { type SendBlock, sendBlockTitle } from "../../../models/providers/sendAv
 // press wait for it (`scheduled`, or an armed edit booked for then), a reading with no reopen makes the press "Send
 // anyway", and a time of the reader's own, the next minute included, can be picked for every press that starts a turn
 // (bookable). The caret offered "Send now anyway" past a reopen until 2026-12-27; the owner never used it, and what waits
-// for one goes sooner from its agent's card (sendBooked.ts). The same rule the strip's press follows (pressWay.ts) and the daemon keeps: a person's press
+// for one goes sooner from its own line (ChatHeldBooking) or its agent's card (sendBooked.ts). The same rule the strip's press follows (pressWay.ts) and the daemon keeps: a person's press
 // always goes (spent-door.ts).
 export type SendIntent = `place` | `edit` | `plan` | `answer` | `later` | `scheduled` | `idle` | `parked` | `steer` | `queue`;
 
@@ -74,7 +74,7 @@ export interface ComposerSituation {
     readonly queued: number;
     /**
      * Those messages are a scheduled send, waiting for their instant: an empty press does not let them go, since the
-     * button reads as a time and not as "now"; the card's Send now does (sendBooked.ts).
+     * button reads as a time and not as "now"; the Send now on their own line does (ChatHeldBooking).
      */
     readonly queueScheduled?: boolean;
     /** Words this window sent that wait for the sandbox to answer (turnOutbox.ts): they are the turn that comes next. */
@@ -120,6 +120,23 @@ export interface ComposerWords {
     readonly heldGoesToo?: boolean;
 }
 
+/**
+ * What words sent now do while a turn is live: join it, go once it ends, or once its open card is answered. Undefined with
+ * nothing in their way. One rule for the composer's Send and for the press that sends a booked message ahead of its time.
+ */
+export const liveIntentOf = (
+    turn: Pick<ComposerSituation, `streaming` | `awaitingDecision` | `waitingOnYou` | `steerable`>,
+): Extract<SendIntent, `parked` | `steer` | `queue`> | undefined => {
+    // Either word will do: the card's comes first where this window has yet to draw the request, and said "Steer" till then.
+    if ((turn.streaming && turn.awaitingDecision) || turn.waitingOnYou) {
+        return `parked`;
+    }
+    if (!turn.streaming) {
+        return undefined;
+    }
+    return turn.steerable ? `steer` : `queue`;
+};
+
 export const sendIntentOf = (situation: ComposerSituation): SendIntent => {
     if (situation.voiceAgent) {
         return `place`;
@@ -136,16 +153,7 @@ export const sendIntentOf = (situation: ComposerSituation): SendIntent => {
     if (situation.later === true) {
         return `later`;
     }
-    if (!situation.streaming) {
-        if (situation.waitingOnYou) {
-            return `parked`;
-        }
-        return situation.spentUntil === undefined ? `idle` : `scheduled`;
-    }
-    if (situation.awaitingDecision) {
-        return `parked`;
-    }
-    return situation.steerable ? `steer` : `queue`;
+    return liveIntentOf(situation) ?? (situation.spentUntil === undefined ? `idle` : `scheduled`);
 };
 
 /**

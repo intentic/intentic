@@ -410,9 +410,11 @@ class ConversationScreen(
         composer.visibility = if (boxed) View.VISIBLE else View.GONE
         foot.visibility = if (boxed) View.GONE else View.VISIBLE
         dock.strips(facts, card, transcript.live, editing, ships = SandboxSheet.atLeast(role, "maintainer"), answers = frame != null || SandboxSheet.atLeast(role, "collaborator"), words = words, boxed = boxed)
-        transcript.waiting(held, composer.reopens)
+        waits()
         placeholder()
     }
+
+    private fun waits() = transcript.waiting(held, composer.reopens, parked = waiting.isNotEmpty())
 
     // Private to others: the web's page says so, and asks to be let in.
     private fun gate() {
@@ -504,6 +506,7 @@ class ConversationScreen(
                     waiting = outcome.content.asks
                     secrets = outcome.content.secrets
                     dock.asks(waiting, secrets)
+                    waits()
                     placeholder()
                 }
                 if (asksAgain) {

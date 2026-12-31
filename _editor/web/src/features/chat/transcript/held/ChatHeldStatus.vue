@@ -93,7 +93,7 @@ const why = computed(() => {
                         <template #title
                             ><button
                                 type="button"
-                                :class="ui.textButton({ inline: true }, `max-w-48 truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
+                                :class="ui.textButton({ inline: true }, `max-w-[min(12rem,100%)] truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
                                 @click="after.open()"
                             >
                                 {{ after.title }}
@@ -104,7 +104,7 @@ const why = computed(() => {
                         <template #title
                             ><button
                                 type="button"
-                                :class="ui.textButton({ inline: true }, `max-w-48 truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
+                                :class="ui.textButton({ inline: true }, `max-w-[min(12rem,100%)] truncate align-bottom font-medium pointer-coarse:-my-2.5 pointer-coarse:py-2.5`)"
                                 @click="after.open()"
                             >
                                 {{ after.title }}

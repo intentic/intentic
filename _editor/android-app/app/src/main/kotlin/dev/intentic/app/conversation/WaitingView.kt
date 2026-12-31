@@ -53,7 +53,7 @@ class WaitingView(private val ui: Ui, private val host: WaitingHost) : LinearLay
     private val context = ui.context
     private val ages = AgeText(context)
     private val main = Handler(Looper.getMainLooper())
-    private var shown: Pair<List<WaitingWords>, Long?> = emptyList<WaitingWords>() to null
+    private var shown = Triple(emptyList<WaitingWords>(), null as Long?, false)
     // The lines that say when, each with what it says now: they count down.
     private val lines = ArrayList<() -> Unit>()
     private val tick = object : Runnable {
@@ -69,14 +69,17 @@ class WaitingView(private val ui: Ui, private val host: WaitingHost) : LinearLay
         setPadding(side, ui.dp(12), side, ui.dp(4))
     }
 
-    fun shows(groups: List<WaitingWords>, reopens: Long?): Boolean = shown == groups to reopens
+    fun shows(groups: List<WaitingWords>, reopens: Long?, parked: Boolean): Boolean = shown == Triple(groups, reopens, parked)
 
-    /** [reopens]: when the allowance a message sent now would go on is back, while it is spent. */
-    fun show(groups: List<WaitingWords>, reopens: Long?) {
-        shown = groups to reopens
+    /**
+     * [reopens]: when the allowance a message sent now would go on is back, while it is spent. [parked]: the turn waits for an
+     * answer, and takes no words before it.
+     */
+    fun show(groups: List<WaitingWords>, reopens: Long?, parked: Boolean) {
+        shown = Triple(groups, reopens, parked)
         lines.clear()
         removeAllViews()
-        groups.forEach { add(it, reopens) }
+        groups.forEach { add(it, reopens, parked) }
         count()
     }
 
@@ -95,7 +98,7 @@ class WaitingView(private val ui: Ui, private val host: WaitingHost) : LinearLay
         if (isAttachedToWindow) tick.run() else lines.forEach { it() }
     }
 
-    private fun add(group: WaitingWords, reopens: Long?) {
+    private fun add(group: WaitingWords, reopens: Long?, parked: Boolean) {
         val goesOn = group.messages.all { it.continues }
         // A Continue booked for later is no words: only its line, which says the conversation goes on then.
         if (group.why != WaitingWhy.Booked || !goesOn) group.messages.forEach(::add)
@@ -103,7 +106,7 @@ class WaitingView(private val ui: Ui, private val host: WaitingHost) : LinearLay
         val now = { quiet(R.string.chat_chat_queue_send_now) { host.sendWaiting(ids) } }
         when (group.why) {
             WaitingWhy.Unsent -> line(R.drawable.ic_clock, now()) { mark(R.string.chat_chat_message_view_waiting_to_send, R.color.muted).also { said -> group.at?.let { at -> said.dot(sends(group, at.toLong(), goesOn)) } } }
-            WaitingWhy.Booked -> booked(group, ids, goesOn)
+            WaitingWhy.Booked -> booked(group, ids, goesOn, parked)
             WaitingWhy.Free -> line(R.drawable.ic_clock, now()) { words(R.string.chat_chat_queue_goes_when_free) }
             WaitingWhy.Turn -> line(R.drawable.ic_clock) { words(R.string.chat_chat_queue_goes_after_turn) }
             WaitingWhy.Answer -> line(R.drawable.ic_clock) { words(R.string.chat_chat_queue_goes_after_answer) }
@@ -112,10 +115,10 @@ class WaitingView(private val ui: Ui, private val host: WaitingHost) : LinearLay
         }
     }
 
-    private fun booked(group: WaitingWords, ids: List<String>, goesOn: Boolean) {
+    private fun booked(group: WaitingWords, ids: List<String>, goesOn: Boolean, parked: Boolean) {
         val change = quiet(R.string.chat_chat_held_change) { host.bookWaiting(group) }
         val presses = if (goesOn) arrayOf(quiet(R.string.chat_chat_held_take_back) { host.takeBack(group.messages.first()) }, change, quiet(R.string.chat_chat_held_continue_now) { host.sendWaiting(ids) })
-        else arrayOf(change, quiet(R.string.chat_chat_queue_send_now) { host.sendWaiting(ids) })
+        else arrayOf(change, quiet(if (parked) R.string.chat_chat_held_send_next else R.string.chat_chat_queue_send_now) { host.sendWaiting(ids) })
         val after = group.after
         val title = group.afterTitle
         val said = {
@@ -288,11 +291,11 @@ class WaitingAdapter(private val view: WaitingView) : RecyclerView.Adapter<Recyc
     }
 
     /** Whether it reads this way already. */
-    fun shows(groups: List<WaitingWords>, reopens: Long?): Boolean = view.shows(groups, reopens)
+    fun shows(groups: List<WaitingWords>, reopens: Long?, parked: Boolean): Boolean = view.shows(groups, reopens, parked)
 
     /** Whether the foot came or went. */
-    fun show(groups: List<WaitingWords>, reopens: Long?): Boolean {
-        view.show(groups, reopens)
+    fun show(groups: List<WaitingWords>, reopens: Long?, parked: Boolean): Boolean {
+        view.show(groups, reopens, parked)
         val was = waits
         waits = groups.isNotEmpty()
         if (waits == was) return false

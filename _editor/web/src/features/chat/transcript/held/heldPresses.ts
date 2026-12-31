@@ -1,4 +1,4 @@
-import type { Tip } from "@intentic/ui";
+import type { Tip, TooltipValue } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -9,7 +9,7 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import type { ChatAttachment } from "../../../../models/conversations/transcript/transcript";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { sendBlockLine, sendBlockOf } from "../../../../models/providers/sendAvailability";
-import { sendAnywayHint } from "../../composer/composerIntent";
+import { liveIntentOf, sendAnywayHint } from "../../composer/composerIntent";
 import { bookingOf, picksReopen, reopenBooking, type SendLater, type TurnBooking } from "../../../../models/conversations/drafts/sendLater";
 
 /* WHAT A MESSAGE THAT DID NOT GO OUT OFFERS, DECIDED ONCE. Every surface that draws one (the held line under its words,
@@ -54,7 +54,7 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
     const sendNowHint = computed((): Tip | undefined =>
         reopenAt.value === undefined ? undefined : { title: t(`chat.chatHeld.sendNowTitle`), note: t(`chat.chatHeld.sendNowSpent`) },
     );
-    // Words booked for the reopen stand under the scheduled line with their own Change. The limit answer is
+    // Words booked for the reopen stand under the scheduled line with their own Change and Send now. The limit answer is
     // set to send them again too, as for any scheduled send, should the provider name that reopen early.
     const booking = (book: (at: TurnBooking) => Promise<unknown>): void => {
         const at = reopenAt.value;
@@ -93,4 +93,39 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
               },
     );
     return { reopenAt, refusing, label, labelled, hint, sendNowHint, bookPicked, bookWords, bookNew, bookContinue, block, blockedLine, blockedHint };
+};
+
+/**
+ * The press that sends a booked message ahead of its time. It says what the sandbox will do with it (turn-admission.ts
+ * step): words a live turn cannot take, since its runtime has no mid-turn input or its card waits for an answer, only go
+ * next, and Send now over them was untrue. With no turn in the way, its hover is the spent or blocked reading it goes past.
+ */
+export const useSoonerPress = ({ blockedHint, sendNowHint }: Pick<ReturnType<typeof useReopenPress>, "blockedHint" | "sendNowHint">) => {
+    const t = useT();
+    const { turnLive, turnStoppable, ending, awaitingDecision, waitingOnYou, steerable } = usePaneView();
+    const live = computed(() =>
+        ending.value === undefined
+            ? liveIntentOf({
+                  streaming: turnLive.value,
+                  awaitingDecision: awaitingDecision.value,
+                  waitingOnYou: waitingOnYou.value,
+                  steerable: steerable.value && turnStoppable.value,
+              })
+            : undefined,
+    );
+    return {
+        label: computed(() => (live.value === `queue` || live.value === `parked` ? t(`chat.chatHeld.sendNext`) : t(`chat.chatQueue.sendNow`))),
+        hint: computed((): TooltipValue => {
+            switch (live.value) {
+                case `parked`:
+                    return t(`chat.chatHeld.sendNextAnswered`);
+                case `queue`:
+                    return t(`chat.chatQueue.goesAfterTurn`);
+                case `steer`:
+                    return undefined;
+                default:
+                    return blockedHint.value ?? sendNowHint.value;
+            }
+        }),
+    };
 };

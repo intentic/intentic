@@ -68,9 +68,16 @@ const chatHolding = (queue: Partial<ConversationQueue>, rows: ChatMessage[] = SE
     return chat;
 };
 
+// A turn live in the chat, as the view reads it: one that takes words said into it, one that does not, one parked on a card.
+const LIVE = { steer: [true, false], queue: [false, false], parked: [true, true] } as const;
+const liveView = (turn: keyof typeof LIVE) => {
+    const [steerable, awaitingDecision] = LIVE[turn];
+    return { turnLive: computed(() => true), turnStoppable: computed(() => true), steerable: computed(() => steerable), awaitingDecision: computed(() => awaitingDecision) };
+};
+
 // The conversation drawn with the calls its presses make. `failureCode` is what the board's card reports about the last
 // turn; `spentReopensAt` stands for its account reading spent, with that reopen (epoch s).
-const draw = async (chat: Conversation, { failureCode, spentReopensAt }: { failureCode?: string; spentReopensAt?: number } = {}) => {
+const draw = async (chat: Conversation, { failureCode, spentReopensAt, turn }: { failureCode?: string; spentReopensAt?: number; turn?: keyof typeof LIVE | undefined } = {}) => {
     const resume = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
     const reschedule = jest.spyOn(chat.turn, `reschedule`).mockResolvedValue(true);
     const view = conversationView(
@@ -81,7 +88,13 @@ const draw = async (chat: Conversation, { failureCode, spentReopensAt }: { failu
         ChatFoot,
         {},
         {
-            provides: [provided(PANE_VIEW, spentReopensAt === undefined ? view : { ...view, spentReopensAt: computed(() => spentReopensAt) })],
+            provides: [
+                provided(PANE_VIEW, {
+                    ...view,
+                    ...(spentReopensAt === undefined ? {} : { spentReopensAt: computed(() => spentReopensAt) }),
+                    ...(turn === undefined ? {} : liveView(turn)),
+                }),
+            ],
             plugins: [(app) => app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }))],
         },
     );
@@ -186,14 +199,31 @@ const MIN = 60_000;
 const ABOUT_40 = /^Scheduled · sends in about 4[01] min$/u;
 
 // Each message carries its own booking (2026-10-06): the queue once held one for all, so booking a second re-timed the first.
-// A booked line that still waits for something sends nothing ahead of it: the owner never used that press (2026-12-27).
-it(`reads each booked message's own time, each with its own Change and no Send now`, async () => {
+// So does each line's Send now, gone from here for four days (2026-12-27) as unused: sending early then took Edit and the
+// caret's menu, with nothing on screen saying so (2026-12-31).
+it(`reads each booked message's own time, and sends or re-times that one alone`, async () => {
     const items = [held({ until: Date.now() + 40.5 * MIN }), held({ id: `m2`, until: Date.now() + 24 * 60 * MIN })];
-    const { lines, presses } = await draw(chatHolding({ items, paused: `scheduled`, until: items[0]!.until }));
+    const { lines, presses, press, resume } = await draw(chatHolding({ items, paused: `scheduled`, until: items[0]!.until }));
     const [first, second] = lines();
     expect(first).toMatch(ABOUT_40);
     expect(second).not.toBe(first);
-    expect([presses(`Change`).length, presses(`Send now`).length]).toEqual([2, 0]);
+    expect(presses(`Change`)).toHaveLength(2);
+    await press(`Send now`, 1);
+    expect(resume.mock.calls).toEqual([[[`m2`]]]);
+});
+
+// What the sandbox does with them is the same call; only "now" is untrue where the live turn cannot take them.
+it.each([
+    [`no turn`, undefined, `Send now`],
+    [`a turn that takes words`, `steer`, `Send now`],
+    [`a turn that takes none`, `queue`, `Send next`],
+    [`a turn waiting for an answer`, `parked`, `Send next`],
+] as const)(`names what sending early does beside %s`, async (_beside, turn, label) => {
+    const until = Date.now() + 40.5 * MIN;
+    const { press, presses, resume } = await draw(chatHolding({ items: [held({ until })], paused: `scheduled`, until }), { turn });
+    expect(presses(`Send`).map((button) => button.textContent?.trim())).toEqual([label]);
+    await press(label);
+    expect(resume.mock.calls).toEqual([[[`m1`]]]);
 });
 
 it(`lets only the stopped message go, a booked one beside it keeping its time`, async () => {
@@ -205,16 +235,18 @@ it(`lets only the stopped message go, a booked one beside it keeping its time`, 
 });
 
 // A sandbox older than per-message bookings keeps one for its whole queue: the queue's `until` or `after`, none on a message.
-it(`draws a queue an older sandbox booked as a whole under one line`, async () => {
-    const { lines } = await draw(chatHolding({ items: [held(), held({ id: `m2` })], paused: `scheduled`, until: Date.now() + 40.5 * MIN }));
+it(`draws a queue an older sandbox booked as a whole under one line, sending all of it`, async () => {
+    const { lines, press, resume } = await draw(chatHolding({ items: [held(), held({ id: `m2` })], paused: `scheduled`, until: Date.now() + 40.5 * MIN }));
     expect(lines()).toEqual([expect.stringMatching(ABOUT_40)]);
+    await press(`Send now`);
+    expect(resume.mock.calls).toEqual([[[`m1`, `m2`]]]);
     expect((await draw(chatHolding({ paused: `scheduled`, until: Date.now() - 1 }))).lines()).toEqual([`Scheduled · sends in a moment`]);
     expect((await draw(chatHolding({ paused: `scheduled`, after: `gone-fox` }))).lines()).toEqual([`Scheduled · waits for an agent that is gone`]);
 });
 
 // Booked for a spent account's reopen, then the chat moved to an account with room: the message sat out a day for an
 // allowance nobody needed. The reason is the sandbox's record (`reopenOf`), never guessed from the instant (2026-10-20).
-// Said without a press that sends it, the reader was left with a message and no way to start it (2026-12-28).
+// The press that sends it now is then the solid one, as nothing is waited for any more.
 describe(`a booking for an allowance the chat may no longer wait on`, () => {
     const reopens = Math.round(Date.now() / 1_000) + 26 * 3_600;
     const kept = providerAccounts.value;
@@ -242,14 +274,9 @@ describe(`a booking for an allowance the chat may no longer wait on`, () => {
         const until = reopens * 1_000;
         const chat = chatHolding({ items: [held({ until, ...chosen })], paused: `scheduled`, until });
         chat.selection.apply({ kind: `set`, picks: { provider: on === undefined ? `endpoint/anthropic` : `claude`, model: `claude-sonnet-5`, ...(on === undefined ? {} : { account: on }) } });
-        const { element, presses, press, resume } = await draw(chat);
-        const note = element.querySelector(`[role="note"]`)?.textContent?.trim();
-        expect(note).toBe(said);
-        expect(presses(`Send now`)).toHaveLength(said === undefined ? 0 : 1);
-        if (said !== undefined) {
-            await press(`Send now`);
-            expect(resume.mock.calls).toEqual([[[`m1`]]]);
-        }
+        const { element, presses } = await draw(chat);
+        expect(element.querySelector(`[role="note"]`)?.textContent?.trim()).toBe(said);
+        expect(presses(`Send now`).map((button) => button.classList.contains(`p-button-text`))).toEqual([said === undefined]);
     });
 
     it(`continues now what was a Continue booked for the reopen`, async () => {

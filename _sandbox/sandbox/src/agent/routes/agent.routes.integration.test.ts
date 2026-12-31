@@ -443,6 +443,36 @@ describe("the conversation's queue", () => {
         gates[0]?.();
     });
 
+    // Send now on a booked message beside a running turn, which the line under it words by these two (heldPresses.ts,
+    // useSoonerPress): "Send now" into a turn that takes words, "Send next" beside one that takes none.
+    it.each([
+        ["goes into a turn that takes words", "claude", []],
+        ["goes right after a turn that takes none", "grok", ["m-soon"]],
+    ] as const)("sent ahead of its time, a booked message %s, and the other bookings stay", async (_where, agent, waits) => {
+        const { client, gates, prompts, open, say } = gatedTurns();
+        const conversationId = `conv-early-${agent}`;
+        const at = Date.now() + HOUR;
+        await startedRun(client, { prompt: "draft the release notes", conversationId, agent });
+        await open(1);
+        await say(conversationId, "then tag it", { agent, messageId: "m-soon", sendAt: at });
+        await say(conversationId, "then announce it", { agent, messageId: "m-later", sendAt: at + 1_000 });
+
+        const { run, reason, queue } = await client.agent.queueResume({ conversationId, ids: ["m-soon"] });
+        // Neither a turn of its own nor a hold to report: it is with the running turn, or next behind it.
+        expect([run, reason]).toEqual([undefined, undefined]);
+        expect(queue?.items.filter((item) => item.until === undefined).map((item) => item.id)).toEqual([...waits]);
+        expect(queue?.items.filter((item) => item.until !== undefined)).toMatchObject([{ id: "m-later", until: at + 1_000 }]);
+
+        gates[0]?.();
+        if (waits.length > 0) {
+            await open(2);
+            expect(prompts[1]).toContain("then tag it");
+            expect(prompts[1]).not.toContain("then announce it");
+            gates[1]?.();
+        }
+        await waitFor(async () => expect((await queueOf(client, conversationId))?.items.map((item) => item.id)).toEqual(["m-later"]), SETTLES);
+    });
+
     // A Stop is the person saying the agent must not carry on by itself: whatever waited stays until somebody lets it go.
     it("is held for everyone by a stop, and a resume lets it go as the next turn", async () => {
         const { client, gates, prompts, open, begun, say } = gatedTurns();

@@ -165,6 +165,7 @@
     <string name="chat_chat_held_sends_after_turn">sends after %1$s\'s turn ends</string>
     <string name="chat_send_later_another_agent">another agent</string>
     <string name="chat_chat_queue_send_now">Send now</string>
+    <string name="chat_chat_held_send_next">Send next</string>
     <string name="chat_chat_held_sends_in">sends in %1$s</string>
     <string name="chat_chat_held_sends_at_clock">sends %1$s, in %2$s</string>
     <string name="chat_chat_held_waits_for_gone">waits for an agent that is gone</string>

@@ -167,6 +167,7 @@ chat.chatHeld.sendsAfter
 chat.chatHeld.sendsAfterTurn
 chat.sendLater.anotherAgent
 chat.chatQueue.sendNow
+chat.chatHeld.sendNext
 chat.chatHeld.sendsIn
 chat.chatHeld.sendsAtClock
 chat.chatHeld.waitsForGone

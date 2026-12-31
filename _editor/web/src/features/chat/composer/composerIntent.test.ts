@@ -51,6 +51,8 @@ it.each<[SendIntent, Partial<ComposerSituation>]>([
     // The agents list says so before this window has drawn the card (a tab left open for hours).
     [`parked`, { waitingOnYou: true }],
     [`parked`, { waitingOnYou: true, ...spent }],
+    // Known live from the card alone, that turn still takes no words before its answer (2026-12-31: the box said to steer it).
+    [`parked`, { ...live, waitingOnYou: true }],
     // Words typed while a question waits answer it now; held behind the card, a reader whose answer was none of the
     // options had to pick one to be heard (2026-11-03).
     [`answer`, { ...live, awaitingDecision: true, pendingAsk: true }],

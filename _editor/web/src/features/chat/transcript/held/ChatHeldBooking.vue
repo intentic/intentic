@@ -11,7 +11,7 @@ import { type BookedGroup, waitOver } from "../../../../models/conversations/dra
 import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useLimitResend } from "../../panel/pane/scheduledSend";
-import { useReopenPress } from "./heldPresses";
+import { useReopenPress, useSoonerPress } from "./heldPresses";
 import ChatHeldBubble from "./ChatHeldBubble.vue";
 import ChatHeldRouting from "./ChatHeldRouting.vue";
 import ChatHeldStatus from "./ChatHeldStatus.vue";
@@ -19,7 +19,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { QueuedReopen } from "@intentic/sandbox-contract/schemas/agent";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
 
-/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for) and Change, which re-times them in the panel that booked them. It acts on these messages alone: every other booking keeps its own time. A press here sends them ahead of it only where they wait for nothing any more (`outgrown`): beside every booking it was never used (2026-12-27, the owner), and with none at all a chat moved to an account with room had no way to let its message go (2026-12-28, the owner). Any other goes sooner from the agent's card on the board, or from the composer it is taken back into. */
+/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for), Change, which re-times them in the panel that booked them, and the press that sends them ahead of it. Both act on these messages alone: every other booking keeps its own time. Send now went from here on 2026-12-27, unused, and came back four days later: with it gone the one way to send early was Edit, then the caret's menu. */
 
 const props = defineProps<{
     group: BookedGroup;
@@ -31,6 +31,7 @@ const t = useT();
 const { conversation, resumeQueue, unqueue, accounts, servingAccount } = usePaneView();
 const { agentById } = useAgents();
 const availability = useReopenPress(() => true, useLimitResend(() => conversation.value).arm);
+const { label: soonerLabel, hint: soonerHint } = useSoonerPress(availability);
 
 const until = computed(() => (props.group.booking.kind === `at` ? props.group.booking.at : undefined));
 const after = computed(() => (props.group.booking.kind === `after` ? props.group.booking.conversationId : undefined));
@@ -57,7 +58,7 @@ const waitedOut = computed((): QueuedReopen | undefined =>
 // A booking that waits out an allowance nobody needs any more: the account the next turn runs on has room now, because
 // the reader switched (or the sandbox moved the chat) to one that has, or the one it waited for reopened early. Said
 // under the line with the names, since nothing else on screen ties "sends Wed 00:10" to the account that was spent:
-// left alone the message waited out a day for nothing. The line's press then lets it go now.
+// left alone the message waited out a day for nothing. The press that sends it now is then the solid one.
 const outgrown = computed((): string | undefined => {
     const waited = waitedOut.value;
     const { provider, servingState } = conversation.value.selection;
@@ -100,17 +101,22 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
     </template>
     <ChatHeldStatus reason="scheduled" :until="until" :after="awaited" :spread="compact" :continues="group.continues">
         <!-- A quiet press's words, not its unseen padding, keep to the line's gap, and the last one's to the prompt's edge. -->
-        <span v-if="retimable" ref="changeAnchor" class="-ml-2 inline-flex pointer-coarse:-ml-4" :class="{ '-mr-2.5 pointer-coarse:-mr-5': !group.continues && outgrown === undefined }">
+        <span v-if="retimable" ref="changeAnchor" class="-ml-2 inline-flex pointer-coarse:-ml-4">
             <Button size="small" thumb tier="quiet" :aria-expanded="changing" @click="changing = !changing">{{
                 t(`chat.chatHeld.change`)
             }}</Button>
         </span>
-        <Button v-if="group.continues" :class="{ '-mr-2.5 pointer-coarse:-mr-5': outgrown === undefined }" size="small" thumb tier="quiet" @click="takeBack()">{{
-            t(`chat.chatHeld.takeBack`)
-        }}</Button>
-        <Button v-if="outgrown" tier="accent" size="small" thumb @click="resumeQueue(group.ids)">{{
-            group.continues ? t(`chat.chatHeld.continueNow`) : t(`chat.chatQueue.sendNow`)
-        }}</Button>
+        <Button v-if="group.continues" size="small" thumb tier="quiet" @click="takeBack()">{{ t(`chat.chatHeld.takeBack`) }}</Button>
+        <!-- Quiet beside a wait that still stands, the reader's own; solid once nothing is waited for any more. -->
+        <Button
+            :class="{ '-mr-2.5 -ml-2 pointer-coarse:-mr-5 pointer-coarse:ml-0': outgrown === undefined }"
+            size="small"
+            thumb
+            :tier="outgrown === undefined ? `quiet` : `accent`"
+            v-tooltip.top="soonerHint"
+            @click="resumeQueue(group.ids)"
+            >{{ group.continues ? t(`chat.chatHeld.continueNow`) : soonerLabel }}</Button
+        >
     </ChatHeldStatus>
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
     <p v-if="outgrown" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrown }}</p>

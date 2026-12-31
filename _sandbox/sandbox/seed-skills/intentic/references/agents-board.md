@@ -87,10 +87,13 @@ are set, and the agent gets only its reference. Words typed into
 the composer meanwhile go after the answers as a note. What the agent says it will do next by itself is never listed,
 and while its subagents work only its questions are. A thing asked about is one question, never an offer beside it, and
 one answered or skipped comes back only where a later reply asks it again. While the chat's account is out of allowance
-a press books the message for the reset and says when (**Do at 14:10**), and **Send now** on the agent's card tries it
-anyway. Once the chat is moved to an account with room, or the reset came early, **Send now** stands under the waiting
-message itself. Where nothing can send, the press reads **Add to message** and goes into the message box. "Land it" and
-"push it" are neither: the card offers both itself.
+a press books the message for the reset and says when (**Do at 14:10**). Where nothing can send, the press reads **Add to
+message** and goes into the message box. "Land it" and "push it" are neither: the card offers both itself.
+
+Under every message booked for later stand **Change** and **Send now**, which sends that one ahead of its time and leaves
+the others on theirs; the agent's card has the same press. It goes into a running turn that takes words. Beside one that
+takes none, or that waits for an answer, it reads **Send next** and the message goes after. **Send now** is the filled
+button once nothing is waited for any more: the chat was moved to an account with room, or the reset came early.
 
 ## Automations that start an agent on every run
 

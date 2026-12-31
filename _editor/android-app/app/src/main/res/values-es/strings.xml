@@ -169,6 +169,7 @@
     <string name="chat_chat_held_sends_after_turn">se envía cuando termine el turno de %1$s</string>
     <string name="chat_send_later_another_agent">otro agente</string>
     <string name="chat_chat_queue_send_now">Enviar ya</string>
+    <string name="chat_chat_held_send_next">Enviar a continuación</string>
     <string name="chat_chat_held_sends_in">se envía en %1$s</string>
     <string name="chat_chat_held_sends_at_clock">se envía %1$s, en %2$s</string>
     <string name="chat_chat_held_waits_for_gone">espera a un agente que ya no existe</string>

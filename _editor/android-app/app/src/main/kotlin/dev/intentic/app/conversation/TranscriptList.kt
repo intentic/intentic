@@ -459,11 +459,11 @@ class TranscriptList(
     val waits: Boolean get() = foot?.waits == true
 
     /** What waits under the rows ([WaitingView.show]); a list at its bottom stays there. */
-    fun waiting(groups: List<WaitingWords>, reopens: Long?) {
-        if (foot == null || foot.shows(groups, reopens)) return
+    fun waiting(groups: List<WaitingWords>, reopens: Long?, parked: Boolean) {
+        if (foot == null || foot.shows(groups, reopens, parked)) return
         val pinned = follow.following
         if (!pinned) layout.still()
-        if (foot.show(groups, reopens) && pinned && waits) toFoot(rows.count - 1)
+        if (foot.show(groups, reopens, parked) && pinned && waits) toFoot(rows.count - 1)
     }
 
     fun close() {
