@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
     Button,
-    ConfirmDialog,
     ContextMenu,
     ProjectChip,
     SwipeRow,
@@ -19,7 +18,6 @@ import { useAgentFilter } from "./useAgentFilter";
 import { projectScope, setProjectScope } from "../../../app/projectScope";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { useAuth } from "../../../client/auth/useAuth";
-import { foreignShare } from "../../../models/fleet/presses/foreignPress";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
 import { useSandboxSharedAccess } from "../../../models/sandbox/useSandboxSharedAccess";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -44,7 +42,7 @@ import LaneHeader from "../../../components/LaneHeader.vue";
 import AgentCard from "./cards/AgentCard.vue";
 import BeyondResults from "./BeyondResults.vue";
 import { cardSwipeAction, cardSwipeOf } from "./cards/cardSwipe";
-import SelectionDock from "./dock/SelectionDock.vue";
+import DockSeat from "./dock/DockSeat.vue";
 import { type Docked, useSelectionDock } from "./dock/selectionDock";
 import CopyOffer from "../../../parts/copies/CopyOffer.vue";
 import FirstAgentSlot from "./cards/FirstAgentSlot.vue";
@@ -57,6 +55,7 @@ import LaunchCards from "./cards/LaunchCards.vue";
 import AttentionElsewhere from "./cards/AttentionElsewhere.vue";
 import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
 import LaneBatches from "./batches/LaneBatches.vue";
+import BoardConfirms from "./BoardConfirms.vue";
 import LaneCards from "./LaneCards.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
@@ -117,13 +116,9 @@ const liveMetrics = inject(LIVE_METRICS_KEY, undefined);
 const agents = useAgents();
 const { archived, archiveLoading, archiveFailure, archive, restore } = agents;
 const drag = useAgentDrag();
-const { dragged, dragging, draggedId, over, action, accepts, ghostStyle, pendingResolve, confirmResolve, cancelResolve } = drag;
-const { resolveNow, keepDeletedNow, restoreDeletedNow, pressLand, pendingLand, confirmLand, cancelLand, unwatchNow } = drag;
-// The press a phone's land confirm ends in, in the reader's words for it, and the card it names.
+const { dragged, dragging, draggedId, over, action, accepts, ghostStyle } = drag;
+const { resolveNow, keepDeletedNow, restoreDeletedNow, pressLand, unwatchNow } = drag;
 const words = useVocabulary();
-const landingName = computed(() => pendingLand.value?.title ?? t(`agents.agentsView.thisAgent`));
-// Resolved live, so a rename or a status change stays visible while the dialog asks.
-const resolveTarget = computed(() => (pendingResolve.value === undefined ? undefined : agents.agentById(pendingResolve.value)));
 const hint = computed(() => dropHint(action.value, dragged.value, over.value));
 const pendingFor = (agent: FleetAgent) => pendingOf(agent, pendingOn(agent.id, agent.sandboxId), agents.busyIds.value);
 // Its field is always on the header, not behind a glyph, so nobody has to learn the board is searchable.
@@ -136,8 +131,6 @@ const { view, move } = useBoardView(needle);
 const workflows = useWorkflowRuns();
 const { roles } = useRoles();
 const { user } = useAuth();
-// How much of the archive is other people's, for the one press that deletes all of it (the purge confirm below).
-const othersArchived = computed(() => foreignShare(archived.value, user.value?.email, presenceOthers.value));
 const { sharedAccess } = useSandboxSharedAccess();
 const narrowed = { archive: () => view.value.archive, filter };
 const batches = useBoardBatches(computed(() => view.value.archive || filtering.value), useBoardAsks(narrowed), useBoardFindings(narrowed));
@@ -227,7 +220,6 @@ const openBatches = (id: string): void => {
 // an archive that takes any asks first, with the count (familyArchive.ts).
 const withFamilies = (ids: readonly string[]): string[] => lanes.withFamilies(ids, agents.agentById);
 const familyArchive = useFamilyArchive({ archive, familyIds, agentById: agents.agentById, coarse });
-const { pending: pendingFamilyArchive, heading: familyArchiveHeading } = familyArchive;
 // A card a thumb swipes aside on a touch screen runs its own filing press (cardSwipe.ts): an archive asks first when it
 // takes children along, and leaves the same receipt with Undo a touch screen gets for one card.
 const swipeCard = (agent: FleetAgent): void => {
@@ -274,7 +266,8 @@ provide(CHILD_ROWS, {
     peeks: true,
     setRowEl: setCardEl,
 });
-const { announcement, pendingPurge, purging, pulsing, toggleArchive, confirmPurge } = useArchiveDoor({ view, move, agents });
+const archiveDoor = useArchiveDoor({ view, move, agents });
+const { announcement, pendingPurge, purging, pulsing, toggleArchive } = archiveDoor;
 const { stoppingRuns, stopRun, archiveRun, restoreRun, openRun, openRunGraph, releaseWake, synthesize, starts, clears } = useBoardPresses({
     workflows,
     agents,
@@ -413,6 +406,7 @@ const dockedTitle = computed(() => {
     const agent = docked.value === undefined || selectedId.value === undefined ? undefined : agents.agentById(selectedId.value);
     return agent === undefined ? `` : (stackTitleOf(agent, jobLabel) ?? agentDisplayTitle(agent));
 });
+const titleDocked = (): string => dockedTitle.value;
 // Whether the strip stands at this edge: of its lane, or of the page the lanes are stacked in. Not while a card is in hand.
 const docksAt = (edge: Docked[`edge`], lane?: Docked[`lane`]): boolean =>
     docked.value?.edge === edge && !dragging.value && dockedTitle.value !== `` && (lane === undefined ? narrow.value : !narrow.value && docked.value.lane === lane);
@@ -538,8 +532,8 @@ onMounted(() => markHinted(`board`, `visited`));
         <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
         <div ref="scrollerEl" data-board-page class="relative" :class="[LANE_HEAD[fit], beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'fade-ends min-h-0 flex-1 overflow-auto', gutter ? PAGE_GUTTER : '']">
             <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
-            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-(--lane-head)`, boardInset(fit, gutter)]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
-            <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="boardInset(fit, gutter)"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
+            <DockSeat edge="above" class="sticky" :class="[papered ? `top-0` : `top-(--lane-head)`, boardInset(fit, gutter)]" :at="docksAt" :titled="titleDocked" :wordless="fit === `tile`" @show="showSelected" />
+            <DockSeat edge="below" class="sticky top-full" :class="boardInset(fit, gutter)" :at="docksAt" :titled="titleDocked" :wordless="fit === `tile`" @show="showSelected" />
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the line over its foot (BoardAsk.vue). -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
             <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], sides, laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
@@ -600,7 +594,7 @@ onMounted(() => markHinted(`board`, `visited`));
                             />
                         </template>
                     </LaneHeader>
-                    <div v-if="docksAt(`above`, lane.key)" class="relative z-20 h-0"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
+                    <DockSeat edge="above" class="relative" :lane="lane.key" :at="docksAt" :titled="titleDocked" :wordless="fit === `tile`" @show="showSelected" />
                     <div :ref="laneBoxes[lane.key].attach" :class="laneBoxes[lane.key].look.value" :style="laneBoxes[lane.key].bleed.value" data-lane-box>
                     <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && !filtering && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
@@ -765,7 +759,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         {{ archiveHidden }} {{ t(`agents.agentsView.more`) }}
                     </button>
                     </div>
-                    <div v-if="docksAt(`below`, lane.key)" class="relative z-20 h-0"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
+                    <DockSeat edge="below" class="relative" :lane="lane.key" :at="docksAt" :titled="titleDocked" :wordless="fit === `tile`" @show="showSelected" />
                     <!-- Its top padding is the board's own under it, so the corner stands with the same air above and below (cornerFit.ts `gap`).
                          `crowded`: Finished scrolls past its window above it, so the corner may give it the height (cornerFit.ts). -->
                     <div v-if="withCorner && lane.key === 'finished'" v-show="cornerShown" class="mt-auto flex min-h-0 flex-col pt-6" :style="cornerGap"><slot name="corner" :crowded="cornerFolds" /></div>
@@ -813,74 +807,7 @@ onMounted(() => markHinted(`board`, `visited`));
         >
             <Icon name="trash" class="text-2xs" />{{ t(`ui.action.discard`) }}
         </div>
-        <!-- A drag is the easiest gesture here to trigger by accident, and dropping a conflicted card on Finished spends a turn. -->
-        <ConfirmDialog
-            :open="pendingResolve !== undefined"
-            :header="t(`agents.agentsView.agentResolveConflict`)"
-            :description="t(`agents.agentsView.willStartTurn`, { agent: resolveTarget?.title ?? t(`agents.agentsView.thisAgent`) })"
-            :confirm-label="t(`agents.agentsView.askAgent`)"
-            :destructive="false"
-            @cancel="cancelResolve"
-            @confirm="confirmResolve"
-        >
-            <p class="text-xs text-muted">{{ t(`agents.agentsView.nothingWrittenToWorkspace`) }}</p>
-        </ConfirmDialog>
-        <!-- On a phone a card's land asks first (useAgentDrag.pressLand), saying what goes where: its press sits under the thumb that scrolls the board. -->
-        <ConfirmDialog
-            :open="pendingLand !== undefined"
-            :header="t(`agents.agentsView.landConfirmTitle`)"
-            :description="
-                pendingLand?.chosen === `reland`
-                    ? t(`agents.agentsView.relandConfirmBody`, { agent: landingName })
-                    : t(`agents.agentsView.landConfirmBody`, { agent: landingName })
-            "
-            :confirm-label="pendingLand?.chosen === `reland` ? words.landAgain : words.land"
-            :destructive="false"
-            tone="success"
-            @cancel="cancelLand"
-            @confirm="confirmLand"
-        >
-            <p v-if="pendingLand?.chosen === `land` && pendingLand.files !== undefined" class="text-xs text-muted">
-                {{ t(`agents.agentsView.landConfirmFiles`, { count: pendingLand.files }, pendingLand.files) }}
-            </p>
-        </ConfirmDialog>
-        <!-- Archiving loses nothing, but one tap taking a whole family off the board is not something to do unasked. -->
-        <ConfirmDialog
-            :open="pendingFamilyArchive !== undefined"
-            :header="familyArchiveHeading"
-            :description="t(`agents.agentsView.archiveFamilyKept`)"
-            :confirm-label="
-                t(
-                    `agents.agentsView.archiveWithSubagents`,
-                    { count: (pendingFamilyArchive?.children ?? 0) + 1 },
-                    (pendingFamilyArchive?.children ?? 0) + 1,
-                )
-            "
-            :destructive="false"
-            @cancel="familyArchive.cancel"
-            @confirm="familyArchive.confirm"
-        />
-        <!-- The one dialog guarding something unrecoverable: says what goes in the terms the archive has promised all along ("nothing is lost"). -->
-        <ConfirmDialog
-            :open="pendingPurge"
-            :header="t(`agents.agentsView.deleteEveryArchivedAgent`)"
-            :description="t(`agents.agentsView.archivedWillBeDeleted`, { count: archived.length }, archived.length)"
-            :confirm-label="t(`agents.agentsView.deleteAgents`, { count: archived.length }, archived.length)"
-            @cancel="pendingPurge = false"
-            @confirm="confirmPurge"
-        >
-            <!-- Delete all takes everybody's, and the count alone doesn't say so: whose else goes is named before the yes. -->
-            <p v-if="othersArchived.count > 0" class="text-xs font-medium text-warning" data-purge-others>
-                {{
-                    t(
-                        `agents.agentsView.archivedOthers`,
-                        { count: othersArchived.count, names: othersArchived.owners.map((owner) => owner.name).join(`, `) },
-                        othersArchived.count,
-                    )
-                }}
-            </p>
-            <p class="text-xs text-muted">{{ t(`agents.agentsView.workTheyAlreadyLanded`) }}</p>
-        </ConfirmDialog>
+        <BoardConfirms :drag="drag" :family-archive="familyArchive" :archive-door="archiveDoor" />
         <!-- A real card, so the drag reads as the card itself; `pointer-events-none` keeps the hit test on what's underneath it. -->
         <div v-if="dragging && dragged !== undefined" class="pointer-events-none fixed left-0 top-0 z-50 rotate-2" :style="ghostStyle">
             <div class="opacity-90 shadow-lg">

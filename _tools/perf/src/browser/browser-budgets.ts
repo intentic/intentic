@@ -47,6 +47,8 @@ export const BROWSER_BUDGETS: readonly Budget[] = [
         // light going on and off, and the board's cards folding at its breakpoint, which waits for the release. When the
         // width was a template binding it was 244 (10.2 a frame): the shell, its rail's every tile and the side panel,
         // each frame. Five leaves room for a release that redraws more and fails when the frames redraw again.
+        // 110 on 2026-12-31 (4.6 each), with more on every card; it was 154 when the strip for a card out of sight redrew
+        // the whole board as it came (DockSeat.vue).
         claim: "a frame of a drag of the chat's edge redraws no component; the release redraws what changed size",
         reads: ["chat-edge-drag"],
         value: (measured) => measured["chat-edge-drag"]!["vue.renders"]! / DRAG_MOVES,

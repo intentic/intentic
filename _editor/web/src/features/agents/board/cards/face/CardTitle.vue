@@ -53,7 +53,6 @@ const ROOM = { 1: `-mb-0.5 pb-0.5`, 2: `mb-[calc((var(--spacing)*5.5-1lh)/2-var(
         @blur="edit.blurCommit()"
         @vue:mounted="edit.focusInput"
     />
-    <!-- Cut short, its whole text is the peek's first line. -->
     <button
         v-else
         type="button"
@@ -63,6 +62,7 @@ const ROOM = { 1: `-mb-0.5 pb-0.5`, 2: `mb-[calc((var(--spacing)*5.5-1lh)/2-var(
         @click.stop="(event: MouseEvent) => emit(`open`, event)"
         @dblclick.stop="emit(`enter`)"
     >
+        <!-- Cut short, its whole text is the peek's first line. In here, since a dev build diffs all of a root with a comment beside it. -->
         <SessionTitle :title="title" :words="short" :quiet="quiet">
             <MarkedText :text="title" :needle="needle" :match-case="matchCase" />
         </SessionTitle>

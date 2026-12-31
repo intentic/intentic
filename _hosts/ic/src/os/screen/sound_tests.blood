@@ -127,9 +127,15 @@ test "a player that reads nothing holds at most fifty milliseconds" {
         let dropped: u64 = 0
         for _ in 0..10 { dropped += offer(player, filled(1, CHUNK)) ?? 1_000_000 }
         assert dropped == 8 * CHUNK
-        // Room for exactly what is left of the fifty milliseconds, and for no more.
         assert offer(player, filled(1, HELD - 2 * CHUNK + FRAME)) == .Some(HELD - 2 * CHUNK + FRAME)
-        assert offer(player, filled(1, HELD - 2 * CHUNK)) == .Some(0)
+        // Room for exactly what it may hold, and for no more. Asked with less than [[HELD]], which not every pipe has room
+        // for: Linux gives a user with many pipes open (pipe-user-pages-soft) new ones of 8 KiB.
+        let other = ic.os.screen.pipes.Pipes.start(bounded.cmd("sh", ["-c", "sleep 5"]))?
+        defer ic.os.screen.pipes.Pipes.end(mut other)
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, 3000), CHUNK) == .Took
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, CHUNK - 3000 + FRAME), CHUNK) == .Full
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, CHUNK - 3000), CHUNK) == .Took
+        assert ic.os.screen.pipes.Pipes.feed(other, filled(1, FRAME), CHUNK) == .Full
     }
     }
 }
@@ -278,13 +284,18 @@ test "a pipe kept full is read at most every ten milliseconds" {
         defer ic.os.events.Events.close(move hub)
         let all = Bridges.new(paths, into_file(paths))
         keep_named(mut all, mut hub, ["work"])
-        for _ in 0..4 { write_into(pipe(paths, "work"), filled(0, CHUNK))? }
+        // Two pieces fill the smallest pipe Linux gives (pipe-user-pages-soft), where a third would wait for good. Each read
+        // makes room for the next, so there is always more to read.
+        for _ in 0..2 { write_into(pipe(paths, "work"), filled(0, CHUNK))? }
         let reads: Vec<u64> = []
         for _ in 0..1000 {
             if reads.len() == 4 { break }
             plays_on(mut all, mut hub, 1)
             let at = all.pumps[0].read_at
-            if at > 0 && !reads.contains(at) { reads.push(at) }
+            if at > 0 && !reads.contains(at) {
+                reads.push(at)
+                write_into(pipe(paths, "work"), filled(0, CHUNK))?
+            }
         }
         assert reads.len() == 4
         assert reads[3] - reads[0] >= 3 * PACE
