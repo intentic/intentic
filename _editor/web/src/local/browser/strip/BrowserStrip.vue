@@ -305,7 +305,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
 </script>
 
 <template>
-    <div ref="bar" data-window-bar class="@container relative flex h-(--bar-height) shrink-0 bg-canvas">
+    <div ref="bar" data-window-bar class="@container relative flex h-(--browser-row) shrink-0 bg-canvas">
         <DesktopMark v-if="isBar" :front="desktopOf(state) !== undefined" @go="act({ do: `desktop` })" />
         <LiveTabStrip
             ref="tabStrip"

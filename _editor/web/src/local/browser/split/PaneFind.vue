@@ -48,7 +48,7 @@ defineExpose({ focus });
 
 <template>
     <div
-        class="flex h-9 shrink-0 items-center justify-end border-b border-line bg-card px-2"
+        class="flex h-(--browser-row) shrink-0 items-center justify-end border-b border-line bg-card px-2"
         @focusin="!active && emit(`act`, { do: `pane`, id: tab.id })"
     >
         <FindBar

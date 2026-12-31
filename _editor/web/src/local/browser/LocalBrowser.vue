@@ -267,7 +267,7 @@ const barPlace = computed(() => {
     if (!isFolded.value || isBarLent.value) {
         return ``;
     }
-    const away = `invisible absolute inset-x-0 top-(--bar-height) z-10`;
+    const away = `invisible absolute inset-x-0 top-(--browser-row) z-10`;
     if (!isBarSliding.value) {
         return away;
     }
@@ -457,9 +457,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+    <!-- CEF places the page on whole logical pixels (windows.rs, placed). Round each row before layout so the strip,
+         address bar and find bar end on that same grid even at 2×, where 83.6px paints to 167 but the page starts at 168. -->
     <div
         ref="root"
-        class="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
+        class="relative flex h-full min-h-0 w-full flex-col overflow-hidden [--browser-row:round(var(--bar-height),1px)]"
         @contextmenu="quietMenu"
         @dragenter="onDragEnter"
         @dragover="(event) => filesOffered(event) && onDragOver(event)"
@@ -488,7 +490,7 @@ onBeforeUnmount(() => {
              controls before the middle leaves the centre. -->
         <div
             ref="row"
-            class="view-header @container/bar h-10 shrink-0 items-center gap-0.5 px-2"
+            class="view-header @container/bar h-[round(2.5rem,1px)] shrink-0 items-center gap-0.5 px-2"
             :class="[
                 centre === undefined || isAddressing ? `flex` : `grid grid-cols-[minmax(15rem,1fr)_minmax(8rem,24rem)_minmax(max-content,1fr)]`,
                 barPlace,
