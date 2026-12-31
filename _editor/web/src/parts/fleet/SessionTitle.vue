@@ -12,7 +12,7 @@ defineProps<{
     // On a row that has already stepped back: the detail steps back from that.
     quiet?: boolean;
 }>();
-const MARK = { broken: `underline decoration-wavy decoration-1 underline-offset-1 decoration-danger`, gone: `line-through` } as const;
+const MARK = { broken: `broken-mark`, gone: `line-through` } as const;
 </script>
 
 <template>
@@ -26,3 +26,33 @@ const MARK = { broken: `underline decoration-wavy decoration-1 underline-offset-
         >
     </template>
 </template>
+
+<style scoped>
+/* Browser `text-decoration-style: wavy` fixes its period and amplitude to a tight zigzag.
+   Two half-height radial-gradient arcs draw a gentler 14px wave using `--color-danger`
+   (R = ((P/4)^2 + A^2) / (2A) = 8.06 for P=14, A=0.8, stroke=0.9) and wrap cleanly per line. */
+.broken-mark {
+    --broken-wave: color-mix(in oklab, var(--color-danger) 55%, transparent);
+    background-image:
+        radial-gradient(
+            circle at 3.5px 9.26px,
+            transparent 7.11px,
+            var(--broken-wave) 7.61px,
+            var(--broken-wave) 8.51px,
+            transparent 9.01px
+        ),
+        radial-gradient(
+            circle at 10.5px -7.26px,
+            transparent 7.11px,
+            var(--broken-wave) 7.61px,
+            var(--broken-wave) 8.51px,
+            transparent 9.01px
+        );
+    background-size: 14px 2px;
+    background-position: 0 calc(100% - 2px), 0 100%;
+    background-repeat: repeat-x;
+    padding-bottom: 4px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+</style>
