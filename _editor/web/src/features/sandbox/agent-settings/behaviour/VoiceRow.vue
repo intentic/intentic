@@ -69,14 +69,17 @@ const canPreview = computed(() => {
     const engine = id === undefined ? undefined : voiceEngineOf(id);
     return engine !== undefined && (view.value?.provisioned !== false || engine === `connected` || isCloudVoiceEngine(engine));
 });
-const previewLabel = computed(() => {
+const previewLabel = computed(() => (previewing.value ? t(`sandbox.agentVoice.stop`) : t(`sandbox.agentVoice.play`)));
+// Progress belongs under the controls: the longer preparing/downloading words must not wrap the compact Play/Stop press
+// onto a line of its own and move the pickers while a preview starts.
+const previewStatus = computed(() => {
     if (!previewing.value) {
-        return t(`sandbox.agentVoice.play`);
+        return undefined;
     }
     if (player.state.value === `downloading`) {
         return t(`sandbox.agentVoice.downloading`, { percent: Math.round((player.progress.value ?? 0) * 100) });
     }
-    return previewWaiting.value ? t(`sandbox.agentVoice.preparing`) : t(`sandbox.agentVoice.stop`);
+    return previewWaiting.value ? t(`sandbox.agentVoice.preparing`) : undefined;
 });
 // The player's last word stays on screen only once this row has asked it for something.
 const previewed = ref(false);
@@ -123,24 +126,27 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                 </button>
             </div>
         </template>
-        <template v-if="picks.length > 0" #below>
-            <ul class="flex flex-col gap-0.5" :aria-label="t(`sandbox.agentVoice.picked`)">
-                <li v-for="pick in picks" :key="pick.language" class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    <span class="min-w-0 truncate">{{
-                        t(`sandbox.agentVoice.override`, { language: pick.languageLabel, voice: pick.voiceLabel })
-                    }}</span>
-                    <button
-                        type="button"
-                        :class="ui.iconButton({ size: `xs`, tone: `danger` })"
-                        :aria-label="t(`sandbox.agentVoice.removeOverride`, { language: pick.languageLabel })"
-                        v-tooltip.top="t(`ui.action.remove`)"
-                        :disabled="disabled"
-                        @click="emit(`pick`, withVoiceFor(speaking.voices, pick.language, ``))"
-                    >
-                        <Icon name="times" class="text-2xs" />
-                    </button>
-                </li>
-            </ul>
+        <template v-if="previewStatus !== undefined || picks.length > 0" #below>
+            <div class="flex flex-col gap-1">
+                <p v-if="previewStatus !== undefined" class="text-xs text-muted" role="status">{{ previewStatus }}</p>
+                <ul v-if="picks.length > 0" class="flex flex-col gap-0.5" :aria-label="t(`sandbox.agentVoice.picked`)">
+                    <li v-for="pick in picks" :key="pick.language" class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                        <span class="min-w-0 truncate">{{
+                            t(`sandbox.agentVoice.override`, { language: pick.languageLabel, voice: pick.voiceLabel })
+                        }}</span>
+                        <button
+                            type="button"
+                            :class="ui.iconButton({ size: `xs`, tone: `danger` })"
+                            :aria-label="t(`sandbox.agentVoice.removeOverride`, { language: pick.languageLabel })"
+                            v-tooltip.top="t(`ui.action.remove`)"
+                            :disabled="disabled"
+                            @click="emit(`pick`, withVoiceFor(speaking.voices, pick.language, ``))"
+                        >
+                            <Icon name="times" class="text-2xs" />
+                        </button>
+                    </li>
+                </ul>
+            </div>
         </template>
     </Row>
     <RowNote v-if="previewNotice !== undefined" icon="exclamation-triangle" tone="warning">{{ previewNotice }}</RowNote>
