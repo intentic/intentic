@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -703,6 +704,28 @@ int64_t ico_send_fds(int32_t socket, const uint8_t *bytes, size_t len, const int
   return put;
 }
 
+int32_t ico_memory(uint64_t size, const uint8_t *bytes, size_t len) {
+  int fd = memfd_create("intentic", MFD_CLOEXEC);
+  if (fd < 0) return -1;
+  if (ftruncate(fd, (off_t)size) < 0) return closed(fd);
+  for (size_t at = 0; at < len;) {
+    ssize_t put = pwrite(fd, bytes + at, len - at, (off_t)at);
+    if (put < 0 && errno != EINTR) return closed(fd);
+    if (put > 0) at += (size_t)put;
+  }
+  return fd;
+}
+
+int32_t ico_read_at(int32_t fd, uint64_t from, uint8_t *out, size_t out_len) {
+  for (size_t at = 0; at < out_len;) {
+    ssize_t got = pread(fd, out + at, out_len - at, (off_t)(from + at));
+    if (got == 0) errno = EIO;
+    if (got == 0 || (got < 0 && errno != EINTR)) return -1;
+    if (got > 0) at += (size_t)got;
+  }
+  return 0;
+}
+
 int32_t ico_wire_read(const uint8_t *path, size_t path_len, uint32_t address, const uint8_t *registers, size_t count, uint8_t *out, size_t out_len) {
   struct name known;
   if (named(&known, path, path_len) < 0) return -1;
@@ -783,5 +806,7 @@ int64_t ico_read(int32_t fd, uint8_t *out, size_t out_len) NOT_HERE
 int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE
 int32_t ico_pair(int32_t *one, int32_t *other) NOT_HERE
 int64_t ico_send_fds(int32_t socket, const uint8_t *bytes, size_t len, const int32_t *fds, size_t fds_len) NOT_HERE
+int32_t ico_memory(uint64_t size, const uint8_t *bytes, size_t len) NOT_HERE
+int32_t ico_read_at(int32_t fd, uint64_t from, uint8_t *out, size_t out_len) NOT_HERE
 int32_t ico_local_time(int64_t seconds, int32_t *out, size_t out_len) NOT_HERE
 #endif

@@ -602,6 +602,7 @@ class X11Session {
             this.#release();
         };
 
+        // What `settled` answered for is over: a wait after it hears of what is drawn from then on.
         const wait = async (maxMs: number, quietMs: number): Promise<SettleOutcome | undefined> => {
             if (closed || this.#closed || !Number.isFinite(maxMs) || !Number.isFinite(quietMs) || maxMs < 0 || quietMs < 0) {
                 return undefined;
@@ -636,6 +637,7 @@ class X11Session {
                     quietTimer = undefined;
                     const now = performance.now();
                     if (changed && now - lastChangeAt >= quietMs) {
+                        changed = false;
                         finish("settled");
                         return;
                     }

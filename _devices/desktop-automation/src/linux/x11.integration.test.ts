@@ -310,6 +310,10 @@ test.skipIf(!x11Env.runs)(x11Env.title("XDamage settle ignores stale paints, fil
             const started = Date.now();
             expect(await activeWatch.wait(1_000, 40)).toBe("settled");
             expect(Date.now() - started).toBeLessThan(400);
+            // What it settled on is over: the next wait hears only of what is drawn after it.
+            expect(await activeWatch.wait(120, 40)).toBe("unchanged");
+            await painter.paint(620, 620, 20, 20, 0x99aabb);
+            expect(await activeWatch.wait(1_000, 40)).toBe("settled");
         } finally {
             activeWatch.close();
         }

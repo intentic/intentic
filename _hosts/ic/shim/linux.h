@@ -98,6 +98,11 @@ int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len);
 int32_t ico_pair(int32_t *one, int32_t *other);
 // Sends `bytes` with the descriptors `fds` over a Unix socket.
 int64_t ico_send_fds(int32_t socket, const uint8_t *bytes, size_t len, const int32_t *fds, size_t fds_len);
+// `size` bytes of memory which whoever is sent the descriptor shares: `bytes`, and zeros after them. No file of any folder
+// is behind it.
+int32_t ico_memory(uint64_t size, const uint8_t *bytes, size_t len);
+// Fills `out` with what such memory holds from `from` on, all of it or none.
+int32_t ico_read_at(int32_t fd, uint64_t from, uint8_t *out, size_t out_len);
 
 // The day of the week (0 is Sunday), hour, minute and second at `seconds` since the epoch, in this machine's time zone,
 // which is read again each time.

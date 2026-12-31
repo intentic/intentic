@@ -19,6 +19,10 @@ priv fn os_spec() -> ic.cli.Spec {
                 to stderr
                 """),
         ]),
+        ic.cli.command("hands", """
+            The machine agent's keyboard, pointer and eyes on this screen: requests as lines of JSON on standard input,
+            answers on standard output, until the input ends
+            """, []).unlisted(),
         os_lock_spec(),
         ic.cli.command("trust", """
             Let a sandbox run on this machine's own kernel, sharing its graphics card, screen and memory at full speed,

@@ -56,7 +56,21 @@ document.getElementById('prompt').addEventListener('click', function () { docume
 <script>setTimeout(function () { document.getElementById('spin').remove(); var p = document.createElement('p'); p.textContent = 'Report   READY'; document.body.appendChild(p); }, 400);</script>`,
     "/keys": `<!doctype html><title>Keys</title><form id="f"><input id="q" aria-label="Query"></form><p id="said">none</p>
 <script>document.getElementById('f').addEventListener('submit', function (e) { e.preventDefault(); document.getElementById('said').textContent = 'sent ' + document.getElementById('q').value; });</script>`,
+    "/shell": `<!doctype html><title>Shell</title><style>body{margin:0} button,input{position:absolute;margin:0;box-sizing:border-box;width:80px;height:20px}</style>
+<button role="tab" aria-selected="true" style="left:0;top:0">Music <span style="position:absolute;clip-path:inset(50%)">pinned</span></button>
+<button aria-expanded="false" title="More" style="left:100px;top:0"></button>
+<input aria-label="Address" value="a.example" style="left:200px;top:0"><input type="password" aria-label="PIN" value="4711" style="left:300px;top:0">
+<input type="checkbox" checked aria-label="Dark" style="left:400px;top:0"><button disabled style="left:500px;top:0">Back</button>
+<button style="left:0;top:100px">Covered</button><div style="position:absolute;left:0;top:90px;width:200px;height:40px;background:#fff"></div>
+<button style="left:0;top:9000px">Below</button><div data-agents><button style="left:300px;top:100px">Allow</button></div>`,
 }));
+
+// The app's own script (its browser/engine/by_device.rs), which reads the pages that draw Intentic OS's screen.
+const SHELL_SCRIPT = new URL("../../../_editor/desktop-app/src-tauri/src/browser/engine/shell.js", import.meta.url);
+
+interface Read {
+    readonly elements: readonly Record<string, unknown>[];
+}
 
 describe.skipIf(!chromium.runs)(chromium.title("the CDP driver in a real Chromium"), () => {
     let server: Server;
@@ -99,6 +113,26 @@ describe.skipIf(!chromium.runs)(chromium.title("the CDP driver in a real Chromiu
 
     // What the page wrote into #said; evaluate answers it as JSON text.
     const said = async (): Promise<string> => String(JSON.parse(await web.evaluate("document.getElementById('said').textContent", 5000)));
+
+    test("the app's own script lists what can be pressed in its page, and nothing of what asks the person about agents", async () => {
+        // The answer to opening is the page, not the empty one its tab begins with.
+        expect((await web.open(`${base}/shell`)).title).toBe("Shell");
+        const script = await readFile(SHELL_SCRIPT, "utf8");
+        // SAFETY: the script's own answer; a field it lacks fails the comparison below.
+        const read = async (): Promise<Read> => JSON.parse(await web.evaluate(script, 5000)) as Read;
+        const { elements } = await read();
+        expect(elements.map(({ role, name, value, enabled, actions }) => [role, name, value, enabled, actions])).toEqual([
+            ["tab item", "Music pinned", "selected", true, ["select"]],
+            ["button", "More", undefined, true, ["invoke", "expand"]],
+            ["edit", "Address", "a.example", true, ["set_value", "focus"]],
+            ["edit", "PIN", undefined, true, ["set_value", "focus"]],
+            ["check box", "Dark", "on", true, ["toggle"]],
+            ["button", "Back", undefined, false, ["invoke"]],
+        ]);
+        expect(elements[1]).toMatchObject({ x: 100, y: 0, width: 80, height: 20 });
+        // The same control is the same number the next time.
+        expect((await read()).elements.map(({ id }) => id)).toEqual(elements.map(({ id }) => id));
+    });
 
     test("navigate goes in the same tab, and back returns to the page before once it has committed", async () => {
         await web.navigate(`${base}/`);

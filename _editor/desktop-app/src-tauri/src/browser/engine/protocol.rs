@@ -107,7 +107,7 @@ const WAKES: Duration = Duration::from_secs(4);
 
 /// What comes of `answer`, which page `id` is asked for and works on until it is there. One that is long behind others
 /// rests (`RESTS` in the windows' program), and would get to it only now and then.
-async fn awake<T>(app: &AppHandle, id: u32, answer: impl Future<Output = T>) -> T {
+pub async fn awake<T>(app: &AppHandle, id: u32, answer: impl Future<Output = T>) -> T {
     let mut answer = std::pin::pin!(answer);
     loop {
         let on = json!({ "state": "active" });

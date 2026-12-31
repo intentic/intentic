@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { screenshotThroughPortal } from "./linux/screenshot-portal.js";
-import { swayRunning } from "./linux/sway.js";
+import { swayLayout, swayRunning } from "./linux/sway.js";
 import { x11CapturePixels, x11Frame } from "./linux/x11.js";
-import { parseDisplaysJson, parseSwayOutputs, parseXrandrMonitors } from "./parse.js";
+import { parseDisplaysJson, parseXrandrMonitors } from "./parse.js";
 import { decodePng, encodePng } from "./png.js";
 import { environment, has, run } from "./run.js";
 import { DesktopError, type DisplayInfo, type Pixels, type Rect, type ScreenFrame } from "./types.js";
@@ -235,6 +235,11 @@ export const frame = async (): Promise<ScreenFrame> => {
             return { width, height, origin: { x: 0, y: 0 } };
         }
     }
+    // Sway says where its screens lie, and grim's picture of them follows from that.
+    if (isWayland() && swayRunning()) {
+        const { width, height } = await swayLayout();
+        return { width, height, origin: { x: 0, y: 0 } };
+    }
     const known = lastSize;
     if (isWayland() && known !== undefined && known.display === waylandDisplay() && Date.now() - known.at < SIZE_FRESH_MS) {
         return { width: known.width, height: known.height, origin: { x: 0, y: 0 } };
@@ -273,9 +278,8 @@ export const displays = async (): Promise<DisplayInfo[]> => {
     if (process.platform !== "linux") {
         return await single();
     }
-    if (isWayland() && (await swayRunning())) {
-        const listed = parseSwayOutputs(await run("swaymsg", ["-t", "get_outputs"]));
-        return listed.length === 0 ? await single() : primaryFirst(listed);
+    if (isWayland() && swayRunning()) {
+        return primaryFirst([...(await swayLayout()).displays]);
     }
     if (!isWayland() && (await has("xrandr"))) {
         // monitors xrandr cannot list fall back to the one screen single() reads

@@ -51,6 +51,7 @@ const LINES: Readonly<Record<DiffRow[`type`], { readonly mark: string; readonly 
                 :tier="answer === `no` ? `quiet` : `accent`"
                 :label="label"
                 :disabled="answer !== `no` && code === undefined"
+                data-agents
                 @click="emit(`answer`, answer)"
             />
         </template>

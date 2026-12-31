@@ -37,3 +37,10 @@ it(`lists the page in front first, allowed or not, and the rest by name`, () => 
     ]);
     expect(agentSites(agents, `https://b.test`)[0]).toEqual({ site: `https://b.test`, mode: `act` });
 });
+
+// This computer's own agents ask for no site first, so calling one off that nobody turned off would be untrue.
+it(`calls the page in front off on Intentic OS only once it was turned off`, () => {
+    const agents = { sites: { "https://b.test": `act` }, device: true, off: [`https://a.test`] } as const;
+    const modeOf = (site: string) => agentSites(agents, site)[0]?.mode;
+    expect([`https://a.test`, `https://b.test`, `https://news.test`].map(modeOf)).toEqual([`off`, `act`, `unsaid`]);
+});

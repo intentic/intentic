@@ -71,6 +71,7 @@ test("where ic cannot say how the screen is, it is tried", async () => {
     ).toStartWith("left click at (4, 5).");
 });
 
+// What the keeper of the screen wrote on a laptop, and each word of it that has to be asked about.
 test("each tool is its verb, and an agent's sleep waits for the agents", async () => {
     const ic = icWith({});
     const tools = new Map(powerTools(ic.deps).map((tool) => [tool.name, tool]));

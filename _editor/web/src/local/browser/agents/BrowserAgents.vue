@@ -32,9 +32,9 @@ const agents = shallowRef<LocalBrowserAgents>({ paused: false, sites: {}, sandbo
 const asks = computed(() => agents.value.asks);
 const here = computed(() => siteOf(url, agents.value.sandboxes, account));
 const allowed = computed(() => here.value !== undefined && agents.value.sites[here.value] !== undefined);
-// The page in front is listed off until it is allowed, unless it is what is being asked about just above.
+// The page in front is listed before it is allowed too, unless it is what is being asked about just above.
 const asked = computed(() => new Set(asks.value.flatMap((ask) => (ask.kind === `site` ? [ask.site] : []))));
-const rows = computed(() => agentSites(agents.value, here.value).filter(({ site, mode }) => mode !== `off` || !asked.value.has(site)));
+const rows = computed(() => agentSites(agents.value, here.value).filter(({ site }) => agents.value.sites[site] !== undefined || !asked.value.has(site)));
 
 const button = useTemplateRef<HTMLElement>(`button`);
 const shown = ref(false);
@@ -74,7 +74,7 @@ const change = async (made: Promise<void>): Promise<void> => {
         failed.value = errorMessage(error);
     }
 };
-const allow = (site: string, mode: AgentMode): Promise<void> => change(host.allowAgents(site, mode === `off` ? undefined : mode));
+const allow = (site: string, mode: AgentMode): Promise<void> => change(host.allowAgents(site, mode === `read` || mode === `act` ? mode : undefined));
 
 const answer = (id: number, said: AskAnswer): Promise<void> => change(host.answerAgents(id, said));
 
@@ -135,7 +135,7 @@ defineExpose({ open, sandboxes, isOn, turn });
         <span v-if="asks.length > 0" :class="ui.dot({ tone: `warning` }, `absolute top-0.5 right-0.5`)" />
     </button>
     <AnchoredOverlay v-model="shown" :anchor="button ?? menu" side="bottom" cross="end">
-        <div class="flex w-80 flex-col gap-2 p-3">
+        <div class="flex w-80 flex-col gap-2 p-3" data-agents>
             <label class="flex items-center justify-between gap-3 text-xs font-medium text-content">
                 {{ t(`local.browser.agents`) }}
                 <span class="flex items-center gap-2 text-2xs font-normal text-muted">

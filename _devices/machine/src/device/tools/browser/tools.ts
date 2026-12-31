@@ -60,14 +60,14 @@ const navigationTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_open",
         description:
-            "Open a page in a NEW TAB of a browser on this device and answer with what is on it: the page's title, its URL, and every element you can click or type into, each with a reference like [e12]. THIS IS THE RIGHT WAY TO USE A WEBSITE, act on elements by reference, never by clicking pixels, because references survive scrolling, resizing and re-rendering. The browser is a separate instance with its own profile, so the user's own tabs and session are untouched; the first time it opens they may need to sign in. browser_navigate goes to a page in the tab already open instead. Requires the 'Run commands' permission.",
+            "Open a page in a NEW TAB of a browser on this device and answer with what is on it: the page's title, its URL, and every element you can click or type into, each with a reference like [e12]. THIS IS THE RIGHT WAY TO USE A WEBSITE, act on elements by reference, never by clicking pixels, because references survive scrolling, resizing and re-rendering. The browser is a separate instance with its own profile, so the user's own tabs and session are untouched; the first time it opens they may need to sign in. On Intentic OS it is the person's own, Intentic Browser, signed in as they are, and your tab opens beside theirs. browser_navigate goes to a page in the tab already open instead. Requires the 'Run commands' permission.",
         input: z.object({ url: required.describe("The page to open. A bare host like example.com is fine.") }),
         run: async ({ url }, scopes) => await answer(openPage(web(), url, scopes)),
     }),
     deviceTool({
         name: "browser_navigate",
         description:
-            "Go to a URL in the tab these tools are acting on (opening the browser first if none is open), and answer with the page as browser_open does, each element with an [e…] reference. The page you leave stays in the tab's history for browser_navigate_back. Requires the 'Run commands' permission, since it may start the browser.",
+            "Go to a URL in the tab these tools are acting on (opening the browser first if none is open), and answer with the page as browser_open does, each element with an [e…] reference. The page you leave stays in the tab's history for browser_navigate_back. From a tab of the person's own (Intentic OS) it opens a new tab instead, and theirs stays on its page. Requires the 'Run commands' permission, since it may start the browser.",
         input: z.object({ url: required.describe("The URL to navigate to. A bare host like example.com is fine.") }),
         run: async ({ url }, scopes) => await answer(navigatePage(web(), url, scopes)),
     }),
@@ -114,7 +114,7 @@ const navigationTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_tabs",
         description:
-            "Every tab open in that browser, and which one these tools are acting on. Pass an id to `select` to switch. Reading the list needs 'See the screen'; switching needs 'Use the mouse and keyboard'.",
+            "Every tab open in that browser, and which one these tools are acting on. Pass an id to `select` to switch. On Intentic OS that is every tab the person has open, on every monitor, each marked as theirs or yours, and one is chosen here before anything is done in it. Reading the list needs 'See the screen'; switching needs 'Use the mouse and keyboard'.",
         input: z.object({ select: required.optional().describe("The id of the tab to switch to. Omit to just list them.") }),
         run: async ({ select }, scopes) => await answer(select === undefined ? listTabs(web(), scopes) : selectTab(web(), select, scopes)),
     }),
@@ -198,7 +198,7 @@ const renderTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_screenshot",
         description:
-            "A picture of the current page in that browser, or of one element of it (`selector`, e.g. \"canvas\"), as this device's GPU drew it: captured from the browser's own compositor, so a WebGL or WebGPU canvas shows what it really rendered (a black square on this GPU is a black square here). Only the agent's own tab, never the rest of the desktop; the tab is brought to the front first. Shrunk to what you read whole; a selector looks closer. Requires the 'See the screen' permission.",
+            "A picture of the current page in that browser, or of one element of it (`selector`, e.g. \"canvas\"), as this device's GPU drew it: captured from the browser's own compositor, so a WebGL or WebGPU canvas shows what it really rendered (a black square on this GPU is a black square here). Only the tab these tools are acting on, never the rest of the desktop; the tab is brought to the front first. Shrunk to what you read whole; a selector looks closer. Requires the 'See the screen' permission.",
         input: z.object({ selector: required.optional().describe('A CSS selector for one element to capture, e.g. "canvas" or "#game". Omit for the visible page.') }),
         run: async ({ selector }, scopes) => {
             const { said, png } = await screenshotPage(web(), selector, scopes);
@@ -208,7 +208,7 @@ const renderTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_console",
         description:
-            "What the current page logged (console.*), threw (uncaught errors and rejections, with stacks) and had the browser log about it (failed requests, WebGL and WebGPU warnings), since these tools attached to its tab, oldest first. Where a page that renders wrong usually says why. Requires the 'See the screen' permission.",
+            "What the current page logged (console.*), threw (uncaught errors and rejections, with stacks; in Intentic Browser only where, not what) and had the browser log about it (failed requests, WebGL and WebGPU warnings), since these tools attached to its tab, oldest first. Where a page that renders wrong usually says why. Requires the 'See the screen' permission.",
         input: z.object({
             limit: z.number().int().min(1).max(1000).default(DEFAULT_CONSOLE_LIMIT).describe(`The newest this many messages. Default ${DEFAULT_CONSOLE_LIMIT}.`),
             errorsOnly: z.boolean().default(false).describe("Only errors and warnings. Default false."),
@@ -218,7 +218,7 @@ const renderTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_evaluate",
         description:
-            "Run a JavaScript expression in the current page and get its value back as JSON; a promise is awaited. Stopped at `timeoutMs`. A DOM node or a function does not serialise: return the properties you need instead. For reading what a page's own state says (a game's scene, its loaded flag, a WebGPU device's limits); it can do anything the page can, so it needs the 'Use the mouse and keyboard' permission.",
+            "Run a JavaScript expression in the current page and get its value back as JSON; a promise is awaited. Stopped at `timeoutMs`. A DOM node or a function does not serialise: return the properties you need instead. For reading what a page's own state says (a game's scene, its loaded flag, a WebGPU device's limits); it can do anything the page can, so it needs the 'Use the mouse and keyboard' permission. On Intentic OS it runs only in a page of that computer (localhost): every other is signed in as the person.",
         input: z.object({
             expression: required.describe('A JavaScript expression, e.g. "document.title" or "(async () => (await navigator.gpu.requestAdapter()).limits.maxTextureDimension2D)()".'),
             timeoutMs: z.number().int().min(1000).max(120_000).default(10_000).describe("How long it may run. Default 10000, at most 120000."),
@@ -228,7 +228,7 @@ const renderTools = (web: () => Browser): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "browser_frames",
         description:
-            "Measure how the current page really renders on this device's GPU: time `count` animation frames and answer the median, p95 and worst frame times with their fps, the hitches, and which GPU drew them (the WebGPU adapter and the WebGL renderer, so a software fallback shows). `until` waits for a condition first (\"window.game?.ready\"), polled once a frame for up to `waitMs`. The tab is brought to the front: a hidden tab draws nothing. Requires 'See the screen', and 'Use the mouse and keyboard' too when you pass `until`, which runs your expression in the page.",
+            "Measure how the current page really renders on this device's GPU: time `count` animation frames and answer the median, p95 and worst frame times with their fps, the hitches, and which GPU drew them (the WebGPU adapter and the WebGL renderer, so a software fallback shows). `until` waits for a condition first (\"window.game?.ready\"), polled once a frame for up to `waitMs`. The tab is brought to the front: a hidden tab draws nothing. Requires 'See the screen', and 'Use the mouse and keyboard' too when you pass `until`, which runs your expression in the page (on Intentic OS a localhost page only).",
         input: z.object({
             count: z.number().int().min(10).max(1000).default(DEFAULT_FRAMES).describe(`Frames to time. Default ${DEFAULT_FRAMES}; the timing stops after a minute regardless.`),
             until: required.optional().describe("A JavaScript expression that is true once the page is ready to measure. Omit to measure at once."),

@@ -19,6 +19,7 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         },
         .Bar => ic.os.bar.run()?,
         .Watch { json } => ic.os.watch.run(json)?,
+        .Hands => ic.os.hands.run()?,
         .Lock(lock) => match lock {
             .Status { json } => ic.os.lock.status(json)?,
             .SetPin => ic.os.lock.set_pin()?,

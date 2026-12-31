@@ -1,8 +1,8 @@
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
-import { FrameLog } from "./frames.js";
+import { FrameLog, shoot } from "./frames.js";
 import { screenTools } from "./screen-tools.js";
-import { type SettleDeps, settle, type SettleTiming, waitForScreenToSettle } from "./settle.js";
+import { pictureOnceSettled, type SettleDeps, type SettleTiming, waitForScreenToSettle } from "./settle.js";
 import type { ChangeWatch, Desktop } from "./types.js";
 import { ElementRefs } from "./view.js";
 
@@ -59,24 +59,45 @@ test("a slow read (adb) with no quiet window: two equal reads in a row, and no r
     expect(capped).toEqual({ outcome: "unchanged", elapsed: 600, reads: 3 });
 });
 
-test("settle trusts an active ChangeWatch without polling screenshots", async () => {
-    let captures = 0;
+// A desktop that says itself when something is drawn: what each wait on it answers, and the shade it shows after that.
+const saying = (...turns: readonly (readonly [Awaited<ReturnType<ChangeWatch["wait"]>>, number])[]) => {
+    let shade = 1;
+    let pictures = 0;
+    const waits: number[] = [];
     const screen = unstubbed<Desktop>("desktop", {
-        capture: async () => {
-            captures += 1;
-            return Buffer.alloc(0);
+        capturePixels: async () => {
+            pictures += 1;
+            return { width: 10, height: 10, data: new Uint8Array(10 * 10 * 3).fill(shade) };
         },
     });
     const watch: ChangeWatch = {
         wait: async (maxMs, quietMs) => {
-            expect(maxMs).toBe(1_500);
             expect(quietMs).toBe(80);
-            return "settled";
+            const [outcome, after] = turns[waits.length] ?? ["unchanged", shade];
+            waits.push(maxMs);
+            shade = after;
+            return outcome;
         },
         close: () => undefined,
     };
-    expect(await settle(screen, new FrameLog(), undefined, watch)).toBe("settled");
-    expect(captures).toBe(0);
+    return { screen, watch, waits, pictures: () => pictures };
+};
+
+test("the screen's own word ends the wait with one picture, and what was drawn without changing a pixel does not", async () => {
+    const shown = async ({ screen, watch }: ReturnType<typeof saying>) => {
+        const log = new FrameLog();
+        await shoot(screen, log);
+        return (await pictureOnceSettled(screen, log, undefined, watch))?.shown.data[0];
+    };
+    const plain = saying(["settled", 2]);
+    expect([await shown(plain), plain.pictures(), plain.waits]).toEqual([2, 2, [1_500]]);
+    // The pointer's shape changed first (the same picture), and the menu opened after it.
+    const late = saying(["settled", 1], ["settled", 2]);
+    expect([await shown(late), late.waits]).toEqual([2, [1_500, 700]]);
+    const nothing = saying(["settled", 1], ["unchanged", 1]);
+    expect([await shown(nothing), nothing.waits.length]).toEqual([1, 2]);
+    // A watch that broke says nothing, and the caller looks for itself.
+    expect(await shown(saying([undefined, 2]))).toBeUndefined();
 });
 
 test("screenTools arms watchChanges before the action, waits on it, and closes it even on error", async () => {
@@ -108,4 +129,7 @@ test("screenTools arms watchChanges before the action, waits on it, and closes i
     const parts = z.object({ content: z.array(z.object({ type: z.string() })) }).parse(unchanged).content;
     // Unchanged confirming look answers in text only, skipping PNG encoding.
     expect(parts.map((part) => part.type)).toEqual(["text"]);
+    // A wait has done nothing the screen could still be answering, so it only looks.
+    await tools.pointer.run({ action: "wait", ms: 1 }, undefined);
+    expect(order).toHaveLength(4);
 });

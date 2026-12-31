@@ -6,7 +6,7 @@ Use the browser built into the desktop app and Intentic OS to keep websites, wor
 
 On Intentic OS it is the whole screen; you can [back it up](browser-backup.md).
 
-Press **+** to open anything. On Intentic OS, pin folders from Files. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
+Press **+** to open anything. Drag a tab out for a window, or onto another for up to three together. See [two accounts on one site](browser-accounts.md).
 
 The address bar finds open tabs, does sums (`18% of 240`) and runs commands.
 
@@ -16,13 +16,13 @@ Over games, apps and pinned sites the bar folds into the tab; press it to open.
 
 An unseen tab sleeps after an hour, or when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
 
-On Intentic OS, the bar shows what plays, in red once it breaks off.
+On Intentic OS, the bar shows what plays.
 
 On Linux and Intentic OS, it names a hidden tab that slows the computer, and a video you leave goes on in a small window.
 
 ## Read, download and control a site
 
-**Reading view** draws an article without the site's code. Its links send no cookies.
+**Reading view** draws an article without the site's code.
 
 The **translate** sign puts a page into your language on this computer, after one 25 MB download a language.
 
@@ -37,6 +37,8 @@ Right-click ▸ **Hide this on this site** removes what you click; the shield re
 ![A sandbox agent reaches a website only through your site permission.](intentic-browser/agents.svg)
 
 Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** per site. Agents work in their own tabs, never private windows or Intentic's pages.
+
+On Intentic OS, agents allowed on its screen also work in your own tabs, on every site not set to **Off**.
 
 Payments, passwords, deletion and moving a sign-in ask you. **Pause** stops every agent; **Activity** lists their work.
 

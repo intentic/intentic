@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
-import { fakeTools, stubWayland } from "../fake-tools.testing.js";
+import { SETTLES, stubEnv, unstubAllEnvs, waitFor } from "@intentic/testing/bun";
+import { fakeSway, fakeTools, stubWayland } from "../fake-tools.testing.js";
 import { linuxApps } from "./apps-linux.js";
 
 /* The clipboard tools' exit status is the answer: a wl-copy that could not reach the compositor reported success. */
@@ -26,4 +27,48 @@ test("a clipboard tool that leaves a copy of itself serving the text answers at 
     const dir = withWlCopy(`cat >/dev/null; (sleep 5; touch "$(dirname "$0")/child-ended") & exit 0`);
     await linuxApps.writeClipboard("text");
     expect(existsSync(join(dir, "child-ended"))).toBe(false);
+});
+
+/* Intentic OS: sway, no xdg-open, and the app its screen is. */
+const onIntenticOs = (): ((expected: number) => Promise<string[]>) => {
+    const dir = fakeTools({ "intentic-desktop": `echo "$*" >> "$(dirname "$0")/calls"`, which: `[ -x "$(dirname "$0")/$1" ]` });
+    // Only the fakes: this machine may have an xdg-open. `sh` and `dirname` are found by their full paths' links.
+    for (const tool of ["dirname"]) {
+        writeFileSync(join(dir, tool), `#!/bin/sh\nexec ${Bun.which(tool)} "$@"\n`, { mode: 0o755 });
+    }
+    stubEnv("PATH", dir);
+    return async (expected) =>
+        await waitFor(async () => {
+            const lines = (await readFile(join(dir, "calls"), "utf8")).trim().split("\n");
+            expect(lines).toHaveLength(expected);
+            return lines;
+        }, SETTLES);
+};
+
+test("with no xdg-open but Intentic's app, a page is a tab of its browser and a file its own page", async () => {
+    const calls = onIntenticOs();
+    await linuxApps.launch("https://music.example/watch?v=1&list=2");
+    await calls(1);
+    await linuxApps.launch("www.example.com");
+    await calls(2);
+    await linuxApps.launch(import.meta.path);
+    expect(await calls(3)).toEqual(["--browser https://music.example/watch?v=1&list=2", "--browser https://www.example.com", import.meta.path]);
+    await expect(linuxApps.launch("mailto:someone@example.com")).rejects.toThrow('Nothing on this device opens "mailto:someone@example.com"');
+});
+
+test("sway's windows are listed in pixels of the picture, and one is focused by its own number alone", async () => {
+    const sway = await fakeSway(
+        [
+            { name: "HDMI-A-1", active: true, rect: { x: 0, y: 0, width: 1920, height: 1080 }, current_mode: { width: 3840, height: 2160 } },
+            { name: "eDP-1", active: true, rect: { x: 1920, y: 0, width: 1920, height: 1080 }, current_mode: { width: 1920, height: 1080 } },
+        ],
+        { id: 1, nodes: [{ id: 9, name: "Intentic Browser 2", app_id: "intentic-browser", rect: { x: 1920, y: 0, width: 1920, height: 1080 }, focused: true, nodes: [] }] },
+    );
+    expect(await linuxApps.windows()).toEqual([
+        { id: "9", title: "Intentic Browser 2", app: "intentic-browser", bounds: { x: 3840, y: 0, width: 3840, height: 2160 }, focused: true },
+    ]);
+    await linuxApps.focusWindow("9");
+    expect(sway.trips).toEqual([["[con_id=9] focus"]]);
+    await expect(linuxApps.focusWindow("9] exec xterm; [con_id=9")).rejects.toThrow("is not a window id");
+    sway.close();
 });

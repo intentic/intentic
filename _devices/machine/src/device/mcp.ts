@@ -3,6 +3,7 @@ import { browser } from "@intentic/browser";
 import { desktop } from "@intentic/desktop-automation";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { SandboxResourcesAskFieldsSchema, SandboxShapeWhenSchema } from "@intentic/sandbox-contract/schemas/devices";
+import { icOsHandsArgs, INTENTIC_OS_SHELL_APPS } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { createMcpServer, type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { auditDetail } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { z } from "zod";
@@ -14,6 +15,8 @@ import { describeText } from "./tools/describe.js";
 import { deviceLogsTool } from "./tools/logs/logs-tool.js";
 import { editTextFile, listDirectory, readTextFile, trashFile, writeTextFile } from "./tools/files.js";
 import { openTarget } from "./tools/apps.js";
+import { icPath } from "./tools/ic-binary.js";
+import { inPersonsBrowser, listedInBrowser, personsBrowser } from "./tools/browser/persons-browser.js";
 import { browserTools } from "./tools/browser/tools.js";
 import {
     createAndroid,
@@ -67,13 +70,21 @@ const callerSandbox = (): string => calling.getStore()?.sandboxUrl ?? "local";
 let webHandle: ReturnType<typeof browser> | undefined;
 const web = (): ReturnType<typeof browser> => {
     assertDesktop();
-    return (webHandle ??= browser());
+    return (webHandle ??= persons === undefined ? browser() : inPersonsBrowser(browser({ reach: persons }), persons, callerSandbox));
 };
+
+// On Intentic OS the browser is the person's own, Intentic Browser, which keeps a list of what agents did in it.
+const persons = personsBrowser();
+const pageTools = persons === undefined ? browserTools(web) : listedInBrowser(browserTools(web), web, persons, callerSandbox);
 
 // The desktop every screen, window, clipboard and input tool works on; refused while nobody has signed in (session.ts).
 const screenOf = (): ReturnType<typeof desktop> => {
     assertDesktop();
-    return desktop({ remoteDesktopTokenFile: remoteDesktopTokenPath });
+    return desktop({
+        remoteDesktopTokenFile: remoteDesktopTokenPath,
+        hands: [icPath(), ...icOsHandsArgs()],
+        ...(persons === undefined ? {} : { shell: { apps: INTENTIC_OS_SHELL_APPS, read: persons.shell } }),
+    });
 };
 
 const screen = deviceScreen(screenOf);
@@ -264,7 +275,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
         ...screen.clipboard,
     }),
     // browser_open … browser_frames: the agent's own browser on this device, by element and by what its GPU drew (tools/browser/tools.ts).
-    ...browserTools(web),
+    ...pageTools,
     deviceTool({
         name: "device",
         description:
@@ -280,13 +291,13 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "ui_elements",
         description:
-            "The controls of a window, read from its accessibility tree: each button, field, checkbox, menu item and link with its role, name, value and a ref like kd12. Clicking by ref is exact where a coordinate read off a shrunk screenshot is a guess, and ui_act works on a window in the background without moving the mouse, so prefer refs to coordinates; screenshot with `marks` shows the same refs on the image. Defaults to the focused window. Big windows list their first controls; pass `query` to find one by name or value. On Windows through UI Automation; on Linux and macOS through cua-driver: the sandbox desktop has it; on a device the owner installs the version Intentic pins with `intentic-machine cua-driver install`, and until then it is refused saying so, so use screenshot coordinates there. Requires the 'See the screen' permission.",
+            "The controls of a window, read from its accessibility tree: each button, field, checkbox, menu item and link with its role, name, value and a ref like kd12. Clicking by ref is exact where a coordinate read off a shrunk screenshot is a guess, and ui_act works on a window in the background without moving the mouse, so prefer refs to coordinates; screenshot with `marks` shows the same refs on the image. Defaults to the focused window. Big windows list their first controls; pass `query` to find one by name or value. On Windows through UI Automation; on Intentic OS from Intentic Browser, which draws the screen: its tabs, launcher and settings, each web page one element whose content browser_snapshot reads; on Linux and macOS otherwise through cua-driver: the sandbox desktop has it; on a device the owner installs the version Intentic pins with `intentic-machine cua-driver install`, and until then it is refused saying so, so use screenshot coordinates there. Requires the 'See the screen' permission.",
         ...screen.ui_elements,
     }),
     deviceTool({
         name: "ui_act",
         description:
-            "Act on an element from ui_elements or a marked screenshot without the pointer: invoke (press a button, follow a link), set_value (replace a field's text), toggle (a checkbox), expand/collapse (a menu, tree item or combo box), select (a list or tab item), or focus. Works on a background window and leaves the mouse where the user has it. An element offers only the actions ui_elements lists beside it. Answers with a fresh screenshot. Requires the 'Use the mouse and keyboard' permission.",
+            "Act on an element from ui_elements or a marked screenshot without the pointer: invoke (press a button, follow a link), set_value (replace a field's text), toggle (a checkbox), expand/collapse (a menu, tree item or combo box), select (a list or tab item), or focus. Works on a background window and leaves the mouse where the user has it, except on Intentic OS, where it is pressed on the screen with its window in front. An element offers only the actions ui_elements lists beside it. Answers with a fresh screenshot. Requires the 'Use the mouse and keyboard' permission.",
         ...screen.ui_act,
     }),
     // An Android phone attached to this machine through adb (USB or wireless debugging), driven like the desktop.

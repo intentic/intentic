@@ -1,0 +1,108 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
+import { fakeSway, fakeTools, stubWayland } from "../fake-tools.testing.js";
+import { desktop } from "../index.js";
+import { FrameLog, shoot } from "../frames.js";
+import { closeHands } from "./hands.js";
+import { closeRemoteDesktops } from "./portal.js";
+
+/* The helper that stays, played by a script that writes down what it is asked and answers as `ic os hands` does: which
+   of a desktop's methods go to it, in what terms, and what is done where it does not run. */
+
+const HELPER = `
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const said = (answer) => process.stdout.write(JSON.stringify(answer) + "\\n");
+said({ ready: true, speaks: 1 });
+// allow(timing-hazards): the loop hears one request after another; its one pause parts a picture in two, as a pipe does
+for await (const line of createInterface({ input: process.stdin })) {
+    const { id, ...asked } = JSON.parse(line);
+    appendFileSync(process.env.ASKED, JSON.stringify(asked) + "\\n");
+    if (asked.do === "look") {
+        const [width, height] = asked.to;
+        const picture = Buffer.alloc(width * height * 3, 7);
+        process.stdout.write(JSON.stringify({ id, width, height, bytes: picture.length }) + "\\n");
+        process.stdout.write(picture.subarray(0, 1000));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        process.stdout.write(picture.subarray(1000));
+    } else if (asked.do === "keys" && asked.keys.some(([code]) => code === 1)) {
+        said({ id, error: "the compositor took the keyboard away" });
+    } else {
+        said({ id, ...(asked.do === "settle" ? { outcome: "settled" } : {}) });
+    }
+}
+`;
+
+const OUTPUTS = [
+    { name: "HDMI-A-1", active: true, rect: { x: 0, y: 0, width: 1920, height: 1080 }, current_mode: { width: 3840, height: 2160 } },
+    { name: "eDP-1", active: true, rect: { x: 1920, y: 0, width: 1920, height: 1080 }, current_mode: { width: 1920, height: 1080 } },
+];
+
+const withHelper = async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hands-"));
+    writeFileSync(join(dir, "helper.mjs"), HELPER);
+    writeFileSync(join(dir, "asked"), "");
+    stubEnv("ASKED", join(dir, "asked"));
+    const sway = await fakeSway(OUTPUTS);
+    const asked = async (): Promise<Record<string, unknown>[]> =>
+        (await readFile(join(dir, "asked"), "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as Record<string, unknown>);
+    return { screen: desktop({ hands: [process.execPath, join(dir, "helper.mjs")] }), asked, sway };
+};
+
+beforeEach(() => stubWayland("sway"));
+afterEach(() => {
+    closeHands();
+    closeRemoteDesktops();
+    unstubAllEnvs();
+});
+
+test("the pointer, the keys and a look go to the helper, in pixels of the whole picture", async () => {
+    const { screen, asked, sway } = await withHelper();
+    await screen.click({ x: 5000, y: 100 }, "left");
+    await screen.scroll({ x: 10, y: 20 }, "up", 3);
+    await screen.type("ab");
+    await screen.type("c");
+    const shot = await shoot(screen, new FrameLog(), { x: 3840, y: 0, width: 3840, height: 2160 });
+    expect([shot.frame.width, shot.frame.height, shot.png.length > 0]).toEqual([1429, 804, true]);
+    const [click, scroll, keymap, keys, more, look] = await asked();
+    expect(click).toEqual({ do: "pointer", size: [7680, 2160], acts: [["move", 5000, 100], ["press", 272], ["release", 272]] });
+    expect(scroll?.["acts"]).toEqual([["move", 10, 20], ["wheel", 0, -3]]);
+    expect(keymap?.["do"]).toBe("keymap");
+    expect(keys).toEqual({ do: "keys", keys: [[30, 1, 0], [30, 0, 0], [48, 1, 0], [48, 0, 0]] });
+    // The same layout is not handed over twice.
+    expect(more?.["do"]).toBe("keys");
+    expect(look).toEqual({ do: "look", scale: 2, region: [3840, 0, 3840, 2160], to: [1429, 804] });
+    // Nothing went through sway's own pointer.
+    expect(sway.trips).toEqual([]);
+    sway.close();
+});
+
+test("what the helper refuses is said in its words, and it goes on", async () => {
+    const { screen, asked, sway } = await withHelper();
+    await expect(screen.key("Escape")).rejects.toThrow("the compositor took the keyboard away");
+    await screen.key("Return");
+    const watch = await screen.watchChanges?.();
+    expect(await watch?.wait(1_500, 80)).toBe("settled");
+    // It hears on, so a second wait answers for what is drawn from now on.
+    expect((await asked()).slice(-3).map(({ do: what }) => what)).toEqual(["arm", "settle", "arm"]);
+    expect((await asked()).at(-2)).toEqual({ do: "settle", quietMs: 80, noneMs: 700, movingMs: 300 });
+    sway.close();
+});
+
+test("where the helper does not start, sway moves the pointer, and typing says why nothing can", async () => {
+    const sway = await fakeSway(OUTPUTS);
+    const dir = fakeTools({ ic: `echo "ic: unrecognized subcommand 'hands'" >&2; exit 2` });
+    stubEnv("PATH", `${dir}:/usr/bin:/bin`);
+    const screen = desktop({ hands: [join(dir, "ic"), "os", "hands"] });
+    await screen.click({ x: 0, y: 0 }, "left");
+    expect(sway.trips).toHaveLength(1);
+    expect(await screen.look?.(undefined, (size) => size)).toBeUndefined();
+    await expect(screen.type("hi")).rejects.toThrow("unrecognized subcommand 'hands'");
+    sway.close();
+});

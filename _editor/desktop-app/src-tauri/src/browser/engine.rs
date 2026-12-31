@@ -19,6 +19,7 @@
 //! - calls.rs: the app's commands, as that page calls them.
 //! - usage.rs: what each page uses, for the system's telemetry on Intentic OS.
 
+pub mod by_device;
 pub(crate) mod calls;
 pub mod container;
 pub mod dangers;

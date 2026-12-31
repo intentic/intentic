@@ -1,0 +1,191 @@
+/// What the hands are asked, read off a line and held to what they can do. A request that is not one is refused in words
+/// before any of it is done.
+namespace ic.os.hands
+
+/// A key going down or up, by its number in Linux's list, with the modifiers held in it.
+@derive(Copy, Eq, Show)
+struct Stroke { key: u32, down: bool, mask: u32 }
+
+/// One thing the pointer does.
+@derive(Copy, Eq, Show)
+enum Act {
+    /// To this pixel of the picture the request gives the size of.
+    Move { x: u32, y: u32 },
+    Press(u32),
+    Release(u32),
+    /// This many notches: down or right, and up or left below zero.
+    Wheel { sideways: bool, notches: i32 },
+    /// Nothing, for this many milliseconds.
+    Rest(u64),
+}
+
+/// A region of the picture of the whole layout, at `scale` pixels to each of sway's units.
+@derive(Copy, Eq, Show)
+struct Scene { scale: f64, x: u64, y: u64, width: u64, height: u64 }
+
+@derive(Eq, Show)
+enum Ask {
+    Keymap { text: str },
+    Keys { strokes: Vec<Stroke> },
+    Pointer { width: u32, height: u32, acts: Vec<Act> },
+    Look { scene: Scene, width: u64, height: u64 },
+    Arm { scene: Scene },
+    /// In nanoseconds, as the clock counts.
+    Settle { quiet: u64, none: u64, moving: u64 },
+}
+
+/// A line's number, `.None` for one that has none, and what it asks or why that is refused.
+@derive(Eq, Show)
+struct Request { id: Option<i64>, ask: Result<Ask, str> }
+
+/// The longest side of an answer, and the most pixels in one: two screens of 7680×4320 at their full size.
+const SIDE_MOST: i64 = 16_384
+const PIXELS_MOST: u64 = 1 << 26
+/// The furthest a region may reach: the picture may be wider than any answer.
+const PLACE_MOST: i64 = 65_535
+const SCALE_MOST: f64 = 16.0
+/// A line of this many fits in what is read of one ([[ic.os.events.Events.input]]).
+const KEYS_MOST: u64 = 50_000
+const KEY_MOST: i64 = 0x2ff
+const ACTS_MOST: u64 = 1000
+const NOTCHES_MOST: i64 = 50
+/// The mouse's buttons in Linux's list.
+const BUTTONS: (i64, i64) = (0x110, 0x117)
+/// The longest one rest, and all of a request's.
+const REST_MOST: i64 = 100
+const RESTS_MOST: u64 = 2000
+/// The longest a settling may be waited for.
+const WAIT_MOST: i64 = 60_000
+
+fn read(line: str) -> Request {
+    let asked = try { jsonx.decode<std.json.Value>(line)? } catch {
+        e => return Request { id: .None, ask: .Err("not a request: ${e.reason()}") },
+    }
+    let id = ic.json.integer(asked, "/id")
+    if id is .None { return Request { id, ask: .Err("a request carries `id`, a whole number.") } }
+    let ask = match (try ask_of(asked)) { .Ok(ask) => Result<Ask, str>.Ok(ask.clone()), .Err(e) => Result<Ask, str>.Err(e.said.clone()) }
+    Request { id, ask }
+}
+
+priv fn ask_of(asked: std.json.Value) -> Ask fails { ic.Fail } {
+    match ic.json.text(asked, "/do") ?? "" {
+        "keymap" => {
+            let text = ic.json.text(asked, "/text") ?? ""
+            if text == "" || text.contains("\0") { fail wrong("text", "a keymap in XKB's words") }
+            .Keymap { text }
+        },
+        "keys" => .Keys { strokes: strokes_of(asked)? },
+        "pointer" => {
+            let size = whole_all(asked, "size", 2, 1, PLACE_MOST)?
+            let (width, height) = (size[0].to_u32(), size[1].to_u32())
+            .Pointer { width, height, acts: acts_of(asked, width, height)? }
+        },
+        "look" => {
+            let scene = scene_of(asked)?
+            let to = whole_all(asked, "to", 2, 1, SIDE_MOST)?
+            let (width, height) = (to[0].to_u64(), to[1].to_u64())
+            if width > scene.width || height > scene.height { fail ic.Fail { said: "`to` is larger than `region`; a picture is only made smaller." } }
+            if width * height > PIXELS_MOST { fail ic.Fail { said: "`to` is more than $PIXELS_MOST pixels." } }
+            .Look { scene, width, height }
+        },
+        "arm" => .Arm { scene: scene_of(asked)? },
+        "settle" => .Settle {
+            quiet: wait_of(asked, "quietMs")?,
+            none: wait_of(asked, "noneMs")?,
+            moving: wait_of(asked, "movingMs")?,
+        },
+        other => fail ic.Fail {
+            said: "`do` is ${ic.sandbox.backup_repo.quoted(other)}; this ic knows keymap, keys, pointer, look, arm and settle.",
+        },
+    }
+}
+
+priv fn wrong(field: str, what: str) -> ic.Fail { ic.Fail { said: "`$field` is not $what." } }
+
+/// The whole number `value` when it is one from `lo` to `hi`.
+priv fn whole(value: std.json.Value, lo: i64, hi: i64) -> Option<i64> {
+    let number = value.as_i64()?
+    if number < lo || number > hi { .None } else { .Some(number) }
+}
+
+/// The list of `count` whole numbers at `field`, each from `lo` to `hi`.
+priv fn whole_all(asked: std.json.Value, field: str, count: u64, lo: i64, hi: i64) -> Vec<i64> fails { ic.Fail } {
+    let all: Vec<i64> = []
+    let given = ic.json.list(asked, "/$field")
+    for value in given { if whole(value, lo, hi) is .Some(number) { all.push(number) } }
+    if given.len() != count || all.len() != count { fail wrong(field, "$count whole numbers from $lo to $hi") }
+    all
+}
+
+priv fn wait_of(asked: std.json.Value, field: str) -> u64 fails { ic.Fail } {
+    let given = ic.json.integer(asked, "/$field") ?? -1
+    if given < 0 || given > WAIT_MOST { fail wrong(field, "a number of milliseconds up to $WAIT_MOST") }
+    given.to_u64() * 1_000_000
+}
+
+priv fn scene_of(asked: std.json.Value) -> Scene fails { ic.Fail } {
+    let scale = ic.json.number(asked, "/scale") ?? 0.0
+    if !(scale > 0.0 && scale <= SCALE_MOST) { fail wrong("scale", "a number above 0, up to $SCALE_MOST") }
+    let place = whole_all(asked, "region", 4, 0, PLACE_MOST)?
+    if place[2] == 0 || place[3] == 0 { fail ic.Fail { said: "`region` is empty." } }
+    Scene { scale, x: place[0].to_u64(), y: place[1].to_u64(), width: place[2].to_u64(), height: place[3].to_u64() }
+}
+
+priv fn strokes_of(asked: std.json.Value) -> Vec<Stroke> fails { ic.Fail } {
+    let given = ic.json.find(asked, "/keys")
+    let .Some(.List { items }) = given else { fail wrong("keys", "a list") }
+    if items.len() > KEYS_MOST { fail ic.Fail { said: "`keys` is more than $KEYS_MOST at once; send the rest in another request." } }
+    let all = Vec.with_capacity<Stroke>(items.len())
+    for i in 0..items.len() {
+        let .Some(stroke) = stroke_of(items.get(i)) else {
+            fail ic.Fail { said: "`keys` has ${jsonx.encode(items.get(i))} at $i; each is [key up to $KEY_MOST, 1 down or 0 up, modifiers up to 255]." }
+        }
+        all.push(stroke)
+    }
+    all
+}
+
+priv fn stroke_of(value: std.json.Value) -> Option<Stroke> {
+    let .List { items } = value else { return .None }
+    if items.len() != 3 { return .None }
+    let (key, down, mask) = (whole(items.get(0), 1, KEY_MOST)?, whole(items.get(1), 0, 1)?, whole(items.get(2), 0, 255)?)
+    .Some(Stroke { key: key.to_u32(), down: down == 1, mask: mask.to_u32() })
+}
+
+priv fn acts_of(asked: std.json.Value, width: u32, height: u32) -> Vec<Act> fails { ic.Fail } {
+    let given = ic.json.find(asked, "/acts")
+    let .Some(.List { items }) = given else { fail wrong("acts", "a list") }
+    if items.len() > ACTS_MOST { fail ic.Fail { said: "`acts` is more than $ACTS_MOST at once; send the rest in another request." } }
+    let all: Vec<Act> = []
+    let rests: u64 = 0
+    for i in 0..items.len() {
+        let .Some(act) = act_of(items.get(i), width.to_i64(), height.to_i64()) else {
+            fail ic.Fail {
+                said: "`acts` has ${jsonx.encode(items.get(i))} at $i; each is [\"move\", x, y] inside `size`, [\"press\" or \"release\", a button from ${BUTTONS.0} to ${BUTTONS.1}], [\"wheel\", 0 down or 1 right, notches up to $NOTCHES_MOST either way] or [\"rest\", milliseconds up to $REST_MOST].",
+            }
+        }
+        if act is .Rest(ms) { rests += ms }
+        all.push(act)
+    }
+    if rests > RESTS_MOST { fail ic.Fail { said: "`acts` rests for more than $RESTS_MOST ms in all." } }
+    all
+}
+
+priv fn act_of(value: std.json.Value, width: i64, height: i64) -> Option<Act> {
+    let .List { items } = value else { return .None }
+    if items.len() < 2 { return .None }
+    let name = items.get(0).as_str()?
+    let two = name == "move" || name == "wheel"
+    if items.len() != if two { 3 } else { 2 } { return .None }
+    match name {
+        "move" => .Some(.Move { x: whole(items.get(1), 0, width - 1)?.to_u32(), y: whole(items.get(2), 0, height - 1)?.to_u32() }),
+        "press" => .Some(.Press(whole(items.get(1), BUTTONS.0, BUTTONS.1)?.to_u32())),
+        "release" => .Some(.Release(whole(items.get(1), BUTTONS.0, BUTTONS.1)?.to_u32())),
+        "wheel" => .Some(.Wheel {
+            sideways: whole(items.get(1), 0, 1)? == 1,
+            notches: whole(items.get(2), -NOTCHES_MOST, NOTCHES_MOST)?.to_i32(),
+        }),
+        "rest" => .Some(.Rest(whole(items.get(1), 0, REST_MOST)?.to_u64())),
+        _ => .None,
+    }
+}

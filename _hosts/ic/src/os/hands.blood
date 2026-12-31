@@ -1,0 +1,154 @@
+/// `ic os hands`: THE HANDS AND EYES THE MACHINE AGENT HAS ON THIS SCREEN. sway lets a program type, point and look, but
+/// only over Wayland and with open files handed across, which the agent's own runtime cannot do, and a program started for
+/// each of these takes longer than the thing itself. So it starts this one, once, and speaks to it in lines.
+///
+/// It says `{"ready":true,"speaks":1}`, then answers each request, a line of JSON with an `id` and a `do`, in the order
+/// they come and with the same `id`. What it cannot do is answered `{"id":N,"error":"<words>"}`, and the next is answered as
+/// before; a line with no `id` is answered with `null` for one. It ends with its standard input, and fails when sway ends.
+///
+/// - `keymap` `text`: the layout of its keyboard, in XKB's words. A later one takes the place of an earlier.
+/// - `keys` `keys`: `[key, 1 down or 0 up, modifiers]` each, by Linux's numbers and XKB's mask. No modifier outlasts it.
+/// - `pointer` `size` `acts`: `["move", x, y]`, `["press", button]`, `["release", button]`, `["wheel", 0 down or 1 right,
+///   notches]`, `["rest", ms]`; places are pixels of a picture of the whole layout that is `size` large.
+/// - `look` `scale` `region` `to`: `{"id":N,"width":W,"height":H,"bytes":B}`, and after that line B bytes, three a pixel, red
+///   first, row by row. The picture is of the whole layout, `scale` pixels to each of sway's units, as grim makes it;
+///   `region` is `[x, y, width, height]` in it and `to` the size to answer it in, no larger.
+/// - `arm` `scale` `region`: from now on, what changes there counts.
+/// - `settle` `quietMs` `noneMs` `movingMs`: `{"id":N,"outcome":…}`: `settled` once something changed and then nothing for
+///   `quietMs`, `unchanged` when nothing did within `noneMs` of the arming, `moving` when it goes on for `movingMs`. The last
+///   two are said no sooner than `quietMs` and `movingMs` after the question, for an action that took long.
+///
+/// `keymap`, `keys` and `pointer` are answered once sway has done them. What is still down when this program ends, or loses
+/// sway, is let go of.
+///
+/// `ic os` is refused elsewhere, and a desktop is all it is for; who may ask is the machine agent's to say. It is left out of
+/// the help: no person speaks these lines.
+namespace ic.os.hands
+
+/// The version of what is said here. A change to a line's shape is a new number.
+const SPEAKS: i64 = 1
+
+/// The sources in this program's hub.
+const ASKED: u32 = 1
+const SWAY: u32 = 2
+
+/// Runs until its standard input ends, or nobody reads its answers any more.
+pub fn run() needs { ic.os.events.Events, session.Session, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    serve()?
+}
+
+fn serve() needs { ic.os.events.Events, session.Session, std.sys.Clock, std.sys.Stdio } fails { ic.Fail } {
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let hands = begin()?
+    let ended = try listen(mut hub, mut hands)
+    hands.close(ended is .Err(_))
+    ended?
+}
+
+/// Answers what it is asked, and keeps up with what sway says in between.
+priv fn listen(mut hub: ic.os.events.Hub, mut hands: Hands)
+    needs { ic.os.events.Events, session.Session, std.sys.Clock, std.sys.Stdio } fails { ic.Fail }
+{
+    ic.os.events.Events.input(mut hub, ASKED)
+    ic.os.events.Events.readable(mut hub, SWAY, hands.link.raw())
+    // The layout its keyboard has, for the one that takes its place.
+    let layout = ""
+    let reads = said(ic.json.object([("ready", ic.json.bool(true)), ("speaks", std.json.Value.from_i64(SPEAKS))]), [])
+    while reads {
+        match ic.os.events.Events.next(mut hub, hands.patience(std.sys.Clock.now())) {
+            .Line { text, .. } => {
+                if text.trim() == "" { continue }
+                let request = read(text)
+                let answer = try { hands.answer(request.ask)? } catch {
+                    ic.Fail { said, .. } => refused(said),
+                    session.Gone { said } => {
+                        // The one thing it is known to end a connection over.
+                        let why = if request.ask is .Ok(.Keymap { .. }) { "sway cannot read this layout" } else { "Lost sway while doing it" }
+                        reads = told(request.id, refused("$why: $said."))
+                        hands.begin_again(mut hub, layout)?
+                        continue
+                    },
+                }
+                if request.ask is .Ok(.Keymap { text }) && answer.error is .None { layout = text }
+                reads = told(request.id, answer)
+                try { hands.send()? } catch { e => fail gone(e) }
+            },
+            .Ready { .. } => {
+                let _came = try { hands.hear(std.sys.Clock.now())? } catch { e => fail gone(e) }
+            },
+            .Late => try { hands.tire()? } catch { e => fail gone(e) },
+            .Ended { .. } | .Over => return,
+            _ => {},
+        }
+    }
+}
+
+/// Connects anew after sway ended the connection, which it also does over a layout it cannot read. When it is gone for good
+/// that fails, and this program ends.
+priv fn Hands.begin_again(mut hands: Hands, mut hub: ic.os.events.Hub, layout: str)
+    needs { ic.os.events.Events, session.Session, std.sys.Clock } fails { ic.Fail }
+{
+    let fresh = begin()?
+    ic.os.events.Events.forget(mut hub, hands.link.raw())
+    std.mem.replace(mut hands, move fresh).close(true)
+    ic.os.events.Events.readable(mut hub, SWAY, hands.link.raw())
+    if layout == "" { return }
+    try { hands.keymap(layout)? } catch {
+        ic.Fail { said, .. } => fail ic.Fail { said },
+        session.Gone { said } => fail gone(session.Gone { said }),
+    }
+}
+
+priv fn gone(why: session.Gone) -> ic.Fail { ic.Fail { said: "sway is gone: ${why.said}." } }
+
+/// What is said back to a request beside its number, and the picture that follows it.
+struct Answer {
+    fields: Vec<(str, std.json.Value)> = []
+    error: Option<str> = .None
+    picture: Vec<u8> = []
+}
+
+fn refused(why: str) -> Answer { Answer { error: .Some(why.clone()) } }
+
+/// Does what is asked.
+fn Hands.answer(mut hands: Hands, ask: Result<Ask, str>) -> Answer
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    let what = match ask {
+        .Ok(what) => what,
+        .Err(why) => return refused(why),
+    }
+    match what {
+        .Keymap { text } => hands.keymap(text)?,
+        .Keys { strokes } => hands.keys(strokes)?,
+        .Pointer { width, height, acts } => hands.point(width, height, acts)?,
+        .Look { scene, width, height } => {
+            let picture = hands.look(scene, width, height)?
+            return Answer {
+                fields: [("width", ic.json.num(width)), ("height", ic.json.num(height)), ("bytes", ic.json.num(picture.len()))],
+                picture,
+            }
+        },
+        .Arm { scene } => hands.arm(scene)?,
+        .Settle { quiet, none, moving } =>
+            return Answer { fields: [("outcome", ic.json.str(hands.settle(quiet, none, moving)?.word()))] },
+    }
+    Answer {}
+}
+
+priv fn told(id: Option<i64>, answer: Answer) -> bool needs { std.sys.Stdio } {
+    let fields: Vec<(str, std.json.Value)> = [("id", if id is .Some(number) { std.json.Value.from_i64(number) } else { .Null })]
+    if answer.error is .Some(why) { fields.push(("error", ic.json.str(why))) }
+    for field in answer.fields { fields.push(field.clone()) }
+    said(ic.json.object(fields), answer.picture)
+}
+
+/// One line out, and the bytes that follow it. False when nobody reads any more.
+priv fn said(line: std.json.Value, bytes: [u8]) -> bool needs { std.sys.Stdio } {
+    let out = std.bytes.of_str("${jsonx.encode(line)}\n")
+    out.push_bytes(bytes)
+    // allow(terminal-output): the answer to one request, on the pipe to the machine agent.
+    (try std.sys.Stdio.write_out(out)).is_ok()
+}

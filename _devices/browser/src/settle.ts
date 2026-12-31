@@ -7,10 +7,13 @@ import { sleep } from "@intentic/base/async";
 
 export const ACTION_SETTLE_MAX_MS = 500;
 export const OPEN_SETTLE_MAX_MS = 600;
+// How long a new tab may take to reach its address at all: until it does it shows an empty page, which is no answer.
+export const OPEN_ARRIVES_MAX_MS = 5000;
 // How long the DOM must go without a mutation to count as done reacting: a fetch's re-render lands well within it.
 const QUIET_MS = 100;
 // Between tries to reach a document that does not exist yet (mid-navigation, no context to evaluate in).
 const RETRY_MS = 50;
+const ARRIVED_RETRY_MS = 15;
 
 // Resolves "quiet" once the DOM has been still for QUIET_MS, or "left" at the cap when the page began navigating away
 // (beforeunload, or a cross-document navigate event), which a quiet old document must not be mistaken for being done.
@@ -54,6 +57,12 @@ const parsedScript = (capMs: number): string => `(function () {
   });
 })()`;
 
+// Answers once the tab has left the empty document it was made with, which has parsed already.
+const arrivedScript = (): string => `(function () {
+  if (location.href === 'about:blank') throw new Error('not there yet');
+  return true;
+})()`;
+
 export interface SettleClock {
     readonly now: () => number;
     readonly sleep: (ms: number) => Promise<void>;
@@ -70,15 +79,15 @@ const realClock: SettleClock = { now: Date.now, sleep: async (ms) => await sleep
 // Runs `script(remaining)` in the page until one answers, within `capMs`. A navigation destroys the document a script
 // runs in, which comes back as an error; the next try then runs in the new document, once it exists. The retry timer is
 // only for that gap, when there is no page to listen in.
-const untilAnswered = async (run: RunInPage, script: (remainingMs: number) => string, capMs: number, clock: SettleClock): Promise<PageAnswer> => {
+const untilAnswered = async (run: RunInPage, script: (remainingMs: number) => string, capMs: number, clock: SettleClock, retryMs = RETRY_MS): Promise<PageAnswer> => {
     const deadline = clock.now() + capMs;
-    // allow(product-polling): the retry while a navigation has left no document to listen in, RETRY_MS apart, bounded by the cap
+    // allow(product-polling): the retry while a navigation has left no document to listen in, a moment apart, bounded by the cap
     while (clock.now() < deadline) {
         try {
             return await run(script(Math.max(1, deadline - clock.now())));
         } catch {
             // the document went away mid-wait (a navigation); the loop tries its successor until the cap.
-            await clock.sleep(Math.min(RETRY_MS, Math.max(0, deadline - clock.now())));
+            await clock.sleep(Math.min(retryMs, Math.max(0, deadline - clock.now())));
         }
     }
     return undefined;
@@ -94,7 +103,10 @@ export const settleAfterAction = async (run: RunInPage, clock: SettleClock = rea
     await untilAnswered(run, parsedScript, deadline - clock.now(), clock);
 };
 
-// After opening a tab: its document parsing.
-export const settleAfterOpen = async (run: RunInPage, clock: SettleClock = realClock): Promise<void> => {
+// After opening a tab on `url`: the tab getting there, then its document parsing.
+export const settleAfterOpen = async (run: RunInPage, url: string | undefined, clock: SettleClock = realClock): Promise<void> => {
+    if (url !== undefined && url !== "about:blank") {
+        await untilAnswered(run, arrivedScript, OPEN_ARRIVES_MAX_MS, clock, ARRIVED_RETRY_MS);
+    }
     await untilAnswered(run, parsedScript, OPEN_SETTLE_MAX_MS, clock);
 };

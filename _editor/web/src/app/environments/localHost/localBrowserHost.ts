@@ -364,6 +364,9 @@ export interface LocalBrowserAgents {
     /** Each allowed site, by its origin, and by an account where it is signed in to with another one: `https://github.com #3
      *  Work`, which is no address (local/browser/agents/agentSites.ts). */
     readonly sites: Readonly<Record<string, `read` | `act`>>;
+    /** On Intentic OS, where this computer's own agents work on every site but those in `off`, by the same names. */
+    readonly device?: boolean;
+    readonly off?: readonly string[];
     readonly sandboxes: readonly LocalBrowserSandbox[];
     readonly asks: readonly LocalBrowserAsk[];
     readonly scripts: readonly LocalBrowserScript[];

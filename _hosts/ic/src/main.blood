@@ -34,6 +34,7 @@ pub fn main() -> u8 {
             ic.os.base.System.Live,
             ic.os.bus.Wire.Live,
             ic.os.events.Events.Live,
+            ic.os.hands.session.Session.Live,
             ic.os.kernel.Kernel.Live,
             ic.os.screen.pipes.Pipes.Live,
             ic.os.rest.idle.Idling.Live,

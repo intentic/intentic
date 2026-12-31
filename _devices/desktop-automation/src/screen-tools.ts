@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { describeInput, type InputCall, keyboardText, perform } from "./actions.js";
 import { actOnElement, assertActValue, assertWindowId, listElements } from "./elements.js";
-import { type FrameLog, type Shot, shoot, toImage } from "./frames.js";
+import { type FrameLog, keepPicture, type Shot, type ShotPixels, shoot, toImage } from "./frames.js";
 import { markedShot } from "./marks.js";
 import { encodePng } from "./png.js";
-import { DESKTOP_SETTLE, settle } from "./settle.js";
+import { pictureOnceSettled, settle } from "./settle.js";
 import type { ChangeWatch, Desktop, Rect } from "./types.js";
 import { describeDisplays, describeShot, type ElementRefs, frameName, pointingFor, regionFor, reshootPixels, reshootRegion, type ScreenshotTarget, viewFrame } from "./view.js";
 
@@ -88,7 +88,10 @@ interface ArmedWatch {
     readonly watch: ChangeWatch | undefined;
 }
 
-// Arms an event-driven change watch (e.g. X11 XDamage) for the region the confirming look will capture, right before
+// What came before a look that nothing was done for: there is no change to wait for.
+const NOTHING_DONE = "nothing done";
+
+// Arms an event-driven change watch (X11 XDamage, sway's own word on Intentic OS) for the region the confirming look will capture, right before
 // an action executes so a sub-millisecond paint is never missed. No-op when the caller cannot see the screen.
 const armWatch = async (screen: Desktop, log: FrameLog, unseen: string | undefined): Promise<ArmedWatch> => {
     // Check `in` before reading: unstubbed<Desktop> proxies return a throwing stub on any absent optional property.
@@ -100,18 +103,29 @@ const armWatch = async (screen: Desktop, log: FrameLog, unseen: string | undefin
     return { region, watch };
 };
 
+// The part of the screen the newest screenshot showed, once what was done to it has shown.
+const lookAfter = async (seat: ScreenSeat, { screen }: Opened, armed: ArmedWatch | typeof NOTHING_DONE | undefined): Promise<ShotPixels> => {
+    if (armed === NOTHING_DONE) {
+        return await reshootPixels(screen, seat.frames);
+    }
+    const picture = armed?.watch === undefined ? undefined : await pictureOnceSettled(screen, seat.frames, armed.region, armed.watch);
+    if (picture !== undefined) {
+        return keepPicture(seat.frames, picture);
+    }
+    if ((await seat.settled?.()) !== true) {
+        await settle(screen, seat.frames, armed?.region);
+    }
+    return await reshootPixels(screen, seat.frames, armed?.region);
+};
+
 // The look an action answers with: the same part of the screen the newest screenshot showed, or a sentence instead when
 // not one pixel of it changed (which is itself the news: the click did nothing visible). Encoding is deferred until an
 // image will actually be sent, so an unchanged confirming look pays zero PNG compression.
-const confirmingLook = async (seat: ScreenSeat, opened: Opened, done: string, unseen: string | undefined, armed?: ArmedWatch): Promise<Answer> => {
+const confirmingLook = async (seat: ScreenSeat, opened: Opened, done: string, unseen: string | undefined, armed: ArmedWatch | typeof NOTHING_DONE | undefined): Promise<Answer> => {
     if (unseen !== undefined) {
         return said(`${done} ${unseen}`);
     }
-    const watched = armed?.watch === undefined ? undefined : await armed.watch.wait(DESKTOP_SETTLE.maxMs, DESKTOP_SETTLE.quietMs).catch(() => undefined);
-    if (watched === undefined && (await seat.settled?.()) !== true) {
-        await settle(opened.screen, seat.frames, armed?.region);
-    }
-    const { frame, pixels, unchanged } = await reshootPixels(opened.screen, seat.frames, armed?.region);
+    const { frame, pixels, unchanged } = await lookAfter(seat, opened, armed);
     if (unchanged && seat.frames.unchangedStreak() <= MAX_UNCHANGED) {
         return said(
             `${done} The screen did not change: screenshot ${frame.id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
@@ -268,13 +282,16 @@ const handTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
     pointer: screenTool(pointerInput, async ({ frame, ...input }, ctx: Ctx) => {
         await judged(gate, input, ctx);
         const opened = await seat.open();
-        if (input.action !== "wait") {
-            await gate.acting?.();
-        }
         const unseen = gate.unseen?.(ctx);
+        const pointing = pointingFor(opened.screen, seat.frames, frame, seat.refs);
+        if (input.action === "wait") {
+            await perform(opened.screen, input, pointing);
+            return await confirmingLook(seat, opened, describeInput(input), unseen, NOTHING_DONE);
+        }
+        await gate.acting?.();
         const armed = await armWatch(opened.screen, seat.frames, unseen);
         try {
-            const caveat = await perform(opened.screen, input, pointingFor(opened.screen, seat.frames, frame, seat.refs));
+            const caveat = await perform(opened.screen, input, pointing);
             return await confirmingLook(seat, opened, [describeInput(input), ...(caveat === undefined ? [] : [caveat])].join(" "), unseen, armed);
         } finally {
             armed.watch?.close();

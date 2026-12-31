@@ -13,8 +13,8 @@ use super::super::{
 use super::super::{act_on, Act, Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
-    answer, answer_with, dangers, fetches, moved, notified, playing, protected, protocol, send,
-    sharing, sheets, tells, window, with_page,
+    answer, answer_with, by_device, dangers, fetches, moved, notified, playing, protected,
+    protocol, send, sharing, sheets, tells, window, with_page,
 };
 use crate::setup_link::Source;
 use crate::state::AppState;
@@ -302,6 +302,7 @@ pub fn close(app: &AppHandle, id: u32) {
     let gone = app.state::<Browser>().engine.pages().remove(&id);
     if gone.is_some() {
         super::picks::gone(app, id);
+        by_device::gone(app, id);
         send(app, Order::ClosePage { page: id });
     }
 }
@@ -757,9 +758,11 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
         Word::PageGone { page } => {
             drop(app.state::<Browser>().engine.pages().remove(&page));
             sharing::ended(app, page);
+            by_device::gone(app, page);
         }
         Word::Protocol { page } => {
             protocol::heard(app, page, &bytes, |session, method, given| {
+                by_device::heard(app, page, session, method, &given);
                 happened(app, page, session, method, given);
             });
         }

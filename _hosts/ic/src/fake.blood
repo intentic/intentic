@@ -35,6 +35,7 @@ pub bundle Device = {
     ic.os.base.System.Scripted,
     ic.os.bus.Wire.Scripted,
     ic.os.events.Events.Scripted,
+    ic.os.hands.session.Session.Scripted,
     ic.os.kernel.Kernel.Scripted,
     ic.os.pair.desk.Desk.Nowhere,
     ic.os.screen.pipes.Pipes.Nowhere,

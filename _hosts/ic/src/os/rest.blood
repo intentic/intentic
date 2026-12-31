@@ -43,6 +43,7 @@ pub fn choices(paths: ic.os.Paths) -> Choices needs { std.sys.Fs } {
 fn room(paths: ic.os.Paths) -> str { paths.at("${ic.os.tool.session_runtime_dir(ic.os.tool.uid())}/rest") }
 
 fn ask_file(room: str) -> str { ic.files.join(room, "ask.json") }
+/// The machine agent reads `screen` and `locked` off it before every click (the contract's `INTENTIC_OS_SCREEN_STATE_FILE`).
 fn state_file(room: str) -> str { ic.files.join(room, "state.json") }
 fn serve_lock(room: str) -> str { ic.files.join(room, "serve.lock") }
 

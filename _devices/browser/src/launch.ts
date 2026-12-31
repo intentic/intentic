@@ -5,8 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pollUntil } from "@intentic/base/async";
 import { readTextIfExists } from "@intentic/base/fs";
-import { browserTargetPath } from "./cdp.js";
-import { BrowserError } from "./types.js";
+import { attach, browserTargetPath, listTargets, newTab, type Reach } from "./cdp.js";
+import { BrowserError, NO_BROWSER, OPEN_FIRST } from "./types.js";
 
 // Gets a browser that speaks CDP: one this package started, with its own profile under ~/.intentic/browser (one
 // directory per browser) and a debugging port the browser picked itself. Only that browser is ever driven. A DevTools
@@ -272,4 +272,28 @@ export const ensureBrowser = async (url?: string): Promise<{ readonly started: b
         );
     }
     return { started: true, port };
+};
+
+// This package's own browser, started by the first page opened in it; or the one answering on the port `endpoint` names.
+export const chromium = (endpoint?: () => Promise<number | undefined>): Reach => {
+    const running = endpoint ?? ownEndpoint;
+    return {
+        targets: async () => {
+            const port = await running();
+            return port === undefined ? undefined : await listTargets(port);
+        },
+        open: async (url) => {
+            const port = endpoint === undefined ? (await ensureBrowser(url)).port : await endpoint();
+            if (port === undefined) {
+                throw new BrowserError(NO_BROWSER, OPEN_FIRST);
+            }
+            return url === undefined ? undefined : (await newTab(port, url)).id;
+        },
+        attach: async ({ id, webSocketDebuggerUrl }, onEvent, closed) => {
+            if (webSocketDebuggerUrl === undefined) {
+                throw new BrowserError(`The tab "${id}" is being debugged by something else.`);
+            }
+            return await attach(webSocketDebuggerUrl, onEvent, closed);
+        },
+    };
 };

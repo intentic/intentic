@@ -108,3 +108,21 @@ test("shoot uses capturePixels directly when offered, skipping capture and PNG d
     expect([shot.frame.width, shot.frame.height]).toEqual([8, 6]);
     expect(decodePng(shot.png).data[0]).toBe(77);
 });
+
+test("a desktop that reads its own screen shrunk is asked for the size a model reads, and no picture is taken", async () => {
+    const asked: unknown[] = [];
+    const desktop = unstubbed<Desktop>("desktop", {
+        look: async (region, fit) => {
+            const area = region ?? { x: 0, y: 0, width: 7680, height: 2160 };
+            const size = fit(area);
+            asked.push([region, size]);
+            return { area, shown: { ...size, data: new Uint8Array(size.width * size.height * 3) } };
+        },
+    });
+    const log = new FrameLog();
+    const shot = await shoot(desktop, log);
+    expect(asked).toEqual([[undefined, { width: 1456, height: 409 }]]);
+    expect(shot.frame.region).toEqual({ x: 0, y: 0, width: 7680, height: 2160 });
+    expect(decodePng(shot.png).width).toBe(1456);
+    expect((await shoot(desktop, log)).unchanged).toBe(true);
+});

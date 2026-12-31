@@ -14,8 +14,8 @@ The loop is always the same:
    is on screen. If what you need is not there, `open` it first and list again.
 2. `focus_window`: bring it to the front. **Typing goes to the focused window, never to where the pointer is**,
    so skipping this is the most common way a GUI sequence silently types into the wrong place.
-3. `ui_elements` next (Windows always; Linux and macOS when cua-driver is installed): the window's buttons,
-   fields and menus by name, each with a ref. Pointing at a ref (`device` with `element`) is exact, and
+3. `ui_elements` next (Windows always; on Intentic OS the windows of Intentic Browser, which draws the screen; Linux and
+   macOS otherwise when cua-driver is installed): the window's buttons, fields and menus by name, each with a ref. Pointing at a ref (`device` with `element`) is exact, and
    `ui_act` presses, fills or ticks it without the mouse at all, in a window that does not even need the focus.
    Use `query` to find one control in a big window.
 4. `screenshot` when there is no ref to use, or to see the result. It answers with an id (`Screenshot qv-3`)

@@ -2,7 +2,8 @@ import type { LocalBrowserAgents, LocalBrowserOtherAccount } from "../../../app/
 
 // The sites agents may work on, as the browser's card on them lists them.
 
-export type AgentMode = `off` | `read` | `act`;
+/** `unsaid` where nothing was said of a site and this computer's own agents may be at work there: neither off nor allowed. */
+export type AgentMode = `off` | `read` | `act` | `unsaid`;
 
 export interface AgentSite {
     /** The page's own origin, `https://github.com`; signed in to with another account it is a site of its own, called by that
@@ -39,10 +40,14 @@ export const shownSite = (site: string): string => site.replace(/^https:\/\//, `
 export const shownAddress = (url: string): string => shownSite(url.replace(/^(\w+:\/\/[^/]+)\/$/, `$1`));
 
 /** The page in front first, allowed or not, then every other site that is, by name. */
-export const agentSites = (agents: Pick<LocalBrowserAgents, `sites`>, here: string | undefined): readonly AgentSite[] => {
+export const agentSites = (agents: Pick<LocalBrowserAgents, `sites` | `device` | `off`>, here: string | undefined): readonly AgentSite[] => {
     const others = Object.entries(agents.sites)
         .filter(([site]) => site !== here)
         .map(([site, mode]): AgentSite => ({ site, mode }))
         .toSorted((a, b) => shownSite(a.site).localeCompare(shownSite(b.site)));
-    return here === undefined ? others : [{ site: here, mode: agents.sites[here] ?? `off` }, ...others];
+    if (here === undefined) {
+        return others;
+    }
+    const unsaid = agents.device === true && !agents.off?.includes(here) ? `unsaid` : `off`;
+    return [{ site: here, mode: agents.sites[here] ?? unsaid }, ...others];
 };

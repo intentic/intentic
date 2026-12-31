@@ -4,12 +4,14 @@ import { CuaClient, CUA_INSTALL } from "./cua/cua-client.js";
 import { cuaDesktop, findCuaDriver } from "./cua/cua.js";
 import { windowsElements } from "./windows/elements-windows.js";
 import { linuxInput } from "./linux/input-linux.js";
+import { quickLook } from "./linux/quick-look.js";
+import { shellElements, type ShellSource } from "./linux/shell-elements.js";
 import { x11WatchChanges } from "./linux/x11.js";
 import { windowsInput } from "./windows/input-windows.js";
 import { windowsNotice } from "./windows/notice-windows.js";
 import { withEnvironment } from "./run.js";
 import { capture, capturePixels, displays, frame, isWayland } from "./screen.js";
-import { type ChangeWatch, type Desktop, DesktopError, type Notice, type NoticeEvents } from "./types.js";
+import { type Desktop, DesktopError, type Notice, type NoticeEvents } from "./types.js";
 
 export { windowsSession } from "./windows/apps-windows.js";
 export { PS_UTF8_OUTPUT, psText } from "./windows/powershell.js";
@@ -19,6 +21,8 @@ export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
 export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
 export { closeRemoteDesktops } from "./linux/portal.js";
+export { closeHands } from "./linux/hands.js";
+export type { DrawnShell, ShellSource } from "./linux/shell-elements.js";
 export { closeX11 } from "./linux/x11.js";
 export { focusRefusal, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
 export { capture, capturePixels, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
@@ -37,7 +41,7 @@ export {
 } from "./frames.js";
 export { DESKTOP_SETTLE, type SettleDeps, type SettleOutcome, type SettleTiming, waitForScreenToSettle } from "./settle.js";
 export { describeDisplays, describeShot, ElementRefs, elementNow, regionFor, reshoot, reshootPixels, reshootRegion } from "./view.js";
-export { parseDisplaysJson, parseElementJson, parseElementTreeJson, parseSwayOutputs, parseXrandrMonitors, roleOf } from "./parse.js";
+export { parseDisplaysJson, parseElementJson, parseElementTreeJson, parseXrandrMonitors, roleOf } from "./parse.js";
 export {
     type ChangeWatch,
     DesktopError,
@@ -54,6 +58,7 @@ export {
     type ScreenFrame,
     type ScrollDirection,
     type SessionState,
+    type Size,
     type WindowInfo,
 } from "./types.js";
 
@@ -79,6 +84,11 @@ export interface DesktopOptions {
     // Linux under Wayland: the file the person's yes to the Remote Desktop portal is kept in (linux/portal.ts), so a
     // restarted process types and points again without asking. Only this process's memory when absent.
     readonly remoteDesktopTokenFile?: string;
+    // Linux on a wlroots compositor (Intentic OS): the command that starts the program lending it a keyboard, a pointer
+    // and a quick look (linux/hands.ts). Without one, or where it does not start, the desktop's own tools are used.
+    readonly hands?: readonly string[];
+    // Linux where one app draws the screen itself (Intentic OS): what reads that app's own windows (linux/shell-elements.ts).
+    readonly shell?: ShellSource;
 }
 
 // One driver process per binary and display, for the process's life: `desktop()` is asked for per tool call.
@@ -163,6 +173,9 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
     if ("capturePixels" in desktop && desktop.capturePixels !== undefined) {
         scoped = { ...scoped, capturePixels: within(desktop.capturePixels) };
     }
+    if ("look" in desktop && desktop.look !== undefined) {
+        scoped = { ...scoped, look: within(desktop.look) };
+    }
     if ("watchChanges" in desktop && desktop.watchChanges !== undefined) {
         scoped = { ...scoped, watchChanges: within(desktop.watchChanges) };
     }
@@ -171,11 +184,11 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
 
 export const desktop = (options: DesktopOptions = {}): Desktop => {
     const env = options.env ?? process.env;
-    const chosen = platformDesktop(env, options.remoteDesktopTokenFile);
+    const chosen = platformDesktop(env, options);
     return options.env === undefined ? chosen : scopedTo(options.env, chosen);
 };
 
-const platformDesktop = (env: NodeJS.ProcessEnv, remoteDesktopTokenFile: string | undefined): Desktop => {
+const platformDesktop = (env: NodeJS.ProcessEnv, options: DesktopOptions): Desktop => {
     const driver = wantsCua(env) || (process.platform !== "win32" && process.platform !== "linux") ? cuaClient(env) : undefined;
     if (driver !== undefined) {
         return cuaDesktop(driver);
@@ -198,16 +211,21 @@ const platformDesktop = (env: NodeJS.ProcessEnv, remoteDesktopTokenFile: string 
         };
     }
     if (process.platform === "linux") {
+        const input = linuxInput({ tokenFile: options.remoteDesktopTokenFile, hands: options.hands });
+        const elements = linuxElements(env);
+        const quick = quickLook(options.hands);
         return {
             frame,
             capture,
             capturePixels,
-            // Wayland has no XDamage stream; undefined leaves settle on digest polling (or castd when watching).
-            watchChanges: async (region): Promise<ChangeWatch | undefined> => (isWayland() ? undefined : await x11WatchChanges(region)),
+            look: quick.look,
+            // Wayland has no XDamage stream: undefined, where Intentic OS's helper does not hear of it either, leaves settle on
+            // digest polling (or castd when watching).
+            watchChanges: async (region) => (isWayland() ? await quick.watchChanges(region) : await x11WatchChanges(region)),
             displays,
-            ...linuxInput(remoteDesktopTokenFile),
+            ...input,
             ...linuxApps,
-            ...linuxElements(env),
+            ...(options.shell === undefined ? elements : shellElements(options.shell, { ...linuxApps, ...input }, elements)),
         };
     }
     return {

@@ -1,0 +1,139 @@
+namespace ic.os.hands.picture
+
+/// A screen's memory of `width` by `height` in four bytes a pixel, blue first, with two more pixels at each row's end. A
+/// pixel's red is its column, its green its row and its blue one number for the whole screen.
+fn a_memory(width: u64, height: u64, blue: u8) -> (Sheet, Vec<u8>) {
+    let bytes: Vec<u8> = []
+    for y in 0..height {
+        for x in 0..width { bytes.push_bytes([blue, y.to_u8(), x.to_u8(), 255]) }
+        bytes.push_bytes([9, 9, 9, 9, 9, 9, 9, 9])
+    }
+    (Sheet { format: XRGB8888, width, height, stride: width * 4 + 8 }, bytes)
+}
+
+fn whole(size: u64) -> Stretch { Stretch { at: 0.0, size: size.to_f64() } }
+
+/// Draws all of a memory into an answer of `width` by `height`.
+fn drawn(sheet: Sheet, bytes: [u8], transform: u32, width: u64, height: u64) -> Vec<u8> {
+    let turn = turn_of(transform)
+    let canvas = Canvas.new(width, height)
+    let (along, over) = if turn.swapped { (height, width) } else { (width, height) }
+    let across = spans(whole(along), sheet.width, whole(along), along)
+    let down = spans(whole(over), sheet.height, whole(over), over)
+    if turn.across_back { across = reversed(across, sheet.width) }
+    if turn.down_back { down = reversed(down, sheet.height) }
+    let how = reading_of(sheet.format) ?? Reading { wide: 4, red_first: false }
+    canvas.draw(sheet, how, turn.swapped, across, down, { at, mut into =>
+        for i in 0..into.len() { into[i] = bytes[at + i] }
+    })
+    let Canvas { pixels, .. } = move canvas
+    pixels
+}
+
+/// The red and the green of each pixel, which are where in the memory it comes from.
+fn origins(pixels: [u8]) -> Vec<(u8, u8)> {
+    let all: Vec<(u8, u8)> = []
+    for i in 0..pixels.len() / 3 { all.push((pixels[i * 3], pixels[i * 3 + 1])) }
+    all
+}
+
+test "a pixel of the answer is of the screen its middle lies on" {
+    // A screen of three pixels beside another, answered at half the size: the middle pixel's middle is on the edge.
+    let first = spans(Stretch { at: 0.0, size: 3.0 }, 3, whole(6), 3)
+    let second = spans(Stretch { at: 3.0, size: 3.0 }, 3, whole(6), 3)
+    assert first == [Span { to: 0, from: 0, end: 2 }]
+    assert second == [Span { to: 1, from: 0, end: 1 }, Span { to: 2, from: 1, end: 3 }]
+}
+
+test "every pixel is counted once however the sizes go into each other" (seed: u64, mut t: std.Tape) {
+    let pixels = t.pick(400) + 1
+    let to = t.pick(pixels) + 1
+    let all = spans(whole(pixels), pixels, whole(pixels), to)
+    assert all.len() == to
+    let next: u64 = 0
+    for i in 0..to {
+        assert all[i].to == i
+        assert all[i].from == next
+        assert all[i].end > next
+        next = all[i].end
+    }
+    assert next == pixels
+}
+
+test "a screen with fewer pixels than the picture gives each of them as often as it takes" {
+    let all = spans(whole(8), 4, whole(8), 8)
+    assert [span.from for span in all] == [0u64, 0, 1, 1, 2, 2, 3, 3]
+    assert all.all({ span => span.end == span.from + 1 })
+}
+
+test "a region is cut out and what lies outside it is not read" {
+    let all = spans(Stretch { at: 100.0, size: 200.0 }, 200, Stretch { at: 150.0, size: 50.0 }, 25)
+    assert all[0] == Span { to: 0, from: 50, end: 52 }
+    assert all[24] == Span { to: 24, from: 98, end: 100 }
+    let none: Vec<Span> = []
+    assert spans(Stretch { at: 100.0, size: 200.0 }, 200, Stretch { at: 300.0, size: 50.0 }, 25) == none
+    assert spans(whole(0), 0, whole(10), 10) == none
+}
+
+test "each of the eight transforms is undone" {
+    // Three wide and two high in memory. What is seen, from its top left: which column and row of the memory is there.
+    let (sheet, bytes) = a_memory(3, 2, 7)
+    let seen: [((u64, u64), [(u8, u8); 6]); 8] = [
+        ((3, 2), [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]),
+        ((2, 3), [(0, 1), (0, 0), (1, 1), (1, 0), (2, 1), (2, 0)]),
+        ((3, 2), [(2, 1), (1, 1), (0, 1), (2, 0), (1, 0), (0, 0)]),
+        ((2, 3), [(2, 0), (2, 1), (1, 0), (1, 1), (0, 0), (0, 1)]),
+        ((3, 2), [(2, 0), (1, 0), (0, 0), (2, 1), (1, 1), (0, 1)]),
+        ((2, 3), [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]),
+        ((3, 2), [(0, 1), (1, 1), (2, 1), (0, 0), (1, 0), (2, 0)]),
+        ((2, 3), [(2, 1), (2, 0), (1, 1), (1, 0), (0, 1), (0, 0)]),
+    ]
+    for transform in 0..8u32 {
+        let ((width, height), places) = seen[transform.to_u64()]
+        assert origins(drawn(sheet, bytes, transform, width, height)) == places
+    }
+}
+
+test "a pixel is the mean of all it covers, over more rows than are read at once" {
+    let (sheet, bytes) = a_memory(40, 40, 7)
+    let one = drawn(sheet, bytes, 0, 1, 1)
+    // The mean of 0 to 39 is 19.5.
+    assert one == [20u8, 20, 7]
+    assert origins(drawn(sheet, bytes, 0, 2, 2)) == [(10, 10), (30, 10), (10, 30), (30, 30)]
+    assert drawn(sheet, bytes, 0, 40, 40).len() == 40 * 40 * 3
+}
+
+test "each format is read in its own order" {
+    for (format, bytes) in [
+        (XRGB8888, [3u8, 2, 1, 0]),
+        (ARGB8888, [3u8, 2, 1, 255]),
+        (XBGR8888, [1u8, 2, 3, 0]),
+        (ABGR8888, [1u8, 2, 3, 255]),
+        // Ten bits each: 1, 2 and 3 in the upper eight, and what is below them let go.
+        (XRGB2101010, [0x0fu8, 0x20, 0x40, 0x00]),
+        (XBGR2101010, [0x07u8, 0x20, 0xc0, 0x00]),
+    ] {
+        let sheet = Sheet { format, width: 1, height: 1, stride: 4 }
+        assert drawn(sheet, bytes, 0, 1, 1) == [1u8, 2, 3]
+    }
+    assert drawn(Sheet { format: RGB888, width: 1, height: 1, stride: 3 }, [3u8, 2, 1], 0, 1, 1) == [1u8, 2, 3]
+    assert drawn(Sheet { format: BGR888, width: 1, height: 1, stride: 3 }, [1u8, 2, 3], 0, 1, 1) == [1u8, 2, 3]
+    assert reading_of(0x3231_564e) == .None
+}
+
+test "what cannot be read is said and not guessed" {
+    let (sheet, _) = a_memory(4, 4, 0)
+    let canvas = Canvas.new(4, 4)
+    let all = spans(whole(4), 4, whole(4), 4)
+    let ended = try canvas.draw(sheet, Reading { wide: 4, red_first: false }, false, all, all, { _, mut _ =>
+        fail ic.Fail { said: "gone" }
+    })
+    assert ended == .Err(ic.Fail { said: "gone" })
+}
+
+test "a stretch of the picture is of these pixels of the screen" {
+    let screen = Stretch { at: 100.0, size: 200.0 }
+    assert taken(screen, 100, Stretch { at: 150.0, size: 51.0 }, false) == (25, 51)
+    assert taken(screen, 100, Stretch { at: 150.0, size: 51.0 }, true) == (49, 75)
+    assert taken(screen, 100, Stretch { at: 0.0, size: 1000.0 }, false) == (0, 100)
+}

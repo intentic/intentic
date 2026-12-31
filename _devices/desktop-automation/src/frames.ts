@@ -127,10 +127,24 @@ export interface Shot {
     readonly unchanged: boolean;
 }
 
-// A capture of `region` (the whole desktop by default), cut and shrunk as the model is shown it, with the digest that
-// tells two such captures apart. Uses raw-pixel capture when the desktop offers it, avoiding a PNG encode+decode cycle.
-const shrunkCapture = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits) => {
+// A picture as the model is shown it, before it is one of the frames: the part of the screen it is of, and the digest that
+// tells two of them apart.
+export interface Picture {
+    readonly area: Rect;
+    readonly shown: Pixels;
+    readonly digest: string;
+}
+
+const pictureOf = (area: Rect, shown: Pixels): Picture => ({ area, shown, digest: createHash("sha256").update(shown.data).digest("hex") });
+
+// A capture of `region` (the whole desktop by default), cut and shrunk as the model is shown it. A desktop that reads its
+// screen shrunk is asked for that; else raw-pixel capture where there is one, avoiding a PNG encode+decode cycle.
+export const takePicture = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<Picture> => {
     // Check `in` before reading: unstubbed<Desktop> proxies return a throwing stub on any absent optional property.
+    const looked = "look" in desktop && desktop.look !== undefined ? await desktop.look(region, (size) => fitSize(size.width, size.height, limits)) : undefined;
+    if (looked !== undefined) {
+        return pictureOf(looked.area, looked.shown);
+    }
     const captured =
         "capturePixels" in desktop && desktop.capturePixels !== undefined
             ? await desktop.capturePixels(region)
@@ -140,13 +154,13 @@ const shrunkCapture = async (desktop: Desktop, region: Rect | undefined, limits:
     const pixels = captured.width === area.width && captured.height === area.height ? captured : crop(captured, area);
     const size = fitSize(pixels.width, pixels.height, limits);
     const shown = downscale(pixels, size.width, size.height);
-    return { area, pixels, shown, digest: createHash("sha256").update(shown.data).digest("hex") };
+    return pictureOf({ ...area, width: pixels.width, height: pixels.height }, shown);
 };
 
 // The digest a screenshot of `region` would have, recording nothing: what settle.ts compares while an action's redraw
 // runs (2026-10-20).
 export const captureDigest = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<string> =>
-    (await shrunkCapture(desktop, region, limits)).digest;
+    (await takePicture(desktop, region, limits)).digest;
 
 // A frame before it is encoded: the pixels the agent will be shown, for a caller that draws on them first (marks.ts).
 // The frame's digest is of the screen as captured, so a drawing never makes an unchanged screen read as changed.
@@ -156,12 +170,15 @@ export interface ShotPixels {
     readonly unchanged: boolean;
 }
 
-// Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame, unencoded.
-export const shootPixels = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<ShotPixels> => {
-    const { area, pixels, shown, digest } = await shrunkCapture(desktop, region, limits);
-    const { frame, unchanged } = log.record({ ...area, width: pixels.width, height: pixels.height }, shown.width, shown.height, digest);
+// Records a picture as the frame the agent is shown next.
+export const keepPicture = (log: FrameLog, { area, shown, digest }: Picture): ShotPixels => {
+    const { frame, unchanged } = log.record(area, shown.width, shown.height, digest);
     return { frame, pixels: shown, unchanged };
 };
+
+// Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame, unencoded.
+export const shootPixels = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<ShotPixels> =>
+    keepPicture(log, await takePicture(desktop, region, limits));
 
 // Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame.
 export const shoot = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<Shot> => {

@@ -47,6 +47,7 @@ test "os verbs parse as their callers spell them" {
             ("status --json", .Status { json: true }),
             ("status", .Status { json: false }),
             ("bar", .Bar),
+            ("hands", .Hands),
             ("lock status --json", .Lock(.Status { json: true })),
             ("lock set-pin", .Lock(.SetPin)),
             ("lock off", .Lock(.Off)),

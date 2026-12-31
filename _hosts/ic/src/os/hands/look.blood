@@ -1,0 +1,179 @@
+/// Pictures of the screens: which of them a region meets, the memory each is copied into, and the copies themselves.
+namespace ic.os.hands
+
+/// How long a screen may take over a picture. It comes with the next one the screen draws, at most a sixtieth of a second on.
+const PICTURE_LIMIT: std.time.Duration = std.time.seconds(2)
+
+/// The corner copied where only its coming matters. A single pixel would be none on a screen drawn at less than its size.
+const CORNER: u32 = 16
+
+/// A screen in the picture of the whole layout, and where it stands there.
+@derive(Copy, Eq, Show)
+struct Place { name: u32, area: picture.Area }
+
+priv fn meets(a: picture.Stretch, b: picture.Stretch) -> bool { a.at < b.at + b.size && b.at < a.at + a.size }
+
+fn Scene.area(scene: Scene) -> picture.Area {
+    picture.Area {
+        across: picture.Stretch { at: scene.x.to_f64(), size: scene.width.to_f64() },
+        down: picture.Stretch { at: scene.y.to_f64(), size: scene.height.to_f64() },
+    }
+}
+
+/// The screens that are lit, where they stand at this scale. The picture begins where the leftmost and the topmost do.
+fn places(desks: [Desk], scale: f64) -> Vec<Place> {
+    let lit = [desk.clone() for desk in desks if desk.width > 0 && desk.height > 0 && desk.across > 0 && desk.down > 0]
+    let (left, top) = (i32.MAX, i32.MAX)
+    for desk in lit {
+        left = std.num.min(left, desk.x)
+        top = std.num.min(top, desk.y)
+    }
+    [
+        Place {
+            name: desk.name,
+            area: picture.Area { across: side(desk.x, left, desk.width, scale), down: side(desk.y, top, desk.height, scale) },
+        } for desk in lit
+    ]
+}
+
+priv fn side(at: i32, first: i32, size: i32, scale: f64) -> picture.Stretch {
+    picture.Stretch { at: (at.to_f64() - first.to_f64()) * scale, size: size.to_f64() * scale }
+}
+
+/// Those of them a region meets.
+fn Hands.meeting(h: Hands, scene: Scene) -> Vec<Place> {
+    let wanted = scene.area()
+    [place for place in places(h.desks, scene.scale) if meets(place.area.across, wanted.across) && meets(place.area.down, wanted.down)]
+}
+
+fn Hands.desk(h: Hands, name: u32) -> Option<Desk> {
+    let i = h.desks.find_index({ desk => desk.name == name })?
+    .Some(h.desks[i].clone())
+}
+
+/// Asks for a copy of a screen. sway says what memory it needs, and [[Hands.advance]] hands it over.
+fn Hands.ask_copy(mut h: Hands, desk: Desk, purpose: Purpose) {
+    let number = h.link.numbers.give()
+    match purpose {
+        .Picture => h.ask(h.copier, COPY_OUTPUT, [number, 0, desk.number]),
+        _ => h.ask(h.copier, COPY_REGION, [number, 0, desk.number, 0, 0, CORNER, CORNER]),
+    }
+    h.frames.push(Frame { number, of: desk.name, purpose })
+}
+
+fn Hands.drop_frame(mut h: Hands, number: u32) {
+    h.ask(number, FRAME_DESTROY, [])
+    h.frames.retain({ frame => frame.number != number })
+}
+
+/// Lets go of every copy that is for this.
+fn Hands.drop_frames(mut h: Hands, purpose: Purpose) {
+    for frame in h.frames.clone() { if frame.purpose == purpose { h.drop_frame(frame.number) } }
+}
+
+/// Hands every copy whose memory was described the memory it needs.
+fn Hands.advance(mut h: Hands) needs { session.Session } fails { session.Gone } {
+    for i in 0..h.frames.len() {
+        if !(h.frames[i].stage is .Announced) { continue }
+        let frame = h.frames[i].clone()
+        let made = try { h.pool_for(frame)? } catch {
+            ic.Fail { said, .. } => {
+                h.frames[i].stage = .Failed
+                h.frames[i].why = said
+                continue
+            },
+            session.Gone { said } => fail session.Gone { said },
+        }
+        h.frames[i].stage = .Coming
+        h.ask(frame.number, if frame.purpose is .Change { FRAME_COPY_WITH_DAMAGE } else { FRAME_COPY }, [made.buffer])
+    }
+}
+
+/// The memory a screen's copies of this kind go into: what the last one went into, where it still fits.
+priv fn Hands.pool_for(mut h: Hands, frame: Frame) -> Pool needs { session.Session } fails { session.Gone, ic.Fail } {
+    let .Some(sheet) = frame.sheet else { fail ic.Fail { said: "sway offers no memory for it that ic can read" } }
+    let .Some(i) = h.desks.find_index({ desk => desk.name == frame.of }) else { fail ic.Fail { said: "it is gone" } }
+    let whole = frame.purpose is .Picture
+    if (if whole { h.desks[i].whole } else { h.desks[i].corner }) is .Some(kept) {
+        if kept.sheet == sheet { return kept }
+        h.drop_pool(kept)
+    }
+    let made = h.pool(sheet)?
+    if whole { h.desks[i].whole = .Some(made) } else { h.desks[i].corner = .Some(made) }
+    made
+}
+
+priv fn Hands.pool(mut h: Hands, sheet: picture.Sheet) -> Pool needs { session.Session } fails { session.Gone, ic.Fail } {
+    let size = sheet.stride * sheet.height
+    let memory = session.Session.memory(size, [])?
+    errdefer session.Session.forget(memory)
+    h.send()?
+    let pool = h.link.numbers.give()
+    h.ask(h.memory, SHM_CREATE_POOL, [pool, size.to_u32()])
+    let out = std.mem.take(mut h.out)
+    session.Session.say(mut h.link, out, .Some(memory))?
+    let buffer = h.link.numbers.give()
+    h.ask(pool, POOL_CREATE_BUFFER, [buffer, 0, sheet.width.to_u32(), sheet.height.to_u32(), sheet.stride.to_u32(), sheet.format])
+    // The buffer keeps the memory; the pool is not needed any more.
+    h.ask(pool, POOL_DESTROY, [])
+    Pool { sheet, memory, buffer }
+}
+
+/// The picture of a region, `width` by `height` pixels of three bytes.
+fn Hands.look(mut h: Hands, scene: Scene, width: u64, height: u64) -> Vec<u8>
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    if h.copier == 0 || h.memory == 0 || h.places == 0 { fail ic.Fail { said: "This compositor hands out no pictures of its screens." } }
+    for place in h.meeting(scene) { if h.desk(place.name) is .Some(desk) { h.ask_copy(desk, .Picture) } }
+    defer h.drop_frames(.Picture)
+    h.taken(scene, width, height)?
+}
+
+/// Waits for the copies, and makes the answer of them.
+priv fn Hands.taken(mut h: Hands, scene: Scene, width: u64, height: u64) -> Vec<u8>
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    let end = std.sys.Clock.now() + PICTURE_LIMIT.ns.to_u64()
+    while h.frames.any({ frame => frame.purpose is .Picture && !(frame.stage is .Ready) }) {
+        let came = h.hear(end)?
+        for frame in h.frames { if frame.purpose is .Picture && frame.stage is .Failed { fail h.unseen(frame) } }
+        if came || std.sys.Clock.now() < end { continue }
+        for frame in h.frames { if frame.purpose is .Picture && !(frame.stage is .Ready) { fail h.unseen(frame) } }
+    }
+    let canvas = picture.Canvas.new(width, height)
+    // Where they stand now: one may have moved since it was asked for.
+    for place in h.meeting(scene) {
+        for frame in h.frames.clone() {
+            if frame.purpose is .Picture && frame.of == place.name { h.draw(mut canvas, frame, place.area, scene.area(), width, height)? }
+        }
+    }
+    let picture.Canvas { pixels, .. } = move canvas
+    pixels
+}
+
+priv fn Hands.unseen(h: Hands, frame: Frame) -> ic.Fail {
+    let called = if h.desk(frame.of) is .Some(desk) { desk.called } else { "a screen" }
+    let why = if frame.why != "" { frame.why } else if frame.stage is .Failed { "it is off, or just changed" } else { "it did not draw in time" }
+    ic.Fail { said: "No picture of $called: $why." }
+}
+
+/// `(a, b)`, or the other way round.
+fn turned<T: Copy>(swapped: bool, a: T, b: T) -> (T, T) { if swapped { (b, a) } else { (a, b) } }
+
+/// Draws a screen that stands at `area` into the answer.
+priv fn Hands.draw(
+    mut h: Hands, mut canvas: picture.Canvas, frame: Frame, area: picture.Area, wanted: picture.Area, width: u64, height: u64,
+) needs { session.Session } fails { ic.Fail } {
+    let .Some(desk) = h.desk(frame.of) else { return }
+    let .Some(pool) = desk.whole else { return }
+    let .Some(how) = picture.reading_of(pool.sheet.format) else {
+        fail ic.Fail { said: "No picture of ${desk.called}: sway hands it over in a format ic does not read (${pool.sheet.format})." }
+    }
+    let turn = picture.turn_of(desk.transform)
+    let (along, over) = turned(turn.swapped, (area.across, wanted.across, width), (area.down, wanted.down, height))
+    let across = picture.spans(along.0, pool.sheet.width, along.1, along.2)
+    let down = picture.spans(over.0, pool.sheet.height, over.1, over.2)
+    if turn.across_back { across = picture.reversed(across, pool.sheet.width) }
+    if turn.down_back != frame.upside_down { down = picture.reversed(down, pool.sheet.height) }
+    canvas.draw(pool.sheet, how, turn.swapped, across, down, { at, mut into => session.Session.read(pool.memory, at, mut into)? })?
+}

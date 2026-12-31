@@ -1,0 +1,116 @@
+/// The keyboard and the pointer of the hands' own.
+namespace ic.os.hands
+
+// zwp_virtual_keyboard_v1's and zwlr_virtual_pointer_v1's words, by their number.
+const KEYBOARD_KEYMAP: u32 = 0
+const KEYBOARD_KEY: u32 = 1
+const KEYBOARD_MODIFIERS: u32 = 2
+const POINTER_MOVE_TO: u32 = 1
+const POINTER_BUTTON: u32 = 2
+const POINTER_FRAME: u32 = 4
+const POINTER_SOURCE: u32 = 5
+const POINTER_NOTCH: u32 = 7
+
+/// `wl_keyboard`'s name for a layout in XKB's own text, and `wl_pointer`'s for a wheel.
+const XKB_TEXT: u32 = 1
+const WHEEL: u32 = 0
+/// How far one notch of a wheel scrolls: sway's own, and libinput's, for a mouse that says no other.
+const NOTCH: i32 = 15
+/// A number with a fraction, as the wire has it: in 256ths.
+const FIXED: i32 = 256
+
+/// Keys sent before sway is waited for. It passes on what it was sent before it takes more, so a long text reaches the
+/// program it is typed into as it comes, and that program reads along.
+const LOAD: u64 = 256
+
+/// The time of an event, in milliseconds of a clock that only counts on. It starts again every 49 days, as Wayland's does.
+priv fn stamp() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % (1 << 32)).to_u32() }
+
+/// A number of either sign in a word.
+priv fn unsigned(number: i32) -> u32 { (number.to_i64() & 0xffff_ffff).to_u32() }
+
+/// Gives the keyboard the layout `text`. Text that is no layout ends the connection: sway has no gentler word for it.
+fn Hands.keymap(mut h: Hands, text: str) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    if h.keyboard == 0 { fail ic.Fail { said: "This compositor takes no keyboard from a program." } }
+    // What is down was pressed on the layout there was.
+    h.release()
+    let bytes = std.bytes.of_str(text)
+    bytes.push(0)
+    let memory = session.Session.memory(bytes.len(), bytes)?
+    defer session.Session.forget(memory)
+    h.send()?
+    h.ask(h.keyboard, KEYBOARD_KEYMAP, [XKB_TEXT, bytes.len().to_u32()])
+    let out = std.mem.take(mut h.out)
+    session.Session.say(mut h.link, out, .Some(memory))?
+    h.mapped = true
+    h.sync()?
+}
+
+fn Hands.keys(mut h: Hands, strokes: [Stroke]) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    if !h.mapped { fail ic.Fail { said: "The keyboard has no layout yet; send a keymap before any keys." } }
+    let sent: u64 = 0
+    for stroke in strokes {
+        h.mask_to(stroke.mask)
+        h.ask(h.keyboard, KEYBOARD_KEY, [stamp(), stroke.key, if stroke.down { 1 } else { 0 }])
+        note(mut h.held, stroke.key, stroke.down)
+        sent += 1
+        if sent % LOAD == 0 { h.sync()? }
+    }
+    h.mask_to(0)
+    h.sync()?
+}
+
+/// Says which modifiers are held, where that changed. sway works them out from the keys of a real keyboard only.
+priv fn Hands.mask_to(mut h: Hands, mask: u32) {
+    if mask == h.mask { return }
+    h.ask(h.keyboard, KEYBOARD_MODIFIERS, [mask, 0, 0, 0])
+    h.mask = mask
+}
+
+priv fn note(mut down: Vec<u32>, one: u32, is_down: bool) {
+    down.retain({ other => other != one })
+    if is_down { down.push(one) }
+}
+
+fn Hands.point(mut h: Hands, width: u32, height: u32, acts: [Act]) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    if h.pointer == 0 { fail ic.Fail { said: "This compositor takes no pointer from a program." } }
+    for act in acts {
+        match act {
+            .Move { x, y } => {
+                h.ask(h.pointer, POINTER_MOVE_TO, [stamp(), x, y, width, height])
+                h.ask(h.pointer, POINTER_FRAME, [])
+            },
+            .Press(button) => h.button(button, true),
+            .Release(button) => h.button(button, false),
+            .Wheel { sideways, notches } => h.wheel(sideways, notches),
+            .Rest(ms) => {
+                h.send()?
+                std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+            },
+        }
+    }
+    h.sync()?
+}
+
+priv fn Hands.button(mut h: Hands, button: u32, down: bool) needs { std.sys.Clock } {
+    h.ask(h.pointer, POINTER_BUTTON, [stamp(), button, if down { 1 } else { 0 }])
+    h.ask(h.pointer, POINTER_FRAME, [])
+    note(mut h.pressed, button, down)
+}
+
+/// A notch at a time, as a wheel turns: a program may take a jump of many for one.
+priv fn Hands.wheel(mut h: Hands, sideways: bool, notches: i32) needs { std.sys.Clock } {
+    let way: i32 = if notches < 0 { -1 } else { 1 }
+    for _ in 0..(notches * way) {
+        h.ask(h.pointer, POINTER_SOURCE, [WHEEL])
+        h.ask(h.pointer, POINTER_NOTCH, [stamp(), if sideways { 1 } else { 0 }, unsigned(way * NOTCH * FIXED), unsigned(way)])
+        h.ask(h.pointer, POINTER_FRAME, [])
+    }
+}
+
+/// Lets go of every key and button that is down, and of the modifiers.
+fn Hands.release(mut h: Hands) needs { std.sys.Clock } {
+    for key in std.mem.take(mut h.held) { h.ask(h.keyboard, KEYBOARD_KEY, [stamp(), key, 0]) }
+    if h.keyboard != 0 { h.mask_to(0) }
+    for button in std.mem.take(mut h.pressed) { h.button(button, false) }
+}

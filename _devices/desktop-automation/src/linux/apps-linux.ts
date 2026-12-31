@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { looksLikeUrl, parseSwayTree, parseWmctrl, parseXwininfoTree, withAbsoluteBounds } from "../parse.js";
+import { resolve } from "node:path";
+import { looksLikeUrl, parseWmctrl, parseXwininfoTree, withAbsoluteBounds } from "../parse.js";
 import { environment, has, run } from "../run.js";
 import { isWayland } from "../screen.js";
 import { DesktopError, type WindowInfo } from "../types.js";
 import { XDOTOOL_INSTALL } from "./input-linux.js";
-import { swayRunning } from "./sway.js";
+import { swayCommands, swayRunning, swayWindows } from "./sway.js";
 
 // Linux window listing/control. X11 uses wmctrl/xdotool. Wayland mostly refuses by design (a compositor won't let
 // one client enumerate another's windows); the wlroots family (sway, Hyprland) exposes an i3-style `get_tree` IPC
@@ -37,8 +38,8 @@ const noWindowList = (): string => {
 const noWindowFocus = (): string =>
     `${waylandDesktop() === undefined ? "This Wayland session" : `${waylandDesktop()} on Wayland`} does not let a program focus another window. Click the window with the pointer instead, or sign in to an Xorg session.`;
 
-// A window id as each lister spells it, checked before it reaches a command (parse.ts `isWindowId`). swaymsg reads its
-// arguments as sway commands, where `;` or `,` starts another one and `exec` runs a program, so a sway container id is
+// A window id as each lister spells it, checked before it reaches a command (parse.ts `isWindowId`). Sway reads what it
+// is sent as its commands, where `;` or `,` starts another one and `exec` runs a program, so a sway container id is
 // decimal digits and nothing more; an X window id is wmctrl's hex or xdotool's decimal.
 const SWAY_CONTAINER = /^\d{1,20}$/;
 const X_WINDOW = /^(?:\d{1,20}|0x[0-9a-f]{1,16})$/i;
@@ -52,11 +53,31 @@ const checkedId = (id: string, spelling: RegExp): string => {
 
 const readXwininfoTree = async (): Promise<string> => ((await has("xwininfo")) ? await run("xwininfo", ["-root", "-tree"]).catch(() => "") : "");
 
+const WEB_PAGE = /^(?:https?:\/\/|www\.)/i;
+
+/* What opens `target`: xdg-open, or on Intentic OS, which has none, the app its screen is (2026-12-31): a web page is a tab
+   of Intentic Browser's on the monitor the person is at, a file or a folder the app's own page of it. */
+const openerOf = async (target: string): Promise<readonly [string, readonly string[]]> => {
+    if (await has("xdg-open")) {
+        return ["xdg-open", [target]];
+    }
+    if (!(await has("intentic-desktop"))) {
+        throw new DesktopError(`This device has no "xdg-open" to open "${target}" with.`, "sudo apt install xdg-utils");
+    }
+    if (WEB_PAGE.test(target)) {
+        return ["intentic-desktop", ["--browser", target.replace(/^www\./i, "https://www.")]];
+    }
+    if (/^file:\/\//i.test(target) || existsSync(target)) {
+        return ["intentic-desktop", [existsSync(target) ? resolve(target) : target]];
+    }
+    throw new DesktopError(`Nothing on this device opens "${target}": it opens web pages, files and folders.`);
+};
+
 export const linuxApps = {
     windows: async (): Promise<WindowInfo[]> => {
         if (isWayland()) {
-            if (await swayRunning()) {
-                return parseSwayTree(await run("swaymsg", ["-t", "get_tree"]));
+            if (swayRunning()) {
+                return await swayWindows();
             }
             throw new DesktopError(noWindowList());
         }
@@ -74,9 +95,8 @@ export const linuxApps = {
 
     focusWindow: async (id: string): Promise<void> => {
         if (isWayland()) {
-            if (await swayRunning()) {
-                await run("swaymsg", [`[con_id=${checkedId(id, SWAY_CONTAINER)}]`, "focus"]);
-                return;
+            if (swayRunning()) {
+                return await swayCommands(`[con_id=${checkedId(id, SWAY_CONTAINER)}] focus`);
             }
             throw new DesktopError(noWindowFocus());
         }
@@ -84,16 +104,14 @@ export const linuxApps = {
         await run("xdotool", ["windowactivate", "--sync", checkedId(id, X_WINDOW)], XDOTOOL_INSTALL);
     },
 
-    // A URL or existing file goes to xdg-open; anything else is a program to start, decided by looking rather than
-    // guessing. Detached with streams discarded, so this agent isn't the parent a launched app's lifetime depends on.
+    // A URL or existing file goes to what the desktop opens things with; anything else is a program to start, decided by
+    // looking rather than guessing. Detached with streams discarded, so this agent isn't the parent a launched app's
+    // lifetime depends on.
     launch: async (target: string): Promise<void> => {
-        const viaOpener = looksLikeUrl(target) || existsSync(target);
-        if (viaOpener && !(await has("xdg-open"))) {
-            throw new DesktopError(`This device has no "xdg-open" to open "${target}" with.`, "sudo apt install xdg-utils");
-        }
-        const [command, args] = viaOpener
-            ? (["xdg-open", [target]] as const)
-            : ([target.split(/\s+/)[0] ?? target, target.split(/\s+/).slice(1)] as const);
+        const [command, args] =
+            looksLikeUrl(target) || existsSync(target)
+                ? await openerOf(target)
+                : ([target.split(/\s+/)[0] ?? target, target.split(/\s+/).slice(1)] as const);
         const child = spawn(command, [...args], { detached: true, stdio: "ignore", env: environment() });
         child.unref();
         // Spawn errors arrive asynchronously: answered on the child's own `spawn` or `error`, whichever it raises, rather

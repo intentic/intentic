@@ -9,8 +9,8 @@ import type { CdpParams } from "./cdp.js";
 export type ConsoleLevel = "error" | "warning" | "info" | "log" | "debug";
 
 export interface ConsoleEntry {
-    // Milliseconds since the epoch, as the browser stamped it.
-    readonly at: number;
+    // Milliseconds since the epoch, as the browser stamped it; undefined where it did not.
+    readonly at: number | undefined;
     readonly level: ConsoleLevel;
     // `console` (the page's own console.* calls), `exception` (an uncaught error or rejection), `page` (a navigation),
     // or the browser's own source for what it logged itself (`network`, `security`, `rendering`, `intervention`, …).
@@ -141,6 +141,25 @@ interface LogEntryAdded {
     readonly entry?: { readonly source?: string; readonly level?: string; readonly text?: string; readonly url?: string; readonly lineNumber?: number; readonly timestamp?: number };
 }
 
+// What the older Console domain keeps of a call: its text, already made, and no time.
+interface ConsoleMessageAdded {
+    readonly message?: { readonly source?: string; readonly level?: string; readonly text?: string; readonly url?: string; readonly line?: number };
+}
+
+// All it keeps of an uncaught error is this word, and where.
+const UNCAUGHT = "Uncaught";
+
+const fromMessage = ({ message }: ConsoleMessageAdded): ConsoleEntry | undefined => {
+    if (message === undefined) {
+        return undefined;
+    }
+    // its lines count from one
+    const where = placeOf(message.url, message.line === undefined ? undefined : message.line - 1);
+    return message.text === UNCAUGHT
+        ? { at: undefined, level: "error", source: "exception", text: "An uncaught error.", where }
+        : { at: undefined, level: levelOfCall(message.level ?? "log"), source: "console", text: cut(message.text ?? ""), where };
+};
+
 const fromCall = (call: ConsoleCall, now: number): ConsoleEntry => {
     const frame = call.stackTrace?.callFrames?.[0];
     return {
@@ -190,6 +209,9 @@ export const consoleEntryOf = (method: string, params: CdpParams, now: number = 
         case "Log.entryAdded":
             // SAFETY: as above.
             return fromLog(params as LogEntryAdded, now);
+        case "Console.messageAdded":
+            // SAFETY: as above.
+            return fromMessage(params as ConsoleMessageAdded);
         // Every context of the page went away at once: it navigated or reloaded. What follows is the new document's.
         case "Runtime.executionContextsCleared":
             return { at: now, level: "info", source: "page", text: "The page navigated or reloaded: what follows is the new document's.", where: undefined };
@@ -223,6 +245,11 @@ export class ConsoleLog {
         if (entry !== undefined) {
             this.add(entry);
         }
+    }
+
+    clear(): void {
+        this.#entries = [];
+        this.#dropped = 0;
     }
 
     read(): ConsoleRead {

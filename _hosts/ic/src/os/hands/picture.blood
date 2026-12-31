@@ -1,0 +1,258 @@
+/// A picture of the screens made smaller, out of the memory sway copied each screen into. The picture is of the whole
+/// layout, as grim makes it: every screen where it stands beside the others, `scale` pixels to each of sway's own units.
+/// Of a region of it an answer of any smaller size is made.
+///
+/// A pixel of the answer is the mean of the screen's pixels whose middle lies in it. Where a screen has fewer pixels than
+/// the picture (one drawn at actual size beside one drawn twice as big), it is the nearest of them. Which screen it shows
+/// is where its own middle lies, so no pixel is of two screens, and none is left out between them.
+namespace ic.os.hands.picture
+
+/// Where something begins along one side of the picture, and how far it goes, in pixels of the picture.
+@derive(Copy, Eq, Show)
+struct Stretch { at: f64, size: f64 }
+
+/// A place in the picture.
+@derive(Copy, Eq, Show)
+struct Area { across: Stretch, down: Stretch }
+
+/// Which pixels of a screen make one pixel of the answer, along one side: those from `from` up to `end`.
+@derive(Copy, Eq, Show)
+struct Span { to: u64, from: u64, end: u64 }
+
+/// The first whole place at or after `x` that is a pixel's middle.
+priv fn first_middle(x: f64) -> f64 { std.f64.max((x - 0.5).ceil(), 0.0) }
+
+/// The pixels of the answer that show a screen along one side, and what of it each is the mean of. The screen has
+/// `pixels` there and stands at `screen`; the answer is `wanted` in `to` pixels.
+fn spans(screen: Stretch, pixels: u64, wanted: Stretch, to: u64) -> Vec<Span> {
+    let all: Vec<Span> = []
+    if pixels == 0 || to == 0 || screen.size <= 0.0 || wanted.size <= 0.0 { return all }
+    // How much of the picture a pixel of the answer covers, and how many of the screen's a pixel of the picture has.
+    let step = wanted.size / to.to_f64()
+    let share = pixels.to_f64() / screen.size
+    let first = std.num.min(first_middle((screen.at - wanted.at) / step).to_u64(), to)
+    let over = std.num.min(first_middle((screen.at + screen.size - wanted.at) / step).to_u64(), to)
+    for i in first..over {
+        let edge = (wanted.at + i.to_f64() * step - screen.at) * share
+        let from = std.num.min(first_middle(edge).to_u64(), pixels)
+        let end = std.num.min(first_middle(edge + step * share).to_u64(), pixels)
+        if from < end {
+            all.push(Span { to: i, from, end })
+        } else {
+            let nearest = std.num.min(std.f64.max(edge + step * share / 2.0, 0.0).to_u64(), pixels - 1)
+            all.push(Span { to: i, from: nearest, end: nearest + 1 })
+        }
+    }
+    all
+}
+
+/// How a screen's memory lies to what is seen on it (`wl_output`'s transform, which sway has already carried out when a
+/// program draws, and which it leaves for whoever reads the memory to undo).
+@derive(Copy, Eq, Show)
+struct Turn {
+    /// A row of the memory is a column of the screen.
+    swapped: bool
+    /// A row of the memory runs against the screen's own way, and so do the rows from first to last.
+    across_back: bool
+    down_back: bool
+}
+
+/// The turn for each of the protocol's eight transforms: 0 none, then 90, 180 and 270 degrees, and the same four mirrored.
+fn turn_of(transform: u32) -> Turn {
+    Turn {
+        swapped: transform % 2 == 1,
+        across_back: match transform { 2 | 3 | 4 | 7 => true, _ => false },
+        down_back: match transform { 1 | 2 | 6 | 7 => true, _ => false },
+    }
+}
+
+/// The spans along a side of the memory that runs the other way.
+fn reversed(all: Vec<Span>, pixels: u64) -> Vec<Span> {
+    let out = [Span { to: span.to, from: pixels - span.end, end: pixels - span.from } for span in all]
+    out.reverse()
+    out
+}
+
+priv fn within(x: f64, pixels: u64) -> u64 { std.num.min(std.f64.max(x, 0.0).to_u64(), pixels) }
+
+/// The pixels of a screen, along one side of its memory, that a stretch of the picture has any part of: from the first up to
+/// the second. `back` when the memory runs against the picture there.
+fn taken(screen: Stretch, pixels: u64, wanted: Stretch, back: bool) -> (u64, u64) {
+    let share = pixels.to_f64() / screen.size
+    let from = within(((wanted.at - screen.at) * share).floor(), pixels)
+    let end = within(((wanted.at + wanted.size - screen.at) * share).ceil(), pixels)
+    if back { (pixels - end, pixels - from) } else { (from, end) }
+}
+
+/// A screen's memory as sway copied it.
+@derive(Copy, Eq, Show)
+struct Sheet { format: u32, width: u64, height: u64, stride: u64 }
+
+// The formats a screen is read in, by `wl_shm`'s names for them. The first two are named out of order there; the rest are
+// four letters.
+const ARGB8888: u32 = 0
+const XRGB8888: u32 = 1
+const XBGR8888: u32 = 0x3432_4258
+const ABGR8888: u32 = 0x3432_4241
+const RGB888: u32 = 0x3432_4752
+/// What some of NVIDIA's drivers hand over.
+const BGR888: u32 = 0x3432_4742
+const XRGB2101010: u32 = 0x3033_5258
+const ARGB2101010: u32 = 0x3033_5241
+const XBGR2101010: u32 = 0x3033_4258
+const ABGR2101010: u32 = 0x3033_4241
+
+/// How a format's pixels are read.
+@derive(Copy, Eq, Show)
+struct Reading {
+    /// The bytes a pixel takes.
+    wide: u64
+    /// Red comes before blue.
+    red_first: bool
+    /// A colour takes ten bits.
+    deep: bool = false
+}
+
+fn reading_of(format: u32) -> Option<Reading> {
+    match format {
+        ARGB8888 | XRGB8888 => .Some(Reading { wide: 4, red_first: false }),
+        ABGR8888 | XBGR8888 => .Some(Reading { wide: 4, red_first: true }),
+        RGB888 => .Some(Reading { wide: 3, red_first: false }),
+        BGR888 => .Some(Reading { wide: 3, red_first: true }),
+        ARGB2101010 | XRGB2101010 => .Some(Reading { wide: 4, red_first: false, deep: true }),
+        ABGR2101010 | XBGR2101010 => .Some(Reading { wide: 4, red_first: true, deep: true }),
+        _ => .None,
+    }
+}
+
+/// Four bytes for each pixel of a row, whatever the format has: a byte a colour, in the format's order, and one more.
+priv fn evened(row: [u8], how: Reading, mut into: Vec<u8>) {
+    into.clear()
+    let at: u64 = 0
+    while at + how.wide <= row.len() {
+        if how.deep {
+            let pixel = ic.os.screen.wayland.word_at(row, at) ?? 0
+            for shift in [2u32, 12, 22] { into.push((pixel >> shift & 0xff).to_u8()) }
+        } else {
+            into.push_bytes(row[at..at + 3])
+        }
+        into.push(0)
+        at += how.wide
+    }
+}
+
+/// How many rows are read at once. So few of them add up to less than 16 bits hold.
+const ROWS: u64 = 16
+
+/// The answer being made: `width` pixels a row, three bytes each, red first.
+struct Canvas { width: u64, pixels: Vec<u8> }
+
+fn Canvas.new(width: u64, height: u64) -> Canvas { Canvas { width, pixels: Vec.zeroed_u8(width * height * 3) } }
+
+/// Puts a screen into the answer. `across` and `down` are the spans along the memory's rows and from row to row, so for a
+/// turned screen each is of the answer's other side. `read` fills what it is given from the place in the memory it is told.
+fn Canvas.draw(
+    mut canvas: Canvas,
+    sheet: Sheet,
+    how: Reading,
+    swapped: bool,
+    across: [Span],
+    down: [Span],
+    read: (u64, mut [u8]) -> () fails E,
+) fails E {
+    if across.is_empty() || down.is_empty() { return }
+    // Only the columns that are asked for are read.
+    let left = across[0].from
+    let columns = across[across.len() - 1].end - left
+    let taken = columns * how.wide
+    let bytes = Vec.zeroed_u8((ROWS - 1) * sheet.stride + taken)
+    let even: Vec<u8> = []
+    let lanes: Vec<u16> = Vec.filled<u16>(columns * 4, 0)
+    let sums: Vec<u64> = Vec.filled<u64>(across.len() * 3, 0)
+    let (red, blue): (u64, u64) = if how.red_first { (0, 2) } else { (2, 0) }
+    let direct = how.wide == 4 && !how.deep
+    let single = direct && !across.any({ span => span.end - span.from != 1 })
+    for cell in down {
+        let plain = single && cell.end - cell.from == 1
+        let place = if swapped { cell.to } else { cell.to * canvas.width }
+        let next = if swapped { canvas.width } else { 1 }
+        clear_sums(mut sums[..])
+        let row = cell.from
+        while row < cell.end {
+            let rows = std.num.min(cell.end - row, ROWS)
+            let size = (rows - 1) * sheet.stride + taken
+            read(row * sheet.stride + left * how.wide, mut bytes[..size])?
+            row += rows
+            if plain {
+                copied(bytes[..taken], across, left, red, blue, place, next, mut canvas.pixels[..])
+                continue
+            }
+            clear_lanes(mut lanes[..])
+            for i in 0..rows {
+                let one = bytes[i * sheet.stride..i * sheet.stride + taken]
+                if direct { add_row(one, mut lanes[..]) } else {
+                    evened(one, how, mut even)
+                    add_row(even, mut lanes[..])
+                }
+            }
+            add_spans(lanes, across, left, mut sums[..])
+        }
+        if plain { continue }
+        means(sums, across, cell.end - cell.from, red, blue, place, next, mut canvas.pixels[..])
+    }
+}
+
+priv fn clear_sums(mut sums: [u64]) { for i in 0..sums.len() { sums[i] = 0 } }
+priv fn clear_lanes(mut lanes: [u16]) { for i in 0..lanes.len() { lanes[i] = 0 } }
+
+/// Adds a row to what was added up of each of its bytes. This is where the time of a picture goes: every byte of a screen
+/// comes through here, so it does nothing else, which lets the compiler do sixteen of them at a time.
+@overflow(wrap) priv fn add_row(row: [u8], mut lanes: [u16]) {
+    for i in 0..std.num.min(row.len(), lanes.len()) { lanes[i] = lanes[i] + row[i].to_u16() }
+}
+
+/// Adds what lies in each span to its three sums.
+priv fn add_spans(lanes: [u16], across: [Span], left: u64, mut sums: [u64]) {
+    let to: u64 = 0
+    for span in across {
+        let part = lanes[(span.from - left) * 4..(span.end - left) * 4]
+        let (a, b, c): (u64, u64, u64) = (0, 0, 0)
+        let i: u64 = 0
+        while i + 4 <= part.len() {
+            a += part[i].to_u64()
+            b += part[i + 1].to_u64()
+            c += part[i + 2].to_u64()
+            i += 4
+        }
+        sums[to] = sums[to] + a
+        sums[to + 1] = sums[to + 1] + b
+        sums[to + 2] = sums[to + 2] + c
+        to += 3
+    }
+}
+
+/// Writes a line of the answer: the means of what was added up over `rows` rows. A span's pixel is the `to`th from `place`,
+/// `next` pixels apart.
+priv fn means(sums: [u64], across: [Span], rows: u64, red: u64, blue: u64, place: u64, next: u64, mut out: [u8]) {
+    let from: u64 = 0
+    for span in across {
+        let count = rows * (span.end - span.from)
+        let half = count / 2
+        let at = (place + span.to * next) * 3
+        out[at] = ((sums[from + red] + half) / count).to_u8()
+        out[at + 1] = ((sums[from + 1] + half) / count).to_u8()
+        out[at + 2] = ((sums[from + blue] + half) / count).to_u8()
+        from += 3
+    }
+}
+
+/// [[means]] of one pixel each: the pixels as they are.
+priv fn copied(row: [u8], across: [Span], left: u64, red: u64, blue: u64, place: u64, next: u64, mut out: [u8]) {
+    for span in across {
+        let from = (span.from - left) * 4
+        let at = (place + span.to * next) * 3
+        out[at] = row[from + red]
+        out[at + 1] = row[from + 1]
+        out[at + 2] = row[from + blue]
+    }
+}

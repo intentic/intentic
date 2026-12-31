@@ -1,0 +1,372 @@
+namespace ic.os.hands
+
+/// What the hands stand on in a test: a sway of its own, and what it is asked.
+bundle Scripted = {
+    ic.os.events.Events.Scripted,
+    session.Session.Scripted,
+    std.sys.Clock.Test,
+    std.sys.Stdio.Capture,
+}
+
+/// A screen of `pixels` a side in both, all of one colour: blue, green, red.
+fn a_screen(called: str, x: i32, pixels: u32, colour: (u8, u8, u8)) -> session.Shown {
+    let memory: Vec<u8> = []
+    for _ in 0..pixels * pixels { memory.push_bytes([colour.0, colour.1, colour.2, 0]) }
+    session.Shown { called: called.clone(), x, width: pixels.to_i32(), height: pixels.to_i32(), across: pixels, down: pixels, memory }
+}
+
+fn asks(line: str) needs { ic.os.events.Happenings } {
+    ic.os.events.Happenings.happens(.Line { tag: ASKED, text: line.clone() })
+}
+
+/// The lines that were answered after the first, which says it is ready.
+fn answers() -> Vec<str> needs { std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let text = std.sys.Stdio.CaptureControl.stdout_text()?
+    let all = [line.clone() for line in text.lines()]
+    assert all[0] == r#"{"ready":true,"speaks":1}"#
+    [all[i].clone() for i in 1..all.len()]
+}
+
+/// What sway was told to do since the hands were ready.
+fn did() -> Vec<str> needs { session.Stand } {
+    let all = session.Stand.did()
+    // The layout it starts with.
+    assert all[0].starts_with("keymap xkb_keymap")
+    [all[i].clone() for i in 1..all.len()]
+}
+
+const LAYOUT: str = r#"{"id":1,"do":"keymap","text":"xkb_keymap { };"}"#
+
+test "it is ready, answers in order and ends with its input" {
+    provide { Scripted } {
+        asks(LAYOUT)
+        asks("  ")
+        asks(r#"{"id":2,"do":"keys","keys":[[30,1,0],[30,0,0]]}"#)
+        asks("what")
+        asks(r#"{"id":3,"do":"fly"}"#)
+        ic.os.events.Happenings.happens(.Ended { tag: ASKED })
+        asks(r#"{"id":4,"do":"keys","keys":[]}"#)
+        serve()?
+        assert answers()? == [
+            r#"{"id":1}"#,
+            r#"{"id":2}"#,
+            r#"{"error":"not a request: expected a number","id":null}"#,
+            r#"{"error":"`do` is \"fly\"; this ic knows keymap, keys, pointer, look, arm and settle.","id":3}"#,
+        ]
+        assert did() == ["keymap xkb_keymap { };", "key 30 1", "key 30 0"]
+        assert session.Stand.holds() == (0, 0)
+    }
+}
+
+test "without a sway it says so and is not ready" {
+    provide { Scripted } {
+        session.Stand.ends(true)
+        assert (try serve()) == .Err(ic.Fail { said: "The screen's session is not running right now." })
+        assert std.sys.Stdio.CaptureControl.stdout_bytes().is_empty()
+    }
+}
+
+test "modifiers are said before the key they belong to, once, and none is left" {
+    provide { Scripted } {
+        asks(r#"{"id":1,"do":"keys","keys":[[30,1,0]]}"#)
+        asks(LAYOUT)
+        asks(r#"{"id":2,"do":"keys","keys":[[29,1,4],[46,1,4],[46,0,4],[29,0,4]]}"#)
+        asks(r#"{"id":3,"do":"keys","keys":[[42,1,1]]}"#)
+        serve()?
+        assert answers()? == [
+            r#"{"error":"The keyboard has no layout yet; send a keymap before any keys.","id":1}"#,
+            r#"{"id":1}"#,
+            r#"{"id":2}"#,
+            r#"{"id":3}"#,
+        ]
+        assert did() == [
+            "keymap xkb_keymap { };",
+            "modifiers 4", "key 29 1", "key 46 1", "key 46 0", "key 29 0", "modifiers 0",
+            // Shift was left down, and its input ended.
+            "modifiers 1", "key 42 1", "modifiers 0", "key 42 0",
+        ]
+    }
+}
+
+test "a new layout finds no key of the old one down" {
+    provide { Scripted } {
+        asks(LAYOUT)
+        asks(r#"{"id":2,"do":"keys","keys":[[30,1,0]]}"#)
+        asks(r#"{"id":3,"do":"keymap","text":"xkb_keymap { 2 };"}"#)
+        serve()?
+        assert did() == ["keymap xkb_keymap { };", "key 30 1", "key 30 0", "keymap xkb_keymap { 2 };"]
+    }
+}
+
+test "thousands of keys go in loads and all arrive" {
+    provide { Scripted } {
+        asks(LAYOUT)
+        let keys = [if i % 2 == 0 { "[30,1,0]" } else { "[30,0,0]" } for i in 0..5000u64]
+        asks("{\"id\":2,\"do\":\"keys\",\"keys\":[${std.text.join(keys, ",")}]}")
+        serve()?
+        assert answers()?[1] == r#"{"id":2}"#
+        assert did().len() == 5001
+    }
+}
+
+test "the pointer moves, presses and turns its wheel a notch at a time" {
+    provide { Scripted } {
+        asks(r#"{"id":1,"do":"pointer","size":[200,100],"acts":[["move",20,10],["press",272],["rest",15],["release",272],["wheel",0,2],["wheel",1,-1],["wheel",0,0]]}"#)
+        asks(r#"{"id":2,"do":"pointer","size":[200,100],"acts":[["press",273]]}"#)
+        let before = std.sys.Clock.now()
+        serve()?
+        // What it waited for a seat without a pointer, and the rest.
+        assert std.sys.Clock.now() - before == TAKE_UP.ns.to_u64() + 15 * 1_000_000
+        assert answers()? == [r#"{"id":1}"#, r#"{"id":2}"#]
+        assert did() == [
+            "move 20,10 of 200x100", "frame",
+            "button 272 1", "frame",
+            "button 272 0", "frame",
+            "source 0", "notch 0 3840 1", "frame",
+            "source 0", "notch 0 3840 1", "frame",
+            "source 0", "notch 1 -3840 -1", "frame",
+            "button 273 1", "frame",
+            // Its input ended with the button down.
+            "button 273 0", "frame",
+        ]
+    }
+}
+
+test "a layout sway cannot read is said, and it goes on with the one before" {
+    provide { Scripted } {
+        asks(LAYOUT)
+        asks(r#"{"id":2,"do":"keys","keys":[[29,1,4]]}"#)
+        asks(r#"{"id":3,"do":"keymap","text":"none"}"#)
+        asks(r#"{"id":4,"do":"keys","keys":[[30,1,0],[30,0,0]]}"#)
+        serve()?
+        assert answers()? == [
+            r#"{"id":1}"#,
+            r#"{"id":2}"#,
+            r#"{"error":"sway cannot read this layout: no memory.","id":3}"#,
+            r#"{"id":4}"#,
+        ]
+        let all = did()
+        assert all[all.len() - 3] == "keymap xkb_keymap { };"
+        assert all[all.len() - 1] == "key 30 0"
+        assert session.Stand.holds() == (0, 0)
+    }
+}
+
+/// Listens with a sway that ends once the hands are ready.
+fn deserted() needs { ic.os.events.Events, session.Session, session.Stand, std.sys.Clock, std.sys.Stdio } fails { ic.Fail } {
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let hands = begin()?
+    session.Stand.ends(true)
+    let ended = try listen(mut hub, mut hands)
+    hands.close(true)
+    ended?
+}
+
+test "a sway that is gone ends it, idle or not" {
+    provide { Scripted } {
+        ic.os.events.Happenings.happens(.Ready { tag: SWAY })
+        assert (try deserted()) == .Err(ic.Fail { said: "sway is gone: it closed the connection." })
+    }
+    provide { Scripted } {
+        asks(LAYOUT)
+        asks(r#"{"id":2,"do":"keys","keys":[]}"#)
+        assert (try deserted()) == .Err(ic.Fail { said: "The screen's session is not running right now." })
+        // What it was at is answered first, and nothing after it.
+        assert answers()? == [r#"{"error":"sway cannot read this layout: it closed the connection.","id":1}"#]
+    }
+}
+
+/// The hands at a sway with these screens.
+fn hands_at(screens: [session.Shown]) -> Hands needs { session.Session, session.Stand, std.sys.Clock } fails { ic.Fail } {
+    for screen in screens { session.Stand.shows(screen) }
+    begin()?
+}
+
+fn a_scene(scale: f64, x: u64, y: u64, width: u64, height: u64) -> Scene { Scene { scale, x, y, width, height } }
+
+/// The red of each pixel, a row a line.
+fn reds(pixels: [u8], width: u64) -> Vec<Vec<u8>> {
+    let rows: Vec<Vec<u8>> = []
+    for y in 0..pixels.len() / 3 / width { rows.push([pixels[(y * width + x) * 3] for x in 0..width]) }
+    rows
+}
+
+test "a picture is of the screens where they stand, at one scale, and black between them" {
+    provide { Scripted } {
+        // One of 4x4 pixels at twice its size, and right of it, lower by one, one of 2x2 at its own.
+        let fine = session.Shown { width: 2, height: 2, ..a_screen("DP-1", -2, 4, (0, 0, 10)) }
+        let coarse = session.Shown { y: 1, ..a_screen("DP-2", 0, 2, (0, 0, 20)) }
+        let hands = hands_at([fine, coarse])?
+        defer hands.close(false)
+        let all = hands.look(a_scene(2.0, 0, 0, 8, 6), 8, 6)?
+        assert reds(all, 8) == [
+            [10u8, 10, 10, 10, 0, 0, 0, 0],
+            [10u8, 10, 10, 10, 0, 0, 0, 0],
+            [10u8, 10, 10, 10, 20, 20, 20, 20],
+            [10u8, 10, 10, 10, 20, 20, 20, 20],
+            [0u8, 0, 0, 0, 20, 20, 20, 20],
+            [0u8, 0, 0, 0, 20, 20, 20, 20],
+        ]
+        // Only the screen that is looked at is copied, and its memory is kept for the next look.
+        assert reds(hands.look(a_scene(2.0, 4, 2, 4, 4), 2, 2)?, 2) == [[20u8, 20], [20u8, 20]]
+        hands.sync()?
+        assert session.Stand.holds() == (0, 2)
+        // Where no screen is, it is black.
+        assert hands.look(a_scene(2.0, 100, 0, 1, 1), 1, 1)? == [0u8, 0, 0]
+    }
+}
+
+test "a picture whose memory begins with its last row is turned over" {
+    provide { Scripted } {
+        let memory: Vec<u8> = [0, 0, 1, 0, 0, 0, 2, 0]
+        let hands = hands_at([session.Shown { width: 1, height: 2, across: 1, down: 2, memory, upside_down: true }])?
+        defer hands.close(false)
+        assert reds(hands.look(a_scene(1.0, 0, 0, 1, 2), 1, 2)?, 1) == [[2u8], [1u8]]
+    }
+}
+
+test "screens come, change and go while it runs" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 2, (0, 0, 1))])?
+        defer hands.close(false)
+        session.Stand.shows(a_screen("DP-2", 2, 2, (0, 0, 2)))
+        // Once to hear of it, and once to hear what it is.
+        hands.sync()?
+        hands.sync()?
+        assert reds(hands.look(a_scene(1.0, 0, 0, 4, 1), 4, 1)?, 4) == [[1u8, 1, 2, 2]]
+        // Another mode takes other memory.
+        session.Stand.shows(a_screen("DP-2", 2, 4, (0, 0, 3)))
+        hands.sync()?
+        assert reds(hands.look(a_scene(1.0, 0, 0, 6, 1), 6, 1)?, 6) == [[1u8, 1, 3, 3, 3, 3]]
+        hands.sync()?
+        assert session.Stand.holds() == (0, 2)
+        session.Stand.goes("DP-2")
+        hands.sync()?
+        assert reds(hands.look(a_scene(1.0, 0, 0, 4, 1), 4, 1)?, 4) == [[1u8, 1, 0, 0]]
+        hands.sync()?
+        assert session.Stand.holds() == (0, 1)
+    }
+}
+
+test "a screen that gives no picture is named, and the next look is as before" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 2, (0, 0, 1)), session.Shown { dark: true, ..a_screen("HDMI-A-1", 2, 2, (0, 0, 2)) }])?
+        defer hands.close(false)
+        assert unseen(mut hands, a_scene(1.0, 0, 0, 4, 2)) == "No picture of HDMI-A-1: it is off, or just changed."
+        hands.sync()?
+        assert session.Stand.holds().0 == 0
+        assert reds(hands.look(a_scene(1.0, 0, 0, 2, 1), 2, 1)?, 2) == [[1u8, 1]]
+        session.Stand.shows(session.Shown { format: 0x3231_564e, ..a_screen("DP-1", 0, 2, (0, 0, 1)) })
+        hands.sync()?
+        assert unseen(mut hands, a_scene(1.0, 0, 0, 2, 1)) ==
+            "No picture of DP-1: sway hands it over in a format ic does not read (842094158)."
+    }
+}
+
+/// Why there is no picture.
+fn unseen(mut hands: Hands, scene: Scene) -> str needs { session.Session, std.sys.Clock } {
+    let _picture = try { hands.look(scene, 1, 1)? } catch {
+        ic.Fail { said, .. } => return said,
+        session.Gone { said } => return "gone: $said",
+    }
+    ""
+}
+
+/// What a region is said to have done, how long after it was asked, in milliseconds.
+fn settled(mut hands: Hands, scene: Scene) -> (Outcome, u64)
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    let asked = std.sys.Clock.now()
+    let outcome = hands.settle(80_000_000, 600_000_000, 400_000_000)?
+    (outcome, (std.sys.Clock.now() - asked) / 1_000_000)
+}
+
+test "a change in the region is waited out, and what came before the arming is not one" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 100, (0, 0, 1))])?
+        defer hands.close(false)
+        let corner = a_scene(1.0, 10, 10, 20, 20)
+        // The whole screen is said to have changed to whoever asks first.
+        hands.arm(corner)?
+        assert settled(mut hands, corner)? == (.Unchanged, 600)
+        hands.arm(corner)?
+        for ms in [5i64, 50, 100] { session.Stand.changes(std.time.millis(ms), "DP-1", [0, 0, 11, 11]) }
+        assert settled(mut hands, corner)? == (.Settled, 180)
+        // Beside it, by a pixel on each side.
+        hands.arm(corner)?
+        for part in [[0u32, 0, 10, 100], [30u32, 0, 70, 100], [0u32, 0, 100, 10], [0u32, 30, 100, 70]] {
+            session.Stand.changes(std.time.millis(5), "DP-1", part)
+        }
+        assert settled(mut hands, corner)? == (.Unchanged, 600)
+        hands.arm(corner)?
+        for i in 0..100i64 { session.Stand.changes(std.time.millis(i * 16), "DP-1", [0, 0, 100, 100]) }
+        assert settled(mut hands, corner)? == (.Moving, 400)
+        // Nobody asks any more, so nothing is copied for it.
+        assert session.Stand.holds().0 == 0
+    }
+}
+
+test "what changed between the arming and the question counts from when it did" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 100, (0, 0, 1))])?
+        defer hands.close(false)
+        let all = a_scene(1.0, 0, 0, 100, 100)
+        hands.arm(all)?
+        session.Stand.changes(std.time.millis(10), "DP-1", [1, 1, 1, 1])
+        std.sys.Clock.sleep(std.time.millis(10))
+        let _came = hands.hear(std.sys.Clock.now())?
+        std.sys.Clock.sleep(std.time.millis(50))
+        assert settled(mut hands, all)? == (.Settled, 30)
+    }
+}
+
+test "a turned screen says where it changed as its memory lies" {
+    provide { Scripted } {
+        // 40 by 20 pixels, seen upright: the upper left corner is the first column's last rows.
+        let screen = session.Shown {
+            called: "DP-1", width: 20, height: 40, across: 40, down: 20, transform: 1, memory: Vec.zeroed_u8(40 * 20 * 4),
+        }
+        let hands = hands_at([screen])?
+        defer hands.close(false)
+        let corner = a_scene(1.0, 0, 0, 5, 5)
+        for (part, outcome) in [([0u32, 15, 5, 5], Outcome.Settled), ([0u32, 0, 40, 15], .Unchanged), ([5u32, 0, 35, 20], .Unchanged)] {
+            hands.arm(corner)?
+            session.Stand.changes(std.time.millis(5), "DP-1", part)
+            assert settled(mut hands, corner)?.0 == outcome
+        }
+    }
+}
+
+test "a screen that goes while it is watched changed" {
+    provide { Scripted } {
+        let hands = hands_at([a_screen("DP-1", 0, 10, (0, 0, 1)), a_screen("DP-2", 10, 10, (0, 0, 1))])?
+        defer hands.close(false)
+        let all = a_scene(1.0, 0, 0, 20, 10)
+        hands.arm(all)?
+        session.Stand.goes("DP-2")
+        assert settled(mut hands, all)?.0 == .Settled
+    }
+}
+
+test "a region is not listened to for good where nobody asks" {
+    provide { Scripted } {
+        session.Stand.shows(a_screen("DP-1", 0, 10, (0, 0, 1)))
+        asks(r#"{"id":1,"do":"settle","quietMs":80,"noneMs":600,"movingMs":400}"#)
+        asks(r#"{"id":2,"do":"arm","scale":1,"region":[0,0,10,10]}"#)
+        ic.os.events.Happenings.happens(.Late)
+        asks(r#"{"id":3,"do":"settle","quietMs":80,"noneMs":600,"movingMs":400}"#)
+        asks(r#"{"id":4,"do":"look","scale":1,"region":[0,0,10,10],"to":[1,1]}"#)
+        serve()?
+        let out = std.sys.Stdio.CaptureControl.stdout_bytes()
+        assert out[out.len() - 3..] == [1u8, 0, 0]
+        assert answers()? == [
+            r#"{"error":"Nothing was armed; send arm, do what is to be done, then settle.","id":1}"#,
+            r#"{"id":2}"#,
+            r#"{"id":3,"outcome":"unchanged"}"#,
+            r#"{"bytes":3,"height":1,"id":4,"width":1}"#,
+            "\x01\0\0",
+        ]
+        assert session.Stand.holds() == (0, 0)
+    }
+}

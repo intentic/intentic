@@ -479,7 +479,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                             />
                             <!-- Never given up: it says which of two tabs of one site this is. -->
                             <AccountMark v-if="item.tab.account" :account="item.tab.account" class="-ml-1" />
-                            <span data-select-title class="min-w-0 flex-1 truncate @max-[4.5rem]:hidden">{{ item.tab.label }}</span>
+                            <span data-select-title class="min-w-0 flex-1 truncate @max-[4.5rem]:sr-only">{{ item.tab.label }}</span>
                             <span v-if="item.tab.account" class="sr-only">, {{ item.tab.account.name }}</span>
                             <span v-if="item.tab.kind" class="sr-only">, {{ item.tab.kind }}</span>
                             <span

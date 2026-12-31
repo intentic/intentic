@@ -126,6 +126,8 @@
                 // Read into the app by include_str!, to run in an extension's panel (browser/extensions/popup.rs) and in a page
                 // files are dropped on (browser/drops.rs).
                 "src-tauri/src/browser/{drops,extensions/*}.js",
+                // As above, in a page of the app's own whose controls an agent asks for (browser/engine/by_device.rs).
+                "src-tauri/src/browser/engine/shell.js",
                 // As above, as the extension that keeps other sites' cookies out (browser/blocker/third_party.rs).
                 "src-tauri/src/browser/blocker/third_party/background.js"
             ],

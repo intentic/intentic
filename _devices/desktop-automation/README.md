@@ -6,12 +6,13 @@ Used by the [machine agent](../machine) on your computer and by the sandbox on i
 
 ## Rules
 
-- No native modules, so it works inside a single-file binary. Wayland input speaks D-Bus itself, and X11 capture, geometry, pointer input and XDamage settle speak the X11 wire protocol directly over the display socket (with `import`/`xdotool` as fallback, and typing/key chords staying on `xdotool`).
+- No native modules, so it works inside a single-file binary. X11 capture, pointer and settle speak the display's own wire protocol, with `import` and `xdotool` behind them; X11 typing stays on `xdotool`. Wayland input speaks D-Bus, and sway its own socket.
 - Coordinates are pixels of the whole virtual desktop. A screenshot an agent sees is shrunk, so map its points back with the frame's `toDesktop`.
 - Windows screenshots go through [win-launcher](../win-launcher). Defender blocks a PowerShell screen capture as malware; do not bring it back.
 - Every Windows script declares per-monitor DPI awareness first, or a scaled screen is only partly captured.
 - Agent-chosen text reaches PowerShell as base64, and window ids are checked before they reach any command.
 - Under Wayland never try X11 capture tools: they return a black frame and succeed.
+- On Intentic OS keys, pointer and quick looks go through `ic os hands`, which stays running: a program started per action costs more than the action.
 - macOS needs [cua-driver](https://github.com/trycua/cua). The pinned release is in `cua-pin.ts`, and the sandbox image must match it.
 
 ## Key files
@@ -22,4 +23,5 @@ Used by the [machine agent](../machine) on your computer and by the sandbox on i
 - [src/frames.ts](src/frames.ts): screenshot sizing and point mapping.
 - [src/linux/x11.ts](src/linux/x11.ts): direct X11 wire capture (`GetImage`), geometry, XTEST pointer and XDamage settle.
 - [src/linux/portal.ts](src/linux/portal.ts): Wayland input and the person's consent.
+- [src/linux/hands.ts](src/linux/hands.ts): the helper of Intentic OS.
 - [src/windows/native-capture.ts](src/windows/native-capture.ts): Windows capture.

@@ -1,4 +1,4 @@
-import { ACTION_SETTLE_MAX_MS, OPEN_SETTLE_MAX_MS, type PageAnswer, type SettleClock, settleAfterAction, settleAfterOpen } from "./settle.js";
+import { ACTION_SETTLE_MAX_MS, OPEN_ARRIVES_MAX_MS, OPEN_SETTLE_MAX_MS, type PageAnswer, type SettleClock, settleAfterAction, settleAfterOpen } from "./settle.js";
 
 /* An action's wait ends on the page's own signals: the DOM going quiet, or the next document parsing when the action
    navigated. The old fixed sleeps are the caps, so no call waits longer than it did (2026-10-20). The page is stood in for
@@ -13,7 +13,7 @@ const fakeClock = (): SettleClock & { elapsed: () => number } => {
 const scripted = (answers: readonly (PageAnswer | Error)[], clock: ReturnType<typeof fakeClock>, eachMs = 0) => {
     const asked: string[] = [];
     const run = async (script: string): Promise<PageAnswer> => {
-        asked.push(script.includes("MutationObserver") ? "quiet" : "parsed");
+        asked.push(script.includes("MutationObserver") ? "quiet" : script.includes("about:blank") ? "arrived" : "parsed");
         await clock.sleep(eachMs);
         const answer = answers[asked.length - 1];
         if (answer instanceof Error) {
@@ -47,6 +47,18 @@ test("a page that never answers costs the old fixed beat and no more", async () 
     await settleAfterAction(page.run, clock);
     expect(clock.elapsed()).toBe(ACTION_SETTLE_MAX_MS);
     const open = fakeClock();
-    await settleAfterOpen(scripted(Array.from({ length: 100 }, () => new Error("no context")), open).run, open);
+    await settleAfterOpen(scripted(Array.from({ length: 100 }, () => new Error("no context")), open).run, undefined, open);
     expect(open.elapsed()).toBe(OPEN_SETTLE_MAX_MS);
+});
+
+// It has parsed already, so its word was taken for the page's, and a person's agent was shown a page with nothing on it.
+test("a new tab's own empty page is not taken for the one it is on its way to", async () => {
+    const clock = fakeClock();
+    const blank = new Error("not there yet");
+    const page = scripted([blank, blank, true, true], clock);
+    await settleAfterOpen(page.run, "https://a.test", clock);
+    expect(page.asked).toEqual(["arrived", "arrived", "arrived", "parsed"]);
+    const never = fakeClock();
+    await settleAfterOpen(scripted(Array.from({ length: 1000 }, () => blank), never).run, "https://slow.test", never);
+    expect(never.elapsed()).toBe(OPEN_ARRIVES_MAX_MS + OPEN_SETTLE_MAX_MS);
 });

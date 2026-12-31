@@ -104,7 +104,8 @@ Two things to keep in mind, neither of them a reason not to act:
 
 `;
 
-const HOST_TOOLS_SCREEN = `## Using a website: always the browser tools, never the pointer
+// The browser is one of the agent's own on every computer but an Intentic OS one, where it is the person's.
+const browserSection = (whose: string): string => `## Using a website: always the browser tools, never the pointer
 
 For anything on the web, use \`browser_*\`. Do NOT drive a browser with \`device\`: coordinates move when the
 window moves, a scroll invalidates every one of them, and "the Submit button" becomes a guess about which grey
@@ -127,13 +128,27 @@ browser_type  { target: "e1", text: "…", submit: true }
 - **Refs die with the page.** \`[e4]\` from an older snapshot is refused rather than clicking whatever now sits in
   that slot: take a fresh \`browser_snapshot\` after anything that navigated or re-rendered.
 - **\`browser_read\` to answer, \`browser_snapshot\` to act.** One gives you the prose, the other the controls.
-- **This is a separate browser from the user's own**, with its own profile: their tabs and session are untouched.
-  The first time it opens somewhere that needs a login, say so and let the user sign in; do not go hunting for
-  their credentials on the machine.
-- If a site genuinely cannot be driven this way (a canvas app, a PDF viewer), fall back to \`device\`, but say
+${whose}- If a site genuinely cannot be driven this way (a canvas app, a PDF viewer), fall back to \`device\`, but say
   why you are doing it. To SEE a canvas, \`browser_screenshot\` is enough.
 
 `;
+
+const HOST_TOOLS_SCREEN = browserSection(`- **This is a separate browser from the user's own**, with its own profile: their tabs and session are untouched.
+  The first time it opens somewhere that needs a login, say so and let the user sign in; do not go hunting for
+  their credentials on the machine.
+`);
+
+const INTENTIC_OS_SCREEN = browserSection(`- **This is Intentic Browser, the person's own**, signed in as they are, and it draws the whole screen. \`browser_tabs\`
+  lists every tab they have open, on every monitor, and \`select\` works in one of them. \`browser_open\` opens a tab of
+  yours beside theirs, and so does \`browser_navigate\` from one of theirs: a tab of theirs never leaves its page.
+- **Reading leaves a tab where it is.** Acting in one, or taking its picture, brings it in front on its monitor.
+- **The browser's own settings hold too**: agents paused there do nothing, a site turned off is not opened, one set to
+  Read is only read, and a click or a submit that pays, deletes or takes a password waits for the person's yes in the
+  browser. That is their answer, not a fault: the pointer is no way around it.
+- \`browser_evaluate\` runs only in a page of this computer (\`localhost\`), since every other one is signed in as them.
+- **The browser's own controls** (its tabs, the launcher, System settings) are \`ui_elements\` of its windows, pressed with
+  \`ui_act\`. Each web page is one element there.
+`);
 
 // (2026-10-13) The section a device on Intentic OS adds (_hosts/README.md): the box boots straight into Intentic, and the
 // sandbox reading this may be the one that looks after it. Only for a machine whose facts say so (DeviceFacts.intenticOs),
@@ -181,4 +196,4 @@ export const HOST_TOOLS_NOTE = HOST_TOOLS_CORE + HOST_TOOLS_SCREEN;
 
 /** The note a device's skill renders with: the Intentic OS section when its facts say it boots Intentic OS. */
 export const hostToolsNote = (facts: Pick<DeviceFacts, "intenticOs"> | undefined): string =>
-    isIntenticOs(facts) ? HOST_TOOLS_CORE + INTENTIC_OS_NOTE + HOST_TOOLS_SCREEN : HOST_TOOLS_NOTE;
+    isIntenticOs(facts) ? HOST_TOOLS_CORE + INTENTIC_OS_NOTE + INTENTIC_OS_SCREEN : HOST_TOOLS_NOTE;

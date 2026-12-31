@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chmod, rename, rm, stat } from "node:fs/promises";
 import { homeDir } from "@intentic/local-agent";
 import { DEV_VERSION, isNewer } from "@intentic/sandbox-contract/state/versions";
@@ -34,6 +35,10 @@ export const icCandidates = (platform: NodeJS.Platform, home: string | undefined
     }
     return [...(home === undefined ? [] : [`${home}/.intentic/ic/bin/ic`]), "/usr/local/bin/ic", "ic"];
 };
+
+/** The ic to start a program that stays with (`ic os hands`), found without waiting: the first candidate there is, or the
+ *  one PATH has. */
+export const icPath = (): string => icCandidates(process.platform, homeDir()).find((candidate) => existsSync(candidate)) ?? `ic${exe}`;
 
 // The per-user install location, the one this agent may write without asking anybody: the first candidate.
 const userIcPath = (): string | undefined => icCandidates(process.platform, homeDir())[0];

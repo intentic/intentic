@@ -6,6 +6,7 @@ import {
     DesktopError,
     type ElementAction,
     type ElementTree,
+    type Point,
     type Rect,
     type SessionState,
     type UiElement,
@@ -118,6 +119,7 @@ export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
 
 interface SwayNode {
     readonly id?: number;
+    readonly type?: string;
     readonly name?: string | null;
     readonly app_id?: string | null;
     readonly window_properties?: { readonly class?: string };
@@ -134,8 +136,8 @@ const walkSwayNode = (node: SwayNode): WindowInfo[] => {
     const descendants = children.flatMap(walkSwayNode);
     const name = node.name ?? "";
     const app = node.app_id ?? node.window_properties?.class ?? "";
-    // A container with children is a split, not a window, regardless of its name.
-    if (children.length > 0 || name === "" || node.rect === undefined || node.id === undefined) {
+    // A container with children is a split, not a window, regardless of its name, and a workspace with none is an empty one.
+    if (children.length > 0 || node.type === "workspace" || node.type === "output" || name === "" || node.rect === undefined || node.id === undefined) {
         return descendants;
     }
     return [
@@ -160,7 +162,7 @@ const listedJson = (json: string, lister: string): unknown => {
     }
 };
 
-export const parseSwayTree = (json: string): WindowInfo[] => walkSwayNode(listedJson(json, "swaymsg") as SwayNode);
+export const parseSwayTree = (json: string): WindowInfo[] => walkSwayNode(listedJson(json, "sway") as SwayNode);
 
 // ConvertTo-Json emits a bare object for one item, an array otherwise; both shapes are accepted here instead of
 // relying on -AsArray (PowerShell 7 only).
@@ -301,13 +303,58 @@ const SwayOutputSchema = z.object({
     name: z.string().catch(""),
     active: z.boolean().catch(true),
     rect: z.object({ x: measured, y: measured, width: measured, height: measured }).optional().catch(undefined),
+    transform: z.string().catch("normal"),
+    current_mode: z.object({ width: measured, height: measured }).optional().catch(undefined),
 });
 
-// `swaymsg -t get_outputs`. Sway has no primary output; the one at the layout's origin is taken as it.
-export const parseSwayOutputs = (json: string): DisplayInfo[] =>
-    jsonFrom(json, rowsOf(SwayOutputSchema), "swaymsg", "an output list").flatMap(({ name, active, rect }) =>
-        !active || rect === undefined ? [] : [{ name, primary: rect.x === 0 && rect.y === 0, bounds: { ...rect } }],
-    );
+/** Sway's screens as one picture of them all. */
+export interface SwayLayout {
+    /** Each screen that is on, in pixels of the picture. */
+    readonly displays: readonly DisplayInfo[];
+    /** The picture's top-left corner in sway's own layout, and how many of its pixels one unit of that layout is. */
+    readonly origin: Point;
+    readonly scale: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+// `get_outputs`. The picture is grim's of the whole layout: as many pixels to a unit as the densest screen draws for one,
+// so a plain screen beside a scaled one is enlarged in it. Read off each mode, which is what grim measures; sway's own
+// `scale` is what the layout was rounded from.
+export const parseSwayLayout = (json: string): SwayLayout => {
+    const screens = jsonFrom(json, rowsOf(SwayOutputSchema), "sway", "an output list").flatMap(({ name, active, rect, transform, current_mode: mode }) => {
+        if (!active || rect === undefined || rect.width <= 0 || rect.height <= 0) {
+            return [];
+        }
+        const across = /(?:^|-)(?:90|270)$/.test(transform) ? mode?.height : mode?.width;
+        return [{ name, rect, scale: across === undefined ? 1 : across / rect.width }];
+    });
+    const left = Math.min(...screens.map(({ rect }) => rect.x));
+    const top = Math.min(...screens.map(({ rect }) => rect.y));
+    const scale = Math.max(1, ...screens.map((screen) => screen.scale));
+    const at = (value: number, from: number): number => Math.floor((value - from) * scale);
+    return {
+        displays: screens.map(({ name, rect }) => {
+            const x = at(rect.x, left);
+            const y = at(rect.y, top);
+            // Sway has no primary output; the one at the layout's origin is taken as it.
+            const primary = rect.x === 0 && rect.y === 0;
+            return { name, primary, bounds: { x, y, width: at(rect.x + rect.width, left) - x, height: at(rect.y + rect.height, top) - y } };
+        }),
+        origin: { x: left, y: top },
+        scale,
+        width: at(Math.max(...screens.map(({ rect }) => rect.x + rect.width)), left),
+        height: at(Math.max(...screens.map(({ rect }) => rect.y + rect.height)), top),
+    };
+};
+
+const SwayCommandAnswerSchema = z.object({ success: z.boolean(), error: z.string().optional().catch(undefined) });
+
+/** Why sway refused one of the commands it was given, or undefined where it ran them all. */
+export const parseSwayCommandAnswers = (json: string): string | undefined => {
+    const refused = jsonFrom(json, z.array(SwayCommandAnswerSchema), "sway", "an answer to a command").find((answer) => !answer.success);
+    return refused === undefined ? undefined : (refused.error ?? "it gave no reason");
+};
 
 // "ControlType.CheckBox" to "check box": the programmatic name rather than the localized one, which on a Polish
 // Windows reads "pole wyboru" and would make one machine's roles another's mystery.

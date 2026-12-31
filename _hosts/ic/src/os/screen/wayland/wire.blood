@@ -1,0 +1,156 @@
+/// The words every Wayland client of ic's speaks in: Wayland's own wire format, read and written by hand. The screen
+/// service, the watch for whether anybody is there ([[ic.os.rest.idle]]) and the hands of the machine agent
+/// ([[ic.os.hands]]) each have a connection of their own.
+namespace ic.os.screen.wayland
+
+// Every message is the number of the object it is for, its size and what is asked, and the arguments, in words of this
+// machine's own byte order: every machine Intentic OS runs on puts the low byte first.
+
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+
+/// The number of what is asked, or said, in its interface.
+const DISPLAY_SYNC: u32 = 0
+const DISPLAY_GET_REGISTRY: u32 = 1
+const DISPLAY_ERROR: u32 = 0
+const DISPLAY_DELETE_ID: u32 = 1
+const REGISTRY_BIND: u32 = 0
+const REGISTRY_GLOBAL: u32 = 0
+const CALLBACK_DONE: u32 = 0
+
+/// The most a message's size field can say.
+const LARGEST: u64 = 0xffff
+
+fn push_word(mut out: Vec<u8>, word: u32) {
+    for shift in [0u32, 8, 16, 24] { out.push((word >> shift & 0xff).to_u8()) }
+}
+
+/// A text's length with the zero that ends it, the text, the zero, and what fills the last word.
+fn push_text(mut out: Vec<u8>, text: str) {
+    push_word(mut out, (text.len() + 1).to_u32())
+    out.push_bytes(std.bytes.of_str(text))
+    out.push(0)
+    while out.len() % 4 != 0 { out.push(0) }
+}
+
+/// Adds a message to `out`.
+fn push_message(mut out: Vec<u8>, object: u32, asked: u32, arguments: [u8]) {
+    push_word(mut out, object)
+    push_word(mut out, (arguments.len() + 8).to_u32() << 16 | asked)
+    out.push_bytes(arguments)
+}
+
+fn word_at(bytes: [u8], at: u64) -> Option<u32> {
+    if at + 4 > bytes.len() { return .None }
+    .Some(bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24)
+}
+
+/// The text whose length is at `at`.
+fn text_at(bytes: [u8], at: u64) -> Option<str> {
+    let len = word_at(bytes, at)?.to_u64()
+    if len == 0 || at + 4 + len > bytes.len() { return .None }
+    .Some(std.text.from_utf8_lossy(bytes[at + 4..at + 3 + len]))
+}
+
+/// Where what follows the text at `at` begins.
+fn after_text(bytes: [u8], at: u64) -> Option<u64> {
+    let len = word_at(bytes, at)?.to_u64()
+    .Some(at + 4 + (len + 3) / 4 * 4)
+}
+
+/// One message from the compositor.
+@derive(Eq, Show)
+struct Message {
+    object: u32
+    said: u32
+    arguments: Vec<u8>
+}
+
+/// Takes the first whole message off what has arrived. `.None` when there is no whole one yet.
+fn take_message(mut arrived: std.bytes.Bytes) -> Option<Message> fails { ic.Fail } {
+    let bytes = arrived.view_of()
+    let .Some(object) = word_at(bytes, 0) else { return .None }
+    let .Some(rest) = word_at(bytes, 4) else { return .None }
+    let size = (rest >> 16).to_u64()
+    if size < 8 || size % 4 != 0 { fail ic.Fail { said: "it said what is no Wayland message" } }
+    if bytes.len() < size { return .None }
+    let message = Message { object, said: rest & 0xffff, arguments: bytes[8..size].to_vec() }
+    arrived.consume(size)
+    .Some(message)
+}
+
+/// The numbers a client gives its objects. The compositor ends a connection that leaves one out, so one is given again
+/// only once the compositor has given it back.
+struct Numbers {
+    /// The first number never given to an object, and those given back.
+    priv next: u32 = 2
+    priv free: Vec<u32> = []
+}
+
+fn Numbers.new() -> Numbers { Numbers {} }
+
+/// A number for a new object: one given back, else the next.
+fn Numbers.give(mut n: Numbers) -> u32 {
+    if (try n.free.pop()) is .Ok(number) { return number }
+    n.next += 1
+    n.next - 1
+}
+
+/// The compositor is done with the object of this number. The registry never goes.
+fn Numbers.take_back(mut n: Numbers, number: u32) {
+    if number > REGISTRY && number < n.next && !n.free.contains(number) { n.free.push(number) }
+}
+
+/// Why the compositor ends a connection, in what it says of it last.
+fn refusal(words: [u8]) -> ic.Fail {
+    ic.Fail { said: "it refused what it was asked (${word_at(words, 4) ?? 0}: ${text_at(words, 8) ?? ""})" }
+}
+
+/// Asks what the compositor offers, through [[REGISTRY]], which has to be the first number given.
+fn push_greeting(mut out: Vec<u8>, registry: u32) {
+    let number: Vec<u8> = []
+    push_word(mut number, registry)
+    push_message(mut out, DISPLAY, DISPLAY_GET_REGISTRY, number)
+}
+
+/// Asks to be told, through `callback`, once everything asked so far is done.
+fn push_sync(mut out: Vec<u8>, callback: u32) {
+    let number: Vec<u8> = []
+    push_word(mut number, callback)
+    push_message(mut out, DISPLAY, DISPLAY_SYNC, number)
+}
+
+/// Asks for a global by the name the registry has for it, as our object `number`.
+fn push_bind(mut out: Vec<u8>, name: u32, interface: str, version: u32, number: u32) {
+    let arguments: Vec<u8> = []
+    push_word(mut arguments, name)
+    push_text(mut arguments, interface)
+    push_word(mut arguments, version)
+    push_word(mut arguments, number)
+    push_message(mut out, REGISTRY, REGISTRY_BIND, arguments)
+}
+
+/// Reads what the compositor says next into `arrived`, waiting at most `within` nanoseconds for it. False when it said
+/// nothing in that time.
+fn hear(fd: i32, mut arrived: std.bytes.Bytes, within: u64) -> bool needs { std.os.Libc } fails { ic.Fail } {
+    let got = try { std.sys.read_fd_within(fd, "sway", mut arrived, within, false)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => return false,
+        e => fail ic.Fail { said: bounded.words(e.kind) },
+    }
+    if got == 0 { fail ic.Fail { said: "it closed the connection" } }
+    true
+}
+
+/// Where a Wayland client finds its compositor.
+fn socket_path(display: Option<str>, runtime: Option<str>) -> Option<str> {
+    let name = display?
+    if name.starts_with("/") { return .Some(name.clone()) }
+    let dir = runtime?
+    if dir.starts_with("/") && name != "" { .Some(ic.files.join(dir, name)) } else { .None }
+}
+
+fn opened() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { ic.Fail } {
+    let none = ic.Fail { said: "Could not find wayland compositor" }
+    let .Some(path) = socket_path(std.sys.Env.var("WAYLAND_DISPLAY"), std.sys.Env.var("XDG_RUNTIME_DIR")) else { fail none }
+    try { std.sys.Unix.connect(path)? } catch { _ => fail none }
+}

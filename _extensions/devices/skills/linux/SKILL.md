@@ -23,7 +23,7 @@ Get this once from `describe` (it reports it) rather than assuming X11.
 | Install | `sudo apt-get install -y <pkg>`: sudo may prompt; see below |
 | User services | `systemctl --user status <unit>`, `journalctl --user -u <unit> -n 100` |
 | System services | `systemctl status <unit>`, `journalctl -u <unit> -n 100` |
-| Open a file/URL | `xdg-open <path-or-url>` |
+| Open a file/URL | `xdg-open <path-or-url>`; on Intentic OS, which has none, `intentic-desktop <path>` or `intentic-desktop --browser <url>` |
 | Clipboard (Wayland) | `wl-copy < file` / `wl-paste` |
 | Clipboard (X11) | `xclip -selection clipboard -i` / `-o` |
 | Notify the user | `notify-send 'title' 'body'` |
@@ -38,7 +38,8 @@ privileged command themselves, and hand them the exact line to paste.
 ### Driving the Linux GUI
 Which tools are needed depends on the session `describe` reported:
 - **X11**, everything runs through `xdotool`. One package, no permissions: `sudo apt install xdotool`.
-- **sway, Intentic OS included**: the pointer needs nothing installed; sway moves it itself. Keys go through `wtype`, which Intentic OS does not have.
+- **Intentic OS**: nothing to install. Its own `ic` gives this device a keyboard and a pointer.
+- **sway**: the pointer needs nothing installed; sway moves it itself. Keys go through `wtype` (`sudo apt install wtype`).
 - **Any other Wayland**: the compositor refuses synthetic input by design, so pointer actions go through `ydotool` (which
   needs `/dev/uinput`: `sudo apt install ydotool` then `sudo usermod -aG input $USER`, and a re-login), and
   typing/keys prefer `wtype` (`sudo apt install wtype`), which needs no privileges.

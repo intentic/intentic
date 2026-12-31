@@ -94,7 +94,7 @@ while they use it: your pages open in a window of your own, behind theirs. It is
 sandbox account covers: a site behind their login, a passkey, a page a datacentre IP cannot load. Its skill holds the
 rules. A site the sandbox holds an account on (`mcp__accounts__roster`) goes through the `browser` server with that
 `account`, and asking this browser for it is refused. A connected machine's own `browser_*` tools open a separate
-profile signed into nothing. A closed-browser answer means it is unreachable.
+profile signed into nothing, except on Intentic OS, where they work in the owner's own Intentic Browser. A closed-browser answer means it is unreachable.
 
 ## Hearing the owner's computers
 

@@ -1,0 +1,381 @@
+/// Everything the hands have of sway: its objects by our numbers for them, the screens as they stand now, and the copies
+/// under way. What is asked gathers in `out` until it is sent, and what sway says is taken in one place, whatever is
+/// waited for.
+namespace ic.os.hands
+
+/// A global sway offers, by the name its registry has for it.
+@derive(Eq, Show)
+struct Offer { name: u32, interface: str, version: u32 }
+
+/// Memory sway copies pictures into, and our number for it as a `wl_buffer`. It is kept from one picture to the next.
+@derive(Copy, Eq, Show)
+struct Pool { sheet: picture.Sheet, memory: session.Memory, buffer: u32 }
+
+/// A screen as it stands in the layout.
+@derive(Eq, Show)
+struct Desk {
+    /// The registry's name for it, and our numbers for it as a `wl_output` and as an `xdg_output`.
+    name: u32
+    number: u32
+    place: u32
+    version: u32
+    /// Its connector, for a person (`DP-1`).
+    called: str
+    /// Where it stands and how large it is, in sway's own units. Nothing until sway has said it.
+    x: i32 = 0
+    y: i32 = 0
+    width: i32 = 0
+    height: i32 = 0
+    transform: u32 = 0
+    /// The pixels of its mode, before it is turned.
+    across: u64 = 0
+    down: u64 = 0
+    /// Memory for a picture of all of it, and for the corner whose copying says that something changed.
+    whole: Option<Pool> = .None
+    corner: Option<Pool> = .None
+}
+
+/// How far a copy is: asked for, its memory's kind said, on its way, there, or not to be had.
+@derive(Copy, Eq, Show)
+enum Stage { Asked, Announced, Coming, Ready, Failed }
+
+/// What a copy is for.
+@derive(Copy, Eq, Show)
+enum Purpose {
+    /// A picture of the whole screen.
+    Picture,
+    /// Word of the next change on it: sway makes the copy once there is one.
+    Change,
+    /// Word that sway has drawn it once more, changed or not.
+    Beat,
+}
+
+/// A part of a screen, in pixels of its memory.
+@derive(Copy, Eq, Show)
+struct Patch { x: u64, y: u64, width: u64, height: u64 }
+
+/// A copy of a screen, or of a corner of it where only its coming matters, under way.
+@derive(Eq, Show)
+struct Frame {
+    number: u32
+    /// The screen, by the registry's name for it.
+    of: u32
+    purpose: Purpose
+    stage: Stage = .Asked
+    /// Why it failed, where that is not sway's own doing.
+    why: str = ""
+    /// What the memory for it has to be like.
+    sheet: Option<picture.Sheet> = .None
+    /// Its first row is the last of the screen's.
+    upside_down: bool = false
+    /// What changed since the copy before it.
+    damage: Vec<Patch> = []
+}
+
+/// It has to reach [[Hands.close]].
+linear struct Hands {
+    link: session.Link
+    out: Vec<u8> = []
+    offers: Vec<Offer> = []
+    /// Our numbers for what sway has one of, 0 for what it does not offer.
+    memory: u32 = 0
+    copier: u32 = 0
+    copier_version: u32 = 0
+    places: u32 = 0
+    seat: u32 = 0
+    /// What the seat has: [[HAS_POINTER]], [[HAS_KEYBOARD]].
+    has: u32 = 0
+    keyboard: u32 = 0
+    pointer: u32 = 0
+    desks: Vec<Desk> = []
+    frames: Vec<Frame> = []
+    /// The sync that is waited for, 0 for none.
+    awaited: u32 = 0
+    /// The keyboard has the layout it was asked to have.
+    mapped: bool = false
+    /// Keys and buttons that are down, and the modifiers last said.
+    held: Vec<u32> = []
+    pressed: Vec<u32> = []
+    mask: u32 = 0
+    watch: Watch = Watch {}
+}
+
+// What is asked and said, by its number in each interface. wlr-screencopy-unstable-v1, xdg-output-unstable-v1,
+// virtual-keyboard-unstable-v1 and wlr-virtual-pointer-unstable-v1 have them in this order.
+const REGISTRY_GLOBAL_REMOVE: u32 = 1
+const SHM_CREATE_POOL: u32 = 0
+const POOL_CREATE_BUFFER: u32 = 0
+const POOL_DESTROY: u32 = 1
+const BUFFER_DESTROY: u32 = 0
+const SEAT_CAPABILITIES: u32 = 0
+const HAS_POINTER: u32 = 1
+const HAS_KEYBOARD: u32 = 2
+const OUTPUT_RELEASE: u32 = 0
+const OUTPUT_GEOMETRY: u32 = 0
+const OUTPUT_MODE: u32 = 1
+const PLACES_GET: u32 = 1
+const PLACE_DESTROY: u32 = 0
+const PLACE_POSITION: u32 = 0
+const PLACE_SIZE: u32 = 1
+const PLACE_NAME: u32 = 3
+const COPY_OUTPUT: u32 = 0
+const COPY_REGION: u32 = 1
+const FRAME_COPY: u32 = 0
+const FRAME_DESTROY: u32 = 1
+const FRAME_COPY_WITH_DAMAGE: u32 = 2
+const FRAME_BUFFER: u32 = 0
+const FRAME_FLAGS: u32 = 1
+const FRAME_READY: u32 = 2
+const FRAME_FAILED: u32 = 3
+const FRAME_DAMAGE: u32 = 4
+const FRAME_BUFFER_DONE: u32 = 6
+const KEYBOARDS_CREATE: u32 = 0
+const POINTERS_CREATE: u32 = 0
+
+/// The first version whose copies say that all they need was said.
+const COPIER_VERSION: u32 = 3
+/// The first whose copies say what changed.
+const COPIER_DAMAGE: u32 = 2
+
+fn words(all: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for one in all { ic.os.screen.wayland.push_word(mut out, one) }
+    out
+}
+
+fn Hands.ask(mut h: Hands, object: u32, what: u32, arguments: [u32]) {
+    ic.os.screen.wayland.push_message(mut h.out, object, what, words(arguments))
+}
+
+fn Hands.send(mut h: Hands) needs { session.Session } fails { session.Gone } {
+    if h.out.is_empty() { return }
+    let out = std.mem.take(mut h.out)
+    session.Session.say(mut h.link, out, .None)?
+}
+
+/// Hears what sway says next, waiting at most until `end`, and does what that calls for. False when it said nothing by then.
+fn Hands.hear(mut h: Hands, end: u64) -> bool needs { session.Session, std.sys.Clock } fails { session.Gone } {
+    h.send()?
+    let came = session.Session.hear(mut h.link, end)?
+    while true {
+        let message = try { ic.os.screen.wayland.take_message(mut h.link.arrived)? } catch { e => fail session.Gone { said: e.said } }
+        let .Some(one) = message else { break }
+        h.take(one)?
+    }
+    h.advance()?
+    h.notice(std.sys.Clock.now())
+    h.send()?
+    came
+}
+
+/// Waits until sway has done all it was asked.
+fn Hands.sync(mut h: Hands) needs { session.Session, std.sys.Clock } fails { session.Gone } {
+    h.awaited = h.link.numbers.give()
+    ic.os.screen.wayland.push_sync(mut h.out, h.awaited)
+    let end = std.sys.Clock.now() + session.ANSWER_LIMIT.ns.to_u64()
+    while h.awaited != 0 {
+        if !h.hear(end)? && std.sys.Clock.now() >= end { fail session.Gone { said: "it does not answer" } }
+    }
+}
+
+/// The hands at a compositor: what it offers bound, and a keyboard and a pointer of our own made, which is what makes a
+/// seat without either one that a program listens to.
+fn begin() -> Hands needs { session.Session, std.sys.Clock } fails { ic.Fail } {
+    let h = Hands { link: session.Session.connect()? }
+    errdefer h.close(true)
+    try { h.greet()? } catch {
+        ic.Fail { said, .. } => fail ic.Fail { said },
+        session.Gone { said } => fail ic.Fail { said: "Could not start with sway: $said." },
+    }
+    h
+}
+
+/// How long the programs on a seat that had no pointer or no keyboard get to take up the one it has now. Each does so once
+/// it hears of it, and a click or a key before that is lost to it.
+const TAKE_UP: std.time.Duration = std.time.millis(50)
+
+/// The layout the keyboard has before it is given one. On a seat with no other keyboard every program hears of ours at
+/// once, and one that is told of a keyboard without a layout may end over it (wev does).
+const FIRST_LAYOUT: str = """
+    xkb_keymap {
+        xkb_keycodes { include "evdev+aliases(qwerty)" };
+        xkb_types { include "complete" };
+        xkb_compat { include "complete" };
+        xkb_symbols { include "pc+us+inet(evdev)" };
+    };
+    """
+
+priv fn Hands.greet(mut h: Hands) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    let registry = h.link.numbers.give()
+    ic.os.screen.wayland.push_greeting(mut h.out, registry)
+    h.sync()?
+    h.memory = h.bind("wl_shm", 1).0
+    let copier = h.bind("zwlr_screencopy_manager_v1", COPIER_VERSION)
+    h.copier = copier.0
+    h.copier_version = copier.1
+    h.places = h.bind("zxdg_output_manager_v1", 3).0
+    h.seat = h.bind("wl_seat", 1).0
+    let keyboards = h.bind("zwp_virtual_keyboard_manager_v1", 1).0
+    let pointers = h.bind("zwlr_virtual_pointer_manager_v1", 1).0
+    for offer in h.offers.clone() { h.meet(offer) }
+    // What the seat has is said before it has ours.
+    h.sync()?
+    let had = h.has
+    if h.seat != 0 && keyboards != 0 {
+        h.keyboard = h.link.numbers.give()
+        h.ask(keyboards, KEYBOARDS_CREATE, [h.seat, h.keyboard])
+    }
+    if h.seat != 0 && pointers != 0 {
+        h.pointer = h.link.numbers.give()
+        h.ask(pointers, POINTERS_CREATE, [h.seat, h.pointer])
+    }
+    if h.keyboard != 0 {
+        h.keymap(FIRST_LAYOUT)?
+        h.mapped = false
+    }
+    h.sync()?
+    if h.has != had { std.sys.Clock.sleep(TAKE_UP) }
+}
+
+/// Our number for the first global of this interface, and its version, at most `most`. 0 for one sway does not offer.
+priv fn Hands.bind(mut h: Hands, interface: str, most: u32) -> (u32, u32) {
+    for offer in h.offers {
+        if offer.interface != interface { continue }
+        let version = std.num.min(offer.version, most)
+        let number = h.link.numbers.give()
+        ic.os.screen.wayland.push_bind(mut h.out, offer.name, interface, version, number)
+        return (number, version)
+    }
+    (0, 0)
+}
+
+/// Takes up a screen that is offered, then or later.
+priv fn Hands.meet(mut h: Hands, offer: Offer) {
+    if offer.interface != "wl_output" || h.places == 0 || h.desks.any({ desk => desk.name == offer.name }) { return }
+    let version = std.num.min(offer.version, 3)
+    let number = h.link.numbers.give()
+    ic.os.screen.wayland.push_bind(mut h.out, offer.name, "wl_output", version, number)
+    let place = h.link.numbers.give()
+    h.ask(h.places, PLACES_GET, [place, number])
+    h.desks.push(Desk { name: offer.name, number, place, version, called: "a screen" })
+}
+
+/// Lets go of a screen that is gone. A copy of it that is under way says itself that it failed.
+priv fn Hands.part(mut h: Hands, name: u32) needs { session.Session } {
+    h.offers.retain({ offer => offer.name != name })
+    for i in 0..h.desks.len() {
+        if h.desks[i].name != name { continue }
+        let desk = h.desks[i].clone()
+        for pool in [desk.whole, desk.corner] { if pool is .Some(one) { h.drop_pool(one) } }
+        h.ask(desk.place, PLACE_DESTROY, [])
+        if desk.version >= 3 { h.ask(desk.number, OUTPUT_RELEASE, []) }
+    }
+    h.desks.retain({ desk => desk.name != name })
+}
+
+fn Hands.drop_pool(mut h: Hands, pool: Pool) needs { session.Session } {
+    h.ask(pool.buffer, BUFFER_DESTROY, [])
+    session.Session.forget(pool.memory)
+}
+
+/// What a message changes. What is said of an object that is gone already is let go.
+fn Hands.take(mut h: Hands, message: ic.os.screen.wayland.Message) needs { session.Session } fails { session.Gone } {
+    let said = message.arguments[..]
+    if message.object == ic.os.screen.wayland.DISPLAY {
+        if message.said == ic.os.screen.wayland.DISPLAY_ERROR { fail session.Gone { said: ic.os.screen.wayland.refusal(said).said } }
+        h.link.numbers.take_back(at(said, 0))
+        return
+    }
+    if message.object == ic.os.screen.wayland.REGISTRY {
+        if message.said == REGISTRY_GLOBAL_REMOVE {
+            h.part(at(said, 0))
+            return
+        }
+        let version = ic.os.screen.wayland.after_text(said, 4) ?? 0
+        let offer = Offer { name: at(said, 0), interface: ic.os.screen.wayland.text_at(said, 4) ?? "", version: at(said, version) }
+        h.offers.push(offer.clone())
+        h.meet(offer)
+        return
+    }
+    if h.frames.find_index({ frame => frame.number == message.object }) is .Some(i) {
+        h.frames[i].take(message.said, said, h.copier_version)
+        return
+    }
+    if h.desks.find_index({ desk => desk.number == message.object || desk.place == message.object }) is .Some(i) {
+        h.desks[i].take(message)
+        return
+    }
+    if message.object == h.seat && message.said == SEAT_CAPABILITIES { h.has = at(said, 0) & (HAS_POINTER | HAS_KEYBOARD) }
+    if message.object == h.awaited { h.awaited = 0 }
+}
+
+fn at(said: [u8], place: u64) -> u32 { ic.os.screen.wayland.word_at(said, place) ?? 0 }
+
+/// A number of either sign, as the wire has it.
+priv fn signed(word: u32) -> i32 {
+    let number = word.to_i64()
+    (if number < 1 << 31 { number } else { number - (1 << 32) }).to_i32()
+}
+
+priv fn Desk.take(mut desk: Desk, message: ic.os.screen.wayland.Message) {
+    let said = message.arguments[..]
+    if message.object == desk.place {
+        match message.said {
+            PLACE_POSITION => {
+                desk.x = signed(at(said, 0))
+                desk.y = signed(at(said, 4))
+            },
+            PLACE_SIZE => {
+                desk.width = signed(at(said, 0))
+                desk.height = signed(at(said, 4))
+            },
+            PLACE_NAME => desk.called = ic.os.screen.wayland.text_at(said, 0) ?? desk.called.clone(),
+            _ => {},
+        }
+        return
+    }
+    match message.said {
+        // Behind its place, its size in millimetres and its kind of pixel: who made it, what it is called, and how it is turned.
+        OUTPUT_GEOMETRY => {
+            let model = ic.os.screen.wayland.after_text(said, 20) ?? 0
+            desk.transform = at(said, ic.os.screen.wayland.after_text(said, model) ?? 0)
+        },
+        // The first of its flags is the mode it is in; the others are what it could be in.
+        OUTPUT_MODE => if at(said, 0) & 1 == 1 {
+            desk.across = at(said, 4).to_u64()
+            desk.down = at(said, 8).to_u64()
+        },
+        _ => {},
+    }
+}
+
+priv fn Frame.take(mut frame: Frame, what: u32, said: [u8], version: u32) {
+    match what {
+        FRAME_BUFFER => {
+            frame.sheet = .Some(picture.Sheet {
+                format: at(said, 0), width: at(said, 4).to_u64(), height: at(said, 8).to_u64(), stride: at(said, 12).to_u64(),
+            })
+            if version < COPIER_VERSION { frame.stage = .Announced }
+        },
+        FRAME_BUFFER_DONE => frame.stage = .Announced,
+        FRAME_FLAGS => frame.upside_down = at(said, 0) & 1 == 1,
+        FRAME_DAMAGE => frame.damage.push(Patch {
+            x: at(said, 0).to_u64(), y: at(said, 4).to_u64(), width: at(said, 8).to_u64(), height: at(said, 12).to_u64(),
+        }),
+        FRAME_READY => frame.stage = .Ready,
+        FRAME_FAILED => frame.stage = .Failed,
+        _ => {},
+    }
+}
+
+/// Lets go of everything, and first of what is still down: nobody holds it, so nobody could let go of it. Nothing more is
+/// said to a sway that is `lost`.
+fn Hands.close(move h: Hands, lost: bool) needs { session.Session, std.sys.Clock } {
+    if !lost {
+        h.release()
+        let _heard = try h.sync()
+    }
+    let Hands { link, desks, .. } = move h
+    for desk in desks { for pool in [desk.whole, desk.corner] { if pool is .Some(one) { session.Session.forget(one.memory) } } }
+    session.Session.close(move link)
+}

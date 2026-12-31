@@ -1,0 +1,55 @@
+namespace ic.os.hands.session
+
+test "shared memory holds what it was made of and zeros after it" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Session.Live } {
+        if !(std.os.target() is .Linux) { return }
+        let memory = Session.memory(8, b"abc")?
+        defer Session.forget(memory)
+        let all = Vec.zeroed_u8(8)
+        Session.read(memory, 0, mut all[..])?
+        assert all == b"abc\0\0\0\0\0"
+        let part = Vec.zeroed_u8(2)
+        Session.read(memory, 1, mut part[..])?
+        assert part == b"bc"
+        // Past its end there is nothing to read, and what there is of it is not taken for all.
+        assert (try Session.read(memory, 7, mut part[..])).is_err()
+    }
+}
+
+test "what is said goes over whole, and an end of the connection is no silence" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Session.Live } {
+        if !(std.os.target() is .Linux) { return }
+        let (one, other) = (0i32, 0i32)
+        let _made = ic.os.kernel.Native.pair(mut one, mut other)?
+        let ours = held(one)
+        defer Session.close(move ours)
+        Session.say(mut ours, b"hello", .None)?
+        assert heard_by(other)? == b"hello"
+        // The other end is closed now.
+        assert (try Session.hear(mut ours, std.sys.Clock.now() + 5_000_000_000)) == .Err(Gone { said: "it closed the connection" })
+        assert (try Session.say(mut ours, b"hello", .None)).is_err()
+    }
+}
+
+fn held(fd: i32) -> Link {
+    Link { fds: [std.os.from_raw(fd)], arrived: std.bytes.Bytes.new(), numbers: ic.os.screen.wayland.Numbers.new() }
+}
+
+/// What has come to an end of a connection, and closes it.
+fn heard_by(fd: i32) -> Vec<u8> needs { Session, std.sys.Clock } fails { Gone } {
+    let link = held(fd)
+    defer Session.close(move link)
+    while Session.hear(mut link, std.sys.Clock.now())? {}
+    link.arrived.view_of().to_vec()
+}
+
+test "the sockets of a session are found in order and nothing else is one" {
+    provide { std.sys.MemFs } {
+        ic.fake.file("/run/user/1000/wayland-1.lock", "")
+        ic.fake.file("/run/user/1000/bus", "")
+        let none: Vec<str> = []
+        assert sockets_in("/run/user/1000") == none
+        assert sockets_in("/run/user/2") == none
+        assert sockets_in("") == none
+    }
+}

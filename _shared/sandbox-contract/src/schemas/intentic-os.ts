@@ -16,6 +16,13 @@ export const INTENTIC_OS_NAME = "intentic-os";
 /** Written by the image build; a machine without it is not Intentic OS, and `ic os` refuses there. */
 export const INTENTIC_OS_RELEASE_PATH = "/usr/lib/intentic-os/release.json";
 
+/** The socket Intentic Browser lets the machine agent in by, in the session's runtime folder (`$XDG_RUNTIME_DIR`). The app makes
+ *  it (the desktop app's browser/engine/by_device.rs), and @intentic/browser's intentic-browser.ts speaks over it. */
+export const INTENTIC_BROWSER_SOCKET = "intentic/browser.sock";
+
+/** What the compositor knows the app's windows by there: Intentic Browser's, which draw the screen, and its other ones. */
+export const INTENTIC_OS_SHELL_APPS = ["intentic-browser", "intentic-desktop"] as const;
+
 /** The exit code `ic os` refuses with on a machine that is not Intentic OS. */
 export const IC_OS_NOT_INTENTIC_OS_EXIT = 3;
 
@@ -142,6 +149,10 @@ export const icOsUpdateArgs = (op: IntenticOsUpdateOp): string[] => {
 };
 
 export const icOsRollbackArgs = (apply: boolean): string[] => (apply ? ["os", "rollback", "--apply"] : ["os", "rollback"]);
+
+/** The program that lends the machine agent a keyboard, a pointer and a quick look at the screen, for as long as its stdin is
+ *  open: JSON lines each way (@intentic/desktop-automation's linux/hands.ts speaks them). */
+export const icOsHandsArgs = (): string[] => ["os", "hands"];
 
 export const icOsRebootArgs = (): string[] => ["os", "reboot"];
 

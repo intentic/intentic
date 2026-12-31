@@ -32,7 +32,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Url};
@@ -51,7 +51,7 @@ const RUNS: Duration = Duration::from_secs(45);
 const GONE: &str = "That tab is closed. List the tabs again.";
 pub const PAUSED: &str =
     "Its owner paused agents in this browser. Nothing works there until they resume them.";
-const OWN: &str = "Intentic's own pages are never a page to work on here.";
+pub(super) const OWN: &str = "Intentic's own pages are never a page to work on here.";
 
 /// Said where neither This computer nor a browser window is there to hold a tab.
 const SHUT: &str =
@@ -71,6 +71,9 @@ pub struct Allowed {
     paused: bool,
     /// By origin, `https://github.com`, or by that and an account (accounts.rs `site`).
     sites: BTreeMap<String, Mode>,
+    /// Said to be off, by the same names, rather than never decided: this computer's own agents, who need no yes for each
+    /// site (engine/by_device.rs), are kept from these.
+    off: BTreeSet<String>,
 }
 
 impl Allowed {
@@ -87,6 +90,10 @@ impl Allowed {
         self.sites.get(site).copied()
     }
 
+    pub(super) fn is_off(&self, site: &str) -> bool {
+        self.off.contains(site)
+    }
+
     fn set(&mut self, site: &str, mode: Option<Mode>) -> Result<(), String> {
         let (site, account) = accounts::parts(site);
         let site = origin(site).ok_or("That is not a web page.")?;
@@ -95,9 +102,15 @@ impl Allowed {
         }
         let site = accounts::site(&site, account);
         match mode {
-            Some(mode) => self.sites.insert(site, mode),
-            None => self.sites.remove(&site),
-        };
+            Some(mode) => {
+                self.off.remove(&site);
+                self.sites.insert(site, mode);
+            }
+            None => {
+                self.sites.remove(&site);
+                self.off.insert(site);
+            }
+        }
         Ok(())
     }
 }
@@ -107,12 +120,13 @@ pub fn forget(app: &AppHandle, id: u32) -> Result<(), String> {
     change(app, |allowed| {
         let is_its = |site: &str| accounts::parts(site).1 == Some(id);
         allowed.sites.retain(|site, _| !is_its(site));
+        allowed.off.retain(|site| !is_its(site));
         Ok(())
     })
 }
 
 /// The site tab `tab` is on, as it is allowed.
-fn site_of(tab: &Tab) -> Option<String> {
+pub(super) fn site_of(tab: &Tab) -> Option<String> {
     origin(&tab.url).map(|site| accounts::site(&site, tab.account))
 }
 
@@ -126,7 +140,7 @@ fn own(site: &str) -> bool {
 }
 
 /// The same, of any page of Intentic's this browser knows: its own, and those of the sandboxes it is paired with.
-fn never(app: &AppHandle, site: &str) -> bool {
+pub(super) fn never(app: &AppHandle, site: &str) -> bool {
     own(site) || sandboxes::origins(app).iter().any(|theirs| theirs == site)
 }
 
@@ -144,6 +158,8 @@ pub fn allowed(app: &AppHandle) -> Allowed {
 pub struct Shown {
     #[serde(flatten)]
     allowed: Allowed,
+    /// Whether this computer's own agents work here too, on any site not said to be off.
+    device: bool,
     sandboxes: Vec<sandboxes::Shown>,
     asks: Vec<asking::Ask>,
     scripts: Vec<scripts::Shown>,
@@ -154,8 +170,10 @@ pub fn shown(app: &AppHandle) -> Shown {
     Shown {
         allowed: Allowed {
             sites: sites_said(app),
+            off: off_said(app),
             ..allowed(app)
         },
+        device: crate::machine::kiosk(),
         sandboxes: sandboxes::shown(app),
         asks: asking::shown(app),
         scripts: scripts::shown(app),
@@ -169,6 +187,11 @@ fn sites_said(app: &AppHandle) -> BTreeMap<String, Mode> {
     sites
         .map(|(site, mode)| (accounts::said(app, &site), mode))
         .collect()
+}
+
+fn off_said(app: &AppHandle) -> BTreeSet<String> {
+    let off = allowed(app).off.into_iter();
+    off.map(|site| accounts::said(app, &site)).collect()
 }
 
 /// The card as it stands now, to every page that draws the browser.
@@ -534,10 +557,7 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
                 Some(url) => sandboxes::find(app, &url).map(|sandbox| sandbox.called()),
                 None => by.ok_or_else(|| "Nobody said whose call that was.".to_string()),
             }?;
-            let done = Done::new(super::now(), by, tool, what, site, ok);
-            app.state::<Browser>().activity().add(done);
-            save_soon(app);
-            tell(app);
+            did(app, by, tool, what, site, ok);
             Ok(Value::Null)
         }
         Asked::Paired(enrolled) => sandboxes::paired(app, enrolled).map(|()| Value::Null),
@@ -552,7 +572,22 @@ async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
     }
 }
 
-fn page_at(app: &AppHandle, address: &str) -> Result<Url, String> {
+/// A call of an agent's, on the card's list.
+pub(super) fn did(
+    app: &AppHandle,
+    by: String,
+    tool: String,
+    what: Option<String>,
+    site: Option<String>,
+    ok: bool,
+) {
+    let done = Done::new(super::now(), by, tool, what, site, ok);
+    app.state::<Browser>().activity().add(done);
+    save_soon(app);
+    tell(app);
+}
+
+pub(super) fn page_at(app: &AppHandle, address: &str) -> Result<Url, String> {
     let url = address::web(address)
         .ok_or_else(|| format!("“{address}” is not the address of a web page."))?;
     if never(app, &url.origin().ascii_serialization()) {
@@ -586,7 +621,7 @@ fn said(app: &AppHandle, tab: &Tab) -> Value {
     })
 }
 
-fn look(app: &AppHandle) -> Value {
+pub(super) fn look(app: &AppHandle) -> Value {
     let browser = app.state::<Browser>();
     let tabs: Vec<Value> = {
         let hosts = browser.hosts();
@@ -650,7 +685,7 @@ fn window_for(app: &AppHandle, folder: Option<&Path>) -> Option<View> {
         .or_else(|| view::of(app, &asking::newest_window(app)?))
 }
 
-fn open(app: &AppHandle, folder: Option<&Path>, url: &Url) -> Result<u32, String> {
+pub(super) fn open(app: &AppHandle, folder: Option<&Path>, url: &Url) -> Result<u32, String> {
     let window = window_for(app, folder).ok_or(SHUT)?;
     super::hold(app, &window);
     let browser = app.state::<Browser>();
@@ -698,8 +733,8 @@ async fn started(app: &AppHandle, tab: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// The page of a tab standing on the site `on`, as it is allowed, made where the tab was brought back and never looked at.
-pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View, String> {
+/// The page of a tab, made where the tab was brought back and never looked at, and the tab as it stands then.
+pub(super) async fn page_of(app: &AppHandle, tab: u32) -> Result<(View, Tab), String> {
     let (label, held) = tab_of(app, tab)?;
     if held.crashed {
         return Err("That page crashed. Open its address again.".into());
@@ -718,11 +753,33 @@ pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View,
     if origin(&held.url).is_some_and(|site| never(app, &site)) {
         return Err(OWN.to_string());
     }
+    let page = made(app, tab)
+        .await
+        .ok_or("That page is not open yet. Try again in a moment.")?;
+    Ok((page, held))
+}
+
+/// The page of `tab`, which one just opened has a moment later.
+async fn made(app: &AppHandle, tab: u32) -> Option<View> {
+    let mut heard = app.state::<Browser>().heard.subscribe();
+    let made = async {
+        loop {
+            if let Some(page) = view::of(app, &pages::label(tab)) {
+                return Some(page);
+            }
+            heard.changed().await.ok()?;
+        }
+    };
+    tokio::time::timeout(LOADS, made).await.ok().flatten()
+}
+
+/// The same of a tab standing on the site `on`, as it is allowed.
+pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View, String> {
+    let (page, held) = page_of(app, tab).await?;
     if site_of(&held).as_deref() != Some(on) {
         return Err(MOVED.to_string());
     }
-    view::of(app, &pages::label(tab))
-        .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string())
+    Ok(page)
 }
 
 /// Said by the file server's own name for it too, which asks about the site it is on now (`browser-door.ts`).
@@ -836,6 +893,18 @@ mod tests {
         assert_eq!(allowed.sites.get("http://localhost:5173"), Some(&Mode::Act));
         allowed.set("https://github.com/", None).unwrap();
         assert_eq!(allowed.sites.len(), 1);
+    }
+
+    #[test]
+    fn a_site_is_off_once_said_to_be_until_it_is_allowed_again() {
+        let mut allowed = Allowed::default();
+        assert!(!allowed.is_off("https://a.test"));
+        allowed.set("https://a.test/inbox", None).unwrap();
+        assert!(allowed.is_off("https://a.test"));
+        // In the account it was said of, and no other.
+        assert!(!allowed.is_off(&accounts::site("https://a.test", Some(3))));
+        allowed.set("https://a.test", Some(Mode::Read)).unwrap();
+        assert!(!allowed.is_off("https://a.test"));
     }
 
     #[test]

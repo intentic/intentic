@@ -1,0 +1,464 @@
+/// A sway that a test tells what stands on its screens and what happens there. It reads what it is asked as the real one
+/// does and holds the program to the same rules: an object that is not there, memory that does not fit and a layout that is
+/// none each end the connection.
+namespace ic.os.hands.session
+
+/// A screen of it.
+@derive(Eq, Show)
+pub struct Shown {
+    called: str = "DP-1"
+    x: i32 = 0
+    y: i32 = 0
+    /// In sway's units, and in pixels before it is turned.
+    width: i32
+    height: i32
+    across: u32
+    down: u32
+    transform: u32 = 0
+    /// How its memory is laid out, and what is in it.
+    format: u32 = ic.os.hands.picture.XRGB8888
+    memory: Vec<u8> = []
+    upside_down: bool = false
+    /// It is there and dark: no copy of it is made.
+    dark: bool = false
+}
+
+pub shareable service Stand {
+    /// One more screen, or another in the place of the one of this name.
+    fn shows(screen: Shown);
+    fn goes(called: str);
+    /// What changes on a screen, this long from now: left, top, width and height in pixels of its memory.
+    fn changes(after: std.time.Duration, called: str, part: [u32; 4]);
+    /// It ends the connection at the next thing it is asked. `for_good` when it is not there afterwards either.
+    fn ends(for_good: bool);
+    /// The seat has a pointer besides.
+    fn has_pointer();
+    /// What it was told to do, oldest first: `keymap <text>`, `key <key> <1 or 0>`, `modifiers <mask>`, `move <x>,<y> of
+    /// <width>x<height>`, `button <button> <1 or 0>`, `source <n>`, `notch <axis> <256ths> <notches>`, `frame`.
+    fn did() -> Vec<str>;
+    /// The copies of its screens that are asked for and not let go of, and the pieces of memory that are held.
+    fn holds() -> (u64, u64);
+}
+
+@derive(Copy, Eq, Show)
+priv enum Thing { Memory, Pool(i32), Buffer { fd: i32, size: u64 }, Copier, Places, Place(u32), Output(u32), Seat, Keyboards, Keyboard, Pointers, Pointer, Copy }
+
+/// A copy that waits for a change.
+@derive(Copy, Eq, Show)
+priv struct Waiting { frame: u32, output: u32, buffer: u32 }
+
+@derive(Eq, Show)
+priv struct Coming { at: u64, called: str, part: [u32; 4] }
+
+priv struct Stage {
+    screens: Vec<(u32, Shown)> = []
+    next_name: u32 = 20
+    pointer: bool = false
+    said: Vec<u8> = []
+    things: Vec<(u32, Thing)> = []
+    /// What each copy is of: its number, the screen's name, and whether it is of a corner.
+    copies: Vec<(u32, u32, bool)> = []
+    waiting: Vec<Waiting> = []
+    /// What changed on a screen and was told to nobody.
+    changed: Vec<(u32, [u32; 4])> = []
+    coming: Vec<Coming> = []
+    shared: Vec<Option<Vec<u8>>> = []
+    did: Vec<str> = []
+    connected: bool = false
+    ending: bool = false
+    gone: bool = false
+}
+
+priv const GLOBALS: [(u32, str, u32); 6] = [
+    (1, "wl_shm", 1),
+    (2, "zwlr_screencopy_manager_v1", 3),
+    (3, "zxdg_output_manager_v1", 3),
+    (4, "wl_seat", 9),
+    (5, "zwp_virtual_keyboard_manager_v1", 1),
+    (6, "zwlr_virtual_pointer_manager_v1", 2),
+]
+
+pub layer Session.Scripted: Session, Stand needs { std.sys.Clock } {
+    let stage: std.sync.Shared<std.sync.Mutex<Stage>> = std.sync.Shared.new_mutex<Stage>(Stage {})
+
+    fn shows(screen: Shown) { stage.with_mutex { mut s => s.show(screen) } }
+    fn goes(called: str) { stage.with_mutex { mut s => s.go(called) } }
+    fn changes(after: std.time.Duration, called: str, part: [u32; 4]) {
+        let at = std.sys.Clock.now() + after.ns.to_u64()
+        stage.with_mutex { mut s => s.coming.push(Coming { at, called: called.clone(), part }) }
+    }
+    fn ends(for_good: bool) {
+        stage.with_mutex { mut s =>
+            s.ending = true
+            s.gone = for_good
+        }
+    }
+    fn has_pointer() { stage.with_mutex { mut s => s.pointer = true } }
+    fn did() -> Vec<str> { stage.with_mutex { s => s.did.clone() } }
+    fn holds() -> (u64, u64) {
+        stage.with_mutex { s =>
+            let held: u64 = 0
+            for one in s.shared { if one is .Some(_) { held += 1 } }
+            (s.copies.len(), held)
+        }
+    }
+
+    fn connect() -> Link fails { ic.Fail } {
+        let gone = stage.with_mutex { mut s =>
+            s.begin()
+            s.gone
+        }
+        if gone { fail ic.Fail { said: "The screen's session is not running right now." } }
+        Link { arrived: std.bytes.Bytes.new(), numbers: ic.os.screen.wayland.Numbers.new() }
+    }
+
+    fn say(mut link: Link, bytes: [u8], shared: Option<Memory>) fails { Gone } {
+        let refused = stage.with_mutex { mut s => s.told(bytes, if shared is .Some(one) { one.fd } else { -1 }) }
+        if refused is .Some(why) { fail Gone { said: why } }
+    }
+
+    fn hear(mut link: Link, end: u64) -> bool fails { Gone } {
+        // allow(product-polling): the tests' own compositor, on the tests' clock: it sleeps to the next change it was given
+        while true {
+            let now = std.sys.Clock.now()
+            let (said, next, over) = stage.with_mutex { mut s =>
+                s.happen(now)
+                (std.mem.take(mut s.said), s.next_change(), s.ending)
+            }
+            if !said.is_empty() {
+                link.arrived.push_bytes(said)
+                return true
+            }
+            if over { fail Gone { said: "it closed the connection" } }
+            if now >= end { return false }
+            std.sys.Clock.sleep(std.time.nanos(std.num.min(next, end) - now))
+        }
+        false
+    }
+
+    fn close(move link: Link) {
+        let Link { fds, .. } = move link
+        for fd in move fds { let _ = std.os.into_raw(move fd) }
+        stage.with_mutex { mut s => s.leave() }
+    }
+
+    fn memory(size: u64, bytes: [u8]) -> Memory fails { ic.Fail } {
+        let all = bytes.to_vec()
+        all.push_bytes(Vec.zeroed_u8(size - bytes.len()))
+        stage.with_mutex { mut s =>
+            s.shared.push(.Some(all.clone()))
+            Memory { fd: s.shared.len().to_i32() - 1 }
+        }
+    }
+    fn read(memory: Memory, at: u64, mut into: [u8]) fails { ic.Fail } {
+        let part = stage.with_mutex { s => s.held(memory.fd)[at..at + into.len()].to_vec() }
+        for i in 0..into.len() { into[i] = part[i] }
+    }
+    fn forget(memory: Memory) { stage.with_mutex { mut s => s.shared[memory.fd.to_u64()] = .None } }
+}
+
+priv fn words(all: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for one in all { ic.os.screen.wayland.push_word(mut out, one) }
+    out
+}
+
+priv fn arg(message: ic.os.screen.wayland.Message, i: u64) -> u32 {
+    ic.os.screen.wayland.word_at(message.arguments, i * 4) ?? 0
+}
+
+priv fn signed(number: i32) -> u32 { (number.to_i64() & 0xffff_ffff).to_u32() }
+
+priv fn Stage.say(mut s: Stage, object: u32, what: u32, arguments: [u8]) {
+    ic.os.screen.wayland.push_message(mut s.said, object, what, arguments)
+}
+
+priv fn Stage.held(s: Stage, fd: i32) -> Vec<u8> {
+    if s.shared[fd.to_u64()] is .Some(bytes) { bytes.clone() } else { [] }
+}
+
+priv fn Stage.begin(mut s: Stage) {
+    s.connected = true
+    s.ending = s.gone
+    s.said.clear()
+    s.things.clear()
+    s.copies.clear()
+    s.waiting.clear()
+    s.changed.clear()
+    // A connection that is new to its changes is told of all of a screen first.
+    for screen in s.screens.clone() { s.changed.push((screen.0, [0, 0, screen.1.across, screen.1.down])) }
+}
+
+priv fn Stage.leave(mut s: Stage) {
+    s.connected = false
+    s.copies.clear()
+    s.waiting.clear()
+}
+
+priv fn Stage.show(mut s: Stage, screen: Shown) {
+    if s.screens.find_index({ one => one.1.called == screen.called }) is .Some(i) {
+        s.screens[i].1 = screen.clone()
+        let name = s.screens[i].0
+        for thing in s.things.clone() {
+            match thing.1 {
+                .Output(of) => if of == name { s.describe(thing.0, screen) },
+                .Place(of) => if of == name { s.place(thing.0, screen) },
+                _ => {},
+            }
+        }
+        return
+    }
+    let name = s.next_name
+    s.next_name += 1
+    s.screens.push((name, screen.clone()))
+    if s.connected { s.offer(name, "wl_output", 4) }
+    s.changed.push((name, [0, 0, screen.across, screen.down]))
+}
+
+priv fn Stage.go(mut s: Stage, called: str) {
+    let .Some(i) = s.screens.find_index({ one => one.1.called == called }) else { return }
+    let name = s.screens[i].0
+    s.screens.retain({ one => one.0 != name })
+    s.say(ic.os.screen.wayland.REGISTRY, 1, words([name]))
+    for copy in s.waiting.clone() { if copy.output == name { s.say(copy.frame, ic.os.hands.FRAME_FAILED, []) } }
+    s.waiting.retain({ copy => copy.output != name })
+}
+
+priv fn Stage.offer(mut s: Stage, name: u32, interface: str, version: u32) {
+    let arguments = words([name])
+    ic.os.screen.wayland.push_text(mut arguments, interface)
+    ic.os.screen.wayland.push_word(mut arguments, version)
+    s.say(ic.os.screen.wayland.REGISTRY, ic.os.screen.wayland.REGISTRY_GLOBAL, arguments)
+}
+
+priv fn Stage.describe(mut s: Stage, number: u32, screen: Shown) {
+    let shape = words([0, 0, 600, 340, 0])
+    for text in ["Maker", "Model"] { ic.os.screen.wayland.push_text(mut shape, text) }
+    ic.os.screen.wayland.push_word(mut shape, screen.transform)
+    s.say(number, ic.os.hands.OUTPUT_GEOMETRY, shape)
+    // One it could be in, and the one it is in.
+    s.say(number, ic.os.hands.OUTPUT_MODE, words([2, 640, 480, 60_000]))
+    s.say(number, ic.os.hands.OUTPUT_MODE, words([1, screen.across, screen.down, 60_000]))
+}
+
+priv fn Stage.place(mut s: Stage, number: u32, screen: Shown) {
+    s.say(number, ic.os.hands.PLACE_POSITION, words([signed(screen.x), signed(screen.y)]))
+    s.say(number, ic.os.hands.PLACE_SIZE, words([signed(screen.width), signed(screen.height)]))
+    let called: Vec<u8> = []
+    ic.os.screen.wayland.push_text(mut called, screen.called)
+    s.say(number, ic.os.hands.PLACE_NAME, called)
+}
+
+/// Takes what it is told. Why it ends the connection, when it does.
+priv fn Stage.told(mut s: Stage, bytes: [u8], fd: i32) -> Option<str> {
+    if s.ending { return .Some("it closed the connection") }
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(bytes)
+    while (try ic.os.screen.wayland.take_message(mut all)) is .Ok(.Some(message)) {
+        let why = s.one(message, fd)
+        if why is .Some(_) {
+            s.ending = true
+            return why
+        }
+    }
+    .None
+}
+
+/// The number is a new object's.
+priv fn Stage.makes(mut s: Stage, number: u32, thing: Thing) -> Option<str> {
+    if number < 3 || s.things.any({ one => one.0 == number }) { return .Some("invalid object id $number") }
+    s.things.push((number, thing))
+    .None
+}
+
+priv fn Stage.ends(mut s: Stage, number: u32) -> Option<str> {
+    s.things.retain({ one => one.0 != number })
+    s.say(ic.os.screen.wayland.DISPLAY, ic.os.screen.wayland.DISPLAY_DELETE_ID, words([number]))
+    .None
+}
+
+priv fn Stage.did(mut s: Stage, what: str) -> Option<str> {
+    s.did.push(what.clone())
+    .None
+}
+
+priv fn Stage.screen(s: Stage, name: u32) -> Option<Shown> {
+    let i = s.screens.find_index({ one => one.0 == name })?
+    .Some(s.screens[i].1.clone())
+}
+
+/// What a message does. Why it is refused, where it is.
+priv fn Stage.one(mut s: Stage, m: ic.os.screen.wayland.Message, fd: i32) -> Option<str> {
+    if m.object == ic.os.screen.wayland.DISPLAY {
+        if m.said == ic.os.screen.wayland.DISPLAY_SYNC {
+            s.say(arg(m, 0), ic.os.screen.wayland.CALLBACK_DONE, words([0]))
+            s.say(ic.os.screen.wayland.DISPLAY, ic.os.screen.wayland.DISPLAY_DELETE_ID, words([arg(m, 0)]))
+            return .None
+        }
+        for global in GLOBALS { s.offer(global.0, global.1, global.2) }
+        for screen in s.screens.clone() { s.offer(screen.0, "wl_output", 4) }
+        return .None
+    }
+    if m.object == ic.os.screen.wayland.REGISTRY { return s.bound(m) }
+    let .Some(i) = s.things.find_index({ one => one.0 == m.object }) else { return .Some("invalid object ${m.object}") }
+    match (s.things[i].1, m.said) {
+        (.Memory, _) => {
+            if fd < 0 || s.held(fd).len() != arg(m, 1).to_u64() { return .Some("no memory of ${arg(m, 1)} came with it") }
+            s.makes(arg(m, 0), .Pool(fd))
+        },
+        (.Pool(of), 0) => s.makes(arg(m, 0), .Buffer { fd: of, size: arg(m, 3).to_u64() * arg(m, 4).to_u64() }),
+        (.Places, 1) => {
+            let output = s.things.find_index({ one => one.0 == arg(m, 1) })
+            let .Some(at) = output else { return .Some("invalid object ${arg(m, 1)}") }
+            let .Output(name) = s.things[at].1 else { return .Some("no wl_output") }
+            let refused = s.makes(arg(m, 0), .Place(name))
+            if s.screen(name) is .Some(screen) { s.place(arg(m, 0), screen) }
+            refused
+        },
+        (.Copier, what) => s.take_copy(m, what),
+        (.Copy, 1) => {
+            s.copies.retain({ copy => copy.0 != m.object })
+            s.waiting.retain({ copy => copy.frame != m.object })
+            s.ends(m.object)
+        },
+        (.Copy, what) => s.copy_into(m.object, arg(m, 0), what == 2),
+        (.Keyboards, _) => s.makes(arg(m, 1), .Keyboard),
+        (.Pointers, _) => {
+            s.say(s.number_of(.Seat), 0, words([3]))
+            s.makes(arg(m, 1), .Pointer)
+        },
+        (.Keyboard, 0) => {
+            let text = s.held(fd)
+            let len = arg(m, 1).to_u64()
+            if text.len() != len || len == 0 || text[len - 1] != 0 { return .Some("no text of $len came with it") }
+            let layout = std.text.from_utf8_lossy(text[..len - 1])
+            if !layout.starts_with("xkb_keymap") { return .Some("no memory") }
+            s.did("keymap $layout")
+        },
+        (.Keyboard, 1) => s.did("key ${arg(m, 1)} ${arg(m, 2)}"),
+        (.Keyboard, _) => s.did("modifiers ${arg(m, 0)}"),
+        (.Pointer, 1) => s.did("move ${arg(m, 1)},${arg(m, 2)} of ${arg(m, 3)}x${arg(m, 4)}"),
+        (.Pointer, 2) => s.did("button ${arg(m, 1)} ${arg(m, 2)}"),
+        (.Pointer, 4) => s.did("frame"),
+        (.Pointer, 5) => s.did("source ${arg(m, 0)}"),
+        (.Pointer, _) => s.did("notch ${arg(m, 1)} ${minus(arg(m, 2))} ${minus(arg(m, 3))}"),
+        // What is left lets go of itself.
+        _ => s.ends(m.object),
+    }
+}
+
+priv fn minus(word: u32) -> i64 { if word < 1 << 31 { word.to_i64() } else { word.to_i64() - (1 << 32) } }
+
+priv fn Stage.number_of(s: Stage, thing: Thing) -> u32 {
+    for one in s.things { if one.1 == thing { return one.0 } }
+    0
+}
+
+priv fn Stage.bound(mut s: Stage, m: ic.os.screen.wayland.Message) -> Option<str> {
+    let name = arg(m, 0)
+    let number = ic.os.screen.wayland.word_at(m.arguments, m.arguments.len() - 4) ?? 0
+    if s.screen(name) is .Some(screen) {
+        s.describe(number, screen)
+        return s.makes(number, .Output(name))
+    }
+    match name {
+        1 => {
+            s.say(number, 0, words([0]))
+            s.makes(number, .Memory)
+        },
+        2 => s.makes(number, .Copier),
+        3 => s.makes(number, .Places),
+        4 => {
+            s.say(number, 0, words([if s.pointer { 3 } else { 0 }]))
+            s.makes(number, .Seat)
+        },
+        5 => s.makes(number, .Keyboards),
+        6 => s.makes(number, .Pointers),
+        _ => .Some("invalid global $name"),
+    }
+}
+
+/// Bytes a pixel of a corner's copy takes, and how many pixels it is of.
+priv const CORNER_ROW: u32 = 64
+priv const CORNER_ROWS: u32 = 16
+
+priv fn Stage.take_copy(mut s: Stage, m: ic.os.screen.wayland.Message, what: u32) -> Option<str> {
+    let (frame, cursor) = (arg(m, 0), arg(m, 1))
+    if cursor != 0 { return .Some("the pointer would be in the picture") }
+    let .Some(i) = s.things.find_index({ one => one.0 == arg(m, 2) }) else { return .Some("invalid object ${arg(m, 2)}") }
+    let .Output(name) = s.things[i].1 else { return .Some("no wl_output") }
+    let refused = s.makes(frame, .Copy)
+    s.copies.push((frame, name, what == 1))
+    let shown = s.screen(name)
+    match shown {
+        .Some(screen) => {
+            if screen.dark {
+                s.say(frame, ic.os.hands.FRAME_FAILED, [])
+                return refused
+            }
+            let kind = if what == 1 {
+                [screen.format, CORNER_ROW / 4, CORNER_ROWS, CORNER_ROW]
+            } else {
+                [screen.format, screen.across, screen.down, (screen.memory.len() / screen.down.to_u64()).to_u32()]
+            }
+            s.say(frame, ic.os.hands.FRAME_BUFFER, words(kind))
+            s.say(frame, 5, words([screen.format, screen.across, screen.down]))
+            s.say(frame, ic.os.hands.FRAME_BUFFER_DONE, [])
+        },
+        .None => s.say(frame, ic.os.hands.FRAME_FAILED, []),
+    }
+    refused
+}
+
+priv fn Stage.copy_into(mut s: Stage, frame: u32, buffer: u32, on_change: bool) -> Option<str> {
+    let .Some(i) = s.copies.find_index({ copy => copy.0 == frame }) else { return .Some("invalid object $frame") }
+    let (_, name, corner) = s.copies[i]
+    let .Some(at) = s.things.find_index({ one => one.0 == buffer }) else { return .Some("invalid object $buffer") }
+    let .Buffer { fd, size } = s.things[at].1 else { return .Some("no wl_buffer") }
+    let .Some(screen) = s.screen(name) else {
+        s.say(frame, ic.os.hands.FRAME_FAILED, [])
+        return .None
+    }
+    let needed = if corner { (CORNER_ROW * CORNER_ROWS).to_u64() } else { screen.memory.len() }
+    if size != needed { return .Some("invalid buffer dimensions") }
+    if on_change {
+        s.waiting.push(Waiting { frame, output: name, buffer })
+        s.serve()
+        return .None
+    }
+    if !corner { s.shared[fd.to_u64()] = .Some(screen.memory.clone()) }
+    s.say(frame, ic.os.hands.FRAME_FLAGS, words([if screen.upside_down { 1 } else { 0 }]))
+    s.say(frame, ic.os.hands.FRAME_READY, words([0, 0, 0]))
+    .None
+}
+
+/// Tells every copy that waits for a change of the changes there are.
+priv fn Stage.serve(mut s: Stage) {
+    for copy in s.waiting.clone() {
+        let parts: Vec<[u32; 4]> = []
+        for one in s.changed { if one.0 == copy.output { parts.push(one.1) } }
+        if parts.is_empty() { continue }
+        s.changed.retain({ one => one.0 != copy.output })
+        s.waiting.retain({ one => one.frame != copy.frame })
+        s.say(copy.frame, ic.os.hands.FRAME_FLAGS, words([0]))
+        for part in parts { s.say(copy.frame, ic.os.hands.FRAME_DAMAGE, words(part)) }
+        s.say(copy.frame, ic.os.hands.FRAME_READY, words([0, 0, 0]))
+    }
+}
+
+/// Lets what comes by now happen.
+priv fn Stage.happen(mut s: Stage, now: u64) {
+    for one in s.coming.clone() {
+        if one.at > now { continue }
+        for screen in s.screens.clone() { if screen.1.called == one.called { s.changed.push((screen.0, one.part)) } }
+    }
+    s.coming.retain({ one => one.at > now })
+    s.serve()
+}
+
+/// When the next change comes, for good where none does.
+priv fn Stage.next_change(s: Stage) -> u64 {
+    let next = u64.MAX
+    for one in s.coming { next = std.num.min(next, one.at) }
+    next
+}

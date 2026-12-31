@@ -1,0 +1,153 @@
+/// Whether what was done changed a region of the screen, and when it stopped changing. sway is asked for a copy of a corner
+/// that it makes once something on the screen changed, and says with it where; so what is waited for is its word, and
+/// nothing is looked at meanwhile.
+namespace ic.os.hands
+
+/// How long the changes from before an arming are waited for. They are said when the screen next draws, at most a sixtieth
+/// of a second on; a slower screen's may be taken for one that came after.
+const DRAIN: std.time.Duration = std.time.millis(20)
+
+/// How long after an arming the screens are listened to while nobody asks. Until its copy comes, sway draws a game through
+/// its own picture instead of straight to the screen, so one that was armed and forgotten is let go of.
+const LISTEN: std.time.Duration = std.time.seconds(10)
+
+/// What was seen of a region since it was armed. All times are the clock's, in nanoseconds.
+@derive(Eq, Show)
+struct Watch {
+    /// `.None` while none is armed.
+    scene: Option<Scene> = .None
+    /// What changed before it is still being said.
+    draining: bool = false
+    armed: u64 = 0
+    /// The first change, and the latest.
+    first: Option<u64> = .None
+    last: u64 = 0
+}
+
+/// What came of what was done.
+@derive(Copy, Eq, Show)
+enum Outcome { Settled, Unchanged, Moving }
+
+fn Outcome.word(outcome: Outcome) -> str {
+    match outcome {
+        .Settled => "settled",
+        .Unchanged => "unchanged",
+        .Moving => "moving",
+    }
+}
+
+/// What there is to say at `now` to a question asked at `asked`, or when to look again if nothing happens before. A long
+/// action is not over when it is asked about, so that it moved or changed nothing is said of the time from then on too.
+fn Watch.outcome(watch: Watch, now: u64, asked: u64, quiet: u64, none: u64, moving: u64) -> Result<Outcome, u64> {
+    let .Some(first) = watch.first else {
+        let end = std.num.max(watch.armed + none, asked + std.num.min(quiet, none))
+        return if now >= end { .Ok(.Unchanged) } else { .Err(end) }
+    }
+    let still = watch.last + quiet
+    let over = std.num.max(first, asked) + moving
+    if now >= still { return .Ok(.Settled) }
+    if now >= over { return .Ok(.Moving) }
+    .Err(std.num.min(still, over))
+}
+
+/// Listens for changes of a region from now on.
+fn Hands.arm(mut h: Hands, scene: Scene) needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail } {
+    if h.copier_version < COPIER_DAMAGE || h.memory == 0 || h.places == 0 {
+        fail ic.Fail { said: "This compositor does not say what changes on its screens." }
+    }
+    h.disarm()
+    h.watch = Watch { scene: .Some(scene), draining: true }
+    for place in h.meeting(scene) {
+        let .Some(desk) = h.desk(place.name) else { continue }
+        // In this order: sway serves the first first, so a change from before is said by the time the beat is.
+        h.ask_copy(desk, .Change)
+        h.ask_copy(desk, .Beat)
+    }
+    let end = std.sys.Clock.now() + DRAIN.ns.to_u64()
+    while h.frames.any({ frame => frame.purpose is .Beat && !(frame.stage is .Ready || frame.stage is .Failed) }) {
+        if !h.hear(end)? && std.sys.Clock.now() >= end { break }
+    }
+    h.drop_frames(.Beat)
+    h.watch.draining = false
+    h.watch.armed = std.sys.Clock.now()
+    h.sync()?
+}
+
+/// Takes what the screens said of changes, and listens on.
+fn Hands.notice(mut h: Hands, now: u64) {
+    let .Some(scene) = h.watch.scene else { return }
+    for frame in h.frames.clone() {
+        if !(frame.purpose is .Change && (frame.stage is .Ready || frame.stage is .Failed)) { continue }
+        h.drop_frame(frame.number)
+        // A copy that fails while it is waited for is of a screen that went off or changed how it is drawn.
+        if !h.watch.draining && (frame.stage is .Failed || h.reaches(frame, scene)) {
+            if h.watch.first is .None { h.watch.first = .Some(now) }
+            h.watch.last = now
+        }
+        if frame.stage is .Failed { continue }
+        if h.desk(frame.of) is .Some(desk) { h.ask_copy(desk, .Change) }
+    }
+}
+
+/// Whether what changed on a screen is in the region.
+priv fn Hands.reaches(h: Hands, frame: Frame, scene: Scene) -> bool {
+    let .Some(desk) = h.desk(frame.of) else { return true }
+    let found = h.meeting(scene).find_index({ place => place.name == frame.of })
+    let .Some(i) = found else { return false }
+    let area = h.meeting(scene)[i].area
+    let wanted = scene.area()
+    let turn = picture.turn_of(desk.transform)
+    let (along, over) = turned(turn.swapped, (area.across, wanted.across), (area.down, wanted.down))
+    let across = picture.taken(along.0, desk.across, along.1, turn.across_back)
+    let down = picture.taken(over.0, desk.down, over.1, turn.down_back)
+    frame.damage.any({ part =>
+        part.x < across.1 && across.0 < part.x + part.width && part.y < down.1 && down.0 < part.y + part.height
+    })
+}
+
+/// Waits until the armed region is still again, for as long as the question allows.
+fn Hands.settle(mut h: Hands, quiet: u64, none: u64, moving: u64) -> Outcome
+    needs { session.Session, std.sys.Clock } fails { session.Gone, ic.Fail }
+{
+    let .Some(scene) = h.watch.scene else { fail ic.Fail { said: "Nothing was armed; send arm, do what is to be done, then settle." } }
+    let asked = std.sys.Clock.now()
+    h.listen_again(scene, asked)
+    while true {
+        match h.watch.outcome(std.sys.Clock.now(), asked, quiet, none, moving) {
+            .Ok(outcome) => {
+                h.disarm()
+                h.sync()?
+                return outcome
+            },
+            .Err(end) => { let _came = h.hear(end)? },
+        }
+    }
+    .Moving
+}
+
+/// Listens to the screens that are not listened to any more ([[LISTEN]]). When they last changed meanwhile nobody knows.
+priv fn Hands.listen_again(mut h: Hands, scene: Scene, now: u64) {
+    for place in h.meeting(scene) {
+        if h.frames.any({ frame => frame.purpose is .Change && frame.of == place.name }) { continue }
+        if h.watch.first is .Some(_) { h.watch.last = now }
+        if h.desk(place.name) is .Some(desk) { h.ask_copy(desk, .Change) }
+    }
+}
+
+/// Listens no more: nothing is copied, and nothing wakes this process.
+fn Hands.disarm(mut h: Hands) {
+    h.watch = Watch {}
+    h.drop_frames(.Change)
+}
+
+/// How long the screens are listened to before [[Hands.tire]] is to be called; for good when they are not.
+fn Hands.patience(h: Hands, now: u64) -> Option<std.time.Duration> {
+    if h.watch.scene is .None || !h.frames.any({ frame => frame.purpose is .Change }) { return .None }
+    .Some(std.time.nanos((h.watch.armed + LISTEN.ns.to_u64()).saturating_sub(now)))
+}
+
+/// Stops listening until it is asked whether the region settled.
+fn Hands.tire(mut h: Hands) needs { session.Session } fails { session.Gone } {
+    h.drop_frames(.Change)
+    h.send()?
+}

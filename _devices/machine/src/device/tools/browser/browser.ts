@@ -22,8 +22,9 @@ import { assertPath, assertScope } from "../../policy.js";
 // The browser, driven by what is on the page rather than where it is on screen: snapshot it, act on an element
 // by reference, so the same instruction works at any window size or re-render. Scopes follow the apps.ts rule
 // (look -> `screen`, change -> `control`, open -> `shell`). The browser is a separate instance with its own
-// profile, never the user's own, so a misfired click never touches their session. An element is a `target`, as the
-// sandbox's browser tools name one: an [e…] reference from the last snapshot, or a CSS selector matching one element.
+// profile, never the user's own, so a misfired click never touches their session; on Intentic OS it is the person's own,
+// which has its own say (persons-browser.ts). An element is a `target`, as the sandbox's browser tools name one: an [e…]
+// reference from the last snapshot, or a CSS selector matching one element.
 
 // A bare host is what people type; a browser needs the scheme, and refusing over a missing "https://" would be pedantry
 // rather than safety.
@@ -254,7 +255,7 @@ export const listTabs = async (web: Browser, scopes: DeviceScopes): Promise<stri
     }
     return [
         `${plural(tabs.length, "tab")} (* = the one these tools are acting on). Pass an id to switch.`,
-        ...tabs.map((tab) => `${tab.active ? "* " : "  "}[${tab.id}] ${tab.title}, ${tab.url}`),
+        ...tabs.map((tab) => `${tab.active ? "* " : "  "}[${tab.id}] ${tab.title}, ${tab.url}${tab.theirs === true ? " (the person's own tab)" : ""}`),
     ].join("\n");
 };
 
@@ -287,7 +288,7 @@ export const screenshotPage = async (web: Browser, selector: string | undefined,
 export const DEFAULT_CONSOLE_LIMIT = 100;
 
 const consoleLine = (entry: ConsoleEntry): string =>
-    `${new Date(entry.at).toISOString().slice(11, 23)} ${entry.level.padEnd(7)} ${entry.source === "console" ? "" : `[${entry.source}] `}${entry.text}${entry.where === undefined ? "" : `  (${entry.where})`}`;
+    `${entry.at === undefined ? "" : `${new Date(entry.at).toISOString().slice(11, 23)} `}${entry.level.padEnd(7)} ${entry.source === "console" ? "" : `[${entry.source}] `}${entry.text}${entry.where === undefined ? "" : `  (${entry.where})`}`;
 
 // The page's console is read off the page: `screen`.
 export const readConsole = async (web: Browser, limit: number, errorsOnly: boolean, scopes: DeviceScopes): Promise<string> => {

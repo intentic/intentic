@@ -13,6 +13,7 @@ pub bundle Machine = {
     ic.os.base.System,
     ic.os.bus.Wire,
     ic.os.events.Events,
+    ic.os.hands.session.Session,
     ic.os.kernel.Kernel,
     ic.os.pair.desk.Desk,
     ic.os.rest.idle.Idling,

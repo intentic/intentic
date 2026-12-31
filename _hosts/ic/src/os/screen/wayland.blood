@@ -1,6 +1,6 @@
 /// What the screen service asks of sway as a Wayland client: a security context (`security-context-v1`) for each sandbox,
 /// which is a socket of its own whose windows sway marks with the sandbox's name and holds back from everything that
-/// reads or drives another window. The messages are Wayland's own wire format, on the one connection to this session's
+/// reads or drives another window. The messages (wayland/wire.blood) go over the one connection to this session's
 /// compositor.
 ///
 /// A context accepts for as long as one end of a pair of sockets stays open, which only this process holds: stopping a
@@ -29,9 +29,7 @@ pub linear struct Link {
     /// The connection, unless a test says what happens.
     priv fds: Vec<std.os.Fd> = []
     priv arrived: std.bytes.Bytes
-    /// The first number never given to an object, and those given back.
-    priv next: u32 = 2
-    priv free: Vec<u32> = []
+    priv numbers: Numbers = Numbers {}
     /// The compositor's name for the manager of security contexts, and our number for it.
     priv offered: Option<u32> = .None
     priv manager: u32 = 0
@@ -59,21 +57,9 @@ pub service Display {
     fn close(move link: Link);
 }
 
-// The wire. Every message is the number of the object it is for, its size and what is asked, and the arguments, in words
-// of this machine's own byte order: every machine Intentic OS runs on puts the low byte first.
-
-const DISPLAY: u32 = 1
-const REGISTRY: u32 = 2
 const MANAGER: str = "wp_security_context_manager_v1"
 
-/// The number of what is asked, or said, in its interface.
-const DISPLAY_SYNC: u32 = 0
-const DISPLAY_GET_REGISTRY: u32 = 1
-const DISPLAY_ERROR: u32 = 0
-const DISPLAY_DELETE_ID: u32 = 1
-const REGISTRY_BIND: u32 = 0
-const REGISTRY_GLOBAL: u32 = 0
-const CALLBACK_DONE: u32 = 0
+/// The number of what is asked in its interface.
 const MANAGER_CREATE_LISTENER: u32 = 1
 const CONTEXT_DESTROY: u32 = 0
 const CONTEXT_SET_ENGINE: u32 = 1
@@ -81,79 +67,15 @@ const CONTEXT_SET_APP: u32 = 2
 const CONTEXT_SET_INSTANCE: u32 = 3
 const CONTEXT_COMMIT: u32 = 4
 
-/// The most a message's size field can say.
-const LARGEST: u64 = 0xffff
-
-fn push_word(mut out: Vec<u8>, word: u32) {
-    for shift in [0u32, 8, 16, 24] { out.push((word >> shift & 0xff).to_u8()) }
-}
-
-/// A text's length with the zero that ends it, the text, the zero, and what fills the last word.
-fn push_text(mut out: Vec<u8>, text: str) {
-    push_word(mut out, (text.len() + 1).to_u32())
-    out.push_bytes(std.bytes.of_str(text))
-    out.push(0)
-    while out.len() % 4 != 0 { out.push(0) }
-}
-
-/// Adds a message to `out`.
-fn push_message(mut out: Vec<u8>, object: u32, asked: u32, arguments: [u8]) {
-    push_word(mut out, object)
-    push_word(mut out, (arguments.len() + 8).to_u32() << 16 | asked)
-    out.push_bytes(arguments)
-}
-
-fn word_at(bytes: [u8], at: u64) -> Option<u32> {
-    if at + 4 > bytes.len() { return .None }
-    .Some(bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24)
-}
-
-/// The text whose length is at `at`.
-fn text_at(bytes: [u8], at: u64) -> Option<str> {
-    let len = word_at(bytes, at)?.to_u64()
-    if len == 0 || at + 4 + len > bytes.len() { return .None }
-    .Some(std.text.from_utf8_lossy(bytes[at + 4..at + 3 + len]))
-}
-
-/// One message from the compositor.
-@derive(Eq, Show)
-struct Message {
-    object: u32
-    said: u32
-    arguments: Vec<u8>
-}
-
-/// Takes the first whole message off what has arrived. `.None` when there is no whole one yet.
-fn take_message(mut arrived: std.bytes.Bytes) -> Option<Message> fails { ic.Fail } {
-    let bytes = arrived.view_of()
-    let .Some(object) = word_at(bytes, 0) else { return .None }
-    let .Some(rest) = word_at(bytes, 4) else { return .None }
-    let size = (rest >> 16).to_u64()
-    if size < 8 || size % 4 != 0 { fail ic.Fail { said: "it said what is no Wayland message" } }
-    if bytes.len() < size { return .None }
-    let message = Message { object, said: rest & 0xffff, arguments: bytes[8..size].to_vec() }
-    arrived.consume(size)
-    .Some(message)
-}
-
-/// A number for a new object: one given back, else the next.
-fn Link.number(mut link: Link) -> u32 {
-    if (try link.free.pop()) is .Ok(number) { return number }
-    link.next += 1
-    link.next - 1
-}
+/// A number for a new object.
+fn Link.number(mut link: Link) -> u32 { link.numbers.give() }
 
 /// What a message changes. True when it is the end of what `callback` waits for.
 fn Link.take(mut link: Link, message: Message, callback: u32) -> bool fails { ic.Fail } {
     let words = message.arguments[..]
     match (message.object, message.said) {
-        (DISPLAY, DISPLAY_ERROR) => {
-            let code = word_at(words, 4) ?? 0
-            fail ic.Fail { said: "it refused what it was asked ($code: ${text_at(words, 8) ?? ""})" }
-        },
-        (DISPLAY, DISPLAY_DELETE_ID) => if word_at(words, 0) is .Some(number) {
-            if number > REGISTRY && number < link.next && !link.free.contains(number) { link.free.push(number) }
-        },
+        (DISPLAY, DISPLAY_ERROR) => fail refusal(words),
+        (DISPLAY, DISPLAY_DELETE_ID) => if word_at(words, 0) is .Some(number) { link.numbers.take_back(number) },
         (REGISTRY, REGISTRY_GLOBAL) => if text_at(words, 4) == .Some(MANAGER.clone()) && link.offered is .None {
             link.offered = word_at(words, 0)
         },
@@ -193,12 +115,7 @@ pub layer Display.Live: Display needs {
         }
         link.manager = link.number()
         let asked: Vec<u8> = []
-        let arguments: Vec<u8> = []
-        push_word(mut arguments, name)
-        push_text(mut arguments, MANAGER)
-        push_word(mut arguments, 1)
-        push_word(mut arguments, link.manager)
-        push_message(mut asked, REGISTRY, REGISTRY_BIND, arguments)
+        push_bind(mut asked, name, MANAGER, 1, link.manager)
         try { link.send(asked, [])?; link.settle()? } catch { e => fail lost(e) }
         link
     }
@@ -264,20 +181,6 @@ priv fn shut(move link: Link) needs { std.os.Libc, std.sys.Fs, std.sys.Net } {
     for fd in move fds { std.sys.Net.close_quiet(move fd) }
 }
 
-/// Where a Wayland client finds its compositor.
-fn socket_path(display: Option<str>, runtime: Option<str>) -> Option<str> {
-    let name = display?
-    if name.starts_with("/") { return .Some(name.clone()) }
-    let dir = runtime?
-    if dir.starts_with("/") && name != "" { .Some(ic.files.join(dir, name)) } else { .None }
-}
-
-fn opened() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { ic.Fail } {
-    let none = ic.Fail { said: "Could not find wayland compositor" }
-    let .Some(path) = socket_path(std.sys.Env.var("WAYLAND_DISPLAY"), std.sys.Env.var("XDG_RUNTIME_DIR")) else { fail none }
-    try { std.sys.Unix.connect(path)? } catch { _ => fail none }
-}
-
 /// The four words sway hears of a new context, and that it stands.
 fn registration(manager: u32, context: u32, who: Context) -> Vec<u8> {
     let asked: Vec<u8> = []
@@ -303,11 +206,8 @@ priv fn push_told(mut asked: Vec<u8>, context: u32, what: u32, text: str) {
 priv fn Link.greet(mut link: Link)
     needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock } fails { ic.Fail }
 {
-    let registry = link.number()
     let asked: Vec<u8> = []
-    let number: Vec<u8> = []
-    push_word(mut number, registry)
-    push_message(mut asked, DISPLAY, DISPLAY_GET_REGISTRY, number)
+    push_greeting(mut asked, link.number())
     link.send(asked, [])?
     link.settle()?
 }
@@ -326,20 +226,13 @@ priv fn Link.settle(mut link: Link)
 {
     let callback = link.number()
     let asked: Vec<u8> = []
-    let number: Vec<u8> = []
-    push_word(mut number, callback)
-    push_message(mut asked, DISPLAY, DISPLAY_SYNC, number)
+    push_sync(mut asked, callback)
     link.send(asked, [])?
     let end = std.sys.Clock.now() + ANSWER_LIMIT.ns.to_u64()
     while true {
         while take_message(mut link.arrived)? is .Some(message) { if link.take(message, callback)? { return } }
         let left = end.saturating_sub(std.sys.Clock.now())
-        let fd = link.raw() ?? -1
-        let got = try { std.sys.read_fd_within(fd, "sway", mut link.arrived, left, false)? } catch {
-            std.sys.IoError { kind: .TimedOut, .. } => fail ic.Fail { said: "it does not answer" },
-            e => fail ic.Fail { said: bounded.words(e.kind) },
-        }
-        if got == 0 { fail ic.Fail { said: "it closed the connection" } }
+        if !hear(link.raw() ?? -1, mut link.arrived, left)? { fail ic.Fail { said: "it does not answer" } }
     }
 }
 

@@ -1,4 +1,4 @@
-import { appClassOf, isWindowId, parseDisplaysJson, parseElementTreeJson, parseSessionJson, parseSwayOutputs, parseSwayTree, parseWindowsJson, parseWmctrl, parseXrandrMonitors, parseXwininfoTree, roleOf, withAbsoluteBounds } from "./parse.js";
+import { appClassOf, isWindowId, parseDisplaysJson, parseElementTreeJson, parseSessionJson, parseSwayCommandAnswers, parseSwayLayout, parseSwayTree, parseWindowsJson, parseWmctrl, parseXrandrMonitors, parseXwininfoTree, roleOf, withAbsoluteBounds } from "./parse.js";
 import { DesktopError } from "./types.js";
 
 /* Reading a platform's window list. */
@@ -93,9 +93,20 @@ test("sway's tree is flattened to its leaves, tiled and floating alike", () => {
     expect(windows.map((window) => window.title)).not.toContain("workspace 1");
 });
 
+// Sway keeps one for windows put away on every machine, and a monitor may show an empty one.
+test("an empty workspace is no window", () => {
+    const rect = { x: 0, y: 0, width: 800, height: 600 };
+    const window = { id: 5, type: "con", name: "sh", app_id: "foot", rect };
+    const nodes = [
+        { id: 2, type: "output", name: "__i3", rect, nodes: [{ id: 3, type: "workspace", name: "__i3_scratch", rect }] },
+        { id: 4, type: "output", name: "DP-1", rect, nodes: [{ id: 6, type: "workspace", name: "1", rect, nodes: [window] }, { id: 7, type: "workspace", name: "2", rect }] },
+    ];
+    expect(parseSwayTree(JSON.stringify({ id: 1, type: "root", name: "root", nodes })).map((found) => found.id)).toEqual(["5"]);
+});
+
 // An empty list tells the agent nothing is open; a lister that answered garbage has said no such thing.
 test("unparseable output is a DesktopError quoting it, not an empty desktop", () => {
-    expect(() => parseSwayTree("not json")).toThrow(new DesktopError("swaymsg answered something that is not a window list: not json"));
+    expect(() => parseSwayTree("not json")).toThrow(new DesktopError("sway answered something that is not a window list: not json"));
     expect(() => parseWindowsJson("")).toThrow(new DesktopError("PowerShell answered something that is not a window list: nothing"));
     expect(parseWindowsJson("[]")).toEqual([]);
 });
@@ -140,8 +151,40 @@ test("monitors are read from every lister, primary marked, geometry kept as give
         [true, 1920, 3840],
     ]);
     expect(parseDisplaysJson('{"name":"one","primary":true,"x":0,"y":0,"width":800,"height":600}')).toHaveLength(1);
-    const sway = '[{"name":"eDP-1","active":true,"rect":{"x":0,"y":0,"width":1920,"height":1080}},{"name":"HDMI-A-1","active":false,"rect":{"x":0,"y":0,"width":0,"height":0}}]';
-    expect(parseSwayOutputs(sway)).toEqual([{ name: "eDP-1", primary: true, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }]);
+});
+
+// What a laptop answered with a 4K television on: the layout counts in units, and the television draws two pixels for one.
+test("sway's screens are placed in the picture grim takes of them, as dense as the densest", () => {
+    const screens = [
+        { name: "HDMI-A-1", active: true, rect: { x: 0, y: 0, width: 1920, height: 1080 }, scale: 2, transform: "normal", current_mode: { width: 3840, height: 2160 } },
+        { name: "eDP-1", active: true, rect: { x: 1920, y: 0, width: 1920, height: 1080 }, scale: 1, transform: "normal", current_mode: { width: 1920, height: 1080 } },
+        { name: "DP-9", active: false, rect: { x: 0, y: 0, width: 0, height: 0 } },
+    ];
+    expect(parseSwayLayout(JSON.stringify(screens))).toEqual({
+        displays: [
+            { name: "HDMI-A-1", primary: true, bounds: { x: 0, y: 0, width: 3840, height: 2160 } },
+            { name: "eDP-1", primary: false, bounds: { x: 3840, y: 0, width: 3840, height: 2160 } },
+        ],
+        origin: { x: 0, y: 0 },
+        scale: 2,
+        width: 7680,
+        height: 2160,
+    });
+    // One stood on its side, left of the layout's own zero.
+    const turned = parseSwayLayout(
+        JSON.stringify([
+            { name: "DP-1", active: true, rect: { x: -1080, y: -200, width: 1080, height: 1920 }, transform: "90", current_mode: { width: 1920, height: 1080 } },
+            { name: "eDP-1", active: true, rect: { x: 0, y: 0, width: 1280, height: 720 }, current_mode: { width: 1920, height: 1080 } },
+        ]),
+    );
+    expect([turned.scale, turned.origin, turned.width, turned.height]).toEqual([1.5, { x: -1080, y: -200 }, 3540, 2880]);
+    expect(turned.displays[1]).toEqual({ name: "eDP-1", primary: true, bounds: { x: 1620, y: 300, width: 1920, height: 1080 } });
+});
+
+test("a command sway refused is a refusal, with what it said", () => {
+    expect(parseSwayCommandAnswers('[{"success":true},{"success":true}]')).toBeUndefined();
+    expect(parseSwayCommandAnswers('[{"success":true},{"success":false,"parse_error":true,"error":"Unknown command"}]')).toBe("Unknown command");
+    expect(() => parseSwayCommandAnswers("")).toThrow(DesktopError);
 });
 
 test("UI Automation's element rows become roles in English, actions from the patterns each offers, and no unaddressable row", () => {

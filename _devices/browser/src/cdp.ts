@@ -14,6 +14,8 @@ export interface CdpTarget {
     readonly url: string;
     readonly type: string;
     readonly webSocketDebuggerUrl?: string;
+    // Whether the page is one a person opened in their own browser, which stays on its page.
+    readonly theirs?: boolean;
 }
 
 // A CDP method's parameters, or an event's: their shape is the protocol's, per method, and each caller reads its own.
@@ -26,6 +28,18 @@ export interface CdpSession {
     // `timeoutMs` replaces the default 30 s for a call that is allowed longer (an awaited page script with its own deadline).
     readonly send: <T = CdpParams>(method: string, params?: CdpParams, timeoutMs?: number) => Promise<T>;
     readonly close: () => void;
+    // Of a session whose scripts run apart from the page's: the same with a script the caller wrote run among them.
+    readonly among?: CdpSession;
+}
+
+// A browser as a `Tab` works in it, whichever way it is reached.
+export interface Reach {
+    // The pages open in it, first the one to act on where none was named; undefined where no browser runs.
+    readonly targets: () => Promise<readonly CdpTarget[] | undefined>;
+    // Has it run and, given an address, opens it in a new tab, whose id it answers.
+    readonly open: (url: string | undefined) => Promise<string | undefined>;
+    // `closed` is called once the page or the connection to it is gone.
+    readonly attach: (target: CdpTarget, onEvent: CdpEventListener, closed: () => void) => Promise<CdpSession>;
 }
 
 const endpoint = (port: number, path: string): string => `http://127.0.0.1:${port}${path}`;
@@ -62,7 +76,7 @@ export const newTab = async (port: number, url: string): Promise<CdpTarget> => {
     return (await response.json()) as CdpTarget;
 };
 
-export const attach = async (wsUrl: string, onEvent?: CdpEventListener): Promise<CdpSession> => {
+export const attach = async (wsUrl: string, onEvent?: CdpEventListener, closed?: () => void): Promise<CdpSession> => {
     const socket = new WebSocket(wsUrl);
     const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
     let nextId = 1;
@@ -106,6 +120,7 @@ export const attach = async (wsUrl: string, onEvent?: CdpEventListener): Promise
             waiter.reject(new BrowserError("The browser closed the connection: the tab was probably closed."));
         }
         pending.clear();
+        closed?.();
     });
 
     return {

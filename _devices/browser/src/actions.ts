@@ -1,4 +1,4 @@
-import { checkField, clickRef, focusField, pressEnterInField, selectRef, typeRich, typeValue } from "./in-page/index.js";
+import { checkField, clickRef, describeRef, focusField, pressEnterInField, selectRef, typeRich, typeValue } from "./in-page/index.js";
 import { refIndex } from "./page.js";
 
 // THE PAGE'S HALF OF EACH ACTION ON ONE ELEMENT (2026-11-30). An element is named the way the sandbox's browser tools name
@@ -45,6 +45,9 @@ const onRef = (target: string, body: string): string =>
 // One of in-page's functions called with values: an expression a driver runs in the page as it stands.
 export const inPage = <Args extends unknown[]>(run: (...args: Args) => unknown, ...args: Args): string =>
     `(${run})(${args.map((arg) => JSON.stringify(arg) ?? `undefined`).join(`, `)})`;
+
+export const describeScript = (target: string): string =>
+    onRef(target, `var said = (${describeRef})(ref); return { name: said.name || name, sensitive: said.sensitive };`);
 
 export const clickScript = (target: string): string => onRef(target, `landed((${clickRef})(ref));`);
 

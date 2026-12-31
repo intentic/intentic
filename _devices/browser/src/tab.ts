@@ -1,10 +1,10 @@
-import { attach, type CdpSession, listTargets } from "./cdp.js";
-import { ConsoleLog } from "./console.js";
+import type { CdpSession, CdpTarget, Reach } from "./cdp.js";
+import { ConsoleLog, type ConsoleRead } from "./console.js";
 import { collectPage } from "./in-page/index.js";
-import { ownEndpoint } from "./launch.js";
+import { chromium } from "./launch.js";
 import { type PageState, type RawSnapshot, toPageState } from "./page.js";
 import { DIALOG_HELD, type PageAnswer, type RunInPage } from "./settle.js";
-import { BrowserError, DialogOpenError } from "./types.js";
+import { BrowserError, DialogOpenError, NO_BROWSER, OPEN_FIRST } from "./types.js";
 import { PageWatch } from "./watch.js";
 
 // The one tab a `browser()` acts on and its CDP session, re-attached on demand so failures surface at the request, not
@@ -16,6 +16,8 @@ export interface BrowserOptions {
     // The debugging port of the browser to drive, asked again whenever one is needed. Default: this package's own browser
     // (launch.ts), started by `open` when none runs. A test hands the one it started.
     readonly endpoint?: () => Promise<number | undefined>;
+    // The browser to drive where it is reached another way (intentic-browser.ts).
+    readonly reach?: Reach;
 }
 
 // Stands for "a dialog opened before the call answered" in a race against one.
@@ -55,7 +57,7 @@ export const evaluateIn = async <T>(session: CdpSession, expression: string, opt
 };
 
 export class Tab {
-    readonly #options: BrowserOptions;
+    readonly reach: Reach;
     #session: CdpSession | undefined;
     #targetId: string | undefined;
     // The console of the tab the session is attached to; a new session (another tab, a reconnect) starts a new one, and
@@ -65,59 +67,81 @@ export class Tab {
     #watch = new PageWatch();
 
     constructor(options: BrowserOptions) {
-        this.#options = options;
+        this.reach = options.reach ?? chromium(options.endpoint);
     }
 
     get watch(): PageWatch {
         return this.#watch;
     }
 
-    get console(): ConsoleLog {
-        return this.#console;
-    }
-
     get targetId(): string | undefined {
         return this.#targetId;
     }
 
-    // The debugging port, or undefined when no browser of ours runs.
-    async port(): Promise<number | undefined> {
-        return await (this.#options.endpoint ?? ownEndpoint)();
+    // Found again whenever they are needed without a session: the browser may have been restarted on another port since,
+    // and whatever else answers on some port is never driven (launch.ts).
+    async targets(): Promise<readonly CdpTarget[]> {
+        const targets = await this.reach.targets();
+        if (targets === undefined) {
+            throw new BrowserError(NO_BROWSER, OPEN_FIRST);
+        }
+        return targets;
     }
 
-    // Found again whenever it is needed without a session: the browser may have been restarted on another port since,
-    // and whatever else answers on some port is never driven (launch.ts).
-    async endpoint(): Promise<number> {
-        const port = await this.port();
-        if (port === undefined) {
-            throw new BrowserError("No browser of this agent's is open.", "Open a page first: that starts one.");
-        }
-        return port;
+    // The tab these calls act on, or would; undefined where none is open.
+    async current(): Promise<CdpTarget | undefined> {
+        const targets = (await this.reach.targets()) ?? [];
+        return this.#targetId === undefined ? targets[0] : targets.find((target) => target.id === this.#targetId);
     }
 
     async connect(preferred: string | undefined = this.#targetId): Promise<CdpSession> {
         if (this.#session !== undefined && (preferred === undefined || preferred === this.#targetId)) {
             return this.#session;
         }
-        const targets = await listTargets(await this.endpoint());
+        const targets = await this.targets();
         const target = preferred === undefined ? targets[0] : targets.find((candidate) => candidate.id === preferred);
-        if (target?.webSocketDebuggerUrl === undefined) {
+        if (target === undefined) {
             throw new BrowserError(preferred === undefined ? "The browser has no open page." : `There is no tab "${preferred}" any more.`);
         }
         this.#session?.close();
         const log = new ConsoleLog();
         const heard = new PageWatch();
-        const session = await attach(target.webSocketDebuggerUrl, (method, params) => {
-            log.take(method, params);
-            heard.take(method, params);
-        });
+        const session = await this.reach.attach(
+            target,
+            (method, params) => {
+                log.take(method, params);
+                heard.take(method, params);
+            },
+            () => {
+                if (this.#watch === heard) {
+                    this.#session = undefined;
+                }
+            },
+        );
         this.#session = session;
         this.#console = log;
         this.#watch = heard;
         this.#targetId = target.id;
-        // without these the console stays empty and a dialog goes unheard, which browser_console and a hanging call then say; every other action still works
-        await Promise.all([session.send("Runtime.enable"), session.send("Log.enable"), session.send("Page.enable")]).catch(() => undefined);
+        if (session.among === undefined) {
+            // without these the console stays empty and a dialog goes unheard, which browser_console and a hanging call then say; every other action still works
+            await Promise.all([session.send("Runtime.enable"), session.send("Log.enable"), session.send("Page.enable")]).catch(() => undefined);
+        }
         return session;
+    }
+
+    // In a person's own browser the console is read as it is asked for and let go of again: the browser says over what it
+    // kept, each time, in the answer to these.
+    async console(): Promise<ConsoleRead> {
+        const session = await this.connect();
+        if (session.among === undefined) {
+            return this.#console.read();
+        }
+        this.#console.clear();
+        await session.send("Console.enable");
+        await session.send("Log.enable");
+        const read = this.#console.read();
+        await Promise.all([session.send("Console.disable"), session.send("Log.disable")]);
+        return read;
     }
 
     // A tab just opened becomes the one acted on, attached afresh.

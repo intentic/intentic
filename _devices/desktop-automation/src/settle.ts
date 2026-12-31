@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { captureDigest, type FrameLog } from "./frames.js";
+import { captureDigest, type FrameLog, type Picture, takePicture } from "./frames.js";
 import type { ChangeWatch, Desktop, Rect } from "./types.js";
 import { reshootRegion } from "./view.js";
 
@@ -65,19 +65,33 @@ export const waitForScreenToSettle = async (
 // which a menu opening on a busy machine outran.
 export const DESKTOP_SETTLE: SettleTiming = { maxMs: 1_500, quietMs: 80, pollMs: 50 };
 
-// Waits for the region the confirming screenshot (reshoot) will capture to settle after an action. Uses an active
-// event-driven watch (e.g. X11 XDamage armed before the action) when supplied, falling back to digest polling.
-export const settle = async (screen: Desktop, log: FrameLog, region?: Rect, watch?: ChangeWatch): Promise<SettleOutcome> => {
-    if (watch !== undefined) {
-        try {
-            const watched = await watch.wait(DESKTOP_SETTLE.maxMs, DESKTOP_SETTLE.quietMs);
-            if (watched !== undefined) {
-                return watched;
-            }
-        } catch {
-            // watch broke mid-wait; fall back to digest polling
+// What was drawn first may have left every pixel as it was (a pointer's shape, a button lit and dark again) while the
+// program has yet to answer: how much longer it is given to.
+const ANSWERS_LATE_MS = 700;
+
+// Waits on a watch armed before the action for what the action changed in `region`, and answers the picture that ended the
+// wait; undefined where the watch could not say. Nothing is captured until the screen's own word that something was drawn.
+export const pictureOnceSettled = async (screen: Desktop, log: FrameLog, region: Rect | undefined, watch: ChangeWatch): Promise<Picture | undefined> => {
+    const before = log.latest()?.digest;
+    const deadline = Date.now() + DESKTOP_SETTLE.maxMs;
+    let left = DESKTOP_SETTLE.maxMs;
+    // allow(product-polling): each turn waits for the screen's word that something was drawn; none is taken without it
+    for (;;) {
+        const outcome = await watch.wait(left, DESKTOP_SETTLE.quietMs).catch(() => undefined);
+        if (outcome === undefined) {
+            return undefined;
+        }
+        const picture = await takePicture(screen, region);
+        left = Math.min(deadline - Date.now(), ANSWERS_LATE_MS);
+        if (outcome !== "settled" || picture.digest !== before || left <= 0) {
+            return picture;
         }
     }
+};
+
+// Waits for the region the confirming screenshot (reshoot) will capture to settle after an action, by looking again and
+// again: for a screen that says nothing itself of what is drawn on it (pictureOnceSettled).
+export const settle = async (screen: Desktop, log: FrameLog, region?: Rect): Promise<SettleOutcome> => {
     const target = region ?? (await reshootRegion(screen, log));
     return await waitForScreenToSettle(async () => await captureDigest(screen, target), log.latest()?.digest, DESKTOP_SETTLE);
 };

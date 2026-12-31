@@ -1,0 +1,136 @@
+/// What the hands stand on: the connection to this session's compositor, and the memory both can see.
+namespace ic.os.hands.session
+
+/// The connection. It has to reach [[Session.close]].
+pub linear struct Link {
+    /// The connection, unless a test says what happens.
+    priv fds: Vec<std.os.Fd> = []
+    arrived: std.bytes.Bytes
+    numbers: ic.os.screen.wayland.Numbers
+}
+
+/// The descriptor sway's words come through, for a program that waits on several things at once.
+pub fn Link.raw(link: Link) -> i32 { if link.fds.is_empty() { -1 } else { link.fds[0].borrow().raw_fd() } }
+
+/// Memory the compositor can be handed. Whoever makes it gives it back with [[Session.forget]].
+@derive(Copy, Eq, Show)
+pub struct Memory { fd: i32 }
+
+/// The connection is over: sway is gone, stuck, or ended it itself.
+@derive(Eq, Show)
+pub struct Gone { said: str }
+
+pub service Session {
+    /// Connects to this session's compositor.
+    fn connect() -> Link fails { ic.Fail };
+    /// Says `bytes`, and hands `shared` over with them. Waits for as long as the compositor has no room for more.
+    fn say(mut link: Link, bytes: [u8], shared: Option<Memory>) fails { Gone };
+    /// Reads what it says next into `arrived`, waiting at most until `end`. False when it said nothing by then.
+    fn hear(mut link: Link, end: u64) -> bool fails { Gone };
+    fn close(move link: Link);
+    /// `size` bytes of memory: `bytes`, and zeros after them.
+    fn memory(size: u64, bytes: [u8]) -> Memory fails { ic.Fail };
+    /// Fills `into` with what the memory holds from `at` on.
+    fn read(memory: Memory, at: u64, mut into: [u8]) fails { ic.Fail };
+    fn forget(memory: Memory);
+}
+
+/// How long the compositor may take for anything it is asked. It answers from memory; one that does not in this time is
+/// not coming back.
+const ANSWER_LIMIT: std.time.Duration = std.time.seconds(5)
+
+/// The most said at once: less than a socket holds, so that a long text is never one write that waits.
+priv const PIECE: u64 = 65_536
+
+pub layer Session.Live: Session needs {
+    ic.os.kernel.Native,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Unix,
+} {
+    fn connect() -> Link fails { ic.Fail } {
+        let fd = opened()?
+        errdefer std.sys.Net.close_quiet(move fd)
+        // A full socket is waited on below, for so long and no longer.
+        try { std.os.fcntl_nonblocking(fd.borrow().raw_fd(), true)? } catch {
+            std.os.Errno { code } => fail ic.Fail { said: "could not reach sway: ${ic.os.kernel.worded(code)}" },
+        }
+        Link { fds: [move fd], arrived: std.bytes.Bytes.new(), numbers: ic.os.screen.wayland.Numbers.new() }
+    }
+
+    fn say(mut link: Link, bytes: [u8], shared: Option<Memory>) fails { Gone } {
+        let end = std.sys.Clock.now() + ANSWER_LIMIT.ns.to_u64()
+        let at: u64 = 0
+        while at < bytes.len() {
+            let piece = bytes[at..std.num.min(at + PIECE, bytes.len())]
+            // A descriptor goes with the first byte it is sent beside.
+            let sent = if shared is .Some(memory) && at == 0 {
+                try ic.os.kernel.Native.send_fds(link.raw(), piece, [memory.fd])
+            } else {
+                try ic.os.kernel.Native.send_fds(link.raw(), piece, [])
+            }
+            match sent {
+                .Ok(count) => at += count.to_u64(),
+                .Err(e) => {
+                    if e.code != std.os.EAGAIN { fail Gone { said: ic.os.kernel.worded(e.code) } }
+                    let left = end.saturating_sub(std.sys.Clock.now()) / 1_000_000
+                    if left == 0 || std.os.term_poll(link.raw(), std.os.POLLOUT, left.to_i32()) <= 0 {
+                        fail Gone { said: "it does not take what it is told" }
+                    }
+                },
+            }
+        }
+    }
+
+    fn hear(mut link: Link, end: u64) -> bool fails { Gone } {
+        let within = end.saturating_sub(std.sys.Clock.now())
+        let fd = link.raw()
+        try { ic.os.screen.wayland.hear(fd, mut link.arrived, within)? } catch { e => fail Gone { said: e.said } }
+    }
+
+    fn close(move link: Link) {
+        let Link { fds, .. } = move link
+        for fd in move fds { std.sys.Net.close_quiet(move fd) }
+    }
+
+    fn memory(size: u64, bytes: [u8]) -> Memory fails { ic.Fail } {
+        let fd = try { ic.os.kernel.Native.memory(size, bytes)? } catch {
+            std.os.Errno { code } => fail ic.Fail { said: "no memory to share with sway: ${ic.os.kernel.worded(code)}" },
+        }
+        Memory { fd }
+    }
+
+    fn read(memory: Memory, at: u64, mut into: [u8]) fails { ic.Fail } {
+        let _all = try { ic.os.kernel.Native.read_at(memory.fd, at, mut into)? } catch {
+            std.os.Errno { code } => fail ic.Fail { said: "the memory shared with sway could not be read: ${ic.os.kernel.worded(code)}" },
+        }
+    }
+
+    fn forget(memory: Memory) { std.os.close_quiet(move std.os.from_raw(memory.fd)) }
+}
+
+/// The compositor this process was started under, as the desktop app is, or else the one of the session that runs here:
+/// the machine agent starts with the machine, before anyone's session, and knows of none.
+priv fn opened() -> std.os.Fd needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Unix } fails { ic.Fail } {
+    if (try ic.os.screen.wayland.opened()) is .Ok(fd) { return move fd }
+    for dir in [std.sys.Env.var("XDG_RUNTIME_DIR") ?? "", ic.os.tool.session_runtime_dir(ic.os.tool.uid())] {
+        for path in sockets_in(dir) { if (try std.sys.Unix.connect(path)) is .Ok(fd) { return move fd } }
+    }
+    fail ic.Fail {
+        said: "The screen's session is not running right now, so there is nothing to look at or type into. It starts with the machine; try again in a moment.",
+    }
+}
+
+/// The sockets compositors make in a session's folder, `wayland-0` and up.
+fn sockets_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for one in ic.files.list(dir) {
+        let path = ic.files.join(dir, one.name)
+        if one.name.starts_with("wayland-") && ic.os.screen.pipes.socket_at(path) { found.push(path) }
+    }
+    found.sort()
+    found
+}

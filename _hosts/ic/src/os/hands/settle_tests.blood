@@ -1,0 +1,44 @@
+namespace ic.os.hands
+
+const MS: u64 = 1_000_000
+
+/// What is said at `now` ms to a question asked at 100 ms for 80 ms of quiet, 600 ms of nothing or 400 ms of moving, of a
+/// region armed at 0 that changed from `first` to `last`.
+fn outcome_at(first: Option<u64>, last: u64, now: u64) -> Result<Outcome, u64> {
+    let first_at = if first is .Some(ms) { Option<u64>.Some(ms * MS) } else { Option<u64>.None }
+    let watch = Watch { scene: .Some(Scene { scale: 1.0, x: 0, y: 0, width: 1, height: 1 }), first: first_at, last: last * MS }
+    match watch.outcome(now * MS, 100 * MS, 80 * MS, 600 * MS, 400 * MS) {
+        .Ok(outcome) => .Ok(outcome),
+        .Err(end) => .Err(end / MS),
+    }
+}
+
+test "nothing for long enough since the arming is unchanged" {
+    assert outcome_at(.None, 0, 100) == .Err(600)
+    assert outcome_at(.None, 0, 599) == .Err(600)
+    assert outcome_at(.None, 0, 600) == .Ok(.Unchanged)
+}
+
+test "a change and then nothing for long enough is settled" {
+    assert outcome_at(.Some(10), 90, 100) == .Err(170)
+    assert outcome_at(.Some(10), 90, 170) == .Ok(.Settled)
+    // It was over before anybody asked.
+    assert outcome_at(.Some(10), 15, 100) == .Ok(.Settled)
+}
+
+test "changes without an end are moving, counted from when the action was over" {
+    assert outcome_at(.Some(150), 540, 549) == .Err(550)
+    assert outcome_at(.Some(150), 540, 550) == .Ok(.Moving)
+    // An action that draws as it goes does not use the time up.
+    assert outcome_at(.Some(10), 490, 495) == .Err(500)
+    assert outcome_at(.Some(10), 490, 500) == .Ok(.Moving)
+}
+
+test "after a long action what it did last is still waited for" {
+    let watch = Watch { armed: 0 }
+    let asked = 5000 * MS
+    assert watch.outcome(asked, asked, 80 * MS, 600 * MS, 400 * MS) == .Err(5080 * MS)
+    assert watch.outcome(asked + 80 * MS, asked, 80 * MS, 600 * MS, 400 * MS) == .Ok(.Unchanged)
+    // Nobody waits longer than was asked for.
+    assert watch.outcome(asked, asked, 80 * MS, 20 * MS, 400 * MS) == .Err(5020 * MS)
+}

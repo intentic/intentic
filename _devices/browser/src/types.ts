@@ -1,6 +1,7 @@
 import type { HoverPoint, TextWait } from "./actions.js";
 import type { ConsoleRead } from "./console.js";
 import type { FramesOptions, RawFrames } from "./frames.js";
+import type { RefDescription } from "./in-page/index.js";
 import type { PageState } from "./page.js";
 import type { FileChooser, PageDialog } from "./watch.js";
 
@@ -19,6 +20,8 @@ export interface Browser {
     readonly back: () => Promise<boolean>;
     // What the page shows right now, with fresh refs. Call it after anything that might have changed the page.
     readonly snapshot: () => Promise<PageState>;
+    // What acting on `target` is about: what it is called, and whether money, a password or a deletion hangs on it.
+    readonly describe: (target: string) => Promise<Pick<RefDescription, "name" | "sensitive">>;
     readonly click: (target: string) => Promise<void>;
     // Focus the element and enter text. `submit` presses Enter afterwards, the ordinary end of filling a field. Answers what
     // the page made of the text, when it changed it.
@@ -52,7 +55,9 @@ export interface Browser {
     readonly evaluate: (expression: string, timeoutMs: number) => Promise<string>;
     // Times animation frames in the page, after an optional condition, and names the GPU that drew them (frames.ts).
     readonly frames: (options: FramesOptions) => Promise<RawFrames>;
-    readonly tabs: () => Promise<{ readonly id: string; readonly title: string; readonly url: string; readonly active: boolean }[]>;
+    // The tab these calls act on; or, with none opened, read or selected yet (`chosen` false), the one they would.
+    readonly current: () => Promise<{ readonly id: string; readonly url: string; readonly chosen: boolean } | undefined>;
+    readonly tabs: () => Promise<{ readonly id: string; readonly title: string; readonly url: string; readonly active: boolean; readonly theirs?: boolean }[]>;
     readonly selectTab: (id: string) => Promise<PageState>;
     // After a click, fill or key: until the DOM goes quiet, or the next document parses when the action navigated,
     // within the 500 ms this used to sleep (settle.ts, 2026-10-20).
@@ -73,6 +78,9 @@ export interface PageShot {
     readonly cssHeight: number;
     readonly devicePixelRatio: number;
 }
+
+export const NO_BROWSER = "No browser of this agent's is open.";
+export const OPEN_FIRST = "Open a page first: that starts one.";
 
 // A browser call that got no answer within its deadline: told apart by its class, never by its words.
 export class BrowserTimeoutError extends Error {

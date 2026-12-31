@@ -1,4 +1,7 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseJsonWith } from "@intentic/base/json";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { INTENTIC_OS_RELEASE_PATH } from "@intentic/sandbox-contract/schemas/intentic-os";
 import {
@@ -8,10 +11,12 @@ import {
     icOsPowerStateArgs,
     icOsPowerWakeArgs,
     INTENTIC_OS_LONGEST_DARK_AFTER,
+    INTENTIC_OS_SCREEN_STATE_FILE,
     type IntenticOsLidClosed,
     IntenticOsLidClosedSchema,
     type IntenticOsPowerState,
     IntenticOsPowerStateSchema,
+    IntenticOsScreenStateSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { DesktopError } from "@intentic/desktop-automation";
@@ -89,9 +94,21 @@ export const reachScreen = async (deps: OsDeps = OS_DEPS): Promise<void> => {
     }
 };
 
+/** Whether the screen is on and open, by the word its keeper leaves in the session's runtime folder. False where it says
+ *  anything else, or nothing: `reachScreen` asks then. */
+export const isLitAndOpen = async (runtimeDir: string | undefined): Promise<boolean> => {
+    if (runtimeDir === undefined) {
+        return false;
+    }
+    // no such file on an ic from before it, nor while no screen is kept
+    const left = await readFile(join(runtimeDir, INTENTIC_OS_SCREEN_STATE_FILE), "utf8").catch(() => "");
+    const state = parseJsonWith(left, IntenticOsScreenStateSchema);
+    return state?.screen === "on" && !state.locked;
+};
+
 /** `reachScreen` on a machine that is Intentic OS, and nothing anywhere else, where the desktop says for itself. */
 export const reachIntenticOsScreen = async (): Promise<void> => {
-    if (existsSync(INTENTIC_OS_RELEASE_PATH)) {
+    if (existsSync(INTENTIC_OS_RELEASE_PATH) && !(await isLitAndOpen(process.env["XDG_RUNTIME_DIR"]))) {
         await reachScreen();
     }
 };

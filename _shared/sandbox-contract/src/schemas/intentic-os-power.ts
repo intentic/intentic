@@ -37,6 +37,12 @@ export const IntenticOsPowerStateSchema = z.object({
 });
 export type IntenticOsPowerState = z.infer<typeof IntenticOsPowerStateSchema>;
 
+/** The file `ic os power state` reads the screen's part of its answer from, in the session's runtime folder
+ *  (`$XDG_RUNTIME_DIR`), which the process that darkens and locks the screen rewrites at every change. Read by whoever
+ *  cannot wait for ic, which asks the battery and the sandboxes too: 150 ms on a laptop, before every click. */
+export const INTENTIC_OS_SCREEN_STATE_FILE = "rest/state.json";
+export const IntenticOsScreenStateSchema = IntenticOsPowerStateSchema.pick({ screen: true, locked: true });
+
 /** A change to when the screen rests: at least one of the two. `null` minutes is never. */
 export interface IntenticOsPowerChange {
     readonly darkAfterMinutes?: number | null;

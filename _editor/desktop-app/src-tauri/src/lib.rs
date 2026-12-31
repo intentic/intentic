@@ -495,6 +495,10 @@ pub fn run() {
             app.manage(browser::sandboxes::Sandboxes::load(app.handle())?);
             app.manage(browser::asking::Asking::default());
             app.manage(browser::scripts::Scripts::load(app.handle()));
+            #[cfg(target_os = "linux")]
+            if machine::kiosk() {
+                browser::engine::by_device::start(app.handle());
+            }
             app.manage(terminals::Terminals::default());
             app.manage(badge::Badge::default());
             app.manage(notice::Notices::default());

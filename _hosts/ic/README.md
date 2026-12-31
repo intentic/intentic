@@ -46,7 +46,7 @@ Rust. There `src/x.blood` has its `src/x.rs`: change both.
 - [src/sandbox/backup/keep.blood](src/sandbox/backup/keep.blood): which backups stay.
 - [src/sandbox/second.blood](src/sandbox/second.blood): taking a sandbox over.
 - [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
-- [src/sandbox/side.blood](src/sandbox/side.blood): which side keeps a sandbox.
+- [src/os/hands.blood](src/os/hands.blood): agents' hands on Intentic OS.
 
 ## Commands
 

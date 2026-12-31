@@ -3,7 +3,7 @@
 //! which it works the window it is in.
 
 use super::super::{bar, editor, keys, moving, opening_title, room, screen, stage, Browser};
-use super::{answer, answer_with, calls, send, sheet, Sheet};
+use super::{answer, answer_with, by_device, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
 use crate::state::AppState;
@@ -524,6 +524,10 @@ pub fn called(app: &AppHandle, ask: u64, label: &str, command: String, bytes: Ve
     let Some(page) = sheet(app, label) else {
         return answer(app, ask, Reply::default());
     };
+    if command == by_device::READ {
+        by_device::read(app, &bytes);
+        return answer(app, ask, Reply::default());
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let (status, mime, said) = calls::call(&command, View::Engine(page), &bytes).await;

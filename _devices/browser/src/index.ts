@@ -1,9 +1,8 @@
 import { sleep } from "@intentic/base/async";
-import { clickScript, fileInputScript, fillScript, type HoverPoint, hoverPointScript, type Selected, selectScript, type TextWait, textWaitScript } from "./actions.js";
-import { type CdpSession, listTargets, newTab } from "./cdp.js";
+import { clickScript, describeScript, fileInputScript, fillScript, type HoverPoint, hoverPointScript, type Selected, selectScript, type TextWait, textWaitScript } from "./actions.js";
+import type { CdpSession } from "./cdp.js";
 import { framesScript } from "./frames.js";
 import { KEY_NAMES_HINT, keyPress } from "./keys.js";
-import { ensureBrowser } from "./launch.js";
 import { captureScreenshot, evaluateWithin, measureFrames } from "./measure.js";
 import type { PageState } from "./page.js";
 import { DIALOG_HELD, type PageAnswer, settleAfterAction, settleAfterOpen } from "./settle.js";
@@ -17,6 +16,7 @@ export { BrowserError, BrowserTimeoutError, DialogOpenError, type Browser, type 
 export { CONSOLE_CAP, consoleEntryOf, type ConsoleEntry, type ConsoleLevel, type ConsoleRead } from "./console.js";
 export { frameStats, STALL_MS, type FramesOptions, type FrameStats, type GpuInfo, type RawFrames } from "./frames.js";
 export { keyPress, KEY_NAMES_HINT, type KeyPress } from "./keys.js";
+export { intenticBrowser, type AskedDeed, type IntenticBrowser, type IntenticShell, type PersonAsked } from "./intentic-browser.js";
 export type { BrowserOptions } from "./tab.js";
 export type { HoverPoint, TextWait } from "./actions.js";
 export type { DialogType, FileChooser, PageDialog } from "./watch.js";
@@ -50,26 +50,25 @@ const navigation = async (tab: Tab, live: CdpSession, start: () => Promise<void>
     await settleAfterOpen(async (script) => {
         const answer = await tab.raced(evaluateIn<PageAnswer>(live, script));
         return answer === DIALOG ? DIALOG_HELD : answer?.value;
-    });
+    }, undefined);
 };
 
 // Opening, moving through history, reading, and switching tabs.
-const pages = (tab: Tab, options: BrowserOptions): Pick<Browser, "open" | "navigate" | "back" | "snapshot" | "text" | "tabs" | "selectTab"> => {
+const pages = (tab: Tab): Pick<Browser, "open" | "navigate" | "back" | "snapshot" | "text" | "current" | "tabs" | "selectTab"> => {
     const open = async (url?: string): Promise<PageState> => {
-        const port = options.endpoint === undefined ? (await ensureBrowser(url)).port : await tab.endpoint();
-        if (url !== undefined) {
-            // Fresh tab rather than navigating what's in front: the agent's page and the user's page must differ.
-            await tab.switchTo((await newTab(port, url)).id);
-            // Until the new document has parsed, within the beat this used to sleep (settle.ts).
-            await settleAfterOpen(tab.inPage);
+        // Fresh tab rather than navigating what's in front: the agent's page and the user's page must differ.
+        const opened = await tab.reach.open(url);
+        if (opened !== undefined) {
+            await tab.switchTo(opened);
+            await settleAfterOpen(tab.inPage, url);
         }
         return await tab.snapshot();
     };
     return {
         open,
         navigate: async (url) => {
-            const port = await tab.port();
-            if (port === undefined || (await listTargets(port)).length === 0) {
+            const current = await tab.current();
+            if (current === undefined || current.theirs === true) {
                 await open(url);
                 return;
             }
@@ -99,13 +98,26 @@ const pages = (tab: Tab, options: BrowserOptions): Pick<Browser, "open" | "navig
             // A page's innerText can be enormous; what a caller wants is the readable part, not a novel, and told so.
             return body.length <= MAX_TEXT ? body : `${body.slice(0, MAX_TEXT)}\n\n(Cut here: the page's text goes on for ${body.length - MAX_TEXT} more characters.)`;
         },
+        current: async () => {
+            const target = await tab.current();
+            return target === undefined ? undefined : { id: target.id, url: target.url, chosen: tab.targetId !== undefined };
+        },
         tabs: async () =>
-            (await listTargets(await tab.endpoint())).map((target) => ({ id: target.id, title: target.title, url: target.url, active: target.id === tab.targetId })),
+            (await tab.targets()).map((target) => ({
+                id: target.id,
+                title: target.title,
+                url: target.url,
+                active: target.id === tab.targetId,
+                ...(target.theirs === undefined ? {} : { theirs: target.theirs }),
+            })),
         selectTab: async (id) => {
             const live = await tab.connect(id);
-            // Bring it to the front too: the user watching should see what the agent is working on.
-            // a tab the browser will not raise is still the one acted on
-            await live.send("Page.bringToFront").catch(() => undefined);
+            if (live.among === undefined) {
+                // Bring it to the front too: the user watching should see what the agent is working on. Their own browser is
+                // left as they have it for as long as a page is only read.
+                // a tab the browser will not raise is still the one acted on
+                await live.send("Page.bringToFront").catch(() => undefined);
+            }
             return await tab.snapshot();
         },
     };
@@ -169,7 +181,8 @@ const waitForText = async (tab: Tab, text: string | undefined, textGone: string 
 };
 
 // Acting on one element, on a key, on a dialog or a file chooser the page is waiting on.
-const actions = (tab: Tab): Pick<Browser, "click" | "fill" | "press" | "hover" | "selectOption" | "setFiles" | "cancelFileChooser" | "waitForText" | "handleDialog" | "settleAfterAction"> => ({
+const actions = (tab: Tab): Pick<Browser, "describe" | "click" | "fill" | "press" | "hover" | "selectOption" | "setFiles" | "cancelFileChooser" | "waitForText" | "handleDialog" | "settleAfterAction"> => ({
+    describe: async (target) => await tab.ask(describeScript(target)),
     click: async (target) => {
         await tab.page();
         await tab.interceptChoosers(true);
@@ -214,24 +227,24 @@ const actions = (tab: Tab): Pick<Browser, "click" | "fill" | "press" | "hover" |
 // What the page looks like, logs and costs to draw (measure.ts).
 const measuring = (tab: Tab): Pick<Browser, "screenshot" | "console" | "evaluate" | "frames"> => ({
     screenshot: async (selector) => await tab.answered(captureScreenshot(await tab.page(), selector)),
-    console: async () => {
-        await tab.connect();
-        return tab.console.read();
+    console: async () => await tab.console(),
+    evaluate: async (expression, timeoutMs) => {
+        const live = await tab.page();
+        return await tab.answered(evaluateWithin(live.among ?? live, expression, timeoutMs));
     },
-    evaluate: async (expression, timeoutMs) => await tab.answered(evaluateWithin(await tab.page(), expression, timeoutMs)),
     frames: async (frameOptions) => {
         const live = await tab.page();
         // A background tab gets no animation frames at all: the one being measured has to be the one in front.
         // a browser that will not bring it forward is measured as it stands, and the answer says it is hidden
         await live.send("Page.bringToFront").catch(() => undefined);
-        return await tab.answered(measureFrames(live, framesScript(frameOptions), frameOptions));
+        return await tab.answered(measureFrames(frameOptions.until === undefined ? live : (live.among ?? live), framesScript(frameOptions), frameOptions));
     },
 });
 
 export const browser = (options: BrowserOptions = {}): Browser => {
     const tab = new Tab(options);
     return {
-        ...pages(tab, options),
+        ...pages(tab),
         ...actions(tab),
         ...measuring(tab),
         dialog: () => tab.watch.dialog,
