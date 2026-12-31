@@ -1,11 +1,17 @@
 import { isSandboxPage, legacyPathOf, legacyTarget, page, parseAppPath } from "@intentic/sandbox-contract/app-routes";
-import { frameOf, pageOf, type RouteRead } from "./links";
+import { frameOf, isPage, pageOf, type RouteRead } from "./links";
 
 /** Home's own page: its chat of one sandbox (`/home/<sandbox>`), or Home with none named yet (`/home`). */
 export const isHomePath = (path: string): boolean => {
     const address = parseAppPath(path);
     return address !== undefined && address.frame.kind === `home` && address.page === undefined;
 };
+
+/**
+ * Whether a route shows a sandbox's home conversation as its page: Home's own page, the rail unrolled, or the same
+ * conversation beside the sandbox's own rail, where its logo leads.
+ */
+export const showsHomeChat = (route: RouteRead & { readonly name?: unknown }): boolean => route.name === `home` || isPage(route, `assistant`);
 
 /**
  * The account's deleted sandboxes: a page of the account's, like Settings, never a section of one sandbox's screen, since

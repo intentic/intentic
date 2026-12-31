@@ -39,13 +39,13 @@ export const restartExpected = (sandbox: string | undefined): RestartWork | unde
               .filter((work) => work.notYet !== true)
               .toSorted((a, b) => b.startedAt - a.startedAt)[0];
 
-/** The sandbox tile's sentence while work here is waiting on its owner to restart, which outranks anything running. */
+/** The settings gear's sentence while work here is waiting on its owner to restart, which outranks anything running. */
 export const restartWaiting = (sandbox: string | undefined): string | undefined =>
     restarting(sandbox)
         .map((run) => run.endsInRestart?.waits)
         .find((waits) => waits !== undefined);
 
-/** The sandbox tile's sentence while work that ends in a restart is running here; several are counted, not listed.
+/** The settings gear's sentence while work that ends in a restart is running here; several are counted, not listed.
  * Work waiting on its owner is not running: it is said by `restartWaiting` instead. */
 export const restartRunning = (sandbox: string | undefined): string | undefined => {
     if (sandbox === undefined) {

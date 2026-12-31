@@ -214,7 +214,7 @@ export class Browser {
     }
 
     private show(page: number): void {
-        this.say({ do: "lay", window: WINDOW, panes: [{ page, seen: true, place: PLACE }], keep: [], cuts: [] });
+        this.say({ do: "lay", window: WINDOW, panes: [{ page, seen: true, place: PLACE, over: false }], keep: [], cuts: [] });
     }
 
     private drawn(colour: string, within: number): Promise<number> {

@@ -7508,6 +7508,11 @@
                 "openThere": "{app} in {name} öffnen",
                 "openElsewhere": "{app} woanders öffnen"
             },
+            "desk": {
+                "signIn": "Melden Sie sich an, um mit Ihrem Assistenten zu sprechen",
+                "making": "Ihr Assistent wird vorbereitet",
+                "unreachable": "Ihr Assistent ist nicht erreichbar"
+            },
             "opener": {
                 "find": "App, Sandbox oder Website suchen",
                 "findOnPc": "Ordner, App, Sandbox oder Website suchen",
@@ -19099,7 +19104,8 @@
             "conversation": "Unterhaltung",
             "back": "Zurück",
             "filesOnly": "{count} Datei | {count} Dateien",
-            "workers": "{count} Subagent | {count} Subagenten"
+            "workers": "{count} Subagent | {count} Subagenten",
+            "whose": "Assistent von {name}"
         },
         "reach": {
             "title": "Sandboxes, die {name} leitet",

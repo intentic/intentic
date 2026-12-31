@@ -37,7 +37,8 @@ const activeSandboxId = ref<string | undefined>(`sb1`);
 jest.doMock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ activeSandboxId }) }));
 // The person's standing in the sandbox switched to: a guest's first screen is its chat, everyone else's the board.
 const guest = ref(false);
-jest.doMock("../../client/sandbox/useTier", () => ({ useTier: () => ({ isGuest: guest, homeOnly: ref(false) }) }));
+const alone = ref(false);
+jest.doMock("../../client/sandbox/useTier", () => ({ useTier: () => ({ isGuest: guest, homeOnly: alone }) }));
 
 const view = { render: () => null };
 const frames = [
@@ -62,7 +63,7 @@ const router = createRouter({
 });
 const replace = jest.spyOn(router, `replace`);
 
-const { landOnAfterSwitch, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath, unrolledPath } = await import("./sandboxScreen");
+const { assistantDoor, landOnAfterSwitch, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath, unrolledPath } = await import("./sandboxScreen");
 const { homeSection } = await import("../../lib/routes/homeSection");
 const { installNavigation } = await import("../../workbench/navigation/navigation");
 installNavigation(router);
@@ -95,6 +96,7 @@ beforeEach(async () => {
     local.clear();
     session.clear();
     guest.value = false;
+    alone.value = false;
     homeSection.value = undefined;
     await go(insidePath(`sb1`, page.workspace()));
     replace.mockClear();
@@ -284,5 +286,46 @@ describe(`the same view of another sandbox, in the frame on screen (Intentic OS'
         await go(insidePath(`sb1`, page.agent(`cnv_1`)));
 
         expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
+    });
+});
+
+describe(`the assistant's door`, () => {
+    const press = async (): Promise<string> => {
+        await go(assistantDoor(router.currentRoute.value));
+        return landedOn();
+    };
+
+    it(`opens the assistant beside the sandbox's own rail, and pressed again goes back to the screen before`, async () => {
+        await go(insidePath(`sb1`, page.workspace(`src/foo.ts`)));
+        expect(await press()).toBe(insidePath(`sb1`, page.assistant()));
+        expect(await press()).toBe(insidePath(`sb1`, page.workspace(`src/foo.ts`)));
+    });
+
+    it(`goes back to the sandbox's first screen where nothing was seen of it before`, async () => {
+        await go(insidePath(`sb-fresh`, page.assistant()));
+        expect(await press()).toBe(insidePath(`sb-fresh`, page.agents()));
+    });
+
+    it(`leaves the rail unrolled around another page, and folds it from Home's own`, async () => {
+        await go(homePath(`sb1`, page.agents()));
+        expect(await press()).toBe(homePath(`sb1`));
+        expect(await press()).toBe(insidePath(`sb1`, page.agents()));
+    });
+
+    it(`opens Home with no sandbox to name, and a guest's own chat`, async () => {
+        activeSandboxId.value = undefined;
+        await router.push(`/login`);
+        expect(assistantDoor(router.currentRoute.value)).toBe(homePath());
+
+        guest.value = true;
+        await go(insidePath(`sb1`, page.agents()));
+        expect(assistantDoor(router.currentRoute.value)).toBe(insidePath(`sb1`, page.chat()));
+        alone.value = true;
+        expect(assistantDoor(router.currentRoute.value)).toBe(homePath(`sb1`));
+    });
+
+    it(`unrolls the rail around the assistant onto Home's own page`, async () => {
+        await go(insidePath(`sb1`, page.assistant()));
+        expect(unrolledPath(router.currentRoute.value)).toBe(homePath(`sb1`));
     });
 });

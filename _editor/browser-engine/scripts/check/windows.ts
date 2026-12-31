@@ -295,14 +295,14 @@ class App {
     }
 
     lay(page: number, seen: boolean, menu = false): void {
-        this.send({ do: "lay", window: WINDOW, panes: [{ page, seen, place: PLACE }], keep: [], cuts: menu ? [MENU] : [] });
+        this.send({ do: "lay", window: WINDOW, panes: [{ page, seen, place: PLACE, over: false }], keep: [], cuts: menu ? [MENU] : [] });
     }
 
     /** Two pages side by side. */
     beside(left: number, right: number, menu = false): void {
         const panes = [
-            { page: left, seen: true, place: LEFT },
-            { page: right, seen: true, place: RIGHT },
+            { page: left, seen: true, place: LEFT, over: false },
+            { page: right, seen: true, place: RIGHT, over: false },
         ];
         this.send({ do: "lay", window: WINDOW, panes, keep: [], cuts: menu ? [MENU] : [] });
     }
@@ -329,6 +329,9 @@ const GOOGLES = [
 // Eight between them, where what divides them is the strip's own.
 const LEFT = { ...PLACE, width: 396 };
 const RIGHT = { ...PLACE, x: 404, width: 596 };
+// The assistant's page over another (the desktop app's browser/room.rs), and the shade it stands on.
+const OVER = { ...PLACE, x: 300, y: 200, width: 400, height: 300 };
+const SHADE = { x: 0, y: 60, width: 1000, height: 640 };
 const AWAY = { x: 300, y: 200, width: 600, height: 500 };
 const AWAY_PLACE = { x: 0, y: 60, width: 600, height: 440, viewport: 600, tall: 500 };
 /** Ctrl+F. */
@@ -766,9 +769,37 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.beside(8, 9, true);
         await pause(500);
         await check("a menu hangs over both", async () => seen(600, 150) === "107010" && seen(200, 150) === "ffcc88" && seen(700, 400) === "88aaff");
+        const panes = [
+            { page: 8, seen: true, place: PLACE, over: false },
+            { page: 9, seen: true, place: OVER, over: true },
+        ];
+        app.send({ do: "lay", window: WINDOW, panes, keep: [], cuts: [SHADE] });
+        await pause(500);
+        await check(
+            "one that is over the rest lies over the strip's own page too, which the others are seen through",
+            async () => seen(600, 220) === "88aaff" && seen(750, 150) === "107010" && seen(100, 400) === "ffcc88",
+        );
+        await check("a press on it is its own, and one beside it the strip's", async () => {
+            const pressed = async (): Promise<readonly number[]> => [
+                Number(await app.run(8, "pressed")),
+                Number(await app.run(9, "pressed")),
+                app.called.filter((call) => call === "pressed").length,
+            ];
+            const before = await pressed();
+            await press(500, 300);
+            await press(100, 400);
+            const after = await pressed();
+            const more = after.map((count, at) => count - (before[at] ?? 0));
+            if (more.join(",") !== "0,1,1") {
+                throw new Error(more.join(","));
+            }
+            return true;
+        });
+        app.beside(8, 9, true);
+        await pause(300);
     }
     await check("what was there is seen until all that comes is", async () => {
-        const coming = { page: 7, seen: false, place: PLACE };
+        const coming = { page: 7, seen: false, place: PLACE, over: false };
         app.send({ do: "lay", window: WINDOW, panes: [coming], keep: [8, 9], cuts: [] });
         await pause(400);
         const drawn = [await rate(7), await rate(8), await rate(9)];
@@ -925,7 +956,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("a page goes to another window as it stands", async () => {
         await app.run(8, "void (globalThis.kept = 42)");
         app.send({ do: "rehost", page: 8, window: OTHER });
-        app.send({ do: "lay", window: OTHER, panes: [{ page: 8, seen: true, place: AWAY_PLACE }], keep: [], cuts: [] });
+        app.send({ do: "lay", window: OTHER, panes: [{ page: 8, seen: true, place: AWAY_PLACE, over: false }], keep: [], cuts: [] });
         await pause(800);
         const [kept, size, drawn] = [await app.run(8, "kept"), await app.run(8, "innerWidth + 'x' + innerHeight"), await rate(8)];
         if (kept !== 42 || size !== "600x440" || drawn < 5) {

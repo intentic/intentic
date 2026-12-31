@@ -1,7 +1,8 @@
 import { within } from "@intentic/base/async";
 import { type ComputedRef, onBeforeUnmount, onMounted, type ShallowRef, watch } from "vue";
-import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace, LocalBrowserRow } from "../../app/environments/localHost";
+import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace, LocalBrowserRoomPlace, LocalBrowserRow } from "../../app/environments/localHost";
 import { isHint, overlaps, useCovers } from "./coverOf";
+import { type RoomFrame, roomPlaceOf } from "./desk/roomFrame";
 import { useDialogsOver } from "./dialogsOver";
 import { useLeaving } from "./leaving";
 import { presented } from "./presented";
@@ -15,6 +16,9 @@ import { draw, imageOf } from "./stills";
 // A PROGRAM'S WINDOW is the system's, and lies over all of this page's whatever engine draws that: nothing can be cut out of
 // it. So while anything hangs there, its pane has a picture of it instead, and this page one of the dialogs over it
 // (dialogsOver.ts).
+//
+// THE PERSON'S ASSISTANT IS IN A PAGE OF ITS OWN, which is no tab's (desk/): on Intentic OS's desktop, or over what is in front.
+// Where this page has room for it is said with the rest, so that the desktop comes and goes all at once.
 
 // Past this a dialog matters more than what is behind it.
 const PICTURE_MS = 300;
@@ -72,6 +76,7 @@ interface Said {
     readonly own: readonly number[];
     readonly rows: readonly LocalBrowserRow[];
     readonly hanging: readonly LocalBrowserCut[];
+    readonly room?: LocalBrowserRoomPlace | undefined;
 }
 
 const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -87,9 +92,17 @@ const stand = ({ style }: HTMLCanvasElement, { width, height }: ImageBitmap, isW
     [style.left, style.top] = isWindow ? [middleOf(width), middleOf(height)] : [``, ``];
 };
 
-/** Calls `moved` each time `stage` or the window is another size, for as long as the component is up. */
-const useMoves = (stage: Readonly<ShallowRef<HTMLElement | null>>, moved: () => void): void => {
+/** Calls `moved` each time `stage`, the room or the window is another size, for as long as the component is up. */
+const useMoves = (stage: Readonly<ShallowRef<HTMLElement | null>>, room: () => RoomFrame | undefined, moved: () => void): void => {
     const sizes = new ResizeObserver(moved);
+    watch(room, (now, before) => {
+        if (before !== undefined && before.element !== now?.element) {
+            sizes.unobserve(before.element);
+        }
+        if (now !== undefined) {
+            sizes.observe(now.element);
+        }
+    });
     onMounted(() => {
         if (stage.value !== null) {
             sizes.observe(stage.value);
@@ -117,6 +130,8 @@ export const usePageStage = (
     laid: (id: number) => void,
     /** The bar over them. */
     bar: () => StageBar,
+    /** What of this page the assistant is laid over. */
+    room: () => RoomFrame | undefined = () => undefined,
 ): void => {
     const isLaid = (pane: StagePane): boolean => !pane.drawn;
     const leaving = useLeaving();
@@ -136,7 +151,7 @@ export const usePageStage = (
     // word heard last would stay.
     let heard: Promise<void> = Promise.resolve();
     const tell = (now: Said): Promise<void> => {
-        const place = (): Promise<void> => host.place(now.place, now.cuts, now.tabs, now.own, now.rows, now.hanging);
+        const place = (): Promise<void> => host.place(now.place, now.cuts, now.tabs, now.own, now.rows, now.hanging, now.room);
         heard = heard.then(place, place);
         return heard;
     };
@@ -210,8 +225,9 @@ export const usePageStage = (
             over.end();
         }
         const away = now.filter((pane) => pane.drawn || isStilled(pane)).map(({ id }) => id);
+        const assistant = roomPlaceOf(room());
         // Nothing is cut out of a page that is not there.
-        const cuts = away.length === now.length ? [] : covered;
+        const cuts = away.length === now.length && assistant === undefined ? [] : covered;
         const hanging = programs.length === 0 ? [] : overPrograms();
         const kept = host.seesThrough === true ? cuts : keptCuts(said?.cuts ?? [], cuts);
         const rows = now.filter((pane) => pane.row && !pane.drawn).map(({ id }) => [id, rowOf(id)] as const);
@@ -223,19 +239,21 @@ export const usePageStage = (
             ...(now.some((pane) => pane.drawn && !gone.includes(pane.id)) || JSON.stringify(roomy) !== JSON.stringify(rows)
                 ? [presented(element)]
                 : []),
+            ...(assistant?.over === true && said?.room === undefined ? surfaces.map(presented) : []),
             // One away already has its picture up, but for a tab this page drew something in the place of until now.
             ...pictured.filter(({ id }) => !gone.includes(id) || !stills.has(id)).map((pane) => still(pane, own)),
             ...(programs.length === 0 ? [] : [within(over.show(programs, JSON.stringify(place)), PICTURE_MS, undefined)]),
         ]);
         if (away.length < now.length) {
-            await say({ place, cuts: kept, tabs, own: gone, rows: roomy, hanging });
+            // What the assistant stands on is drawn before it comes, and it goes before that does.
+            await say({ place, cuts: kept, tabs, own: gone, rows: roomy, hanging, room: said?.room === undefined ? undefined : assistant });
         }
         if (own === turn) {
             await drawn;
         }
         if (own === turn) {
             const there = placeNow();
-            await say({ place: there, cuts, tabs, own: away, rows, hanging });
+            await say({ place: there, cuts, tabs, own: away, rows, hanging, room: roomPlaceOf(room()) });
             over.follow(JSON.stringify(there));
             dropped(own, now, stilled);
         }
@@ -243,14 +261,14 @@ export const usePageStage = (
     const soon = (): void => void settle().catch((error: unknown) => console.warn(`browser: the page could not be placed`, error));
     // Moved without a word: only what is on screen follows, a still one waits for its dialog to go.
     const moved = (): void => {
-        if (panes.value.some((pane) => isLaid(pane) && !isStilled(pane))) {
+        if (room() !== undefined || panes.value.some((pane) => isLaid(pane) && !isStilled(pane))) {
             soon();
         }
     };
 
     // The bar may come, or go, and leave the rectangle as large as it was.
-    watch([panes, covers, () => bar().bar, () => bar().folded], soon, { flush: `post` });
-    useMoves(stage, moved);
+    watch([panes, covers, () => bar().bar, () => bar().folded, room], soon, { flush: `post` });
+    useMoves(stage, room, moved);
     onMounted(soon);
     onBeforeUnmount(() => {
         turn += 1;

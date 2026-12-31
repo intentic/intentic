@@ -526,6 +526,27 @@ export interface LocalBrowserState {
      *  that keeps no two apart. */
     readonly accounts?: readonly LocalBrowserOtherAccount[];
     readonly takesAccounts?: boolean;
+    /** Where the person talks to their assistant, on Intentic OS; not said while there is nobody to talk to there. */
+    readonly room?: LocalBrowserRoom;
+}
+
+/** The page the assistant is in, which is no tab's (the app's browser/room.rs). */
+export interface LocalBrowserRoom {
+    /** `failed`: nothing came of it, and it is tried again by itself. */
+    readonly is: `coming` | `there` | `failed`;
+    /** It is on screen. */
+    readonly laid: boolean;
+    /** What is being written there, while that could be the name of something. */
+    readonly typed?: string;
+}
+
+/** Where this page has room for it: on the desktop, or `over` whatever is in front. */
+export interface LocalBrowserRoomPlace {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly over: boolean;
 }
 
 export type LocalBrowserAct =
@@ -592,7 +613,10 @@ export type LocalBrowserAct =
     /** On Intentic OS, to the private tabs, or back from them. */
     | { readonly do: `private` }
     /** There, to the desktop, from the private tabs too; or back from it to what it came over. */
-    | { readonly do: `desktop` };
+    | { readonly do: `desktop` }
+    /** Of the page the assistant is in: it has the keyboard; or has it if the person is at this strip, now that it `comes`; it is
+     *  loaded again; or what was written there was the name of something, which was opened. */
+    | { readonly do: `room`; readonly does: `keys` | `comes` | `again` | `took` };
 
 export type LocalBrowserSide = `left` | `right`;
 
@@ -724,8 +748,9 @@ export interface LocalBrowserDownload {
     };
 }
 
-/** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `newTab` | `address` | `history` | `find` | `downloads` | `field`;
+/** Something this page draws, asked for by a key pressed while a web page had the keyboard. Of the assistant: to have it over what
+ *  is in front, or put away again (`room`); the keyboard on what stands under it (`row`); and Escape was pressed there (`roomAway`). */
+export type LocalBrowserWanted = `newTab` | `address` | `history` | `find` | `downloads` | `field` | `room` | `row` | `roomAway`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;
@@ -777,7 +802,8 @@ export interface LocalBrowserHost {
     /** Where what is in front is laid, less the parts something of this page's lies over; nowhere once this page goes. `tabs` are
      *  the ones side by side there as this page had them, each in its part of it (split/splitLayout.ts), and `own` those of them
      *  this page draws itself, or has drawn a picture of. `rows` are how much of its part this page keeps over the page of some,
-     *  from the top, and `hanging` is what lies over a program's window this page has a picture of. */
+     *  from the top, and `hanging` is what lies over a program's window this page has a picture of. In `room` it has the person's
+     *  assistant. */
     place(
         place: LocalBrowserPlace | undefined,
         cuts: readonly LocalBrowserCut[],
@@ -785,6 +811,7 @@ export interface LocalBrowserHost {
         own: readonly number[],
         rows: readonly LocalBrowserRow[],
         hanging: readonly LocalBrowserCut[],
+        room?: LocalBrowserRoomPlace,
     ): Promise<void>;
     /** What tab `id` shows as it looks now, drawn in its place under what hangs over it where that would be behind it. */
     picture(id: number): Promise<Blob | undefined>;

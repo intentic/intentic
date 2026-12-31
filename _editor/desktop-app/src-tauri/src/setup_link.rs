@@ -626,6 +626,34 @@ pub struct AuthArgs {
 /// on a URL this app navigates to, and a name is the only thing it is allowed to be.
 const PROFILES: [&str; 2] = ["default", "desk"];
 
+/// What the page the person's assistant is in on Intentic OS says of itself (`window?do=room&is=…`, browser/room.rs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomWord {
+    /// It has something to show, and hears what it is told.
+    Here,
+    /// This is written there now, while it is short enough to be the name of something.
+    Typed(String),
+    /// The keyboard went past the end of what is written, to what stands under it.
+    Down,
+    /// Escape was pressed, which it had no use for.
+    Away,
+}
+
+impl RoomWord {
+    fn of(is: &str, text: Option<String>) -> Option<Self> {
+        match is {
+            "here" => Some(RoomWord::Here),
+            "typed" => text
+                .or(Some(String::new()))
+                .filter(|text| bar::is_name(text))
+                .map(RoomWord::Typed),
+            "down" => Some(RoomWord::Down),
+            "away" => Some(RoomWord::Away),
+            _ => None,
+        }
+    }
+}
+
 /* Window links carry their action in the `do` query parameter. */
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowVerb {
@@ -682,6 +710,8 @@ pub enum WindowVerb {
     /// That page saying what it has on the browser's bar (`window?do=bar&items=<JSON>`): what is to be pressed there for it,
     /// drawn by the browser (browser/bar.rs).
     Bar(Vec<bar::Item>),
+    /// The page the person's assistant is in saying something of itself.
+    Room(RoomWord),
     /// That page asking for the keyboard in the field it has there as this (`window?do=bar-keys&item=<id>`): a key of its own
     /// was pressed for it (browser/bar.rs `wants_keys`).
     BarKeys(String),
@@ -1450,6 +1480,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
             "at" => WindowVerb::At(get("sandbox").filter(|id| is_sandbox_id(id))),
             "bar" => WindowVerb::Bar(bar::items_of(&get("items")?)?),
+            "room" => WindowVerb::Room(RoomWord::of(&get("is")?, get("text"))?),
             "bar-keys" => WindowVerb::BarKeys(get("item").filter(|item| bar::is_word(item))?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
@@ -2643,6 +2674,26 @@ L"}"#,
                     )
                     .unwrap(),
                 ),
+            ),
+            (
+                "intentic://window?do=room&is=here",
+                WindowVerb::Room(RoomWord::Here),
+            ),
+            (
+                "intentic://window?do=room&is=typed&text=steam",
+                WindowVerb::Room(RoomWord::Typed("steam".to_string())),
+            ),
+            (
+                "intentic://window?do=room&is=typed",
+                WindowVerb::Room(RoomWord::Typed(String::new())),
+            ),
+            (
+                "intentic://window?do=room&is=down",
+                WindowVerb::Room(RoomWord::Down),
+            ),
+            (
+                "intentic://window?do=room&is=away",
+                WindowVerb::Room(RoomWord::Away),
             ),
             (
                 "intentic://window?do=bar-keys&item=find",

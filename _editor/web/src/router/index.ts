@@ -49,7 +49,7 @@ import { activeSandboxId } from "../app/storage/activeSandbox";
 import { isPlaceTab, keepsPlaceTab } from "../lib/routes/placeTab";
 import { here, linkOf, page, routeSandbox } from "../lib/routes/links";
 import { screenWindowPath } from "../lib/routes/windowPaths";
-import { activeConversation, pageRoutes } from "./pageRoutes";
+import { activeConversation, homeView, pageRoutes } from "./pageRoutes";
 import { legacyFloatingRoutes, legacyRoutes } from "./legacyRoutes";
 
 // A route's tab title is its meta's `title` (lib/routes/links.ts declares it, beside the frame and the page), called on
@@ -252,7 +252,7 @@ const routes: RouteRecordRaw[] = [
                 path: `${HOME_SEGMENT}/:sandbox?`,
                 name: `home`,
                 meta: { frame: `home`, title: () => t(`home.title`) },
-                component: asyncView(() => import(`../features/home/MasterHomeView.vue`)),
+                component: homeView,
             },
             // THE FIRST SCREEN IS HOME (2026-10-25): the master view, every sandbox at once, before and after the first
             // one (lib/routes/firstScreens.ts). Going into a sandbox is a press there, and lands on that sandbox's own first

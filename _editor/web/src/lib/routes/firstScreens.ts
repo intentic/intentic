@@ -53,13 +53,14 @@ export const rootLanding = (tier: LandingTier, boardFirst: boolean, sandbox: str
 };
 
 /**
- * Whether a page is one a sandbox is opened back onto: any page of the sandbox's own but the phone's Menu. The Menu is
+ * Whether a page is one a sandbox is opened back onto: any page of the sandbox's own but its home conversation, whose door
+ * pressed again goes back to the screen before it (models/sandbox/sandboxScreen.ts), and the phone's Menu. The Menu is
  * the rail's contents laid out as a page, and the place a sandbox is left from (another sandbox picked, the way back to
  * Home), so it was nearly always the screen kept. Opened back onto it, "Open <sandbox>" under Home's chat showed the
  * list of sandboxes with that one marked, and the Menu's back arrow stepped back to the chat: a loop with no way in
  * (2026-11-21).
  */
-export const isScreen = (name: PageName): boolean => isSandboxPage(name) && name !== `menu`;
+export const isScreen = (name: PageName): boolean => isSandboxPage(name) && name !== `menu` && name !== `assistant`;
 
 /**
  * A screen of a sandbox, as its address inside that sandbox: one already there, or one written before frames (an older

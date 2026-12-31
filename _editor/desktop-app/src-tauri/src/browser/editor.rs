@@ -21,7 +21,7 @@ use super::tabs::{Drawn, Side, Tab, Tabs};
 use super::view::{self, View};
 use super::{
     accounts, act_on, bar, changed, focus_front, own_folders, pages, pinned, pinned_apps, programs,
-    screen, tell, Act, Beside, Browser, Host, Word, WINDOW,
+    room, screen, tell, Act, Beside, Browser, Host, Word, WINDOW,
 };
 use crate::own_sandbox::{self, Own};
 use crate::presence::Presence;
@@ -90,7 +90,7 @@ fn by_whole_id(path: &str, sandboxes: &[RosterEntry]) -> String {
 }
 
 /// `path` of the editor as an address. Pure.
-fn url_at(base: &str, path: &str) -> String {
+pub(super) fn url_at(base: &str, path: &str) -> String {
     format!("{}{path}", base.trim_end_matches('/'))
 }
 
@@ -357,7 +357,7 @@ pub fn drawn(app: &AppHandle, label: &str) -> bool {
     };
     app.state::<Browser>()
         .with_host_of(id, |window, host| {
-            host.shows(id) && crate::seams::screen().shows(window)
+            (host.shows(id) || host.shows_room(id)) && crate::seams::screen().shows(window)
         })
         .unwrap_or_default()
 }
@@ -501,7 +501,8 @@ pub fn floats(app: &AppHandle, label: &str, url: &Url) -> bool {
 
 /// The editor's own page at `url`, opened from page `opener`: a tab next to it, or side by side with it where it goes
 /// `beside` and there is room. A page that is no sandbox's has a window of the browser's, as it has nothing to be called by
-/// on a strip. A place of a sandbox has the one tab, and what is opened from that is the sandbox's own to show.
+/// on a strip. A place of a sandbox has the one tab, and what is opened from that, or from the assistant on the desktop, is
+/// the sandbox's own to show.
 fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     let state = app.state::<AppState>();
     let path = path_under(url, &app_origin(&state));
@@ -509,7 +510,8 @@ fn open_page(app: &AppHandle, opener: u32, url: &Url, beside: bool) {
     let browser = app.state::<Browser>();
     let from = browser.with_host_of(opener, |label, host| {
         let tab = host.tabs.get(opener);
-        let is_place = tab.is_some_and(|tab| place_at(&tab.url).is_some());
+        // The assistant is no tab, and what is pressed there has nothing to stand next to (room.rs).
+        let is_place = tab.is_none_or(|tab| place_at(&tab.url).is_some());
         (
             label.to_string(),
             tab.and_then(|tab| tab.sandbox.clone()),
@@ -835,6 +837,9 @@ pub fn retell(app: &AppHandle) {
     for label in windows(app) {
         view::say(app, &label, EVENT, now(app));
         super::entitle(app, &label);
+        if room::is_due(app, &label) {
+            super::draw(app, &label);
+        }
     }
     #[cfg(target_os = "linux")]
     super::engine::tell_keys(app);

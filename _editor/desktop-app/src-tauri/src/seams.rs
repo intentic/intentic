@@ -5,7 +5,7 @@
 //! Each question's default answer is an app without that layer, so the desktop app stands on its own.
 
 use crate::setup_link::bar::Item;
-use crate::setup_link::{SettingsSection, WindowVerb};
+use crate::setup_link::{RoomWord, SettingsSection, WindowVerb};
 use crate::windows::prefs::Values;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -94,6 +94,8 @@ pub trait Browser: Sync {
     fn has_on_bar(&self, _app: &AppHandle, _label: &str, _items: Vec<Item>) {}
     /// Page `label` wants the keyboard in the field it has there as `item`.
     fn wants_bar_keys(&self, _app: &AppHandle, _label: &str, _item: &str) {}
+    /// Page `label`, which the person's assistant is in, says this of itself.
+    fn says_of_room(&self, _app: &AppHandle, _label: &str, _word: RoomWord) {}
     /// Works the window page `label` is in; the verb again where that is a window of the app's to work.
     fn works(&self, _app: &AppHandle, _label: &str, verb: WindowVerb) -> Option<WindowVerb> {
         Some(verb)

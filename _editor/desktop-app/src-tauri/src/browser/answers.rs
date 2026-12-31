@@ -1,12 +1,12 @@
 //! What the browser answers the layers under it (seams.rs), which know nothing of it.
 
 use super::{
-    agent_access, asking, bar, downloads, editor, looks, pinned, programs, sandboxes, screen, view,
-    view::View,
+    agent_access, asking, bar, downloads, editor, looks, pinned, programs, room, sandboxes, screen,
+    view, view::View,
 };
 use crate::seams::Page;
 use crate::setup_link::bar::Item;
-use crate::setup_link::WindowVerb;
+use crate::setup_link::{RoomWord, WindowVerb};
 use crate::windows::prefs::Values;
 use tauri::{AppHandle, LogicalSize, Manager, Url, Window};
 
@@ -87,6 +87,10 @@ impl crate::seams::Browser for Answers {
 
     fn wants_bar_keys(&self, app: &AppHandle, label: &str, item: &str) {
         bar::wants_keys(app, label, item);
+    }
+
+    fn says_of_room(&self, app: &AppHandle, label: &str, word: RoomWord) {
+        room::said(app, label, word);
     }
 
     fn works(&self, app: &AppHandle, label: &str, verb: WindowVerb) -> Option<WindowVerb> {

@@ -50,7 +50,7 @@ import { useLocalProject } from "./useLocalProject";
 // THE SHELL OF A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER: the sandbox shell's rail and page, holding what needs no
 // sandbox and no account, and behaving as the sandbox shell's rail does (2026-11-10, the owner: This computer is viewed
 // as a sandbox is). At the top, This computer's logo (the workspace's own SandboxSwitcher, a door to This computer's own
-// page, Devices, as a sandbox's logo is a door to its settings) and under it the account's other sandboxes, a tile each
+// page, Devices, as a sandbox's logo is a door to its assistant) and under it the account's other sandboxes, a tile each
 // while there are at most three, else folded into the workspace's own cluster (shell/rail/OtherSandboxes.vue), with the
 // add tile after the tiles or in place of none; then Files, the
 // folder itself, the browser whose pages run here (local/browser/), this computer's shells (local/terminal/), and every other view the app adds (Passwords, localHost.ts); at the foot, the account, the sandbox
@@ -254,8 +254,9 @@ const cycleSection = (delta: number): void => {
         void router.push(next.to);
     }
 };
-// ALL SANDBOXES, the cluster's press by keyboard as in the workspace (shell/commands/useHomeCommand.ts): it unrolls the
-// rail around the page on screen, and pressed again folds it back onto This computer.
+// ALL SANDBOXES, the cluster's press by keyboard, on the chord the workspace has its assistant on (shell/commands/
+// useHomeCommand.ts), which this window has none of: it unrolls the rail around the page on screen, and pressed again folds
+// it back onto This computer.
 const toggleRail = (): void => {
     localRailUnrolled.value = !localRailUnrolled.value;
 };
@@ -304,7 +305,7 @@ onMounted(() => {
     sectionCommands = [
         registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
         registerBuiltin(`view.nextSection`, () => cycleSection(1)),
-        registerBuiltin(`view.home`, toggleRail),
+        registerBuiltin(`view.home`, toggleRail, { title: () => t(`home.open`) }),
         ...(host.terminals === undefined ? [] : [registerBuiltin(`terminal.toggle`, toggleTerminal)]),
     ];
 });

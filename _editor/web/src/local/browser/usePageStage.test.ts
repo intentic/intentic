@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { computed, createApp, shallowRef } from "vue";
-import type { LocalBrowserCut, LocalBrowserHost } from "../../app/environments/localHost";
+import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserRoomPlace } from "../../app/environments/localHost";
+import type { RoomFrame } from "./desk/roomFrame";
 import { keptCuts, type StagePane, usePageStage } from "./usePageStage";
 
 const cut = (x: number, y: number, width: number, height: number): LocalBrowserCut => ({ x, y, width, height, round: 8 });
@@ -27,6 +28,8 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     };
     const panes = shallowRef(first);
     const bar = shallowRef({ bar: 40, folded: false });
+    const room = shallowRef<RoomFrame>();
+    const rooms: (LocalBrowserRoomPlace | undefined)[] = [];
     const canvasOf = (): HTMLCanvasElement => Object.assign(document.createElement(`canvas`), { hidden: true });
     const stills = new Map([1, 2].map((id) => [id, canvasOf()]));
     const stillUp = (): readonly number[] => [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
@@ -36,9 +39,10 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     let answers: Promise<void> | undefined;
     // What it was last said to be under, and what the dialogs were last asked for under.
     const under: { place?: unknown; dialogs?: unknown } = {};
-    const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows, hanging) => {
+    const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows, hanging, roomAt) => {
         const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
         bars.push([at?.bar, at?.folded]);
+        rooms.push(roomAt);
         under.place = hanging;
         told.push(
             `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${stillUp().join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
@@ -85,6 +89,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
                 () => 36,
                 () => {},
                 () => bar.value,
+                () => room.value,
             );
             return () => null;
         },
@@ -103,7 +108,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
         dialogIs(one);
         asks();
     };
-    return { app, told, bars, next, dialog, menu, panes, bar, holdUp, stills, stillUp, dialogs, dialogIs, dialogOver, under, mount: () => void app.mount(root) };
+    return { app, told, bars, room, rooms, box, next, dialog, menu, panes, bar, holdUp, stills, stillUp, dialogs, dialogIs, dialogOver, under, mount: () => void app.mount(root) };
 };
 const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
@@ -187,6 +192,56 @@ it(`has a window's picture as large as the window and where that is, and a page'
     expect(at(1)).toEqual([401, 230, ``, ``]);
     expect(at(2)).toEqual([401, 230, `max(0px, round(down, 50% - 200.5px, 1px))`, `max(0px, round(down, 50% - 115px, 1px))`]);
     app.unmount();
+});
+
+describe(`the assistant's page`, () => {
+    const newTab: StagePane = { id: 1, drawn: true, program: false, row: false };
+    const WHOLE = { x: 0, y: 0, width: 1000, height: 600 };
+
+    it(`has its place said with the desktop's, and is gone with it`, async () => {
+        const { app, told, next, room, rooms, box, panes, mount } = laidOver([page(2)], { seesThrough: true });
+        await next(mount);
+        await next(() => {
+            room.value = { element: box(document.createElement(`div`)), over: false };
+            panes.value = [newTab];
+        });
+        expect([told.at(-1), rooms.at(-1)]).toEqual([`laid  own 1 still  cuts 0`, { ...WHOLE, over: false }]);
+        await next(() => {
+            room.value = undefined;
+            panes.value = [page(2)];
+        });
+        expect([told.at(-1), rooms.at(-1)]).toEqual([`laid 2 own  still  cuts 0`, undefined]);
+        app.unmount();
+    });
+
+    it(`has what hangs over the desktop cut out for it, where this page draws all else`, async () => {
+        const { app, told, next, room, box, menu, mount } = laidOver([newTab], { seesThrough: true });
+        room.value = { element: box(document.createElement(`div`)), over: false };
+        await next(mount);
+        await next(() => document.body.append(menu));
+        expect(told.at(-1)).toBe(`laid  own 1 still  cuts 1`);
+        app.unmount();
+    });
+
+    it(`comes over a page once what it stands on is drawn, and goes at once`, async () => {
+        const { app, next, room, rooms, box, dialog, mount } = laidOver([page(2)], { seesThrough: true });
+        await next(mount);
+        const over = { element: box(document.createElement(`div`)), over: true };
+        await next(() => {
+            document.body.append(dialog);
+            room.value = over;
+        });
+        expect(rooms.at(-1), `its plate is not on screen yet`).toBeUndefined();
+        await next(() => {});
+        expect(rooms.at(-1)).toEqual({ ...WHOLE, over: true });
+        const before = rooms.length;
+        await next(() => {
+            dialog.remove();
+            room.value = undefined;
+        });
+        expect(rooms.slice(before)).toEqual([undefined]);
+        app.unmount();
+    });
 });
 
 describe(`the dialogs over a program's window`, () => {

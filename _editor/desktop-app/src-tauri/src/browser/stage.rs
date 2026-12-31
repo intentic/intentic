@@ -41,6 +41,35 @@ pub struct Cut {
     pub round: f64,
 }
 
+/// Where on the host's page the person's assistant is (room.rs), which is no tab's: on the desktop, or `over` whatever is in
+/// front.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct RoomPlace {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    #[serde(default)]
+    over: bool,
+}
+
+impl RoomPlace {
+    pub fn is_any(&self) -> bool {
+        self.width >= 1.0 && self.height >= 1.0
+    }
+
+    /// The same on a host as `place` says it is.
+    fn on(self, place: Place) -> Place {
+        Place {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            ..place
+        }
+    }
+}
+
 fn scale_of(width: f64, viewport: f64) -> f64 {
     if viewport > 0.0 && width > 0.0 {
         width / viewport
@@ -158,6 +187,8 @@ pub struct Laid {
     pub page: u32,
     pub place: Place,
     pub seen: bool,
+    /// Over what the host draws as well.
+    pub over: bool,
 }
 
 /// What is to be done to the pages. Every page but the `laid` and the `keep` is hidden.
@@ -192,6 +223,18 @@ struct Pane {
     coming: bool,
 }
 
+/// The page the person's assistant is in, and where the host has room for it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Room {
+    page: Option<u32>,
+    /// It has something to show, and says so itself.
+    ready: bool,
+    at: Option<RoomPlace>,
+    /// As a [`Pane`]'s.
+    shown: bool,
+    coming: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Stage {
     /// The rectangle, as the host said last.
@@ -206,6 +249,7 @@ pub struct Stage {
     panes: Vec<Pane>,
     /// The pages of the tabs that were in front before, until these are drawn.
     stays: Vec<u32>,
+    room: Room,
     /// What the host was told is on screen last.
     told: Vec<u32>,
     /// Closed while on screen.
@@ -311,6 +355,32 @@ impl Stage {
         before != (self.place, self.cuts.clone(), self.over, drawn(self))
     }
 
+    /// The host has room for the assistant here now, or none. Whether that is news.
+    pub fn room_at(&mut self, at: Option<RoomPlace>) -> bool {
+        std::mem::replace(&mut self.room.at, at) != at
+    }
+
+    pub fn has_room(&self) -> bool {
+        self.room.at.is_some()
+    }
+
+    /// The assistant is in this page from now on, which is `ready` to be seen or not yet, or in none.
+    pub fn room_in(&mut self, page: Option<u32>, ready: bool) {
+        if self.room.page != page || !ready {
+            (self.room.shown, self.room.coming) = (false, false);
+        }
+        (self.room.page, self.room.ready) = (page, ready);
+    }
+
+    /// The host as it was when it said where the assistant is on it, by which that page finds its own part of the picture.
+    pub fn room_on(&self) -> Option<Place> {
+        Some(self.room.at?.on(self.place?))
+    }
+
+    pub fn shows_room(&self) -> bool {
+        self.room.shown
+    }
+
     /// The host's window is another size; whether a page of its is laid by it.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn resized(&mut self, width: f64, height: f64) -> bool {
@@ -373,6 +443,7 @@ impl Stage {
                         page: *id,
                         place,
                         seen: pane.shown,
+                        over: false,
                     });
                     continue;
                 }
@@ -384,6 +455,7 @@ impl Stage {
             }
             (pane.shown, pane.coming) = (false, false);
         }
+        waits |= self.lay_room(&mut plan);
         plan.waits &= !self.stays.is_empty();
         if !waits && !plan.waits {
             self.stays.clear();
@@ -395,8 +467,39 @@ impl Stage {
         plan
     }
 
+    /// The assistant's page, last and so over the others. Until it is ready it lies there unseen, as a page is made by being
+    /// drawn. Whether what was in front before is to stay for it: the desktop comes all at once. It goes at once too, with
+    /// the frame that has what comes in its place, and not when the host says so a moment later.
+    fn lay_room(&mut self, plan: &mut Plan) -> bool {
+        let is_left = !plan.programs.is_empty() || plan.laid.iter().any(|laid| laid.seen);
+        let at = self
+            .room
+            .at
+            .filter(|at| !self.over && (at.over || !is_left));
+        let at = at.zip(self.place);
+        let room = &mut self.room;
+        let (Some(page), Some((at, place))) = (room.page, at) else {
+            (room.shown, room.coming) = (false, false);
+            return false;
+        };
+        if room.ready && !room.shown && !std::mem::replace(&mut room.coming, true) {
+            plan.ask.push(page);
+        }
+        plan.laid.push(Laid {
+            page,
+            place: at.on(place),
+            seen: room.shown,
+            over: at.over,
+        });
+        room.coming && !at.over
+    }
+
     /// Page `id` has drawn itself: whether it is one waited for, which is on screen from now on.
     pub fn drew(&mut self, id: u32) -> bool {
+        if self.room.page == Some(id) && self.room.coming {
+            (self.room.shown, self.room.coming) = (true, false);
+            return true;
+        }
         let Some(pane) = self.pane(id).filter(|pane| pane.coming) else {
             return false;
         };
@@ -422,7 +525,8 @@ impl Stage {
 
     /// Whether other pages are on screen, or none, since this was asked last.
     pub fn turned_over(&mut self) -> bool {
-        let shown = self.shown();
+        let mut shown = self.shown();
+        shown.extend(self.room.page.filter(|_| self.room.shown));
         std::mem::replace(&mut self.told, shown.clone()) != shown
     }
 
@@ -431,7 +535,8 @@ impl Stage {
     }
 
     pub fn waits_for(&self, id: u32) -> bool {
-        self.panes.iter().any(|pane| pane.tab == id && pane.coming)
+        let is_room = self.room.page == Some(id) && self.room.coming;
+        is_room || self.panes.iter().any(|pane| pane.tab == id && pane.coming)
     }
 }
 
@@ -774,5 +879,117 @@ mod tests {
         // One that was behind goes at once.
         stage.closed(3);
         assert_eq!(page(&mut stage, 2).close, [3]);
+    }
+
+    const DESK: RoomPlace = RoomPlace {
+        x: 300.0,
+        y: 183.0,
+        width: 744.0,
+        height: 400.0,
+        over: false,
+    };
+
+    /// The desktop, a tab the host draws and has drawn, with the assistant's page 9 on it.
+    fn desk(stage: &mut Stage) -> Plan {
+        stage.said(Some(PLACE), Vec::new(), &[1], &[1], &[], &[1]);
+        stage.next(&[(1, Front::New, 1.0)])
+    }
+
+    fn at_desk() -> Stage {
+        let mut stage = stage();
+        stage.room_at(Some(DESK));
+        stage.room_in(Some(9), true);
+        assert_eq!(desk(&mut stage).ask, [9]);
+        assert!(stage.drew(9));
+        assert_eq!(laid(&desk(&mut stage)), [(9, true)]);
+        stage
+    }
+
+    #[test]
+    fn the_assistant_is_seen_once_it_has_something_to_show_and_has_drawn_it() {
+        let mut stage = stage();
+        up(&mut stage, 1);
+        assert!(stage.room_at(Some(DESK)));
+        assert!(!stage.room_at(Some(DESK)));
+        assert_eq!(desk(&mut stage).laid, [], "there is no page for it yet");
+        // It is laid unseen until it says that it is there.
+        stage.room_in(Some(9), false);
+        let plan = desk(&mut stage);
+        assert_eq!((laid(&plan), plan.ask), (vec![(9, false)], vec![]));
+        assert!(!stage.drew(9));
+        stage.room_in(Some(9), true);
+        assert_eq!(desk(&mut stage).ask, [9]);
+        assert!(stage.waits_for(9) && desk(&mut stage).ask.is_empty());
+        assert!(stage.drew(9));
+        let plan = desk(&mut stage);
+        assert_eq!(laid(&plan), [(9, true)]);
+        let place = plan.laid[0].place;
+        assert_eq!((place.x, place.y, place.width), (300.0, 183.0, 744.0));
+        assert_eq!((place.viewport, place.tall), (1344.0, 864.0));
+        assert!(stage.shows_room() && stage.turned_over());
+        assert!(stage.shown().is_empty(), "it is no tab's");
+        // Another page for it begins again.
+        stage.room_in(Some(10), true);
+        assert_eq!(laid(&desk(&mut stage)), [(10, false)]);
+    }
+
+    #[test]
+    fn the_page_before_the_desktop_stays_until_the_assistant_is_on_it() {
+        let mut stage = stage();
+        up(&mut stage, 1);
+        stage.room_at(Some(DESK));
+        stage.room_in(Some(9), true);
+        let new = [(2, Front::New, 1.0)];
+        stage.said(Some(PLACE), Vec::new(), &[2], &[2], &[], &[2]);
+        stage.turned();
+        assert_eq!(stage.next(&new).keep, [1]);
+        assert!(stage.drew(9));
+        let plan = stage.next(&new);
+        assert_eq!((laid(&plan), plan.keep), (vec![(9, true)], vec![]));
+    }
+
+    #[test]
+    fn the_assistant_leaves_the_desktop_with_the_frame_that_has_the_next_page() {
+        let mut stage = at_desk();
+        // The host has not said yet that there is no room for it now.
+        let plan = page(&mut stage, 2);
+        assert_eq!(laid(&plan), [(2, false), (9, true)]);
+        assert!(stage.drew(2));
+        assert_eq!(laid(&page(&mut stage, 2)), [(2, true)]);
+        assert!(!stage.shows_room());
+        let mut stage = at_desk();
+        let plan = stage.next(&[(2, Front::Program, 1.0)]);
+        assert_eq!((laid(&plan), plan.programs.len()), (vec![], 1));
+        // Said by the host, it goes at once.
+        let mut stage = at_desk();
+        assert!(stage.room_at(None) && !stage.has_room());
+        assert_eq!(desk(&mut stage).laid, []);
+    }
+
+    #[test]
+    fn over_a_page_the_assistant_keeps_nothing_waiting_and_hides_nothing() {
+        let mut stage = stage();
+        up(&mut stage, 1);
+        stage.room_at(Some(RoomPlace { over: true, ..DESK }));
+        stage.room_in(Some(9), true);
+        let plan = page(&mut stage, 1);
+        assert_eq!(
+            (laid(&plan), plan.ask),
+            (vec![(1, true), (9, false)], vec![9])
+        );
+        assert!(stage.drew(9));
+        let plan = page(&mut stage, 1);
+        assert_eq!(laid(&plan), [(1, true), (9, true)]);
+        let over: Vec<bool> = plan.laid.iter().map(|laid| laid.over).collect();
+        assert_eq!(over, [false, true], "it is laid last, over the page");
+        // The next tab comes up under it, and the page before that is let go.
+        let plan = page(&mut stage, 2);
+        assert_eq!((laid(&plan)[1], plan.keep), ((9, true), vec![1]));
+        assert!(stage.drew(2));
+        assert_eq!(
+            laid(&page(&mut stage, 2)),
+            [(2, true), (9, true)],
+            "it is still over it"
+        );
     }
 }

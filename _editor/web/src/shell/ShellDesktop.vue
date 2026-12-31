@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useHomeCommand } from "./commands/useHomeCommand";
 import { masterRail, sandboxBeside } from "../models/home/masterRail";
+import { showsHomeChat } from "../lib/routes/home";
 import { isPlaceTab } from "../lib/routes/placeTab";
 import { here, isPage, page, sameScreen } from "../lib/routes/links";
 import { tileShows } from "./rail/tileShows";
@@ -19,6 +20,7 @@ import { CARD_METRICS_KEY, LIVE_METRICS_KEY, useLiveMetrics } from "../models/sa
 import { useCardMetrics } from "../models/fleet/board/metricsCards";
 import RailSignals from "./rail/tools/RailSignals.vue";
 import RailTools from "./rail/tools/RailTools.vue";
+import SettingsTile from "./rail/tools/SettingsTile.vue";
 import { useNavigationCommands } from "./commands/useNavigationCommands";
 import { useProjectCommands } from "./commands/useProjectCommands";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
@@ -80,15 +82,14 @@ import { useSwitcherDuties } from "../features/sandbox/gates/switching/switcherD
 // The tiles themselves, and every badge on them, are rail/sectionTiles.ts's, shared with the phone's rail.
 const t = useT();
 // IN A TAB OF INTENTIC BROWSER (intenticBrowser.ts) the sandboxes are found on a new tab above this page, so the rail holds
-// the open sandbox's own apps alone: no logo, whose other duties are then this shell's, no others' cluster, and it never
-// unrolls.
+// the open sandbox's own apps alone: no logo, whose doors are the browser's bar's there (browserBar.ts) and whose other
+// duties are then this shell's, no others' cluster, and it never unrolls.
 const listedAbove = inIntenticBrowser();
 if (listedAbove) {
     useSwitcherDuties();
-} else {
-    // All sandboxes, in place: the rail unrolls around the page on screen, and folds back (commands/useHomeCommand.ts).
-    useHomeCommand(true);
 }
+// The assistant, as the logo opens it, and All sandboxes: the rail unrolled around the page on screen, and folded back.
+useHomeCommand(true);
 // Whether the rail has a sandbox's apps to hold. Always where it lists the sandboxes: with none open it unrolls onto them
 // (MasterRail.vue) instead. Where they are listed above it never unrolls, so signed out, or before a sandbox is open, every
 // section's address falls back to Home (lib/routes/links.ts `here`), and all of them lit up at once as the page on
@@ -118,7 +119,8 @@ const { isGuest } = useTier();
 const layout = useLayout();
 const route = useRoute();
 const router = useRouter();
-const onHome = computed(() => route.name === `home`);
+// A sandbox's home conversation is the page, the rail unrolled around it or folded beside it (lib/routes/home.ts).
+const onHome = computed(() => showsHomeChat(route));
 // The rail's foot is the Connections page's door on every sandbox, hands-off included (2026-12-20: a hands-off sandbox's
 // rail gave it to a new conversation, which the Chat tile already starts); no door for anyone below a maintainer.
 const connects = useHeldDoor(`capabilities.list`);
@@ -354,12 +356,11 @@ useGettingStarted();
         >
             <MasterRail v-if="masterRail && !listedAbove" />
             <template v-else>
-                <!-- Top of the rail: switch between sandboxes, add one, or manage access. No Home tile above it, by the owner's
-                 decision (it came back once already): the way to every sandbox is what stands under it, a tile per other
-                 place while there are at most three, else the others' cluster, which unrolls them along this rail; a
-                 guest, fenced out of Home, sees neither; then the switcher's own
-                 header mark and Mod+Alt+H. In Intentic Browser all three are a new tab's, and the rail starts at the
-                 sandbox's own apps. -->
+                <!-- Top of the rail: the sandbox's logo, whose press is its assistant. No Home tile above it, by the owner's
+                 decision (it came back once already): the logo is that door, and the way to every sandbox is what stands
+                 under it, a tile per other place while there are at most three, else the others' cluster, which unrolls
+                 them along this rail; a guest, fenced out of Home, sees neither. In Intentic Browser they are a new tab's
+                 and its bar's, and the rail starts at the sandbox's own apps. -->
                 <template v-if="!listedAbove">
                     <SandboxSwitcher />
                     <OtherSandboxes v-if="!isGuest" />
@@ -479,12 +480,14 @@ useGettingStarted();
                 </template>
 
                 <!-- The foot, held together at the bottom and growing upward: what this device and Intentic are doing, the
-                 sandbox's tools (the terminal and Browsers fixed, a standing state over them only while it holds), then the
-                 account, an avatar opening its identity and actions. A tile arriving here moves nothing else on the rail. -->
+                 sandbox's tools (the terminal and Browsers fixed, a standing state over them only while it holds), its
+                 settings, then the account, an avatar opening its identity and actions. A tile arriving here moves nothing
+                 else on the rail. In Intentic Browser the settings are on the browser's bar (browserBar.ts). -->
                 <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                     <div class="flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                         <RailSignals />
                         <RailTools v-if="sandboxApps" />
+                        <SettingsTile v-if="!listedAbove" />
                     </div>
                     <AccountPanel />
                 </div>
@@ -505,7 +508,14 @@ useGettingStarted();
             data-area="main"
             style="grid-area: workspace"
         >
-            <RouterView v-if="onHome" />
+            <!-- Its own waits stand in the gate's place (features/home/HomeChat.vue). Beside the sandbox's own rail the
+                 terminal docks under it, as under any of its pages. -->
+            <template v-if="onHome">
+                <div class="min-h-0 flex-1">
+                    <RouterView />
+                </div>
+                <div v-if="!masterRail" ref="terminalSlot" class="contents"></div>
+            </template>
             <SandboxGate v-else :covered="pageHidden">
                 <div class="min-h-0 flex-1 overflow-auto">
                     <RouterView />

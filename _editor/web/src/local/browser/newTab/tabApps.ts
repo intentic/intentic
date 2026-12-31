@@ -34,9 +34,10 @@ const inOrder = (box: LocalBrowserListed): readonly LocalBrowserSandboxApp[] =>
 /** The one this PC came with; none on any other computer. */
 export const ownOf = (boxes: readonly LocalBrowserListed[]): LocalBrowserListed | undefined => boxes.find((box) => box.own === true);
 
-export const appBands = (boxes: readonly LocalBrowserListed[]): readonly AppBand[] => {
+export const appBands = (boxes: readonly LocalBrowserListed[], order: `running` | `asListed` = `running`): readonly AppBand[] => {
+    const ordered = (box: LocalBrowserListed): readonly LocalBrowserSandboxApp[] => (order === `running` ? inOrder(box) : (box.apps ?? []));
     const own = ownOf(boxes);
-    const mine = own === undefined || own.making !== undefined ? [] : inOrder(own);
+    const mine = own === undefined || own.making !== undefined ? [] : ordered(own);
     const others = boxes.filter((box) => box.pinned === true && box !== own);
     const elsewhere = (app: LocalBrowserSandboxApp): readonly AppElsewhere[] =>
         others.flatMap((box) => (box.apps ?? []).filter((other) => isSame(app, other)).map((other) => ({ box, app: other })));
@@ -44,7 +45,7 @@ export const appBands = (boxes: readonly LocalBrowserListed[]): readonly AppBand
         ...(own === undefined ? [] : [{ box: own, apps: mine.map((app) => ({ app, elsewhere: elsewhere(app) })) }]),
         ...others.map((box) => ({
             box,
-            apps: inOrder(box)
+            apps: ordered(box)
                 .filter((app) => !mine.some((here) => isSame(here, app)))
                 .map((app) => ({ app, elsewhere: [] })),
         })),

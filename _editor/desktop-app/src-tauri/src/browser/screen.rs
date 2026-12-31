@@ -10,10 +10,9 @@
 
 use super::tabs::{Tab, Tabs};
 use super::{
-    accounts, act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser,
-    Host, Kept, Permissions, WINDOW,
+    accounts, act_on, apart, ask, changed, editor, moving, pinned, put_up, room, view, Act, Ask,
+    Browser, Host, Kept, Permissions, WINDOW,
 };
-use crate::state::AppState;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager, Url};
@@ -118,6 +117,11 @@ pub fn label() -> Option<String> {
 
 pub fn is(label: &str) -> bool {
     screens().strip(label).is_some()
+}
+
+/// Whether the person is at it, and at no other of them.
+pub(super) fn has_person(label: &str) -> bool {
+    screens().at.as_ref().is_none_or(|at| at == label)
 }
 
 /// Whether it is there for as long as its monitor is, with something on it whatever is closed.
@@ -305,16 +309,21 @@ fn hands_over(app: &AppHandle, strip: &Strip) {
         return;
     };
     let browser = app.state::<Browser>();
+    let room;
     {
         let mut hosts = browser.hosts();
         let Some(mut gone) = hosts.remove(&strip.label) else {
             return;
         };
+        room = gone.room_page();
         let of = strip.on.as_ref().map(|on| on.id.clone());
         if let Some(host) = hosts.get_mut(&heir) {
             host.typed.extend(gone.typed.drain());
             host.tabs.join_end(std::mem::take(&mut gone.tabs).leave(of));
         }
+    }
+    if let Some(id) = room {
+        room::gone(app, id);
     }
     changed(app, &heir);
     // Emptied by the drawing just asked for, on the thread both run on.
@@ -598,7 +607,9 @@ pub fn new_tab(app: &AppHandle) {
         let hosts = browser.hosts();
         let host = hosts.get(&label);
         let front = host.and_then(|host| host.tabs.get(host.tab()?));
-        front.is_none_or(|front| front.url.is_empty())
+        // The desktop has the apps, and not the rest of what is listed.
+        let is_desktop = host.is_some_and(|host| host.tabs.on_desktop());
+        !is_desktop && front.is_none_or(|front| front.url.is_empty())
     };
     moving::raise(app, &label);
     // After that, which gives the keyboard to the page in front.
@@ -607,13 +618,13 @@ pub fn new_tab(app: &AppHandle) {
     });
 }
 
-/// The desktop of the monitor the person is at, with the keyboard in its address bar; asked for there, what it came over is
-/// back. From the private tabs it is the way out as well.
+/// The desktop of the monitor the person is at, with the keyboard where they write to their assistant; asked for there, what
+/// it came over is back. From the private tabs it is the way out as well.
 pub fn desktop(app: &AppHandle) {
     let Some(label) = up(app) else {
         return;
     };
-    let is_there = screens().at.as_ref().is_none_or(|at| *at == label);
+    let is_there = has_person(&label);
     let asked = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
@@ -628,10 +639,37 @@ pub fn desktop(app: &AppHandle) {
     moving::raise(app, &label);
     if !is_back {
         // After that, which gives the keyboard to the page in front.
-        apart(app, move |app| {
-            ask(app, &label, Ask::Address);
-        });
+        apart(app, move |app| on_desktop(app, &label));
     }
+}
+
+/// The keyboard on the desktop of `label`: where the person writes to their assistant, which has it itself once it is there;
+/// and in the address bar while there is none to write to. On the main thread.
+fn on_desktop(app: &AppHandle, label: &str) {
+    if !room::keys(app, label) && !room::comes(app, label) {
+        ask(app, label, Ask::Address);
+    }
+}
+
+/// Super+Space: where the person writes to their assistant, over whatever is in front, or put away again there. On the
+/// desktop, which is that place, it has the keyboard.
+pub fn room(app: &AppHandle) {
+    let Some(label) = up(app) else {
+        return;
+    };
+    let is_there = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        hosts.get(&label).is_some_and(|host| host.tabs.on_desktop())
+    };
+    moving::raise(app, &label);
+    apart(app, move |app| {
+        if is_there {
+            on_desktop(app, &label);
+        } else {
+            ask(app, &label, Ask::Room);
+        }
+    });
 }
 
 /// What the desktop's mark does to `tabs`, pressed by somebody who `is_there` or is among the private ones; nothing where the
@@ -663,26 +701,6 @@ pub fn turn(app: &AppHandle, along: Option<isize>) {
     });
     if let Some(id) = there {
         act(app, Act::Select { id });
-    }
-}
-
-/// A new conversation in the sandbox in front there, or the first one open; in the person's first where there is none.
-pub fn new_chat(app: &AppHandle) {
-    let last = up(app).and_then(|label| {
-        let browser = app.state::<Browser>();
-        let hosts = browser.hosts();
-        let host = hosts.get(&label)?;
-        let front = host.tab().and_then(|id| host.tabs.get(id));
-        let mut there = front.into_iter().chain(host.tabs.list());
-        there.find_map(|tab| tab.sandbox.clone())
-    });
-    let first = || {
-        let sandboxes = app.state::<AppState>().roster().sandboxes;
-        sandboxes.into_iter().next().map(|entry| entry.id)
-    };
-    if let Some(id) = last.or_else(first) {
-        let chat = uuid::Uuid::new_v4();
-        show_sandbox(app, &format!("/chat?sandbox={id}&shellChat={chat}"));
     }
 }
 

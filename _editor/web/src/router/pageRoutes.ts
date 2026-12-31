@@ -18,9 +18,9 @@ import { z } from "zod";
 import type { NavigationGuardWithThis, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
 import { asyncView } from "../components/asyncView";
 import { heldView } from "../components/heldPlace";
-import { here, routeName } from "../lib/routes/links";
+import { frameOf, here, routeName, routeSandbox, toHome } from "../lib/routes/links";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
-import { CONTACTS_TAB, FILES_TAB } from "../lib/routes/placeTab";
+import { ASSISTANT_TAB, CONTACTS_TAB, FILES_TAB } from "../lib/routes/placeTab";
 import { useVocabulary } from "../workbench/views/vocabulary";
 import { sandboxSectionGroups } from "../models/sandbox/sandboxNav";
 import { accountSettingsView, hubOutline, settingsPartRoutes } from "./routeParts";
@@ -46,8 +46,8 @@ export const activeConversation = async (): Promise<string> => {
 };
 
 // The chat on a phone is the active conversation's own screen, in the same frame and sandbox. On a desktop the chat stands
-// beside every page, and its page is the Agents board beside it: a link to /chat (a bookmark, the desktop app's
-// Super+Space `?shellChat=`, a notification's `?focus=`) lands there, its query kept.
+// beside every page, and its page is the Agents board beside it: a link to /chat (a bookmark, a
+// notification's `?focus=`) lands there, its query kept.
 // Whoever goes to the chat is shown it, folded away or not.
 const chatEntry = async (to: RouteLocationNormalized): Promise<RouteLocationRaw> => {
     if (useDevice().mobile.value) {
@@ -57,6 +57,11 @@ const chatEntry = async (to: RouteLocationNormalized): Promise<RouteLocationRaw>
     showChat();
     return { path: here(page.agents(), to), query: to.query };
 };
+
+// A sandbox's home conversation stands beside its own rail on a desktop alone. Everywhere else it is Home's own page: with
+// the rail unrolled, and on a phone, which has no rail to keep still.
+const besideRail = (to: RouteLocationNormalized): boolean | RouteLocationRaw =>
+    frameOf(to) === `home` || useDevice().mobile.value ? { path: toHome(routeSandbox(to)), query: to.query, hash: to.hash } : true;
 
 // Menu and Terminal are full-screen pages only on the mobile shell, opened from its rail; the desktop shell docks the
 // terminal and puts the menu's contents on the rail, so a desktop hit lands on the workspace of the same frame instead.
@@ -89,6 +94,10 @@ const formerMessages = (to: RouteLocationNormalized): boolean | RouteLocationRaw
     return here(page.contacts(section === `contacts` ? open : undefined), to);
 };
 
+// Home's own page, and the same conversation beside its sandbox's rail: one component, so the rail unrolling around it keeps it
+// as it stands.
+export const homeView = asyncView(() => import(`../features/home/MasterHomeView.vue`));
+
 // The Agents board: its own page, and where a desktop's /chat lands.
 const agentsView = asyncView(() => import(`../features/agents/fleet/Agents.vue`));
 
@@ -110,6 +119,7 @@ const SANDBOX_VIEWS = {
     // The chat's old page, never drawn: every visit is sent on by `chatEntry` (the conversation's own screen on a phone, the
     // Agents board on a desktop), so it names the board's view rather than one of its own.
     chat: { title: () => t(`shared.chat`), beforeEnter: [chatEntry], component: agentsView },
+    assistant: { title: () => t(`home.section.homeConversation`), beforeEnter: [besideRail], component: homeView },
     agents: { title: () => useVocabulary().value.agents, component: agentsView },
     // Drill-in for one agent: full-screen chat plus isolated diff review; an agent's conversation is its chat surface.
     agent: {
@@ -219,8 +229,8 @@ const record = (frame: FrameKind, base: string, name: PageName, pattern: string,
     return view.beforeEnter === undefined ? routed : { ...routed, beforeEnter: [...view.beforeEnter] };
 };
 
-// Its files and its contacts again, in the tabs Intentic Browser has for them (lib/routes/placeTab.ts): the same pages, inside
-// their sandbox.
+// Its files and its contacts again, in the tabs Intentic Browser has for them (lib/routes/placeTab.ts), and its assistant as
+// Intentic OS has it on the desktop: the same pages, inside their sandbox.
 const placeTabRecords = (): RouteRecordRaw[] => [
     {
         path: `${SANDBOX_SEGMENT}/:sandbox/floating/files/:path(.*)*`,
@@ -233,6 +243,12 @@ const placeTabRecords = (): RouteRecordRaw[] => [
         name: CONTACTS_TAB,
         meta: { frame: `inside`, page: `contacts`, title: SANDBOX_VIEWS.contacts.title },
         component: SANDBOX_VIEWS.contacts.component,
+    },
+    {
+        path: `${SANDBOX_SEGMENT}/:sandbox/floating/assistant`,
+        name: ASSISTANT_TAB,
+        meta: { frame: `inside`, page: `assistant`, title: SANDBOX_VIEWS.assistant.title },
+        component: asyncView(() => import(`../features/home/AssistantAlone.vue`), undefined, { mobile: `skip` }),
     },
 ];
 

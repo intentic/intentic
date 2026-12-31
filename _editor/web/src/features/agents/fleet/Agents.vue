@@ -1,16 +1,12 @@
 <script setup lang="ts">
 import { useDevice } from "@intentic/ui";
-import { computed, nextTick, provide, ref } from "vue";
+import { computed, provide, ref } from "vue";
 import { useWallpaper } from "../../../skins/useWallpaper";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import ChatCapacityRail from "../../chat/panel/capacity/ChatCapacityRail.vue";
 import { useCapacityRail } from "../../chat/panel/capacity/capacityMemory";
-import { useShellChatLink } from "../../chat/panel/shellChatLink";
-import { chatRailOnScreen, showChat } from "../../../models/conversations/panel/chatPanelLayout";
-import { draftConversation } from "../../../models/conversations/panel/useChat-reveal";
-import { summonChat } from "../../../models/conversations/run/summon";
+import { chatRailOnScreen } from "../../../models/conversations/panel/chatPanelLayout";
 import { useChat } from "../../../models/conversations/run/useChat";
-import { focusComposer } from "../../../models/conversations/tabs/useChat-tabs";
 import AgentsView from "../board/AgentsView.vue";
 import BoardCover from "../board/BoardCover.vue";
 import { BOARD_COVER } from "../board/view/boardOpening";
@@ -49,16 +45,6 @@ const { wallpaper } = useWallpaper();
 const plain = computed(() => wallpaper.value === `none`);
 // The board and what it is put together behind (BoardCover.vue).
 provide(BOARD_COVER, ref(true));
-
-/* THE DESKTOP APP'S SUPER+SPACE (`?shellChat=`, through /chat) opens a blank draft in the chat beside the board. No message
-   is sent and no agent starts until the person presses Send. */
-useShellChatLink(() => {
-    const draft = draftConversation();
-    showChat();
-    summonChat({ kind: `reveal`, verb: `show`, entries: [draft], focus: draft.conversationId, caret: true });
-    // A cold route mounts the pane after this component; ask for the caret once that message box exists.
-    void nextTick(focusComposer);
-});
 </script>
 
 <template>

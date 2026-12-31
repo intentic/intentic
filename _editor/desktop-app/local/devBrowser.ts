@@ -14,6 +14,7 @@ import type {
     LocalBrowserLogin,
     LocalBrowserSharing,
     LocalBrowserPlace,
+    LocalBrowserRoomPlace,
     LocalBrowserRoster,
     LocalBrowserRow,
     LocalBrowserSandboxApp,
@@ -35,6 +36,7 @@ import { foldSaid, placeWith, turnFold } from "./devFold";
 import { historyIcons, historyVerbs, wentTo } from "./devHistory";
 import { installDevOs, osVerb } from "./devOs";
 import { beginPlaying, playingVerbs } from "./devPlaying";
+import { devRoom } from "./devRoom";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
 import { translatedHtml, translateVerbs, translationOf } from "./devTranslate";
 
@@ -295,6 +297,7 @@ const said = (): LocalBrowserState => ({
     sharing,
     ...accountsSaid(isPrivate),
     ...translated(),
+    ...(isPrivate ? {} : room.said()),
 });
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
@@ -345,6 +348,20 @@ const tell = (): void => {
     lay();
     void emit(`browser://state`, said());
 };
+
+// Somebody to talk to: whoever is signed in, once the sandbox this PC came with is made.
+const room = devRoom(
+    () => query.has(`os`) && listed().length > 0 && !query.has(`signedOut`) && !listed().some((one) => one.making !== undefined),
+    () => void emit(`browser://state`, said()),
+    (what) => void emit(`browser://ask`, what),
+);
+// Super+Space, which a browser on a computer of anybody's has no key for: Ctrl+Space.
+window.addEventListener(`keydown`, (event) => {
+    if (query.has(`os`) && event.ctrlKey && event.code === `Space`) {
+        event.preventDefault();
+        void emit(`browser://ask`, `room`);
+    }
+});
 
 const EDITOR_PAGES: Readonly<Record<string, string>> = { settings: `Settings`, workspace: `Workspace`, agents: `Agents` };
 const SHORTCUTS = [`New post`, `Notifications`, `Messages`];
@@ -722,6 +739,9 @@ const act = (asked: LocalBrowserAct): void => {
         case `desktop`:
             toDesk();
             break;
+        case `room`:
+            room.act(asked.does);
+            break;
         case `select`:
             state = { ...state, active: state.tabs.some((tab) => tab.id === asked.id) ? asked.id : state.active };
             break;
@@ -860,13 +880,14 @@ const lay = (): void => {
     [...frames.values()].filter((frame) => !seen.has(frame)).forEach((frame) => (frame.style.display = `none`));
     layDialogs(programs);
 };
-const place = ({ place: at, cuts, own, rows }: Pick<Given, `place` | `cuts` | `own` | `rows`>): void => {
+const place = ({ place: at, cuts, own, rows, room: roomAt }: Pick<Given, `place` | `cuts` | `own` | `rows` | `room`>): void => {
     const before = laid().join(` `);
     placed = at === null ? null : { at, cuts, own, rows: new Map(rows) };
     lay();
     if (laid().join(` `) !== before) {
         void emit(`browser://state`, said());
     }
+    room.place(roomAt, (there) => (at === null || cuts.length === 0 ? `` : outlineOf({ ...at, ...there }, cuts)));
 };
 
 // What the page looks like, drawn flat: enough to see that a menu over it leaves something in its place.
@@ -896,6 +917,7 @@ type Given = {
     readonly cuts: readonly LocalBrowserCut[];
     readonly own: readonly number[];
     readonly rows: readonly LocalBrowserRow[];
+    readonly room: LocalBrowserRoomPlace | null;
     readonly url: string;
     readonly site: string;
     readonly mode: `read` | `act` | null;

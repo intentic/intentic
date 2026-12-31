@@ -4,7 +4,7 @@ Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [W
 
 ## Install it
 
-**This is a test release.** No independent expert reviewed its security. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
+**This is a test release.** No independent expert reviewed it. A flaw could let a sandbox take over the PC or read your sign-ins, so use no important account.
 
 **Installing erases the PC's disk.** You need a 4 GB USB stick.
 
@@ -14,7 +14,7 @@ Turn a spare 64-bit Intel or AMD PC with UEFI into a host for your sandboxes. [W
 4. **Pick a language and disk**, and type `ERASE`.
 5. **Keep the recovery key**, take the stick out and sign in.
 
-A stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects several PCs.
+A [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) on the stick connects several PCs.
 
 ## With Secure Boot on
 
@@ -28,11 +28,11 @@ If the PC refuses the stick, allow Microsoft's **third-party CA** in its setup (
 
 ## Work on the PC
 
-The first sign-in creates this PC's sandbox, which **Super+0** opens. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
+The first sign-in creates this PC's sandbox. Write to it on the desktop or by **Super+Space**; **Super+0** opens it. It sees Downloads until you invite somebody, and can [file them](downloads.md). [Copy apps and tools](copy-sandbox.md) from another.
 
-**Passwords** saves your sign-ins, fills them in, and lends them to your own sandboxes. **Secure**, in its settings, asks first.
+**Passwords** saves your sign-ins, fills them in, and lends them to your sandboxes. **Secure**, in its settings, asks first.
 
-Idle, the PC locks only its screen. The first person sets a PIN no agent can enter or change. The bar's **⏻** restarts, stops or sleeps the PC.
+Idle, only the screen locks. The first person sets a PIN no agent can enter or change. **⏻** restarts, stops or sleeps the PC.
 
 ## Update without losing your work
 

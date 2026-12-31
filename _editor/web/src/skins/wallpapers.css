@@ -194,3 +194,24 @@ html[data-wallpaper] .os-desktop {
     background-repeat: no-repeat;
     background-attachment: fixed;
 }
+/* Words standing on it carry a halo of the scheme's own ground, and each is a step up in ink, as a lane's are on the board
+   (skins/sunset.css `.lane-words`). A glyph on a plate of its own keeps its ink. */
+.picture-words {
+    --color-muted: var(--role-content);
+    text-shadow: var(--wallpaper-ink-shadow, none);
+}
+.picture-words .bg-card {
+    --color-muted: var(--role-muted);
+}
+.picture-words .p-button {
+    text-shadow: none;
+}
+/* A page that is a part of another's picture (features/home/AssistantAlone.vue) has a box as large as all of it, and nothing of
+   its own on that. */
+html[data-wallpaper] .os-desktop-part {
+    background-attachment: scroll;
+}
+.assistant-alone :is(.home-room, .gate-ground),
+html[data-wallpaper] .assistant-alone :is(.home-room, .gate-ground) {
+    background: none;
+}

@@ -3,6 +3,8 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { browserHasBar } from "../app/environments/presence/intenticBrowser";
 import { activeSandboxId } from "../app/storage/activeSandbox";
+import { assistantDoor } from "../models/sandbox/sandboxScreen";
+import { showsHomeChat } from "../lib/routes/home";
 import { here, isPage, page } from "../lib/routes/links";
 import { isPlaceTab } from "../lib/routes/placeTab";
 import { type BarControl, barControls, barHasControls, useBarOver } from "../workbench/bar/barControls";
@@ -10,8 +12,8 @@ import type { BuiltinCommand } from "../workbench/commands/builtinCommands";
 import { runCommand } from "../workbench/commands/useCommands";
 
 // WHAT A SANDBOX HAS ON INTENTIC BROWSER'S BAR (2026-12-25): what the view on screen would have in a header of its own
-// (workbench/bar/barControls.ts), then the search over all of it, and its settings, which its logo opens where a rail draws
-// one. Only what is wanted from every page of it and has no place of its own on the screen there: what a rail tile already
+// (workbench/bar/barControls.ts), then its assistant, which its logo opens where a rail draws one, the search over all of
+// it, and its settings. Only what is wanted from every page of it and has no place of its own on the screen there: what a rail tile already
 // says is not said again over it.
 //
 // THE MIDDLE IS ALWAYS A SEARCH: the view's own where it has one, and else the one over everything, so it is in one place
@@ -39,6 +41,13 @@ export const useBrowserBar = (): void => {
         const isMiddle = barHasControls() && !own.some((control) => control.centre === true);
         return [
             ...own,
+            {
+                id: `assistant`,
+                icon: `home`,
+                label: t(`home.section.homeConversation`),
+                on: showsHomeChat(route),
+                press: () => void router.push(assistantDoor(route)),
+            },
             {
                 id: `search`,
                 icon: `search`,

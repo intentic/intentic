@@ -10,6 +10,7 @@ const SB = `3f2a9c1b4d5e`;
 
 // One of every page, by name, so a page added later is asked for here too.
 const EVERY: Readonly<Record<PageName, PageLink>> = {
+    assistant: page.assistant(),
     chat: page.chat(),
     agents: page.agents(),
     agent: page.agent(`c1`),
@@ -66,6 +67,11 @@ describe(`a link's address`, () => {
         expect(() => homePath(undefined, page.agents())).toThrow(/sandbox/);
     });
 
+    it(`writes a sandbox's home conversation as Home's own page there, and beside its rail as a page of its own`, () => {
+        expect(homePath(SB, page.assistant({ query: { talk: `a1` } }))).toBe(`/home/${SB}?talk=a1`);
+        expect(insidePath(SB, page.assistant())).toBe(`/s/${SB}/assistant`);
+    });
+
     it(`names the pages that are no sandbox's, and a desktop window's own`, () => {
         expect(topPath(`login`, {}, { returnTo: `/s/${SB}/agents` })).toBe(`/login?returnTo=%2Fs%2F${SB}%2Fagents`);
         expect(topPath(`root`)).toBe(`/`);
@@ -79,7 +85,9 @@ describe(`reading an address back`, () => {
         const read = { name: link.page, params };
         expect(parseAppPath(insidePath(SB, link))).toEqual<unknown>({ frame: { kind: `inside`, sandbox: SB }, page: read });
         const accounts = link.page === `account` || link.page === `deletedSandboxes`;
-        expect(parseAppPath(homePath(SB, link))).toEqual<unknown>({ frame: accounts ? { kind: `home` } : { kind: `home`, sandbox: SB }, page: read });
+        const frame = accounts ? { kind: `home` } : { kind: `home`, sandbox: SB };
+        // The home conversation is Home's own page, no page of the sandbox's.
+        expect(parseAppPath(homePath(SB, link))).toEqual<unknown>(link.page === `assistant` ? { frame } : { frame, page: read });
     });
 
     it(`reads the frames with no page, and nothing of an address that is no shell page's`, () => {

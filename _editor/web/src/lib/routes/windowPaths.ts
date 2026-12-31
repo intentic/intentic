@@ -16,6 +16,9 @@ export const filesTabPath = (segment: string, folder = ``): string => {
 export const contactsTabPath = (segment: string, contact = ``): string =>
     `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/contacts${contact === `` ? `` : `/${encodeURIComponent(contact)}`}`;
 
+/** A sandbox's assistant with nothing around it, which Intentic OS has on its desktop (the app's browser/room.rs). */
+export const assistantTabPath = (segment: string): string => `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/assistant`;
+
 /** An app's window on a sandbox's desktop, or that desktop, with nothing around it (AppWindow.vue). */
 export const appWindowPath = (segment: string, query: Readonly<Record<string, string>> = {}): string => {
     const asked = new URLSearchParams(query).toString();

@@ -4,12 +4,16 @@
      another tab comes to the front in it.
      A program's window does not always fill its place (a dialog, an updater, a game of one size), and then stands in the
      middle of it: what it leaves free is the wallpaper, as round a window on any desktop (2026-12-27). Between two windows of a
-     program's, its updater and its own say, that is all of it. -->
+     program's, its updater and its own say, that is all of it.
+     On Intentic OS a new tab by itself is the desktop (../desk/Desk.vue); beside another it is a new tab as anywhere. -->
 <script setup lang="ts">
 import { Button, EmptyState, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, useTemplateRef, watch } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserTab } from "../../../app/environments/localHost";
+import { onOsScreen } from "../../../app/environments/osScreen";
+import Desk from "../desk/Desk.vue";
+import { useDeskHere } from "../desk/useDesk";
 import { fileIconOf } from "../localTabs";
 import NewTab from "../newTab/NewTab.vue";
 import { faceOf, type PaneFace } from "../paneFace";
@@ -53,7 +57,12 @@ watch(
     },
     { immediate: true },
 );
-const own = computed<PaneFace | undefined>(() => faceOf(tab, isPrivate) ?? (arriving.value ? `arriving` : undefined));
+const desk = useDeskHere();
+const isDesk = computed(() => desk !== undefined && onOsScreen() && tab.split === undefined);
+const own = computed<PaneFace | undefined>(() => {
+    const face = faceOf(tab, isPrivate) ?? (arriving.value ? `arriving` : undefined);
+    return face === `newTab` && isDesk.value ? `desk` : face;
+});
 const drawn = shallowRef(own.value);
 watch([own, () => laid, () => tab.program], ([here, there, program]) => {
     if (here !== undefined || there || program !== undefined) {
@@ -61,7 +70,13 @@ watch([own, () => laid, () => tab.program], ([here, there, program]) => {
     }
 });
 const underProgram = computed(() => tab.program === `app` && drawn.value === undefined);
-const background = computed(() => (drawn.value === undefined && !underProgram.value ? (seen ? `transparent` : ground) : undefined));
+const background = computed(() => {
+    if (drawn.value === `desk`) {
+        // The assistant's page is under this one while a menu hangs over the desktop.
+        return desk?.room.value?.laid === true ? `transparent` : undefined;
+    }
+    return drawn.value === undefined && !underProgram.value ? (seen ? `transparent` : ground) : undefined;
+});
 
 const troubles = computed(() => {
     const names = { name: tab.title ?? `` };
@@ -101,6 +116,7 @@ defineExpose({
                 :title="t(`local.browser.privateTitle`)"
                 :line="t(`local.browser.privateNote`)"
             />
+            <Desk v-else-if="drawn === `desk`" :roster="roster" />
             <NewTab
                 v-else-if="drawn === `newTab`"
                 :roster="roster"

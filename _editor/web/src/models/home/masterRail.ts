@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 import { sandboxPageInHome } from "../../lib/routes/homeSection";
-import { currentRoute, frameOf } from "../../lib/routes/links";
+import { currentRoute, frameOf, isPage } from "../../lib/routes/links";
 
 // Whether the desktop shell's rail is unrolled: the address is in Home's frame (`/home`, `/home/<sandbox>/…`, the
 // account's pages opened from there; lib/routes/links.ts), so the rail wears the sandboxes and the sections are put away
@@ -13,11 +13,14 @@ export const masterRail = computed(() => {
     return route !== undefined && frameOf(route) === `home`;
 });
 
-// Whether what stands beside the rail is a sandbox's own: always with the rail folded, and unrolled around any page of a
-// sandbox (lib/routes/homeSection.ts `sandboxPageInHome`). Its status bar, its chat column and its quick bar are drawn
-// on this alone, never on the rail's state, so unrolling the rail moves nothing but the rail. Home's own page has its
-// one chat as its page, and the account's pages there are no sandbox's.
-export const sandboxBeside = computed(() => !masterRail.value || sandboxPageInHome.value);
+// Whether what stands beside the rail is a sandbox's own: with the rail folded around anything but its home conversation, and
+// unrolled around any page of a sandbox (lib/routes/homeSection.ts `sandboxPageInHome`). Its status bar, its chat column and
+// its quick bar are drawn on this alone, never on the rail's state, so unrolling the rail moves nothing but the rail. A home
+// conversation is its page's one chat, in either frame, and the account's pages in Home's are no sandbox's.
+export const sandboxBeside = computed(() => {
+    const route = currentRoute();
+    return masterRail.value ? sandboxPageInHome.value : route === undefined || !isPage(route, `assistant`);
+});
 
 // THE SAME RAIL IN A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER (local/LocalShell.vue), unrolled onto every sandbox
 // (local/LocalMasterRail.vue) or folded onto This computer. That window has no Home frame for an address to say it, and

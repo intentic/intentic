@@ -47,6 +47,8 @@ import BrowserBlocker from "./BrowserBlocker.vue";
 import { browserCommands } from "./browserCommands";
 import BrowserDark from "./BrowserDark.vue";
 import BrowserVideo from "./BrowserVideo.vue";
+import RoomOver from "./desk/RoomOver.vue";
+import { provideDesk } from "./desk/useDesk";
 import BrowserExtensions from "./BrowserExtensions.vue";
 import BrowserDownloads from "./downloads/BrowserDownloads.vue";
 import { sendPlaces } from "./downloads/localDownloads";
@@ -310,11 +312,15 @@ const hear = (said: LocalBrowserState): void => {
         act({ do: `open` });
     }
 };
-// A new tab has the keyboard in the address bar, as in every browser.
+/* INTENTIC OS'S DESKTOP, and the assistant on it or over what is in front. */
+const desk = provideDesk(host, () => state.value, { act, go, more: () => strip.value?.openNew(), bar: () => row.value });
+const { isOver: isRoomOver } = desk;
+
+// A new tab has the keyboard in the address bar, as in every browser; the desktop has it where the assistant is written to.
 watch(
     () => active.value?.id,
     async () => {
-        if (active.value?.url === ``) {
+        if (active.value?.url === `` && !desk.isAwaited()) {
             await nextTick();
             omnibox.value?.focus();
         }
@@ -363,6 +369,7 @@ const SHOWS = {
     field: intoField,
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
+    ...desk.shows,
 } as const;
 const video = useTemplateRef<{ open: () => void }>(`video`);
 const commands = computed(() => {
@@ -427,7 +434,12 @@ let stops: readonly (() => void)[] = [];
 onMounted(async () => {
     stops = [
         host.onState(hear),
-        host.onWanted((what) => SHOWS[what]()),
+        host.onWanted((what) => {
+            if (!(what in desk.shows)) {
+                desk.leave();
+            }
+            SHOWS[what]();
+        }),
         host.onExtensions((list) => (extensions.value = list)),
         host.onExtensionWanted((extension) => (wanted.value = extension)),
         host.onRoster((list) => (roster.value = sandboxes ? list : undefined)),
@@ -741,6 +753,7 @@ onBeforeUnmount(() => {
         >
             <!-- What is dropped here opens; over a page in front, which is above it, the page's own say. -->
             <DropZone v-if="dragging || filesOver" />
+            <RoomOver v-if="isRoomOver" :roster="roster" @leave="desk.leave" />
         </BrowserStage>
     </div>
 </template>

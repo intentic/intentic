@@ -3,11 +3,13 @@
 import { Icon, type IconName } from "@intentic/ui";
 import { wantsNewTab } from "../../../features/browsers/bookmarks/bookmarkTree";
 
-const { icon, name, whole } = defineProps<{
+const { icon, image, name, whole } = defineProps<{
     icon: IconName;
+    /** A picture of its own, in the place of that. */
+    image?: string | undefined;
     name: string;
     /** Where it is, for a name that does not say. */
-    whole?: string;
+    whole?: string | undefined;
 }>();
 const emit = defineEmits<{ open: [newTab: boolean] }>();
 </script>
@@ -19,7 +21,8 @@ const emit = defineEmits<{ open: [newTab: boolean] }>();
         @click="(event) => emit(`open`, wantsNewTab(event))"
     >
         <span class="tab-place-mark flex size-12 items-center justify-center rounded-2xl bg-card text-lg text-content" aria-hidden="true">
-            <Icon :name="icon" />
+            <img v-if="image" :src="image" alt="" class="size-6 object-contain" />
+            <Icon v-else :name="icon" />
         </span>
         <span v-tooltip.bottom="whole === name ? undefined : whole" class="max-w-full truncate text-xs text-content">{{ name }}</span>
     </button>

@@ -1,6 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { InjectionKey } from "vue";
 import type { HistoryState, LocationQuery, RouteLocationNormalized, RouteLocationRaw } from "vue-router";
+import { showsHomeChat } from "./home";
 import { frameOf, page, type PageLink, pageOf, routeSandbox } from "./links";
 
 // HOME SHOWS A SANDBOX'S VIEW IN PLACE, rather than sending the person into the sandbox for it (2026-10-25). Home is
@@ -31,19 +32,19 @@ export const homeViewOf = (query: LocationQuery): HomeViewKey | undefined => {
     return HOME_VIEWS.find((view) => view.key === asked)?.key;
 };
 
-type From = Pick<RouteLocationNormalized, "name" | "path" | "params">;
+type From = Pick<RouteLocationNormalized, "name" | "path" | "params" | "meta">;
 type To = Pick<RouteLocationNormalized, "query" | "hash" | "meta" | "params">;
 
 const showsView = (to: To, view: PageLink): boolean =>
     pageOf(to) === view.page && Object.entries(view.params).every(([key, value]) => value === undefined || [to.params[key]].flat()[0] === value);
 
 /**
- * The router's guard: where a navigation goes once Home has had its say: from Home's chat to a view it can show, in Home's frame and of the
- * sandbox it is showing, Home itself showing that view, with the target's own query (a provider to open, a sign-in to
+ * The router's guard: where a navigation goes once Home has had its say: from Home's chat, in either frame, to a view it can
+ * show, in that frame and of the sandbox it is showing, Home itself showing that view, with the target's own query (a provider to open, a sign-in to
  * retry) and hash carried along; anything else, untouched.
  */
 export const homeViewGuard = (to: To, from: From): RouteLocationRaw | true => {
-    if (from.name !== `home` || frameOf(to) !== `home`) {
+    if (!showsHomeChat(from) || frameOf(to) !== frameOf(from)) {
         return true;
     }
     const shown = routeSandbox(from);

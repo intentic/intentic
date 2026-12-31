@@ -6,7 +6,8 @@ import { backIsHome, homeViewGuard, homeViewOf } from "./homeDetour";
 // at the router for every door pressed in Home's frame, and Back to the very chat the view was opened from.
 
 const BOX = `a1b2c3d4e5f6`;
-const HOME = { name: `home`, path: `/home/${BOX}`, params: { sandbox: BOX } } as const;
+const HOME = { name: `home`, path: `/home/${BOX}`, params: { sandbox: BOX }, meta: { frame: `home` } } as const;
+const BESIDE = { name: `inside:assistant`, path: `/s/${BOX}/assistant`, params: { sandbox: BOX }, meta: { frame: `inside`, page: `assistant` } } as const;
 
 const at = (frame: FrameKind, name: PageName | undefined, params: Record<string, string>, query: Record<string, string> = {}, hash = ``) => ({
     meta: { frame, page: name },
@@ -20,13 +21,16 @@ test(`a press on Home that leads to a sandbox's Models shows it on Home, carryin
     const shown = { query: { open: `codex`, show: `models` }, hash: `#keys` };
     expect(homeViewGuard(models, HOME)).toEqual({ path: `/home/${BOX}`, ...shown });
     // Home with no sandbox named yet is the sandbox open.
-    expect(homeViewGuard(models, { name: `home`, path: `/home`, params: {} })).toEqual({ path: `/home`, ...shown });
+    expect(homeViewGuard(models, { ...HOME, path: `/home`, params: {} })).toEqual({ path: `/home`, ...shown });
+    // Beside the sandbox's own rail, by a press there.
+    expect(homeViewGuard(at(`inside`, `sandboxSettings`, { tab: `models` }, { open: `codex` }, `#keys`), BESIDE)).toEqual({ path: BESIDE.path, ...shown });
     expect(homeViewOf(shown.query)).toBe(`models`);
     expect(homeViewOf({ show: `secrets` })).toBeUndefined();
 });
 
 test.each<[string, Parameters<typeof homeViewGuard>[0], Parameters<typeof homeViewGuard>[1]]>([
-    [`a press inside a sandbox`, models, { name: `inside:agents`, path: `/s/${BOX}/agents`, params: { sandbox: BOX } }],
+    [`a press inside a sandbox`, models, { ...BESIDE, name: `inside:agents`, meta: { frame: `inside`, page: `agents` } }],
+    [`a press beside its rail on All sandboxes`, models, BESIDE],
     [`a link into the sandbox`, { ...models, meta: { frame: `inside`, page: `sandboxSettings` } }, HOME],
     [`a view Home cannot show`, at(`home`, `sandboxSettings`, { tab: `agent` }), HOME],
     [`another sandbox's Models`, { ...models, params: { sandbox: `other`, tab: `models` } }, HOME],

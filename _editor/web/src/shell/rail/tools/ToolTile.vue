@@ -1,6 +1,7 @@
 <!-- ONE TOOL TILE AT THE RAIL'S FOOT (RailTools.vue, RailSignals.vue): a glyph quieter and shorter than a section's tile,
      since these are tools at hand rather than places to go, and at most one dot in its corner. No count and no words on the
-     rail: the hover card carries them, and the accessible name says them. A link where the tool has a page, else a button. -->
+     rail: the hover card carries them, and the accessible name says them. A link where the tool has a page, else a button.
+     The slot is a getting-started step's way there (features/tour/TourMark.vue), in the corner every rail tile has it. -->
 <script setup lang="ts">
 import type { Tip } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
@@ -56,5 +57,6 @@ const emit = defineEmits<{ press: [] }>();
     >
         <RailIcon :section="section" :fallback="icon" class="icon-rail-glyph icon-rail-tool-glyph" />
         <span v-if="dot !== undefined" class="icon-rail-dot absolute rounded-full" :class="RAIL_DOT[dot]" aria-hidden="true"></span>
+        <slot />
     </component>
 </template>

@@ -134,7 +134,7 @@ export interface LocalView {
     readonly badge?: Readonly<Ref<ViewBadge | undefined>>;
     /**
      * This computer's own page: opened by the rail's top tile, This computer's logo, as a sandbox's logo opens its
-     * settings, so it has no tile of its own and its badge is worn on the logo (SandboxSwitcher.vue). One view at most.
+     * assistant, so it has no tile of its own and its badge is worn on the logo (SandboxSwitcher.vue). One view at most.
      */
     readonly logo?: boolean;
     /**
@@ -554,6 +554,8 @@ export type {
     LocalBrowserPlay,
     LocalBrowserPlaying,
     LocalBrowserPointer,
+    LocalBrowserRoom,
+    LocalBrowserRoomPlace,
     LocalBrowserRoster,
     LocalBrowserRow,
     LocalBrowserSandbox,

@@ -47,6 +47,8 @@ export const googleCredentialKey = accountKeys(`intentic.gid.`);
 
 // Which sandbox this browser last had open: the account's, so the next person to sign in is not put on it.
 export const ACTIVE_SANDBOX_KEY = accountKey(`intentic.activeSandboxId`);
+// Whose assistant Intentic OS has on its desktop, where that is another than its own (features/home/AssistantAlone.vue).
+export const DESKTOP_ASSISTANT_KEY = accountKey(`intentic.desktopAssistant`);
 // The sandboxes this browser last reached over loopback, by row id (client/endpoint/onThisComputer.ts).
 export const ON_THIS_COMPUTER_KEY = accountKey(`intentic.onThisComputer`);
 

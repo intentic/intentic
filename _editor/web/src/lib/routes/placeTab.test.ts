@@ -1,12 +1,12 @@
 import { createMemoryHistory, createRouter } from "vue-router";
-import { CONTACTS_TAB, FILES_TAB, isFilesTab, isPlaceTab, keepsPlaceTab } from "./placeTab";
-import { contactsTabPath, filesTabPath } from "./windowPaths";
+import { ASSISTANT_TAB, CONTACTS_TAB, FILES_TAB, isAssistantAlone, isFilesTab, isPlaceTab, keepsPlaceTab } from "./placeTab";
+import { assistantTabPath, contactsTabPath, filesTabPath } from "./windowPaths";
 
 // The tab Intentic Browser has for a sandbox's files stays on files, and the one for its contacts on them, whatever is pressed
 // in it.
 
 const SHOP = `s/:sandbox`;
-const page = (name: `workspace` | `contacts` | `chat`) => ({ frame: `inside`, page: name }) as const;
+const page = (name: `workspace` | `contacts` | `chat` | `assistant`) => ({ frame: `inside`, page: name }) as const;
 const routerAt = async (path: string) => {
     const component = { render: () => null };
     const router = createRouter({
@@ -17,6 +17,8 @@ const routerAt = async (path: string) => {
             { path: `/${SHOP}/contacts/:contact?`, component, meta: page(`contacts`) },
             { path: `/${SHOP}/floating/files/:path(.*)*`, name: FILES_TAB, component, meta: page(`workspace`) },
             { path: `/${SHOP}/floating/contacts/:contact?`, name: CONTACTS_TAB, component, meta: page(`contacts`) },
+            { path: `/${SHOP}/assistant`, component, meta: page(`assistant`) },
+            { path: `/${SHOP}/floating/assistant`, name: ASSISTANT_TAB, component, meta: page(`assistant`) },
             { path: `/login`, component },
         ],
     });
@@ -74,4 +76,15 @@ it(`stands in the way of nothing else: signing in there, and a sandbox's own tab
     const { go: inSandbox, elsewhere } = await routerAt(`/s/shop/chat`);
     expect(await inSandbox(`/s/shop/workspace/src`)).toBe(`/s/shop/workspace/src`);
     expect(elsewhere).toEqual([]);
+});
+
+it(`keeps the assistant on Intentic OS's desktop where it is, whatever is pressed in it`, async () => {
+    const { router, go, elsewhere } = await routerAt(assistantTabPath(`shop`));
+    expect([isAssistantAlone(router.currentRoute.value), isPlaceTab(router.currentRoute.value)]).toEqual([true, true]);
+    expect(await go(`/s/shop/assistant`)).toBe(`/s/shop/floating/assistant`);
+    expect(elsewhere).toEqual([]);
+    expect(await go(`/s/shop/chat?id=1`)).toBe(`/s/shop/floating/assistant`);
+    expect(elsewhere).toEqual([`/s/shop/chat?id=1`]);
+    // Another of the person's is picked there, and it is that one's from then on.
+    expect(await go(assistantTabPath(`docs`))).toBe(`/s/docs/floating/assistant`);
 });

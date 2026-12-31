@@ -9,6 +9,8 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { homeTalkQuery } from "../../../lib/routes/homeTalk";
+import { frameOf } from "../../../lib/routes/links";
+import { isAssistantAlone } from "../../../lib/routes/placeTab";
 import { useWakeListener } from "../../../models/voice/useWakeListener";
 import { voiceUnsupported } from "../../../models/voice/useVoiceInput";
 import { useWakeNames } from "../../../models/voice/wakeNames";
@@ -16,6 +18,7 @@ import { wakeStatus } from "../../../models/voice/wakeStatus";
 import HomeDoor from "../../chat/panel/pane/HomeDoor.vue";
 import CarriedPhoneDoor from "../../phones/CarriedPhoneDoor.vue";
 import { settingsPartPath } from "../../settings/settingsNav";
+import AssistantWhose from "./AssistantWhose.vue";
 import HomeReach from "./reach/HomeReach.vue";
 
 defineProps<{ block: string | undefined }>();
@@ -71,7 +74,9 @@ const press = (): void => {
                 t(`home.room.conversation`)
             }}</RouterLink>
             <CarriedPhoneDoor v-if="homeOnly" />
-            <HomeDoor v-else brief />
+            <AssistantWhose v-else-if="isAssistantAlone(route)" />
+            <!-- Beside the sandbox's own rail the reader is inside it already. -->
+            <HomeDoor v-else-if="frameOf(route) === `home`" brief />
         </span>
     </div>
 </template>

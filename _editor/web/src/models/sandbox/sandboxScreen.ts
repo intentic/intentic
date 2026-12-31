@@ -7,7 +7,8 @@ import { RUN_VIEW_ID } from "../../workbench/views/registry";
 import { readWindowState, writeWindowState } from "../../workbench/window/windowStore";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
-import { insideScreen, isScreen, type LandingTier, sandboxEntry } from "../../lib/routes/firstScreens";
+import { insideScreen, isScreen, type LandingTier, sandboxEntry, sandboxLanding } from "../../lib/routes/firstScreens";
+import { showsHomeChat } from "../../lib/routes/home";
 import { type HomeSection, homeSection, sectionLink, sectionOfPage, showsSection } from "../../lib/routes/homeSection";
 import { frameOf, isSandboxPage, linkOf, page, pageOf, routeSandbox, routeSegment, segmentOf, toHome, toInside } from "../../lib/routes/links";
 
@@ -145,6 +146,31 @@ export const foldedPath = (route: ScreenRoute, sandboxId: string | undefined = r
     const named = routeSandbox(route);
     const shown = named === undefined || named === sandboxId ? unrolledPage(route) : linkOf(sameViewPath(sandboxId, route));
     return shown === undefined ? sandboxEntryPath(sandboxId) : toInside(sandboxId, shown);
+};
+
+/**
+ * Where a sandbox's assistant is, with the rail as it stands: its home conversation beside its own rail. A guest of the
+ * sandbox has none but the chat it was let into, or the home it is alone with.
+ */
+const assistantPath = (sandboxId: string): string => {
+    const standing = tierNow();
+    return standing.isGuest ? sandboxLanding(sandboxId, standing) : toInside(sandboxId, page.assistant());
+};
+
+/**
+ * Where a press on the assistant's door goes (the sandbox's logo on its rail, `view.home`, its button on Intentic
+ * Browser's bar): to the assistant of the sandbox on screen, and from it back to the screen that sandbox was last left on,
+ * so one press looks in and the next returns. With the rail unrolled around another page it stays unrolled.
+ */
+export const assistantDoor = (route: ScreenRoute & Pick<RouteLocationNormalized, `name`>): string => {
+    const sandboxId = routeSandbox(route) ?? activeSandboxId.value;
+    if (sandboxId === undefined) {
+        return toHome();
+    }
+    if (showsHomeChat(route)) {
+        return sandboxEntryPath(sandboxId);
+    }
+    return frameOf(route) === `home` ? toHome(sandboxId) : assistantPath(sandboxId);
 };
 
 // Overrides "land on the last screen" for a switch with a known destination (opening an agent from another

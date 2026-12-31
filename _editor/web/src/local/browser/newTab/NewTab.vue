@@ -1,5 +1,5 @@
-<!-- A NEW TAB: the wallpaper, and on it what the person can open. On Intentic OS it is the desktop, and what a person sees first
-     once they have signed in: this PC (ThisPc.vue). Then the apps of the sandboxes they pinned, their sandboxes, every one
+<!-- A NEW TAB: the wallpaper, and on it what the person can open. On Intentic OS it is one only beside another tab, where it has
+     this PC first (ThisPc.vue); by itself it is the desktop there (../desk/). Then the apps of the sandboxes they pinned, their sandboxes, every one
      of them since the strip shows only what is open (pressed, one takes this tab), and the sites this browser goes to most.
      The address bar above has the keyboard, and finds the same sandboxes by name. The picture is the one Intentic OS's screen has (skins/wallpapers.css `.os-desktop`). -->
 <script setup lang="ts">
@@ -58,7 +58,7 @@ const width = computed(() => plateRowsWidth(tiles.value.length));
 </script>
 
 <template>
-    <div class="os-desktop new-tab absolute inset-0 overflow-y-auto">
+    <div class="os-desktop picture-words absolute inset-0 overflow-y-auto">
         <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center px-6" :class="isDesktop ? `gap-8 py-6` : `gap-10 py-10`">
             <NoSandboxes v-if="leads" :signed-in="false" @go="(path) => emit(`go`, path)" />
             <ThisPc
@@ -107,20 +107,3 @@ const width = computed(() => plateRowsWidth(tiles.value.length));
         </div>
     </div>
 </template>
-
-<style scoped>
-/* Words standing on the picture carry a halo of the scheme's own ground, and each is a step up in ink, as a lane's are on
-   the board (skins/wallpapers.css, skins/sunset.css `.lane-words`). A glyph on a plate of its own keeps its ink. */
-.new-tab {
-    --color-muted: var(--role-content);
-    text-shadow: var(--wallpaper-ink-shadow, none);
-}
-
-.new-tab :deep(.bg-card) {
-    --color-muted: var(--role-muted);
-}
-
-.new-tab :deep(.p-button) {
-    text-shadow: none;
-}
-</style>

@@ -2,7 +2,7 @@
 //! which finds there what it finds in a webview of Tauri's: its commands ([`calls`]), what it is told, and the links by
 //! which it works the window it is in.
 
-use super::super::{bar, editor, keys, moving, opening_title, screen, stage, Browser};
+use super::super::{bar, editor, keys, moving, opening_title, room, screen, stage, Browser};
 use super::{answer, answer_with, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
@@ -185,6 +185,7 @@ pub fn laid(app: &AppHandle, label: &str, plan: &stage::Plan, cuts: &[stage::Cut
             viewport: laid.place.viewport,
             tall: laid.place.tall,
         },
+        over: laid.over,
     });
     let cuts = cuts.iter().map(|cut| Area {
         x: cut.x,
@@ -281,7 +282,8 @@ fn tell_shown(app: &AppHandle, label: &str) {
     let mut pages = vec![label.to_string()];
     if let Some(host) = app.state::<Browser>().hosts().get(label) {
         let own = host.tabs.list().iter().filter(|tab| tab.drawn.is_some());
-        pages.extend(own.map(|tab| editor::label(tab.id)));
+        let own = own.map(|tab| tab.id).chain(host.room_page());
+        pages.extend(own.map(editor::label));
     }
     for page in pages.into_iter().filter_map(|label| sheet(app, &label)) {
         crate::shown::tell_view(&View::Engine(page), false);
@@ -340,6 +342,7 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         WindowVerb::Drawn => return chrome::page_drew(app, label),
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
         WindowVerb::Bar(items) => return editor::has_on_bar(app, label, items),
+        WindowVerb::Room(word) => return room::said(app, label, word),
         WindowVerb::BarKeys(item) => return bar::wants_keys(app, label, &item),
         WindowVerb::SignedIn => return editor::sign_in_ends(app, label),
         WindowVerb::Awaits(on) => return editor::awaits(app, label, on),

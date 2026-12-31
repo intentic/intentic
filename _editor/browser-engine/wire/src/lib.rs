@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 15;
+pub const SPEAKS: u32 = 16;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -76,6 +76,8 @@ pub struct Pane {
     pub page: u32,
     pub seen: bool,
     pub place: Place,
+    /// Once seen it lies over the window's own page as well, whatever of that hangs over the others.
+    pub over: bool,
 }
 
 /// A key as the engine numbers it, with what is held.
@@ -631,7 +633,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (15, "574c3ab5ae19e8f8")
+            (16, "20db9af03a522664")
         );
     }
 

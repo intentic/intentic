@@ -1,10 +1,11 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, type ComputedRef, onMounted } from "vue";
-import { type Router, useRouter } from "vue-router";
+import { type RouteLocationNormalizedLoaded, useRouter } from "vue-router";
 import { desktopApp } from "../../../../app/environments/desktop";
 import { inIntenticBrowser } from "../../../../app/environments/presence/intenticBrowser";
 import { localFace } from "../../../../app/environments/local";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
+import { showsHomeChat } from "../../../../lib/routes/home";
 import { hereIn, page } from "../../../../lib/routes/links";
 import { masterRail } from "../../../../models/home/masterRail";
 import { goToThisComputer } from "../../../../models/home/thisComputerAway";
@@ -80,13 +81,14 @@ export function useSwitcherDuties(): SwitcherDuties {
 }
 
 /**
- * The open sandbox's settings, the door its logo is: the hub a guest may open, and Environment while a rebuild waits there
- * for the owner's restart, so the press lands on the button that ends the wait. Otherwise on the section last read there
- * (workbench/navigation/doors.ts).
+ * Where the open sandbox's settings are, for the rail's gear (shell/rail/tools/SettingsTile.vue): the hub a guest may open,
+ * and Environment while a rebuild waits there for the owner's restart, so the press lands on the button that ends the wait.
+ * Otherwise the section last read there (workbench/navigation/doors.ts), but not from the assistant, which would show the
+ * one of them it draws itself in its own place (lib/routes/homeDetour.ts) rather than let the reader go to the settings.
+ * Reactive.
  */
-export const openSandboxSettings = (router: Router, active: SandboxSummary | undefined): void => {
-    if (active !== undefined) {
-        const section = active.tier === `guest` ? GUEST_SECTION : restartWaiting(active.id) === undefined ? undefined : `environment`;
-        void router.push(doorTo(hereIn(active.id, page.sandboxSettings(section))));
-    }
+export const sandboxSettingsDoor = (active: SandboxSummary, route: RouteLocationNormalizedLoaded): string => {
+    const section = active.tier === `guest` ? GUEST_SECTION : restartWaiting(active.id) === undefined ? undefined : `environment`;
+    const hub = hereIn(active.id, page.sandboxSettings(section));
+    return showsHomeChat(route) ? hub : doorTo(hub);
 };

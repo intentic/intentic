@@ -12,6 +12,11 @@
 export const SANDBOX_PAGES = {
     /** The chat surface, expanded to the whole view; on a phone, the open conversation's own screen. */
     chat: `chat`,
+    /**
+     * The sandbox's home conversation beside its own rail, where its logo leads. With the rail unrolled that conversation is
+     * Home's own page (`/home/<sandbox>`), which this page's address there leads to.
+     */
+    assistant: `assistant`,
     /** The board of every agent. */
     agents: `agents`,
     /** One agent: its conversation and its changes. */
@@ -96,6 +101,7 @@ const link = <Name extends PageName>(name: Name, params: PageLink[`params`], ext
 /** The constructors of every link, one per page, each taking what its page's pattern needs. */
 export const page = {
     chat: (extras?: LinkExtras) => link(`chat`, {}, extras),
+    assistant: (extras?: LinkExtras) => link(`assistant`, {}, extras),
     agents: (extras?: LinkExtras) => link(`agents`, {}, extras),
     agent: (id: string, extras?: LinkExtras) => link(`agent`, { id }, extras),
     agentPage: (id: string, pageId: string, extras?: LinkExtras) => link(`agentPage`, { id, page: pageId }, extras),

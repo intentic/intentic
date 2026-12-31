@@ -14,7 +14,7 @@ const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab =
 const GIMP = { key: `debian:gimp`, name: `GIMP`, mark: { color: `#5c5543` }, running: true };
 const SHOP: LocalBrowserListed = { id: `shop`, name: `Shop`, pinned: true, presence: `awake`, apps: [GIMP] };
 const DOCS: LocalBrowserListed = { id: `docs`, name: `Docs` };
-const SITE = { host: `news.test`, url: `https://news.test/`, title: `News` };
+const SITE = { name: `news.test`, url: `https://news.test/`, title: `News` };
 const sectionsOf = (boxes: readonly LocalBrowserListed[]) => openSections(appBands(boxes), boxes, [SITE], () => undefined);
 
 it(`lists the apps by whose they are, the sandboxes, and the sites, none of them empty`, () => {

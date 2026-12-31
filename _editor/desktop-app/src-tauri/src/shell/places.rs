@@ -254,8 +254,8 @@ enum Key {
     Desktop,
     /// Super+T: what Ctrl+T lists, over a program too, which has that key itself.
     NewTab,
-    /// Super+Space.
-    NewChat,
+    /// Super+Space: to write to the assistant, over whatever is in front.
+    Room,
     /// Super+I.
     Settings,
     /// Print Screen, with whatever was held (capture.rs).
@@ -273,7 +273,7 @@ fn key(event: &Value) -> Option<Key> {
     match command.strip_prefix("nop intentic-")? {
         "desktop" => Some(Key::Desktop),
         "new-tab" => Some(Key::NewTab),
-        "chat" => Some(Key::NewChat),
+        "chat" => Some(Key::Room),
         "settings" => Some(Key::Settings),
         "tab back" => Some(Key::Back),
         "tab next" => Some(Key::Along(1)),
@@ -307,7 +307,7 @@ fn pressed(app: &AppHandle, key: Key) {
         Key::Along(step) => screen::turn(app, Some(step)),
         Key::Desktop => screen::desktop(app),
         Key::NewTab => screen::new_tab(app),
-        Key::NewChat => screen::new_chat(app),
+        Key::Room => screen::room(app),
         Key::Settings => {
             // A trusted sandbox's window filling the screen would hide them; nothing happens to any other.
             let _ = ipc::command("fullscreen disable");
@@ -1065,7 +1065,7 @@ mod tests {
             ("Mod4+Left nop intentic-tab previous", Key::Along(-1)),
             ("Mod4+d nop intentic-desktop", Key::Desktop),
             ("Mod4+t nop intentic-new-tab", Key::NewTab),
-            ("Mod4+space nop intentic-chat", Key::NewChat),
+            ("Mod4+space nop intentic-chat", Key::Room),
             ("Mod4+i nop intentic-settings", Key::Settings),
         ] {
             assert!(

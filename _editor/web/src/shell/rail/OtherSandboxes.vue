@@ -138,7 +138,7 @@ const tipRows = computed(() => [
 const read = computed(() => !local || [...presence.value.values()].some((box) => box.needsYou !== undefined));
 const tip = computed<Tip>(() => ({
     title: t(`home.open`),
-    keys: commandShortcut(`view.home`),
+    keys: commandShortcut(local ? `view.home` : `view.allSandboxes`),
     rows: tipRows.value,
     note: !read.value ? undefined : needy.value.length > 0 ? t(`home.otherSandboxes.waiting`) : t(`home.otherSandboxes.quiet`),
 }));

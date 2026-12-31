@@ -60,7 +60,8 @@ export const browserHost = (): LocalBrowserHost => ({
     onFilesOver: (listener) => heard(`browser://files-over`, listener),
     roster: async () => (await invoke<LocalBrowserRoster | null>(`browser_roster`)) ?? undefined,
     onRoster: (listener) => heard(`browser://roster`, listener),
-    place: (place, cuts, tabs, own, rows, hanging) => invoke(`browser_place`, { place: place ?? null, cuts, tabs, own, rows, hanging }),
+    place: (place, cuts, tabs, own, rows, hanging, room) =>
+        invoke(`browser_place`, { place: place ?? null, cuts, tabs, own, rows, hanging, room: room ?? null }),
     picture: (id) => pictureOf(invoke(`browser_picture`, { id })),
     dialogs: (own, hanging) => pictureOf(invoke(`browser_dialogs`, { own, hanging })),
     onDialogs: (listener) => heard(`browser://dialogs`, listener),

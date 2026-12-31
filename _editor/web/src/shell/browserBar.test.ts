@@ -36,7 +36,8 @@ const shell = async (view: () => void = () => undefined) => {
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [
-            { path: `/s/:sandbox/agents`, name: `agents`, component: page },
+            { path: `/s/:sandbox/agents`, name: `agents`, meta: { frame: `inside`, page: `agents` }, component: page },
+            { path: `/s/:sandbox/assistant`, name: `assistant`, meta: { frame: `inside`, page: `assistant` }, component: page },
             { path: `/s/:sandbox/settings`, name: `sandboxSettings`, component: page },
         ],
     });
@@ -77,6 +78,7 @@ const last = () => said.at(-1)?.map(({ id, on }) => [id, on === true]);
 it(`has the search and the settings there, and takes them down as the page goes`, async () => {
     await shell();
     expect(last()).toEqual([
+        [`assistant`, false],
         [`search`, false],
         [`settings`, false],
     ]);
@@ -94,6 +96,21 @@ it(`opens each at its press, whichever page of the sandbox is on screen`, async 
     command.dispose();
     press(`no-such-thing`);
     expect(searched).toHaveBeenCalledTimes(1);
+});
+
+it(`opens the assistant at its press, lit there, and goes back at the next`, async () => {
+    const router = await shell();
+    const settled = () => new Promise<void>((resolve) => void router.afterEach(() => resolve()));
+    const there = settled();
+    press(`assistant`);
+    await there;
+    expect(router.currentRoute.value.path).toBe(`/s/shop/assistant`);
+    await nextTick();
+    expect(last()?.[0]).toEqual([`assistant`, true]);
+    const back = settled();
+    press(`assistant`);
+    await back;
+    expect(router.currentRoute.value.path).toBe(`/s/shop/agents`);
 });
 
 it(`has nothing there with no sandbox open, and says nothing where there is no such bar`, async () => {
@@ -127,6 +144,7 @@ it(`has the view's own first, its field in the middle, and the search there agai
     const middle = () => said.at(-1)?.map(({ id, centre }) => [id, centre === true]);
     expect(middle()).toEqual([
         [`filter`, true],
+        [`assistant`, false],
         [`search`, false],
         [`settings`, false],
     ]);
@@ -142,6 +160,7 @@ it(`has the view's own first, its field in the middle, and the search there agai
     shown.value = false;
     await nextTick();
     expect(middle()).toEqual([
+        [`assistant`, false],
         [`search`, true],
         [`settings`, false],
     ]);
@@ -150,6 +169,7 @@ it(`has the view's own first, its field in the middle, and the search there agai
 it(`gives an app that knows presses alone nothing it would draw as one`, async () => {
     await shell(() => useBarControls(() => [{ id: `filter`, label: `Filter`, centre: true, field: { text: ``, write: () => undefined } }]));
     expect(said.at(-1)?.map(({ id, centre }) => [id, centre])).toEqual([
+        [`assistant`, undefined],
         [`search`, undefined],
         [`settings`, undefined],
     ]);

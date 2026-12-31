@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { postDesktopNotice } from "../../../app/environments/desktopNotices";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { showsHomeChat } from "../../../lib/routes/home";
 import { homeTalkQuery } from "../../../lib/routes/homeTalk";
 import { here, page, toHome } from "../../../lib/routes/links";
 import { onScreen } from "../../../workbench/window/onScreen";
@@ -72,7 +73,7 @@ watch(chosenMic, () => listener.reopen());
 // The assistant, while Home is what the person looks at: it is not among the shell's chats, and everything said there is its.
 const route = useRoute();
 const router = useRouter();
-const assistant = computed(() => (route.name === `home` ? homeConversation.value : undefined));
+const assistant = computed(() => (showsHomeChat(route) ? homeConversation.value : undefined));
 const open = (id: string): Conversation | undefined =>
     assistant.value?.conversationId === id ? assistant.value : conversations.value.find((conversation) => conversation.conversationId === id);
 // Words that wait on the card are still the assistant's once the person has left Home, so it is kept for them.

@@ -1,6 +1,6 @@
 // WHAT A RUN DOES BEYOND ITSELF, declared once by its starter and read off the ledger by the surfaces that say so
 // wherever the reader is: the machines it works on (their cards, their sandboxes' lines, the Connections tile:
-// models/sandbox/devices/work/deviceWork.ts), and that it ends in a sandbox restarting (the sandbox's tile, the notification
+// models/sandbox/devices/work/deviceWork.ts), and that it ends in a sandbox restarting (the settings' gear, the notification
 // lane, the gate: models/sandbox/live/sandboxRestart.ts). The hub row a run marks is its starter's context (`hub`).
 
 /** The machines a run works on, by the key their board cards go by (MachineRow.key). */

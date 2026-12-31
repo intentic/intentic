@@ -239,6 +239,8 @@ fn lay(window: &str) {
                 shown.push(id);
                 Some((holds, at))
             };
+            let (over, panes): (Vec<&Pane>, Vec<&Pane>) =
+                panes.iter().partition(|pane| pane.over && pane.seen);
             // One that has not drawn yet lies under everything, and draws.
             for pane in panes.iter().filter(|pane| !pane.seen) {
                 layers.extend(lay_page(pane.page, At::There(at(pane))));
@@ -251,16 +253,23 @@ fn lay(window: &str) {
             for id in keep {
                 seen.extend(lay_page(*id, At::Still));
             }
+            // What is pressed beside one of those is the window's own page's to hear, which puts it away.
+            let is_covered = !over.is_empty();
+            let over: Vec<_> = over
+                .into_iter()
+                .filter_map(|pane| lay_page(pane.page, At::There(at(pane))))
+                .collect();
             if seen.is_empty() || cuts.is_empty() {
                 layers.push(own);
                 layers.extend(seen);
             } else {
-                if let [(_, At::There(at))] = seen.as_slice() {
+                if let ([(_, At::There(at))], false) = (seen.as_slice(), is_covered) {
                     foot = left(*at, cuts, held.all.bounds().height);
                 }
                 layers.extend(seen);
                 layers.push(own);
             }
+            layers.extend(over);
         }
         let hidden: Vec<Panel> = shell
             .pages

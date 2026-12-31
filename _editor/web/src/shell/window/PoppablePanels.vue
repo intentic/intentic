@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { sandboxBeside } from "../../models/home/masterRail";
+import { showsHomeChat } from "../../lib/routes/home";
 import { isPage } from "../../lib/routes/links";
 import { homeTalking } from "../../models/home/homeChat";
 import { computed, defineAsyncComponent, onUnmounted } from "vue";
@@ -57,7 +58,7 @@ const chatTarget = computed(() => chatFullSlot.value ?? (chatParked.value ? chat
 const inBar = computed(() => chatBarSlot.value !== null && chatTarget.value === chatBarSlot.value);
 // A conversation the master view shows whole is lent its page (features/home/HomeChatSlot.vue), and drawn here whether or
 // not the shell's own chat is popped out into a window of its own.
-const homeChat = computed(() => router.currentRoute.value.name === `home` && chatFullSlot.value !== null && homeTalking.value !== undefined);
+const homeChat = computed(() => showsHomeChat(router.currentRoute.value) && chatFullSlot.value !== null && homeTalking.value !== undefined);
 const terminalTarget = computed(() => terminalSlot.value ?? park);
 // Its section, then its tab in the side panel, then parked, where a live app keeps its own state and the streams pause.
 const browsersTarget = computed(() => browsersSlot.value ?? sideBrowsersSlot.value ?? park);

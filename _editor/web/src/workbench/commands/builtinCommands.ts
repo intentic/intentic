@@ -76,7 +76,8 @@ const switchSlot = (slot: number): CommandDeclaration => ({
 
 export const BUILTIN_COMMANDS = {
     // ⌥⌘H is the Mac's Hide Others, taken by the system before any page; ⇧⌘H is Finder's Home.
-    "view.home": { title: () => t(`home.open`), category: GO_TO, icon: `th-large`, keybinding: `Mod+Alt+H`, mac: `Mod+Shift+H` },
+    "view.home": { title: () => t(`home.section.homeConversation`), category: GO_TO, icon: `home`, keybinding: `Mod+Alt+H`, mac: `Mod+Shift+H` },
+    "view.allSandboxes": { title: () => t(`home.open`), category: GO_TO, icon: `th-large` },
     // A Mac app's settings are ⌘, everywhere; a tab leaves it to the browser's own settings.
     "view.settings": { title: () => t(`shell.useShellCommands.settings`), category: GO_TO, icon: `cog`, macApp: `Mod+,` },
     // The sheet of every chord this window answers (ShortcutSheet.vue). Off a field, where Mod+/ comments a line.

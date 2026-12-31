@@ -8,7 +8,7 @@ import { readRoutesOf, routeName } from "../../lib/routes/links";
    not. A real router, so Back is the router's own, and nothing a window remembers can make one address draw two screens. */
 
 const view = { render: () => null };
-const pages = [`chat`, `agents`, `workspace`, `sandboxSettings`] as const;
+const pages = [`chat`, `assistant`, `agents`, `workspace`, `sandboxSettings`] as const;
 const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -42,6 +42,7 @@ it.each([
     [`Home's own page`, homePath(BOX), true, false],
     [`a sandbox's page in Home's frame`, homePath(BOX, page.workspace()), true, true],
     [`the same page inside the sandbox`, insidePath(BOX, page.workspace()), false, true],
+    [`its home conversation beside its own rail`, insidePath(BOX, page.assistant()), false, false],
     [`the account's pages opened from Home`, homePath(undefined, page.account(`appearance`)), true, false],
     [`a page outside the shell`, `/login`, false, true],
 ])(`draws %s`, async (_page, address, unrolled, beside) => {

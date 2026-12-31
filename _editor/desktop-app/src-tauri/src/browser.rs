@@ -50,6 +50,7 @@ pub mod playing;
 pub mod programs;
 mod reading;
 mod rest;
+mod room;
 pub mod sandboxes;
 pub mod screen;
 pub mod scripts;
@@ -74,7 +75,7 @@ use permissions::{Asking, Asks, Permission, Permissions, Reply, Setting};
 use reading::Readings;
 use serde::{Deserialize, Serialize};
 use session::{Kept, Session};
-use stage::{Cut, Front, Place, Stage};
+use stage::{Cut, Front, Place, RoomPlace, Stage};
 use stands::Stands;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -108,6 +109,8 @@ struct Host {
     tabs: Tabs,
     /// Which of its pages is on screen, and where.
     stage: Stage,
+    /// Where the person talks to their assistant, on a strip of Intentic OS's (room.rs).
+    room: Option<room::Room>,
     /// Tabs whose next visit was typed into the address bar.
     typed: HashSet<u32>,
     /// When the page a tab is on came, until that is in the history.
@@ -161,9 +164,9 @@ impl Host {
         self.front().contains(&id)
     }
 
-    /// Whether page `id` is in this window.
+    /// Whether page `id` is in this window: a tab's, or the assistant's, which is none.
     fn has(&self, id: u32) -> bool {
-        self.tabs.get(id).is_some()
+        self.tabs.get(id).is_some() || self.room_page() == Some(id)
     }
 
     /// The visit the page of tab `id` is, once it is one: as it is there in whole, or was stayed on for as long as it takes
@@ -571,6 +574,9 @@ pub struct State {
     /// How many tabs the private ones are, on Intentic OS's screen, where they have it to themselves (screen.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     private_tabs: Option<usize>,
+    /// Where the person talks to their assistant there; not said while there is none to talk to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room: Option<room::Shown>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -586,6 +592,12 @@ enum Ask {
     Downloads,
     /// Put the keyboard in the field the page in front has on the bar (bar.rs `wants_keys`).
     Field,
+    /// Have the assistant over what is in front, or put it away (room.rs).
+    Room,
+    /// Put the keyboard on what stands under the assistant: the apps.
+    Row,
+    /// Escape was pressed there, which puts it away where it is over something.
+    RoomAway,
 }
 
 fn now() -> u64 {
@@ -612,6 +624,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         screen: screen::is(label),
         windows: moving::strips(app, &hosts, label),
         private_tabs: screen::private_tabs(&hosts, label),
+        room: host.room_shown(),
         ..State::default()
     });
     if let Some(host) = hosts.get(label) {
@@ -743,6 +756,7 @@ fn draw(app: &AppHandle, label: &str) {
         let drawn = host.is_drawn();
         let folded = fold::of(&handle, &label).is_some_and(|stands| stands.away);
         let across = across(&handle, &label);
+        let whose = room::whose(&handle, &label);
         // Where a page with another account keeps things, which is never where the others do.
         let session_of = |tab: &Tab, session: &pages::Session| match (tab.account, session) {
             (Some(account), pages::Session::Kept(own)) => {
@@ -750,7 +764,7 @@ fn draw(app: &AppHandle, label: &str) {
             }
             _ => None,
         };
-        let (tabs, fronts, plan, place, cuts, session, in_front) = {
+        let (tabs, fronts, plan, place, cuts, session, in_front, room_gone, room_told) = {
             let mut hosts = browser.hosts();
             let session = if hosts.get(&label).is_some_and(|held| held.private.is_some()) {
                 // The pages that hold the private session now, which another joins.
@@ -783,6 +797,7 @@ fn draw(app: &AppHandle, label: &str) {
                 .filter_map(|(id, share)| Some((id, has(held.tabs.get(id)?), share)))
                 .collect();
             held.stage.folds(folded);
+            let room_gone = room::settle(held, &whose, || browser.id());
             let plan = held.stage.next(&fronts);
             let hanging = held.stage.hanging();
             let in_front =
@@ -795,13 +810,18 @@ fn draw(app: &AppHandle, label: &str) {
                 held.stage.cuts().to_vec(),
                 session,
                 in_front,
+                room_gone,
+                held.tell_room(),
             )
         };
         small::drawn(&handle, &label, if drawn { &fronts } else { &[] });
         // One that comes from another window with all it shows is this one's from here on.
         let ours = |page: Option<View>| page.filter(|page| pages::rehost(&host, page));
         let lay = |id: u32, page: View| match plan.laid.iter().find(|laid| laid.page == id) {
-            Some(laid) => pages::draw(&host, &page, laid.place, &cuts, laid.seen),
+            Some(laid) => {
+                let cuts: &[Cut] = if laid.over { &[] } else { &cuts };
+                pages::draw(&host, &page, laid.place, cuts, laid.seen);
+            }
             None if !plan.keep.contains(&id) => page.hide(),
             None => {}
         };
@@ -842,6 +862,17 @@ fn draw(app: &AppHandle, label: &str) {
                 lay(tab.id, page);
             }
         }
+        if let Some(id) = room_gone {
+            room::gone(&handle, id);
+        }
+        let room = room::page(&handle, &host, place);
+        let room_page = room.as_ref().map(|(id, _)| *id);
+        if let Some((id, page)) = room {
+            if let Some((_, line)) = room_told {
+                page.eval(&line);
+            }
+            lay(id, page);
+        }
         rest::begin(&handle);
         for id in &plan.close {
             if let Some(page) = view_of(&handle, *id) {
@@ -875,8 +906,9 @@ fn draw(app: &AppHandle, label: &str) {
             tell(&handle, &label);
         }
         // In front of the others or behind them now, which is all it goes quiet by.
-        for tab in tabs.iter().filter(|tab| tab.drawn.is_some()) {
-            if let Some(page) = view::of(&handle, &editor::label(tab.id)) {
+        let drawn = tabs.iter().filter(|tab| tab.drawn.is_some());
+        for id in drawn.map(|tab| tab.id).chain(room_page) {
+            if let Some(page) = view::of(&handle, &editor::label(id)) {
                 crate::shown::tell_view(&page, false);
             }
         }
@@ -996,9 +1028,17 @@ pub fn faces_changed(app: &AppHandle) {
 /* WHAT A PAGE SAYS. */
 
 fn hear(app: &AppHandle, id: u32, word: Word) {
+    let browser = app.state::<Browser>();
+    let is_room = browser.with_host_of(id, |_, host| host.room_page() == Some(id));
+    if is_room == Some(true) {
+        // No tab says what it is called or how it loads; what it was goes with its process.
+        if word == Word::Crashed {
+            room::begins(app, id, true);
+        }
+        return;
+    }
     let came = matches!(word, Word::Address(_));
     let mut held = false;
-    let browser = app.state::<Browser>();
     // The visit this word tells of: of the page that is there in whole with it, or was there until it.
     let mut visit = None;
     let mut titled = None;
@@ -1735,6 +1775,10 @@ pub enum Act {
     Private,
     /// On Intentic OS, to the desktop; or back from it to what it came over.
     Desktop,
+    /// Something of where the person talks to their assistant there.
+    Room {
+        does: room::Does,
+    },
 }
 
 /// Does `act`, asked for in window `label`: the window it was done in, where that is one with a strip or its own.
@@ -1756,6 +1800,10 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
             if screen::is(label) {
                 screen::desktop(app);
             }
+            return None;
+        }
+        Act::Room { does } => {
+            room::does(app, label, does);
             return None;
         }
         Act::Bar {
@@ -2153,6 +2201,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::ToWindow { .. }
             | Act::Private
             | Act::Desktop
+            | Act::Room { .. }
             | Act::PinSandbox { .. }
             | Act::Read { .. }
             | Act::ReadLink { .. }
@@ -2248,6 +2297,9 @@ fn keys_in_pane(app: &AppHandle, id: u32) {
 
 /// Whether there was a page in front to give it to, or a window that stands there. On the main thread.
 fn focus_drawn(app: &AppHandle, label: &str) -> bool {
+    if room::keys(app, label) {
+        return true;
+    }
     let window = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
@@ -2315,8 +2367,14 @@ fn let_go(app: &AppHandle, label: &str) -> Option<Host> {
 /// Nothing is held of the pages of `gone` any longer, whose window went.
 fn forget_pages(app: &AppHandle, gone: &Host) {
     let browser = app.state::<Browser>();
-    for tab in gone.tabs.list() {
-        forget(app, tab.id);
+    for id in gone
+        .tabs
+        .list()
+        .iter()
+        .map(|tab| tab.id)
+        .chain(gone.room_page())
+    {
+        forget(app, id);
     }
     if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
         browser.looks().private_gone();
@@ -2513,7 +2571,10 @@ pub async fn browser_act(webview: View, act: Act) -> Result<(), String> {
 
 /// Where what is in front goes in the host's window, and which parts of it something of the host's lies over; no place while
 /// the host draws over all of it. `tabs` are the ones it had in front as it said so, and of those it draws its `own` itself;
-/// `rows` are what it draws over the page of some, and how high (find.rs).
+/// `rows` are what it draws over the page of some, and how high (find.rs); and in `room` it has the person's assistant
+/// (room.rs).
+// They are the fields of what the page says, each by its name there.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn browser_place(
     webview: View,
@@ -2523,6 +2584,7 @@ pub async fn browser_place(
     own: Vec<u32>,
     rows: Vec<(u32, f64)>,
     hanging: Vec<Cut>,
+    room: Option<RoomPlace>,
 ) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
@@ -2534,7 +2596,8 @@ pub async fn browser_place(
         .is_some_and(|host| {
             let front = host.front();
             let hangs = host.stage.hangs(hanging);
-            host.stage.said(place, cuts, &tabs, &own, &rows, &front) || hangs
+            let is_elsewhere = host.stage.room_at(room.filter(RoomPlace::is_any));
+            host.stage.said(place, cuts, &tabs, &own, &rows, &front) || hangs || is_elsewhere
         });
     if moved {
         draw(app, webview.label());

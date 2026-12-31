@@ -3,7 +3,9 @@
      instead, so where a thing goes is said by the press that picks it and never asked on its own. The field has the keyboard:
      an address typed and Enter is a new tab, as in every browser.
      A second button beside the + was the other way to have this. It would ask where before what, stand next to one that looks
-     like it, and be of no use half the time: in a narrow window, and with three side by side. -->
+     like it, and be of no use half the time: in a narrow window, and with three side by side.
+     ON INTENTIC OS IT IS WHERE EVERYTHING IS that its desktop has no room for (2026-12-31, ../desk/): so apps to get, the
+     passwords and this PC's settings are at its foot, whatever there is above. -->
 <script setup lang="ts">
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
 import { AnchoredOverlay, Button, ContextMenu, foldRows, Icon, menuGroups, SandboxLogo, ui } from "@intentic/ui";
@@ -26,6 +28,7 @@ import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
 import type { BrowserCommand } from "../browserCommands";
 import { frequentSites } from "../localTabs";
 import { appBands, likeOf, ownOf } from "../newTab/tabApps";
+import { sitesOnTab } from "../newTab/tabSites";
 import ThisPc from "../newTab/ThisPc.vue";
 import { appPath, copyPath, getAppsPath, SIGN_IN_PATH } from "../sandboxPaths";
 import { joinBar } from "../strip/barPanels";
@@ -98,6 +101,7 @@ const bands = computed(() => appBands(boxes.value));
 const own = computed(() => ownOf(boxes.value));
 const ownThere = computed(() => (own.value?.making === undefined ? own.value : undefined));
 const ownHasApps = computed(() => bands.value.some((band) => band.box === own.value));
+const isScreen = computed(() => state?.screen === true);
 const placeWords = computed(() => ({ files: t(`shared.files`), contacts: t(`sandbox.contacts.view.title`) }));
 // Until it has an app its places are what is drawn of this PC, as large as on a new tab (ThisPc.vue); from then on they are
 // rows over the apps. They were gone from here with the first app until 2026-12-29, and the way to a folder with them.
@@ -106,7 +110,8 @@ const places = computed(() =>
         ? placeThings(ownThere.value, roster?.downloads, { ...placeWords.value, downloads: t(`browsers.tools.downloads`) })
         : [],
 );
-const sections = computed(() => openSections(bands.value, boxes.value, frequentSites(history.value.entries), iconOf, places.value));
+const sites = computed(() => sitesOnTab(frequentSites(history.value.entries), isScreen.value));
+const sections = computed(() => openSections(bands.value, boxes.value, sites.value, iconOf, places.value));
 const things = computed(() => sections.value.flatMap((section) => section.things));
 const firstOf = computed(() => sections.value.map((_, nth) => sections.value.slice(0, nth).reduce((sum, section) => sum + section.things.length, 0)));
 
@@ -433,14 +438,6 @@ defineExpose({
                             >
                                 <template #icon><Icon name="plus" /></template>
                             </Button>
-                            <template v-else-if="section.box?.own">
-                                <Button size="small" tier="boring" :label="t(`shared.settings`)" @click="toSettings">
-                                    <template #icon><Icon name="cog" /></template>
-                                </Button>
-                                <Button size="small" tier="boring" :label="t(`run.apps.getApps`)" @click="go(getAppsPath(section.box.id))">
-                                    <template #icon><Icon name="plus" /></template>
-                                </Button>
-                            </template>
                         </header>
                         <div class="grid grid-cols-1 gap-x-1 gap-y-px @md:grid-cols-2" data-things>
                             <OpenRow
@@ -469,8 +466,19 @@ defineExpose({
                 </template>
             </div>
 
-            <footer class="flex h-9 shrink-0 items-center gap-5 border-t border-line px-4 text-2xs text-muted" @mousedown.prevent>
+            <footer class="flex h-9 shrink-0 items-center gap-5 border-t border-line pr-2 pl-4 text-2xs text-muted" @mousedown.prevent>
                 <OpenLegend :kept="kept" :beside="besideFront" :lit="aimed !== undefined || (isShift && picked !== undefined)" />
+                <div v-if="isScreen && (own === undefined || ownHasApps)" class="ml-auto flex shrink-0 items-center gap-1" data-of-pc>
+                    <Button v-if="ownThere" size="small" tier="boring" :label="t(`run.apps.getApps`)" @click="go(getAppsPath(ownThere.id))">
+                        <template #icon><Icon name="box-plus" /></template>
+                    </Button>
+                    <Button size="small" tier="boring" :label="t(`local.browser.passwords`)" @click="toPasswords">
+                        <template #icon><Icon name="key" /></template>
+                    </Button>
+                    <Button size="small" tier="boring" :label="t(`shared.settings`)" @click="toSettings">
+                        <template #icon><Icon name="cog" /></template>
+                    </Button>
+                </div>
             </footer>
         </div>
     </AnchoredOverlay>

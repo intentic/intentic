@@ -32,6 +32,7 @@ const withoutKey = (query: Query, key: string): Query => Object.fromEntries(Obje
 // Most specific first: `sandbox/devices` before `sandbox/:tab?`.
 const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `chat`, to: (_p, q, h) => inside(page.chat(extras(q, h))) },
+    { pattern: `assistant`, to: (_p, q, h) => inside(page.assistant(extras(q, h))) },
     { pattern: `agents`, to: (_p, q, h) => inside(page.agents(extras(q, h))) },
     // The Needs you inbox until 2026-10-12, when each of its rows went back to the board's tile that already badged it.
     { pattern: `needs/:need`, to: (p, q, h) => inside(page.need(p[`need`] ?? ``, extras(q, h))) },
@@ -154,6 +155,7 @@ export const legacySandbox = (fullPath: string): string | undefined => {
 // Each page's address before frames, for the readers that still read that form.
 const OLD_PATTERNS = {
     chat: `chat`,
+    assistant: `assistant`,
     agents: `agents`,
     agent: `agents/:id`,
     agentPage: `agents/:id/pages/:page`,

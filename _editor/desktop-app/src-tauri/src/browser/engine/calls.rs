@@ -88,7 +88,7 @@ macro_rules! commands {
 commands! {
     own::browser_state()
     own::browser_act(act)
-    own::browser_place(place, cuts, tabs, own, rows, hanging)
+    own::browser_place(place, cuts, tabs, own, rows, hanging, room)
     own::browser_picture(id)
     own::browser_dialogs(own, hanging)
     own::browser_focus_page()

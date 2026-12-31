@@ -3,6 +3,7 @@ import { loadChunk, useDevice } from "@intentic/ui";
 import { computed, defineAsyncComponent, onMounted, onUnmounted, watch } from "vue";
 import { localFace } from "../app/environments/local";
 import { useRoute } from "vue-router";
+import { showsHomeChat } from "../lib/routes/home";
 import { pageOf } from "../lib/routes/links";
 import { useChat } from "../models/conversations/run/useChat";
 import { floatingWindowPanel } from "../workbench/window/floating";
@@ -45,7 +46,7 @@ const WakeListener = defineAsyncComponent(() => loadChunk(() => import(`../featu
 const CallHost = defineAsyncComponent(() => loadChunk(() => import(`../features/calls/CallHost.vue`)));
 const route = useRoute();
 const listensForWake = computed(
-    () => fullWindow && (!mobile.value || route.name === `home`) && floatingWindowPanel.value === undefined && localFace() === undefined,
+    () => fullWindow && (!mobile.value || showsHomeChat(route)) && floatingWindowPanel.value === undefined && localFace() === undefined,
 );
 
 const liveness = useSandboxLiveness();
@@ -55,7 +56,7 @@ const { mobile } = useDevice();
 watch(
     () => route.name,
     () => {
-        const shown = pageOf(route) ?? (route.name === `home` ? `home` : undefined);
+        const shown = showsHomeChat(route) ? `home` : pageOf(route);
         reportView(shown === `extension` ? `ext:${String(route.params[`ext`])}/${String(route.params[`key`])}` : shown);
     },
     { immediate: true },

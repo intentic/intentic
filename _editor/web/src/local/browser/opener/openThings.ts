@@ -8,9 +8,9 @@ import type {
 } from "../../../app/environments/localHost";
 import type { OmniboxRow, PlaceCandidate } from "../../../features/browsers/omnibox/rank";
 import type { StripTab } from "../../../features/browsers/stripTab";
-import type { FrequentSite } from "../localTabs";
 import type { AppBand, AppOnTab } from "../newTab/tabApps";
 import { isRunning } from "../newTab/tabApps";
+import type { SiteOnTab } from "../newTab/tabSites";
 import { folderIn, folderName, foldersOnTab } from "../newTab/tabFolders";
 import { appPath, contactsPath, filesPath, isPlaceOf, placeAt, sandboxPath } from "../sandboxPaths";
 
@@ -72,9 +72,9 @@ const boxThing = (box: LocalBrowserListed): OpenThing => ({
     box,
 });
 
-export const siteThing = (url: string, label: string, favicon: string | undefined): OpenThing => ({
+export const siteThing = (url: string, label: string, favicon: string | undefined, icon: OpenFace[`icon`] = `globe`): OpenThing => ({
     id: `site:${url}`,
-    face: { label, icon: `globe`, favicon },
+    face: { label, icon, favicon },
     opens: { kind: `site`, url },
 });
 
@@ -128,7 +128,7 @@ export const foundThings = (own: LocalBrowserListed, words: Pick<PlaceWords, `fi
 export const openSections = (
     bands: readonly AppBand[],
     boxes: readonly LocalBrowserListed[],
-    sites: readonly FrequentSite[],
+    sites: readonly SiteOnTab[],
     iconOf: (url: string) => string | undefined,
     places: readonly OpenThing[] = [],
 ): readonly OpenSection[] => {
@@ -138,7 +138,7 @@ export const openSections = (
         { id: `places`, kind: `places`, things: places },
         ...bands.map(({ box, apps }): OpenSection => ({ id: `apps:${box.id}`, kind: `apps`, box, things: apps.map((app) => appThing(box, app)) })),
         { id: `sandboxes`, kind: `sandboxes`, things: there.map(boxThing) },
-        { id: `sites`, kind: `sites`, things: sites.map(({ host, url }) => siteThing(url, host, iconOf(url))) },
+        { id: `sites`, kind: `sites`, things: sites.map(({ name, url, icon }) => siteThing(url, name, iconOf(url), icon)) },
     ];
     return sections.filter(({ things }) => things.length > 0);
 };

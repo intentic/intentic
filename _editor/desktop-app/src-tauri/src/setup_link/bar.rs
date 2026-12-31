@@ -138,6 +138,11 @@ pub fn is_label(label: &str) -> bool {
     !label.trim().is_empty() && label.chars().count() <= LONGEST && is_plain(label)
 }
 
+/// Whether `text` could be the name of something, or is nothing.
+pub fn is_name(text: &str) -> bool {
+    text.is_empty() || is_label(text)
+}
+
 /// Whether `text` is something to be written in a field there.
 pub fn is_text(text: &str) -> bool {
     text.chars().count() <= LONGEST_TEXT && is_plain(text)

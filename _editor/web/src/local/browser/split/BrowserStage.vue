@@ -18,6 +18,7 @@ import type {
 } from "../../../app/environments/localHost";
 import CardAhead from "../CardAhead.vue";
 import { isKept, type OpenFace } from "../opener/openThings";
+import { useDeskHere } from "../desk/useDesk";
 import { faceOf } from "../paneFace";
 import { type StageBar, type StagePane, usePageStage } from "../usePageStage";
 import BrowserPane from "./BrowserPane.vue";
@@ -74,6 +75,7 @@ const holdPane = (at: number, pane: Element | ComponentPublicInstance | null): v
         drawnBy.set(at, pane as InstanceType<typeof BrowserPane>);
     }
 };
+const desk = useDeskHere();
 const paneOf = (id: number): InstanceType<typeof BrowserPane> | undefined => drawnBy.get(tabs.value.findIndex((tab) => tab.id === id));
 usePageStage(
     host,
@@ -84,6 +86,7 @@ usePageStage(
     (id) => paneOf(id)?.rowHeight() ?? 0,
     (id) => emit(`laid`, id),
     () => bar,
+    () => desk?.frame.value,
 );
 
 const isCovered = computed(() => tabs.value.length > 0 && tabs.value.every((tab) => isLaid(tab.id)));

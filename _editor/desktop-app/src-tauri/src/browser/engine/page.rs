@@ -8,7 +8,7 @@ use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
 use super::super::{
     accounts, address, blocker, documents, downloads, editor, find, keys, looks, pages, passwords,
-    scripts,
+    room, scripts,
 };
 use super::super::{act_on, Act, Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
@@ -867,8 +867,10 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
         Some(kind) => {
             match method {
                 "Page.frameNavigated" => {
-                    if kind == Kind::Editor && given["frame"]["parentId"].is_null() {
+                    let frame = &given["frame"];
+                    if kind == Kind::Editor && frame["parentId"].is_null() {
                         tells::hears(app, id);
+                        room::begins(app, id, !frame["unreachableUrl"].is_null());
                     }
                     playing::hears(app, id, session, given["frame"]["id"].clone());
                 }

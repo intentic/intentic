@@ -9,8 +9,8 @@ import { t } from "@intentic/ui/i18n";
 // Added on top of the watchdog's own liveness allowance, so ordinary stalls don't read as an outage.
 export const SANDBOX_QUIET_AFTER_MS = 30_000;
 
-// How soon a sandbox seen alive reads as busy, on top of that same allowance: once there is a reason to give, the logo's
-// mark gives it, so a page that stopped moving is not left unexplained for half a minute. Longer than a reconnect takes.
+// How soon a sandbox seen alive reads as busy, on top of that same allowance: once there is a reason to give, the mark on
+// the settings' gear gives it, so a page that stopped moving is not left unexplained for half a minute. Longer than a reconnect takes.
 // (2026-12-27)
 export const SANDBOX_BUSY_AFTER_MS = 5_000;
 

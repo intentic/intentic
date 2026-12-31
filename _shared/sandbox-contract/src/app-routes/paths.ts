@@ -18,7 +18,7 @@ import {
 //
 //   /s/<sandbox>/<page>        inside the sandbox: its own rail, its sections, its status bar
 //   /home/<sandbox>/<page>     in Home's frame: the rail of every sandbox, around this one's page
-//   /home/<sandbox>            Home's frame around that sandbox's home conversation
+//   /home/<sandbox>            Home's frame around that sandbox's home conversation (`assistant`, inside the sandbox)
 //   /home/<account page>       the account's own pages opened from Home; `/s/<sandbox>/<account page>` from inside
 //
 // Until then the frame was the window's memory (a sessionStorage flag) and the sandbox the browser's (one localStorage
@@ -52,7 +52,7 @@ export const insidePath = (sandbox: string, link?: PageLink): string =>
 
 /**
  * A link's address in Home's frame: a sandbox's page beside the rail of every sandbox, that sandbox's home conversation
- * with no page, an account page with no sandbox needed, and Home itself with neither.
+ * with no page or as its page, an account page with no sandbox needed, and Home itself with neither.
  */
 export const homePath = (sandbox?: string, link?: PageLink): string => {
     if (link !== undefined && !isSandboxPage(link.page)) {
@@ -64,9 +64,8 @@ export const homePath = (sandbox?: string, link?: PageLink): string => {
         }
         return joined(HOME_SEGMENT);
     }
-    return link === undefined
-        ? joined(HOME_SEGMENT, encodeURIComponent(sandbox))
-        : `${joined(HOME_SEGMENT, encodeURIComponent(sandbox), pagePath(link))}${suffix(link)}`;
+    const below = link === undefined || link.page === `assistant` ? `` : pagePath(link);
+    return `${joined(HOME_SEGMENT, encodeURIComponent(sandbox), below)}${link === undefined ? `` : suffix(link)}`;
 };
 
 /** A link's address in a frame. */

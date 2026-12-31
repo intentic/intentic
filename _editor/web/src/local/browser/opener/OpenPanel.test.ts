@@ -43,7 +43,7 @@ const COMMANDS: readonly BrowserCommand[] = [
     { id: `history`, name: `History`, icon: `history`, run: () => void ran.push(`history`) },
 ];
 
-const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalBrowserRoster; width?: number } = {}) => {
+const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalBrowserRoster; width?: number; screen?: boolean } = {}) => {
     const opens: [name: string, beside: LocalBrowserBeside | undefined][] = [];
     const [went, pinned, focused]: [string[], [string, boolean][], number[]] = [[], [], []];
     const aimed = ref<string>();
@@ -55,8 +55,12 @@ const opened = async (more: { tabs?: readonly LocalBrowserTab[]; roster?: LocalB
     bar.append(plus);
     document.body.append(bar);
     const tabs = more.tabs ?? [NEWS];
-    const state: LocalBrowserState = { tabs: [...tabs], active: tabs[0]?.id ?? null, laid: [], closed: [] };
-    const host = unstubbed<LocalBrowserHost>(`host`, { elsewhere: async () => [], focusPage: async () => void focused.push(1) });
+    const state: LocalBrowserState = { tabs: [...tabs], active: tabs[0]?.id ?? null, laid: [], closed: [], screen: more.screen === true };
+    const host = unstubbed<LocalBrowserHost>(`host`, {
+        elsewhere: async () => [],
+        focusPage: async () => void focused.push(1),
+        openPasswords: async () => void went.push(`passwords`),
+    });
     const panel = ref<{ toggle: () => void }>();
     mount(
         OpenPanel,
@@ -206,21 +210,31 @@ const headings = (): (string | undefined)[] =>
 const button = (words: string): HTMLElement | undefined =>
     [...document.querySelectorAll<HTMLElement>(`[data-opener] button`)].find((one) => one.ariaLabel === words || one.textContent?.trim() === words);
 
-it(`keeps this PC's files, contacts, folders, settings and apps to get a press away once it has an app`, async () => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true };
-    const { opens, went, row } = await opened({ roster: ON_PC });
+it(`keeps this PC's files, contacts, folders, settings, passwords and apps to get a press away once it has an app`, async () => {
+    const { opens, went, row } = await opened({ roster: ON_PC, screen: true });
     expect(headings().slice(0, 2)).toEqual([`Places`, `On this PC`]);
     expect([`Files`, `Downloads`, `Contacts`, `2026`, `GIMP`].map((name) => row(name) !== undefined)).toEqual([true, true, true, true, true]);
     // One nobody goes to is found by typing.
     expect(row(`holiday`)).toBeUndefined();
-    expect(button(`Settings`)?.closest(`header`)?.textContent).toContain(`On this PC`);
+    // Its desktop has them no more: they are at the foot of this, whatever is above.
+    expect(button(`Settings`)?.closest(`footer`)).not.toBeNull();
     row(`2026`)?.click();
-    expect(opens).toEqual([[`2026`, undefined]]);
-    delete window.__INTENTIC_DESKTOP__;
+    expect([opens, went]).toEqual([[[`2026`, undefined]], []]);
     mount.unmount();
-    const again = await opened({ roster: ON_PC });
+    const again = await opened({ roster: ON_PC, screen: true });
     button(`Get apps`)?.click();
-    expect([went, again.went]).toEqual([[], [`/s/own1/ext/run?get=apps`]]);
+    expect(again.went).toEqual([`/s/own1/ext/run?get=apps`]);
+    mount.unmount();
+    // And with nobody signed in, who has no apps to get.
+    const alone = await opened({ roster: { signedIn: false, sandboxes: [] }, screen: true });
+    expect([`Get apps`, `Settings`].map((name) => button(name) !== undefined)).toEqual([false, true]);
+    button(`Passwords`)?.click();
+    expect(alone.went).toEqual([`passwords`]);
+});
+
+it(`has none of that in a browser on any other computer`, async () => {
+    await opened();
+    expect([`Get apps`, `Passwords`, `Settings`].map((name) => button(name))).toEqual([undefined, undefined, undefined]);
 });
 
 it(`finds the contacts by name, and goes to them`, async () => {
