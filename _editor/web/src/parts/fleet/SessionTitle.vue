@@ -29,26 +29,26 @@ const MARK = { broken: `broken-mark`, gone: `line-through` } as const;
 
 <style scoped>
 /* Browser `text-decoration-style: wavy` fixes its period and amplitude to a tight zigzag.
-   Two half-height radial-gradient arcs draw a gentler 14px wave using `--color-danger`
-   (R = ((P/4)^2 + A^2) / (2A) = 8.06 for P=14, A=0.8, stroke=0.9) and wrap cleanly per line. */
+   Two half-height radial-gradient arcs draw a gentle 18px wave using `--color-danger`
+   (R = ((P/4)^2 + A^2) / (2A) = 18.68 for P=18, A=0.55, stroke=0.85) and wrap cleanly per line. */
 .broken-mark {
-    --broken-wave: color-mix(in oklab, var(--color-danger) 55%, transparent);
+    --broken-wave: color-mix(in oklab, var(--color-danger) 45%, transparent);
     background-image:
         radial-gradient(
-            circle at 3.5px 9.26px,
-            transparent 7.11px,
-            var(--broken-wave) 7.61px,
-            var(--broken-wave) 8.51px,
-            transparent 9.01px
+            circle at 4.5px 20.13px,
+            transparent 17.76px,
+            var(--broken-wave) 18.26px,
+            var(--broken-wave) 19.11px,
+            transparent 19.61px
         ),
         radial-gradient(
-            circle at 10.5px -7.26px,
-            transparent 7.11px,
-            var(--broken-wave) 7.61px,
-            var(--broken-wave) 8.51px,
-            transparent 9.01px
+            circle at 13.5px -18.13px,
+            transparent 17.76px,
+            var(--broken-wave) 18.26px,
+            var(--broken-wave) 19.11px,
+            transparent 19.61px
         );
-    background-size: 14px 2px;
+    background-size: 18px 2px;
     background-position: 0 calc(100% - 2px), 0 100%;
     background-repeat: repeat-x;
     padding-bottom: 4px;
