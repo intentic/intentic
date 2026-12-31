@@ -253,7 +253,7 @@ test("a suggested setup lists nothing, and takes no edit, until every connected 
     expect([listed(`Mine`), button(card(host, `Mine`), `Add a model to Mine`).disabled]).toEqual([1, false]);
     // Nor is the job on Low offered a copy of a list nobody has yet.
     await openJob(host, labelOf(COMMIT));
-    expect(choices()).not.toContain(`New rung`);
+    expect(choices()).not.toContain(`New level`);
 
     served.value = CATALOGS;
     answered.value = new Set(Object.keys(CATALOGS));
@@ -261,7 +261,7 @@ test("a suggested setup lists nothing, and takes no edit, until every connected 
     expect(card(host, `Low`).querySelector(`[role="status"]`)).toBeNull();
     expect(button(card(host, `Low`), `Add a model to Low`).disabled).toBe(false);
     expect(listed(`Low`)).toBeGreaterThan(0);
-    expect(choices()).toContain(`New rung`);
+    expect(choices()).toContain(`New level`);
 });
 
 /* MOVING A JOB, BY DRAG OR FROM ITS PANEL */
