@@ -5,17 +5,13 @@
      press live. -->
 <script setup lang="ts">
 import type { InboxFinding } from "@intentic/extension-api";
-import { AgentRunButton, Button, Icon, Row, timeAgo, useAgentRunPick, fixStanceLook } from "@intentic/ui";
-import { useT } from "@intentic/ui/i18n";
+import { AgentRunButton, Button, Icon, Row, fixStanceLook } from "@intentic/ui";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../lib/routes/links";
-import { shellModelPicking } from "../../models/conversations/accounts/shellModelPicking";
-import { useOperations } from "../../workbench/operations/operations";
 import { FACET_ICONS } from "./inboxFacets";
-import { INBOX_FIXES, type InboxRow } from "./inboxSources";
-
-const t = useT();
+import { findingAbout, type InboxRow } from "./inboxSources";
+import { useFindingPresses } from "./useFindingPresses";
 
 const { row, now, bright = false } = defineProps<{
     row: InboxRow;
@@ -28,54 +24,14 @@ const finding = computed<InboxFinding>(() => row.finding);
 
 const tone = computed(() => (finding.value.severity === `info` ? `default` : finding.value.severity));
 
-const description = computed(() =>
-    [
-        finding.value.where,
-        finding.value.ref,
-        // Said whole under the row.
-        finding.value.outcome?.step === undefined ? finding.value.owes : undefined,
-        finding.value.since === undefined ? undefined : timeAgo(finding.value.since, { now, days: true }),
-    ]
-        .filter((part) => part !== undefined && part !== ``)
-        .join(` · `),
-);
+const description = computed(() => findingAbout(finding.value, now));
 
 const chip = computed(() => {
     const agent = finding.value.agent;
     return agent === undefined ? undefined : { ...fixStanceLook(agent.stance), to: here(page.agent(agent.conversationId)), label: agent.label, hint: agent.hint };
 });
 
-// The source's own job rides the run button, so its caret re-points the model as the source's board did.
-const picker = useAgentRunPick(shellModelPicking, row.finding.fix?.role ?? ``, () => row.finding.fix?.attempt);
-// The press outlives the row (the operations ledger): the list moves under it as sources poll, and the Inbox's strip says
-// a refusal (InboxView.vue), the source's own words under the app's.
-const fixes = useOperations(INBOX_FIXES);
-const pressing = computed(() => fixes.at(row.key)?.state === `running`);
-const press = (what: string, failed: string, task: () => Promise<void>): void => {
-    // A started agent says itself (the row moves under "An agent is on it", the source opens its chat), and a finding taken
-    // away is gone from the list; a refusal that ends with nobody watching still raises a receipt.
-    void fixes.run(row.key, { tag: row.key, what, failed, quietWhen: () => true, task });
-};
-const fix = (): void => {
-    const start = row.source.fix;
-    if (start === undefined || pressing.value) {
-        return;
-    }
-    const id = finding.value.id;
-    // A source with no model job takes no pick: its backend chooses, and the press carries nothing for it.
-    const picked = finding.value.fix?.role === undefined ? {} : { pick: picker.overridden.value ? picker.model.value : undefined, resume: picker.resume.value, booking: picker.booking.value };
-    picker.clear();
-    press(finding.value.fix?.label ?? finding.value.title, t(`inbox.row.pressFailed`), () => start(id, picked));
-};
-const done = computed(() => (row.source.done === undefined ? undefined : finding.value.done));
-const finish = (): void => {
-    const end = row.source.done;
-    if (end === undefined || done.value === undefined || pressing.value) {
-        return;
-    }
-    const id = finding.value.id;
-    press(done.value.label, t(`inbox.row.doneFailed`), () => end(id));
-};
+const { picker, pressing, fixable, fix, done, finish } = useFindingPresses(() => row);
 
 const open = (): void => row.source.open(finding.value.id);
 </script>
@@ -94,7 +50,7 @@ const open = (): void => row.source.open(finding.value.id);
         @header-click="open"
         @click="open"
     >
-        <template v-if="chip || done || (finding.fix !== undefined && row.source.fix !== undefined)" #control>
+        <template v-if="chip || done || fixable" #control>
             <RouterLink
                 v-if="chip"
                 v-tooltip.bottom="chip.hint || undefined"
@@ -105,17 +61,17 @@ const open = (): void => row.source.open(finding.value.id);
                 <span class="flex items-baseline gap-1"><Icon :name="chip.icon" :spin="chip.spin" class="text-2xs" />{{ chip.label }}</span>
             </RouterLink>
             <Button v-if="done" :label="done.label" tier="quiet" size="small" :loading="pressing" @click="finish" />
-            <template v-if="finding.fix !== undefined && row.source.fix !== undefined">
+            <template v-if="fixable">
                 <AgentRunButton
-                    v-if="finding.fix.role !== undefined"
-                    :label="finding.fix.label"
+                    v-if="fixable.role !== undefined"
+                    :label="fixable.label"
                     :picker="picker"
                     :tier="bright ? `accent` : `quiet`"
                     size="small"
                     :loading="pressing"
                     @run="fix"
                 />
-                <Button v-else :label="finding.fix.label" :tier="bright ? `accent` : `quiet`" size="small" :loading="pressing" @click="fix" />
+                <Button v-else :label="fixable.label" :tier="bright ? `accent` : `quiet`" size="small" :loading="pressing" @click="fix" />
             </template>
         </template>
         <!-- Text, never markup: an agent wrote it after reading what others did. -->

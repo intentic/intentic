@@ -3,8 +3,8 @@
 A board of the open issues, pull requests and security alerts of your GitHub and GitLab repositories, each with a button
 that puts an agent on it.
 
-What needs you also appears in the Inbox. The backend reads the forges through the daemon. Failed CI jobs belong to
-Pipelines, and your own users' bug reports to the Issues extension.
+What needs you also appears in the Inbox and in Attention on the Agents board. The backend reads the forges through the
+daemon. Failed CI jobs belong to Pipelines, and your own users' bug reports to the Issues extension.
 
 ## Rules
 

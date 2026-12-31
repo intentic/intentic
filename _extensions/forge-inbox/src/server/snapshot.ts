@@ -1,7 +1,7 @@
-import { ciFixBase, fnvDigest, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { ciFixBase, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import type { Item, ItemAgent, RepoState, Snapshot } from "../wire.js";
+import { fixBase, type Item, type ItemAgent, type RepoState, type Snapshot } from "../wire.js";
 import type { State } from "./state.js";
 
 /* WHAT THE VIEW, THE BADGE AND THE AGENT'S TOOLS READ: the last round's items joined with the agent on each. The agent is
@@ -9,10 +9,6 @@ import type { State } from "./state.js";
    never by a store of who started what: the roster is the record. An item an automation woke on is joined by the
    conversation that wake opened instead, when no press started one; a failing run the Pipelines board shows is joined to
    that board's own fix agent, which is the one fix control for it. */
-
-/** The conversation id every attempt at an item derives from: two FNV digests of its id (repository, kind and number),
- *  so an item never needs a table to find its agent, and attempt 2 onward is `<base>_<n>` (the contract's fixAttemptId). */
-export const fixBase = (itemId: string): string => `forge-${fnvDigest(itemId)}${fnvDigest(`forge:${itemId}`)}`;
 
 const agentFrom = (agent: AgentSummary, attempt: number): ItemAgent => {
     const { kind, label, hint, said, failure, files } = fixStance(agent);

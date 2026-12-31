@@ -4,7 +4,7 @@ import { embedded } from "../app/environments/nativeApp";
 import { isOwnSandbox } from "../app/environments/presence/ownSandbox";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import { nativeAppsQuery } from "../features/run/apps/nativeAppsQuery";
-import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
+import { inboxSources } from "../features/inbox/inboxSources";
 import { supportsRoute } from "../client/sandbox/useDaemonRoutes";
 import { INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
 
@@ -45,12 +45,8 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
         // A source whose own view would have shown: the forges or PostHog connected, the issues extension on.
         detect: (repos, capabilities) =>
             inboxSources().some(({ owner, source }) => viewDetects(owner, source.view, repos, capabilities)) ? [{ key: INBOX_VIEW_ID, title: t(`inbox.title`), icon: `inbox` }] : [],
-        // What the findings owe the reader, every source's own rule; the agents on the rest ride the running mark.
-        badge: () =>
-            inboxBadgeOf(inboxRowsOf(inboxSources()), {
-                owed: (count) => t(`inbox.badge.owed`, { count }, count),
-                working: (count) => t(`inbox.badge.working`, { count }, count),
-            }),
+        // No badge: what waits on the reader is a card in the board's Attention lane, counted on Agents, and the agents on the
+        // rest are cards there too (features/inbox/owedFindings.ts).
         warm: () => inboxSources().flatMap(({ source }) => source.warm?.() ?? []),
         view: async () => (await import(`../features/inbox/InboxView.vue`)).default,
     },

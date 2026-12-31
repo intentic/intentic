@@ -3,8 +3,8 @@ import type { Disposable } from "../disposable.js";
 
 /* ONE PLACE FOR WHAT WAITS ON A PERSON (2.82.0): the Attention lane of the Agents board. What an extension prepared and
    may not do unasked (a post, an action, a hook set) is a card there, beside the agents that stand still on somebody, and
-   is answered there. Until 2026-12-31 the host drew a page of its own for them, Asks. An ask waits for a person's yes; a
-   problem found in the work is a finding, and findings are the Inbox's (inbox.ts), never drawn here. */
+   is answered there. Until 2026-12-31 the host drew a page of its own for them, Asks. An ask waits for a person's yes, a
+   card each. A problem found in the work is a finding (inbox.ts): those waiting on a person share one card there. */
 
 // What sort of decision an ask is, which the Asks page filtered by; the board draws every sort alike. `questions`: a turn parked in its chat (a plan, a question, a
 // permission); `connections`: what an agent needs to reach something (a connection, a secret, a credential, a role);

@@ -450,4 +450,8 @@
 // record now dates the recipes too (`uiRecipes`), since calling one a host lacks throws as the view draws. Additive: an
 // extension that imports a part raises its `engines.intentic` floor to here; one that wants only the roles and still
 // opens on older editors takes `ui` from the new subpath `@intentic/extension-ui/roles`, which carries them along.
-export const extensionApiVersion = "2.108.0";
+// 2.109.0 (2026-12-31) puts the Inbox's findings that wait on the reader on the Agents board, one card in its Attention
+// lane, and takes the count off the Inbox's tile: `startsAs` on an `InboxFinding` names the conversation an agent would run
+// in, so the host knows one that waits for the night's agents and draws it once. Additive: an older host ignores it, so it
+// needs no higher `engines.intentic` floor. The recorded surface is unchanged.
+export const extensionApiVersion = "2.109.0";

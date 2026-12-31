@@ -1,9 +1,10 @@
 import type { InboxFinding } from "@intentic/extension-api";
 import { inboxPlacesOf } from "./inboxArea";
-import { inboxBadgeOf, inboxRowsOf, inboxSectionsOf, inboxSources, registerInboxSource } from "./inboxSources";
+import { findingAbout, inboxRowsOf, inboxSectionsOf, inboxSources, owedBadgeOf, registerInboxSource } from "./inboxSources";
 
 const finding = (id: string, patch: Partial<InboxFinding> = {}): InboxFinding => ({ id, facet: `forge`, title: id, move: `you`, severity: `info`, ...patch });
-const words = { owed: (count: number) => `${count} owed`, working: (count: number) => `${count} working`, title: `Inbox`, all: `Everything`, home: `/inbox` };
+const owed = (count: number): string => `${count} owed`;
+const words = { owed, title: `Inbox`, all: `Everything`, home: `/inbox` };
 
 const disposers: (() => void)[] = [];
 const register = (view: string, findings: () => readonly InboxFinding[]): void => {
@@ -18,11 +19,10 @@ afterEach(() => {
     }
 });
 
-it(`lists the reader's move first, worst and newest ahead, and counts only that move: on the tile and as its places' sum`, () => {
+it(`lists the reader's move first, worst and newest ahead, and counts only that move, whole and by place`, () => {
     register(`forge-inbox`, () => [finding(`waiting`, { move: `others` }), finding(`old`, { since: 1 }), finding(`new`, { since: 5 })]);
     register(`pipelines`, () => [finding(`broken`, { severity: `danger` }), finding(`fixing`, { move: `agent`, severity: `danger` })]);
     expect(rows().map((row) => row.finding.id)).toEqual([`broken`, `new`, `old`, `fixing`, `waiting`]);
-    expect(inboxBadgeOf(rows(), words)).toEqual({ count: 3, tone: `danger`, tooltip: `3 owed`, running: `1 working` });
 
     const board = (view: string) => ({ owner: view, view, key: view, label: view, icon: `bolt` as const, to: `/${view}` });
     const places = inboxPlacesOf(rows(), [board(`pipelines`), board(`forge-inbox`)], { view: `pipelines`, key: `pipelines` }, words);
@@ -33,9 +33,15 @@ it(`lists the reader's move first, worst and newest ahead, and counts only that 
 });
 
 it(`wears no count while only agents have work left, and nothing with nothing found`, () => {
-    expect(inboxBadgeOf([], words)).toBeUndefined();
+    expect(owedBadgeOf([], owed)).toBeUndefined();
     register(`one`, () => [finding(`fixing`, { move: `agent`, severity: `danger` })]);
-    expect(inboxBadgeOf(rows(), words)).toEqual({ running: `1 working` });
+    expect(owedBadgeOf(rows(), owed)).toBeUndefined();
+});
+
+it(`says where a finding is and what is owed on one line, but leaves the step an agent left to be read whole`, () => {
+    const stepped = finding(`a`, { where: `web`, ref: `#12`, owes: `Add the DNS record.`, since: 0 });
+    expect(findingAbout(stepped, 60_000)).toStartWith(`web · #12 · Add the DNS record. · `);
+    expect(findingAbout({ ...stepped, outcome: { step: `Add the DNS record.` }, since: undefined }, 60_000, `Gave it back`)).toBe(`web · #12 · Gave it back`);
 });
 
 it(`files what a landed fix is about to clear apart, counted by nobody, and never the reader's own move`, () => {
@@ -51,5 +57,5 @@ it(`files what a landed fix is about to clear apart, counted by nobody, and neve
         [`clearing`, [`landed`]],
         [`others`, [`theirs`]],
     ]);
-    expect(inboxBadgeOf(rows(), words)).toMatchObject({ count: 1, running: `1 working` });
+    expect(owedBadgeOf(rows(), owed)).toMatchObject({ count: 1 });
 });

@@ -19116,8 +19116,7 @@
             "others": "Czeka na innych"
         },
         "badge": {
-            "owed": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
-            "working": "{count} w naprawie | {count} w naprawie | {count} w naprawie"
+            "owed": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie"
         },
         "row": {
             "pressFailed": "Agent nie wystartował.",

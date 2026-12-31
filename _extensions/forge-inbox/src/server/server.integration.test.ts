@@ -4,10 +4,9 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
 import manifestFile from "../../intentic-extension.json";
-import { DetailSchema, type Item, SnapshotSchema } from "../wire.js";
+import { DetailSchema, fixBase, type Item, SnapshotSchema } from "../wire.js";
 import { FORGE_FIX } from "./problems.js";
 import { activateServer } from "./server.js";
-import { fixBase } from "./snapshot.js";
 
 /* The backend as the daemon's extension host runs it, on the real extension api against a fake daemon that judges every
    call by this manifest's reach (`permissions.daemon`, the listener's provider): a round's issues and pull requests

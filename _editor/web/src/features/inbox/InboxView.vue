@@ -2,7 +2,8 @@
      users hit, the forges' issues and pull requests, CI, PostHog, other sandboxes' reports: each source's rows read the
      same way (InboxRow.vue), grouped by whose move it is, the reader's first, with what a landed fix is about to clear apart. This is the area's first place, Everything;
      each source's own board is a place beside it in the column the area docks by the rail (inboxArea.ts), and a row opens
-     its board on it. A decision waiting on a person's yes is an ask, not a finding, and is not drawn here. -->
+     its board on it. What waits on the reader stands on the Agents board as well (batches/OwedCard.vue), where it is counted;
+     this page is where all of it is read. A decision waiting on a person's yes is an ask, not a finding, and is not drawn here. -->
 <script setup lang="ts">
 import { EmptyState, Notice, RowGroup, SplitView, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";

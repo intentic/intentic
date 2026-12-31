@@ -79,6 +79,7 @@ import { useAttentionAsk } from "./view/attentionAsk";
 import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useBoardAsks } from "../../asks/useBoardAsks";
+import { useBoardFindings } from "../../inbox/useOwedFindings";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { LANE_ORDER, type LaneGroup } from "./view/laneGroups";
@@ -137,8 +138,8 @@ const { user } = useAuth();
 // How much of the archive is other people's, for the one press that deletes all of it (the purge confirm below).
 const othersArchived = computed(() => foreignShare(archived.value, user.value?.email, presenceOthers.value));
 const { sharedAccess } = useSandboxSharedAccess();
-const asks = useBoardAsks({ archive: () => view.value.archive, filter });
-const batches = useBoardBatches(computed(() => view.value.archive || filtering.value), asks);
+const narrowed = { archive: () => view.value.archive, filter };
+const batches = useBoardBatches(computed(() => view.value.archive || filtering.value), useBoardAsks(narrowed), useBoardFindings(narrowed));
 const scope = useBoardScope({ agents, runs: workflows.runs, batchChats: batches.chats, roles, me: computed(() => user.value?.email), sharedAccess });
 const { ownerOptions, ownerScope, projectHidden, attentionElsewhere } = scope;
 const ring = useCardRing({ mobile, strip: chatStrip, wide: chatWide, runs: workflows.runs });

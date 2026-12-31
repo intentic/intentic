@@ -1,16 +1,11 @@
-import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { CLEARS_WITHIN_MS } from "../../owed.js";
-import type { ConnectionState, Finding, FindingLane, FindingSeverity } from "../../wire.js";
+import { type ConnectionState, type Finding, type FindingLane, type FindingSeverity, fixBase } from "../../wire.js";
 import { agentOn, closingsOn, type Earlier } from "../attempts.js";
 import type { State } from "./state.js";
 
 /* WHAT THE LAST ROUND OF READING POSTHOG LEFT, joined with the agent on each finding and the owner's snoozes. A finding an
    automation woke on is joined by the conversation that wake opened, when no press started one. */
-
-/** The conversation id every attempt at a finding derives from: two FNV digests of its id, so a finding never needs a
- *  table to find its agent. The prefix is what this extension's conversations wore while it was Product health. */
-export const fixBase = (findingId: string): string => `health-${fnvDigest(findingId)}${fnvDigest(`health:${findingId}`)}`;
 
 /** What each attempt at a finding came to, the first one first. */
 export const earlierOn = (state: State, findingId: string): Earlier[] => closingsOn(state.closings, fixBase(findingId), state.woken[findingId]);

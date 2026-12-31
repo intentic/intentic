@@ -1,3 +1,4 @@
+import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { InputParametersSchema } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { z } from "zod";
@@ -164,6 +165,10 @@ export const RepoStateSchema = z.object({
     truncated: z.boolean(),
 });
 export type RepoState = z.infer<typeof RepoStateSchema>;
+
+/** The conversation id every attempt at an item derives from: two FNV digests of its id (repository, kind and number),
+ *  so an item never needs a table to find its agent, and attempt 2 onward is `<base>_<n>` (the contract's fixAttemptId). */
+export const fixBase = (itemId: string): string => `forge-${fnvDigest(itemId)}${fnvDigest(`forge:${itemId}`)}`;
 
 /** How the forge itself writes an item's number: GitLab spells a merge request's with `!`, everything else is `#`. */
 export const refOf = (item: Pick<Item, `host` | `kind` | `number`>): string => `${item.kind === `pull` && item.host === `gitlab` ? `!` : `#`}${item.number}`;

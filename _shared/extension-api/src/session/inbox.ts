@@ -13,11 +13,12 @@ import type { Disposable } from "../disposable.js";
 // service itself says it.
 export type InboxFacet = "users" | "forge" | "ci" | "posthog" | "sandboxes" | "operations";
 
-// Whose move it is: the reader's (counted on the Inbox's tile), an agent's (one is on it), or somebody else's (its
-// author, other people, a check still running). A finding nobody needs to move on at all is not handed over.
+// Whose move it is: the reader's (also a row of the one card the board's Attention lane draws of them, since 2.109.0), an
+// agent's (one is on it), or somebody else's (its author, other people, a check still running). A finding nobody needs to
+// move on at all is not handed over.
 export type InboxMove = "you" | "agent" | "others";
 
-// How bad it is, as the tile's tone says it: danger for a breakage nobody is on, warning for trouble, info for routine.
+// How bad it is: danger for a breakage nobody is on, warning for trouble, info for routine.
 export type InboxSeverity = "danger" | "warning" | "info";
 
 // The agent on a finding, as the contract's `fixStance` reads its latest attempt.
@@ -72,6 +73,10 @@ export interface InboxFinding {
     // first within a move and a severity; absent sorts last.
     readonly since?: number | undefined;
     readonly agent?: InboxAgent | undefined;
+    // (2.109.0) The conversation an agent would run in, for one nobody is on: the id its problem has in the backend's `owed`
+    // (`api.problems`). A finding that waits for the night's agents is drawn on the board among what is up next, and by
+    // this the host does not draw it a second time as the reader's.
+    readonly startsAs?: string | undefined;
     // (2.106.0) Drawn whole under the row, where `owes` is one line that is cut: a step the reader is about to say yes to is
     // read first. A `step` is drawn in place of `owes`, which still carries it for an older host.
     readonly outcome?: InboxOutcome | undefined;

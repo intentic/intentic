@@ -4,3 +4,7 @@ import { sandboxRef } from "@intentic/extension-api";
 // `attention`): they are gathered from stores the fleet's own does not read, so the shell's one watch writes it
 // (useBoardAsks.trackAsks).
 export const asksStanding = sandboxRef(() => 0);
+
+// Whether the one card of findings that wait on the reader stands there too, 1 or 0 (features/inbox/useOwedFindings.ts
+// `trackFindings`).
+export const findingsStanding = sandboxRef(() => 0);

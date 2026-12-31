@@ -1,9 +1,13 @@
 import type { ViewBadge } from "@intentic/extension-api";
+import { t } from "@intentic/ui/i18n";
 import { ICONS, sectionIcon } from "@intentic/ui/icons";
 import { computed, watch } from "vue";
 import { type NativeSection, tellNative } from "../../../app/environments/nativeApp";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { RUN_VIEW_ID, sectionReachable } from "../../../workbench/views/registry";
+import { askSources, asksOf } from "../../../features/asks/askSources";
+import { type InboxRow, owedBadgeOf } from "../../../features/inbox/inboxSources";
+import { useOwedFindings } from "../../../features/inbox/useOwedFindings";
+import { type ActiveExtension, INBOX_VIEW_ID, RUN_VIEW_ID, sectionReachable } from "../../../workbench/views/registry";
 import { railKey, type RailTile } from "../railMemory";
 import { extensionTile, useRailSections } from "../railSections";
 
@@ -25,8 +29,22 @@ export const nativeSection = (tile: RailTile, badge?: ViewBadge): NativeSection 
     };
 };
 
+/**
+ * What waits at a place whose count the web's own board carries. The app draws its board itself, and only the agents on it:
+ * what the web's holds beside them (a view's asks, the findings that wait on the reader) is counted here at its own page.
+ */
+export const besideBadge = ({ owner, extension }: Pick<ActiveExtension, "owner"> & { readonly extension: Pick<ActiveExtension["extension"], "id"> }, findings: readonly InboxRow[]): ViewBadge | undefined => {
+    const words = (count: number): string => t(`inbox.badge.owed`, { count }, count);
+    if (extension.id === INBOX_VIEW_ID) {
+        return owedBadgeOf(findings, words);
+    }
+    const asks = askSources().flatMap((entry) => (entry.owner === owner && entry.source.view === extension.id ? asksOf(entry) : []));
+    return asks.length === 0 ? undefined : { count: asks.length, tone: asks.some(({ broken }) => broken === true) ? `danger` : `info`, tooltip: words(asks.length) };
+};
+
 export function useNativeSections(): void {
     const { activeSandboxId } = useSandbox();
+    const findings = useOwedFindings();
     const { sections, settled } = useRailSections();
     const said = computed(() => {
         const sandbox = activeSandboxId.value;
@@ -36,9 +54,9 @@ export function useNativeSections(): void {
         }
         const list = sections.value
             .filter(({ extension }) => extension.id !== RUN_VIEW_ID)
-            .map(extensionTile)
-            .filter((tile) => sectionReachable(tile.to))
-            .map((tile) => nativeSection(tile, tile.badge));
+            .map((active) => ({ tile: extensionTile(active), beside: besideBadge(active, findings.value) }))
+            .filter(({ tile }) => sectionReachable(tile.to))
+            .map(({ tile, beside }) => nativeSection(tile, tile.badge ?? beside));
         return { sandbox, sections: list };
     });
     // By its words: badges are made anew on every poll and every keystroke in a composer.

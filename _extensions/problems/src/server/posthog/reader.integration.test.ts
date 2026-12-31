@@ -3,10 +3,9 @@ import { type FakeExtension, fakeExtensionApi, type FakeExtensionOptions, type F
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../../intentic-extension.json";
-import { SnapshotSchema } from "../../wire.js";
+import { fixBase, SnapshotSchema } from "../../wire.js";
 import { activateServer } from "../server.js";
 import { PRODUCT_FIX } from "./problems.js";
-import { fixBase } from "./snapshot.js";
 
 /* PostHog's findings through the backend as the daemon's extension host runs it, on the real extension api against a fake daemon that judges every
    call by this manifest's reach (`permissions.daemon`), reading a stand-in PostHog over real HTTP: a round's findings

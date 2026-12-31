@@ -19116,8 +19116,7 @@
             "others": "Waiting on others"
         },
         "badge": {
-            "owed": "{count} waiting on you | {count} waiting on you",
-            "working": "{count} being fixed | {count} being fixed"
+            "owed": "{count} waiting on you | {count} waiting on you"
         },
         "row": {
             "pressFailed": "The agent did not start.",

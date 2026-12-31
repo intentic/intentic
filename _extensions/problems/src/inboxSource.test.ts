@@ -6,7 +6,7 @@ import { bindHost } from "./host.js";
 import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
 import { manifest } from "./manifest.js";
-import type { Finding, FindingAgent } from "./wire.js";
+import { type Finding, type FindingAgent, fixBase } from "./wire.js";
 
 /* The findings as the Inbox's: whose move by the board's own rule (owed.ts), the tile's tone per row, whether a press may
    put an agent on one, and only what is a problem to act on now. */
@@ -58,6 +58,12 @@ const onOps = (overrides: Partial<FindingAgent>): FindingAgent => ({ conversatio
 
 const bindTier = (tier: ReturnType<IntenticApi[`sandbox`][`tier`]>) =>
     bindHost(unstubbed<IntenticApi>(`host`, { sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, { tier: () => tier }) }));
+
+test(`one nobody is on names the chat its agent would run in, as the sandbox is told of it, whoever told it`, () => {
+    expect(findingOf(finding(), NOW).startsAs).toBe(fixBase(`c:error:e`));
+    expect(findingOf(watched(), NOW).startsAs).toBe(`ops-1`);
+    expect(findingOf(finding({ agent: agent(`ended`) }), NOW).startsAs).toBeUndefined();
+});
 
 describe(`PostHog's findings`, () => {
     test(`something critical nobody is on is danger; with an agent on it, it is the agent's move and takes no second press`, () => {

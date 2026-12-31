@@ -2,7 +2,8 @@
 
 One board of what is wrong with your product and what it runs on, each problem with a button that puts an agent on it.
 
-It reads PostHog, checks your repositories declare, and problem feeds you connect. What needs you is also in the Inbox.
+It reads PostHog, checks your repositories declare, and problem feeds you connect. What needs you is also in the Inbox
+and in Attention on the Agents board.
 
 ## Declaring checks
 

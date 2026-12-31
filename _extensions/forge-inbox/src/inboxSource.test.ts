@@ -7,7 +7,7 @@ import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
 import { aBatch, anAgent, anIssue, aPull, NOW, pullFacts } from "./item.testing.js";
 import { manifest } from "./manifest.js";
-import type { Item, RepoState } from "./wire.js";
+import { fixBase, type Item, type RepoState } from "./wire.js";
 
 /* The board's items as the Inbox's findings: whose move by the board's own rule, and its press only where the board's
    row would offer it. */
@@ -37,6 +37,12 @@ test.each<[string, Item, string]>([
     [`a pushed fix whose issue is open`, anIssue({ fixedBy: { sha: `b`.repeat(40), subject: `fix`, pushed: true } }), `fixed in bbbbbbb: close it`],
 ])(`%s says the step that makes it leave`, (_, item, owes) => {
     expect(findingOf(item)).toMatchObject({ move: `you`, owes });
+});
+
+test(`an item nobody is on names the chat its agent would run in, as the sandbox is told of it, and one with an agent does not`, () => {
+    const issue = anIssue();
+    expect(findingOf(issue).startsAs).toBe(fixBase(issue.id));
+    expect(findingOf(anIssue({ agent: anAgent(`ended`) })).startsAs).toBeUndefined();
 });
 
 test(`what is closed from here, and a failing run the Pipelines board shows, are left out`, () => {

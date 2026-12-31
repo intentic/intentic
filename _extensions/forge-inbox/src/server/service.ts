@@ -2,14 +2,14 @@ import { Delayer, type Periodic, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, Problem, ProblemAttempt } from "@intentic/extension-api";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
-import type { Detail, FixRequest, Item, ScannersVerb, Snapshot } from "../wire.js";
+import { type Detail, fixBase, type FixRequest, type Item, type ScannersVerb, type Snapshot } from "../wire.js";
 import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
 import { titleOf } from "./brief.js";
 import { FORGE_FIX, problemOf, startsUnasked, type Transition, urgent, wakeMessageOf } from "./problems.js";
 import { type RoundOutcome, runRound, withBlocks } from "./round.js";
-import { fixBase, itemIn, snapshotOf } from "./snapshot.js";
+import { itemIn, snapshotOf } from "./snapshot.js";
 import type { StateDocument } from "./state.js";
 
 /* THE BACKEND'S ONE SERVICE, which the view's routes and the agent's tools call: the rounds of reading the forges, the

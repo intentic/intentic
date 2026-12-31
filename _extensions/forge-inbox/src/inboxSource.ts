@@ -7,7 +7,7 @@ import { post } from "./presses";
 import { unwatched } from "./scanners";
 import { factOf, handleOf, titleOf } from "./sections";
 import { fixCardOf, fixRequestOf, polled, refreshPoll, snapshotQuery } from "./useInbox";
-import { type FixResponse, type Item, type RepoState, routes, type Snapshot } from "./wire";
+import { fixBase, type FixResponse, type Item, type RepoState, routes, type Snapshot } from "./wire";
 
 /* THE BOARD'S ITEMS AS THE INBOX'S FINDINGS (2.81.0): each open issue and pull request in the Inbox's one row grammar,
    counted by the same rule the board's badge was (owed.ts), its row opening this board on it, its press the board's own
@@ -53,6 +53,7 @@ export const findingOf = (item: Item): InboxFinding => {
         // What waits for the next batch is dated by that (`owes`), not by the last.
         since: item.batchAt === undefined ? item.updatedAt : undefined,
         agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, ...fixStanceWords(item.agent) },
+        startsAs: item.agent === undefined ? fixBase(item.id) : undefined,
         fix: agentAsked(item)
             ? {
                   label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),

@@ -3,11 +3,10 @@ import type { Problem } from "@intentic/extension-api";
 import { type InputParameter, posthogFinding } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { owedOf } from "../../owed.js";
-import type { Finding } from "../../wire.js";
+import { type Finding, fixBase } from "../../wire.js";
 import { type BriefContext, briefOf, impactWords, nudgeOf, titleOf } from "./brief.js";
 import { POSTHOG_PROVIDER } from "../daemon.js";
 import type { Transition } from "./poller.js";
-import { fixBase } from "./snapshot.js";
 
 /* WHAT THE SANDBOX IS TOLD OF A FINDING TO PUT AN AGENT ON IT (`api.problems`), whoever asks for it. Which attempt a press
    opens or continues, and how many agents start without a press, are the sandbox's; which findings may start one, and the

@@ -5,7 +5,7 @@ import { t } from "./i18n.js";
 import { clearing, fixFree, isAway, isWatched, type Owed, owedOf, pressing, stepLeft } from "./owed";
 import { agentSaid, descriptionOf, outcomeOf, settledAtOf, titleOf } from "./sections";
 import { jobOf, launchFix, maintainer, polled, pressOn, refreshPoll, snapshotQuery } from "./useProblems";
-import type { Finding, FindingSource } from "./wire";
+import { type Finding, type FindingSource, fixBase } from "./wire";
 
 /* THE FINDINGS AS THE INBOX'S: what owes the reader by the board's own rule (owed.ts), and what an agent is fixing, in the
    Inbox's one row grammar; a row opens this board on it, and its press is the board's own. What the board shows and the
@@ -66,6 +66,8 @@ export const findingOf = (finding: Finding, now: number, many = false): InboxFin
         severity: clears ? `info` : severityOf(finding, owes),
         since: settledAtOf(finding, now) ?? (TIMED.has(finding.source) ? undefined : finding.since),
         agent: agentSaid(finding, now),
+        // One a check or a feed told is handed over by its own id (watches/reader.ts).
+        startsAs: finding.agent !== undefined ? undefined : isWatched(finding) ? finding.id : fixBase(finding.id),
         clearing: clears ? true : undefined,
         done: owes === `landed` && mayMarkFixed(finding) ? { label: t(`row.resolve`) } : undefined,
         fix: fixOf(finding, owes, clears),

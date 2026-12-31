@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, ProblemAttempt } from "@intentic/extension-api";
 import { stepLeft } from "../../owed.js";
-import type { ConnectionState, Finding, FixRequest } from "../../wire.js";
+import { type ConnectionState, type Finding, fixBase, type FixRequest } from "../../wire.js";
 import { noted, STEP_MOVED } from "../attempts.js";
 import type { ProblemsDaemon } from "../daemon.js";
 import type { Press, Reader } from "../reader.js";
@@ -12,7 +12,7 @@ import type { Workspace } from "./joins.js";
 import { forgetGone, pollConnection, type Transition } from "./poller.js";
 import { cameInAs, PRODUCT_FIX, problemOf, startsUnasked, wakeMessageOf } from "./problems.js";
 import { roundScheduler } from "./scheduler.js";
-import { connectionsOf, earlierOn, findingIn, findingsOf, fixBase } from "./snapshot.js";
+import { connectionsOf, earlierOn, findingIn, findingsOf } from "./snapshot.js";
 import type { StateDocument } from "./state.js";
 
 /* POSTHOG AS A PLACE PROBLEMS ARE READ FROM: rounds of reading every connection (scheduler.ts, poller.ts), what they left

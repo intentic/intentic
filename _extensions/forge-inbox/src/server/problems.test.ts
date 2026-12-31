@@ -1,7 +1,6 @@
 import { aBatch, anAgent, anIssue, aPull, pullFacts } from "../item.testing.js";
-import type { Item } from "../wire.js";
+import { fixBase, type Item } from "../wire.js";
 import { startsUnasked } from "./problems.js";
-import { fixBase } from "./snapshot.js";
 
 /* Which items an agent may start on without a press. How many start, and what a press on an item with an attempt does,
    are the sandbox's own (its extensions/problems/ suites). */

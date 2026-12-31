@@ -4,6 +4,7 @@ import { useAccessRequests } from "../../client/sandbox/access/accessRequest";
 import { useTier } from "../../client/sandbox/useTier";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { asksStanding } from "../../models/fleet/board/asksStanding";
+import type { BoardFilter } from "../../models/fleet/board/boardFilter";
 import { boardReader } from "../../models/fleet/boardReader";
 import { accessAsk, askMatches, askOrder, type BoardAsk, extensionAsk, installAsk } from "./boardAsks";
 import { askSources, asksOf } from "./askSources";
@@ -27,13 +28,8 @@ const useAsks = (): Readonly<Ref<readonly BoardAsk[]>> => {
     );
 };
 
-export interface BoardAsksHost {
-    readonly archive: () => boolean;
-    readonly filter: { readonly active: Readonly<Ref<boolean>>; readonly needle: Readonly<Ref<string>>; readonly matchCase: Readonly<Ref<boolean>> };
-}
-
 /** The cards Attention draws: every one, or a query's matches; none over the archive. */
-export const useBoardAsks = ({ archive, filter }: BoardAsksHost): Readonly<Ref<readonly BoardAsk[]>> => {
+export const useBoardAsks = ({ archive, filter }: BoardFilter): Readonly<Ref<readonly BoardAsk[]>> => {
     const asks = useAsks();
     return computed(() => {
         if (archive()) {

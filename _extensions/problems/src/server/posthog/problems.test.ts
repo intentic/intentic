@@ -1,6 +1,5 @@
-import type { Finding } from "../../wire.js";
+import { type Finding, fixBase } from "../../wire.js";
 import { problemOf, startsUnasked } from "./problems.js";
-import { fixBase } from "./snapshot.js";
 
 /* Which findings an agent may start on without a press, and what the sandbox is told of one. How many start, and what a
    press on a finding with an attempt does, are the sandbox's own (its extensions/problems/ suites). */

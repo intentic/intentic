@@ -25,8 +25,8 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Posts & actions** (`/ext/approvals`) | what agents prepared for the owner's yes: edit, schedule, look back (`automations-and-extensions.md`) |
 | Acceptance, Deployments, Documentation | extensions, there once installed |
 
-A tile that only signals (Messages, Apps, Inbox and the extensions') waits behind **More** until it has
-something to show. At the rail's foot: the **Connections** door, the terminal (developers) and **Browsers**: the agents'
+A tile that only signals (Messages, Apps and the extensions') waits behind **More** until it has something to show, and
+the Inbox waits there unless pinned. At the rail's foot: the **Connections** door, the terminal (developers) and **Browsers**: the agents'
 browser windows, the sandbox's desktop and an app's preview, as tabs. The status bar at the foot of the desktop window
 shows only what is live (Browsers, an open port, a VPN), each chip opening its page. The command palette reaches every
 page by name.
@@ -101,7 +101,9 @@ once one nears a limit. Each card shows its own share.
 **Attention** holds everything waiting on a person's answer: each agent stopped on a question, a plan, a permission or a
 need (its card's press opens it), held automation wakes, a long list's questions on one card, and, answered on cards of
 their own, what an agent prepared for a yes (a post, an action, a hook set), people asking for access and extensions
-waiting to be let in. The Agents tile counts them. There is no separate page of asks: `/ext/asks` opens the board.
+waiting to be let in. Findings that wait on the owner share one card there, worst first, each with the Inbox's presses.
+The Agents tile counts these, that card and a list's questions as one each. There is no separate page of asks:
+`/ext/asks` opens the board.
 
 **Active** ends with **Up next**: messages with a time, tonight's findings, each long list (`backlogs`) and the runs
 automations have booked. The next few of each stand there as drafts nobody edits, and one opens to what its agent is given.
@@ -113,8 +115,8 @@ others: users' and other sandboxes' bug reports (the issues extension), the repo
 requests, failing CI, what PostHog measured. A side rail picks one source. Each row names the agent on it, offers
 **Fix with agent** (or Review, or Investigate), and opens its source's own board on it: **Issues & PRs**, **Product
 health**, **Issues**, or a failed run's graph in **Pipelines** (CI runs with rerun, cancel and Fix, and main's fix
-agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. What waits on a person's
-answer is on the Agents board, not there. A row still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
+agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. The Inbox is for reading it all
+and its tile has no count: what waits on the owner is also in **Attention** on the Agents board. A row still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
 maintainer's yes to that step alone) has an agent take, or its reason. One whose fix is in, or that an agent found
 nothing left to do on, waits under **Waiting to clear** until the day it should be gone, then is the owner's again. A
 source also presses its own Fix or Review on a fresh finding nobody was ever on, once, while its job is on a rung of

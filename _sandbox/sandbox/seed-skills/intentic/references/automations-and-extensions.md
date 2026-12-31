@@ -176,5 +176,5 @@ waits for the owner's **Approve**, even under Comfort. A process preview (`previ
 address unless the owner limits previews to members (Access ▸ Ways in ▸ Previews), so put a button that starts runs
 behind the backend's `/x/<id>` routes, which the sandbox's sign-in guards.
 
-Extensions hand the editor their findings (`api.inbox.register`, shown on the Inbox) and their asks
-(`api.asks.register`, cards in Attention on the board). The `inbox` server gives agents the findings (`findings`, `brief`).
+Extensions hand the editor their findings (`api.inbox.register`, listed in the Inbox, the owner's also on one card in
+Attention) and their asks (`api.asks.register`, cards in Attention on the board). The `inbox` server gives agents the findings (`findings`, `brief`).

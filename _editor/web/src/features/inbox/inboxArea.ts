@@ -1,4 +1,3 @@
-import type { ViewBadge } from "@intentic/extension-api";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
@@ -7,13 +6,14 @@ import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { usePanels } from "../../models/extensions/usePanels";
 import type { AreaPlace, AreaPlaces } from "../../workbench/area/areaPlaces";
 import { type ActiveExtension, detectActivations, extensionPath, INBOX_VIEW_ID } from "../../workbench/views/registry";
-import { type InboxBadgeWords, type InboxRow, inboxBadgeOf, inboxClaims, inboxRowsOf, inboxSources } from "./inboxSources";
+import { type InboxRow, inboxClaims, inboxRowsOf, inboxSources, owedBadgeOf } from "./inboxSources";
 
 /* THE INBOX AS AN AREA (2026-12-20): Everything, then each source's own board, in the column beside the rail on the Inbox
    and on every one of those boards (workbench/area/). Until then the column filtered the one list by facet (Issues & PRs,
    CI, PostHog) while the boards it duplicated (Issues & PRs, Pipelines, PostHog's findings) were glyphs in the page's corner,
    and a board, once open, lit no tile on the rail and listed none of the others. Each place wears what the reader owes in
-   it, by the rule the Inbox's tile counts by. A source whose view keeps its own tile (`ownTile`) is no place: its rows are
+   it, and no mark for the agents at work: that one spins for as long as an agent works, hours on end, and a column of them
+   would never sit still. A source whose view keeps its own tile (`ownTile`) is no place: its rows are
    in Everything alone. */
 
 /** A source's board, as the registry detected it. */
@@ -54,13 +54,6 @@ const inboxBoardsOf = (active: readonly ActiveExtension[]): InboxBoard[] =>
             to: extensionPath(each.extension, each.activation),
         }));
 
-// What a place wears: the reader's move, counted and toned as the Inbox's tile counts it. Not the agents at work: that
-// mark spins for as long as an agent works, hours on end, and a column of them would never sit still. The tile keeps it.
-const owedBadge = (rows: readonly InboxRow[], words: InboxBadgeWords): ViewBadge | undefined => {
-    const badge = inboxBadgeOf(rows, words);
-    return badge?.count === undefined ? undefined : { count: badge.count, tone: badge.tone, tooltip: badge.tooltip };
-};
-
 /**
  * The Inbox's places: Everything (the Inbox's own page, at `home`), then each board with what its source owes the reader.
  * `open` names the page on screen by its view and key.
@@ -69,9 +62,9 @@ export const inboxPlacesOf = (
     rows: readonly InboxRow[],
     boards: readonly InboxBoard[],
     open: { readonly view: string; readonly key: string },
-    words: InboxBadgeWords & { readonly title: string; readonly all: string; readonly home: string },
+    words: { readonly title: string; readonly all: string; readonly home: string; readonly owed: (count: number) => string },
 ): AreaPlaces => {
-    const home: AreaPlace = { slug: INBOX_VIEW_ID, label: words.all, icon: `inbox`, badge: owedBadge(rows, words), to: words.home };
+    const home: AreaPlace = { slug: INBOX_VIEW_ID, label: words.all, icon: `inbox`, badge: owedBadgeOf(rows, words.owed), to: words.home };
     const places = boards
         .toSorted((left, right) => rankOf(left) - rankOf(right) || left.label.localeCompare(right.label))
         .map(
@@ -79,9 +72,9 @@ export const inboxPlacesOf = (
                 slug: slugOf(board),
                 label: board.label,
                 icon: board.icon,
-                badge: owedBadge(
+                badge: owedBadgeOf(
                     rows.filter((row) => row.owner === board.owner && row.source.view === board.view),
-                    words,
+                    words.owed,
                 ),
                 to: board.to,
             }),
@@ -109,7 +102,6 @@ export const useInboxPlaces = (view: () => { readonly view: string; readonly key
             all: t(`inbox.all`),
             home: here(page.extension(INBOX_VIEW_ID)),
             owed: (count) => t(`inbox.badge.owed`, { count }, count),
-            working: (count) => t(`inbox.badge.working`, { count }, count),
         });
     });
 };

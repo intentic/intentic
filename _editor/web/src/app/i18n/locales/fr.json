@@ -19116,8 +19116,7 @@
             "others": "En attente d'autres"
         },
         "badge": {
-            "owed": "{count} vous attend | {count} vous attendent",
-            "working": "{count} en cours de correction | {count} en cours de correction"
+            "owed": "{count} vous attend | {count} vous attendent"
         },
         "row": {
             "pressFailed": "L'agent n'a pas démarré.",

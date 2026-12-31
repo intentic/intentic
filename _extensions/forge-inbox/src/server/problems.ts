@@ -3,10 +3,9 @@ import type { Problem } from "@intentic/extension-api";
 import { distinctParameters, sameParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { agentAsked } from "../owed.js";
-import { type Item, refOf } from "../wire.js";
+import { fixBase, type Item, refOf } from "../wire.js";
 import { type BriefContext, briefOf, hostName, nudgeOf, titleOf, wordsOf } from "./brief.js";
 import type { ForgeItem } from "./daemon.js";
-import { fixBase } from "./snapshot.js";
 
 /* WHAT THE SANDBOX IS TOLD OF AN ITEM TO PUT AN AGENT ON IT (`api.problems`): Fix with agent on an issue, Review with agent
    on a pull request, whoever asks for it. Which attempt a press opens or continues, and how many agents start without a

@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.108.0. Feature-detect the optional members.
+            use. The current API is 2.109.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -902,7 +902,8 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td><code>inbox?.<wbr>register(<wbr>source)</code></td>
                 <td>
                     Hands the Inbox your findings: problems found in the work, in its one row grammar (<code>facet</code>, <code>title</code>,{" "}
-                    <code>move</code>, <code>severity</code>, the <code>agent</code> on it, a <code>fix</code> press). <code>source</code>:{" "}
+                    <code>move</code>, <code>severity</code>, the <code>agent</code> on it, a <code>fix</code> press). The ones whose{" "}
+                    <code>move</code> is <code>you</code> also stand in the Attention lane of the Agents board. <code>source</code>:{" "}
                     <code>view</code> (one of your views, which then leaves the rail for the Inbox tile), <code>findings()</code> (cheap and
                     pure, like a badge), <code>open(<wbr>id)</code>, <code>fix?(<wbr>id, press)</code>, <code>warm?()</code>. Optional: absent on
                     older hosts. Since 2.81.0.
@@ -1309,7 +1310,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.108.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.109.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

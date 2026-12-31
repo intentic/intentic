@@ -1,3 +1,4 @@
+import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { fixCameToShape } from "@intentic/sandbox-contract/state/fix-closing";
 import { z } from "zod";
@@ -109,6 +110,10 @@ export const FindingSchema = z.object({
     actions: z.array(FindingActionSchema),
 });
 export type Finding = z.infer<typeof FindingSchema>;
+
+/** The conversation id every attempt at a finding derives from: two FNV digests of its id, so a finding never needs a
+ *  table to find its agent. The prefix is what this extension's conversations wore while it was Product health. */
+export const fixBase = (findingId: string): string => `health-${fnvDigest(findingId)}${fnvDigest(`health:${findingId}`)}`;
 
 // A list this backend could not read from PostHog on its last round, in words, with the source it was about.
 const ConnectionProblemSchema = z.object({

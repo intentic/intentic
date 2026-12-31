@@ -136,7 +136,9 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 // are behind the one Browsers tool at the rail's foot beside the terminal (shell/rail/tools/), its dot saying while they
 // are live.
 // The Inbox stands where Pipelines did (2026-12-19): CI's failures are one of its sources now, beside the forges'
-// issues and pull requests, PostHog's findings and the users' and other sandboxes' reports, each of which had a tile.
+// issues and pull requests, PostHog's findings and the users' and other sandboxes' reports, each of which had a tile. It
+// never badges (2026-12-31): what waits on the reader is a card in the board's Attention lane, counted on Agents, so the
+// tile stands behind More for whoever wants the whole list.
 // The project scope (app/projectScope.ts) has no tile: it is chosen where the files are, from a repository's menu in the
 // tree or the palette's Project commands, and said by the chips of the surfaces it narrows. A Projects tile at the head
 // of this band read as a second place to start, when the place to start is the chat.
