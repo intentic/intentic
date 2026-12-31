@@ -21,7 +21,7 @@ import type { LaneGroup } from "./laneGroups";
 // A ROSTER STILL ON ITS WAY keeps the cover on for the moment an answer may yet take, then gives way to the lanes'
 // placeholders. The cards take their places in one frame, with no second cover over what the reader is already looking at.
 
-export { BOARD_COVER } from "./boardCoverKey";
+export { BOARD_COVER } from "../../../../skins/boardCoverKey";
 
 // A board of this many cards or fewer is drawn whole.
 const WHOLE = 4;

@@ -41,7 +41,7 @@ const SCREENS: readonly string[] = [
     `kit`,
     ...DEMO_SCREENS,
     demoPage(pages.agent(`cnv_checkout_stripe`)),
-    demoPage(pages.messages()),
+    demoPage(pages.contacts()),
     demoPage(pages.browsers()),
 ];
 

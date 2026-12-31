@@ -2,7 +2,7 @@
 import { afterResize } from "@intentic/ui";
 import { lessMotion } from "@intentic/ui/motion";
 import { type CSSProperties, computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { BOARD_COVER } from "../features/agents/board/view/boardCoverKey";
+import { BOARD_COVER } from "./boardCoverKey";
 import { type Box, lightFor, lightOn } from "./lightFor";
 import { lastLight, type Light, lightStyle } from "./lastLight";
 

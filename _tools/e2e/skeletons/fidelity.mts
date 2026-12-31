@@ -140,7 +140,7 @@ interface Result {
     readonly regions: readonly Scored[];
     /** Words the page said while its reads were out and took back once they answered (`wordsIn`). */
     readonly withdrawn?: readonly string[];
-    readonly error?: string;
+    readonly error?: string | undefined;
 }
 
 /* The placeholders on screen, outermost only, as regions from their top to the foot of the viewport. Browser realm. */

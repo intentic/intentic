@@ -1,10 +1,11 @@
 {
     "compilerOptions": {
+        "allowImportingTsExtensions": true,
         "composite": false,
         "noEmit": true,
         "types": ["node"]
     },
-    "include": ["./**/*.ts"],
+    "include": ["./**/*.ts", "./**/*.mts"],
     "exclude": ["node_modules"],
     "extends": "@intentic/tsconfig/tsconfig.base.json"
 }

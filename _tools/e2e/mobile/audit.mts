@@ -374,7 +374,7 @@ const serveDemo = (): Server => {
 interface Result extends Measured {
     readonly path: string;
     readonly blank: boolean;
-    readonly error?: string;
+    readonly error?: string | undefined;
 }
 
 /* Brings the route to the state the surface describes: loaded, demo chrome hidden, anchor rendered, switches pressed.
