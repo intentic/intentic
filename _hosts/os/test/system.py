@@ -2240,6 +2240,13 @@ def test_backup():
             opens(vm, page, "who=owner&keep=1")
             return page.wait("owner", kind, timeout=60)
 
+        def written():
+            """Waits until what the site keeps is on the disk. Its cookies are written half a minute later, and later than that while the
+            disk is busy: a backup made after 35 s had none (2026-12-31)."""
+            time.sleep(35)
+            cookies = "/var/lib/os/browser/profile/web/Cookies"
+            vm.until(f"grep -qa 10.0.2.2who {cookies} && ! test -s {cookies}-journal", 120, 0.5)
+
         def starts_again():
             """The whole app, as it does by itself once it was told that it is done."""
             old = vm.run("pgrep -of '^intentic-desktop'")
@@ -2299,8 +2306,7 @@ def test_backup():
             first = visits("kept")
             assert all(first), first
             kept = signs_in(vm, page)[0]["name"]
-            # A site's cookies are written half a minute later.
-            time.sleep(35)
+            written()
             # A file of the app's that it only writes when somebody folds a bar.
             vm.run(owner(f"mkdir -p ~/Downloads ~/ours/reading; echo ours > ~/ours/reading/a; echo {{}} > ~/ours/folds.json; touch ~/Downloads/a.intentic-browser; echo {{ }} > {app}/folds.json"))
             in_ours, backup = f"< {home}/ours", f"{home}/Downloads/a.intentic-browser"
@@ -2383,7 +2389,7 @@ def test_backup():
             time.sleep(3)
             second = visits()
             assert all(second), second
-            time.sleep(35)
+            written()
             vm.run(owner(f"echo {{ }} > {place(used)}/folds.json"))
             state = restores(backup)
             starts_again()
