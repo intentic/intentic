@@ -1,5 +1,5 @@
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import type { BacklogItem, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
+import type { BacklogItem } from "@intentic/sandbox-contract/schemas/backlogs";
 import type { WaitingFinding } from "@intentic/sandbox-contract/schemas/findings";
 
 // WORK NOBODY HAS STARTED, as the board draws it (2026-12-31): one item a list takes next, one finding of tonight's, one run
