@@ -9,7 +9,7 @@ Give your agents something to reach: GitHub, a database, a mail account, your ow
 
 Agents can use it from their next turn.
 
-An agent that needs something you have not connected asks on a card in its conversation. The card also waits on **Asks**.
+An agent that needs something you have not connected asks on a card in its conversation. Until you answer, its agent stands in **Attention** on the Agents board.
 Answer it and the conversation carries on.
 
 For your own tool server, switch the page to **Advanced** and pick **Custom MCP server**. MCP is the protocol a tool server speaks. Keys of your own go under

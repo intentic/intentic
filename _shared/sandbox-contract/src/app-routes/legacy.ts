@@ -1,5 +1,5 @@
 import { fillPattern, matchPattern } from "./patterns.js";
-import { type LinkExtras, page, type PageLink, type PageName, type SandboxPageName } from "./app-pages.js";
+import { type LinkExtras, page, type PageLink, type PageName } from "./app-pages.js";
 
 // THE ADDRESSES FROM BEFORE FRAMES (before 2026-11-04), read into the pages they meant. Every one of them named a page of
 // "the sandbox this browser had open last", so they are still out there and still mean something: an installed Android
@@ -34,6 +34,7 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `chat`, to: (_p, q, h) => inside(page.chat(extras(q, h))) },
     { pattern: `agents`, to: (_p, q, h) => inside(page.agents(extras(q, h))) },
     // The Needs you inbox until 2026-10-12, when each of its rows went back to the board's tile that already badged it.
+    { pattern: `needs/:need`, to: (p, q, h) => inside(page.need(p[`need`] ?? ``, extras(q, h))) },
     { pattern: `needs`, to: (_p, q, h) => inside(page.agents(extras(q, h))) },
     { pattern: `agents/:id`, to: (p, q, h) => inside(page.agent(p[`id`] ?? ``, extras(q, h))) },
     { pattern: `agents/:id/pages/:page`, to: (p, q, h) => inside(page.agentPage(p[`id`] ?? ``, p[`page`] ?? ``, extras(q, h))) },
@@ -61,6 +62,15 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `connections/:entry?`, to: (p, q, h) => inside(page.capabilities(p[`entry`], extras(q, h))) },
     // The connect page's address until it became the sandbox's Models.
     { pattern: `connect`, to: (_p, q, h) => inside(page.sandboxSettings(`models`, extras(q, h))) },
+    // Every ask on a page of its own, from 2026-12-19 to 2026-12-31: they are cards of the board's Attention lane. Every
+    // installed Android app still sends a need it cannot draw here, as `?ask=need:<id>`, to be answered.
+    {
+        pattern: `ext/asks`,
+        to: (_p, q, h) => {
+            const need = /^need:(.+)$/u.exec(q[`ask`] ?? ``)?.[1];
+            return inside(need === undefined ? page.agents({ hash: h }) : page.need(need));
+        },
+    },
     { pattern: `ext/:ext/:key?`, to: (p, q, h) => inside(page.extension(p[`ext`] ?? ``, p[`key`], extras(q, h))) },
     { pattern: `terminal`, to: (_p, q, h) => inside(page.terminal(extras(q, h))) },
     { pattern: `menu`, to: (_p, q, h) => inside(page.menu(extras(q, h))) },
@@ -82,17 +92,14 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
 ];
 
 /**
- * A page's address inside a frame (below `/s/<sandbox>` or `/home/<sandbox>`) from before the page was renamed, and the
- * page it opens now, with the same params, query and hash, in the same frame and sandbox.
+ * The old addresses that were also written inside a frame (below `/s/<sandbox>` or `/home/<sandbox>`), from before their
+ * page was renamed or taken away. Each means there what the table above reads it as, in the same frame and sandbox.
  */
-export interface FormerInFrame {
-    readonly pattern: string;
-    readonly page: SandboxPageName;
-}
-
-export const FORMER_IN_FRAME: readonly FormerInFrame[] = [
+export const FORMER_IN_FRAME: readonly string[] = [
+    // The Asks page, until its asks became cards of the board (2026-12-31).
+    `ext/asks`,
     // The Connections page was called Capabilities until 2026-12-19: a bookmark, a push or a link an agent wrote before.
-    { pattern: `capabilities/:entry?`, page: `capabilities` },
+    `capabilities/:entry?`,
 ];
 
 /** The patterns of every old address, for a router to route them to `legacyTarget`. */
@@ -133,6 +140,7 @@ const OLD_PATTERNS = {
     agents: `agents`,
     agent: `agents/:id`,
     agentPage: `agents/:id/pages/:page`,
+    need: `needs/:need`,
     workspace: `workspace/:path(.*)*`,
     browsers: `browsers/:tab(.*)?`,
     devices: `devices`,

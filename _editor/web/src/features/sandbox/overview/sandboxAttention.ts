@@ -125,7 +125,7 @@ interface Reading {
 }
 
 // What each row says, and the tab that resolves it; undefined for one with nothing to say here. A kind with no entry is not
-// drawn: people asking for access and extensions waiting for a yes are asks, counted on the Asks tile (features/asks/), and
+// drawn: people asking for access and extensions waiting for a yes are cards on the Agents board (features/asks/), and
 // one a newer sandbox added has no words in this build.
 const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, reading: Reading) => Drawing | undefined } = {
     // With the press that removes the rest of the settled build output.

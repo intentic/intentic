@@ -1373,13 +1373,27 @@
             "leaveOut": "Leave out: {title}",
             "leaveOutShort": "Leave out",
             "takeBack": "Take back in: {title}",
-            "takeBackShort": "Take back"
+            "takeBackShort": "Take back",
+            "openSource": "Open at its source",
+            "more": "{count} more",
+            "checks": "checks {when}",
+            "scheduled": "Scheduled runs",
+            "scheduledCount": "{count} scheduled run | {count} scheduled runs",
+            "openAutomations": "Open Automations"
         },
         "findingsTime": {
             "title": "Agents start on findings",
             "nightlyAt": "every night at {time}",
             "nightly": "Together, every night",
             "atOnce": "Each as it is found"
+        },
+        "asks": {
+            "extension": "Extension",
+            "installFirst": "Runs nothing until you say yes",
+            "installMore": "Asks for more than you approved",
+            "review": "Review",
+            "openWhole": "Open in full",
+            "pressFailed": "That did not go through."
         }
     },
     "app": {
@@ -7775,6 +7789,7 @@
             "declineNote": "Anything the agent should know (optional)",
             "declineSend": "Decline",
             "couldNotAnswer": "Could not record your answer.",
+            "gone": "This was answered, or is no longer asked.",
             "answering": "Answering “{title}”",
             "declining": "Declining “{title}”",
             "waitsOn": {
@@ -13944,7 +13959,7 @@
                     "workflow": "CI",
                     "thisSetting": "This setting",
                     "runs": "runs",
-                    "waits": "waits in Asks",
+                    "waits": "waits for your yes",
                     "never": "never runs",
                     "stricterWins": "The stricter of the two wins",
                     "here": "here",
@@ -19107,49 +19122,6 @@
         "row": {
             "pressFailed": "The agent did not start.",
             "doneFailed": "That did not go through."
-        }
-    },
-    "asks": {
-        "title": "Asks",
-        "all": "Everything",
-        "filters": "Kinds",
-        "empty": "Nothing waits on you",
-        "emptyLine": "What agents ask, posts waiting for a yes and people asking for access land here.",
-        "facet": {
-            "questions": "Questions & plans",
-            "connections": "Connections & secrets",
-            "actions": "Posts & actions",
-            "queued": "Queued calls",
-            "people": "People & access",
-            "sandbox": "Sandbox changes"
-        },
-        "group": {
-            "blocking": "An agent is stopped on it",
-            "waiting": "Waiting"
-        },
-        "badge": "{count} waiting for your answer | {count} waiting for your answer",
-        "kind": {
-            "automation": "Automation",
-            "extension": "Extension"
-        },
-        "install": {
-            "first": "Runs nothing until you say yes",
-            "more": "Asks for more than you approved"
-        },
-        "openIn": "Open {view}",
-        "review": "Review",
-        "pressFailed": "That did not go through.",
-        "wake": {
-            "drop": "Drop",
-            "start": "Start",
-            "couldNot": "Could not answer the held automation."
-        },
-        "access": {
-            "couldNot": "Could not dismiss the request."
-        },
-        "standing": {
-            "exceptions": "Guardrails exceptions",
-            "allowed": "What you allowed"
         }
     },
     "processes": {

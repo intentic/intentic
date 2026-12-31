@@ -76,5 +76,5 @@ What that leaves you:
    several connections share is refused: ask for the one you mean by its id.
 5. **One ask per capability.** A decline means continue without it. The daemon refuses a repeat ask for a card
    the owner already declined in this conversation.
-6. **Nobody at the keyboard is not a no.** An unattended turn's ask waits on **Asks** for the owner: finish
+6. **Nobody at the keyboard is not a no.** An unattended turn's ask waits on its card in **Attention** for the owner: finish
    what you can and note what is blocked on it.

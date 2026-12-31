@@ -127,7 +127,7 @@ export interface LanesHost {
     readonly routineTitle?: (card: FleetAgent) => string;
     // The work done in batches that waits for its hour, which Up next holds beside its cards (boardBatches.ts).
     readonly next?: Readonly<Ref<BesideCards>>;
-    // How many cards of what that work asks Attention holds under its agents'.
+    // How many cards Attention holds under its agents' that no agent waits on: the asks, and what a list's batches ask.
     readonly asking?: Readonly<Ref<number>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
@@ -291,7 +291,7 @@ export const useBoardLanes = (host: LanesHost) => {
         wears,
         childrenOf: trays.childrenOf,
         cards: (lane) => (lane === `finished` && view.value.archive ? archiveRows.value : cardsFor(lane)),
-        others: (lane) => runsFor(lane).length + (lane === `attention` && !view.value.archive ? held.value.length : 0),
+        others: (lane) => runsFor(lane).length + (lane === `attention` && !view.value.archive ? held.value.length + (host.asking?.value ?? 0) : 0),
     });
     // What Finished's tail row folds away: the window's own count, plus the runs the same window capped.
     const hiddenFinished = computed(() => finishedWindow.value.hidden + hiddenRuns());

@@ -28,7 +28,7 @@ A `beforeSend` hook can change or drop any report.
 
 ## Good to know
 
-- The agent waits for your yes on **Asks** until you set **Before it runs** to **Runs on its own**.
+- The agent waits for your yes in **Attention** on the Agents board until you set **Before it runs** to **Runs on its own**.
 - Set `data-release` so the agent reads the code that crashed. You do not need source maps.
 - `www` and the bare domain are two sites. List both.
 - If every crash reads "Script error.", add `crossorigin` to the script tag that threw.

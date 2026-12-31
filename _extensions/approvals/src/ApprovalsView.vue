@@ -58,11 +58,10 @@ import { usePlatformCatalog } from "./usePlatformCatalog";
 import { usePostEdit } from "./writes/usePostEdit";
 import { t } from "./i18n.js";
 
-// Where an empty queue points: everything else waiting on the reader, on the Asks page (2.82.0), else the Agents board.
-const asksHere = host().asks !== undefined;
-const elsewhere = asksHere ? host().links.extension(`asks`) : host().links.agents();
+// Where an empty queue points: everything else waiting on the reader is on the Agents board.
+const elsewhere = host().links.agents();
 const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(elsewhere));
-// The posts & actions board (each waiting one also an ask on Asks): the agent proposes, only the owner's click makes it
+// The posts & actions board (each waiting one also a card on the Agents board): the agent proposes, only the owner's click makes it
 // real. Approving starts a 10-second hold with a live countdown and a way to call it back. Three sections, for the three
 // things a reader comes to ask (board/queue.ts): what waits on them, a card each with its answer at the foot; what is on its
 // way, and what was done, a line each that opens to the whole of it.
@@ -461,7 +460,7 @@ const noteOf = (item: ApprovalSummary): string | undefined => (isPost(item) && !
                         <p class="text-base font-semibold text-content">{{ t(`approvalsView.nothingWaiting`) }}</p>
                         <p>{{ t(`approvalsView.nothingWaitingLine`) }}</p>
                     </div>
-                    <a v-bind="elsewhereLink" :class="ui.textButton()">{{ asksHere ? t(`approvalsView.seeEverythingWaiting`) : t(`approvalsView.seeWhatAgentsWaitOn`) }}</a>
+                    <a v-bind="elsewhereLink" :class="ui.textButton()">{{ t(`approvalsView.seeWhatAgentsWaitOn`) }}</a>
                 </div>
 
                 <div v-else class="flex flex-col gap-8">

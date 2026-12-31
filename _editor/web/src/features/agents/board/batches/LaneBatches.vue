@@ -1,23 +1,35 @@
 <!-- What a lane draws of the work done in batches (view/boardBatches.ts): what is under way, leading Active; what waits for its
-     hour, as rows of Up next; what a list's agent asks, under the agents that stand still in Attention. -->
+     hour, as rows of Up next, with the runs automations have booked; what waits on a person and is no
+     chat's, then what a list's agent asks, under the agents that stand still in Attention. -->
 <script setup lang="ts">
+import AskCards from "../../../asks/AskCards.vue";
 import type { BoardBatches } from "../view/boardBatches";
 import type { CardFit } from "../view/boardGrid";
 import BacklogAskCard from "./BacklogAskCard.vue";
 import BacklogCard from "./BacklogCard.vue";
 import FindingsCard from "./FindingsCard.vue";
+import ScheduledCard from "./ScheduledCard.vue";
 
-const { part, batches, fit = `full` } = defineProps<{ part: `running` | `waiting` | `asking`; batches: BoardBatches; fit?: CardFit }>();
+const { part, batches, fit = `full`, query = ``, matchCase = false } = defineProps<{
+    part: `running` | `waiting` | `asking`;
+    batches: BoardBatches;
+    fit?: CardFit;
+    // The board's search, while there is one: the asks it kept mark it.
+    query?: string;
+    matchCase?: boolean;
+}>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
-const { asking, running, waiting, findings, now } = batches;
+const { asks, asking, running, waiting, findings, scheduled, now } = batches;
 </script>
 
 <template>
     <div v-if="part === `waiting`" class="flex flex-col gap-px">
         <FindingsCard v-if="findings !== undefined" :findings="findings" :fit="fit" :now="now" />
         <BacklogCard v-for="backlog in waiting" :key="backlog.id" :backlog="backlog" row :fit="fit" :now="now" @open="(id) => emit(`open`, id)" />
+        <ScheduledCard v-if="scheduled.length > 0" :runs="scheduled" :fit="fit" :now="now" />
     </div>
     <template v-else-if="part === `asking`">
+        <AskCards v-if="asks.length > 0" :asks="asks" :fit="fit" :query="query" :match-case="matchCase" />
         <BacklogAskCard v-for="backlog in asking" :key="backlog.id" :backlog="backlog" :fit="fit" @open="(id) => emit(`open`, id)" />
     </template>
     <div v-else-if="running.length > 0" class="flex flex-col gap-4 pb-6">

@@ -133,6 +133,16 @@ test("one source can be worked through alone, and best first where the list says
     expect((await only()).counts.waiting).toBe(2);
 });
 
+test("the line answers what the next batches take first, then what the pace leaves out", async () => {
+    const { backlogs } = await setup();
+    await backlogs().add("videos", [item("old", { at: day("2026-07-01"), group: "x" }), item("mid", { at: day("2026-08-01"), group: "y" }), item("new", { at: day("2026-09-01"), group: "x" }), item("last", { at: day("2026-10-01"), group: "y" })]);
+    const line = async () => (await backlogs().items("videos", { state: "waiting", limit: 10 }))?.items.map(({ id }) => id);
+    expect(await line()).toEqual(["old", "mid", "new", "last"]);
+    // An hour nobody reaches in this test, so nothing is taken while the line is read.
+    await backlogs().setPace("videos", { kind: "daily", at: "08:40" }, "y");
+    expect(await line()).toEqual(["mid", "last", "old", "new"]);
+});
+
 test("what a batch leaves unrecorded comes back once, then is asked about; two batches that recorded nothing stop it", async () => {
     const { backlogs, clock, seen, settle, only } = await setup({ run: async (turn) => agentWho(() => backlogs(), () => undefined, seen)(turn) });
     await backlogs().add("videos", [item("a"), item("b"), item("c")]);

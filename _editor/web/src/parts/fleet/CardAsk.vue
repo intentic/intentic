@@ -1,5 +1,5 @@
-<!-- What a waiting card asks for, as its one press (AgentCard's `ask`): the same button on every card, whatever its corner
-     or its other presses say. -->
+<!-- What a waiting card asks for, as its one press (AgentCard's `ask`, and an ask that is no chat's, AskCard): the same
+     button on every card, whatever its corner or its other presses say. -->
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 

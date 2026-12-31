@@ -1,7 +1,6 @@
-import type { AskSource, InboxSource } from "@intentic/extension-api";
+import type { InboxSource } from "@intentic/extension-api";
 import { HOME_SEGMENT, homePath, insidePath, page, SANDBOX_PAGES, SANDBOX_SEGMENT } from "@intentic/sandbox-contract/app-routes";
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
-import { registerAskSource } from "../../features/asks/askSources";
 import { inboxClaims, registerInboxSource } from "../../features/inbox/inboxSources";
 import { readRoutesOf, routeName } from "../../lib/routes/links";
 import { areaHomeOf, tileShows } from "./tileShows";
@@ -47,18 +46,13 @@ it(`lights the Inbox's tile on a source's board, in either frame, and only while
 it(`files a source's board under the page that lists its source, and nothing else under any`, () => {
     expect(areaHomeOf(`pipelines`)).toBeUndefined();
     const inbox: InboxSource = { view: `pipelines`, findings: () => [], open: () => undefined };
-    const asks: AskSource = { view: `approvals`, asks: () => [], open: () => undefined };
     const inboxHandle = registerInboxSource(`pipelines`, inbox);
-    const asksHandle = registerAskSource(`approvals`, asks);
     try {
         expect(areaHomeOf(`pipelines`)).toBe(`inbox`);
-        expect(areaHomeOf(`approvals`)).toBe(`asks`);
         expect(areaHomeOf(`inbox`)).toBeUndefined();
-        expect(areaHomeOf(`asks`)).toBeUndefined();
         expect(areaHomeOf(`workflows`)).toBeUndefined();
     } finally {
         inboxHandle.dispose();
-        asksHandle.dispose();
     }
 });
 

@@ -1373,13 +1373,27 @@
             "leaveOut": "Auslassen: {title}",
             "leaveOutShort": "Auslassen",
             "takeBack": "Wieder aufnehmen: {title}",
-            "takeBackShort": "Wieder aufnehmen"
+            "takeBackShort": "Wieder aufnehmen",
+            "openSource": "An der Quelle öffnen",
+            "more": "{count} weitere",
+            "checks": "prüft {when}",
+            "scheduled": "Geplante Läufe",
+            "scheduledCount": "{count} geplanter Lauf | {count} geplante Läufe",
+            "openAutomations": "Automationen öffnen"
         },
         "findingsTime": {
             "title": "Agenten beginnen mit Funden",
             "nightlyAt": "jede Nacht um {time}",
             "nightly": "Zusammen, jede Nacht",
             "atOnce": "Jeden, sobald er gefunden wird"
+        },
+        "asks": {
+            "extension": "Erweiterung",
+            "installFirst": "Läuft erst nach Ihrem Ja",
+            "installMore": "Will mehr, als Sie freigegeben haben",
+            "review": "Prüfen",
+            "openWhole": "Ganz öffnen",
+            "pressFailed": "Das hat nicht geklappt."
         }
     },
     "app": {
@@ -7775,6 +7789,7 @@
             "declineNote": "Was der Agent wissen sollte (optional)",
             "declineSend": "Ablehnen",
             "couldNotAnswer": "Ihre Antwort konnte nicht gespeichert werden.",
+            "gone": "Das wurde beantwortet oder wird nicht mehr gebraucht.",
             "answering": "„{title}“ wird beantwortet",
             "declining": "„{title}“ wird abgelehnt",
             "waitsOn": {
@@ -13944,7 +13959,7 @@
                     "workflow": "CI",
                     "thisSetting": "Diese Einstellung",
                     "runs": "läuft",
-                    "waits": "wartet in Anfragen",
+                    "waits": "wartet auf Ihr Ja",
                     "never": "läuft nie",
                     "stricterWins": "Das Strengere der beiden gilt",
                     "here": "hier",
@@ -19107,49 +19122,6 @@
         "row": {
             "pressFailed": "Der Agent ist nicht gestartet.",
             "doneFailed": "Das hat nicht geklappt."
-        }
-    },
-    "asks": {
-        "title": "Anfragen",
-        "all": "Alles",
-        "filters": "Arten",
-        "empty": "Nichts wartet auf Sie",
-        "emptyLine": "Was Agenten fragen, Beiträge, die auf ein Ja warten, und Personen, die um Zugriff bitten, landen hier.",
-        "facet": {
-            "questions": "Fragen & Pläne",
-            "connections": "Verbindungen & Secrets",
-            "actions": "Beiträge & Aktionen",
-            "queued": "Zurückgehaltene Aufrufe",
-            "people": "Personen & Zugriff",
-            "sandbox": "Sandbox-Änderungen"
-        },
-        "group": {
-            "blocking": "Ein Agent steht deswegen still",
-            "waiting": "Wartet"
-        },
-        "badge": "{count} wartet auf Ihre Antwort | {count} warten auf Ihre Antwort",
-        "kind": {
-            "automation": "Automatisierung",
-            "extension": "Erweiterung"
-        },
-        "install": {
-            "first": "Läuft erst nach Ihrem Ja",
-            "more": "Will mehr, als Sie freigegeben haben"
-        },
-        "openIn": "{view} öffnen",
-        "review": "Prüfen",
-        "pressFailed": "Das hat nicht geklappt.",
-        "wake": {
-            "drop": "Verwerfen",
-            "start": "Starten",
-            "couldNot": "Die zurückgehaltene Automatisierung konnte nicht beantwortet werden."
-        },
-        "access": {
-            "couldNot": "Die Anfrage konnte nicht verworfen werden."
-        },
-        "standing": {
-            "exceptions": "Ausnahmen der Leitplanken",
-            "allowed": "Was Sie erlaubt haben"
         }
     },
     "processes": {

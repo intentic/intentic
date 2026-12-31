@@ -209,9 +209,8 @@ describe(`rail tiles`, () => {
 
     it(`keeps a quiet queue off the rail, and tiles it the moment it owes the owner something`, () => {
         // The whole complaint this table answers: Approvals was permanent, carrying a tile for an empty queue all day.
-        // Asks, in its place since 2026-12-19, keeps the rule.
-        expect(onRail({ id: `asks` }, resting)).toBe(false);
-        expect(onRail({ id: `asks`, badge: { count: 3, tooltip: `3 waiting on you` } }, resting)).toBe(true);
+        expect(onRail({ id: `approvals` }, resting)).toBe(false);
+        expect(onRail({ id: `approvals`, badge: { count: 3, tooltip: `3 waiting on you` } }, resting)).toBe(true);
     });
 
     it(`never retires the section the reader is standing in`, () => {

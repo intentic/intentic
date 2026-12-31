@@ -5,7 +5,7 @@ Choose which steps an agent takes on its own and which wait for your yes.
 1. Open **Sandbox ▸ Privacy & safety ▸ Guardrails** (owner or Full access).
 2. Pick **Comfort** or **Secure**.
 3. To change single steps, switch the page to **Advanced** and give that row its own answer.
-4. Answer what waits on the **Asks** page, or on the card in the conversation.
+4. Answer what waits on the card in the conversation. Its agent stands in **Attention** on the Agents board.
 
 | | Comfort (default) | Secure |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Choose which steps an agent takes on its own and which wait for your yes.
 The four answers:
 
 - **Allow**: the step runs.
-- **Queue**: it waits on Asks while the agent carries on.
+- **Queue**: it waits on a card while the agent carries on.
 - **Ask**: the agent stops until you answer.
 - **Never**: it is refused.
 

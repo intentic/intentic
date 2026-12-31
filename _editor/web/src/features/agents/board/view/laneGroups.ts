@@ -137,7 +137,7 @@ export interface LaneGroupsHost {
     readonly selected: Readonly<Ref<string | undefined>>;
     // The work the sandbox does in batches that waits for its hour, up next with the cards that do; none when absent.
     readonly next?: Readonly<Ref<BesideCards>>;
-    // The cards Attention holds that no agent waits on (what a list's batches ask), under those one does; none when absent.
+    // The cards Attention holds that no agent waits on (the asks, what a list's batches ask), under those one does; none when absent.
     readonly asking?: Readonly<Ref<number>>;
     // The folded groups; this browser's own when absent.
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;

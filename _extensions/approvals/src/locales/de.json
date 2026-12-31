@@ -98,7 +98,6 @@
         "passkeyNotUsed": "Es wurde kein Passkey verwendet, daher ist es nicht genehmigt.",
         "passkeyUnsupported": "Dieser Browser kann keine Passkeys verwenden. Genehmige es in einem Browser, der es kann.",
         "passkeyNoneHeld": "Du hast noch keinen Passkey für diese Sandbox. Füge unter „Zugriff“ einen hinzu und genehmige es dann.",
-        "seeEverythingWaiting": "Alles sehen, was auf Sie wartet",
         "needsYou": "Braucht Sie",
         "continue": "Fortsetzen",
         "continueItem": "{item} fortsetzen",

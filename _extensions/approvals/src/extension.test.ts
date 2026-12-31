@@ -45,7 +45,7 @@ const hookSet = (digest: string, over: Partial<HookRequest> = {}): HookRequest =
 });
 
 // `hooks` absent reads as a reader below maintainer, whom the daemon refuses: the badge must not count what it can't read.
-// `withAsks`: a host from 2.82.0 on, with the Asks page; without it, an older one.
+// `withAsks`: a host from 2.82.0 on, which draws asks on its board; without it, an older one.
 const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: HookRequests, unreadableWakes: string[] = [], withAsks = false) => {
     const procedures: string[] = [];
     const views: ViewRegistration[] = [];
@@ -135,7 +135,7 @@ describe(`what the queue owes`, () => {
     // says so, instead of the wake simply not being there.
 });
 
-describe(`on a host without Asks, the board's own tile`, () => {
+describe(`on a host that takes no asks, the board's own tile`, () => {
     const activateWith = (...args: Parameters<typeof fakeHost>) => {
         const fake = fakeHost(...args);
         bindHost(fake.api);
@@ -201,14 +201,14 @@ describe(`on a host without Asks, the board's own tile`, () => {
 
 });
 
-describe(`on a host with the Asks page`, () => {
-    it(`hands every decision to Asks, leaves the rail tile unbadged, and answers with the board's own write`, async () => {
+describe(`on a host that draws asks`, () => {
+    it(`hands every decision to the host, leaves its own tile unbadged, and answers with the board's own write`, async () => {
         const { api, views, sources, procedures } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [wake(`w`)], { requests: [hookSet(`h`)] }, [], true);
         bindHost(api);
         activate(api, { extensionId: `ext-approvals`, subscriptions });
         const [source] = sources;
         expect(source?.view).toBe(`approvals`);
-        // Counted once, on the Asks tile: a badge here as well would be the same wait twice.
+        // Counted once, on the Agents tile: a badge here as well would be the same wait twice.
         expect(views[0]?.badge).toBeUndefined();
         await waitFor(() => expect(source?.asks().map((ask) => ask.id)).toEqual([`a`, `hooks:h`]));
         await source?.asks()[0]?.actions?.[0]?.run();

@@ -129,6 +129,8 @@ it.each<[string, string | undefined]>([
     [inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)), undefined],
     [`/agents/cnv_1?view=changes`, undefined],
     [`/agents/cnv_1/pages/a1b2c3d4e5`, undefined],
+    // One need alone, which the app opens here for a kind its own screens cannot draw.
+    [inside(page.need(`n1`)), undefined],
     [inside(page.account()), undefined],
     [homePath(SB), undefined],
     [`/sandbox/models`, undefined],

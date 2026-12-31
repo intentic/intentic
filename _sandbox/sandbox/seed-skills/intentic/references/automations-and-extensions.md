@@ -121,7 +121,8 @@ Every sandbox runs and stops them from the board. Designing them, and saved loop
 installed from Sandbox ▸ Extensions ▸ Browse. A script of subagents you write yourself is a **fan-out**
 (`mcp__subagents__fanout`, `roles-and-models.md`).
 
-Held automation wakes, waiting for the owner, are answered on Asks.
+Held automation wakes, waiting for the owner, are cards in **Attention** on the Agents board, answered there. Runs that
+are booked stand under its **Up next** as drafts to read.
 
 A job that watches something live and wants the owner's answer within minutes raises an **alert**: `alerts raise
 <file.json>` (the words to send, up to four choices, the minutes it stands, and `otherwise`, what happens if nobody
@@ -135,7 +136,8 @@ and the job sends nothing and never calls `done`.
 What the owner says yes to before it happens: posts to publish (X, Reddit, Discord, YouTube…) and any outward-facing or
 irreversible action (a booking, a payment, a message sent as the owner, a deletion). Prepare one with the `approvals`
 skill, present in every sandbox: one JSON file per item in `.intentic/config/approvals/`. The owner answers it on
-**Asks** and edits, schedules and looks back on it on the **Posts & actions** board.
+its card in **Attention** on the Agents board, and edits, schedules and looks back on it on the **Posts & actions**
+page.
 
 ## Extensions
 
@@ -175,4 +177,4 @@ address unless the owner limits previews to members (Access ▸ Ways in ▸ Prev
 behind the backend's `/x/<id>` routes, which the sandbox's sign-in guards.
 
 Extensions hand the editor their findings (`api.inbox.register`, shown on the Inbox) and their asks
-(`api.asks.register`, shown on Asks). The `inbox` server gives agents the findings (`findings`, `brief`).
+(`api.asks.register`, cards in Attention on the board). The `inbox` server gives agents the findings (`findings`, `brief`).

@@ -9,6 +9,8 @@ Have agents work through something that keeps arriving, such as articles, videos
 
 The oldest items go first. With several sources, the card can keep to one of them. All batches run in one chat, which a press on the card's name opens, and each starts fresh, so a list of thousands costs no more per item than a short one.
 
+Under the card are the items it takes next, as drafts. Press one to read what its agent will be given. Drafts are not yours to edit: they change when the list does. What your [automations](schedule-work.md) run next is listed there the same way.
+
 ## Questions
 
 What only you can decide waits on one card in **Attention**, while the next batches go on. **Do it** puts an item first in the next batch, even with the list switched off. **Leave** settles it.

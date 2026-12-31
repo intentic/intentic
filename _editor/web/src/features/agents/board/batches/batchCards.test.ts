@@ -27,6 +27,12 @@ const asked = [
     { id: `a`, title: `Try the new codec`, note: `It doubles the upload time. Worth it?`, at: 1, state: `ask` as const, tries: 0 },
     { id: `b`, title: `Subtitle every video`, at: 2, state: `ask` as const, tries: 0 },
 ];
+const waiting = [
+    { id: `w1`, title: `Stream the export`, group: `Talks`, detail: `Theirs runs out of memory.`, url: `https://example.com/1`, at: 3, state: `waiting` as const, tries: 0 },
+    { id: `w2`, title: `Read the locale`, at: 4, state: `waiting` as const, tries: 0 },
+    { id: `w3`, title: `Retry the webhook`, at: 5, state: `waiting` as const, tries: 0 },
+    { id: `w4`, title: `Sign the image`, at: 6, state: `waiting` as const, tries: 0 },
+];
 const found: Findings = {
     start: { kind: `nightly`, at: `02:00` },
     nextAt: NOW + 5 * 3_600_000,
@@ -58,6 +64,7 @@ jest.doMock(`../../../../client/sandbox/access/useAccess`, () => ({ useAccess: (
 const { default: BacklogCard } = await import("./BacklogCard.vue");
 const { default: BacklogAskCard } = await import("./BacklogAskCard.vue");
 const { default: FindingsCard } = await import("./FindingsCard.vue");
+const { default: ScheduledCard } = await import("./ScheduledCard.vue");
 
 const mounted = mounting();
 const mount = (component: Component, props: Record<string, unknown>): HTMLElement =>
@@ -77,6 +84,9 @@ beforeEach(() => {
     queryClient.clear();
     queryClient.setQueryData(rpcKey(`backlogs.list`), { backlogs: [list()] });
     queryClient.setQueryData(rpcKey(`backlogs.items`, { id: `videos`, state: `ask`, limit: 200 }), { items: asked, total: asked.length });
+    for (const limit of [3, 10]) {
+        queryClient.setQueryData(rpcKey(`backlogs.items`, { id: `videos`, state: `waiting`, limit }), { items: waiting.slice(0, limit), total: waiting.length });
+    }
     queryClient.setQueryData(rpcKey(`findings.list`), found);
 });
 
@@ -88,6 +98,29 @@ it(`sets the pace a press names, and opens as a row before it shows any`, async 
     await waitFor(() => expect(rpc.pace).toHaveBeenCalledWith({ id: `videos`, pace: { kind: `going` } }));
     await press(host, `Daily`);
     await waitFor(() => expect(rpc.pace).toHaveBeenLastCalledWith({ id: `videos`, pace: { kind: `daily`, at: `08:00` } }));
+});
+
+it(`lists what a list takes next as drafts to read, and none of them can be edited`, async () => {
+    const host = mount(BacklogCard, { backlog: list(), row: true, now: NOW });
+    await waitFor(() => expect(host.textContent).toContain(`Stream the export`));
+    expect(host.textContent).not.toContain(`Sign the image`);
+    await press(host, `Stream the export`);
+    await waitFor(() => expect(host.querySelector(`[data-draft-read]`)?.textContent).toContain(`Theirs runs out of memory.`));
+    expect(host.querySelector<HTMLAnchorElement>(`[data-draft-read] a`)?.href).toBe(`https://example.com/1`);
+    expect(host.querySelectorAll(`input, textarea, [contenteditable]`)).toHaveLength(0);
+    await press(host, `7 more`);
+    await waitFor(() => expect(host.textContent).toContain(`Sign the image`));
+});
+
+it(`names the runs automations have booked, the first few until it is opened`, async () => {
+    const runs = [`a`, `b`, `c`, `d`].map((id, index) => ({ id, title: `run-${id}`, words: { text: `Do ${id}.`, markdown: true }, at: NOW + (index + 1) * 600_000, checks: index === 1 }));
+    const host = mount(ScheduledCard, { runs, now: NOW });
+    expect([host.textContent?.includes(`4 scheduled runs`), host.textContent?.includes(`run-c`), host.textContent?.includes(`run-d`)]).toEqual([true, true, false]);
+    expect(host.textContent).toContain(`checks in 20m`);
+    await press(host, `run-a`);
+    await waitFor(() => expect(host.querySelector(`[data-draft-read]`)?.textContent).toContain(`Do a.`));
+    await press(host, `4 scheduled runs`);
+    await waitFor(() => expect(host.textContent).toContain(`run-d`));
 });
 
 it(`says a refused pace on the card`, async () => {

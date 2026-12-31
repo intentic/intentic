@@ -59,7 +59,7 @@ it(`takes an extension's icon only where it is one, and a section's own over it`
 
 it(`distinguishes destinations from actions even for a saved rail with old icons`, () => {
     expect(sectionIcon(`run`, `play`)).toBe(`apps`);
-    expect(sectionIcon(`asks`, `check-square`)).toBe(`asks`);
+    expect(sectionIcon(`approvals`, `check-square`)).toBe(`approvals`);
     expect(sectionIcon(`public`, `send`)).toBe(`share`);
     expect(ICONS.extensions).not.toEqual(ICONS.plug);
 });

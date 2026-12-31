@@ -14,7 +14,7 @@ export interface AttentionAskHost {
     readonly clearFilter: () => void;
     readonly inArchive: Readonly<Ref<boolean>>;
     readonly leaveArchive: () => void;
-    // The rows the Attention lane draws now: cards, runs and held wakes.
+    // The rows the Attention lane draws now: cards, runs, and what waits that is neither (held wakes, asks).
     readonly rows: () => { readonly cards: readonly FleetAgent[]; readonly runs: readonly WorkflowRun[]; readonly wakes: number };
     readonly openCard: (agent: FleetAgent) => void;
     readonly openRun: (run: WorkflowRun) => void;

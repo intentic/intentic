@@ -11,12 +11,12 @@ import { hookRequestsQuery } from "./useHookRequests";
 import { t } from "./i18n.js";
 
 // Binds the host, then registers the board (posts, actions, held automations and hook sets: edited, scheduled, looked
-// back on) and hands what it owes a person to the host's Asks page (asks.ts). Detection is unconditional (it's always in
-// More and the palette). On a host with Asks (2.82.0) the board leaves the rail and the Asks tile counts its asks; on an
-// older one it keeps its own tile, badged with what the queue owes (owed.ts).
+// back on) and hands what it owes a person to the host, which draws each as a card on the Agents board (asks.ts).
+// Detection is unconditional (it's always in More and the palette). Where the host takes asks (2.82.0) the Agents tile
+// counts them and this one wears no badge; on an older host it is badged with what the queue owes (owed.ts).
 // 2026-09-30 to 2026-10-12 the count lived in the host's Needs you inbox instead, as one ask per decision; the inbox
 // left the editor, since every other tile already badged its own wait and this one was the only place that did not.
-// Since 2026-12-19 the Asks tile replaces this one rather than sitting beside it, so the wait is still counted once.
+// From 2026-12-19 to 2026-12-31 the host drew them on an Asks page, whose tile stood in this one's place.
 
 // The queue as a person owes it, sandbox-scoped so one workspace's wait isn't read as another's. Driven by file writes
 // under the two directories; hook sets live off /work, so while the page is closed the poll alone finds them. Held
@@ -46,8 +46,8 @@ export const approvalsAttention = sandboxPoll<QueueSnapshot | undefined>({
 const queueBadge = (): ViewBadge | undefined =>
     tierAtLeast(host().sandbox.role(), `maintainer`) ? owedBadge(approvalsAttention.state.value) : undefined;
 
-// The board's presses, as an ask makes them from the Asks page: the same writes, then the badge poll re-read, since the
-// page answering is not this board and nothing else would clear what it drew. A refusal throws, and the host says it.
+// The board's presses, as an ask's card makes them: the same writes, then the badge poll re-read, since the
+// card answering is not this board and nothing else would clear what it drew. A refusal throws, and the host says it.
 const presses: AskPresses = {
     save: async (item) => {
         await host().sandbox.rpc.approvals.upsert(item);

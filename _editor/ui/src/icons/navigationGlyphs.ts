@@ -109,9 +109,4 @@ export const NAVIGATION_GLYPHS = {
         outline: `M4 3h16l2 2v14l-2 2H4l-2-2V5Z M2 8h20`,
         solid: `M10 11l6 3.5-6 3.5Z`,
     },
-    // A question in the chat tablet. The seal with a tick is reserved for approvals.
-    asks: {
-        outline: `M5 3h14l2 2v12l-2 2h-8l-5 3v-3H3V5Z M9 8.5c0-3.5 6-3.5 6-.5 0 2-3 2-3 3.5`,
-        solid: `M10.75 14h2.5v2.5h-2.5Z`,
-    },
 } satisfies Record<string, Glyph>;

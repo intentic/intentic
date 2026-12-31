@@ -1373,13 +1373,27 @@
             "leaveOut": "Pomiń: {title}",
             "leaveOutShort": "Pomiń",
             "takeBack": "Przywróć: {title}",
-            "takeBackShort": "Przywróć"
+            "takeBackShort": "Przywróć",
+            "openSource": "Otwórz u źródła",
+            "more": "Jeszcze {count}",
+            "checks": "sprawdzi {when}",
+            "scheduled": "Zaplanowane uruchomienia",
+            "scheduledCount": "{count} zaplanowane uruchomienie | {count} zaplanowane uruchomienia | {count} zaplanowanych uruchomień",
+            "openAutomations": "Otwórz Automatyzacje"
         },
         "findingsTime": {
             "title": "Agenci zaczynają znaleziska",
             "nightlyAt": "co noc o {time}",
             "nightly": "Razem, co noc",
             "atOnce": "Każde zaraz po znalezieniu"
+        },
+        "asks": {
+            "extension": "Rozszerzenie",
+            "installFirst": "Nic nie uruchamia, dopóki się nie zgodzisz",
+            "installMore": "Prosi o więcej, niż zatwierdziłeś",
+            "review": "Przejrzyj",
+            "openWhole": "Otwórz w całości",
+            "pressFailed": "To się nie udało."
         }
     },
     "app": {
@@ -12840,7 +12854,7 @@
                     "workflow": "CI",
                     "thisSetting": "To ustawienie",
                     "runs": "rusza",
-                    "waits": "czeka w Prośbach",
+                    "waits": "czeka na Twoją zgodę",
                     "never": "nigdy nie rusza",
                     "stricterWins": "Wygrywa surowsze z dwóch",
                     "here": "tutaj",
@@ -17694,6 +17708,7 @@
             "declineNote": "Coś, co agent powinien wiedzieć (opcjonalnie)",
             "declineSend": "Odmów",
             "couldNotAnswer": "Nie udało się zapisać Twojej odpowiedzi.",
+            "gone": "Na to już odpowiedziano albo nie jest to już potrzebne.",
             "answering": "Odpowiadanie: „{title}”",
             "declining": "Odmawianie: „{title}”",
             "waitsOn": {
@@ -19107,49 +19122,6 @@
         "row": {
             "pressFailed": "Agent nie wystartował.",
             "doneFailed": "To się nie udało."
-        }
-    },
-    "asks": {
-        "title": "Prośby",
-        "all": "Wszystko",
-        "filters": "Rodzaje",
-        "empty": "Nic na Ciebie nie czeka",
-        "emptyLine": "Tu trafia to, o co pytają agenci, posty czekające na zgodę i osoby proszące o dostęp.",
-        "facet": {
-            "questions": "Pytania i plany",
-            "connections": "Połączenia i sekrety",
-            "actions": "Posty i działania",
-            "queued": "Wstrzymane wywołania",
-            "people": "Ludzie i dostęp",
-            "sandbox": "Zmiany w sandboksie"
-        },
-        "group": {
-            "blocking": "Agent na tym stoi",
-            "waiting": "Czeka"
-        },
-        "badge": "{count} czeka na Twoją odpowiedź | {count} czekają na Twoją odpowiedź | {count} czeka na Twoją odpowiedź",
-        "kind": {
-            "automation": "Automatyzacja",
-            "extension": "Rozszerzenie"
-        },
-        "install": {
-            "first": "Nic nie uruchamia, dopóki się nie zgodzisz",
-            "more": "Prosi o więcej, niż zatwierdziłeś"
-        },
-        "openIn": "Otwórz {view}",
-        "review": "Przejrzyj",
-        "pressFailed": "To się nie udało.",
-        "wake": {
-            "drop": "Odrzuć",
-            "start": "Uruchom",
-            "couldNot": "Nie udało się odpowiedzieć na wstrzymaną automatyzację."
-        },
-        "access": {
-            "couldNot": "Nie udało się odrzucić prośby."
-        },
-        "standing": {
-            "exceptions": "Wyjątki od zabezpieczeń",
-            "allowed": "Na co pozwoliłeś"
         }
     },
     "processes": {

@@ -3,7 +3,7 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { IconStub } from "@intentic/ui/testing";
 import * as actualUi from "@intentic/ui";
 import { createApp, h, nextTick, ref } from "vue";
-import { queryClient } from "../../lib/queryPersistence";
+import { queryClient } from "../../../../../lib/queryPersistence";
 
 // "Open chat" on a page that is not the board. The chat is docked beside the page on a desk; a phone has no such panel,
 // and until 2026-12-26 the press moved a tab nobody could see: every ask, run and notice that names an agent was dead there.
@@ -12,13 +12,13 @@ globalThis.Element.prototype.scrollIntoView ??= (): void => {};
 const mobile = ref(true);
 const realUi = { ...actualUi };
 jest.doMock("@intentic/ui", () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile }) }));
-const { router } = await import("../../router");
-const { activeSandboxId } = await import("../../app/storage/activeSandbox");
-const { default: ChatAskChild } = await import("../chat/panel/asks/ChatAskChild.vue");
-const { draftConversation } = await import("../../models/conversations/panel/useChat-reveal");
-const { summonChat } = await import("../../models/conversations/run/summon");
-const { showById } = await import("../../models/fleet/useAgents-actions");
-const { useChat } = await import("../../models/conversations/run/useChat");
+const { router } = await import("../../../../../router");
+const { activeSandboxId } = await import("../../../../../app/storage/activeSandbox");
+const { default: ChatAskChild } = await import("../ChatAskChild.vue");
+const { draftConversation } = await import("../../../../../models/conversations/panel/useChat-reveal");
+const { summonChat } = await import("../../../../../models/conversations/run/summon");
+const { showById } = await import("../../../../../models/fleet/useAgents-actions");
+const { useChat } = await import("../../../../../models/conversations/run/useChat");
 
 activeSandboxId.value = `sbx-1`;
 const walked = jest.spyOn(router, `push`).mockImplementation(() => Promise.resolve());

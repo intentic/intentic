@@ -1373,13 +1373,27 @@
             "leaveOut": "Écarter : {title}",
             "leaveOutShort": "Écarter",
             "takeBack": "Reprendre : {title}",
-            "takeBackShort": "Reprendre"
+            "takeBackShort": "Reprendre",
+            "openSource": "Ouvrir à la source",
+            "more": "{count} de plus",
+            "checks": "vérifie {when}",
+            "scheduled": "Exécutions prévues",
+            "scheduledCount": "{count} exécution prévue | {count} exécutions prévues",
+            "openAutomations": "Ouvrir Automatisations"
         },
         "findingsTime": {
             "title": "Les agents se mettent aux trouvailles",
             "nightlyAt": "chaque nuit à {time}",
             "nightly": "Ensemble, chaque nuit",
             "atOnce": "Chacune dès qu'elle est trouvée"
+        },
+        "asks": {
+            "extension": "Extension",
+            "installFirst": "N'exécute rien tant que vous n'avez pas dit oui",
+            "installMore": "Demande plus que ce que vous avez approuvé",
+            "review": "Examiner",
+            "openWhole": "Ouvrir en entier",
+            "pressFailed": "Cela n'a pas abouti."
         }
     },
     "app": {
@@ -7775,6 +7789,7 @@
             "declineNote": "Ce que l'agent devrait savoir (facultatif)",
             "declineSend": "Refuser",
             "couldNotAnswer": "Impossible d'enregistrer votre réponse.",
+            "gone": "Une réponse a été donnée, ou ce n'est plus nécessaire.",
             "answering": "Réponse à « {title} »",
             "declining": "Refus de « {title} »",
             "waitsOn": {
@@ -13944,7 +13959,7 @@
                     "workflow": "CI",
                     "thisSetting": "Ce réglage",
                     "runs": "s’exécute",
-                    "waits": "attend dans Demandes",
+                    "waits": "attend votre oui",
                     "never": "ne s’exécute jamais",
                     "stricterWins": "Le plus strict des deux l’emporte",
                     "here": "ici",
@@ -19107,49 +19122,6 @@
         "row": {
             "pressFailed": "L'agent n'a pas démarré.",
             "doneFailed": "Cela n'a pas abouti."
-        }
-    },
-    "asks": {
-        "title": "Demandes",
-        "all": "Tout",
-        "filters": "Types",
-        "empty": "Rien ne vous attend",
-        "emptyLine": "Ce que demandent les agents, les publications qui attendent un oui et les personnes qui demandent un accès arrivent ici.",
-        "facet": {
-            "questions": "Questions et plans",
-            "connections": "Connexions et secrets",
-            "actions": "Publications et actions",
-            "queued": "Appels retenus",
-            "people": "Personnes et accès",
-            "sandbox": "Changements du sandbox"
-        },
-        "group": {
-            "blocking": "Un agent est arrêté dessus",
-            "waiting": "En attente"
-        },
-        "badge": "{count} attend votre réponse | {count} attendent votre réponse",
-        "kind": {
-            "automation": "Automatisation",
-            "extension": "Extension"
-        },
-        "install": {
-            "first": "N'exécute rien tant que vous n'avez pas dit oui",
-            "more": "Demande plus que ce que vous avez approuvé"
-        },
-        "openIn": "Ouvrir {view}",
-        "review": "Examiner",
-        "pressFailed": "Cela n'a pas abouti.",
-        "wake": {
-            "drop": "Abandonner",
-            "start": "Lancer",
-            "couldNot": "Impossible de répondre à l'automatisation retenue."
-        },
-        "access": {
-            "couldNot": "Impossible d'écarter la demande."
-        },
-        "standing": {
-            "exceptions": "Exceptions des garde-fous",
-            "allowed": "Ce que vous avez autorisé"
         }
     },
     "processes": {

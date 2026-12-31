@@ -62,7 +62,7 @@ const keysOfPage = (link: Pick<PageLink, `page` | `query`>): AddressKeys | undef
         : PAGE_KEYS[link.page];
 
 // The view whose tile stands for another's page (a source's board is the Inbox's), handed in by the shell, since what the
-// Inbox and Asks hold is a feature's to know (shell/rail/tileShows.ts).
+// Inbox holds is a feature's to know (shell/rail/tileShows.ts).
 // allow(module-state): the app's one rule for it, as the shell hands it in
 const areaOf = shallowRef<(view: string) => string | undefined>(() => undefined);
 
@@ -77,7 +77,7 @@ export const areasFrom = (rule: (view: string) => string | undefined): void => {
  */
 const doorsOf = (link: Pick<PageLink, `page` | `params`>): readonly string[] => {
     const { page: name, params } = link;
-    if (name === `agent` || name === `agentPage`) {
+    if (name === `agent` || name === `agentPage` || name === `need`) {
         return [`agents`];
     }
     // Devices is a filter of the Connections page with an address of its own, and the rail has one door for both.

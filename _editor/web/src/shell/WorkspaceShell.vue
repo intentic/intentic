@@ -2,6 +2,7 @@
 import { loadChunk, useDevice } from "@intentic/ui";
 import { computed, defineAsyncComponent, onMounted, onUnmounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { trackAsks } from "../features/asks/useBoardAsks";
 import { watchAgentsScope } from "../models/fleet/board/agentsTile";
 import { useExtensionHost } from "../extension-host/useExtensionHost";
 import { useMainWindow } from "../workbench/window/mainWindow";
@@ -84,6 +85,7 @@ watch(activeSandboxId, announceBrowserSandbox, { immediate: true });
 useBrowserBar();
 // The agents tile's inputs and a placed-elsewhere chat's read marker; shared so both chromes need only one watch.
 watchAgentsScope();
+trackAsks();
 const addsOnHome = useAddsOnHome();
 // The chunk this window's "Add sandbox" will need: Home's run on a desktop, the shell's dialog where there is no Home.
 const loadAddSandbox = async (): Promise<void> => {

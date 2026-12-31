@@ -21,11 +21,11 @@ while hands-off (**Accept** for Land, **Back up** for Push). The table is in
 | **Messages** | the sandbox's contacts and a thread with each (**Contacts**, its **Public card**) |
 | **Apps** (`/ext/run`) | every app the repositories declare and every server the sandbox runs, one icon each at the top; an icon's card has Run for each machine it can run on, and Stop, Preview, Screen, Share, its address, ports and log where it is up. Under them, the programs installed in the sandbox and on each computer |
 | **Inbox** (`/ext/inbox`) | problems found in the work, below |
-| **Asks** (`/ext/asks`) | everything waiting on a person's answer, below |
 | **Automations**, **Workflows** | what starts by itself (`automations-and-extensions.md`). Workflows is an extension that designs chains of steps |
+| **Posts & actions** (`/ext/approvals`) | what agents prepared for the owner's yes: edit, schedule, look back (`automations-and-extensions.md`) |
 | Acceptance, Deployments, Documentation | extensions, there once installed |
 
-A tile that only signals (Messages, Apps, Inbox, Asks and the extensions') waits behind **More** until it has
+A tile that only signals (Messages, Apps, Inbox and the extensions') waits behind **More** until it has
 something to show. At the rail's foot: the **Connections** door, the terminal (developers) and **Browsers**: the agents'
 browser windows, the sandbox's desktop and an app's preview, as tabs. The status bar at the foot of the desktop window
 shows only what is live (Browsers, an open port, a VPN), each chip opening its page. The command palette reaches every
@@ -98,6 +98,14 @@ applies a conversation's work to the main tree. A conflict card names the paths.
 Appearance, desktop only), the header carries CPU, memory and disk meters, and a line naming the resource worst off
 once one nears a limit. Each card shows its own share.
 
+**Attention** holds everything waiting on a person's answer: each agent stopped on a question, a plan, a permission or a
+need (its card's press opens it), held automation wakes, a long list's questions on one card, and, answered on cards of
+their own, what an agent prepared for a yes (a post, an action, a hook set), people asking for access and extensions
+waiting to be let in. The Agents tile counts them. There is no separate page of asks: `/ext/asks` opens the board.
+
+**Active** ends with **Up next**: messages with a time, tonight's findings, each long list (`backlogs`) and the runs
+automations have booked. The next few of each stand there as drafts nobody edits, and one opens to what its agent is given.
+
 ## Inbox
 
 Every problem found in the work as one list, the owner's move first, then what an agent is on, then what waits on
@@ -105,8 +113,8 @@ others: users' and other sandboxes' bug reports (the issues extension), the repo
 requests, failing CI, what PostHog measured. A side rail picks one source. Each row names the agent on it, offers
 **Fix with agent** (or Review, or Investigate), and opens its source's own board on it: **Issues & PRs**, **Product
 health**, **Issues**, or a failed run's graph in **Pipelines** (CI runs with rerun, cancel and Fix, and main's fix
-agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. Asks are not listed there. A row
-still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
+agent above them, `checks-and-ci.md`). Those boards have no rail tile of their own. What waits on a person's
+answer is on the Agents board, not there. A row still there after an agent was on it says why under it: the step it left the owner, which **Have agent do it** (a
 maintainer's yes to that step alone) has an agent take, or its reason. One whose fix is in, or that an agent found
 nothing left to do on, waits under **Waiting to clear** until the day it should be gone, then is the owner's again. A
 source also presses its own Fix or Review on a fresh finding nobody was ever on, once, while its job is on a rung of
@@ -115,18 +123,9 @@ issue or pull request, a fork's pull request's run, or a PostHog Inbox report, a
 agent reads the same findings with the `inbox` server's `findings` and `brief` tools, loaded by `mcp__reach__inbox`
 where they start held back.
 
-## Asks
+## Alerts
 
-Everything waiting on a person's answer across conversations, answered in place: open needs (a connection, a secret,
-a tool, a grant, a queued call), turns parked on a plan, a question or a permission, held automation wakes, people
-asking for access, extensions waiting for their yes, and posts, actions and hook sets an agent prepared. Filters:
-Questions & plans, Connections & secrets, Posts & actions, Queued calls, People & access, Sandbox changes. What an
-agent is stopped on leads. A plan or question opens its chat beside the page. Its tile counts only what no other tile
-counts (a conversation's waits are counted on Agents). Its top opens the **Posts & actions** board (edit, schedule,
-history of what was approved), Guardrails' exceptions and Access ▸ Allowed. Extensions hand their asks to it.
-
-An **alert** is not on this page. It is a card on every page, with a sound and a countdown, for something worth
-answering only in the next minutes: it offers replies to send with one press and says what happens if nobody answers.
+An **alert** is a card on every page, with a sound and a countdown, for something worth answering only in the next minutes: it offers replies to send with one press and says what happens if nobody answers.
 Alt+Shift+A (Ctrl+Alt+A on a Mac) goes to it. Its sound is under Settings ▸ Notifications & voice.
 
 ## Connections

@@ -1,5 +1,5 @@
-<!-- Tonight's agents (sandbox-contract schemas/findings.ts): what was found through the day, one line each, with a press that
-     leaves one out, and when they start. Up next, a row that opens. -->
+<!-- Tonight's agents (sandbox-contract schemas/findings.ts): what was found through the day, a draft each, with a press that
+     leaves one out, and when they start. Up next, a row that opens to all of them. -->
 <script setup lang="ts">
 import type { Findings, FindingsStart } from "@intentic/sandbox-contract/schemas/findings";
 import { Button, Icon, ui } from "@intentic/ui";
@@ -8,10 +8,12 @@ import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
+import { DRAFTS_AT_REST, findingDraft } from "../../../../models/fleet/batches/upcoming";
 import { leaveFinding, startFindingsNow, timeFindings } from "../../../../models/fleet/batches/useFindings";
 import FindingsTime from "../../../../parts/fleet/FindingsTime.vue";
 import type { CardFit } from "../view/boardGrid";
 import BatchHead from "./BatchHead.vue";
+import DraftList from "./DraftList.vue";
 import { useStandingWords } from "./standingWords";
 
 const { findings, fit = `full`, now } = defineProps<{ findings: Findings; fit?: CardFit; now: number }>();
@@ -31,6 +33,11 @@ const words = computed(() => {
     return findings.nextAt === undefined ? t(`agents.batches.soon`) : goesAt(findings.nextAt, now);
 });
 
+// At rest only what does start: one left out is a line among them once the row is open, where it can be taken back in.
+const listed = computed(() => (opened.value ? findings.waiting : findings.waiting.filter(({ left }) => !left).slice(0, DRAFTS_AT_REST)));
+const drafts = computed(() => listed.value.map((one) => ({ ...findingDraft(one), out: one.left, end: formatAge(one.since) })));
+const unlisted = computed(() => (opened.value ? 0 : findings.waiting.length - listed.value.length));
+
 const refused = ref<string | undefined>(undefined);
 const press = async (done: Promise<void>): Promise<void> => {
     refused.value = undefined;
@@ -46,34 +53,22 @@ const time = (start: FindingsStart): Promise<void> => press(timeFindings(start))
 <template>
     <div class="flex w-full min-w-0 flex-col text-left" data-fit-unit role="group" :aria-label="t(`agents.batches.findings`)">
         <BatchHead v-model:open="opened" icon="moon" :title="t(`agents.batches.findingsCount`, { count: starting }, starting)" :words="words" :folds="whole" :fit="fit" />
-        <div v-if="whole && opened" class="flex min-w-0 flex-col gap-2 px-3 pb-3 pl-10">
-            <ul class="flex flex-col">
-                <li v-for="one in findings.waiting" :key="one.id" class="flex min-w-0 items-center gap-2 text-xs" :class="one.left ? `text-subtle` : `text-content`">
-                    <component
-                        :is="one.url === undefined ? `span` : `a`"
-                        :href="one.url"
-                        :target="one.url === undefined ? undefined : `_blank`"
-                        rel="noreferrer"
-                        class="min-w-0 flex-1 truncate py-1"
-                        :class="[one.left ? `line-through` : ``, one.url === undefined ? `` : `underline-offset-2 hover:underline`]"
-                        v-tooltip.top="one.title"
-                        >{{ one.title }}</component
-                    >
-                    <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ formatAge(one.since) }}</span>
+        <div v-if="whole && (opened || drafts.length > 0)" class="flex min-w-0 flex-col gap-2 pb-2 pl-10 pr-3">
+            <DraftList :drafts="drafts" :more="unlisted" @more="opened = true">
+                <template v-if="sets && opened" #end="{ draft: { id, title, out } }">
                     <button
-                        v-if="sets"
                         type="button"
                         :class="ui.iconButton({ size: `xs` }, `shrink-0`)"
-                        :aria-label="one.left ? t(`agents.batches.takeBack`, { title: one.title }) : t(`agents.batches.leaveOut`, { title: one.title })"
-                        v-tooltip.top="one.left ? t(`agents.batches.takeBackShort`) : t(`agents.batches.leaveOutShort`)"
-                        @click="press(leaveFinding(one.id, !one.left))"
+                        :aria-label="out ? t(`agents.batches.takeBack`, { title }) : t(`agents.batches.leaveOut`, { title })"
+                        v-tooltip.top="out ? t(`agents.batches.takeBackShort`) : t(`agents.batches.leaveOutShort`)"
+                        @click="press(leaveFinding(id, !out))"
                     >
-                        <Icon :name="one.left ? `undo` : `times`" class="text-2xs" />
+                        <Icon :name="out ? `undo` : `times`" class="text-2xs" />
                     </button>
-                </li>
-            </ul>
+                </template>
+            </DraftList>
             <p v-if="refused !== undefined" class="select-text text-2xs text-warning" role="alert">{{ refused }}</p>
-            <div v-if="sets" class="-ml-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div v-if="sets && opened" class="-ml-1.5 flex flex-wrap items-center justify-between gap-2">
                 <FindingsTime :start="findings.start" @set="time" />
                 <Button v-if="starting > 0" size="small" tier="boring" thumb @click="press(startFindingsNow())">{{ t(`agents.batches.startNow`) }}</Button>
             </div>

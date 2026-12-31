@@ -78,6 +78,7 @@ import { useBoardLaunches } from "./view/boardLaunches";
 import { useAttentionAsk } from "./view/attentionAsk";
 import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
+import { useBoardAsks } from "../../asks/useBoardAsks";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { LANE_ORDER, type LaneGroup } from "./view/laneGroups";
@@ -136,7 +137,8 @@ const { user } = useAuth();
 // How much of the archive is other people's, for the one press that deletes all of it (the purge confirm below).
 const othersArchived = computed(() => foreignShare(archived.value, user.value?.email, presenceOthers.value));
 const { sharedAccess } = useSandboxSharedAccess();
-const batches = useBoardBatches(computed(() => view.value.archive || filtering.value));
+const asks = useBoardAsks({ archive: () => view.value.archive, filter });
+const batches = useBoardBatches(computed(() => view.value.archive || filtering.value), asks);
 const scope = useBoardScope({ agents, runs: workflows.runs, batchChats: batches.chats, roles, me: computed(() => user.value?.email), sharedAccess });
 const { ownerOptions, ownerScope, projectHidden, attentionElsewhere } = scope;
 const ring = useCardRing({ mobile, strip: chatStrip, wide: chatWide, runs: workflows.runs });
@@ -160,7 +162,7 @@ const { connection, activeSandboxId } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: computed(() => batches.asking.value.length), routineTitle });
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting, next: batches.next, asking: batches.asked, routineTitle });
 const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;
@@ -313,7 +315,7 @@ useAttentionAsk({
     inArchive: computed(() => view.value.archive),
     leaveArchive: toggleArchive,
     // Not the drafts at the lane's foot, which nobody is waiting on.
-    rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length + batches.asking.value.length }),
+    rows: () => ({ cards: cardsFor(`attention`).filter((agent) => agent.status !== `draft`), runs: runsFor(`attention`), wakes: held.value.length + batches.asked.value }),
     openCard: (agent) => focusAgent(agent),
     openRun,
 });
@@ -669,7 +671,7 @@ onMounted(() => markHinted(`board`, `visited`));
                         class="relative flex flex-col gap-6 pb-2.5"
                     >
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
-                            <template #beside><LaneBatches :part="lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" @open="openBatches" /></template>
+                            <template #beside><LaneBatches :part="lane.key === `attention` ? `asking` : `waiting`" :batches="batches" :fit="fit" v-bind="marked" @open="openBatches" /></template>
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"

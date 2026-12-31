@@ -6,7 +6,7 @@ import { messages, t } from "../i18n";
 import { manifest } from "../manifest";
 import { owedBadge } from "./owed";
 
-// What the queue hands the host's Asks page: one ask per decision the badge counts, each with the presses the board
+// What the queue hands the host to draw on the Agents board: one ask per decision the badge counts, each with the presses the board
 // itself makes, listed under the filter a person looks for it in.
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);

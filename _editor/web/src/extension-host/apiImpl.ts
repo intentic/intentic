@@ -339,7 +339,7 @@ export const createExtensionApi = (
             },
         },
         sideViews: sideViewsApi(extensionId, contributes, track),
-        // The Inbox of findings (2.81.0) and the Asks page (2.82.0), each taking sources that name a declared view.
+        // The Inbox of findings (2.81.0) and the asks the board draws (2.82.0), each taking sources that name a declared view.
         ...pageSourcesApi(extensionId, declaredViews, track),
         commands: {
             register: (command, handler) => {

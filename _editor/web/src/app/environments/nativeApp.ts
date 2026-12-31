@@ -65,7 +65,7 @@ export const nativeLookOf = lookName;
 
 /** A place a view adds to the open sandbox, as the app's More lists it (shell/rail/phone/nativeSections.ts). */
 export interface NativeSection {
-    /** Its page below the frame, `/ext/asks`: the app adds the sandbox, as to every page it opens. */
+    /** Its page below the frame, `/ext/inbox`: the app adds the sandbox, as to every page it opens. */
     readonly path: string;
     readonly label: string;
     /** Its icon's drawing, paths on a 24-unit box: the app has no copy of the icon an extension names. */

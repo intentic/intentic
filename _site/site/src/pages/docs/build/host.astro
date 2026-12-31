@@ -911,9 +911,9 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
             <tr>
                 <td><code>asks?.<wbr>register(<wbr>source)</code></td>
                 <td>
-                    Hands the Asks page what waits on a person's yes, each ask with a <code>facet</code>, <code>kind</code>, <code>title</code>{" "}
-                    and up to three <code>actions</code> answered in place. <code>source</code>: <code>view</code> (which leaves the rail for the
-                    Asks tile), <code>asks()</code> (each counted on the Asks tile), <code>open(<wbr>id)</code>, <code>warm?()</code>. Optional:
+                    Hands the Agents board what waits on a person's yes, a card each in its Attention lane, each ask with a <code>facet</code>, <code>kind</code>, <code>title</code>{" "}
+                    and up to three <code>actions</code> answered in place. <code>source</code>: <code>view</code> (one of
+                    your views), <code>asks()</code> (each counted on the Agents tile), <code>open(<wbr>id)</code>. Optional:
                     absent on older hosts. Since 2.82.0.
                 </td>
             </tr>

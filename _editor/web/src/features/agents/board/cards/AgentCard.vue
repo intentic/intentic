@@ -27,7 +27,7 @@ import CardRing from "./face/CardRing.vue";
 import CardTitle from "./face/CardTitle.vue";
 import CardTouchPresses from "./face/CardTouchPresses.vue";
 import CardStanding from "./face/CardStanding.vue";
-import CardAsk from "./face/CardAsk.vue";
+import CardAsk from "../../../../parts/fleet/CardAsk.vue";
 import CardCouldDo from "./face/CardCouldDo.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";

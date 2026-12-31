@@ -51,11 +51,6 @@ it(`keeps a tile's pin by its page, so a pin made inside the sandbox holds in Ho
     expect(JSON.parse(localStorage.getItem(KEY) ?? `[]`)).toEqual([`/devices`]);
 });
 
-it(`keeps a pin on the Approvals tile as a pin on Asks, the tile that took its place`, () => {
-    localStorage.setItem(KEY, JSON.stringify([`/ext/approvals`]));
-    expect([...useRailPins().pinned.value]).toEqual([`/ext/asks`]);
-});
-
 // (2026-12-23) Kept for the whole browser until then: a second account signing in saw, and changed, the first one's rail.
 it(`are the signed-in account's own, and still there when it signs in again`, () => {
     localStorage.setItem(KEY, JSON.stringify([`/devices`]));

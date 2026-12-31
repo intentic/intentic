@@ -18,6 +18,8 @@ export const SANDBOX_PAGES = {
     agent: `agents/:id`,
     /** One page an agent showed in its conversation, alone on the screen. */
     agentPage: `agents/:id/pages/:page`,
+    /** One thing an agent needs of a person, answered alone on the screen: what the Android app opens for one it cannot draw. */
+    need: `needs/:need`,
     /** The file tree and the open file, whose path is the rest of the address. */
     workspace: `workspace/:path(.*)*`,
     /** Everything live the sandbox shows (its browser windows, its apps, its desktop), the tab in front named. */
@@ -94,6 +96,7 @@ export const page = {
     agents: (extras?: LinkExtras) => link(`agents`, {}, extras),
     agent: (id: string, extras?: LinkExtras) => link(`agent`, { id }, extras),
     agentPage: (id: string, pageId: string, extras?: LinkExtras) => link(`agentPage`, { id, page: pageId }, extras),
+    need: (id: string, extras?: LinkExtras) => link(`need`, { need: id }, extras),
     /** A file or folder by its path in the workspace, or the workspace with nothing open. */
     workspace: (path?: string, extras?: LinkExtras) => link(`workspace`, { path }, extras),
     browsers: (tab?: string, extras?: LinkExtras) => link(`browsers`, { tab }, extras),

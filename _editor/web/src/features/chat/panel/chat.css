@@ -1444,14 +1444,6 @@ button.chat-arrival-line:focus-visible {
         translate: 0 var(--motion-rise);
     }
 }
-/* On a page that lists them (AsksView) each stands a hair under the last. They were there all along: a hundred rising together are a hundred layers and a restyle of each on
-   every frame of it. One opened there still rises, as it does over the composer. */
-.chat-dock-listed .chat-dock-row {
-    margin-top: calc(var(--spacing) * 0.75);
-}
-.chat-dock-listed .chat-dock-row:not([data-ask-body]) {
-    transition: none;
-}
 .chat-dock-row[data-dock-tone="ask"] {
     --chat-dock-fill: color-mix(in oklab, var(--color-primary-500) 8%, var(--color-card));
 }

@@ -1,13 +1,12 @@
 import type { HostQuery, ViewAskAction } from "../api.js";
 import type { Disposable } from "../disposable.js";
 
-/* ONE PLACE FOR WHAT WAITS ON A PERSON (2.82.0). Every pending ask in the sandbox, drawn by the host as one rail
-   destination, Asks: what turns are parked on in their chats, what agents need to work (a connection, a secret, a tool),
-   the calls the guardrails queued, people asking for access, and whatever an extension prepared and may not do unasked
-   (a post, an action, a hook set). Each is answered where it is listed. An ask waits for a person's yes; a problem found
-   in the work is a finding, and findings are the Inbox's (inbox.ts), never drawn here. */
+/* ONE PLACE FOR WHAT WAITS ON A PERSON (2.82.0): the Attention lane of the Agents board. What an extension prepared and
+   may not do unasked (a post, an action, a hook set) is a card there, beside the agents that stand still on somebody, and
+   is answered there. Until 2026-12-31 the host drew a page of its own for them, Asks. An ask waits for a person's yes; a
+   problem found in the work is a finding, and findings are the Inbox's (inbox.ts), never drawn here. */
 
-// Which filter an ask is listed under on the Asks page. `questions`: a turn parked in its chat (a plan, a question, a
+// What sort of decision an ask is, which the Asks page filtered by; the board draws every sort alike. `questions`: a turn parked in its chat (a plan, a question, a
 // permission); `connections`: what an agent needs to reach something (a connection, a secret, a credential, a role);
 // `actions`: something prepared to be done in the world (a post, an action, an automation's run); `queued`: a call the
 // guardrails held; `people`: a person or another sandbox asking; `sandbox`: a change to the sandbox itself (a tool in
@@ -16,7 +15,7 @@ export type AskFacet = "questions" | "connections" | "actions" | "queued" | "peo
 
 // One thing a person owes this extension a decision on, in the host's one ask grammar. Plain values but the presses.
 export interface Ask {
-    // Unique within its source, stable for as long as the ask stands: the page keeps its selection by it.
+    // Unique within its source, stable for as long as the ask stands: a card stays open, and its press held, by it.
     readonly id: string;
     readonly facet: AskFacet;
     // What kind of thing it is, in a word or two ("Post", "Hooks"): said before its title.
@@ -45,15 +44,15 @@ export interface Ask {
 // A source of asks: one extension's decisions, and its own view as where they are handled in depth (edited, scheduled,
 // looked back on).
 export interface AskSource {
-    // The id of one of this extension's own `contributes.views`: the view `open` shows, which leaves the rail for the
-    // Asks tile, and is still opened by its address.
+    // The id of one of this extension's own `contributes.views`: the view `open` shows.
     readonly view: string;
     // Read inside the host's computed, as a view's badge is: cheap, pure, reading module state a poll keeps. Every ask
-    // here is counted on the Asks tile: nothing else counts it once its view leaves the rail.
+    // here is counted on the Agents tile, so a badge of the view's own would count it twice.
     readonly asks: () => readonly Ask[];
     // Opens one ask where it is handled in depth: its own view on it.
     readonly open: (id: string) => void;
-    // The reads the Asks page wants warm, as a view's `warm`.
+    // The reads the Asks page wanted warm. The board draws an ask from what `asks` answers, so nothing reads this since
+    // 2026-12-31: give the view its own `warm`.
     readonly warm?: (() => readonly HostQuery[]) | undefined;
 }
 

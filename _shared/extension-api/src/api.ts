@@ -532,7 +532,7 @@ export interface IntenticApi {
     readonly autosave: import("./session/autosave.js").AutosaveApi; // Saves the host holds and sends, per record (autosave.ts, 2.76.0).
     readonly notify: import("./session/notify.js").NotifyApi; // The app's receipts, for an outcome no open view can say (notify.ts, 2.76.0).
     readonly inbox?: import("./session/inbox.js").InboxApi; // One Inbox of findings across sources (inbox.ts, 2.81.0); absent on an older host.
-    readonly asks?: import("./session/asks.js").AsksApi; // One Asks page of what waits on a person (asks.ts, 2.82.0); absent on an older host.
+    readonly asks?: import("./session/asks.js").AsksApi; // What waits on a person, as cards of the Agents board (asks.ts, 2.82.0); absent on an older host.
     // The app's pages, one constructor each, as the editor names them (`links.capabilities()`, `links.agent(id)`,
     // `links.extension("pipelines", undefined, { query: { repo } })`): what `navigate` and `href` take. A link names the
     // page, not its address, so the host draws it in the frame and the sandbox the reader is in, and a page the editor

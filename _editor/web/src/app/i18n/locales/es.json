@@ -1373,13 +1373,27 @@
             "leaveOut": "Dejar fuera: {title}",
             "leaveOutShort": "Dejar fuera",
             "takeBack": "Volver a incluir: {title}",
-            "takeBackShort": "Volver a incluir"
+            "takeBackShort": "Volver a incluir",
+            "openSource": "Abrir en su origen",
+            "more": "{count} más",
+            "checks": "comprueba {when}",
+            "scheduled": "Ejecuciones programadas",
+            "scheduledCount": "{count} ejecución programada | {count} ejecuciones programadas",
+            "openAutomations": "Abrir Automatizaciones"
         },
         "findingsTime": {
             "title": "Los agentes empiezan con los hallazgos",
             "nightlyAt": "cada noche a las {time}",
             "nightly": "Juntos, cada noche",
             "atOnce": "Cada uno al encontrarse"
+        },
+        "asks": {
+            "extension": "Extensión",
+            "installFirst": "No ejecuta nada hasta que digas que sí",
+            "installMore": "Pide más de lo que aprobaste",
+            "review": "Revisar",
+            "openWhole": "Abrir completo",
+            "pressFailed": "No se pudo completar."
         }
     },
     "app": {
@@ -7775,6 +7789,7 @@
             "declineNote": "Algo que el agente deba saber (opcional)",
             "declineSend": "Rechazar",
             "couldNotAnswer": "No se pudo registrar tu respuesta.",
+            "gone": "Esto ya se respondió o ya no hace falta.",
             "answering": "Respondiendo a «{title}»",
             "declining": "Rechazando «{title}»",
             "waitsOn": {
@@ -13944,7 +13959,7 @@
                     "workflow": "CI",
                     "thisSetting": "Este ajuste",
                     "runs": "se ejecuta",
-                    "waits": "espera en Peticiones",
+                    "waits": "espera tu sí",
                     "never": "nunca se ejecuta",
                     "stricterWins": "Gana el más estricto de los dos",
                     "here": "aquí",
@@ -19107,49 +19122,6 @@
         "row": {
             "pressFailed": "El agente no arrancó.",
             "doneFailed": "No se pudo completar."
-        }
-    },
-    "asks": {
-        "title": "Peticiones",
-        "all": "Todo",
-        "filters": "Tipos",
-        "empty": "Nada te espera",
-        "emptyLine": "Aquí llega lo que preguntan los agentes, las publicaciones que esperan un sí y las personas que piden acceso.",
-        "facet": {
-            "questions": "Preguntas y planes",
-            "connections": "Conexiones y secretos",
-            "actions": "Publicaciones y acciones",
-            "queued": "Llamadas retenidas",
-            "people": "Personas y acceso",
-            "sandbox": "Cambios en el sandbox"
-        },
-        "group": {
-            "blocking": "Un agente está parado por esto",
-            "waiting": "En espera"
-        },
-        "badge": "{count} espera tu respuesta | {count} esperan tu respuesta",
-        "kind": {
-            "automation": "Automatización",
-            "extension": "Extensión"
-        },
-        "install": {
-            "first": "No ejecuta nada hasta que digas que sí",
-            "more": "Pide más de lo que aprobaste"
-        },
-        "openIn": "Abrir {view}",
-        "review": "Revisar",
-        "pressFailed": "No se pudo completar.",
-        "wake": {
-            "drop": "Descartar",
-            "start": "Iniciar",
-            "couldNot": "No se pudo responder a la automatización retenida."
-        },
-        "access": {
-            "couldNot": "No se pudo descartar la solicitud."
-        },
-        "standing": {
-            "exceptions": "Excepciones de las salvaguardas",
-            "allowed": "Lo que has permitido"
         }
     },
     "processes": {

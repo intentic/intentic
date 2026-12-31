@@ -202,8 +202,11 @@ export const createBacklogs = ({ store, logger, zone, run, busy, open, now = Dat
             }
             const ledger = await store.ledger(id);
             const wanted = ({ state: is, group: from }: BacklogItem): boolean => (state === undefined || is === state) && (group === undefined || from === group);
-            // The line whatever the pace keeps it to, then what is settled, newest first.
-            const line = inLine(backlog, { items: ledger.items, pace: { kind: "off" } });
+            // What the pace reaches, in the order its batches take it, so the first few are what comes next; then the rest of
+            // the line, which a pace kept to one source or month leaves out; then what is settled, newest first.
+            const next = inLine(backlog, ledger);
+            const taken = new Set(next.map((item) => item.id));
+            const line = [...next, ...inLine(backlog, { items: ledger.items, pace: { kind: "off" } }).filter((item) => !taken.has(item.id))];
             const rest = ledger.items.filter((item) => item.state !== "waiting");
             const now_ = rest.filter((item) => !isSettled(item));
             const past = rest.filter(isSettled).toSorted((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0));

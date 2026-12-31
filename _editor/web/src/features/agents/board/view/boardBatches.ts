@@ -7,17 +7,26 @@ import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { onBoard, standingOf, underWay } from "../../../../models/fleet/batches/backlogStanding";
 import { useBacklogs } from "../../../../models/fleet/batches/useBacklogs";
 import { useFindings } from "../../../../models/fleet/batches/useFindings";
+import type { ScheduledRun } from "../../../../models/fleet/batches/upcoming";
+import { useScheduledRuns } from "../../../../models/fleet/batches/useScheduledRuns";
+import type { BoardAsk } from "../../../asks/boardAsks";
 import type { BesideCards } from "./laneGroups";
 
 // THE WORK THE SANDBOX DOES IN BATCHES, as the board's lanes draw it (2026-12-30): a list with a batch under way leads Active,
 // one waiting for its hour stands up next with tonight's findings, and what a list's agent asks is one card in Attention. An
-// owner with a long list used to meet it as one agent card a question, or not at all.
+// owner with a long list used to meet it as one agent card a question, or not at all. The runs automations have booked stand
+// up next too (2026-12-31): the board is where all work is seen, begun or not. So is whatever waits on a person and is no chat's
+// (features/asks/boardAsks.ts), which had a page of its own until then.
 
 export interface BoardBatches {
+    readonly asks: Readonly<Ref<readonly BoardAsk[]>>;
     readonly asking: Readonly<Ref<readonly BacklogSummary[]>>;
     readonly running: Readonly<Ref<readonly BacklogSummary[]>>;
     readonly waiting: Readonly<Ref<readonly BacklogSummary[]>>;
     readonly findings: Readonly<Ref<Findings | undefined>>;
+    readonly scheduled: Readonly<Ref<readonly ScheduledRun[]>>;
+    /** The cards Attention holds under its agents': the asks, and one a list that asks. */
+    readonly asked: Readonly<Ref<number>>;
     /** The rows Up next holds beside its cards. */
     readonly next: Readonly<Ref<BesideCards>>;
     readonly rowsIn: (lane: FleetLane) => number;
@@ -26,23 +35,26 @@ export interface BoardBatches {
     readonly now: Readonly<Ref<number>>;
 }
 
-/** `quiet`: the board shows a query's matches or the archive, neither of which is any of this. */
-export const useBoardBatches = (quiet: Readonly<Ref<boolean>>): BoardBatches => {
+/** `quiet`: the board shows a query's matches or the archive, neither of which is any of this. `asks` come narrowed to either. */
+export const useBoardBatches = (quiet: Readonly<Ref<boolean>>, asks: Readonly<Ref<readonly BoardAsk[]>>): BoardBatches => {
     const { backlogs } = useBacklogs();
     const { findings: found } = useFindings();
+    const { scheduled: booked } = useScheduledRuns();
     // At the grain the times are written in.
-    const now = useNow(() => backlogs.value.length > 0 || (found.value?.waiting.length ?? 0) > 0, 30_000);
+    const now = useNow(() => backlogs.value.length > 0 || (found.value?.waiting.length ?? 0) > 0 || booked.value.length > 0, 30_000);
     const drawn = computed(() => (quiet.value ? [] : backlogs.value.filter(onBoard)));
     const isUnderWay = (backlog: BacklogSummary): boolean => underWay(standingOf(backlog, sandboxNow(now.value)));
     const running = computed(() => drawn.value.filter(isUnderWay));
     const waiting = computed(() => drawn.value.filter((backlog) => !isUnderWay(backlog)));
     const asking = computed(() => (quiet.value ? [] : backlogs.value.filter(({ counts }) => counts.ask > 0)));
+    const asked = computed(() => asks.value.length + asking.value.length);
     const findings = computed(() => (quiet.value || (found.value?.waiting.length ?? 0) === 0 ? undefined : found.value));
+    const scheduled = computed(() => (quiet.value ? [] : booked.value));
     const next = computed((): BesideCards => {
-        const moments = [...waiting.value.map(({ nextAt }) => nextAt), findings.value?.nextAt].filter((at) => at !== undefined);
-        return { count: waiting.value.length + (findings.value === undefined ? 0 : 1), goesAt: Math.min(Number.POSITIVE_INFINITY, ...moments) };
+        const moments = [...waiting.value.map(({ nextAt }) => nextAt), findings.value?.nextAt, scheduled.value[0]?.at].filter((at) => at !== undefined);
+        return { count: waiting.value.length + (findings.value === undefined ? 0 : 1) + (scheduled.value.length === 0 ? 0 : 1), goesAt: Math.min(Number.POSITIVE_INFINITY, ...moments) };
     });
-    const rowsIn = (lane: FleetLane): number => (lane === `attention` ? asking.value.length : lane === `active` ? running.value.length + next.value.count : 0);
+    const rowsIn = (lane: FleetLane): number => (lane === `attention` ? asked.value : lane === `active` ? running.value.length + next.value.count : 0);
     const chats = computed(() => new Set(running.value.flatMap(({ conversationId }) => conversationId ?? [])));
-    return { asking, running, waiting, findings, next, rowsIn, chats, now };
+    return { asks, asking, running, waiting, findings, scheduled, asked, next, rowsIn, chats, now };
 };

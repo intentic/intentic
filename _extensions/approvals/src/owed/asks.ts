@@ -8,13 +8,14 @@ import { destinationOf, postOpening, refusedLength } from "../postText";
 import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
-// What this queue asks of a person, item by item, for the host's Asks page (api.asks, 2.82.0): a proposal owing a yes, a
+// What this queue asks of a person, item by item, for the host to draw on its Agents board (api.asks, 2.82.0): a proposal owing a yes, a
 // failure nobody is on the cause of, a run stopped on something only they can clear, a hook set owing a yes or a no, and a record that could not be read. Exactly what the tile's
-// badge counted (owed.ts), so the Asks tile's number and its list agree. Only the decision travels there; editing,
+// badge counted (owed.ts), so the number on the Agents tile and the cards agree. Only the decision travels there; editing,
 // scheduling, rejecting and the history stay on this extension's board, which each ask opens. Held wakes are not here:
 // the host lists those itself, as it does every automation waiting on a person.
 // 2026-09-30 to 2026-10-12 the same asks went to the host's Needs you inbox (ViewRegistration.asks); the inbox left,
-// and since 2026-12-19 the one Asks page draws them instead, with this board as where each is handled in depth.
+// and the host's own surface for asks draws them instead (an Asks page until 2026-12-31, the board since), with this
+// board as where each is handled in depth.
 // Pure: the presses are handed in, so the rules can be tested without a host.
 
 export interface AskPresses {

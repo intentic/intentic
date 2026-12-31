@@ -6,7 +6,7 @@ import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { optimisticUpdate, restoreRows } from "../../../lib/optimistic";
 import { queryClient } from "../../../lib/queryPersistence";
-import { pushedKeys, rpcKey } from "../../../lib/queryKeys";
+import { keepWithinSandbox, pushedKeys, rpcKey } from "../../../lib/queryKeys";
 import { backlogsAsking } from "./backlogsAsking";
 
 // The lists worked through in batches (sandbox-contract schemas/backlogs.ts), as the board draws them and sets their pace.
@@ -46,6 +46,13 @@ export const answerBacklog = async (id: string, items: readonly string[], go: bo
 export const useBacklogs = () => {
     const { query } = useSandboxQuery({ ...rpcQuery(`backlogs.list`), enabled: () => supportsRoute(`backlogs.list`) });
     return { backlogs: computed<readonly BacklogSummary[]>(() => query.data.value?.backlogs ?? []) };
+};
+
+/** The first `limit` items one list takes next, in that order; a longer read keeps the shorter one's until it is in. */
+export const useBacklogNext = (id: () => string, limit: () => number) => {
+    const read = rpcQuery(`backlogs.items`, () => ({ id: id(), state: `waiting` as const, limit: limit() }));
+    const { query } = useSandboxQuery({ ...read, enabled: () => limit() > 0, placeholderData: keepWithinSandbox(read.queryKey) });
+    return { next: computed<readonly BacklogItem[]>(() => query.data.value?.items ?? []) };
 };
 
 /** What one list asks its reader, the newest first. */

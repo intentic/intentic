@@ -1,6 +1,7 @@
 <!-- A list worked through in batches (sandbox-contract schemas/backlogs.ts): how far it is, what it does next, and the pace its
-     reader sets. In Active while a batch runs, whole; up next otherwise, a row that opens to the same. The batches' chat is a
-     press on its name, so the lane draws no second card for it while one runs (boardBatches.ts). -->
+     reader sets. In Active while a batch runs, whole, with the items it is on; up next otherwise, a row over the next few items
+     as drafts, that opens to the pace and more of them. The batches' chat is a press on its name, so the lane draws no second
+     card for it while one runs (boardBatches.ts). -->
 <script setup lang="ts">
 import type { BacklogPace, BacklogSummary } from "@intentic/sandbox-contract/schemas/backlogs";
 import { Picker, SegmentedControl, ui } from "@intentic/ui";
@@ -10,11 +11,13 @@ import { computed, ref } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { leftOf, paceOf, standingOf } from "../../../../models/fleet/batches/backlogStanding";
-import { setBacklogPace } from "../../../../models/fleet/batches/useBacklogs";
+import { DRAFTS_AT_REST, DRAFTS_STEP, itemDraft } from "../../../../models/fleet/batches/upcoming";
+import { setBacklogPace, useBacklogNext } from "../../../../models/fleet/batches/useBacklogs";
 import { useStandingWords } from "./standingWords";
 import type { CardFit } from "../view/boardGrid";
 import BacklogEnd from "./BacklogEnd.vue";
 import BatchHead from "./BatchHead.vue";
+import DraftList from "./DraftList.vue";
 
 const { backlog, row = false, fit = `full`, now } = defineProps<{ backlog: BacklogSummary; row?: boolean; fit?: CardFit; now: number }>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
@@ -29,6 +32,25 @@ const opened = ref(false);
 const whole = computed(() => fit === `full` || fit === `compact`);
 
 const left = computed(() => leftOf(backlog));
+
+// The most one read of a list answers.
+const ITEMS_READ = 500;
+// The items it takes next, in the order it takes them. The daemon lists last what the pace does not reach, and `left` leaves
+// that out.
+const room = ref(DRAFTS_STEP);
+const shown = computed(() => (row && whole.value ? Math.min(opened.value ? room.value : DRAFTS_AT_REST, left.value, ITEMS_READ) : 0));
+const { next } = useBacklogNext(
+    () => backlog.id,
+    () => shown.value,
+);
+const drafts = computed(() => next.value.slice(0, shown.value).map(itemDraft));
+const more = (): void => {
+    if (opened.value) {
+        room.value += DRAFTS_STEP;
+    }
+    opened.value = true;
+};
+const batch = computed(() => backlog.batchNow.map((item) => ({ ...itemDraft(item), state: item.state })));
 const parts = computed(() =>
     [
         { key: `done`, count: backlog.counts.done, ink: `bg-success`, label: t(`agents.batches.done`, { count: backlog.counts.done }) },
@@ -77,6 +99,7 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
             @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
         />
         <div v-if="whole && (!row || opened)" class="flex min-w-0 flex-col gap-2.5" :class="row ? `px-3 pb-3 pt-1 pl-10` : `pl-7`">
+            <DraftList v-if="!row && batch.length > 0" :drafts="batch" />
             <div class="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
                 <span v-for="part in parts" :key="part.key" class="min-w-1 rounded-full transition-[flex-grow] duration-500 motion-reduce:transition-none" :class="part.ink" :style="{ flex: `${part.count} 1 0` }" />
             </div>
@@ -93,5 +116,6 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
                 {{ t(`agents.batches.lastBatch`) }}
             </button>
         </div>
+        <DraftList v-if="row && whole && drafts.length > 0" class="pb-2 pl-10 pr-3" :drafts="drafts" :more="shown < ITEMS_READ ? left - drafts.length : 0" @more="more" />
     </div>
 </template>

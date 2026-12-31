@@ -16,7 +16,7 @@ export interface ViewSources<S> {
     readonly claims: (owner: string, view: string) => boolean;
 }
 
-/** What each extension handed one page (Asks, the Inbox) to list, retired by whoever registered it. */
+/** What each extension handed one place (the Inbox, the board's Attention lane) to list, retired by whoever registered it. */
 export const viewSources = <S extends { readonly view: string; readonly ownTile?: boolean | undefined }>(): ViewSources<S> => {
     const registered = shallowRef<readonly RegisteredSource<S>[]>([]);
     const claims = (owner: string, view: string): boolean => registered.value.some((entry) => entry.owner === owner && entry.source.view === view && entry.source.ownTile !== true);

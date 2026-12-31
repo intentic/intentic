@@ -12,7 +12,8 @@ import ProgressBar from "primevue/progressbar";
 import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
-import { ASKS_VIEW_ID } from "../../../workbench/views/registry";
+import { showById } from "../../../models/fleet/useAgents-actions";
+import { useNeeds } from "../../../models/needs/useNeeds";
 import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import AppQuit from "./AppQuit.vue";
 import { blockWords, FACT_MARKS, jobWords, liftLabel, osName } from "./appWords";
@@ -76,15 +77,14 @@ const asks = computed(() => job.value?.detail ?? (row.place.place === `sandbox` 
 // An install's progress: bytes while it downloads, then a bar with no end while it installs.
 const share = computed(() => (job.value === undefined ? undefined : jobShare(job.value)));
 
-// After a lift: the owner's card it waits on, else the page where that step shows (the rebuild on Environment, a GPU or
+// After a lift: the chat holding the owner's card it waits on, else the page where that step shows (the rebuild on Environment, a GPU or
 // KVM lent from Devices, Docker on Connections).
+const { byId } = useNeeds();
+const liftNeed = computed(() => (lifted.value?.need === undefined ? undefined : byId(lifted.value.need)));
 const liftTarget = computed((): string | undefined => {
     const lift = fit.value?.lift;
     if (lifted.value === undefined || lift === undefined) {
         return undefined;
-    }
-    if (lifted.value.need !== undefined) {
-        return here(page.extension(ASKS_VIEW_ID, undefined, { query: { ask: `need:${lifted.value.need}` } }));
     }
     if (lift.kind === `environment`) {
         return here(page.sandboxSettings(`environment`));
@@ -247,6 +247,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2`;
                     :loading="presses.pending(pressKey.lift(fit))"
                     @click="presses.lift(fit)"
                 />
+                <button v-else-if="liftNeed !== undefined" type="button" :class="ui.textButton({}, `ml-auto`)" @click="showById(liftNeed.conversationId)">{{ t(`run.apps.liftReview`) }}</button>
                 <RouterLink v-else-if="liftTarget !== undefined" :to="liftTarget" :class="ui.textButton({}, `ml-auto`)">{{ t(`run.apps.liftReview`) }}</RouterLink>
             </div>
         </template>

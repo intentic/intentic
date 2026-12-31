@@ -1,6 +1,6 @@
 # approvals
 
-The Posts & actions board: everything the agent prepared but may not do unasked, from posts and actions to held automation wakes and workspace hooks, edited, scheduled and looked back on here. Each decision it is owed is also an ask on the editor's Asks page, where it is answered beside every other wait.
+The Posts & actions board: everything the agent prepared but may not do unasked, from posts and actions to held automation wakes and workspace hooks, edited, scheduled and looked back on here. Each decision it is owed is also a card in Attention on the editor's Agents board, answered there beside every other wait.
 
 Runs in the browser. The agent writes one JSON file per item into `.intentic/config/approvals/`, and the daemon's [executor](../../_sandbox/sandbox/src/approvals/approvals-executor.ts) carries out each approved one when due.
 
@@ -20,7 +20,7 @@ Three sections answer a reader's three questions. **Waiting on you** is a card p
 - Each item names the chat it came from. The daemon reads that from the workspace's history, never from the item, which an agent writes.
 - Held wakes are listed here but not sent as asks, because the editor already lists them.
 - Hook sets live outside `/work`, so a background poll keeps asks current while the view is closed.
-- Questions and permission cards from a running agent are not this board's; they are on the Asks page.
+- Questions and permission cards from a running agent are not this board's; they are on that agent's card.
 
 ## Key files
 

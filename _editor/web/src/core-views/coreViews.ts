@@ -3,19 +3,16 @@ import { t } from "@intentic/ui/i18n";
 import { embedded } from "../app/environments/nativeApp";
 import { isOwnSandbox } from "../app/environments/presence/ownSandbox";
 import { activeSandboxId } from "../app/storage/activeSandbox";
-import { askSources } from "../features/asks/askSources";
 import { nativeAppsQuery } from "../features/run/apps/nativeAppsQuery";
 import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
 import { supportsRoute } from "../client/sandbox/useDaemonRoutes";
-import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
+import { INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
 
 // Stay in-app rather than move to `_extensions/*`: each touches privileged internals a clean extension can't reach.
 // - directory-ui: DirectoryUiHost's sandboxed-iframe bridge, shared with the workspace file-open path.
 // - run: Apps, every app the repositories declare, in the sandbox and on the owner's computers together (preview targets,
 //   device runs, terminals). Its id stays `run`, the Run view's until 2026-12-19, so pinned tiles and links still open it.
 // - inbox: every extension's findings together (api.inbox), which no one extension may read of another.
-// - asks: every ask together, the host's own (needs, parked turns, held wakes, access requests, extensions waiting) and
-//   each extension's (api.asks), answered with the chat's own cards.
 // Everything else separable has moved to a package, via extension-host/builtins.ts.
 
 // The Apps view's own read, its key as it stands now, which is how a view hands one over.
@@ -56,17 +53,6 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
             }),
         warm: () => inboxSources().flatMap(({ source }) => source.warm?.() ?? []),
         view: async () => (await import(`../features/inbox/InboxView.vue`)).default,
-    },
-    {
-        id: ASKS_VIEW_ID,
-        label: t(`asks.title`),
-        surface: `rail`,
-        // Always there, in More and the palette; its badge brings it onto the rail by itself. The badge is the shell's
-        // (shell/rail/sectionTiles.ts), since it reads the sandbox's needs, fleet and requests, which a view's pure badge
-        // function cannot.
-        detect: () => [{ key: ASKS_VIEW_ID, title: t(`asks.title`), icon: `asks` }],
-        warm: () => askSources().flatMap(({ source }) => source.warm?.() ?? []),
-        view: async () => (await import(`../features/asks/AsksView.vue`)).default,
     },
     {
         id: `directory-ui`,

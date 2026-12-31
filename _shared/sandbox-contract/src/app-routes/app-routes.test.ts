@@ -14,6 +14,7 @@ const EVERY: Readonly<Record<PageName, PageLink>> = {
     agents: page.agents(),
     agent: page.agent(`c1`),
     agentPage: page.agentPage(`c1`, `p9`),
+    need: page.need(`n1`),
     workspace: page.workspace(`docs/a b.md`),
     browsers: page.browsers(`app:shop/web`),
     devices: page.devices(),

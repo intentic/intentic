@@ -98,7 +98,6 @@
         "passkeyNotUsed": "Nie użyto klucza dostępu, więc nie zostało zatwierdzone.",
         "passkeyUnsupported": "Ta przeglądarka nie obsługuje kluczy dostępu. Zatwierdź w przeglądarce, która je obsługuje.",
         "passkeyNoneHeld": "Nie masz jeszcze klucza dostępu w tym sandboxie. Dodaj go w sekcji Dostęp, a potem zatwierdź.",
-        "seeEverythingWaiting": "Zobacz wszystko, co na Ciebie czeka",
         "needsYou": "Czeka na Ciebie",
         "continue": "Kontynuuj",
         "continueItem": "Kontynuuj: {item}",

@@ -43,7 +43,7 @@ from it.
   same call again.
 - **Asks** are what waits on a person: this conversation's needs (a connection, a secret, a grant, a tool, a queued
   call), a parked question or plan, a post for a yes. A need is a card in its chat that outlives the turn. The owner
-  answers it there or on the editor's **Asks** page, and the answer continues the conversation by itself. `needs`
+  answers it there, found from the chat's card in **Attention** on the board, and the answer continues the conversation by itself. `needs`
   lists this conversation's, `needs cancel <id>` withdraws one, `needs done <id> --how "…"` closes a `--reconnect`
   card once the owner says it is fixed and a retry works. Every asking command exits 0 when usable now, 1 when
   refused, 2 with no verdict (the error on its stdout), 3 while waiting.
@@ -123,8 +123,8 @@ unreleased build), `/history/logs/` its logs. Every other path, and what a resta
 
 ## The editor
 
-A sandbox's rail holds **Chat**, **Agents** (the board, with **Land** / **Accept** on its cards), **Workspace**,
-**Messages**, **Apps**, **Inbox** (problems found in the work), **Asks** (what waits on a person), **Automations** and
+A sandbox's rail holds **Chat**, **Agents** (the board: what waits on a person, what runs, what comes next), **Workspace**,
+**Messages**, **Apps**, **Inbox** (problems found in the work), **Automations**, **Posts & actions** and
 extension pages (`/ext/…`). At its foot the **Connections** page (Devices is a filter of it), the terminal and
 **Browsers**. **Sandbox** holds its settings, each page with one **Simple | Advanced** switch. **Settings** are the
 person's own. Read settings to answer. Change them only when asked. Every page: `references/editor.md`.

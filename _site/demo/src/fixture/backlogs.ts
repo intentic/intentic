@@ -31,6 +31,11 @@ const CHANGES = [
     `Stream large exports in place of building them in memory`,
     `Read the locale from the account before the browser`,
 ];
+const WHY = [
+    `A retried webhook made a second charge there. They send the first key again, so the provider answers with the first charge.`,
+    `Shoppers lost the cart when their session ran out on the payment page. They carry the cart over to the renewed one.`,
+    `Tax was off by a cent on long orders. They round each line, as the invoice does.`,
+];
 const SOURCES = [`medusajs/medusa`, `saleor/saleor`, `vendure-ecommerce/vendure`];
 
 const items = (now: number, waiting: number): BacklogItem[] => {
@@ -41,7 +46,8 @@ const items = (now: number, waiting: number): BacklogItem[] => {
         title: CHANGES[at % CHANGES.length] ?? ``,
         url: `https://github.com/${SOURCES[at % SOURCES.length] ?? ``}/pull/${2_000 + at}`,
         group: SOURCES[at % 7 === 0 ? 1 : at % 5 === 0 ? 2 : 0] ?? ``,
-        at: now - 150 * DAY + at * ((150 * DAY) / states.length),
+        at: Math.round(now - 150 * DAY + at * ((150 * DAY) / states.length)),
+        detail: WHY[at % WHY.length] ?? ``,
         state,
         tries: 0,
         ...(state === `waiting` ? {} : { settledAt: now - 2 * DAY + at * 60_000 }),

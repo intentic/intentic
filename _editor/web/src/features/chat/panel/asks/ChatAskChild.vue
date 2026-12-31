@@ -19,7 +19,7 @@ const t = useT();
 
 const props = withDefaults(defineProps<{ agentId: string; kind: WaitKind; canDrive: boolean; askKey: string; icon?: IconName }>(), { icon: `subagents` });
 
-// The page of every ask (AsksView) lists it with no dock around it, on a line of its own.
+// With no dock around it, on a line of its own.
 const dock = useAskDock();
 const seat = computed(() => dock?.seat.value ?? ({ seat: `ask`, about: [props.askKey] } as const));
 const { agentById } = useAgents();

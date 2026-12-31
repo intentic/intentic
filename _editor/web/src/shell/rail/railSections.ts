@@ -2,7 +2,6 @@ import type { ViewBadge } from "@intentic/extension-api";
 import type { IconName } from "@intentic/ui";
 import { computed } from "vue";
 import { extensionsLoaded } from "../../extension-host/loader";
-import { asksClaim } from "../../features/asks/askSources";
 import { inboxClaims } from "../../features/inbox/inboxSources";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { usePanels } from "../../models/extensions/usePanels";
@@ -34,11 +33,11 @@ export function useRailSections() {
     const { panels, loaded: panelsRead } = usePanels();
     const { capabilities, loaded: capabilitiesRead } = useCapabilities();
     // Only rail-surface extensions get a tile; per-repo panels open from the Workspace tree instead. A view that is an
-    // Inbox source's detail opens from the Inbox's rows (features/inbox/), and an Asks source's from the Asks page
-    // (features/asks/), not a tile of its own.
+    // Inbox source's detail opens from the Inbox's rows (features/inbox/), not a tile of its own; one that hands the board
+    // its asks (features/asks/) keeps its tile, since the board has no list of such views.
     const sections = computed(() =>
         detectActivations(panels.value, capabilities.value).filter(
-            ({ extension, owner }) => extension.surface === `rail` && !inboxClaims(owner, extension.id) && !asksClaim(owner, extension.id),
+            ({ extension, owner }) => extension.surface === `rail` && !inboxClaims(owner, extension.id),
         ),
     );
     // True once extensions have run and panels and capabilities have answered; before that, and while either read has

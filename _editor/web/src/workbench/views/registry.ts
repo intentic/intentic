@@ -101,9 +101,6 @@ export const RUN_VIEW_ID = `run`;
 // the forges' issues and pull requests, CI, PostHog, other sandboxes' reports. A built-in view; each source's own view
 // leaves the rail for it and is one of its places, in the column beside the rail on every page of it (inboxArea.ts).
 export const INBOX_VIEW_ID = `inbox`;
-// (2026-12-19) Everything waiting on a person's answer, from every conversation and every place that asks, in one list
-// (features/asks/). A built-in view; the Approvals view it replaced on the rail is a source's board now, opened from it.
-export const ASKS_VIEW_ID = `asks`;
 
 // Every tile here badges when it needs the owner, and lights while a run of its own is in flight; being
 // on the rail by lighting up costs them nothing. acceptance, deployments and documentation (below) are LISTED
@@ -112,10 +109,10 @@ export const ASKS_VIEW_ID = `asks`;
 const judge = (): RailGroup => ({
     id: `judge`,
     label: t(`views.registry.judge`),
-    // Asks leads the band: nothing in it moves until a person answers. It lists what agents wait on too, which the Agents
-    // tile counts; its own count is only what no other tile counts (features/asks/asksList.ts). It took the Approvals
-    // tile's place on 2026-12-19; the Needs you tile led here from 2026-10-04 to 2026-10-12, with a count of its own.
-    items: [signal(ASKS_VIEW_ID), signal(`acceptance`), signal(`deployments`)],
+    // Posts & actions (the approvals extension) leads the band and never badges: each decision it is owed is a card in the
+    // board's Attention lane, counted on Agents (features/asks/). An Asks page listed them, with everything else that
+    // waited on a person, from 2026-12-19 to 2026-12-31: a second place for what the board already held.
+    items: [signal(`approvals`), signal(`acceptance`), signal(`deployments`)],
 });
 // Authored once, then left alone. Automations never badges: a held wake is a card on the board, counted on Agents.
 // Workflows is a LISTED first-party extension like the judge band's (installed from the registry), declared here so an

@@ -98,7 +98,6 @@
         "passkeyNotUsed": "No se usó ninguna llave de acceso, así que no se ha aprobado.",
         "passkeyUnsupported": "Este navegador no puede usar llaves de acceso. Apruébalo desde un navegador que pueda.",
         "passkeyNoneHeld": "Aún no tienes una llave de acceso en este sandbox. Añade una desde Acceso y luego apruébalo.",
-        "seeEverythingWaiting": "Ver todo lo que te espera",
         "needsYou": "Te necesita",
         "continue": "Continuar",
         "continueItem": "Continuar {item}",

@@ -35,7 +35,7 @@ afterEach(() => {
 // filter matching titles and naming a card by its id typed whole, a drag, the store's archive and the ring.
 const boardOf = (
     fleet: FleetAgent[],
-    over: { runs?: WorkflowRun[]; archivedRuns?: WorkflowRun[]; archived?: FleetAgent[]; held?: AutomationApproval[]; kept?: FleetAgent[] } = {},
+    over: { runs?: WorkflowRun[]; archivedRuns?: WorkflowRun[]; archived?: FleetAgent[]; held?: AutomationApproval[]; kept?: FleetAgent[]; asking?: number } = {},
 ) => {
     const view = shallowRef<BoardView>(VIEW_START);
     const folded = foldChildren(laneGroups(fleet));
@@ -85,7 +85,7 @@ const boardOf = (
     const roster = { rowsOf: (): readonly SubagentSession[] => [] };
     const effects = effectScope();
     running.push(effects);
-    const lanes = effects.run(() => useBoardLanes({ view, scope, filter, drag, agents, roster, selected }))!;
+    const lanes = effects.run(() => useBoardLanes({ view, scope, filter, drag, agents, roster, selected, asking: ref(over.asking ?? 0) }))!;
     const filterBy = (text: string): void => {
         needle.value = text;
         active.value = true;
@@ -275,6 +275,14 @@ describe(`what the board says it holds`, () => {
         filterBy(`checkout`);
         expect(ids(lanes.held.value)).toEqual([`w1`, `w2`]);
         expect([lanes.keptIn(`attention`), lanes.keptIn(`finished`)]).toEqual([2, 0]);
+    });
+
+    it(`counts an ask that is no chat's among a query's matches, so finding only that is not finding nothing`, () => {
+        const { lanes, view, filterBy } = boardOf([card(`a`)], { asking: 1 });
+        filterBy(`refund`);
+        expect([lanes.keptIn(`attention`), lanes.noMatches.value]).toEqual([1, false]);
+        view.value = { ...VIEW_START, archive: true };
+        expect(lanes.keptIn(`attention`)).toBe(0);
     });
 
     it(`counts what a query found off the board, leaving out a filed run's steps, and hides it while the archive is open`, () => {

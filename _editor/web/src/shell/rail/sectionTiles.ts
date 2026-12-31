@@ -3,7 +3,6 @@ import type { IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
-import { useAsks } from "../../features/asks/useAsks";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
 import { devicesWorking } from "../../models/sandbox/devices/work/deviceWork";
@@ -19,7 +18,6 @@ import { useMessagesBadges } from "../../models/messages/useMessages";
 import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgoingWork";
 import {
     type ActiveExtension,
-    ASKS_VIEW_ID,
     MESSAGES_VIEW_ID,
     railRank,
     RUN_VIEW_ID,
@@ -143,14 +141,8 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
     // Run is ship-tier work (it starts programs on the owner's computers), so only that tier pays for its count.
     const runShown = computed(() => canShip.value && sections.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
     const runBadge = useRunBadge(runShown);
-    // THE ASKS TILE'S BADGE (features/asks/): what waits on a person that no other tile counts, read off the stores the
-    // shell already holds, whether the tile is on the rail or behind More, since the badge is what brings it on.
-    const { badge: asksBadge } = useAsks();
     const railTile = (active: ActiveExtension): SectionTile => {
         const tile = extensionTile(active);
-        if (active.extension.id === ASKS_VIEW_ID) {
-            return asksBadge.value === undefined ? tile : { ...tile, badge: asksBadge.value };
-        }
         return active.extension.id === RUN_VIEW_ID && runBadge.value !== undefined ? { ...tile, badge: runBadge.value } : tile;
     };
     const tiles = computed<readonly SectionTile[]>(() => {

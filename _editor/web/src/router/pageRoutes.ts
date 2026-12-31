@@ -2,9 +2,9 @@ import {
     ACCOUNT_PAGES,
     type AccountPageName,
     FORMER_IN_FRAME,
-    type FormerInFrame,
     type FrameKind,
     HOME_SEGMENT,
+    legacyTarget,
     page,
     type PageName,
     SANDBOX_PAGES,
@@ -116,6 +116,8 @@ const SANDBOX_VIEWS = {
         title: () => t(`chat.chatPages.screenTitle`),
         component: asyncView(() => import(`../features/chat/transcript/pages/ChatPageScreen.vue`)),
     },
+    // One need alone, for the Android app, whose own screens cannot draw every kind; the web answers them on their chat's card.
+    need: { title: () => t(`agents.agentStatus.seeWhatItNeeds`), component: asyncView(() => import(`../features/needs/NeedScreen.vue`)) },
     // The open file's path lives in the address (`…/workspace/src/foo.ts`), so a reload or a shared link reopens it.
     workspace: { title: () => useVocabulary().value.workspace, component: asyncView(() => import(`../features/workspace/page/Workspace.vue`)) },
     // Everything live the sandbox shows: its browser windows, the apps it serves, its desktop and the windows on it, as
@@ -190,11 +192,19 @@ const ACCOUNT_VIEWS = {
     },
 } satisfies Record<AccountPageName, PageView>;
 
-// A page's address from before it was renamed (legacy.ts `FORMER_IN_FRAME`), sent on to the page in the same frame and
-// sandbox, its params, query and hash kept.
-const formerRecord = (frame: FrameKind, base: string, former: FormerInFrame): RouteRecordRaw => ({
-    path: `${base}/${former.pattern}`,
-    redirect: (to) => ({ name: routeName(frame, former.page), params: to.params, query: to.query, hash: to.hash }),
+// A page's address from before it was renamed or taken away (legacy.ts `FORMER_IN_FRAME`), sent on in the same frame and
+// sandbox to the page it means once those two are off its front.
+const formerRecord = (frame: FrameKind, base: string, pattern: string): RouteRecordRaw => ({
+    path: `${base}/${pattern}`,
+    redirect: (to) => {
+        const { link } = legacyTarget(to.fullPath.replace(/^(?:\/[^/]+){2}/u, ``)) ?? { link: page.agents() };
+        return {
+            name: routeName(frame, link.page),
+            params: { ...link.params, sandbox: to.params[`sandbox`] },
+            query: link.query,
+            hash: link.hash === `` ? `` : `#${link.hash}`,
+        };
+    },
 });
 
 const record = (frame: FrameKind, base: string, name: PageName, pattern: string, view: PageView): RouteRecordRaw => {
@@ -228,7 +238,7 @@ export const pageRoutes = (): RouteRecordRaw[] => {
     return [
         ...frames.flatMap((frame) => sandboxPages.map(([name, pattern]) => record(frame, FRAME_BASES[frame], name, pattern, SANDBOX_VIEWS[name]))),
         filesTabRecord(),
-        ...frames.flatMap((frame) => FORMER_IN_FRAME.map((former) => formerRecord(frame, FRAME_BASES[frame], former))),
+        ...frames.flatMap((frame) => FORMER_IN_FRAME.map((pattern) => formerRecord(frame, FRAME_BASES[frame], pattern))),
         ...settingsPartRoutes(`${FRAME_BASES.inside}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`inside`, `account`)),
         ...settingsPartRoutes(`${HOME_SEGMENT}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`home`, `account`)),
         ...accountPages.flatMap(([name, pattern]) => [
