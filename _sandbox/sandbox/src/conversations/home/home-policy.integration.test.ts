@@ -48,7 +48,7 @@ test("a home wearing a card carries none of it; a built-in is no card", async ()
     expect(await homeNoteIfDue(deps, { identity: { home: true } }, 0, false, "full-access")).toMatchObject({ title: "How Your assistant works" });
 });
 
-// A home that outgrew its budget goes on in a fresh session (home-rollover.ts), whose history holds none of the note.
+// A home that outgrew its budget goes on in a fresh session (session-rollover.ts), whose history holds none of the note.
 test("rides a home's fresh session too, whatever turn it is", async () => {
     const deps = { workspace: { root: await workspace() } };
     expect(await homeNoteIfDue(deps, { identity: { home: true } }, 7, true)).toMatchObject({ title: "How Your assistant works" });

@@ -249,12 +249,13 @@ export const TurnNoteSchema = z.object({
     title: z.string().describe("The one line a reader sees, on a row that opens to the text below."),
     text: z.string().describe("The note itself, which is also exactly what the model was told."),
     // What a session opened without the conversation has in its place, so a reader can put it ahead of the notes any
-    // message may carry (the project map, the skills): a model's summary, the latest messages, where the work stands.
+    // message may carry (the project map, the skills): a model's summary, the latest messages, where the work
+    // stands, or, once a new topic began, the standing preferences its person gave before it.
     carries: z
-        .enum(["summary", "messages", "work"])
+        .enum(["summary", "messages", "work", "preferences"])
         .optional()
         .describe(
-            "What of the conversation so far this note stands in for, where the session it opened remembers none of it: a summary a model wrote, its latest messages, or where its work stands. Absent on every other note.",
+            "What of the conversation so far this note stands in for, where the session it opened remembers none of it: a summary a model wrote, its latest messages, where its work stands, or the preferences its person gave that hold whatever the topic. Absent on every other note.",
         ),
 });
 export type TurnNote = z.infer<typeof TurnNoteSchema>;

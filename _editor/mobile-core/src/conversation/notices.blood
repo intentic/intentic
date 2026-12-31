@@ -343,6 +343,10 @@ priv fn synced(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, pla
 
 /// Why the chat goes on in a session of its own, and what that session was given.
 priv fn fresh_start(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+    if fact_text(row, "why") == .Some("topic") {
+        new_topic(mut b, row)
+        return true
+    }
     let from: bool = fact_text(row, "from") is .Some(_)
     match fact_text(row, "why") ?? "" {
         "budget" => if from {
@@ -369,8 +373,17 @@ priv fn fresh_start(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow
     true
 }
 
+/// A new topic opened on neither a summary nor the latest messages: whether it kept the person's standing preferences.
+priv fn new_topic(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
+    b.say(if fact_flag(row, "summarized") { mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC_KEPT } else { mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC })
+}
+
 /// The same in plain words: neither a token count nor a model's name, which say nothing to who reads them.
 priv fn fresh_start_plain(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+    if fact_text(row, "why") == .Some("topic") {
+        new_topic(mut b, row)
+        return true
+    }
     b.say(match fact_text(row, "why") ?? "" {
         "budget" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_BUDGET,
         "cold" => mobile.words.CHAT_SANDBOX_NOTICE_FRESH_START_PLAIN_COLD,

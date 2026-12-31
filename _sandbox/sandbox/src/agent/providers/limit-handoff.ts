@@ -15,7 +15,8 @@ import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { opt } from "../../opt.js";
 import { chainContext, estimateCopy, readSessionChain, writeSessionCopy } from "./claude/claude-session-copy.js";
 import type { AgentExecutionContext } from "../../workload/agent-execution.js";
-import { askRoleModel, roleModelIsSet } from "../models/role-model.js";
+import type { RoleAnswer } from "../../engines/role-answer.js";
+import { askRoleModel, type RoleModelAnswer, roleModelIsSet } from "../models/role-model.js";
 
 /* HOW A HELD TURN CONTINUES ONCE ITS CACHE IS COLD (contract: schemas/providers/handoff.ts).
 
@@ -266,6 +267,33 @@ const SUMMARY_BUDGET_MS = 60_000;
 // Room left for the transcript once the instructions and the answer are allowed for, in characters.
 const PROMPT_SLACK = 40_000;
 
+/** Asks the model set for hand-off summaries to read a conversation's record and write what `instructions` say of it. */
+export const askOfRecord = (
+    services: Services,
+    execution: AgentExecutionContext,
+    params: {
+        readonly conversationId: string;
+        readonly rows: readonly TranscriptRow[];
+        readonly instructions: string;
+        readonly answer: RoleAnswer<string>;
+        readonly signal: AbortSignal | undefined;
+        readonly spentProvider?: AgentProvider | undefined;
+    },
+): Promise<RoleModelAnswer<string>> =>
+    askRoleModel(
+        services,
+        execution,
+        "handoff-summary",
+        {
+            prompt: (room) =>
+                `${params.instructions}\n\n<transcript>\n${renderRecord(params.rows, Number.isFinite(room) ? Math.max(20_000, room - PROMPT_SLACK) : 600_000)}\n</transcript>`,
+            answer: params.answer,
+            budgetMs: SUMMARY_BUDGET_MS,
+        },
+        params.signal ?? new AbortController().signal,
+        { conversationId: params.conversationId, ...opt("excludeProviders", params.spentProvider === undefined ? undefined : [params.spentProvider]) },
+    );
+
 // The summary note a fresh session opens with, and how it went; the note is absent when no model wrote one, and the
 // turn then opens with the short record hand-off alone.
 export const summaryNote = async (
@@ -277,26 +305,14 @@ export const summaryNote = async (
         readonly contextTokens: number | undefined;
         readonly signal: AbortSignal | undefined;
         // What the model is asked to write; a held turn's hand-off by default, a fresh start its own
-        // (FRESH_SUMMARY_INSTRUCTIONS, or a home's home-rollover.ts HOME_SUMMARY_INSTRUCTIONS).
+        // (FRESH_SUMMARY_INSTRUCTIONS, or a home's home-summary.ts HOME_SUMMARY_INSTRUCTIONS).
         readonly instructions?: string;
         readonly spentProvider?: AgentProvider;
     },
 ): Promise<{ readonly note?: TurnNote; readonly event: HandedOff }> => {
     const from = params.contextTokens;
     try {
-        const { value, choice } = await askRoleModel(
-            services,
-            execution,
-            "handoff-summary",
-            {
-                prompt: (room) =>
-                    `${params.instructions ?? SUMMARY_INSTRUCTIONS}\n\n<transcript>\n${renderRecord(params.rows, Number.isFinite(room) ? Math.max(20_000, room - PROMPT_SLACK) : 600_000)}\n</transcript>`,
-                answer: SUMMARY_ANSWER,
-                budgetMs: SUMMARY_BUDGET_MS,
-            },
-            params.signal ?? new AbortController().signal,
-            { conversationId: params.conversationId, ...opt("excludeProviders", params.spentProvider === undefined ? undefined : [params.spentProvider]) },
-        );
+        const { value, choice } = await askOfRecord(services, execution, { ...params, instructions: params.instructions ?? SUMMARY_INSTRUCTIONS, answer: SUMMARY_ANSWER });
         return {
             note: { title: SUMMARY_NOTE_TITLE, text: value, carries: "summary" },
             event: { mode: "summary", model: choice.model, ...(from === undefined ? {} : { from }) },

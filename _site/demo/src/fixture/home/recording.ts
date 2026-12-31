@@ -20,6 +20,9 @@ export const homeAgent = (email: string, now: number): AgentSummary => ({
     branch: `agent/${homeConversationId(email)}`,
     base: `4f1c8ab`,
     turns: 2,
+    home: true,
+    longLived: true,
+    contextTokens: 62_000,
     updatedAt: now - 60_000,
     attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
 });

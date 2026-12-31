@@ -6,6 +6,7 @@ import type { Services } from "../composition.js";
 import type { DomainEventMap } from "../seams/domain-events.js";
 import type { StartedRun, TurnStarter } from "../seams/turn-starter.js";
 import { isSpawnedChild } from "../agent/subagents/children.js";
+import { isLongLived } from "../conversations/long-lived/long-lived.js";
 import { conversationProfile, type PersistedAgent, worktreeOf } from "../conversations/registry/agents-store.js";
 import { loopRunning } from "./loop-runner.js";
 
@@ -21,8 +22,8 @@ import { loopRunning } from "./loop-runner.js";
    `contextContinues` setting: that many times in a row the conversation goes on by itself in a fresh session, which the
    daemon seeds from the record (the latest messages, where the work stands: agent/run/turn/turn-preflight-input.ts
    handoffOf) and this module's prompt (what the stopped turn said was left). Zero, the default, only says on the record
-   that it could. A spawned child is its parent's to carry on, a loop's round its loop's, and a home starts fresh by its
-   own budget (conversations/home/home-rollover.ts). */
+   that it could. A spawned child is its parent's to carry on, a loop's round its loop's, and a
+   long-lived one starts fresh by its own budget (conversations/long-lived/session-rollover.ts). */
 
 /** Who the continuation's opening words are from, on its row and in the notice the record keeps. */
 export const CONTEXT_CONTINUE_SOURCE = "context-continue";
@@ -172,7 +173,7 @@ const eligible = (deps: ContextContinueDeps, settled: DomainEventMap["run.settle
         settled.rerun === undefined &&
         entry !== undefined &&
         entry.archivedAt === undefined &&
-        entry.identity.home !== true &&
+        !isLongLived(entry.identity) &&
         worktreeOf(entry)?.parent === undefined &&
         !deps.busy(settled.conversationId)
     );

@@ -21,8 +21,8 @@ import ChatComputerBadge from "../models/computer/ChatComputerBadge.vue";
 import ChatJobsReadout from "./jobs/ChatJobsReadout.vue";
 import CarriedPhoneDoor from "../../phones/CarriedPhoneDoor.vue";
 import HomeDoor from "./pane/HomeDoor.vue";
-import HomeMemory from "./pane/HomeMemory.vue";
-import { useHomeMemory } from "../../../models/home/homeMemory";
+import SessionMemory from "./pane/SessionMemory.vue";
+import { useSessionMemory } from "../../../models/conversations/memory/longLivedMemory";
 import { homeConversation } from "../../../models/home/homeChat";
 import UsageMeter from "../session/UsageMeter.vue";
 import { useRailCarries } from "./capacity/railCarries";
@@ -92,7 +92,7 @@ const cacheReused = computed(() => {
         session === undefined ||
         readsAsContinuing(session, { agent: provider.value, account: account.value, harness: conversation.value.selection.harness.value });
     const ranOn = card.value?.model;
-    // A home set to start fresh opens a new session whatever is picked (models/home/homeMemory.ts).
+    // One set to start fresh opens a new session whatever is picked (models/conversations/memory/longLivedMemory.ts).
     return sameSession && card.value?.freshPending === undefined && (ranOn === undefined || ranOn === `` || ranOn === model.value);
 });
 const cacheChip = computed((): { icon: `sun` | `moon` | `bolt`; text: string; hint: Tip; tone: string } | undefined => {
@@ -134,9 +134,9 @@ const cacheChip = computed((): { icon: `sun` | `moon` | `bolt`; text: string; hi
         tone: cacheCooling(agent, now.value)?.near === true ? `text-link` : ``,
     };
 });
-// A home's fill against the budget its fresh starts are measured by (pane/HomeMemory.vue), for every reader: where it
+// A long-lived chat's fill against the budget its fresh starts are measured by (pane/SessionMemory.vue), for every reader: where it
 // shows, the context ring would be a second percentage, of another whole, beside it.
-const { reading: homeMemory } = useHomeMemory(() => card.value);
+const { reading: sessionMemory } = useSessionMemory(() => card.value);
 const cacheOpen = ref(false);
 const cacheTrigger = ref<HTMLElement>();
 
@@ -212,8 +212,8 @@ const balanceChip = computed(() => {
             <!-- ONE LINE, EVERY READOUT WHOLE. On a phone only the refusal stands here, and the strip takes no room without it:
              the readouts are the desktop's. Under a phone's composer each held a whole row for a glance nobody takes there,
              and each has its own place on the phone (running jobs on their transcript rows and the card, keeping the chat
-             warm in the session menu, the allowance in Sandbox ▸ Usage). A home's memory has none yet: it starts fresh by
-             itself there, and the two presses that empty it by hand are the desktop's. -->
+             warm in the session menu, the allowance in Sandbox ▸ Usage). A long-lived chat's memory has none yet: it starts
+             fresh by itself there, `/clear` starts a new topic, and the panel's presses are the desktop's. -->
             <div v-if="!mobile" class="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap">
                 <!-- By the composer, for as long as the chat is with an agent on this computer itself (ChatComputerBadge). -->
                 <ChatComputerBadge />
@@ -237,7 +237,7 @@ const balanceChip = computed(() => {
                         <KeepWarmPanel :agent="card" @done="cacheOpen = false" />
                     </ResponsiveOverlay>
                 </template>
-                <HomeMemory v-if="homeMemory !== undefined && card !== undefined" :card="card" />
+                <SessionMemory v-if="sessionMemory !== undefined && card !== undefined" :card="card" />
                 <span v-else-if="contextRing" class="inline-flex items-center gap-1" v-tooltip.top="contextRing.tooltip">
                     <ProgressRing :value="contextRing.value" :class="contextRing.warn ? 'text-warning' : 'text-accent'" />
                     <span class="@max-xs:hidden">{{ contextRing.label }}</span>

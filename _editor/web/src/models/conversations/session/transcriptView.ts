@@ -240,7 +240,7 @@ export class TranscriptView extends TranscriptClock {
         this.persist(true);
     }
 
-    // The daemon's record was emptied under this transcript (a home's Clear history, models/home/homeMemory.ts), so its
+    // The daemon's record was emptied under this transcript (Clear history, models/conversations/memory/longLivedMemory.ts), so its
     // rows go here too, and with them every copy a later read would paint from: the mirror and the cached opening page.
     // Nothing else would ever empty it, since a redraw takes an empty record for absence and an empty mirror is never
     // written (replayStoredSession, saveTranscript). The session goes with them, as the daemon's did.

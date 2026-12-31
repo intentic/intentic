@@ -512,6 +512,15 @@ export const AgentSummarySchema = z.object({
         .describe(
             "This is its owner's home conversation in this sandbox: the one long-running chat the master view opens, which orchestrates its own subagents, holds their work until it accepts it, and lands and commits by itself. Only its owner and the sandbox's owner see it, and under a house rule that lets conversations be private only its owner reads it. Absent for every other conversation.",
         ),
+    // What kind of life the session has, said apart from what it is: the daemon decides which kinds are kept for good
+    // (conversations/long-lived/long-lived.ts), and everything that follows from it (how its memory starts over, a new topic
+    // in place of a new chat, no sweep ever filing it) reads this, never `home`.
+    longLived: z
+        .literal(true)
+        .optional()
+        .describe(
+            "A session kept for good and used for one thing after another, as a person's home is, rather than one opened for a task and finished with it: it starts fresh by itself as its context fills, its person may start a new topic in it, and no retention puts it away. Absent for every other conversation, and from a sandbox older than the field, where only a home is one.",
+        ),
     // A home's own record of what its lands became in history (conversations/land/version-landed.ts): each land's commit,
     // under the land id its transcript row names (`landed` notice), so the chat can say what was committed and offer its
     // revert. The newest few only, newest last.
@@ -521,13 +530,13 @@ export const AgentSummarySchema = z.object({
         .describe(
             "A home conversation's latest lands as they were committed, newest last: which land, when, under what subject, and the commit each repository took. Kept for the last few only. Absent for every other conversation.",
         ),
-    // Set by Start fresh or Clear history (agents.startFresh / clearHistory) and cleared by the turn that opens the fresh
-    // session: what lets the chat say its next message starts over.
+    // Set by Start fresh, New topic or Clear history (agents.startFresh / newTopic / clearHistory) and cleared by the turn
+    // that opens the fresh session: what lets the chat say its next message starts over.
     freshPending: z
-        .enum(["asked", "cleared"])
+        .enum(["asked", "topic", "cleared"])
         .optional()
         .describe(
-            "A home conversation whose next message opens a fresh session, because its person asked (`asked`) or cleared its history (`cleared`). Absent once that message has gone, and for every other conversation.",
+            "A long-lived conversation whose next message opens a fresh session, because its person asked (`asked`), moved on to a new topic (`topic`) or cleared its history (`cleared`). Absent once that message has gone, and for every other conversation.",
         ),
     // Root repo's short base sha; per-repo bases stay daemon-internal.
     base: z.string().optional().describe("The commit its private copy started from, shortened."),
@@ -785,6 +794,9 @@ export const AgentSummarySchema = z.object({
         ),
 });
 export type AgentSummary = z.infer<typeof AgentSummarySchema>;
+
+/** Whether a card is a session kept for good (`longLived`); a sandbox older than the field says so of a home alone. */
+export const isLongLived = (card: Pick<AgentSummary, "longLived" | "home"> | undefined): boolean => card?.longLived === true || card?.home === true;
 // One armed watch as a card carries it; derived from AgentSummarySchema.watches so the two shapes can't drift apart.
 export type AgentWatch = NonNullable<AgentSummary["watches"]>[number];
 // One background job as a card carries it.

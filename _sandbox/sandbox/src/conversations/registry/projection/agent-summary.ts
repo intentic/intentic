@@ -16,6 +16,7 @@ import { supervisorOf } from "../../../auth/principal.js";
 import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
 import { awaitingWake, type ConversationState, type TurnUsage } from "../../actor/conversation-state.js";
+import { isLongLived } from "../../long-lived/long-lived.js";
 import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.js";
 import { leavesCache } from "../pick/cache-left.js";
 import { nextProfile, pickOf } from "../pick/standing-pick.js";
@@ -37,11 +38,11 @@ const contextFill = (
     };
 };
 
-// Whether a message here may ask for a fresh session (`startFresh`): not a home's, which starts fresh by itself
-// (home/home-rollover.ts), nor one on a runner: a fresh session is seeded from the conversation's record, which is kept
+// Whether a message here may ask for a fresh session (`startFresh`): not a long-lived one's, which starts fresh by
+// itself (long-lived/session-rollover.ts), nor one on a runner: a fresh session is seeded from the conversation's record, which is kept
 // here and not where the runner opens the session, so it would start knowing nothing.
 const takesFreshStart = ({ identity, placement }: PersistedAgent): boolean =>
-    identity.home !== true && !(placement.kind === "worktree" && placement.runner !== undefined);
+    !isLongLived(identity) && !(placement.kind === "worktree" && placement.runner !== undefined);
 
 // The live turn's reading, else the one the entry kept from its last settled turn (agents-store.ts `context`) while
 // the session is still the one it measured. Without that fallback the card's hover lost its context row after every
@@ -199,6 +200,7 @@ const describe = ({ placement, identity, profile, social, sessionId, archivedAt,
     ...opt("forkedFrom", identity.forkedFrom),
     ...opt("fresh", identity.fresh),
     ...opt("home", identity.home),
+    ...opt("longLived", isLongLived(identity) ? (true as const) : undefined),
     // Whole here; every door frames it for its caller (auth/fleet-scope.ts framedSummary), a sealed card for a non-reader.
     ...opt("seal", seal === undefined ? undefined : sealHeld(seal)),
     ...opt("commits", commits),

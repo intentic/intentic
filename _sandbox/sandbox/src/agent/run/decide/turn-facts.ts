@@ -22,6 +22,7 @@ import type { ProjectSetupStatus } from "../../../workspace/layout/workspace-set
 import { contextNoteIfDue } from "../../context/conversation-context.js";
 import { type FreshFacts, freshFactsIfAny } from "../../context/fresh-session.js";
 import { homeNoteIfDue } from "../../../conversations/home/home-policy.js";
+import { isLongLived } from "../../../conversations/long-lived/long-lived.js";
 import type { AccountRoute } from "../../providers/accounts/blocked-account.js";
 import { cacheCold, placeCold } from "../../providers/accounts/account-placement.js";
 import { offUnservable } from "../placement/remembered-account.js";
@@ -164,9 +165,9 @@ const manifests = (
 ) => {
     const { conversationId } = input;
     const { capabilities, conversationTurns } = runtime;
-    // A session opened fresh, a home's (home-rollover.ts) or one the message asked for (`startFresh`), seeded from the
+    // A session opened fresh, a long-lived one's (session-rollover.ts) or one the message asked for (`startFresh`), seeded from the
     // record rather than resumed: the notes its old session carried are not in this one, so they ride again.
-    const openedFresh = context.base.spec.sessionId === undefined && (entry?.identity.home === true || input.startFresh === true);
+    const openedFresh = context.base.spec.sessionId === undefined && ((entry !== undefined && isLongLived(entry.identity)) || input.startFresh === true);
     return Promise.all([
         // What the owner installed, not the role-filtered record, which answers what a runtime can do instead.
         services.perf.track("turn.plan.capabilities", {}, () => services.capabilities.list()),

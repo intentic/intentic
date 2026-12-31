@@ -18,6 +18,7 @@ import type { TranscriptAgent } from "./agent-transcript.js";
 import { parseQueuedPrompt } from "./vocabulary/prompt-envelope.js";
 import { conversationUnit } from "../store/conversation-units.js";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { sinceTopic } from "./topic.js";
 import { NO_RUN_LOG, openRunLog, type RunLog, type RunLogHead, type RunMark, unrecordedRuns } from "./run-log.js";
 
 // Attachment paths as a row carries them: relative to the workspace root, absolute anywhere else left alone.
@@ -96,12 +97,12 @@ export const turnStartIndex = async (
     });
 
 // Reads this conversation's own record to seed a session after a provider, account, or harness switch retires the old
-// one. Empty means either nothing is recorded yet or the turn resumes and needs no seed; never rejects.
+// one: the topic it is on (topic.ts). Empty means either nothing is recorded yet or the turn resumes and needs no seed; never rejects.
 export const handoffHistory = async (
     services: Pick<Services, "transcripts" | "logger">,
     turn: AgentTurn & { readonly conversationId: string },
 ): Promise<readonly TranscriptRow[]> =>
-    services.transcripts.read(transcriptAgentOf(turn)).catch((error: unknown) => {
+    services.transcripts.read(transcriptAgentOf(turn)).then(sinceTopic, (error: unknown) => {
         services.logger.warn({ err: error, conversationId: turn.conversationId }, "transcript read for handoff failed");
         return [];
     });

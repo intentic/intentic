@@ -3890,6 +3890,7 @@
             "status": "Modell, Aufwand und Modus dieses Chats anzeigen",
             "todos": "Die aktuelle Checkliste des Agenten anzeigen",
             "clear": "Einen neuen Chat beginnen; dieser bleibt, wo er ist",
+            "clearTopic": "Hier ein neues Thema beginnen; Ihre Nachrichten bleiben",
             "rename": "Diesen Chat umbenennen",
             "copy": "Die letzte Antwort des Agenten kopieren",
             "stop": "Den laufenden Zug stoppen",
@@ -4235,6 +4236,8 @@
                 "cold": "Zu lange still zum Neueinlesen: neue Sitzung",
                 "coldFrom": "Zu lange still zum Neueinlesen von ~{from} Tokens: neue Sitzung",
                 "asked": "Neu begonnen, wie Sie es wollten",
+                "topic": "Neues Thema: neu begonnen.",
+                "topicKept": "Neues Thema: neu begonnen, mit Ihren allgemeinen Vorlieben.",
                 "cleared": "Verlauf gelöscht: neu begonnen",
                 "summary": ", ab einer Zusammenfassung.",
                 "summaryBy": ", ab einer Zusammenfassung von {model}.",
@@ -6083,7 +6086,7 @@
                 "saving": "Version wird gesichert…"
             }
         },
-        "homeMemory": {
+        "sessionMemory": {
             "title": "Gedächtnis",
             "fill": "Gedächtnis {percent} %",
             "soon": "beginnt bald neu",
@@ -6094,11 +6097,13 @@
             "explain": "Wenn das Gedächtnis dieses Chats voll ist, geht es in einer neuen Sitzung weiter, die von einer Zusammenfassung und den neuesten Nachrichten ausgeht. So bleibt jede Nachricht schnell und günstig. Alle Ihre Nachrichten bleiben hier.",
             "filled": "Sein Gedächtnis ist zu {percent} % voll.",
             "pendingAsked": "Ihre nächste Nachricht beginnt eine neue Sitzung, wie Sie es wollten.",
+            "pendingTopic": "Ihre nächste Nachricht beginnt ein neues Thema. Alles darüber bleibt hier.",
             "pendingCleared": "Verlauf gelöscht. Ihre nächste Nachricht beginnt eine neue Sitzung.",
+            "newTopic": "Neues Thema",
             "startFresh": "Neu beginnen",
             "clear": "Verlauf löschen…",
             "waitForReply": "Warten Sie zuerst, bis die Antwort fertig ist.",
-            "busy": "Ihr Assistent arbeitet gerade: Warten Sie, bis er fertig ist, oder stoppen Sie ihn zuerst.",
+            "busy": "Hier wird gerade gearbeitet: Warten Sie, bis das fertig ist, oder stoppen Sie es zuerst.",
             "failed": "Die Sandbox war nicht erreichbar. Versuchen Sie es noch einmal.",
             "confirmHeader": "Den Verlauf dieses Chats löschen?",
             "confirmBody": "Jede Nachricht hier wird gelöscht, ebenso die Punkte, zu denen Sie zurückgehen können. Was er schon gelandet oder committet hat, bleibt unberührt, und seine Subagenten bleiben erhalten. Das lässt sich nicht rückgängig machen.",

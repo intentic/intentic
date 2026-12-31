@@ -17,6 +17,9 @@ import { startOnly } from "../../../../models/conversations/session/picks/severa
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { useAgents } from "../../../../models/fleet/useAgents";
+import { takesTopics } from "../../../../models/conversations/memory/longLivedMemory";
+import { useSandboxSession } from "../../../../client/session/sandboxSession";
+import { useMemoryPress } from "../../session/chatPresses";
 import { effortsFor, reasoningOf } from "../../../../models/providers/effortScale";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -79,7 +82,13 @@ const noLevelsNote = (provider: AgentProvider, model: string): string => {
 // readouts are named only: the card reads them live from the pane.
 const answersOf = (
     host: CommandsHost,
-    seams: { readonly openSettings: () => void; readonly rows: () => readonly SlashRow[] },
+    seams: {
+        readonly openSettings: () => void;
+        readonly rows: () => readonly SlashRow[];
+        // Whether this chat takes a new topic in place, and the press that starts one: undefined once done, else why not.
+        readonly topics: () => boolean;
+        readonly startTopic: () => Promise<string | undefined>;
+    },
 ) => {
     const { view } = host;
     const selection = () => view.conversation.value.selection;
@@ -123,9 +132,17 @@ const answersOf = (
             selection().apply({ kind: `setEffort`, effort: level.value });
             return note(typed, t(`chat.slashCommands.effortSet`, { level: level.label }));
         },
-        // The New agent press's own: the chat left stays on the board, as Claude Code keeps a cleared one resumable.
-        clear: () => {
-            startAgent();
+        // A long-lived chat is the one its person keeps, so it starts a new topic in place. In any other this is the New
+        // agent press's own: the chat left stays on the board, as Claude Code keeps a cleared one resumable.
+        clear: (_args: string, typed: string): CommandResult | undefined => {
+            if (!seams.topics()) {
+                startAgent();
+                return undefined;
+            }
+            const result = commandResultOf(view.conversation.value);
+            void seams.startTopic().then((refused) => {
+                result.value = refused === undefined ? note(typed, t(`chat.sessionMemory.pendingTopic`)) : note(typed, refused, `warning`);
+            });
             return undefined;
         },
         rename: (args: string, typed: string): CommandResult => {
@@ -164,13 +181,22 @@ export const useComposerCommands = (host: CommandsHost) => {
     const { view } = host;
     const router = useRouter();
     const { isGuest, canShip } = useTier();
-    const offered = computed(() => offeredCommands({ guest: isGuest.value, maintainer: canShip.value }));
+    const { agentById } = useAgents();
+    const { presentedEmail } = useSandboxSession();
+    const topics = computed(() => takesTopics(agentById(view.conversation.value.conversationId), presentedEmail.value));
+    const memory = useMemoryPress(() => view.conversation.value);
+    const offered = computed(() => offeredCommands({ guest: isGuest.value, maintainer: canShip.value, topics: topics.value }));
     // What the `/` list offers and what Enter runs: ours beside the provider's, a clash settled as Claude Code settles it.
-    const rows = computed(() => slashRows(offered.value, view.availableCommands.value));
+    const rows = computed(() => slashRows(offered.value, view.availableCommands.value, topics.value));
     const result = computed(() => commandResultOf(view.conversation.value));
     const answers = answersOf(host, {
         openSettings: () => void router.push(here(page.sandboxSettings(`agent`))),
         rows: () => rows.value,
+        topics: () => topics.value,
+        startTopic: async () => {
+            await memory.press(`topic`);
+            return memory.refusal.value;
+        },
     });
 
     // True when the draft was one of ours and has been answered; false leaves the send to go on as it would have.

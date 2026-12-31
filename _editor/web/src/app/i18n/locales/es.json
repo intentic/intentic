@@ -3890,6 +3890,7 @@
             "status": "Ver el modelo, el esfuerzo y el modo de este chat",
             "todos": "Ver la lista de tareas actual del agente",
             "clear": "Empezar un chat nuevo; este se queda donde está",
+            "clearTopic": "Empezar un tema nuevo aquí; tus mensajes se quedan",
             "rename": "Cambiar el nombre de este chat",
             "copy": "Copiar la última respuesta del agente",
             "stop": "Detener el turno en curso",
@@ -4235,6 +4236,8 @@
                 "cold": "Inactivo demasiado tiempo para releerlo: sesión nueva",
                 "coldFrom": "Inactivo demasiado tiempo para releer ~{from} tokens: sesión nueva",
                 "asked": "Empezó de nuevo, como pediste",
+                "topic": "Tema nuevo: empezó de nuevo.",
+                "topicKept": "Tema nuevo: empezó de nuevo, con tus preferencias generales.",
                 "cleared": "Historial borrado: empezó de nuevo",
                 "summary": ", desde un resumen.",
                 "summaryBy": ", desde un resumen de {model}.",
@@ -6083,7 +6086,7 @@
                 "saving": "Guardando una versión…"
             }
         },
-        "homeMemory": {
+        "sessionMemory": {
             "title": "Memoria",
             "fill": "Memoria {percent} %",
             "soon": "pronto empieza de nuevo",
@@ -6094,11 +6097,13 @@
             "explain": "Cuando la memoria de este chat se llena, sigue en una sesión nueva que parte de un resumen y sus últimos mensajes, para que cada mensaje siga siendo rápido y barato. Todos tus mensajes se quedan aquí.",
             "filled": "Su memoria está llena al {percent} %.",
             "pendingAsked": "Tu próximo mensaje empieza una sesión nueva, como pediste.",
+            "pendingTopic": "Tu próximo mensaje empieza un tema nuevo. Todo lo anterior se queda aquí.",
             "pendingCleared": "Historial borrado. Tu próximo mensaje empieza una sesión nueva.",
+            "newTopic": "Tema nuevo",
             "startFresh": "Empezar de nuevo",
             "clear": "Borrar historial…",
             "waitForReply": "Espera primero a que termine la respuesta.",
-            "busy": "Tu asistente está trabajando ahora: espera a que termine o detenlo primero.",
+            "busy": "Está trabajando ahora: espera a que termine o detenlo primero.",
             "failed": "No se pudo contactar con el sandbox. Vuelve a intentarlo.",
             "confirmHeader": "¿Borrar el historial de este chat?",
             "confirmBody": "Se borran todos los mensajes de aquí y los puntos a los que volver. No se toca nada de lo que ya integró o confirmó con commit, y sus subagentes se conservan. No se puede deshacer.",

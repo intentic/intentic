@@ -6,6 +6,7 @@ import { nextProfile } from "../../../conversations/registry/pick/standing-pick.
 import { activityLive, type ConversationState, resting } from "../../../conversations/actor/conversation-state.js";
 import { opt } from "../../../opt.js";
 import { olderRunner } from "../../../runners/live/runner-calls.js";
+import { isLongLived } from "../../../conversations/long-lived/long-lived.js";
 import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import { withRuntimeHistory } from "../../../sessions/vocabulary/runtime-history.js";
 import { handoffHistory } from "../../../sessions/turn-transcript.js";
@@ -67,13 +68,13 @@ const offerOnRunner = async (services: Services, runner: string, ask: AskNextMes
 
 /**
  * What a large conversation's next message starts from, said before it is sent. Undefined where there is nothing to choose:
- * a small conversation, a running or held turn, or a home, which starts fresh by its own rules (home-rollover.ts).
+ * a small conversation, a running or held turn, or a long-lived one, which starts fresh by its own rules (session-rollover.ts).
  */
 export const nextMessageOffer = async (services: Services, conversationId: string): Promise<HandoffOffer | undefined> => {
     const entry = services.agents.entry(conversationId);
     const state = services.conversations.state(conversationId);
     const sessionId = services.conversations.sessionIdOf(conversationId);
-    if (entry === undefined || sessionId === undefined || entry.identity.home === true || !settled(state)) {
+    if (entry === undefined || sessionId === undefined || isLongLived(entry.identity) || !settled(state)) {
         return undefined;
     }
     const runner = worktreeOf(entry)?.runner;

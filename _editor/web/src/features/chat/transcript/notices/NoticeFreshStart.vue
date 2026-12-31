@@ -1,6 +1,6 @@
-<!-- WHERE A HOME CONVERSATION'S MEMORY STARTS OVER (sandbox-notice.ts `freshStart`): drawn across the column as a divider
+<!-- WHERE A CONVERSATION'S MEMORY STARTS OVER (sandbox-notice.ts `freshStart`): drawn across the column as a divider
      rather than as one more line of the log down its edge, since everything above it is still here to read but is no
-     longer what the model holds; it goes on from a summary and the latest messages. The sentence under the rule says why,
+     longer what the model holds; it goes on from a summary and the latest messages, or on a new topic from neither. The sentence under the rule says why,
      in the reader's words (sandboxNotice.ts); the Context glyph beside the label reads out what the fresh session was
      given, summary and all, as the one beside the opening day does for the first (ChatSystemPrompt). -->
 <script setup lang="ts">

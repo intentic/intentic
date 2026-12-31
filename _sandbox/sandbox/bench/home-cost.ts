@@ -4,7 +4,7 @@ import { HOME_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 // WHETHER A HOME CONVERSATION COSTS WHAT AN ORDINARY ONE DOES, off the spend ledger (historyRoot/usage.jsonl, one row
 // per turn). A home is one chat kept for good, so the question is per turn: a home's turn against any other's, by cost
 // and by the context it ended on, and, for the turns that opened a fresh session (`homeFresh`, the daemon's
-// conversations/home/home-rollover.ts), what those cost beside the home turns that resumed a session past the budget.
+// conversations/long-lived/session-rollover.ts), what those cost beside the home turns that resumed a session past the budget.
 // Read by `bench:home` (home-cost-stats.ts); kept apart from the CLI so its test can import it.
 
 export interface Spread {

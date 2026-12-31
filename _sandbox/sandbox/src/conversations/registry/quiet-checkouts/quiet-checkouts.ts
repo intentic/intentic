@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSummary, isLongLived } from "@intentic/sandbox-contract/schemas/agents";
 import { type AgentArchiveDeps, type RunningJobs, sweepable, sweepQuietCheckouts } from "../archive.js";
 
 // HOW MANY CHECKOUTS STAND AT ONCE (2026-12-22). A checkout waits for its conversation's archive or its held work's
@@ -11,8 +11,8 @@ const CHECKOUT_CAP = 25;
 export const CAP_QUIET_MS = 6 * 60 * 60 * 1000;
 const CAP_PER_PASS = 10;
 
-// The one chat its owner keeps coming back to is never given up for room (archivableByAge).
-const overCapDue = (agent: AgentSummary, now: number): boolean => agent.home !== true && sweepable(agent) && now - agent.updatedAt >= CAP_QUIET_MS;
+// A long-lived conversation, which its person keeps coming back to, is never given up for room (archivableByAge).
+const overCapDue = (agent: AgentSummary, now: number): boolean => !isLongLived(agent) && sweepable(agent) && now - agent.updatedAt >= CAP_QUIET_MS;
 
 export const sweepCheckoutsOverCap = async (deps: AgentArchiveDeps, now: number, runningJobs: RunningJobs, cap: number = CHECKOUT_CAP): Promise<string[]> => {
     let standing = 0;

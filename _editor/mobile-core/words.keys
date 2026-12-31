@@ -236,6 +236,8 @@ chat.sandboxNotice.freshStart.budgetFrom
 chat.sandboxNotice.freshStart.cold
 chat.sandboxNotice.freshStart.coldFrom
 chat.sandboxNotice.freshStart.asked
+chat.sandboxNotice.freshStart.topic
+chat.sandboxNotice.freshStart.topicKept
 chat.sandboxNotice.freshStart.cleared
 chat.sandboxNotice.freshStart.summary
 chat.sandboxNotice.freshStart.summaryBy

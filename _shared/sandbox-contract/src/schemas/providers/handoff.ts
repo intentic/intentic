@@ -76,10 +76,10 @@ export const COLD_GRACE_MS = 30_000;
 export const cacheExpired = (cache: CacheClock | undefined, now: number): boolean =>
     cache !== undefined && Number.isFinite(cache.at) && Number.isFinite(cache.ttlMs) && cache.ttlMs > 0 && now > cache.at + cache.ttlMs + COLD_GRACE_MS;
 
-// How large a home conversation's context may grow before its next message starts a fresh session (home-rollover.ts). 150k
+// How large a long-lived session's context may grow before its next message starts a fresh session (session-rollover.ts). 150k
 // sits under where a typical conversation here peaked (the spend ledger, 2026-10-13..27: median peak 172k), and a turn
 // ending at 100-150k cost about $1 on average there against about $9 for one ending at 300-500k.
-export const HOME_FRESH_OVER = 150_000;
+export const LONG_LIVED_FRESH_OVER = 150_000;
 
 // How large an ordinary conversation's context must be before going on in a fresh session of it pays, which its composer
 // then offers (agent.ts `startFresh`). A fresh session forgets what the old one learned and spends calls finding it again,
@@ -92,12 +92,12 @@ const FRESH_PAYS_COLD_OVER = 100_000;
 const FRESH_PAYS = ["now", "cold"] as const;
 // The daemon's word, on a conversation's card, that a message there may ask for a fresh session (StartFreshSchema below),
 // and when that is worth offering. Judged there rather than in the browser off `contextTokens`, so an older sandbox, which
-// would ignore the ask, is never offered it, and neither is one the ask does not reach (a home, which starts fresh by
-// itself, or one running on another machine).
+// would ignore the ask, is never offered it, and neither is one the ask does not reach (a long-lived one, which starts
+// fresh by itself, or one running on another machine).
 export const FreshPaysSchema = z
     .enum(FRESH_PAYS)
     .describe(
-        "Whether its next message would be cheaper in a fresh session of the same conversation (`startFresh` on the turn): `now` when its context is large enough that re-reading it on every call costs more than starting over, `cold` when that is only true once its prompt cache has expired (`promptCache`). Absent where starting fresh would not pay, for a home conversation (it starts fresh by itself) and for one running on another machine.",
+        "Whether its next message would be cheaper in a fresh session of the same conversation (`startFresh` on the turn): `now` when its context is large enough that re-reading it on every call costs more than starting over, `cold` when that is only true once its prompt cache has expired (`promptCache`). Absent where starting fresh would not pay, for a long-lived conversation (it starts fresh by itself) and for one running on another machine.",
     );
 export type FreshPays = z.infer<typeof FreshPaysSchema>;
 
@@ -212,25 +212,30 @@ export const handedOffLine = (event: HandedOff): string => {
     }
 };
 
-// HOW A HOME CONVERSATION STAYS CHEAP (the daemon's conversations/home/home-rollover.ts). A home is one chat kept for
-// good, so its session would grow until the model's window forced a compaction, every call of every turn re-reading all
-// of it on the way. Instead, once it has grown past the budget (`HOME_FRESH_OVER`), or half of it with the
+// HOW A LONG-LIVED SESSION STAYS CHEAP (the daemon's conversations/long-lived/session-rollover.ts; schemas/agents.ts
+// `longLived`). It is one chat kept for good, a person's home for one, so its session would grow until the model's window forced a compaction, every call of every turn re-reading all
+// of it on the way. Instead, once it has grown past the budget (`LONG_LIVED_FRESH_OVER`), or half of it with the
 // prompt cache already cold, its next turn opens a fresh session: a summary where a model is set for hand-off summaries,
-// the newest part of the conversation word for word, its subagents and what they hold, and its home policy again. Its
-// person may also start one fresh by hand, or clear its history. The chat itself keeps every row; only what the model
-// re-reads starts over. Any other conversation starts fresh only where a message asks it to (`startFresh`), and is told
+// the newest part of the conversation word for word, its subagents and what they hold, and a home's policy again. Its
+// person may also start one fresh by hand, start a new topic (nothing of the old one but the person's standing
+// preferences and the subagents), or clear its history. The chat itself keeps every row unless it is cleared; only what
+// the model re-reads starts over. Any other conversation starts fresh only where a message asks it to (`startFresh`), and is told
 // the same way: why `asked`.
-export const FRESH_START_WHYS = ["budget", "cold", "asked", "cleared"] as const;
+export const FRESH_START_WHYS = ["budget", "cold", "asked", "topic", "cleared"] as const;
 export const FreshStartWhySchema = z.enum(FRESH_START_WHYS);
 export type FreshStartWhy = z.infer<typeof FreshStartWhySchema>;
 
 export const FreshStartSchema = z.object({
     why: FreshStartWhySchema.describe(
-        "Why the conversation went on in a fresh session: it outgrew the budget (`budget`), it had grown past half of it while its prompt cache was already cold (`cold`), its person asked (`asked`), or its person cleared its history (`cleared`).",
+        "Why the conversation went on in a fresh session: it outgrew the budget (`budget`), it had grown past half of it while its prompt cache was already cold (`cold`), its person asked (`asked`), its person moved on to a new topic (`topic`), or its person cleared its history (`cleared`).",
     ),
     from: z.number().optional().describe("The context the old session had grown to, in tokens. Absent where nothing measured it."),
     model: z.string().optional().describe("The model that wrote the summary the fresh session opened with."),
-    summarized: z.boolean().describe("Whether a summary was written; false where the fresh session opened with the recent conversation alone."),
+    summarized: z
+        .boolean()
+        .describe(
+            "Whether a summary was written; false where the fresh session opened with the recent conversation alone. For a new topic, whether it carried the person's standing preferences, the one thing kept of the conversation before it.",
+        ),
 });
 export type FreshStart = z.infer<typeof FreshStartSchema>;
 
@@ -247,6 +252,9 @@ export const freshStartNotice = (event: FreshStart): Extract<SandboxNotice, { co
 
 /** The transcript's line for a fresh session, in the English the record keeps. */
 export const freshStartLine = (event: FreshStart): string => {
+    if (event.why === "topic") {
+        return `New topic: started fresh${event.summarized ? ", with your standing preferences" : ""}.`;
+    }
     const from = event.from === undefined ? "" : ` at ~${tokensLabel(event.from)} tokens`;
     const why =
         event.why === "budget"

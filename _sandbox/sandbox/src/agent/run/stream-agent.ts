@@ -22,6 +22,7 @@ import { warmTouchedCrates } from "../../conversations/worktrees/build-outputs/w
 import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.js";
 import { authRootOf } from "../../state-paths.js";
 import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
+import { freshStartTaken } from "../../conversations/long-lived/session-rollover.js";
 import { type PersistedAgent, worktreeOf } from "../../conversations/registry/agents-store.js";
 import { holdDigest, holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
@@ -637,10 +638,13 @@ const preflight = async (
     // Asks the runtime's store whether it still holds the named session: a session id is a claim, not a fact.
     const resumed = await sessionToResume(services, turnInput, execution);
     const delivery = trimDelivery(trim, resumed);
-    const history = await handoffOf(services, turnInput, resumed);
+    const record = await handoffOf(services, turnInput, resumed);
+    // A new topic opens on nothing that was said before it.
+    const topic = rollover?.why === "topic";
+    const history = topic ? [] : record;
     // What is TRUE beside what was said, measured by the sandbox; rides the request as one more note.
     const handoffNote = await handoffNoteFor(services, input, history, held);
-    const going = await continuationOf(services, execution, { input, history, held, way, rollover, resumed, delivery, signal, localCwd });
+    const going = await continuationOf(services, execution, { input, history, ...opt("leaving", topic ? record : undefined), held, way, rollover, resumed, delivery, signal, localCwd });
     clock.mark("history");
     const base = baseRequestOf(services, turnInput, { execution, history, cwd: effectiveCwd, isolation, signal, cliEnv, resumed });
     const frames = createTurnFrames(effectiveCwd, resumed, Date.now(), turnShellEdits(localCwd, effectiveCwd, services, input));
@@ -755,7 +759,7 @@ async function* prepareTurn(
 ): AsyncGenerator<AgentEvent, PreparedTurn | undefined> {
     const clock = preflightClock();
     const replaced = replaceHeld(services, input);
-    // A home grown past its budget, or a message that asks, starts fresh rather than re-reading its whole session.
+    // A long-lived session grown past its budget, or a message that asks, starts fresh rather than re-reading its whole session.
     const rollover = await freshContinuationOf(services, input, coldTrimBasis, replaced.way !== undefined);
     // A summary hand-off asks a model before the turn's own does, which takes a while on a long conversation: said.
     const summarizing = replaced.way === "summary" || rollover?.summarize === true;
@@ -765,7 +769,12 @@ async function* prepareTurn(
         yield {
             kind: "agent_status",
             key: HANDOFF_STATUS,
-            text: rollover === undefined ? "Writing a summary of the conversation for the hand-off…" : "Starting a fresh session: writing a summary of the conversation…",
+            text:
+                rollover === undefined
+                    ? "Writing a summary of the conversation for the hand-off…"
+                    : rollover.why === "topic"
+                      ? "Starting a new topic: reading your standing preferences…"
+                      : "Starting a fresh session: writing a summary of the conversation…",
         };
     }
     // A person's words the held turn never got to the model go first (handoff-way.ts), on the loop its profile picks (turn-loop.ts).
@@ -782,6 +791,7 @@ async function* prepareTurn(
         yield { kind: "handoff", ...ready.handedOff };
     }
     if (ready.freshStart !== undefined) {
+        await freshStartTaken(services, input.conversationId);
         yield { kind: "fresh_start", ...ready.freshStart.event };
     }
     if (ready.repaired !== undefined) {

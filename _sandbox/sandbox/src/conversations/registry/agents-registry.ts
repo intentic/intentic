@@ -519,9 +519,9 @@ export interface AgentsRegistry {
     // Takes a clone of its own off the card's reach once it was folded in or made a workspace repo (land/nested-clone.ts):
     // what it named is no longer stranded. The rest of the reach stands.
     readonly forgetStranded: (id: string, dir: string) => Promise<void>;
-    // Marks (or, undefined, clears) that a home's next turn opens a fresh session, and why (home/home-rollover.ts).
+    // Marks (or, undefined, clears) that a long-lived conversation's next turn opens a fresh session, and why (long-lived/session-rollover.ts).
     // Leaves `updatedAt` alone: a person asking for a fresh start is not the conversation doing something.
-    readonly setFreshPending: (id: string, why: "asked" | "cleared" | undefined) => Promise<AgentSummary | undefined>;
+    readonly setFreshPending: (id: string, why: PersistedAgent["freshPending"]) => Promise<AgentSummary | undefined>;
     // Rewrites what a land still owes once the daemon is back (land-marks.ts); written at once, never broadcast.
     readonly amendLandMarks: (id: string, change: (marks: LandMarks) => LandMarks) => Promise<void>;
     // Somebody about to take changes out of the main tree by hand (a discard in the Changes panel), for the presence

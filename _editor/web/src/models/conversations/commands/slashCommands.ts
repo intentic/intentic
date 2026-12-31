@@ -44,15 +44,17 @@ const offeredBuiltin = (command: AgentCommand): boolean => !TERMINAL_ONLY.has(co
 const ownedBySomeone = (command: AgentCommand): boolean => command.builtin === false;
 const LOCAL_NAMES: ReadonlySet<string> = new Set(LOCAL_COMMANDS.flatMap((spec) => [spec.name, ...spec.aliases]));
 
-const localRow = (spec: (typeof LOCAL_COMMANDS)[number]): SlashRow => {
-    const row: SlashRow = { name: spec.name, description: t(`chat.slashCommands.${spec.name}`), local: spec.name, aliases: spec.aliases };
+const localRow = (spec: (typeof LOCAL_COMMANDS)[number], topics: boolean): SlashRow => {
+    const description = topics && spec.name === `clear` ? t(`chat.slashCommands.clearTopic`) : t(`chat.slashCommands.${spec.name}`);
+    const row: SlashRow = { name: spec.name, description, local: spec.name, aliases: spec.aliases };
     return `hint` in spec ? { ...row, hint: t(`chat.slashCommands.hint.${spec.name}`) } : row;
 };
 
-/** The `/` list: ours (less any whose name a command somebody wrote holds), then the agent's, less its built-ins ours replace. */
-export const slashRows = (offered: ReadonlySet<LocalCommandName>, agent: readonly AgentCommand[]): SlashRow[] => {
+/** The `/` list: ours (less any whose name a command somebody wrote holds), then the agent's, less its built-ins ours replace.
+ * `topics`: the chat is long-lived, where `/clear` starts a new topic in place (longLivedMemory.ts takesTopics). */
+export const slashRows = (offered: ReadonlySet<LocalCommandName>, agent: readonly AgentCommand[], topics = false): SlashRow[] => {
     const owned = new Set(agent.filter(ownedBySomeone).map((command) => command.name));
-    const ours = LOCAL_COMMANDS.filter((spec) => offered.has(spec.name) && !owned.has(spec.name)).map(localRow);
+    const ours = LOCAL_COMMANDS.filter((spec) => offered.has(spec.name) && !owned.has(spec.name)).map((spec) => localRow(spec, topics));
     const theirs = agent.filter(
         (command) => ownedBySomeone(command) || (!LOCAL_NAMES.has(command.name) && (command.builtin !== true || offeredBuiltin(command))),
     );
@@ -104,12 +106,13 @@ export const localRunOf = (draft: string, rows: readonly SlashRow[], offered: Re
     return offered.has(spec.name) ? { kind: `run`, name: spec.name, args: word.args, typed: word.name } : { kind: `unavailable`, typed: word.name };
 };
 
-/** Which of ours a reader is offered: a guest's model is the one it was handed and its usage is nobody's to read; the
- * agent settings are a maintainer's page. */
-export const offeredCommands = (reader: { readonly guest: boolean; readonly maintainer: boolean }): ReadonlySet<LocalCommandName> =>
+/** Which of ours a reader is offered: a guest's model is the one it was handed, its usage is nobody's to read, and it
+ * starts no other chat, though it may start a topic (`topics`) in one of its own; the agent settings are a maintainer's
+ * page. */
+export const offeredCommands = (reader: { readonly guest: boolean; readonly maintainer: boolean; readonly topics?: boolean }): ReadonlySet<LocalCommandName> =>
     new Set(
         LOCAL_COMMANDS.map((spec) => spec.name).filter((name) => {
-            if (reader.guest && (name === `model` || name === `effort` || name === `usage` || name === `clear`)) {
+            if (reader.guest && (name === `model` || name === `effort` || name === `usage` || (name === `clear` && reader.topics !== true))) {
                 return false;
             }
             return name !== `config` || reader.maintainer;

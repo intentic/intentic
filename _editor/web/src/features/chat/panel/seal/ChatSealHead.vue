@@ -28,7 +28,7 @@ const { pill: offered, change } = useSealPill(() => conversation.value);
 const pill = computed(() => (line?.place.value === undefined ? offered.value : undefined));
 const opens = computed(() => openingsOf(seal.value));
 const access = useAccess();
-const guided = computed(() => isHomeConversationId(conversation.value.conversationId) && access.refusal(`agents.clearHomeHistory`)?.kind === `guided`);
+const guided = computed(() => isHomeConversationId(conversation.value.conversationId) && access.refusal(`agents.clearHistory`)?.kind === `guided`);
 </script>
 
 <template>

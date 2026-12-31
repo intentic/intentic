@@ -21,7 +21,7 @@ afterEach(async () => {
 
 const report = (length: number): string => Array.from({ length }, (_, at) => String.fromCodePoint(97 + (at % 26))).join("");
 
-// A home keeps every report it reads in the one session it means to keep small (home-rollover.ts).
+// A home keeps every report it reads in the one session it means to keep small (session-rollover.ts).
 test("a home gets less of it whole, and the handle to all of it", async () => {
     const long = report(10_000);
     const handed = (whole: string): string => JSON.parse(fitWaitAnswer(JSON.stringify({ outcome: "finished", report: whole }), { logsDir }, HOME_REPORT_BOUND)).report;

@@ -2011,6 +2011,24 @@ pub const CHAT_SANDBOX_NOTICE_FRESH_START_ASKED: Word = Word([
     &[&[T("Zaczęto od nowa, zgodnie z Twoją prośbą")]],
 ]);
 
+/// `chat.sandboxNotice.freshStart.topic`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC: Word = Word([
+    &[&[T("New topic: started fresh.")]],
+    &[&[T("Neues Thema: neu begonnen.")]],
+    &[&[T("Tema nuevo: empezó de nuevo.")]],
+    &[&[T("Nouveau sujet : reparti de zéro.")]],
+    &[&[T("Nowy temat: zaczęto od nowa.")]],
+]);
+
+/// `chat.sandboxNotice.freshStart.topicKept`
+pub const CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC_KEPT: Word = Word([
+    &[&[T("New topic: started fresh, with your standing preferences.")]],
+    &[&[T("Neues Thema: neu begonnen, mit Ihren allgemeinen Vorlieben.")]],
+    &[&[T("Tema nuevo: empezó de nuevo, con tus preferencias generales.")]],
+    &[&[T("Nouveau sujet : reparti de zéro, avec vos préférences générales.")]],
+    &[&[T("Nowy temat: zaczęto od nowa, z Twoimi stałymi preferencjami.")]],
+]);
+
 /// `chat.sandboxNotice.freshStart.cleared`
 pub const CHAT_SANDBOX_NOTICE_FRESH_START_CLEARED: Word = Word([
     &[&[T("History cleared: started fresh")]],

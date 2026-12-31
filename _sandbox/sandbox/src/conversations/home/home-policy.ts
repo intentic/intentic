@@ -62,7 +62,7 @@ export const readHomePolicy = async (root: string): Promise<string> => {
 
 /**
  * The note a home conversation's turn carries: on its opening turn, the one after a compaction, and any that opens a
- * fresh session (`fresh`, home-rollover.ts), whose history holds none of it; else nothing. Never on one wearing a role it
+ * fresh session (`fresh`, long-lived/session-rollover.ts), whose history holds none of it; else nothing. Never on one wearing a role it
  * was given (`role`, home-role.ts), which works by that role's prompt.
  */
 export const homeNoteIfDue = async (

@@ -14,7 +14,7 @@ export interface ReportBound {
     readonly kept: number;
 }
 const REPORT_BOUND: ReportBound = { whole: 12_000, kept: 11_000 };
-// A home conversation keeps every report it reads in a session it means to keep small (home/home-rollover.ts), and its
+// A home conversation keeps every report it reads in a session it means to keep small (long-lived/session-rollover.ts), and its
 // policy reads the report and its verification to judge, not to rewrite it: the shape and the verdict fit in this.
 export const HOME_REPORT_BOUND: ReportBound = { whole: 4_000, kept: 3_500 };
 

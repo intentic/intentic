@@ -12,7 +12,7 @@ import { createAgentRoutes } from "./agent/routes/agent.routes.js";
 import { createProvidersRoutes } from "./agent/routes/providers.routes.js";
 import { createAgentsRoutes } from "./conversations/agents.routes.js";
 import { createAttentionRoutes } from "./conversations/attention.routes.js";
-import { createHomeFreshRoutes } from "./conversations/home/home-fresh.routes.js";
+import { createLongLivedRoutes } from "./conversations/long-lived/long-lived.routes.js";
 import { runningJobsOf } from "./agent/tools/jobs/background-jobs.js";
 import { reattributeHandedPorts } from "./agent/tools/jobs/handed-ports.js";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
@@ -333,7 +333,7 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     activity: createActivityRoutes(services),
     audit: createAuditRoutes(services),
     agent: { ...createAgentRoutes(services), ...createAgentContinueRoutes(services), ...createAgentPickRoutes(services), ...createAgentQueueRoutes(services) },
-    agents: { ...createAgentsRoutes(services), ...createAttentionRoutes(services), ...createHomeFreshRoutes(services) },
+    agents: { ...createAgentsRoutes(services), ...createAttentionRoutes(services), ...createLongLivedRoutes(services) },
     automations: createAutomationsRoutes(services),
     // A read-only checkout of where a conversation's work started, for the `base` command's before-and-after.
     bases: createBasesRoutes(baseCheckoutsOf(services)),

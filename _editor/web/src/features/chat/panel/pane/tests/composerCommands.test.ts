@@ -2,14 +2,19 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { computed, ref, shallowRef } from "vue";
 import * as vueRouter from "vue-router";
+import { waitFor } from "@intentic/testing/bun";
+import * as actualSandboxRpc from "../../../../../client/sandbox/sandboxRpc";
 import { commandResultOf } from "../../../../../models/conversations/commands/commandResult";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
 import * as agentActions from "../../../../../models/fleet/agentActions";
 import * as agents from "../../../../../models/fleet/useAgents";
+import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { type ModelOption, providerModels } from "../../../../../models/providers/providerCatalog";
+import { fleetAgent } from "../../../../../testing/fleetAgent";
 import { inSetup } from "../../../../../testing/inSetup";
+import { fakeSandboxRpc } from "../../../../../testing/sandboxRpcFake";
 import { InputHistory } from "../../../drafts/inputHistory";
 import { useComposerCommands } from "../composerCommands";
 
@@ -20,13 +25,18 @@ const effects = {
     startAgent: jest.fn(),
     push: jest.fn(),
     rename: jest.fn<(id: string, title: string) => Promise<void>>(),
+    newTopic: jest.fn<(input: { readonly id: string }) => Promise<{ ok: true }>>(async () => ({ ok: true })),
     writeClipboard: jest.fn<(text: string) => Promise<boolean>>(async () => true),
 };
 jest.doMock(`@intentic/ui/clipboard`, () => ({ writeClipboard: effects.writeClipboard }));
 jest.doMock(`vue-router`, () => ({ ...vueRouter, useRouter: () => ({ push: effects.push }) }));
 jest.doMock(`../../../../../models/fleet/agentActions`, () => ({ ...agentActions, startAgent: effects.startAgent }));
+const realSandboxRpc = { ...actualSandboxRpc };
+jest.doMock(`../../../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agents: { newTopic: effects.newTopic } }) }));
 const { useAgents } = agents;
-jest.doMock(`../../../../../models/fleet/useAgents`, () => ({ ...agents, useAgents: () => ({ ...useAgents(), rename: effects.rename }) }));
+// The chat's card as the board holds it; none for the ordinary draft these tests type into.
+const card = shallowRef<FleetAgent>();
+jest.doMock(`../../../../../models/fleet/useAgents`, () => ({ ...agents, useAgents: () => ({ ...useAgents(), rename: effects.rename, agentById: () => card.value }) }));
 
 const composerOf = (messages: readonly ChatMessage[] = []) => {
     const chat = new Conversation(`c1`);
@@ -58,6 +68,7 @@ const composerOf = (messages: readonly ChatMessage[] = []) => {
 afterEach(() => {
     localStorage.clear();
     jest.clearAllMocks();
+    card.value = undefined;
     resetSandboxScope();
 });
 
@@ -91,6 +102,15 @@ describe(`a command the composer answers itself`, () => {
             1,
             [[`Here is the plan.`]],
         ]);
+    });
+
+    it(`starts a new topic in a long-lived chat for /clear, rather than leaving it for another`, async () => {
+        card.value = fleetAgent(`c1`, { longLived: true });
+        const { chat, submit, run } = composerOf();
+        run(`/clear`);
+        await waitFor(() => expect(commandResultOf(chat).value).toEqual(expect.objectContaining({ kind: `note`, typed: `clear`, text: expect.stringContaining(`new topic`) })));
+        expect(effects.newTopic.mock.calls[0]?.[0]).toEqual({ id: `c1` });
+        expect([effects.startAgent.mock.calls.length, submit.mock.calls.length]).toEqual([0, 0]);
     });
 
     it(`renames this chat to the words after /rename, and asks for them when there are none`, () => {

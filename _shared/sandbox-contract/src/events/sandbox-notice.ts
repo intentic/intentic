@@ -152,13 +152,13 @@ export const SandboxNoticeSchema = z.discriminatedUnion("code", [
             reason: z.string().optional(),
         }),
     }),
-    // A home conversation going on in a fresh session (schemas/providers/handoff.ts FreshStartSchema): `why` it did,
+    // A long-lived conversation going on in a fresh session (schemas/providers/handoff.ts FreshStartSchema): `why` it did,
     // `from` the context the old session had grown to (worded, "182k"), `model` the one that wrote its summary, and
-    // `summarized` false where it opened with the recent conversation alone.
+    // `summarized` false where it opened with the recent conversation alone, or, on a new topic, with no standing preferences.
     z.object({
         code: z.literal("freshStart"),
         params: z.object({
-            why: z.enum(["budget", "cold", "asked", "cleared"]),
+            why: z.enum(["budget", "cold", "asked", "topic", "cleared"]),
             from: z.string().optional(),
             model: z.string().optional(),
             summarized: z.boolean(),

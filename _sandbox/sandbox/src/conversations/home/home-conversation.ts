@@ -93,6 +93,13 @@ export const refuseUnlessHome = (services: Pick<Services, "auth">, context: Call
 };
 
 
+/** Refuses a home that is not the caller's own, whoever may read it; any other conversation passes. */
+export const refuseOthersHome = (services: Pick<Services, "auth">, context: Pick<OrpcContext, "identity">, conversationId: string): void => {
+    if (isHomeConversationId(conversationId) && conversationId !== homeIdOf(services, context)) {
+        throw new ORPCError("FORBIDDEN", { message: NOT_YOURS });
+    }
+};
+
 /** `GET /agents/home`: the caller's home conversation id, its card once a turn opened it, and where its work goes. */
 export const homeConversationOf = (services: Pick<Services, "auth" | "agents">, context: Caller): HomeConversation => {
     const conversationId = homeIdOf(services, context);

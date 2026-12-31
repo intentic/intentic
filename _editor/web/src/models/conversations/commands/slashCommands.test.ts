@@ -49,6 +49,13 @@ describe(`a draft`, () => {
         expect(localRunOf(`/`, rows, EVERY)).toBeUndefined();
     });
 
+    it(`offers a guest /clear only where it starts a topic in their own chat, and says which of the two it does`, () => {
+        const guest = { guest: true, maintainer: false };
+        expect([offeredCommands(guest).has(`clear`), offeredCommands({ ...guest, topics: true }).has(`clear`)]).toEqual([false, true]);
+        const said = (topics: boolean) => slashRows(EVERY, AGENT, topics).find((row) => row.name === `clear`)?.description;
+        expect([said(false), said(true)]).toEqual([expect.stringContaining(`new chat`), expect.stringContaining(`new topic`)]);
+    });
+
     it(`is answered as unavailable when it names one of ours this reader is not offered`, () => {
         const guest = offeredCommands({ guest: true, maintainer: false });
         expect(localRunOf(`/model sonnet`, slashRows(guest, AGENT), guest)).toEqual({ kind: `unavailable`, typed: `model` });

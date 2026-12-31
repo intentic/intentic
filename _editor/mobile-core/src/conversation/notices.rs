@@ -237,6 +237,15 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
             ),
         },
         "handedOff" => handed_off(builder, params),
+        // A new topic opened on neither a summary nor the latest messages: whether it kept the person's standing preferences.
+        "freshStart" if text(params, "why") == Some("topic") => builder.say(
+            if flag(params, "summarized") {
+                &w::CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC_KEPT
+            } else {
+                &w::CHAT_SANDBOX_NOTICE_FRESH_START_TOPIC
+            },
+            &[],
+        ),
         // Neither a token count nor a model's name, which say nothing to who reads plain words.
         "freshStart" if plain => {
             let why = match text(params, "why").unwrap_or("") {

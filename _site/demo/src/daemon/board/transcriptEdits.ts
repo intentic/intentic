@@ -99,22 +99,20 @@ export const rewindRecord = (
     return answer;
 };
 
-const homeOf = (sandbox: HomeSandbox) => {
-    const id = homeConversationId(DEMO_USER.email);
-    refuseWhileRunning(id);
-    return { id, held: editsOf(id, sandbox) };
-};
+/** The visitor's own home, for the calls that name none. */
+export const ownHome = (): string => homeConversationId(DEMO_USER.email);
 
-// Your own home's next message opens a fresh session; every message stays.
-export const startFreshHome = (sandbox: HomeSandbox): SandboxHandlerOutput<`agents`, `startFreshHome`> => {
-    const { id } = homeOf(sandbox);
-    patchAgent(id, { freshPending: `asked`, sessionId: undefined });
+// A long-lived conversation's next message opens a fresh session, or a new topic; every message stays.
+export const startOver = (id: string, why: `asked` | `topic`): SandboxHandlerOutput<`agents`, `startFresh`> => {
+    refuseWhileRunning(id);
+    patchAgent(id, { freshPending: why, sessionId: undefined });
     return { ok: true };
 };
 
-// Your own home's messages deleted, and its next message opened fresh on what it has in hand.
-export const clearHomeHistory = (sandbox: HomeSandbox): SandboxHandlerOutput<`agents`, `clearHomeHistory`> => {
-    const { id, held } = homeOf(sandbox);
+// Its messages deleted, and its next message opened fresh on what it has in hand.
+export const clearHistory = (id: string, sandbox: HomeSandbox): SandboxHandlerOutput<`agents`, `clearHistory`> => {
+    refuseWhileRunning(id);
+    const held = editsOf(id, sandbox);
     const dropped = editedTranscript(id, sandbox).messages.length;
     held.kept = 0;
     held.placed = [];

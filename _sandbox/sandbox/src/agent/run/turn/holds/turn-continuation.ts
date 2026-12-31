@@ -3,14 +3,17 @@ import type { FreshStart, HandedOff, HandoffMode } from "@intentic/sandbox-contr
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../../../composition.js";
-import { HOME_SUMMARY_INSTRUCTIONS, type Rollover, homeRolloverFor, startedWorkNote } from "../../../../conversations/home/home-rollover.js";
+import { HOME_SUMMARY_INSTRUCTIONS } from "../../../../conversations/home/home-summary.js";
+import { longLivedRollover, type Rollover, startedWorkNote } from "../../../../conversations/long-lived/session-rollover.js";
 import { roleModelIsSet } from "../../../models/role-model.js";
 import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import type { AgentExecutionContext } from "../../../../workload/agent-execution.js";
+import { preferencesIn } from "../../../../sessions/topic.js";
 import { runtimeHistoryNote } from "../../../../sessions/vocabulary/runtime-history.js";
 import { opt } from "../../../../opt.js";
 import { continuationHelperNote } from "../../../subagents/recovery/lost-helpers.js";
 import { FRESH_SUMMARY_INSTRUCTIONS, summaryNote } from "../../../providers/limit-handoff.js";
+import { standingPreferences } from "../../../providers/standing-preferences.js";
 import { type ColdTrimBasis, resumeTrimTurn } from "../cold-trim.js";
 import type { TurnExperimentStamps } from "../turn-plan.js";
 import { carriedHandoff, withoutSession } from "./handoff-way.js";
@@ -18,8 +21,8 @@ import type { HeldTurn } from "./held-turn.js";
 
 // HOW A TURN GOES ON FROM WHAT CAME BEFORE IT, where that is more than resuming its session: a spent allowance's held
 // turn carried, trimmed or summarised (holds/handoff-way.ts), a large cold session trimmed (cold-trim.ts), or a
-// conversation starting fresh: a home by its own rules (conversations/home/home-rollover.ts), any other where the message
-// asks (`startFresh`). Each is decided before the turn reaches the runtime's store; this is where the turn the store is
+// conversation starting fresh: a long-lived one by its own rules (conversations/long-lived/session-rollover.ts), any other
+// where the message asks (`startFresh`). Each is decided before the turn reaches the runtime's store; this is where the turn the store is
 // asked about is cut, and what the fresh session it opens is told.
 
 type Trimmed = Awaited<ReturnType<typeof resumeTrimTurn<RoutedTurn>>>;
@@ -45,7 +48,7 @@ export const freshContinuationOf = async (
     basis: ColdTrimBasis | undefined,
     handedOff: boolean,
 ): Promise<FreshContinuation | undefined> => {
-    const rollover = (await homeRolloverFor(services, input, basis, handedOff)) ?? askedRollover(services, input, handedOff);
+    const rollover = longLivedRollover(services, input, basis, handedOff) ?? askedRollover(services, input, handedOff);
     if (rollover === undefined) {
         return undefined;
     }
@@ -70,7 +73,8 @@ export const continuationInput = (turn: RoutedTurn, way: HandoffMode | undefined
     way === "summary" || rollover !== undefined ? withoutSession(turn) : turn;
 
 export interface Continuation {
-    // What a fresh session opens with beside the record: the summary, then the subagents it started.
+    // What a fresh session opens with beside the record: the summary, the preferences its topic was opened with, then the
+    // subagents it started.
     readonly notes: readonly TurnNote[];
     readonly handedOff: HandedOff | undefined;
     // How it started fresh, where it did, and the latest messages its prompt opens on as the chat shows them: no note of
@@ -81,7 +85,10 @@ export interface Continuation {
 
 interface ContinuationParams {
     readonly input: RoutedTurn;
+    // What the session is told of the conversation: none of it for one resumed, or opening a new topic.
     readonly history: readonly TranscriptRow[];
+    // The topic a new one leaves (`rollover.why` `topic`), which only its person's standing preferences are read from.
+    readonly leaving?: readonly TranscriptRow[];
     readonly localCwd?: string;
     readonly held: HeldTurn | undefined;
     readonly way: HandoffMode | undefined;
@@ -105,6 +112,16 @@ const summaryForContinuation = (services: Services, execution: AgentExecutionCon
             : undefined;
 };
 
+// The person's standing preferences the session opens with: read from the topic being left, or the ones its own was opened with.
+const preferencesFor = async (
+    services: Services,
+    execution: AgentExecutionContext,
+    { input, history, leaving, rollover, signal }: ContinuationParams,
+): Promise<Awaited<ReturnType<typeof standingPreferences>>> =>
+    rollover?.why === "topic"
+        ? standingPreferences(services, execution, { conversationId: input.conversationId, rows: leaving ?? [], written: rollover.summarize, signal })
+        : opt("note", preferencesIn(history));
+
 /** What the session the turn opens is told of how it goes on, and the frame and ledger stamps that say so. */
 export const continuationOf = async (
     services: Services,
@@ -114,9 +131,10 @@ export const continuationOf = async (
     const { input, held, way, rollover, delivery } = params;
     const helpers = await continuationHelperNote(services, params);
     const summarized = await summaryForContinuation(services, execution, params);
+    const preferences = await preferencesFor(services, execution, params);
     if (rollover === undefined) {
         return {
-            notes: [summarized?.note, helpers].filter((note): note is TurnNote => note !== undefined),
+            notes: [summarized?.note, preferences.note, helpers].filter((note): note is TurnNote => note !== undefined),
             handedOff: delivery.event ?? summarized?.event ?? carriedHandoff(way, held, params.resumed),
             freshStart: undefined,
             stamps: delivery.stamps,
@@ -124,15 +142,16 @@ export const continuationOf = async (
     }
     // A fresh session cannot remember the subagents it started, which it goes on supervising by id.
     const work = startedWorkNote(services, input.conversationId);
-    const written = summarized?.note;
+    // What the row says it opened from: the summary, or, on a new topic, the preferences.
+    const written = rollover.why === "topic" ? preferences.note : summarized?.note;
     return {
-        notes: [written, work, helpers].filter((note): note is TurnNote => note !== undefined),
+        notes: [summarized?.note, preferences.note, work, helpers].filter((note): note is TurnNote => note !== undefined),
         handedOff: undefined,
         freshStart: {
             event: {
                 why: rollover.why,
                 ...opt("from", rollover.from),
-                ...opt("model", written === undefined ? undefined : summarized?.event.model),
+                ...opt("model", written === undefined ? undefined : (summarized?.event.model ?? preferences.model)),
                 summarized: written !== undefined,
             },
             carried: params.history.length === 0 ? [] : [runtimeHistoryNote(params.history, input.conversationId)],

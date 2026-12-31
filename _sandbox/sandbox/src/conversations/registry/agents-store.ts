@@ -378,9 +378,10 @@ export const PersistedAgentSchema = z.object({
     // A home conversation's latest lands as committed, newest last, kept to HOME_COMMITS_KEPT (version-landed.ts). Added
     // 2026-10-27, optional: a home from before it simply has none on record.
     commits: z.array(HomeCommitSchema).optional(),
-    // A home whose next turn opens a fresh session because its person asked or cleared its history
-    // (home/home-rollover.ts); cleared by the turn that opens it. Added 2026-10-27, optional.
-    freshPending: z.enum(["asked", "cleared"]).optional(),
+    // A long-lived conversation whose next turn opens a fresh session because its person asked, started a new topic or
+    // cleared its history (long-lived/session-rollover.ts); cleared by the turn that opens it. Added 2026-10-27, optional;
+    // `topic` 2026-12-31.
+    freshPending: z.enum(["asked", "topic", "cleared"]).optional(),
     // What a person picked for its next turn since the last one began (standing-pick.ts), beside `profile`, which says what
     // the last one ran on; cleared by the turn that begins. Added 2026-12-23, optional: a row from before it has no pick.
     pick: StandingPickSchema.optional(),

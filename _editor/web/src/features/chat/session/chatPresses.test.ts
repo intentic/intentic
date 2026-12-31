@@ -55,11 +55,11 @@ it(`locks every door to one chat's seal, keeping a refusal on the row that asked
 it(`holds Start fresh while Clear history runs, and says why it was refused`, async () => {
     const pending = Promise.withResolvers<string | undefined>();
     const start = jest.fn(async () => undefined);
-    const home = drawn(() => useMemoryPress(() => new Conversation(`home`), { start, clear: () => pending.promise }));
-    const sent = home.press(`clear`);
-    await home.press(`start`);
-    expect([home.clearing.value, start.mock.calls.length]).toEqual([true, 0]);
+    const chat = drawn(() => useMemoryPress(() => new Conversation(`home`), { start, topic: start, clear: () => pending.promise }));
+    const sent = chat.press(`clear`);
+    await chat.press(`start`);
+    expect([chat.running.value, start.mock.calls.length]).toEqual([`clear`, 0]);
     pending.resolve(`wait for the turn`);
     await sent;
-    expect(home.refusal.value).toBe(`wait for the turn`);
+    expect(chat.refusal.value).toBe(`wait for the turn`);
 });

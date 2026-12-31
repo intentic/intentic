@@ -19,6 +19,7 @@ import { AgentAvoidAccountSchema } from "../schemas/avoid-accounts.js";
 import { AgentProceedSchema } from "../schemas/proceed-without-asking.js";
 import { AgentAutoApproveSchema } from "../schemas/auto-approve.js";
 import { ConversationPromptSchema } from "../schemas/system-prompt.js";
+import { agentsLongLivedContract } from "./agents-long-lived.contract.js";
 import { agentsQueuedFixContract } from "./agents-queued-fix.contract.js";
 
 // Answered once the conversations are loaded and turns may run (protocol/boot-areas.ts).
@@ -78,7 +79,8 @@ export const agentsContract = {
         })
         .meta({ guest: true })
         .output(HomeConversationSchema),
-    // Your own home, like `home`: the id is the verified caller's, never a body's. Refused mid-turn, as a rewind is.
+    // `startFresh` and `clearHistory` (agents-long-lived.contract.ts) on the caller's own home, for an app released before
+    // those took any long-lived conversation by id.
     startFreshHome: agentsRoute
         .route({
             method: "POST",
@@ -419,6 +421,7 @@ export const agentsContract = {
         .input(AgentIdSchema)
         .output(AgentConflictsSchema),
     // A fix pressed while the conversation's turn runs, which the sandbox asks once that turn ends.
+    ...agentsLongLivedContract,
     ...agentsQueuedFixContract,
     // Costs a `git log` per repo: ask only once `diff` reports something absorbed. Reading a file here reuses
     // `fileDiff`.

@@ -18,7 +18,7 @@ import { standingsForRead } from "./standings-read.js";
 // narrowed by the same functions, so no icon can disagree with the lane it leads to. Until 2026-12-26 the second counted
 // only conversations the caller answers for, so a failed run of an automation, which nobody does, stood on the tile inside
 // and on no icon outside. `GET /agents/home` is the caller's home conversation (home/home-conversation.ts).
-// Beside agents.routes.ts rather than in it: router.ts merges these with home/home-fresh.routes.ts into the `agents` group.
+// Beside agents.routes.ts rather than in it: router.ts merges these with long-lived/long-lived.routes.ts into the `agents` group.
 export const createAttentionRoutes = (services: Pick<Services, "agents" | "heldWakes" | "auth">) => {
     const i = implement(agentsContract).$context<OrpcContext>();
     // What this caller's board is drawn from: the cards `list` sends them and the held wakes `pendingList` does. As `list`

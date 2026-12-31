@@ -197,10 +197,10 @@ test("a home-only member presses land only when its work lands by itself, and sh
 // for whoever gave it (schemas/members.ts assistantRoleOf).
 test("a person whose assistant was set up for them talks with it, and does not undo, mute or put it away", () => {
     const guided = { tier: "guest", agents: "home", assistants: ["guide"] } as const;
-    for (const request of ["POST /agents/home/clear", "POST /agent/rewind", "POST /agents/archive", "POST /agents/abc/notify"]) {
+    for (const request of ["POST /agents/home/clear", "POST /agents/abc/clear", "POST /agent/rewind", "POST /agents/archive", "POST /agents/abc/notify"]) {
         expect(refusal(guided, request)).toMatchObject({ reason: "guided", floor: "maintainer" });
     }
-    for (const request of ["POST /agent", "POST /agent/stop", "POST /agent/reply", "POST /agent/steer", "POST /seal/abc", "GET /agents/home"]) {
+    for (const request of ["POST /agent", "POST /agent/stop", "POST /agent/reply", "POST /agent/steer", "POST /seal/abc", "GET /agents/home", "POST /agents/abc/fresh", "POST /agents/abc/topic"]) {
         expect(refusal(guided, request)).toBeUndefined();
     }
     // An assistant of one's own, and a person who only chats, are not held to it.

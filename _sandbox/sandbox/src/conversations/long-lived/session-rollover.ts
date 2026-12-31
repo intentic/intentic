@@ -1,45 +1,50 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { cacheExpired, type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { cacheExpired, type FreshStartWhy, LONG_LIVED_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import type { RoutedTurn } from "../../seams/turn-starter.js";
+import type { PersistedAgent } from "../registry/agents-store.js";
+import { isLongLived } from "./long-lived.js";
 
-// HOW A HOME CONVERSATION STAYS AS CHEAP AS AN ORDINARY ONE (contract: schemas/providers/handoff.ts FreshStartSchema).
-// A home is one chat kept for good (home-conversation.ts), so left alone its session grows until the model's window
+// HOW A LONG-LIVED SESSION STAYS AS CHEAP AS AN ORDINARY ONE (long-lived.ts; contract: schemas/providers/handoff.ts
+// FreshStartSchema). It is one chat kept for good, so left alone its session grows until the model's window
 // forces a compaction, and every call of every turn re-reads all of it first: in this sandbox's spend ledger
 // (2026-10-13..27) a turn ending at 100-150k tokens of context cost about $1 on average, one ending at 300-500k about
-// $9 (`bench:home` reads the same ledger for homes). So a home's turn
+// $9 (`bench:home` reads the same ledger for homes). So its turn
 // opens a fresh session instead of resuming its old one when:
-//   budget  its context has reached HOME_FRESH_OVER;
+//   budget  its context has reached LONG_LIVED_FRESH_OVER;
 //   cold    it has reached half of that and its prompt cache has expired, so resuming would write it all again anyway;
-//   asked   its person pressed Start fresh (agents.startFreshHome);
-//   cleared its person cleared its history (agents.clearHomeHistory).
+//   asked   its person pressed Start fresh (agents.startFresh);
+//   topic   its person started a new topic (agents.newTopic);
+//   cleared its person cleared its history (agents.clearHistory).
 // The fresh session opens with a summary a smaller model wrote, where one is set for hand-off summaries (the turn's
-// agent/run/turn/holds/turn-continuation.ts asks, and limit-handoff.ts summaryNote writes it with the instructions below), the newest part of the conversation word for word
+// agent/run/turn/holds/turn-continuation.ts asks, and limit-handoff.ts summaryNote writes it), the newest part of the conversation word for word
 // (runtime-history.ts), where the work stands (the hand-off's own state note), the subagents it started and what each
-// holds (startedWorkNote), and its home policy again (home-policy.ts homeNoteIfDue reads the session being fresh). Its
-// transcript keeps every row; a `fresh_start` row says where the model's memory starts over. Any other conversation goes on
+// holds (startedWorkNote), and a home's policy again (home/home-policy.ts homeNoteIfDue reads the session being fresh). Its
+// transcript keeps every row; a `fresh_start` row says where the model's memory starts over. One that starts a new topic
+// opens with none of what was said, only the subagents and the person's standing preferences (agent/providers/standing-preferences.ts), and
+// from then on the record it is seeded from begins at that topic (sessions/topic.ts). Any other conversation goes on
 // the same way, only never by itself: where its person's message asks (`startFresh`, turn-continuation.ts).
 
 export interface RolloverBasis {
-    readonly home: boolean;
-    // What Start fresh or Clear history left for this turn (PersistedAgent.freshPending).
-    readonly pending: "asked" | "cleared" | undefined;
+    readonly longLived: boolean;
+    // What Start fresh, New topic or Clear history left for this turn (PersistedAgent.freshPending).
+    readonly pending: PersistedAgent["freshPending"];
     // The session the turn would resume; none means it opens fresh anyway, and only a pending ask has anything to say.
     readonly sessionId: string | undefined;
     // A re-run of a held turn, a fork or a cut: each already decides how it goes on, which this does not overrule.
     readonly continuing: boolean;
     readonly contextTokens: number | undefined;
     readonly promptCache: { readonly at: number; readonly ttlMs: number } | undefined;
-    // HOME_FRESH_OVER; zero never rolls over by size.
+    // LONG_LIVED_FRESH_OVER; zero never rolls over by size.
     readonly budget: number;
     readonly now: number;
 }
 
-/** Why this home turn opens a fresh session, or undefined when it resumes the one it has (or is not a home's). */
-export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined => {
-    if (!basis.home) {
+/** Why this turn opens a fresh session, or undefined when it resumes the one it has (or its conversation is not long-lived). */
+export const rolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined => {
+    if (!basis.longLived) {
         return undefined;
     }
     if (basis.pending !== undefined) {
@@ -54,7 +59,7 @@ export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined 
     return basis.contextTokens >= basis.budget / 2 && cacheExpired(basis.promptCache, basis.now) ? "cold" : undefined;
 };
 
-/** A turn's fresh start, as its preflight carries it out: a home's, or the one a message to any conversation asked for. */
+/** A turn's fresh start, as its preflight carries it out: a long-lived session's, or the one a message to any conversation asked for. */
 export interface Rollover {
     readonly why: FreshStartWhy;
     // The context the old session had grown to, where a turn measured it.
@@ -62,57 +67,44 @@ export interface Rollover {
 }
 
 /**
- * Whether this turn of a home conversation starts fresh, and how: undefined for any other conversation, and for a turn
- * a held turn's own hand-off already decides (`way`). Clears a pending ask as it takes it, so it is taken once.
+ * Whether this turn of a long-lived conversation starts fresh, and how: undefined for any other conversation, and for a
+ * turn a held turn's own hand-off already decides (`way`). A person's ask stands until the fresh session opens
+ * (`freshStartTaken`), so a turn refused or stopped on its way there leaves it for the next.
  */
-export const homeRolloverFor = async (
-    services: Pick<Services, "agents" | "logger">,
+export const longLivedRollover = (
+    services: Pick<Services, "agents">,
     input: RoutedTurn,
     basis: { readonly contextTokens: number | undefined; readonly promptCache: RolloverBasis["promptCache"] } | undefined,
     handedOff: boolean,
-): Promise<Rollover | undefined> => {
-    if (handedOff) {
+): Rollover | undefined => {
+    const entry = handedOff ? undefined : services.agents.entry(input.conversationId);
+    if (entry === undefined) {
         return undefined;
     }
-    const entry = services.agents.entry(input.conversationId);
-    if (entry?.identity.home !== true) {
-        return undefined;
-    }
-    const why = homeRolloverOf({
-        home: true,
+    const why = rolloverOf({
+        longLived: isLongLived(entry.identity),
         pending: entry.freshPending,
         sessionId: input.sessionId,
         continuing: input.resume !== undefined || input.forkOf !== undefined || input.resumeAt !== undefined,
         contextTokens: basis?.contextTokens,
         promptCache: basis?.promptCache,
-        budget: HOME_FRESH_OVER,
+        budget: LONG_LIVED_FRESH_OVER,
         now: Date.now(),
     });
-    if (why === undefined) {
-        return undefined;
-    }
-    if (entry.freshPending !== undefined) {
-        try {
-            await services.agents.setFreshPending(input.conversationId, undefined);
-        } catch (error) {
-            services.logger.warn({ err: error, conversationId: input.conversationId }, "home: the fresh start it asked for could not be marked taken");
-        }
-    }
-    return { why, from: why === "asked" || why === "cleared" ? undefined : basis?.contextTokens };
+    return why === undefined ? undefined : { why, from: why === "budget" || why === "cold" ? basis?.contextTokens : undefined };
 };
 
-/** What the summarising model is told to write for a home's fresh session (limit-handoff.ts summaryNote). */
-export const HOME_SUMMARY_INSTRUCTIONS = `You are writing the hand-off for a person's home conversation: one long-running chat in which an orchestrating agent delegates work to subagents, judges what comes back, and lands what it accepts. It has grown too large to keep re-reading, so a new session, with none of this conversation in its context, will continue from your summary, the latest messages, and a list of its subagents and what each holds. It can read the repository, so code need not be copied; what it cannot recover is what was said, decided and learned.
-
-Write these sections, dense and specific (exact paths, names, ids, numbers, and the person's own words where they matter):
-1. The person: how they like to work, their standing preferences, and every correction they gave.
-2. Their requests: each one, done or not, and what came of it.
-3. Decisions and their reasons, and approaches rejected (with why).
-4. Delegated work: each subagent by id and title, what it was asked, how its work was judged (reviews, tests, what they found), and whether it was merged, landed, sent back, or is still running.
-5. Open threads: what is still to do, what waits on the person, and anything promised.
-6. The latest exchange: what was being done right before this point, quoting the latest instruction verbatim.
-
-Output only the summary.`;
+/** Takes the ask off a conversation whose fresh session is opening, so the turn after it resumes that session. */
+export const freshStartTaken = async (services: Pick<Services, "agents" | "logger">, conversationId: string): Promise<void> => {
+    if (services.agents.entry(conversationId)?.freshPending === undefined) {
+        return;
+    }
+    try {
+        await services.agents.setFreshPending(conversationId, undefined);
+    } catch (error) {
+        services.logger.warn({ err: error, conversationId }, "long-lived: the fresh start it asked for could not be marked taken");
+    }
+};
 
 export const STARTED_WORK_NOTE_TITLE = "Your subagents and where their work stands";
 

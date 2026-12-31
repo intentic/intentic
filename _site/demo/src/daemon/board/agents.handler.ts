@@ -22,7 +22,7 @@ import {
     unarchiveAgents,
 } from "./cards";
 import { conflictsOf, deleteScratch, historyOf, includeScratch, reviewOf } from "./review";
-import { clearHomeHistory, editedTranscript, placeLine, startFreshHome, toolChildren } from "./transcriptEdits";
+import { clearHistory, editedTranscript, ownHome, placeLine, startOver, toolChildren } from "./transcriptEdits";
 import { draftDoors } from "./drafts";
 import { dropQueuedFix, queuedFixes, queueFix } from "./queuedFixes";
 import { agentAnswer, amendAgent, boardAgents, heldApprovals, homeDoors, OWNER, patchAgent, roster } from "./roster";
@@ -51,8 +51,11 @@ export const agentsDoors = {
     transcript: ({ id }, call) => editedTranscript(id, homeSandboxOf(call.url)),
     toolChildren: (input, call) => toolChildren(input, homeSandboxOf(call.url)),
     place: (input, call) => placeLine(input, homeSandboxOf(call.url)),
-    startFreshHome: (_input, call) => startFreshHome(homeSandboxOf(call.url)),
-    clearHomeHistory: (_input, call) => clearHomeHistory(homeSandboxOf(call.url)),
+    startFresh: ({ id }) => startOver(id, `asked`),
+    newTopic: ({ id }) => startOver(id, `topic`),
+    clearHistory: ({ id }, call) => clearHistory(id, homeSandboxOf(call.url)),
+    startFreshHome: () => startOver(ownHome(), `asked`),
+    clearHomeHistory: (_input, call) => clearHistory(ownHome(), homeSandboxOf(call.url)),
     documents: ({ id }) => ({ paths: documentsFor(id) }),
     // The checkout agent's in-process subagents, read as transcripts of their own from its tray and its cards.
     subagentTranscript: ({ subagentId }) => subagentTranscriptFor(subagentId),

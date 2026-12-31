@@ -1,14 +1,14 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
-import { STARTED_WORK_NOTE_TITLE, homeRolloverOf, startedWorkNote, type RolloverBasis } from "./home-rollover.js";
+import { STARTED_WORK_NOTE_TITLE, rolloverOf, startedWorkNote, type RolloverBasis } from "./session-rollover.js";
 
-// When a home conversation's next turn opens a fresh session instead of re-reading its old one: the rule, apart from
+// When a long-lived conversation's next turn opens a fresh session instead of re-reading its old one: the rule, apart from
 // the turn that carries it out.
 
 const NOW = 1_800_000_000_000;
 const basis = (over: Partial<RolloverBasis> = {}): RolloverBasis => ({
-    home: true,
+    longLived: true,
     pending: undefined,
     sessionId: "s1",
     continuing: false,
@@ -20,36 +20,37 @@ const basis = (over: Partial<RolloverBasis> = {}): RolloverBasis => ({
 });
 const COLD = { at: NOW - 3_600_000, ttlMs: 300_000 };
 
-test("a home under its budget with a warm cache resumes its session", () => {
-    expect(homeRolloverOf(basis())).toBeUndefined();
-    expect(homeRolloverOf(basis({ contextTokens: 149_999 }))).toBeUndefined();
+test("a long-lived session under its budget with a warm cache resumes its session", () => {
+    expect(rolloverOf(basis())).toBeUndefined();
+    expect(rolloverOf(basis({ contextTokens: 149_999 }))).toBeUndefined();
 });
 
-test("a home that reached its budget starts fresh, cache warm or not", () => {
-    expect(homeRolloverOf(basis({ contextTokens: 150_000 }))).toBe("budget");
-    expect(homeRolloverOf(basis({ contextTokens: 400_000, promptCache: COLD }))).toBe("budget");
+test("a long-lived session that reached its budget starts fresh, cache warm or not", () => {
+    expect(rolloverOf(basis({ contextTokens: 150_000 }))).toBe("budget");
+    expect(rolloverOf(basis({ contextTokens: 400_000, promptCache: COLD }))).toBe("budget");
 });
 
 test("past half its budget, a cold cache is reason enough: resuming would write it all again", () => {
-    expect(homeRolloverOf(basis({ contextTokens: 75_000, promptCache: COLD }))).toBe("cold");
-    expect(homeRolloverOf(basis({ contextTokens: 74_999, promptCache: COLD }))).toBeUndefined();
+    expect(rolloverOf(basis({ contextTokens: 75_000, promptCache: COLD }))).toBe("cold");
+    expect(rolloverOf(basis({ contextTokens: 74_999, promptCache: COLD }))).toBeUndefined();
     // The expiry edge is kept whole, as the cold trim keeps it.
-    expect(homeRolloverOf(basis({ contextTokens: 100_000, promptCache: { at: NOW - 310_000, ttlMs: 300_000 } }))).toBeUndefined();
+    expect(rolloverOf(basis({ contextTokens: 100_000, promptCache: { at: NOW - 310_000, ttlMs: 300_000 } }))).toBeUndefined();
     // No clock on record is never cold.
-    expect(homeRolloverOf(basis({ contextTokens: 100_000, promptCache: undefined }))).toBeUndefined();
+    expect(rolloverOf(basis({ contextTokens: 100_000, promptCache: undefined }))).toBeUndefined();
 });
 
 test("a person's ask wins, with or without a session left to roll", () => {
-    expect(homeRolloverOf(basis({ pending: "asked" }))).toBe("asked");
-    expect(homeRolloverOf(basis({ pending: "cleared", sessionId: undefined }))).toBe("cleared");
+    expect(rolloverOf(basis({ pending: "asked" }))).toBe("asked");
+    expect(rolloverOf(basis({ pending: "topic", sessionId: undefined, contextTokens: 900_000 }))).toBe("topic");
+    expect(rolloverOf(basis({ pending: "cleared", sessionId: undefined }))).toBe("cleared");
 });
 
 test("nothing for another conversation, a turn already opening fresh, a re-run, or a zero budget", () => {
-    expect(homeRolloverOf(basis({ home: false, contextTokens: 900_000 }))).toBeUndefined();
-    expect(homeRolloverOf(basis({ sessionId: undefined, contextTokens: 900_000 }))).toBeUndefined();
-    expect(homeRolloverOf(basis({ continuing: true, contextTokens: 900_000 }))).toBeUndefined();
-    expect(homeRolloverOf(basis({ budget: 0, contextTokens: 900_000 }))).toBeUndefined();
-    expect(homeRolloverOf(basis({ contextTokens: undefined }))).toBeUndefined();
+    expect(rolloverOf(basis({ longLived: false, contextTokens: 900_000 }))).toBeUndefined();
+    expect(rolloverOf(basis({ sessionId: undefined, contextTokens: 900_000 }))).toBeUndefined();
+    expect(rolloverOf(basis({ continuing: true, contextTokens: 900_000 }))).toBeUndefined();
+    expect(rolloverOf(basis({ budget: 0, contextTokens: 900_000 }))).toBeUndefined();
+    expect(rolloverOf(basis({ contextTokens: undefined }))).toBeUndefined();
 });
 
 // SAFETY: startedWorkNote reads only id, status, updatedAt, startedBy, fresh, title and archivedAt, which each card sets.

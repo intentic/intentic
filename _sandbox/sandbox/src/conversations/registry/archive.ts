@@ -2,7 +2,7 @@ import { sharedTitleOf } from "../seal/seal-family.js";
 import { errorMessage } from "@intentic/base/errors";
 import { mapBounded } from "../../git/review/scan-repos.js";
 import { underParent } from "@intentic/sandbox-contract/models/board/places";
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentSummary, isLongLived } from "@intentic/sandbox-contract/schemas/agents";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Logger } from "pino";
 import type { Family, FamilyDeps } from "../../agent/subagents/family/child-cancel.js";
@@ -58,10 +58,10 @@ export const isOver = (agents: Pick<AgentsRegistry, "ids" | "entry">, id: string
 
 // Aged out per the retention setting: the unattended sweep's rule, narrower than the board's Clear, which names its ids.
 // A conversation somebody's composer still holds an unsent message for is waiting on them, not finished, however long
-// it has sat idle; a person pressing Clear decides for themselves. A home conversation is never finished: it is the one
-// chat its owner keeps coming back to (conversations/home/home-conversation.ts).
+// it has sat idle; a person pressing Clear decides for themselves. A long-lived one is never finished: it is a
+// chat its person keeps coming back to (conversations/long-lived/long-lived.ts).
 export const archivableByAge = (agent: AgentSummary, now: number, retentionMs: number): boolean =>
-    retentionMs > 0 && agent.home !== true && archivable(agent) && agent.unsentAt === undefined && now - agent.updatedAt >= retentionMs;
+    retentionMs > 0 && !isLongLived(agent) && archivable(agent) && agent.unsentAt === undefined && now - agent.updatedAt >= retentionMs;
 
 export interface AgentArchiveDeps {
     readonly agents: AgentsRegistry;

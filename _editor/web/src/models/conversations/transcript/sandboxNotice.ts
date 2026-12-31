@@ -410,16 +410,22 @@ const handedOffLine = (params: Extract<SandboxNotice, { code: "handedOff" }>["pa
         : t(`chat.sandboxNotice.handedOff.trimFrom`, { tokens, from, cleared }, cleared);
 };
 
-// Where a home conversation's memory starts over (handoff.ts freshStartLine): why, then what the fresh session opened
-// with, two clauses the sandbox's own sentence joins with a comma.
+// Where a long-lived conversation's memory starts over (handoff.ts freshStartLine): why, then what the fresh session
+// opened with, two clauses the sandbox's own sentence joins with a comma; a new topic, which opened on neither a summary
+// nor its messages, says it in one.
 type FreshStart = Extract<SandboxNotice, { code: "freshStart" }>["params"];
+type StartedOver = Exclude<FreshStart["why"], "topic">;
+const newTopicLine = (kept: boolean): string => (kept ? t(`chat.sandboxNotice.freshStart.topicKept`) : t(`chat.sandboxNotice.freshStart.topic`));
 const FRESH_WHY = {
     budget: (from) => (from === undefined ? t(`chat.sandboxNotice.freshStart.budget`) : t(`chat.sandboxNotice.freshStart.budgetFrom`, { from })),
     cold: (from) => (from === undefined ? t(`chat.sandboxNotice.freshStart.cold`) : t(`chat.sandboxNotice.freshStart.coldFrom`, { from })),
     asked: () => t(`chat.sandboxNotice.freshStart.asked`),
     cleared: () => t(`chat.sandboxNotice.freshStart.cleared`),
-} as const satisfies Readonly<Record<FreshStart["why"], (from: string | undefined) => string>>;
+} as const satisfies Readonly<Record<StartedOver, (from: string | undefined) => string>>;
 const freshStartLine = ({ why, from, model, summarized }: FreshStart): string => {
+    if (why === `topic`) {
+        return newTopicLine(summarized);
+    }
     if (!summarized) {
         return `${FRESH_WHY[why](from)}${t(`chat.sandboxNotice.freshStart.recent`)}`;
     }
@@ -432,9 +438,9 @@ const FRESH_WHY_PLAIN = {
     cold: () => t(`chat.sandboxNotice.freshStart.plain.cold`),
     asked: () => t(`chat.sandboxNotice.freshStart.asked`),
     cleared: () => t(`chat.sandboxNotice.freshStart.cleared`),
-} as const satisfies Readonly<Record<FreshStart["why"], () => string>>;
+} as const satisfies Readonly<Record<StartedOver, () => string>>;
 const freshStartPlain = ({ why, summarized }: FreshStart): string =>
-    `${FRESH_WHY_PLAIN[why]()}${summarized ? t(`chat.sandboxNotice.freshStart.plain.summary`) : t(`chat.sandboxNotice.freshStart.plain.recent`)}`;
+    why === `topic` ? newTopicLine(summarized) : `${FRESH_WHY_PLAIN[why]()}${summarized ? t(`chat.sandboxNotice.freshStart.plain.summary`) : t(`chat.sandboxNotice.freshStart.plain.recent`)}`;
 
 // What a turn switched to since the one before it (switched.ts switchedLine): the part that changed, named as the app
 // names providers and models, then whether the session went with it.
