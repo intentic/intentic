@@ -12,6 +12,7 @@
         "verify": "node _tools/scripts/verify/whole-run-guard.mjs verify && node _tools/scripts/verify/verify.mjs",
         "ci:audit": "node _tools/scripts/ci/ci-audit.mjs",
         "test": "node _tools/scripts/verify/whole-run-guard.mjs test && pnpm prepass && TEST_WORKERS=$(node _tools/scripts/verify/test-workers.mjs) turbo run test --only --concurrency=$(node _tools/scripts/verify/test-workers.mjs --test-concurrency)",
+        "tests:worth": "node _tools/testing/bin/worth.mjs",
         "typecheck": "node _tools/scripts/verify/whole-run-guard.mjs typecheck && pnpm prepass && turbo run typecheck --continue=dependencies-successful --concurrency=$(node _tools/scripts/verify/test-workers.mjs --typecheck-concurrency)",
         "prepass": "node _tools/checks/run.mjs --tidy=warn && node _tools/scripts/build/emit-declarations.mjs",
         "offload:prepare": "node _tools/scripts/build/emit-declarations.mjs && turbo run build --filter=@intentic/share-viewer",

@@ -5,6 +5,7 @@
 // says what it reads and how each number is defined.
 //   node _tools/scripts/ledger/ledger.mjs [--days 14] [--until <ISO>] [--out <dir>] [--history <dir>] [--sessions <dir>]
 //                                         [--stdout] [--no-write]
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HISTORY_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
@@ -68,4 +69,8 @@ if (!args.includes("--no-write")) {
     writeFileSync(join(out, name), `${JSON.stringify(ledger, null, 1)}\n`);
     writeFileSync(join(out, name.replace(/\.json$/u, ".md")), markdown);
     process.stderr.write(`ledger: wrote ${join(out, name.replace(/\.json$/u, ".md"))} and its .json\n`);
+    // What failing tests turned out to be is read from runs that are kept for 30 days: read weekly, no catch is lost.
+    const worth = join(repoRoot(import.meta.url), "_tools", "testing", "bin", "worth.mjs");
+    const { status, stdout, stderr } = spawnSync(process.execPath, [worth, "--history"], { encoding: "utf8" });
+    process.stderr.write(status === 0 ? stdout : `ledger: the history of test failures was not read: ${stderr.trim()}\n`);
 }

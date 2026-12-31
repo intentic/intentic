@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { matchedNoName, namesTests, splitArgs } from "../src/suites/args.ts";
 import { discoverTests } from "../src/suites/discover.ts";
 import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
+import { keepRun, RECORD_DIR, resultsOf, treeState } from "../src/suites/run-record.ts";
 import { inShard, shardOf } from "../src/suites/shard.ts";
 import { makeThrowawayHome, removeThrowawayHome, transpilerCache } from "../src/throwaway-home.ts";
 import { timingArgs } from "../src/timings.ts";
@@ -171,22 +172,44 @@ const chosen = (() => {
     return { unit: paths(false), integration: paths(true), manual: manualPaths };
 })();
 
-// Set by a gate that reads failures back as units (failure-units.mjs); each run then also writes a JUnit report there.
-const junitDir = process.env.SUITES_JUNIT_DIR;
-const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-const packageName = manifest.name;
-if (junitDir !== undefined && junitDir !== "") {
-    mkdirSync(junitDir, { recursive: true });
-}
-const report = (kind) =>
-    junitDir === undefined || junitDir === ""
-        ? []
-        : ["--reporter=junit", `--reporter-outfile=${junitFile(junitDir, packageName, kind)}`];
-
 // Every temp file the tests make lands in here and goes when this process ends, however it does (run-tmp.ts): each way
 // out below is a `process.exit`, a stopping signal's included (`forward`), and a SIGKILL's is swept by a later run.
 const runTmp = makeRunTmp();
 process.on("exit", () => removeRunTmp(runTmp));
+
+// Where the sandbox keeps what its test runs found, undefined outside one (and where INTENTIC_TEST_OUTCOMES=0 says not to).
+const logs = process.env.INTENTIC_TERMINAL_LOGS_DIR ?? "";
+const keptUnder = (name) => (logs === "" || process.env.INTENTIC_TEST_OUTCOMES === "0" ? undefined : join(logs, "..", name));
+// Set on another machine by the sandbox that sent the run there (_sandbox/sandbox/bin/offload-run), which keeps the line.
+const sentFile = process.env.SUITES_RECORD_FILE ?? "";
+const recordDir = keptUnder(RECORD_DIR);
+const record =
+    watch || process.env.CI === "true" ? undefined : sentFile !== "" ? { file: sentFile } : recordDir === undefined ? undefined : { dir: recordDir };
+// Read before the first test: what the tests see, whatever is edited beside them while they run.
+const seen = record === undefined ? undefined : treeState(process.cwd(), sentFile !== "");
+
+// Each run writes a JUnit report where a gate asks for one, to read failures back as units (failure-units.mjs), or beside
+// its temp files for the record of runs (../src/suites/run-record.ts).
+const askedDir = process.env.SUITES_JUNIT_DIR ?? "";
+const junitDir = askedDir !== "" ? askedDir : seen === undefined ? undefined : join(runTmp, "junit");
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+const packageName = manifest.name;
+if (junitDir !== undefined) {
+    mkdirSync(junitDir, { recursive: true });
+}
+const report = (kind) => (junitDir === undefined ? [] : ["--reporter=junit", `--reporter-outfile=${junitFile(junitDir, packageName, kind)}`]);
+
+// What the runs just finished found, added to the record: called once, on each way out that ran tests.
+const recordRuns = (kinds) => {
+    if (record === undefined || seen === undefined || junitDir === undefined) {
+        return;
+    }
+    const reports = kinds.map((kind) => junitFile(junitDir, packageName, kind)).filter((path) => existsSync(path));
+    const files = Object.assign({}, ...reports.map((path) => resultsOf(readFileSync(path, "utf8"))));
+    if (Object.keys(files).length > 0) {
+        keepRun(record, { v: 1, at: Date.now(), ...seen, by: process.env.INTENTIC_TURN_OWNER, files });
+    }
+};
 
 // Where requires() (@intentic/testing/requires) records each test that stood down for a missing machine condition; read
 // once both runs end, so a skip that no title scrolled past is still counted.
@@ -396,6 +419,7 @@ const integration =
         ? NOT_RUN
         : await run([...argsOf(KINDS.integration), ...report("integration")], chosen?.integration ?? INTEGRATION_FILTERS, filesFor(true), INTEGRATION_TIMEOUT_MS, "integration");
 reportStoodDown();
+recordRuns(["unit", "integration"]);
 
 // The failing files as the base commit has them, run as they were here, one kind after the other.
 const runThere = async (files, wrap, limitMs) => {
@@ -420,12 +444,11 @@ const failed = [unit, integration].filter(({ status }) => status !== 0);
 if (failed.length > 0 && process.env.CI !== "true" && process.env.SUITES_BASE !== "0" && failed.every(({ lines }) => lines !== undefined)) {
     try {
         const { baseVerdict } = await import("../src/suites/base-verdict.ts");
-        const logs = process.env.INTENTIC_TERMINAL_LOGS_DIR ?? "";
         const lines = await baseVerdict({
             runs: failed,
             cwd: process.cwd(),
             tmp: runTmp,
-            recordDir: logs === "" || process.env.INTENTIC_TEST_OUTCOMES === "0" ? undefined : join(logs, "..", "test-outcomes"),
+            recordDir: keptUnder("test-outcomes"),
             by: process.env.INTENTIC_TURN_OWNER,
             setup: manifest.scripts?.pretest,
             runThere,

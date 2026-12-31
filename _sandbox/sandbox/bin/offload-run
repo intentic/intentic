@@ -43,6 +43,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
+    appendFileSync,
     chmodSync,
     closeSync,
     copyFileSync,
@@ -69,6 +70,9 @@ import { gunzipSync } from "node:zlib";
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
 const PORT = process.env.SANDBOX_PORT ?? "8787";
 const OFFLOAD_REF_PREFIX = "refs/intentic-offload/";
+// Where `suites` leaves what its run found when it runs on another machine (_tools/testing's run-record.ts): one JSON line a
+// run, which joins this sandbox's own record of test runs here.
+const TEST_RECORD = "SUITES_RECORD_FILE";
 // What queue-run exits with when it did not start a line (QUEUE_SKIPPED_EXIT_CODE): the runner's own queue stayed full.
 const QUEUE_SKIPPED = 75;
 
@@ -341,9 +345,27 @@ const snapshot = (toplevel, runId) => {
     return ref;
 };
 
+// Adds the test runs a command made there to the record here, as this conversation's.
+const keepTestRuns = (lines, repo) => {
+    const logs = process.env.INTENTIC_TERMINAL_LOGS_DIR ?? "";
+    if (logs === "" || process.env.INTENTIC_TEST_OUTCOMES === "0") {
+        return;
+    }
+    try {
+        const dir = join(logs, "..", "test-results");
+        mkdirSync(dir, { recursive: true });
+        for (const line of lines.split("\n").filter((each) => each !== "")) {
+            const run = { ...JSON.parse(line), repo, by: process.env.INTENTIC_TURN_OWNER };
+            appendFileSync(join(dir, `${new Date(run.at).toISOString().slice(0, 13)}.jsonl`), `${JSON.stringify(run)}\n`);
+        }
+    } catch (error) {
+        say(`what its tests found could not be recorded here (${String(error.message).split("\n")[0]})`);
+    }
+};
+
 // Brings back what the command changed there: the patch applied here (three-way when this tree moved meanwhile), and each
 // exported file written to the path its variable names here.
-const bringBack = (toplevel, exit) => {
+const bringBack = (toplevel, exit, repo) => {
     if (exit.patchBase64 !== undefined) {
         const scratch = mkdtempSync(join(tmpdir(), "offload-patch-"));
         const patch = join(scratch, "changes.patch");
@@ -362,7 +384,11 @@ const bringBack = (toplevel, exit) => {
         }
         rmSync(scratch, { recursive: true, force: true });
     }
-    for (const [name, content] of Object.entries(exit.files ?? {})) {
+    const { [TEST_RECORD]: found, ...files } = exit.files ?? {};
+    if (found !== undefined) {
+        keepTestRuns(Buffer.from(found, "base64").toString("utf8"), repo);
+    }
+    for (const [name, content] of Object.entries(files)) {
         const path = process.env[name];
         if (path !== undefined && path !== "") {
             writeFileSync(path, Buffer.from(content, "base64"));
@@ -647,7 +673,7 @@ const main = async () => {
                 dir: process.cwd(),
                 command: command.map(quote).join(" "),
                 env,
-                exports: options.exports,
+                exports: [...options.exports, TEST_RECORD],
                 outputs: outputs.paths,
                 have,
                 label: options.label,
@@ -711,7 +737,7 @@ const main = async () => {
         runHere(`${target.name}'s own queue stayed full`);
         return;
     }
-    bringBack(toplevel, exit);
+    bringBack(toplevel, exit, repo);
     sayOutputs(brought, exit, outputs.paths, target.name);
     if (exit.failure !== undefined) {
         say(`${target.name} (exit ${exit.code}): ${exit.failure}`);

@@ -4226,6 +4226,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@typescript/typescript6':
+        specifier: 'catalog:'
+        version: 6.0.2
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0(@noble/hashes@2.5.1)

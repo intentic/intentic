@@ -15,10 +15,22 @@ Test support every package shares: the `suites` runner behind each `test` script
 - A failed run off a terminal ends with whether each failing test also fails where your work forked from main. It is read from the sandbox's record of test runs, or found out there and then when that takes seconds. `SUITES_BASE=0` turns it off.
 - `suites` rebuilds a stale `dist` before testing. `INTENTIC_DIST_REBUILD=0` only reports it. See [how packages see each other](../scripts/README.md#how-packages-see-each-other).
 
+## What the tests are worth
+
+A test earns its place by failing when the code is wrong. `pnpm tests:worth`, run from the repository root, measures that.
+
+- `pnpm tests:worth <path>` breaks the code there in small ways and lists which tests notice, which others already stand behind, and which breaks nobody notices.
+- `--changed` asks only about the lines you changed.
+- `--against` compares the tests you changed or deleted with the ones there are now, and lists what nobody notices any more. Run it after every test cleanup.
+- `--history` says what past failures were: real faults, false alarms or flaky tests, here and in CI on main.
+
+It deletes nothing. A test that covers access, money or data is never suggested, whatever it notices. Broken code runs in a closed room (`bwrap`), so tests needing a network or a service are named as not measured. Reports go to `.intentic/records/test-worth/`.
+
 ## Key files
 
 - [bin/suites.mjs](bin/suites.mjs): the runner.
 - [src/suites/base-verdict.ts](src/suites/base-verdict.ts): what a failed run says of the base commit.
+- [src/worth/cli.ts](src/worth/cli.ts): `tests:worth`; [faults.ts](src/worth/faults.ts) lists the ways code is broken.
 - [src/index.ts](src/index.ts): `unstubbed`, a fake that names what you forgot.
 - [src/requires.ts](src/requires.ts): machine requirements.
 - [src/e2e.ts](src/e2e.ts): gated suites.

@@ -73,13 +73,14 @@ const decode = (text) =>
 const TESTCASE = /<testcase((?:\s+[\w:-]+="[^"]*")*)\s*(?:\/>|>([\s\S]*?)<\/testcase>)/g;
 const ATTRIBUTE = /([\w:-]+)="([^"]*)"/g;
 
-// Every test case in a bun JUnit report and whether it failed; `classname` carries the describe path.
+// Every test case in a bun JUnit report, what it took and whether it failed; `classname` carries the describe path.
 export const junitCases = (xml) =>
     [...xml.matchAll(TESTCASE)].map(([, attributes, body]) => {
         const read = Object.fromEntries([...attributes.matchAll(ATTRIBUTE)].map(([, key, value]) => [key, decode(value)]));
         return {
             file: read.file ?? "",
             name: read.classname ? `${read.classname} > ${read.name}` : (read.name ?? ""),
+            seconds: Number(read.time ?? 0) || 0,
             failed: body !== undefined && /<(failure|error)\b/.test(body),
             skipped: body !== undefined && /<skipped\b/.test(body),
         };

@@ -129,6 +129,29 @@ const offloadRun = (cwd: string, port: number, args: readonly string[], env?: Re
 const offloadRunUnderAgent = (cwd: string, port: number, line: string) =>
     spawned(cwd, port, ["bash", "-c", `${line}; exit $?`], { INTENTIC_AGENT_SESSION: `offload-test-${String(port)}`, OFFLOAD: OFFLOAD_RUN, NODE });
 
+test("the test runs a command made there join this sandbox's record, as the conversation that sent it", async () => {
+    const root = repo();
+    const { port } = await runnerDaemon(root);
+    const logs = mkdtempSync(join(tmpdir(), "offload-run-logs-"));
+    const line = JSON.stringify({ v: 1, at: Date.UTC(2026, 11, 31, 1, 30), repo: "the runner's name for it", files: {} });
+    const ran = await offloadRun(
+        root,
+        port,
+        ["--to", "r1", "--label", "bun-test", "--", "bash", "-c", `echo '${line.replace("'", "")}' >> "$SUITES_RECORD_FILE"`],
+        {
+            INTENTIC_TERMINAL_LOGS_DIR: join(logs, "terminals"),
+            INTENTIC_TEST_OUTCOMES: "1",
+            INTENTIC_TURN_OWNER: "fern-1a2b",
+        },
+    );
+    expect(ran).toMatchObject({ code: 0 });
+    const kept = readFileSync(join(logs, "test-results/2026-12-31T01.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((each) => JSON.parse(each) as unknown);
+    expect(kept).toEqual([{ v: 1, at: Date.UTC(2026, 11, 31, 1, 30), repo: "root", by: "fern-1a2b", files: {} }]);
+});
+
 test("is the command itself to its caller: output, exit code, the files it changed and the report it wrote", async () => {
     const root = repo();
     const { port, asked } = await runnerDaemon(root);
@@ -142,7 +165,13 @@ test("is the command itself to its caller: output, exit code, the files it chang
     expect(ran).toMatchObject({ code: 4, stdout: "edited here, not committed\nhello from here\n", stderr: expect.stringContaining("running on omen") });
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("fixed\n");
     expect(readFileSync(report, "utf8")).toBe('{"failures":[]}\n');
-    expect(asked[0]).toMatchObject({ repo: "root", cwd: "", label: "bun-test", env: { GREETING: "hello from here" }, exports: ["REPORT"] });
+    expect(asked[0]).toMatchObject({
+        repo: "root",
+        cwd: "",
+        label: "bun-test",
+        env: { GREETING: "hello from here" },
+        exports: ["REPORT", "SUITES_RECORD_FILE"],
+    });
     // The snapshot's ref is gone once the run ends.
     expect(git(root, "for-each-ref", OFFLOAD_REF_PREFIX)).toBe("");
 });
