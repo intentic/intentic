@@ -267,6 +267,8 @@ pub trait Screen: Sync {
     fn to_own_window(&self, _app: &AppHandle) {}
     /// Its settings open, at `section`.
     fn settings(&self, _app: &AppHandle, _section: SettingsSection) {}
+    /// They close, for what they would stand over. Nothing where they are closed.
+    fn settings_done(&self, _app: &AppHandle) {}
     /// Which strips there are, and which monitor each is on, changed.
     fn strips_changed(&self, _app: &AppHandle) {}
     /// The strip of the monitor that is under a pointer which strip `label`'s page has `at` this place of it, outside of it.

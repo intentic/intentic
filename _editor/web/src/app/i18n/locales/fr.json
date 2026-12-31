@@ -7785,7 +7785,10 @@
                 "position": "Position",
                 "private": "Onglet privé",
                 "small": "Garder les vidéos visibles dans les autres onglets",
-                "notSmall": "Ne plus garder les vidéos visibles dans les autres onglets"
+                "notSmall": "Ne plus garder les vidéos visibles dans les autres onglets",
+                "stopped": "arrêté",
+                "brokeOff": "Arrêté tout seul à {at}",
+                "look": "Afficher la page"
             },
             "downloads": {
                 "send": "Envoyer vers…",

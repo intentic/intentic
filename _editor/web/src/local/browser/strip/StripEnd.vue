@@ -31,6 +31,7 @@ const emit = defineEmits<{
     play: [id: number, does: LocalBrowserPlay];
     small: [on: boolean];
     tab: [id: number];
+    look: [id: number];
 }>();
 const t = useT();
 const go = (path: string): void => emit(`go`, path);
@@ -45,6 +46,7 @@ const go = (path: string): void => emit(`go`, path);
             @does="(id, does) => emit(`play`, id, does)"
             @small="(on) => emit(`small`, on)"
             @go="(id) => emit(`tab`, id)"
+            @look="(id) => emit(`look`, id)"
         />
         <button
             v-if="privacy"

@@ -6,6 +6,8 @@
 //!   named here, and none needs an account of the app's.
 //! - THE ONE BEGUN LAST comes first, and whatever is heard before what was stopped. One that was stopped stays until its
 //!   page goes, for it can go on.
+//! - ONE THAT BROKE OFF by itself stays too, and says so: what its page says of it may be under another window, or in a tab
+//!   nobody looks at.
 //! - OF A PRIVATE TAB it is said that something plays there, and never what.
 //!
 //! It is Chromium of our own that says so (engine/playing.rs). On Windows the system has a sign and keys of its own for it.
@@ -47,6 +49,9 @@ pub struct Word {
     rate: f64,
     muted: bool,
     can: Vec<Hand>,
+    /// It stopped in the middle, and nobody asked it to.
+    #[serde(default)]
+    broke: bool,
 }
 
 /// Which document of a tab's it is.
@@ -196,6 +201,8 @@ pub struct Shown {
     muted: bool,
     can: Vec<Hand>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    broke: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     private: bool,
 }
 
@@ -208,6 +215,7 @@ fn shown(one: &One, url: &str, title: Option<&str>, private: bool) -> Shown {
         length,
         rate,
         muted,
+        broke,
         ..
     } = one.said;
     Shown {
@@ -226,6 +234,7 @@ fn shown(one: &One, url: &str, title: Option<&str>, private: bool) -> Shown {
         rate,
         muted,
         can: one.said.can.clone(),
+        broke,
         private,
     }
 }
@@ -385,6 +394,7 @@ mod tests {
             rate: 1.0,
             muted: false,
             can: vec![Hand::Next],
+            broke: false,
         }
     }
 
@@ -460,6 +470,23 @@ mod tests {
             .is_some());
         assert_eq!(playing.first()[0].picture, None);
         assert!(!playing.pictured("https://a.test/one.jpg", "data:1"));
+    }
+
+    #[test]
+    fn one_that_broke_off_stays_as_what_it_was_and_says_so() {
+        let mut playing = Playing::default();
+        playing.hear(1, place("a"), Some(word("one", true)), 1);
+        playing.pictured("https://a.test/one.jpg", "data:1");
+        let said = r#"{"going":false,"title":"one","artist":null,"art":"https://a.test/one.jpg","at":46,"length":60,"rate":1,"muted":false,"can":["next"],"broke":true}"#;
+        let broke: Word = serde_json::from_str(said).unwrap();
+        assert_eq!(playing.hear(1, place("a"), Some(broke), 2), None);
+        let one = playing.first()[0];
+        assert_eq!(one.picture.as_deref(), Some("data:1"));
+        let told = serde_json::to_value(shown(one, "https://a.test/x", None, false)).unwrap();
+        assert_eq!((&told["broke"], &told["at"]), (&true.into(), &46.0.into()));
+        playing.hear(1, place("a"), Some(word("one", true)), 3);
+        let told = serde_json::to_value(shown(playing.first()[0], "", None, false)).unwrap();
+        assert!(told.get("broke").is_none());
     }
 
     #[test]

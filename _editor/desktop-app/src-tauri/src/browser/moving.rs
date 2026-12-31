@@ -341,7 +341,7 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
             return Some(label.to_string());
         };
         match act {
-            Act::Select { id } if host.tabs.get(*id).is_none() => {
+            Act::Select { id } | Act::LookAt { id } if host.tabs.get(*id).is_none() => {
                 let mut there = elsewhere(&hosts, label).into_iter();
                 (there.find(|(_, tab)| tab.id == *id)?.0, None)
             }

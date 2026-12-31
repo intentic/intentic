@@ -19079,7 +19079,10 @@
                 "position": "Pozycja",
                 "private": "Karta prywatna",
                 "small": "Pokazuj filmy także w innych kartach",
-                "notSmall": "Nie pokazuj filmów w innych kartach"
+                "notSmall": "Nie pokazuj filmów w innych kartach",
+                "stopped": "przerwane",
+                "brokeOff": "Samo się przerwało na {at}",
+                "look": "Pokaż stronę"
             },
             "downloads": {
                 "send": "Wyślij do…",

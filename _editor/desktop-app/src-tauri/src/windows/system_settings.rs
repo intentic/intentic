@@ -227,10 +227,15 @@ pub fn system_settings_leads(webview: Webview, to: String) -> Result<(), String>
     let app = webview.app_handle();
     let press = super::present::Press::by(super::present::Asked::Shell);
     super::show_home_route(app, press, route);
+    leave(app);
+    Ok(())
+}
+
+/// The settings go, for what they would stand over. Nothing where they are closed.
+pub fn leave(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SYSTEM_SETTINGS) {
         let _ = window.close();
     }
-    Ok(())
 }
 
 #[cfg(test)]

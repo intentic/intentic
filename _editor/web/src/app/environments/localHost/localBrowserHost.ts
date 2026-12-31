@@ -225,6 +225,8 @@ export interface LocalBrowserPlaying {
     readonly muted: boolean;
     /** What it can be asked beside playing and stopping. */
     readonly can: readonly (`previous` | `next` | `seek`)[];
+    /** It stopped in the middle, and nobody asked it to: `at` is where. */
+    readonly broke?: boolean;
     readonly private?: boolean;
 }
 
@@ -558,6 +560,8 @@ export type LocalBrowserAct =
      *  that account's from then on. */
     | { readonly do: `as`; readonly id: number; readonly account: number; readonly url?: string }
     | { readonly do: `close` | `select` | `back` | `forward` | `reload` | `stop`; readonly id: number }
+    /** To the front as one selected is, with nothing of the system's over it. */
+    | { readonly do: `lookAt`; readonly id: number }
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
     | { readonly do: `pin`; readonly id: number; readonly pinned: boolean }

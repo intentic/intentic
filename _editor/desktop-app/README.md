@@ -22,6 +22,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - The bar folds into the tab in front over an app or a pinned site (`browser/fold.rs`). The app decides it, so a page is laid right from its first frame.
 - A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
 - A video with sound that the person leaves while it plays goes on in a small window (`browser/small.rs`), and is back in its page with its tab. One they close stays closed. Only our own engine has that window.
+- What plays stands on the bar (`browser/playing.rs`), also once it broke off by itself: what its page says of that may be under another window. `LookAt` brings that page up and closes System settings over it.
 - What the person hid on a site's pages (`browser/hidden.rs`) stays on this computer, and of a private tab nowhere.
 - A tab is said to slow the computer (`browser/busy.rs`) once it took half a core for three minutes in a row without being looked at, playing, in a call or an agent's. It is asked about once, and nothing is done to it unasked.
 - A tab may be signed in with another of the person's accounts (`browser/accounts.rs`): cookies, storage and permissions of its own, and what opens from it stays in it. Only our own engine has them. Whatever is allowed on a site is kept under `accounts::site`, or a yes for one account becomes a yes for another.

@@ -4,6 +4,9 @@
 // answers "next track" is asked for the next.
 //
 // A sound that is over before anybody could reach for it is not among them, nor one nobody hears, nor a call.
+//
+// ONE THAT BREAKS OFF stays, and says so: its site gave it up in the middle, or the connection did, and what the page says of
+// that may be under another window or in a tab nobody looks at. It goes as something plays again, or its reader is at the page.
 
 import { Small, type Turn } from "./small.js";
 
@@ -30,6 +33,8 @@ export interface Plays {
     readonly rate: number;
     readonly muted: boolean;
     readonly can: readonly Hand[];
+    /** It stopped in the middle, and nobody asked it to: `at` is where. */
+    readonly broke?: true | undefined;
 }
 
 export type Does =
@@ -44,6 +49,12 @@ const SHORT = 5;
 const LOOK_EVERY_MS = 1000;
 /** A track gives way to the next with a moment of nothing between them. */
 const BETWEEN_MS = 3000;
+/** Whoever did something at the page this shortly before a track stopped has stopped it, or sees there what became of it. */
+const THERE_MS = 5000;
+/** The same of a pointer on the player itself, as over a picture that plays while it is pointed at. */
+const POINTS_MS = 1000;
+/** In seconds: a site may let go of a track this shortly before its end, which was no end in the middle. */
+const NEAR_END = 5;
 /** What a site is given to do as it was asked, before the player itself is told. */
 const ANSWERS_WITHIN_MS = 400;
 const LONGEST = 300;
@@ -80,6 +91,11 @@ export class Playing {
     readonly #can = new Set<string>();
     #hands: EventTarget | undefined;
     #said = ``;
+    /** What was last heard of the current one, while it was. */
+    #heard: Plays | undefined;
+    #broke = false;
+    /** Until when what stops is the doing of somebody at the page, or of whoever asked for something from outside of it. */
+    #there = Number.NEGATIVE_INFINITY;
     #looks: ReturnType<typeof setInterval> | undefined;
     #gone: ReturnType<typeof setTimeout> | undefined;
 
@@ -117,6 +133,29 @@ export class Playing {
             },
             { capture: true },
         );
+        const heeds = { capture: true, passive: true };
+        for (const done of [`pointerdown`, `wheel`, `keydown`]) {
+            addEventListener(
+                done,
+                () => {
+                    this.#isThere(THERE_MS);
+                    if (this.#broke) {
+                        this.#over();
+                    }
+                },
+                heeds,
+            );
+        }
+        addEventListener(
+            `pointermove`,
+            ({ clientX, clientY }: PointerEvent) => {
+                const on = this.#current?.getBoundingClientRect();
+                if (on !== undefined && clientX >= on.left && clientX <= on.right && clientY >= on.top && clientY <= on.bottom) {
+                    this.#isThere(POINTS_MS);
+                }
+            },
+            heeds,
+        );
     }
 
     does(asked: Does): void {
@@ -124,6 +163,7 @@ export class Playing {
         if (player === undefined) {
             return;
         }
+        this.#isThere(THERE_MS);
         switch (asked.do) {
             case `play`:
                 this.#asked(`play`);
@@ -196,6 +236,8 @@ export class Playing {
         for (const over of [`pause`, `ended`, `emptied`]) {
             player.addEventListener(over, () => this.#stopped(player));
         }
+        player.addEventListener(`ended`, () => player === this.#current && (this.#heard = undefined));
+        player.addEventListener(`error`, () => player === this.#current && this.#stopped(player));
         for (const moved of [`seeked`, `ratechange`]) {
             player.addEventListener(moved, () => player === this.#current && this.#tell(true));
         }
@@ -209,6 +251,7 @@ export class Playing {
 
     #began(player: HTMLMediaElement): void {
         this.#going.add(player);
+        this.#broke &&= player !== this.#current;
         this.#looks ??= setInterval(() => this.#look(), LOOK_EVERY_MS);
         this.#look();
         if (player === this.#current) {
@@ -225,15 +268,41 @@ export class Playing {
         if (player !== this.#current) {
             return;
         }
+        const isAsked = performance.now() < this.#there;
         this.#tell(true);
         clearTimeout(this.#gone);
         this.#gone = setTimeout(() => {
-            if (player === this.#current && isOut(player)) {
-                this.#current = undefined;
-                this.#said = ``;
-                this.#say(undefined);
+            if (player !== this.#current) {
+                return;
+            }
+            if (!isOut(player) && player.error === null) {
+                // Stopped where it can go on: what its site does with it later breaks nothing off.
+                this.#heard = player.paused ? undefined : this.#heard;
+            } else if (!isAsked && this.#isMidway()) {
+                this.#broke = true;
+                this.#tell(true);
+            } else {
+                this.#over();
             }
         }, BETWEEN_MS);
+    }
+
+    // Heard until just now, and not at its end.
+    #isMidway(): boolean {
+        const heard = this.#heard;
+        return heard !== undefined && !(heard.length !== undefined && heard.at > heard.length - NEAR_END);
+    }
+
+    #isThere(ms: number): void {
+        this.#there = Math.max(this.#there, performance.now() + ms);
+    }
+
+    #over(): void {
+        this.#current = undefined;
+        this.#heard = undefined;
+        this.#broke = false;
+        this.#said = ``;
+        this.#say(undefined);
     }
 
     // The one last begun that can be heard, unless the one before is heard still.
@@ -243,6 +312,8 @@ export class Playing {
             const other = [...this.#going].findLast((player) => player !== current && this.#counts(player));
             if (other !== undefined) {
                 this.#current = other;
+                this.#broke = false;
+                this.#heard = undefined;
                 this.#tell(true);
                 return;
             }
@@ -267,10 +338,21 @@ export class Playing {
         if (player === undefined) {
             return;
         }
+        if (this.#broke && this.#heard !== undefined) {
+            // The player is empty, and its site may have taken the name back.
+            const can = this.#heard.can.filter((hand) => hand !== `seek`);
+            const plays: Plays = { ...this.#heard, going: false, can, broke: true };
+            const said = JSON.stringify(plays);
+            if (said !== this.#said) {
+                this.#said = said;
+                this.#say(plays);
+            }
+            return;
+        }
         const named = this.#named();
         const { duration, currentTime, paused, playbackRate, muted } = player;
         const plays: Plays = {
-            going: !paused,
+            going: !paused && player.error === null,
             title: words(named?.title),
             artist: words(named?.artist) ?? words(named?.album),
             art: artOf(named?.artwork ?? []),
@@ -280,6 +362,9 @@ export class Playing {
             muted: muted || player.volume === 0,
             can: (Object.keys(SESSION) as Hand[]).filter((hand) => (hand === `seek` ? Number.isFinite(duration) : this.#can.has(SESSION[hand]))),
         };
+        if (plays.going) {
+            this.#heard = isHeard(player) ? { ...plays, at: currentTime } : undefined;
+        }
         const said = JSON.stringify(plays);
         if (moved || said !== this.#said) {
             this.#said = said;

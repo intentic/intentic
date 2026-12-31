@@ -2,10 +2,11 @@
      while there is something to go on with. Two presses side by side, because the two things wanted of it are not alike:
      quiet, at once and without looking, and everything else, in the panel its name opens. That has the track's picture and
      name, which lead to its tab, how far it is, and the way to the next. What plays in other tabs too stands under it.
+     What broke off by itself is said here as well, in place of all that: its page may be under another window as it says so.
      Nothing here knows a service by name: a site says what it plays by the web's own standard (its browser/playing.rs). How
      loud it is belongs to the sound's sign, two marks on. One of the bar's panels (barPanels.ts). -->
 <script setup lang="ts">
-import { AnchoredOverlay, Icon, ToggleSwitch, ui } from "@intentic/ui";
+import { AnchoredOverlay, Icon, Notice, ToggleSwitch, ui } from "@intentic/ui";
 import { formatDuration } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
@@ -19,7 +20,7 @@ const { playing, small } = defineProps<{
     /** Whether a film goes on in a small window as its tab is left; none where it cannot. */
     small?: boolean | undefined;
 }>();
-const emit = defineEmits<{ does: [id: number, does: LocalBrowserPlay]; small: [on: boolean]; go: [id: number] }>();
+const emit = defineEmits<{ does: [id: number, does: LocalBrowserPlay]; small: [on: boolean]; go: [id: number]; look: [id: number] }>();
 
 const t = useT();
 const first = computed(() => playing[0]);
@@ -28,7 +29,11 @@ const isGoing = computed(() => playing.some((one) => one.going));
 const nameOf = ({ title, private: isPrivate }: LocalBrowserPlaying): string =>
     title ?? (isPrivate === true ? t(`local.browser.playing.private`) : t(`local.browser.playing.title`));
 const lineOf = ({ artist, site }: LocalBrowserPlaying): string | undefined => artist ?? site;
-const label = computed(() => (first.value === undefined ? `` : [nameOf(first.value), lineOf(first.value)].filter(Boolean).join(`, `)));
+const isBroken = computed(() => first.value?.broke === true);
+const label = computed(() => {
+    const one = first.value;
+    return one === undefined ? `` : [nameOf(one), isBroken.value ? t(`local.browser.playing.stopped`) : lineOf(one)].filter(Boolean).join(`, `);
+});
 
 const toggle = (): void => toggled(playing).forEach(({ id, does }) => emit(`does`, id, does));
 const turn = ({ id, going }: LocalBrowserPlaying): void => emit(`does`, id, { do: going ? `pause` : `play` });
@@ -43,9 +48,13 @@ const arrive = joinBar(`playing`, {
     hide: () => (open.value = false),
     surface: () => panel.value,
 });
-const go = (id: number): void => {
+const go = ({ id, broke }: LocalBrowserPlaying): void => {
     open.value = false;
-    emit(`go`, id);
+    if (broke === true) {
+        emit(`look`, id);
+    } else {
+        emit(`go`, id);
+    }
 };
 
 // The clock is followed only while somebody looks at it.
@@ -93,6 +102,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
         data-playing
     >
         <button
+            v-if="!isBroken"
             type="button"
             :class="ui.textButton({ tone: `quiet`, flush: true }, `h-full shrink-0 rounded-md px-1.5 hover:bg-overlay`)"
             :aria-label="isGoing ? t(`local.browser.playing.pause`) : t(`local.browser.playing.play`)"
@@ -113,15 +123,17 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
             @pointerenter="arrive"
             @click="open = !open"
         >
-            <img v-if="first.art" :src="first.art" alt="" class="size-4 shrink-0 rounded-sm object-cover" />
+            <Icon v-if="isBroken" name="exclamation-circle" class="shrink-0 text-xs text-danger" aria-hidden="true" />
+            <img v-else-if="first.art" :src="first.art" alt="" class="size-4 shrink-0 rounded-sm object-cover" />
             <Icon v-else name="music" class="shrink-0 text-xs" aria-hidden="true" />
             <!-- allow(tailwind): the bar's chrome does not grow with the text size, so its folds are pixels, not rems. -->
-            <span class="max-w-40 truncate @max-[1100px]:hidden" :class="isGoing && `text-content`" aria-hidden="true">{{ nameOf(first) }}</span>
+            <span class="max-w-40 truncate @max-[1100px]:hidden" :class="(isGoing || isBroken) && `text-content`" aria-hidden="true">{{ nameOf(first) }}</span>
+            <span v-if="isBroken" class="shrink-0 text-danger" aria-hidden="true">{{ t(`local.browser.playing.stopped`) }}</span>
         </button>
     </div>
     <AnchoredOverlay v-if="first" v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="center" restore-focus>
         <div ref="panel" class="flex w-80 flex-col gap-3 p-3" role="dialog" :aria-label="t(`local.browser.playing.title`)" data-playing-panel>
-            <button type="button" class="group flex min-w-0 cursor-pointer items-center gap-3 text-start" @click="go(first.id)">
+            <button type="button" class="group flex min-w-0 cursor-pointer items-center gap-3 text-start" @click="go(first)">
                 <span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-overlay text-xl text-muted">
                     <img v-if="first.art" :src="first.art" alt="" class="size-full object-cover" />
                     <Icon v-else name="music" />
@@ -131,7 +143,15 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
                     <span v-if="lineOf(first)" class="mt-0.5 block truncate text-xs text-muted">{{ lineOf(first) }}</span>
                 </span>
             </button>
-            <div v-if="length !== undefined" class="flex items-center gap-2.5 text-2xs text-muted tabular-nums">
+            <Notice v-if="isBroken" tone="danger">
+                {{ t(`local.browser.playing.brokeOff`, { at: formatDuration(first.at) }) }}
+                <template #actions>
+                    <button type="button" :class="ui.textButton({ flush: true }, `font-medium`)" data-playing-look @click="go(first)">
+                        {{ t(`local.browser.playing.look`) }}
+                    </button>
+                </template>
+            </Notice>
+            <div v-else-if="length !== undefined" class="flex items-center gap-2.5 text-2xs text-muted tabular-nums">
                 <span>{{ formatDuration(far) }}</span>
                 <input
                     type="range"
@@ -148,7 +168,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
                 />
                 <span>{{ formatDuration(length) }}</span>
             </div>
-            <div class="flex items-center justify-center gap-4">
+            <div v-if="!isBroken" class="flex items-center justify-center gap-4">
                 <button
                     v-if="canSkip"
                     type="button"
@@ -180,7 +200,11 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
             </div>
             <ul v-if="others.length > 0" class="-mx-1.5 -mb-1.5 flex flex-col border-t border-line pt-1.5">
                 <li v-for="one in others" :key="one.id" class="flex items-center gap-1 rounded-md pe-2 transition-colors hover:bg-overlay">
+                    <span v-if="one.broke" class="flex size-7 shrink-0 items-center justify-center text-2xs text-danger">
+                        <Icon name="exclamation-circle" :aria-label="t(`local.browser.playing.stopped`)" />
+                    </span>
                     <button
+                        v-else
                         type="button"
                         :class="ui.iconButton({ size: `md` })"
                         :aria-label="one.going ? t(`local.browser.playing.pause`) : t(`local.browser.playing.play`)"
@@ -188,7 +212,7 @@ const canSkip = computed(() => first.value?.can.some((hand) => hand !== `seek`) 
                     >
                         <Icon :name="one.going ? `pause` : `play`" class="text-2xs" />
                     </button>
-                    <button type="button" class="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 py-1.5 text-start" @click="go(one.id)">
+                    <button type="button" class="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 py-1.5 text-start" @click="go(one)">
                         <span class="min-w-0 flex-1 truncate text-xs text-content">{{ nameOf(one) }}</span>
                         <span v-if="lineOf(one)" class="max-w-28 shrink-0 truncate text-2xs text-muted">{{ lineOf(one) }}</span>
                     </button>

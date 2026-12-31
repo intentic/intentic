@@ -7785,7 +7785,10 @@
                 "position": "Posición",
                 "private": "Pestaña privada",
                 "small": "Seguir viendo los vídeos en otras pestañas",
-                "notSmall": "Dejar de mostrar los vídeos en otras pestañas"
+                "notSmall": "Dejar de mostrar los vídeos en otras pestañas",
+                "stopped": "detenido",
+                "brokeOff": "Se detuvo solo en {at}",
+                "look": "Mostrar página"
             },
             "downloads": {
                 "send": "Enviar a…",

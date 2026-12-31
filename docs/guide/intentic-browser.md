@@ -6,29 +6,31 @@ Use the browser built into the desktop app and Intentic OS to keep websites, wor
 
 On Intentic OS it is the whole screen; you can [back it up](browser-backup.md).
 
-Press **+** to open anything. On Intentic OS, pin folders to it from Files. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
+Press **+** to open anything. On Intentic OS, pin folders from Files. Drag a tab out for a window, or onto another for up to three side by side. See [two accounts on one site](browser-accounts.md).
 
-The address bar also finds open tabs, does sums (`18% of 240`) and runs commands.
+The address bar finds open tabs, does sums (`18% of 240`) and runs commands.
 
 Tabs and history (**Ctrl+H**) stay on this computer. **Ctrl+D** pins a tab. Private windows keep no history or sign-ins.
 
-Over games, apps and pinned sites the bar folds into the tab; press the tab to open or fold it.
+Over games, apps and pinned sites the bar folds into the tab; press it to open.
 
-An unseen tab sleeps after an hour, sooner when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
+An unseen tab sleeps after an hour, or when memory runs short. Pinned, private, agent, unsaved and playing tabs stay awake.
 
-On Linux and Intentic OS, the browser names a hidden tab that slows the computer, and a video you leave goes on in a small window.
+On Intentic OS, the bar shows what plays, in red once it breaks off.
+
+On Linux and Intentic OS, it names a hidden tab that slows the computer, and a video you leave goes on in a small window.
 
 ## Read, download and control a site
 
 **Reading view** draws an article without the site's code. Its links send no cookies.
 
-The **translate** sign puts a page into your language on this computer. Mozilla's files are fetched once, 25 MB a language.
+The **translate** sign puts a page into your language on this computer, after one 25 MB download a language.
 
 A download's **Send to…** copies it into a connected sandbox.
 
-Ads, trackers and cookie notices are blocked, and copied links lose their trackers. The shield changes this per site or everywhere. The padlock holds its camera, microphone, location, notification and clipboard permissions.
+Ads, trackers and cookie notices are blocked, also trackers in copied links. The shield changes this per site or everywhere. The padlock holds its camera, microphone, location, notification and clipboard permissions.
 
-Right-click ▸ **Hide this on this site** removes what you click next; the shield restores it.
+Right-click ▸ **Hide this on this site** removes what you click; the shield restores it.
 
 ## Let an agent use a site
 
@@ -36,10 +38,10 @@ Right-click ▸ **Hide this on this site** removes what you click next; the shie
 
 Connect a sandbox with the address bar's robot. Choose **Off**, **Read**, or **Read and act** per site. Agents work in their own tabs, never private windows or Intentic's pages.
 
-Payments, passwords, deletion and moving a sign-in still ask you. **Pause** stops every agent; **Activity** lists what they did.
+Payments, passwords, deletion and moving a sign-in ask you. **Pause** stops every agent; **Activity** lists their work.
 
 For your own Chrome or Edge, use [Your browser](your-browser.md).
 
 ## Good to know
 
-- On Linux and Intentic OS, Chromium fetches Cisco's H.264 decoder and Google's Widevine. Protected video plays after a restart, sometimes at lower resolution. H.265 and interlaced or 10-bit H.264 do not play.
+- On Linux and Intentic OS, Chromium fetches Cisco's H.264 decoder and Google's Widevine. Protected video plays after a restart, sometimes less sharp. H.265 and interlaced or 10-bit H.264 do not play.

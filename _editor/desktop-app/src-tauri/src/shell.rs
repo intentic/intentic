@@ -162,6 +162,10 @@ impl crate::seams::Screen for Answers {
         crate::windows::system_settings::requested(app, Some(section));
     }
 
+    fn settings_done(&self, app: &tauri::AppHandle) {
+        crate::windows::system_settings::leave(app);
+    }
+
     #[cfg(target_os = "linux")]
     fn strips_changed(&self, _app: &tauri::AppHandle) {
         places::strips_changed();

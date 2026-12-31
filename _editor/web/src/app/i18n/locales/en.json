@@ -7785,7 +7785,10 @@
                 "position": "Position",
                 "private": "Private tab",
                 "small": "Keep videos in view in other tabs",
-                "notSmall": "Stop keeping videos in view in other tabs"
+                "notSmall": "Stop keeping videos in view in other tabs",
+                "stopped": "stopped",
+                "brokeOff": "Stopped by itself at {at}",
+                "look": "Show page"
             },
             "downloads": {
                 "send": "Send to…",

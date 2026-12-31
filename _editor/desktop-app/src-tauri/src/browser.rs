@@ -1632,6 +1632,10 @@ pub enum Act {
     Select {
         id: u32,
     },
+    /// The same, to be looked at: the system settings go, which would stand over it.
+    LookAt {
+        id: u32,
+    },
     /// Typed, or picked, in the address bar.
     Navigate {
         id: u32,
@@ -1804,6 +1808,10 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         Act::Carry { id, at } => {
             moving::carry(app, label, id, at.filter(|_| is_own(app, label, id)));
             return None;
+        }
+        Act::LookAt { id } => {
+            crate::seams::screen().settings_done(app);
+            return turn_tabs(app, label, Act::Select { id });
         }
         Act::Private => {
             screen::private(app, label);
@@ -2213,6 +2221,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Bar { .. }
             | Act::ToWindow { .. }
             | Act::Carry { .. }
+            | Act::LookAt { .. }
             | Act::Private
             | Act::Desktop
             | Act::Room { .. }

@@ -4,7 +4,7 @@ import type { LocalBrowserPlay, LocalBrowserPlaying } from "@intentic/web/local-
 
 /* WHAT PLAYS IN THE TABS, STOOD IN FOR ON A DEV SERVER (src-tauri/src/browser/playing.rs): `?playing` has a track of a music
    service's in the first site's tab and a talk that was stopped in another window's; `?playing=radio` a broadcast, which has no end
-   and nothing after it, `?playing=private` something in a private tab. */
+   and nothing after it, `?playing=private` something in a private tab, `?playing=broke` a track its site gave up in the middle. */
 
 const TRACKS = [
     { title: `Harbour Lights`, artist: `The Tidewater Trio`, length: 214, hue: 18 },
@@ -23,6 +23,9 @@ const track = (id: number): LocalBrowserPlaying => {
     if (asked === `private`) {
         return { ...base, private: true, can: [`seek`], length };
     }
+    if (asked === `broke`) {
+        return { ...base, title, artist, length, art: cover(hue), site: `music.youtube.com`, going: false, broke: true, at: 46, can: [`next`] };
+    }
     return asked === `radio`
         ? { ...base, title: `Night Watch`, site: `radio.example`, can: [] }
         : { ...base, title, artist, length, art: cover(hue), site: `music.youtube.com`, can: [`previous`, `next`, `seek`] };
@@ -35,7 +38,7 @@ export const beginPlaying = (id: number): void => {
         return;
     }
     const talk = { id: 9001, going: false, title: `Tides, explained`, site: `youtube.com`, at: 754, since: Date.now(), length: 2710, rate: 1, muted: false };
-    playing = [{ ...track(id), at: asked === `` ? 71 : 0 }, ...(asked === `` ? [{ ...talk, can: [`seek`] as const }] : [])];
+    playing = [{ ...track(id), at: asked === `` ? 71 : asked === `broke` ? 46 : 0 }, ...(asked === `` ? [{ ...talk, can: [`seek`] as const }] : [])];
     tell();
 };
 const farOf = (one: LocalBrowserPlaying): number => (one.going ? one.at + (Date.now() - one.since) / 1000 : one.at);

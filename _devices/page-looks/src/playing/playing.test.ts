@@ -7,10 +7,11 @@ interface Faked {
     duration: number;
     currentTime: number;
     readyState: number;
+    error: MediaError | null;
 }
 const player = (of: Partial<Faked> = {}): HTMLAudioElement => {
     const made = document.createElement(`audio`);
-    const state: Faked = { paused: false, duration: 180, currentTime: 0, readyState: 4, ...of };
+    const state: Faked = { paused: false, duration: 180, currentTime: 0, readyState: 4, error: null, ...of };
     for (const name of Object.keys(state) as (keyof Faked)[]) {
         Object.defineProperty(made, name, { configurable: true, get: () => state[name], set: (value: never) => (state[name] = value) });
     }
@@ -121,6 +122,90 @@ describe(`what plays in a document`, () => {
         await later(450);
         expect(one.paused).toBe(true);
         expect(said.at(-1)?.going).toBe(false);
+    });
+});
+
+describe(`one that stops in the middle`, () => {
+    // What a site does as it gives a track up: the player is emptied, and nothing comes after.
+    const givesUp = (of: HTMLAudioElement, more: Partial<Faked> = {}): void => {
+        Object.assign(of, { paused: true, readyState: 0, currentTime: 0, duration: Number.NaN, ...more });
+        of.dispatchEvent(new Event(`emptied`));
+    };
+    const begun = (of: Partial<Faked> = {}) => {
+        named({ title: `Song`, artwork: [{ src: `https://a.test/s.jpg` }] });
+        const at = heard();
+        at.playing.listen();
+        at.hands.dispatchEvent(new Event(`${CAN}nexttrack`));
+        const one = player({ currentTime: 46, ...of });
+        at.plays(one);
+        return { ...at, one };
+    };
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it(`stays, under its name and where it was, though its site took both back`, () => {
+        const { said, one } = begun();
+        named(null);
+        givesUp(one);
+        jest.advanceTimersByTime(3000);
+        expect(said.at(-1)).toEqual({
+            going: false,
+            broke: true,
+            title: `Song`,
+            artist: undefined,
+            art: `https://a.test/s.jpg`,
+            at: 46,
+            length: 180,
+            rate: 1,
+            muted: false,
+            can: [`next`],
+        });
+    });
+
+    it(`is said of one the connection stopped, which its player still takes for going`, () => {
+        const { said, one } = begun();
+        // SAFETY: what is asked of it is only whether there is one.
+        Object.assign(one, { error: {} as MediaError });
+        one.dispatchEvent(new Event(`error`));
+        expect(said.at(-1)?.going).toBe(false);
+        jest.advanceTimersByTime(3000);
+        expect(said.at(-1)).toMatchObject({ going: false, broke: true, at: 46 });
+    });
+
+    it.each([
+        [`somebody pressed something on the page just before`, {}, (): void => void dispatchEvent(new Event(`pointerdown`))],
+        [`it was at its end`, { currentTime: 178 }, (): void => undefined],
+    ])(`is over like any other where %s`, (_what, of, first) => {
+        const { said, one } = begun(of);
+        first();
+        givesUp(one);
+        jest.advanceTimersByTime(3000);
+        expect(said.at(-1)).toBeUndefined();
+    });
+
+    it(`is over where it was stopped long before its site let go of it`, () => {
+        const { said, one } = begun();
+        one.pause();
+        jest.advanceTimersByTime(3000);
+        givesUp(one);
+        jest.advanceTimersByTime(3000);
+        expect(said.at(-1)).toBeUndefined();
+    });
+
+    it(`gives way to the next one, and to whoever comes to the page`, async () => {
+        const { said, one } = begun();
+        givesUp(one);
+        jest.advanceTimersByTime(3000);
+        Object.assign(one, { readyState: 4, duration: 200 });
+        await one.play();
+        expect(said.at(-1)).toMatchObject({ going: true, length: 200 });
+        expect(said.at(-1)?.broke).toBeUndefined();
+        jest.advanceTimersByTime(1000);
+        givesUp(one);
+        jest.advanceTimersByTime(3000);
+        expect(said.at(-1)?.broke).toBe(true);
+        dispatchEvent(new Event(`pointerdown`));
+        expect(said.at(-1)).toBeUndefined();
     });
 });
 

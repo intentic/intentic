@@ -351,6 +351,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             @play="does"
             @small="(on) => act({ do: `small`, on })"
             @tab="(id) => act({ do: `select`, id })"
+            @look="(id) => act({ do: `lookAt`, id })"
         />
         <OpenPanel
             ref="opener"
