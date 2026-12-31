@@ -65,7 +65,7 @@ const titleRuns = computed(() => markSegments(look.value.title, props.matchCase 
         <!-- What it starts on, and the figures behind it: the clock's hover, as a working row's says what it does. -->
         <span v-tooltip.top="tip" data-peek-at="facts" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
             <Icon :name="look.glyph.icon" :spin="look.glyph.spin" aria-hidden="true" class="shrink-0" :class="look.glyph.class" />
-            <span class="min-w-12 text-right tabular-nums">{{ formatElapsed((now - child.startedAt) / 1000) }}</span>
+            <span class="min-w-12 text-right tabular-nums">{{ formatElapsed((now - child.startedAt) / 1000, { units: 1 }) }}</span>
         </span>
     </button>
 </template>

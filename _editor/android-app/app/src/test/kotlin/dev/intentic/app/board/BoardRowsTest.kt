@@ -228,9 +228,10 @@ class BoardRowsTest {
         assertEquals(15_000L + 20, nextTick(listOf(resting(45_000)), now))
         assertEquals(30_000L + 20, nextTick(listOf(resting(2 * 3_600_000L - 30_000)), now))
         assertEquals(60_020L, nextTick(listOf(resting(2 * 3_600_000L + 5_000)), now))
-        // A running turn's clock moves at its next second, counted from when it started.
+        // A running turn's clock moves at its next second in its first minute, then at its next minute, counted from when it started.
         val running = card("w", BoardLane.Active).copy(working = true, startedAt = (now - 4_250).toDouble())
         assertEquals(750L + 20, nextTick(listOf(resting(45_000), running), now))
+        assertEquals(55_750L + 20, nextTick(listOf(running.copy(startedAt = (now - 64_250).toDouble())), now))
         // Nothing on the board: once a minute, in case one arrives.
         assertEquals(60_020L, nextTick(emptyList(), now))
     }

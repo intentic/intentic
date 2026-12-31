@@ -83,7 +83,7 @@ class AgentCardTest {
     @Test
     fun aRunningCardIsItsTitleAndItsClockOnOneLine() {
         val card = shown(listOf(host))
-        assertEquals(listOf("Bridge the conversation rows", AgeText(context).elapsed(65)), words(card))
+        assertEquals(listOf("Bridge the conversation rows", AgeText(context).elapsed(65, most = 1)), words(card))
         assertEquals(dp(48), card.height)
         assertFalse("a ring that counts nobody took the card's press", ring(card).isClickable)
     }

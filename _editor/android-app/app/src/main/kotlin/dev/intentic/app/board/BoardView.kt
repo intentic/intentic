@@ -960,8 +960,8 @@ class BoardView(
     }
 
     // Each clock is moved on the moment it would change, rather than once a minute from whenever the board opened (which
-    // left an age up to a minute behind the web's): a running turn's elapsed time at its next second, an age at its next
-    // minute, hour or day.
+    // left an age up to a minute behind the web's): a running turn's elapsed time at its next second in its first
+    // minute, then as an age does, at its next minute, hour or day.
     private fun scheduleTick() {
         main.removeCallbacks(ticking)
         if (!isAttachedToWindow || windowVisibility != VISIBLE || !isShown) return
@@ -1166,7 +1166,7 @@ class BoardView(
     }
 }
 
-/** How long until the first of [cards]' clocks changes: a running turn's at its next second, an age at its next unit. */
+/** How long until the first of [cards]' clocks changes, each at its next unit: seconds only in a running turn's first minute. */
 fun nextTick(cards: List<BoardCard>, now: Long): Long {
     val second = 1_000L
     val minute = 60_000L
@@ -1175,19 +1175,16 @@ fun nextTick(cards: List<BoardCard>, now: Long): Long {
     var soonest = minute
     for (card in cards) {
         val started = card.startedAt
-        val wait = if (card.working && started != null) {
-            second - Math.floorMod(now - started.toLong(), second)
-        } else {
-            val age = now - (card.archivedAt ?: card.answeredAt).toLong()
-            val unit = when {
-                age < hour -> minute
-                age < day -> hour
-                age < 7 * day -> day
-                else -> continue
-            }
-            unit - Math.floorMod(age, unit)
+        val running = card.working && started != null
+        val age = now - (if (running) started else card.archivedAt ?: card.answeredAt).toLong()
+        val unit = when {
+            running && age < minute -> second
+            age < hour -> minute
+            age < day -> hour
+            running || age < 7 * day -> day
+            else -> continue
         }
-        soonest = minOf(soonest, wait)
+        soonest = minOf(soonest, unit - Math.floorMod(age, unit))
     }
     // A hair past the boundary, so the clock reads the new value rather than the old one a millisecond early.
     return soonest + 20

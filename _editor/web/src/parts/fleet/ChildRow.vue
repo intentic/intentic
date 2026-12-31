@@ -194,7 +194,7 @@ const menu = (event: MouseEvent): void => {
                 v-tooltip.top="look.doing"
                 data-peek-at="facts"
                 class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link"
-                >{{ formatElapsed((now - look.since) / 1000) }}</span
+                >{{ formatElapsed((now - look.since) / 1000, { units: 1 }) }}</span
             >
             <!-- When it goes again by itself, in the glyph and the date's seat: what goes, and when. -->
             <span

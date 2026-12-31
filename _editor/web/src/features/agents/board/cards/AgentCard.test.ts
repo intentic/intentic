@@ -258,7 +258,7 @@ it(`ticks its own elapsed readout without a clock prop from the transition group
     await advanceTimersByTimeAsync(1_000);
     expect(when()[0]).toBe(`1s`);
     await advanceTimersByTimeAsync(19 * 60_000);
-    expect(when().slice(1)).toEqual([`45m`, `45m`]);
+    expect(when()).toEqual([`19m`, `45m`, `45m`]);
 });
 
 // Corner and line are read off one failure, and must agree on what it asks. The words are failureView's and cardLine's.

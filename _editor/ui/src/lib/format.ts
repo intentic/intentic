@@ -498,9 +498,13 @@ const formatSpan = (parts: Partial<Record<SpanUnit, number>>): string => {
  * How long something has been going, or how long it took, in its two largest units: "45s", "3m 7s", "2h 5m", "3d 4h".
  * A zero second unit is left out ("14m", not "14m 0s"). ALWAYS ROUNDED DOWN, like an age: a run 59.9 seconds in has
  * not been going a minute. Takes seconds, as `formatDuration` does; a negative span reads as zero. `largest: "hours"`
- * keeps an allowance counted in hours in hours ("217h", not "9d 1h").
+ * keeps an allowance counted in hours in hours ("217h", not "9d 1h"). `units: 1` says the largest alone ("45s", "28m",
+ * "2h"), for a clock in a list's corner, beside settled rows whose ages `formatAge` writes that short.
  */
-export const formatElapsed = (seconds: number, { largest = `days` }: { largest?: `days` | `hours` } = {}): string => {
+export const formatElapsed = (
+    seconds: number,
+    { largest = `days`, units: most = 2 }: { largest?: `days` | `hours`; units?: 1 | 2 } = {},
+): string => {
     let left = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
     const units = largest === `hours` ? SPAN_UNITS.slice(1) : SPAN_UNITS;
     const amounts = units.map(([unit, size]) => {
@@ -513,6 +517,6 @@ export const formatElapsed = (seconds: number, { largest = `days` }: { largest?:
         // The duration format leaves every zero unit out, which for nothing at all leaves nothing.
         return shapedFormat(`unit:second`, { style: `unit`, unit: `second`, unitDisplay: `narrow` }).format(0);
     }
-    const shown = amounts.slice(first, first + 2).filter(([, amount], index) => index === 0 || amount > 0);
+    const shown = amounts.slice(first, first + most).filter(([, amount], index) => index === 0 || amount > 0);
     return formatSpan(Object.fromEntries(shown));
 };

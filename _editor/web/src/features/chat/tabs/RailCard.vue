@@ -119,7 +119,7 @@ const chipHint = computed((): Tip | undefined =>
                  working ink and nothing else, since a spinner beside a running clock says the same thing twice; settled, its
                  age. Both hold one width, so the times of a lane end on one edge. -->
             <span v-if="since !== undefined" class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link" data-row-time>{{
-                formatElapsed((now - since) / 1000)
+                formatElapsed((now - since) / 1000, { units: 1 })
             }}</span>
             <span
                 v-else-if="at !== undefined"

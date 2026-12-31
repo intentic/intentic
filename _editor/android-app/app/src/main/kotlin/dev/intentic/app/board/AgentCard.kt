@@ -489,7 +489,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
 
     private fun clockOf(card: BoardCard, now: Long): String = when {
         !card.working -> ages.of(ageOf(card.archivedAt ?: card.answeredAt, now))
-        else -> card.startedAt?.let { ages.elapsed((now - it.toLong()) / 1000) } ?: context.getString(R.string.ui_status_working)
+        else -> card.startedAt?.let { ages.elapsed((now - it.toLong()) / 1000, most = 1) } ?: context.getString(R.string.ui_status_working)
     }
 
     private fun describe(card: BoardCard): String {

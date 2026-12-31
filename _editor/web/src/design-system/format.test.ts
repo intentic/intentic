@@ -61,6 +61,11 @@ describe(`formatElapsed: a span of time in its two largest units, rounded down`,
         expect([formatElapsed(3 * 86_400 + 4 * 3_600 + 59 * 60), formatElapsed(-5), formatElapsed(Number.NaN)]).toEqual([`3d 4h`, `0s`, `0s`]);
     });
 
+    it(`says the largest unit alone where one is asked for, still rounded down`, () => {
+        const short = [0, 45, 28 * 60 + 55, 2 * 3_600 + 59 * 60, 86_400 + 3_600].map((seconds) => formatElapsed(seconds, { units: 1 }));
+        expect(short).toEqual([`0s`, `45s`, `28m`, `2h`, `1d`]);
+    });
+
     it(`speaks Polish in Polish`, () => {
         expect(inLocale(`pl`, () => [formatElapsed(187), formatElapsed(45)])).toEqual([`3 min i 7 s`, `45 s`]);
     });

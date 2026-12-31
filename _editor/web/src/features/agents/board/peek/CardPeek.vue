@@ -2,7 +2,7 @@
      card shows whole is not said again (`shown`), so on a card with room for its words this is a line or two. Nothing here is a
      press: the panel lets the pointer through to the board under it (BoardPeek). -->
 <script setup lang="ts">
-import { timeAgo, toneInk } from "@intentic/ui";
+import { formatElapsed, timeAgo, toneInk } from "@intentic/ui";
 import type { IconName, Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -58,6 +58,11 @@ const pressSays = (): boolean => {
     const verb = parkVerb(props.agent);
     return verb !== undefined && verbNamesReason(props.agent) && says(verb);
 };
+// How long the turn has run, to the second, where the card's corner has room for its largest unit alone.
+const ran = computed(() => {
+    const { startedAt } = props.agent;
+    return working.value && startedAt !== undefined ? unsaid(formatElapsed((clock.now.value - startedAt) / 1000)) : undefined;
+});
 // How it stands: the corner's word where the card has only its glyph, and what it is doing while it works, else how its last
 // turn ended, which "New" and "Updated" leave out.
 const standing = computed((): Line | undefined => {
@@ -67,6 +72,7 @@ const standing = computed((): Line | undefined => {
     const [head, ...also] = [
         pressSays() ? undefined : unsaid(word?.label),
         unsaid(how),
+        ran.value,
         props.agent.landsWithNextTurn === true ? vocabulary.value.landsWithNextTurn : undefined,
     ].filter((words) => words !== undefined);
     if (head === undefined) {
