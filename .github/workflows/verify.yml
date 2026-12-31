@@ -125,6 +125,9 @@ jobs:
         if: contains(matrix.tasks, 'typecheck')
         run: node _tools/scripts/build/emit-declarations.mjs
       # Run typecheck/build/test in one turbo graph so independent checks overlap; continue tasks whose own dependencies succeeded.
+      # THE TYPECHECKS GO ONCE AHEAD OF IT, and the graph replays those that passed. They read the `dist` folders the step above
+      # wrote, and a build in the graph writes the same folders again, from the cache too: a check met one half restored and
+      # failed the lane with TS5083 (2026-12-31). They take seconds. One that fails here runs again in the graph, which reports it.
       # Pass flags through env to avoid template injection. Deliberate word splitting supplies multiple turbo flags, not one combined argument.
       # suites draws its workers from the TEST_SLOTS_DIR pool; do not impose a fixed TEST_WORKERS count that ignores the
       # lane's other tasks.
@@ -135,6 +138,7 @@ jobs:
         continue-on-error: true
         run: |
           echo "CACHE_RUN_STARTED=$(date +%s%3N)" >> "$GITHUB_ENV"
+          case " $TASKS " in *" typecheck "*) pnpm turbo run typecheck $FILTERS --concurrency="$CONCURRENCY" --continue=dependencies-successful --output-logs=errors-only || true ;; esac
           pnpm turbo run $TASKS $FILTERS --concurrency="$CONCURRENCY" --continue=dependencies-successful --summarize --cache-workers=4
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.declarations.outcome != 'failure' }}
         env:
