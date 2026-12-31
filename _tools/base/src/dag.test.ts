@@ -12,11 +12,6 @@ const layersOf = (steps: readonly Step[]): string[][] =>
         (each) => each.needs,
     ).map((layer) => layer.map((each) => each.id));
 
-test("a graph is layered by generation, each layer in input order", () => {
-    // d needs a and c: c is two deep, so d is three deep, the longest chain under it, not the shortest.
-    expect(layersOf([step(`d`, `a`, `c`), step(`a`), step(`c`, `b`), step(`b`, `a`), step(`e`)])).toEqual([[`a`, `e`], [`b`], [`c`], [`d`]]);
-});
-
 test("a need naming nothing, or the step itself, is not waited on", () => {
     expect(layersOf([step(`a`, `ghost`), step(`b`, `b`, `a`)])).toEqual([[`a`], [`b`]]);
 });

@@ -17,14 +17,14 @@ Test support every package shares: the `suites` runner behind each `test` script
 
 ## What the tests are worth
 
-A test earns its place by failing when the code is wrong. `pnpm tests:worth`, run from the repository root, measures that.
+`pnpm tests:worth`, run from the repository root, measures which tests fail when the code is wrong.
 
-- `pnpm tests:worth <path>` breaks the code there in small ways and lists which tests notice, which others already stand behind, and which breaks nobody notices.
+- `pnpm tests:worth <path>` breaks the code there in small ways and lists which tests notice, which notice only what others do, and what nobody notices.
 - `--changed` asks only about the lines you changed.
-- `--against` compares the tests you changed or deleted with the ones there are now, and lists what nobody notices any more. Run it after every test cleanup.
+- `--against` lists what the tests you changed or deleted noticed and nothing does now. Run it after every test cleanup.
 - `--history` says what past failures were: real faults, false alarms or flaky tests, here and in CI on main.
 
-It deletes nothing. A test that covers access, money or data is never suggested, whatever it notices. Broken code runs in a closed room (`bwrap`), so tests needing a network or a service are named as not measured. Reports go to `.intentic/records/test-worth/`.
+Its list is where to look, not what to delete: small breaks cannot imitate a race, a hang or an ignored limit. Before a test goes, make the mistake it guards against by hand and see another test fail. Tests of access, money or data are never listed. Broken code runs sealed off (`bwrap`), so tests needing a network are not measured. Reports go to `.intentic/records/test-worth/`.
 
 ## Key files
 

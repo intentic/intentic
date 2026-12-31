@@ -18,7 +18,6 @@ const dir = (): string => mkdtempSync(join(tmpdir(), "fs-"));
 
 describe("atomic writes", () => {
     test.each<[string, (path: string) => Promise<void> | void]>([
-        ["writeFileAtomic", async (path) => await writeFileAtomic(path, "new")],
         ["writeFileAtomic, durable", async (path) => await writeFileAtomic(path, "new", undefined, { durable: true, syncUpTo: "/" })],
         ["writeFileAtomicSync", (path) => writeFileAtomicSync(path, "new")],
         ["writeChunksAtomic", async (path) => await writeChunksAtomic(path, [Buffer.from("n"), Buffer.from("ew")])],

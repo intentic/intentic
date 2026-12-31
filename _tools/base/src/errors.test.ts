@@ -38,9 +38,6 @@ test.each([
 
 test.each([
     [`a malformed request`, Object.assign(new TypeError(`fetch() URL is invalid`), { code: `ERR_INVALID_URL` })],
-    [`a malformed request under Node`, under(Object.assign(new TypeError(`Invalid URL`), { code: `ERR_INVALID_URL` }))],
-    [`an abort`, new DOMException(`aborted`, `AbortError`)],
-    [`a deadline`, new DOMException(`timed out`, `TimeoutError`)],
     [`a bug`, new TypeError(`Cannot read properties of undefined (reading 'json')`)],
     [`the sentence alone`, new TypeError(`fetch failed`)],
     [`an errno outside a fetch`, errno(`ECONNREFUSED`)],

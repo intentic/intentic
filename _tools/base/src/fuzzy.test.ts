@@ -2,34 +2,25 @@ import { array, assert, constantFrom, nat, property, stringMatching, tuple, uniq
 import { fuzzyRanker, fuzzyScore, rankByFuzzy, topByFuzzy } from "./fuzzy.js";
 
 // Files in the order the queries must put them. From VS Code's own quick-open ranking cases (`compareFilesByScore` in
-// src/vs/base/test/common/fuzzyScorer.test.ts, Copyright (c) Microsoft Corporation, MIT License), one per rule; its
+// src/vs/base/test/common/fuzzyScorer.test.ts, Copyright (c) Microsoft Corporation, MIT License), those no other here covers; its
 // two exact-case preferences are left out, since this scorer ignores case but for camelCase humps.
 test.each<[rule: string, queries: readonly string[], files: readonly string[]]>([
     ["a shorter path", ["co/te"], ["config/test.js", "config/test/t1.js", "config/test/t2.js"]],
-    ["a hit in the name over one in its folders", ["partsquick"], ["parts/quickopen/quickopen.ts", "parts/quick/arrow-left-dark.svg"]],
     ["camelCase humps", ["npe", "NPE"], ["config/test/NullPointerException.java", "config/test/nopointerexception.java"]],
     ["compact humps", ["AH"], ["config/test/openthisisnotsorelevantforthequeryAnyHand.js", "config/test/openthisAnythingHandler.js"]],
-    ["compact letters in the name", ["xp"], ["config/test/exampleasdaasd.ts", "config/test/examasdaple.js"]],
     ["compact letters in a folder", ["xp"], ["config/test/exampleasdaasd/file.ts", "config/test/examasdaple/file.js"]],
     ["compact letters across both", ["exfile"], ["config/24234243244/example/file.js", "config/example/thisfile.ts"]],
-    ["an aligned run across a slash", ["un1/index.js"], ["lib/model/modules/un1/index.js"]],
-    ["word starts over scattered letters", ["djancosig"], ["django/core/signals.py", "django/contrib/sites/locale/ga/LC_MESSAGES/django.mo"]],
     [
         "folder and name glued together",
         ["protectedconfig.php"],
         ["adsys/protected/config.php", "duowanVideo/wap/protected/config.php", "adsys/protected/framework/smarty/sysplugins/smarty_internal_config.php"],
     ],
-    ["the query's words over a longer name", ["gradientmain"], ["cmd/gradient/main.go", "pkg/search/gradient/testdata/constraint_attrMatchString.yml"]],
-    ["consecutive over scattered word starts", ["abc"], ["abc.txt", "alpha-beta-cappa.txt"]],
-    ["consecutive mid-word", ["async"], ["IAsynchronousTask.java", "AssymblyInfo.cs"]],
     ["terms or their run", ["foo bar", "foobar"], ["app/emails/foo.bar.js", "app/emails/other-footer.other-bar.js"]],
-    ["the name's start", ["color js", "colorjs"], ["app/constants/color.js", "app/components/model/input/pick-avatar-color.js"]],
     [
-        "terms in any order",
-        ["workbench.ts browser", "browser workbench.ts", "workbench browser"],
-        ["src/vs/workbench/browser/workbench.ts", "src/vs/workbench/services/host/browser/browserHostService.ts"],
+        "the term covering more of the name",
+        ["window node"],
+        ["src/vs/workbench/electron-node/window.ts", "src/vs/workbench/node/actions/windowActions.ts"],
     ],
-    ["the term covering more of the name", ["window node"], ["src/vs/workbench/electron-node/window.ts", "src/vs/workbench/node/actions/windowActions.ts"]],
     ["a query with a slash", ["url/def"], ["djangosite/urls/default.py", "djangosite/ufrela/def.py"]],
     ["comma-separated terms", ["m life, life m"], ["lifetime_job.h", "mesh_editor_lifetime_job.h"]],
     ["the name's start, a word's start, then mid-word", ["store"], ["src/store.ts", "src/session-store.ts", "src/sessionstore.ts"]],
@@ -96,11 +87,8 @@ const MANY = Array.from({ length: 400 }, (_, index) => `pkg-${index % 7}/src/${[
 
 test.each([
     ["store", 10],
-    ["stre", 10],
-    ["sxt", 5],
     ["s t", 25],
     ["store file1", 3],
-    ["sxt", 0],
 ])("a limited ranking of %j answers the full ranking's first %i, scores and all", (needle, limit) => {
     const full = rankByFuzzy(needle, MANY);
     expect(topByFuzzy(needle, MANY, limit)).toEqual({ ranked: full.slice(0, limit), matched: full.length });

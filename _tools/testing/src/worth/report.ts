@@ -144,7 +144,7 @@ export const testsPage = (title: string, measured: Measured, rows: readonly Row[
         faultLine(measured.tried),
         `${many(rows.length, "test")}, ${seconds(time(rows))} of running: ${String(of("only one").length)} the only one to notice something, ${String(of("has caught").length)} more have caught a real fault, ` +
             `${String(of("guards").length)} more about access, money or data, ${String(of("kept").length)} more stand in for the rest.`,
-        `${String(spare.length)} could be deleted${spare.length === 0 ? "" : ` (${seconds(time(spare))}), since tests that stay notice all they do`}. ${String(idle.length)} noticed nothing and need a look.`,
+        `${String(spare.length)} noticed only what others do too${spare.length === 0 ? "" : ` (${seconds(time(spare))}): read each before it goes, since these faults cannot imitate every mistake`}. ${String(idle.length)} noticed nothing and need a look.`,
         ...(of("reaches further").length === 0
             ? []
             : [
@@ -159,9 +159,9 @@ export const testsPage = (title: string, measured: Measured, rows: readonly Row[
         `# ${title}`,
         "",
         ...summary.flatMap((line) => [line, ""]),
-        "## Could be deleted",
+        "## Noticed only what others do too",
         "",
-        "Everything these notice, a test that stays notices too. Read each before it goes, then run `pnpm tests:worth --against` to see what was lost.",
+        "Of the faults tried, that is: small slips in the code. They cannot imitate a race, a hang, a cap that is ignored, or what a runtime or another program really does, and a test may be the only one that guards against such a mistake. Of the first 88 listed here (2026-12-31), at least 46 were. So for each, name the mistake it is there for and see whether a test that stays fails on it; delete it only then, and run `pnpm tests:worth --against` after.",
         "",
         ...table(
             ["Test", "Time", "Notices", "Record", "Noticed instead by"],

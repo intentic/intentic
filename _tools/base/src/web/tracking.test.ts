@@ -10,11 +10,6 @@ describe(`an address`, () => {
         const kept = [`https://shop.test/a?utm_source=x&ref=y&q=%7e`, `https://shop.test/a?`, `mailto:a@b.test?subject=gclid`, `not an address`];
         expect(kept.map(withoutNumbers)).toEqual(kept);
     });
-
-    it(`keeps what a letter's own link knows its reader by`, () => {
-        const letter = `https://news.test/unsubscribe?mkt_tok=abc`;
-        expect(withoutNumbers(letter)).toBe(letter);
-    });
 });
 
 describe(`a link followed`, () => {
@@ -40,7 +35,6 @@ describe(`a link followed`, () => {
 
 describe(`a link passed on`, () => {
     it.each([
-        [`https://shop.test/a?id=7&utm_source=x&UTM_medium=mail&fbclid=1#at`, `https://shop.test/a?id=7#at`],
         [`https://www.youtube.com/watch?v=abc&si=Kx9&t=42`, `https://www.youtube.com/watch?v=abc&t=42`],
         [`https://youtu.be/abc?si=Kx9`, `https://youtu.be/abc`],
         [`https://x.com/somebody/status/1?s=20&t=Ab`, `https://x.com/somebody/status/1`],

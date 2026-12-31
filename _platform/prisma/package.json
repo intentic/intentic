@@ -20,7 +20,7 @@
     },
     "scripts": {
         "build": "node ../../_tools/scripts/build/clean-outputs.mjs ./generated ./dist ./.cache && DATABASE_URL=postgresql://placeholder prisma generate --no-hints && tsc",
-        "generate": "DATABASE_URL=postgresql://placeholder prisma generate --no-hints",
+        "generate": "node ../../_tools/scripts/build/clean-outputs.mjs ./generated && DATABASE_URL=postgresql://placeholder prisma generate --no-hints",
         "migrate:dev": "prisma migrate dev",
         "migrate:deploy": "prisma migrate deploy",
         "studio": "prisma studio"

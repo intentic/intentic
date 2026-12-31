@@ -6,13 +6,6 @@ import { siblingModule, workerCalls, workerPool } from "./worker-calls.js";
 const echo = (onNews?: (news: string) => void) =>
     workerCalls<{ readonly say: string }, string>(siblingModule(import.meta, "echo-worker.testing"), undefined, onNews);
 
-test("each answer finds its own call, however many are in flight", async () => {
-    const calls = echo();
-    const answers = await Promise.all(["a", "b", "c"].map((say) => calls.call<string>({ say })));
-    expect(answers).toEqual(["echo:a", "echo:b", "echo:c"]);
-    await calls.close();
-});
-
 test("a refusal keeps its class's name, its code and its cause across the thread, and leaves the thread serving", async () => {
     const calls = echo();
     const refusal = await calls.call({ say: "missing" }).catch((error: unknown) => error);

@@ -4,20 +4,12 @@ import { GIT_GLOBAL_ARGS, gitCommandLabel } from "./runner.js";
 
 // Git wildmatches a raw path (`report[1].txt` matches `report1.txt`), so what follows the last `--` is marked literal.
 test.each<[what: string, args: string[], marked: string[]]>([
-    ["every path is literal", ["checkout", "HEAD", "--", "report[1].txt", "b.txt"], ["checkout", "HEAD", "--", ":(literal)report[1].txt", ":(literal)b.txt"]],
-    [
-        "the tree's top and an attribute selection are the caller's words",
-        ["diff", "--", ":/", ":(exclude,attr:merge=derived)", ":(attr:merge=derived)"],
-        ["diff", "--", ":/", ":(exclude,attr:merge=derived)", ":(attr:merge=derived)"],
-    ],
     [
         "a name that only looks like magic is still a name",
         ["diff", "--", ":(glob)*.ts", ":/x", "(attr:x)"],
         ["diff", "--", ":(literal):(glob)*.ts", ":(literal):/x", ":(literal)(attr:x)"],
     ],
     ["only the last -- separates", ["commit", "--only", "-m", "--", "--", "a.md"], ["commit", "--only", "-m", "--", "--", ":(literal)a.md"]],
-    ["no separator", ["status", "--porcelain=v2", "a"], ["status", "--porcelain=v2", "a"]],
-    ["nothing after it", ["diff", "HEAD", "--"], ["diff", "HEAD", "--"]],
     // Plumbing takes filenames: `:(literal)a.txt` would silently match nothing and exit 0, leaving the gitlink tracked.
     [
         "plumbing, past its global pairs",

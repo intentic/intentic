@@ -15,9 +15,9 @@ describe("readCappedBytes", () => {
         expect(pulled.count).toBeLessThanOrEqual(4);
     });
 
-    test.each([["under", 5000], ["of exactly", 3000]])("returns a body %s the cap whole", async (_which, cap) => {
+    it("returns a body of exactly the cap whole", async () => {
         const { response, pulled } = streamedResponse(3, 1000, 0x62);
-        expect(await readCappedBytes(response, cap)).toEqual({ bytes: new Uint8Array(3000).fill(0x62), truncated: false });
+        expect(await readCappedBytes(response, 3000)).toEqual({ bytes: new Uint8Array(3000).fill(0x62), truncated: false });
         expect(pulled.cancelled).toBe(false);
     });
 

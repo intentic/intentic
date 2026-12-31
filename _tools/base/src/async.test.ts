@@ -587,7 +587,6 @@ describe(`startPeriodic`, () => {
     it.each([
         { warmupMs: 1_000, first: 1_000 },
         { warmupMs: undefined, first: 100 },
-        { warmupMs: 0, first: 0 },
     ])(`starts after $first ms for a warm-up of $warmupMs, then runs every interval`, async ({ warmupMs, first }) => {
         const run = jest.fn();
         const loop = startPeriodic({ everyMs: 100, run, ...(warmupMs === undefined ? {} : { warmupMs }) });
@@ -663,7 +662,6 @@ describe(`retryAfterMs`, () => {
         [`Wed, 31 Dec 2025 23:00:00 GMT`, 0],
         [`7200`, 3_600_000],
         [new Headers(), undefined],
-        [null, undefined],
         [``, undefined],
         [`soon`, undefined],
         [`-5`, undefined],

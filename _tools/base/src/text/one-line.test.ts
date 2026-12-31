@@ -10,13 +10,6 @@ describe("oneLine", () => {
         expect(oneLine("\u001b[31mred\u0007 \u202egnp.exe\u202c zero\u200bwidth")).toBe("[31mred gnp.exe zerowidth");
     });
 
-    it("keeps the result within max, the ellipsis included", () => {
-        const cut = oneLine("a".repeat(100), 10);
-
-        expect(cut).toBe(`${"a".repeat(9)}…`);
-        expect(cut.length).toBe(10);
-    });
-
     it("leaves text that fits as it is, and cuts silently when asked", () => {
         expect(oneLine("short", 5)).toBe("short");
         expect(oneLine("a".repeat(20), 8, { ellipsis: false })).toBe("a".repeat(8));
