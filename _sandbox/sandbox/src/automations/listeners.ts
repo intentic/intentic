@@ -394,13 +394,16 @@ const admittedInput = async (services: Services, message: ListenerMessage): Prom
     return { line: messageLine({ ...message, history: heard }), input: input.id };
 };
 
+// The sender's own say over which automations may hear a message, asked after the trigger's filters admit it.
+type Hears = (trigger: Extract<Trigger, { kind: "listener" }>) => boolean;
+
 // The sender's lane on every automation that would take this message, by its own filters and then its sender rules, which
 // decide last: a stranger in the wrong channel is still a stranger, but only the sender rules say so. `reached` says
 // whether it got as far as any automation's sender rules, admitted or not: the roster records who tried.
 const takersOf = async (
     services: Services,
     message: ListenerMessage,
-    hears: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean = () => true,
+    hears: Hears = () => true,
 ): Promise<{ readonly takers: readonly { readonly automation: AutomationRecord; readonly lane: SenderLane }[]; readonly reached: boolean }> => {
     const takers: { readonly automation: AutomationRecord; readonly lane: SenderLane }[] = [];
     let reached = false;
@@ -458,15 +461,40 @@ const recordHeard = (services: Services, message: ListenerMessage, matched: read
 
 // Routes one event to every matching enabled listener automation's batcher. Matching re-reads automations so an edit,
 // disable or delete is honored immediately; the fire re-reads once more at wake time.
-export const dispatchListenerMessage = async (
+export const dispatchListenerMessage = (
     services: Services,
     message: ListenerMessage,
     debounceMs = DEBOUNCE_MS,
     // Builds a live reply sink per matched automation; undefined or no return means the agent replies normally.
     makeStream?: (automationId: string) => TurnStream | undefined,
-    // The sender's own say over which automations may hear it, asked after the trigger's filters admit the message.
-    hears?: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean,
-): Promise<string[]> => {
+): Promise<string[]> => routeMessage(services, message, { debounceMs, makeStream, batch: (push) => push() });
+
+// Several messages that say one thing (a pipeline that failed, and by that broke its branch), so one wake for each
+// automation and thread they reach. Every one is recorded before any starts the debounce: sent one after the other, a
+// machine that stalled for longer than that between two of them woke two agents for one event (2026-12-31).
+export const dispatchListenerMessages = async (services: Services, messages: readonly ListenerMessage[], hears?: Hears, debounceMs = DEBOUNCE_MS): Promise<void> => {
+    const pushes: (() => void)[] = [];
+    try {
+        for (const message of messages) {
+            await routeMessage(services, message, { debounceMs, hears, batch: (push) => pushes.push(push) });
+        }
+    } finally {
+        // What was recorded fires, whatever became of the messages after it.
+        for (const push of pushes) {
+            push();
+        }
+    }
+};
+
+interface Routing {
+    readonly debounceMs: number;
+    readonly makeStream?: ((automationId: string) => TurnStream | undefined) | undefined;
+    readonly hears?: Hears | undefined;
+    // Puts a recorded message into its batcher, now or once those that belong with it are recorded too.
+    readonly batch: (push: () => void) => void;
+}
+
+const routeMessage = async (services: Services, message: ListenerMessage, { debounceMs, makeStream, hears, batch }: Routing): Promise<string[]> => {
     const { takers, reached } = await takersOf(services, message, hears);
     // What the woken agent reads and what the message is recorded as. Blocked: nobody is woken, whichever would have been.
     const given = takers.length === 0 ? undefined : await admittedInput(services, message);
@@ -483,7 +511,7 @@ export const dispatchListenerMessage = async (
         const inboxId = randomUUID();
         const { stream: _live, ...saved } = context;
         await addListenerMessage(services, { id: inboxId, automationId: automation.id, line, context: { ...saved, inputs: [input] } });
-        pushListener(services, automation.id, message.provider, debounceMs, key, line, { ...context, inboxIds: [inboxId] });
+        batch(() => pushListener(services, automation.id, message.provider, debounceMs, key, line, { ...context, inboxIds: [inboxId] }));
         matched.push(automation.id);
     }
     recordHeard(services, message, matched, reached);

@@ -13,7 +13,7 @@ import { CHANNEL_SESSION_TTL_MS } from "../sessions/thread-sessions.js";
 import { threadKey } from "../seams/thread-key.js";
 import { unstubbed } from "@intentic/testing";
 import { automationsListen } from "./announced-events.js";
-import { admittedUnheld, createMessageBatcher, dispatchListenerMessage, LISTENER_RATE_MAX, type MessageContext, reportListenerFailure, resumeListenerInbox } from "./listeners.js";
+import { admittedUnheld, createMessageBatcher, dispatchListenerMessage, dispatchListenerMessages, LISTENER_RATE_MAX, type MessageContext, reportListenerFailure, resumeListenerInbox } from "./listeners.js";
 import { automationIdle } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
 import type { TurnStream } from "./fire/fire-options.js";
@@ -62,6 +62,23 @@ const listening = async (extra: Partial<Automation> = {}, setup: DaemonSetup = {
         },
     };
 };
+
+// A pipeline that breaks its branch is told as two messages. A machine that stalled for longer than the debounce between
+// them started two agents on one failure (2026-12-31).
+test("messages that belong together are one wake, however long the machine takes between them", async () => {
+    const { services, turns, answered } = await listening();
+    const { arrive } = services.blocks;
+    jest.spyOn(services.blocks, "arrive").mockImplementation(async (input) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return arrive(input);
+    });
+    // Its own sender: what one sender may say in a minute is counted across this file.
+    const author = { id: "forge", name: "forge" };
+    await dispatchListenerMessages(services, [message({ author, content: "failed" }), message({ author, id: "m2", content: "broken" })], undefined, 5);
+    await answered(1);
+    expect(turns[0]?.prompt).toContain("failed");
+    expect(turns[0]?.prompt).toContain("broken");
+});
 
 // The batcher: what one fire carries when messages arrive faster than a turn answers them.
 

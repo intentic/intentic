@@ -1,7 +1,7 @@
 import { isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { CI_PROVIDER } from "../automations/catalog.js";
-import { dispatchListenerMessage } from "../automations/listeners.js";
+import { dispatchListenerMessages } from "../automations/listeners.js";
 import type { Services } from "../composition.js";
 import { publishCiFeed } from "../seams/ci-feed-bus.js";
 import { mainLinesClaimed } from "./main-line-claims.js";
@@ -104,8 +104,10 @@ export const dispatchCiRun = async (services: Services, project: CiProject, run:
     // An automation that names the branch asked for exactly these events (a notice when main fails), so it still hears
     // them; one listening on every branch, as the "Fix failing CI" template does, would be a second agent on main.
     const hears = (await claimedFailure(services, project, run)) ? (trigger: { readonly branch?: string | undefined }) => trigger.branch !== undefined : undefined;
-    for (const type of types) {
-        await dispatchListenerMessage(services, ciMessageOf(run, type, author), undefined, undefined, hears);
-    }
+    await dispatchListenerMessages(
+        services,
+        types.map((type) => ciMessageOf(run, type, author)),
+        hears,
+    );
     return types;
 };
