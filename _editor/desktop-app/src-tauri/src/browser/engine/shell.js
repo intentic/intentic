@@ -5,7 +5,7 @@
 (() => {
     const KINDS = [
         ["edit", `textarea, input:not([type]), [role="textbox"], [role="searchbox"], [contenteditable=""], [contenteditable="true"]`],
-        ["edit", ["text", "search", "url", "email", "password", "tel", "number"].map((type) => `input[type="${type}"]`).join()],
+        ["edit", ["text", "search", "url", "email", "password", "tel", "number"].map((type) => `input[type="${type}"]`).join(",")],
         ["combo box", `select, [role="combobox"]`],
         ["check box", `input[type="checkbox"], [role="checkbox"], [role="switch"], [role="menuitemcheckbox"]`],
         ["radio button", `input[type="radio"], [role="radio"], [role="menuitemradio"]`],
@@ -85,7 +85,7 @@
         return `${known.of}-${known.ids.get(element)}`;
     };
     const elements = [];
-    for (const element of document.querySelectorAll(KINDS.map(([, of]) => of).join())) {
+    for (const element of document.querySelectorAll(KINDS.map(([, of]) => of).join(","))) {
         const kind = kindOf(element);
         const at = element.closest("[data-agents]") === null ? seen(element) : undefined;
         if (kind !== undefined && at !== undefined) {
