@@ -15,10 +15,11 @@ const pins = readFileSync(fileURLToPath(new URL("../../blood/pins.env", import.m
 const version = /^BLOOD_VERSION=(.+)$/mu.exec(pins)[1];
 const stores = join(root, `blood-${version}-worker-3-target`);
 const kept = join(stores, "verdicts");
-const run = (cap) => {
+const run = (cap, runner = "worker-3", job) => {
     const env = join(root, "env");
     writeFileSync(env, "");
-    execFileSync("bash", [script, root], { env: { ...process.env, RUNNER_NAME: "worker-3", GITHUB_ENV: env, BLOOD_STORES_CAP_MB: cap } });
+    const args = job ? [script, join(root, "release"), job] : [script, root];
+    execFileSync("bash", args, { env: { ...process.env, RUNNER_NAME: runner, GITHUB_ENV: env, BLOOD_STORES_CAP_MB: cap } });
     return readFileSync(env, "utf8");
 };
 
@@ -32,4 +33,18 @@ test("the store is the runner's own and is kept between jobs", () => {
 test("a store over its cap starts again", () => {
     assert.equal(run("1"), `BLOOD_STORES=${stores}\n`);
     assert.ok(existsSync(stores) && !existsSync(kept));
+});
+
+test("release stores follow the job across runners, isolated by job, version and volume", () => {
+    const dir = join(root, "release", `blood-${version}-ic-build-target`);
+    const file = join(dir, "compiled");
+    const first = run("5120", "worker-3", "ic-build");
+    assert.equal(first, `BLOOD_STORES=${dir}\n`);
+    writeFileSync(file, Buffer.alloc(3 * 1024 * 1024, 1));
+    assert.equal(run("5120", "worker-4", "ic-build"), first);
+    assert.notEqual(run("5120", "worker-3", "host-binaries"), first);
+    assert.notEqual(run("5120", "ic-build"), first);
+    assert.ok(existsSync(file));
+    run("1", "worker-4", "ic-build");
+    assert.ok(!existsSync(file));
 });

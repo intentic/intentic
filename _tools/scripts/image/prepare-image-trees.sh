@@ -6,15 +6,19 @@
 #   bash _tools/scripts/image/prepare-image-trees.sh
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
-. "$(dirname "$0")/../lib/docker-config.sh"
-. "$(dirname "$0")/../lib/buildkit-retry.sh"
 . "$(dirname "$0")/../lib/image-out.sh"
 cd "$(repo_root)"
-# The castd build below is a docker build, as netd's is: the same fix for a credential helper this shell cannot run.
-docker_config_without_missing_helpers
 
 out=.image-out
 mark_image_out "$out"
+
+# The model files need neither the workspace build nor Docker. Start both now so even an all-cached
+# native build overlaps the downloads. Recheck the pins instead of trusting a previous completion flag.
+node _sandbox/speech/scripts/fetch-speech-models.mjs "$out/speech-models" parakeet &
+speech=$!
+node _sandbox/speech/scripts/fetch-speech-models.mjs "$out/speech-vad" vad &
+vad=$!
+trap 'kill "$speech" "$vad" 2>/dev/null || true' EXIT
 
 # What the image carries compiled (payload.mjs, which reads each extension's delivery from _extensions/delivery.json):
 # TREES deploy production dependencies, one `<package>:<path under $out>` each; BUNDLES copy an extension's
@@ -30,7 +34,7 @@ for entry in $TREES; do filters+=(--filter="${entry%%:*}"); done
 for ext in $BUNDLES; do filters+=(--filter="@intentic/ext-$ext"); done
 pnpm turbo run build "${filters[@]}"
 
-# Regenerate the deploy trees but PRESERVE the cached model dir (and its completeness marker).
+# Keep the downloaded models for the next build. The fetcher verifies their digests on every run.
 rm -rf "$out/sandbox" "$out/cli" "$out/extensions" "$out/layers" "$out/editor-copy"
 # Each tree pruned out of the same content-addressed store into a directory of its own — which is what a store
 # is for, so they are pruned at once rather than one after another (1m26s in series, measured in the images job
@@ -187,25 +191,15 @@ pnpm --filter @intentic/desktop-app run build:copy
 [ -f _editor/desktop-app/dist/copy/copy.html ] || { echo "_editor/desktop-app/dist/copy/copy.html is missing — build:copy produced no editor copy" >&2; exit 1; }
 cp -R _editor/desktop-app/dist/copy "$out/editor-copy"
 
-# netd the entrypoint execs (_sandbox/netd), compiled in docker, so this machine needs no compiler of its own.
-bash _tools/scripts/image/build-netd.sh "$out/netd"
-
-# castd, each browser window's media daemon, compiled the same way and carried as a static layer root.
-bash _tools/scripts/image/build-castd.sh "$out/castd"
+bash _tools/scripts/image/prepare-native.sh "$out"
 static_layer castd "$out/castd/opt/castd" /opt/castd
 
-# The baked dictation model (~640 MiB, image-packs/speech.Dockerfile), fetched at the revision and digests the
-# speech package pins. The script skips a file already there at its digest, so a reused trees context fetches nothing.
-if [ ! -f "$out/.speech-models-complete" ]; then
-    node _sandbox/speech/scripts/fetch-speech-models.mjs "$out/speech-models" parakeet
-    touch "$out/.speech-models-complete"
-fi
+# A failed or incomplete download stops the job before either layer reaches an image.
+failed=0
+wait "$speech" || failed=1
+wait "$vad" || failed=1
+trap - EXIT
+[ "$failed" -eq 0 ] || { echo "speech model download failed" >&2; exit 1; }
 static_layer speech-models "$out/speech-models" /opt/speech-models
-# The voice activity detector a listening session cuts speech with (2.2 MiB), in a layer of its own beside Parakeet's,
-# so adding it left that 640 MiB layer the same bytes it was.
-if [ ! -f "$out/.speech-vad-complete" ]; then
-    node _sandbox/speech/scripts/fetch-speech-models.mjs "$out/speech-vad" vad
-    touch "$out/.speech-vad-complete"
-fi
 static_layer speech-vad "$out/speech-vad/vad" /opt/speech-models/vad
 echo "image trees ready in $out/"

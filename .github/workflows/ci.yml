@@ -515,7 +515,9 @@ jobs:
           docker logout || true
           docker logout docker.io || true
       - run: pnpm install --frozen-lockfile
-      - run: bash _tools/scripts/image/prepare-image-trees.sh
+      - uses: ./.github/actions/prepare-image-trees
+        with:
+          scope: push
       # Per-arch tags; the merge job publishes the plain multi-arch ones.
       - run: TAGS="latest sha-${GITHUB_SHA::8}" ARCH_SUFFIX="-$ARCH" IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
       # THE HALVES MUST BOOT BEFORE ANY MOVING TAG POINTS AT THEM. Everything upstream of this job ran in the

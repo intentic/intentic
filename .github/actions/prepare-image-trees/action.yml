@@ -1,0 +1,36 @@
+name: Prepare image trees
+description: Build the sandbox payload with the native binaries for this runner and these sources.
+inputs:
+  scope:
+    description: Separate caches for main pushes and versioned releases.
+    required: true
+runs:
+  using: composite
+  steps:
+    # actions/cache saves in the post-job phase on success, after the pushed images have passed their boot tests.
+    # No prefix restores. A cache outage or unknown input layout costs a build.
+    - id: keys
+      if: github.ref == 'refs/heads/main'
+      continue-on-error: true
+      shell: bash
+      run: bash _tools/scripts/image/native-cache-keys.sh >> "$GITHUB_OUTPUT"
+    - id: blood
+      if: steps.keys.outcome == 'success'
+      continue-on-error: true
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/image-native/blood
+        key: image-blood-${{ inputs.scope }}-${{ runner.arch }}-${{ steps.keys.outputs.blood }}
+    - id: xvfb
+      if: steps.keys.outcome == 'success'
+      continue-on-error: true
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/image-native/xvfb
+        key: image-xvfb-${{ inputs.scope }}-${{ runner.arch }}-${{ steps.keys.outputs.xvfb }}
+    - shell: bash
+      env:
+        IMAGE_NATIVE_CACHE: ${{ runner.temp }}/image-native
+        IMAGE_BLOOD_HIT: ${{ steps.blood.outputs.cache-hit }}
+        IMAGE_XVFB_HIT: ${{ steps.xvfb.outputs.cache-hit }}
+      run: bash _tools/scripts/image/prepare-image-trees.sh

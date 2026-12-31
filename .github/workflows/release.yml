@@ -37,6 +37,9 @@ permissions:
 # Rejected: forcing every release build cold (TURBO_FORCE, job-local cargo and pnpm stores), which buys the same
 # isolation for twenty-odd minutes and a 1.1 GB MSVC download on every release.
 #
+# The release lock lets each job keep its Blood store across runners in this volume. Only compiler state
+# survives. Every release still stamps, builds, verifies and signs its own binaries.
+#
 # WHICH RUNNER. The fleet for the cargo builds, which live off that volume's registry, target directories and MSVC splat.
 # GitHub's for the rest: the plan, the agents' own platforms, both image halves and publish, which only moves files
 # between GitHub's servers. Publish ran on the fleet until 2026-12-23 and took 5 minutes there on a good line and 72 on a
@@ -168,6 +171,7 @@ jobs:
       # Empties _hosts/ic/dist-bin among the rest, so the artifact holds this build and nothing a previous job on
       # this runner left there.
       - uses: ./.github/actions/prepare-workspace
+      - run: bash _tools/scripts/ci/blood-stores.sh /ci-cache "$GITHUB_JOB"
       # The two platforms an installer carries; host-binaries builds the rest of what a connect/recreate one-liner
       # can land on (the .sh shims cover Linux + macOS, the .ps1 shims Windows). All five come off the zig/xwin
       # toolchains baked into this image, with no Apple SDK anywhere in it (build-ic.sh header).
@@ -230,6 +234,7 @@ jobs:
           persist-credentials: false
           clean: false
       - uses: ./.github/actions/prepare-workspace
+      - run: bash _tools/scripts/ci/blood-stores.sh /ci-cache "$GITHUB_JOB"
       - run: bash _tools/scripts/build/build-ic.sh --version "$RELEASE_VERSION" linux-arm64 darwin-x64 darwin-arm64
       - run: bash _tools/scripts/build/build-intentic-engine.sh
       # The Windows launcher stub, which is what the machine agent actually registers at logon: without it
@@ -425,6 +430,7 @@ jobs:
           persist-credentials: false
           clean: false
       - uses: ./.github/actions/prepare-workspace
+      - run: bash _tools/scripts/ci/blood-stores.sh /ci-cache "$GITHUB_JOB"
       - uses: ./.github/actions/pnpm-setup
       # Match release-prepare's transient package state before the UI is compiled into the candidate.
       - run: bash _tools/scripts/release/set-versions.sh "$RELEASE_VERSION"
@@ -502,7 +508,9 @@ jobs:
       - run: docker logout; docker logout docker.io
       - run: pnpm install --frozen-lockfile
       - run: bash _tools/scripts/release/set-versions.sh "$RELEASE_VERSION"
-      - run: bash _tools/scripts/image/prepare-image-trees.sh
+      - uses: ./.github/actions/prepare-image-trees
+        with:
+          scope: release
       - run: TAGS="$RELEASE_VERSION" ARCH_SUFFIX="-$ARCH" IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
       # THE RELEASE GATE: this version's halves are booted before anything moves onto them. `publish` needs
       # this job to succeed, so a daemon that cannot start means no tag, no GitHub Release, no npm publish and
@@ -550,6 +558,7 @@ jobs:
       packages: read
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+      BLOOD_HOME: /ci-cache/blood
       CARGO_HOME: /ci-cache/cargo
       # The same target dir the publish job used when it built these bundles itself, so the warm release-profile
       # cache carries straight over; still its own directory for the lock-and-fingerprint reasons ci.yml's
@@ -571,6 +580,7 @@ jobs:
           persist-credentials: false
           clean: false
       - uses: ./.github/actions/prepare-workspace
+      - run: bash _tools/scripts/ci/blood-stores.sh /ci-cache "$GITHUB_JOB"
       - uses: ./.github/actions/pnpm-setup
       - run: bash _tools/scripts/release/set-versions.sh "$RELEASE_VERSION"
       # The release's own ic, as ic-build made it: the bundles carry ic-linux-amd64 beside the app

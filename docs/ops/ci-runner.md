@@ -33,12 +33,13 @@ They start empty, so CI saves what it needs in GitHub's cache, 10 GB for the who
 - `verify-<lane>-…`: turbo results, type-check state and test timings of one verify lane. Main saves it after every run that built something.
 - `quarantine-<lane>-…`: the lane's flaky tests.
 - `pnpm-store-<arch>-<week>`: the packages. Main saves it once a week.
+- `image-blood-…` holds netd, castd and castd-bench. `image-xvfb-…` holds patched Xvfb. Main pushes and releases keep separate entries for each architecture. A job reuses an entry only when its Docker inputs and build scripts match and the binaries pass their checksum checks. Both keys change weekly to pick up upstream package changes.
 
 Deleting any of them is safe. The next run is slower, not wrong.
 
 ## What the fleet's runners keep
 
-`/ci-cache` on each computer. Blood's compiled output is there once per runner (`blood-<runner>-target`), because the next job empties the checkout. Without it `blood-check` takes ten minutes instead of six.
+`/ci-cache` on each computer. Blood's compiled output is there once per compiler version and runner (`blood-<version>-<runner>-target`), because the next job empties the checkout. Without it `blood-check` takes ten minutes instead of six.
 
 ## The fork boundary
 
@@ -46,7 +47,7 @@ The repository is public and the runners hold release credentials and the host's
 
 ## What a release reads
 
-Release jobs mount the Docker volume `intentic-release-cache` at `/ci-cache`, so no branch build can write into what gets signed. Nothing trims it yet; remove it on an idle host if it grows.
+Release jobs mount the Docker volume `intentic-release-cache` at `/ci-cache`, separate from branch builds. The release lock lets each job keep a Blood store by job name and compiler version across runners on that host. A job starts fresh if its store exceeds 5 GiB. Older compiler versions stay on disk until the volume is cleared on an idle host.
 
 ## The token a checkout leaves behind
 

@@ -1,0 +1,4 @@
+# The only two files copied into the Xvfb build. native-cache-keys.sh reads the same list.
+*
+!image/build-xvfb.sh
+!patches/xorg-server-xtest-scroll.patch

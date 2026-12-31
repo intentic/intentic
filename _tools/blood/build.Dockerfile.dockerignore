@@ -29,3 +29,8 @@
 **/*.ts
 **/*.md
 **/Cargo.*
+# Built separately by xvfb.Dockerfile.
+_sandbox/castd/image/build-xvfb.sh
+_sandbox/castd/patches/xorg-server-xtest-scroll.patch
+_sandbox/castd/xvfb.Dockerfile
+_sandbox/castd/xvfb.Dockerfile.dockerignore

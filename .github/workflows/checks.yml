@@ -952,30 +952,20 @@ jobs:
         run: _tools/blood/libs.sh linux-x64 && _tools/blood/blood.sh pkg fetch
       - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
         run: node _tools/scripts/verify/report-step.mjs --title "blood lint" -- _tools/blood/blood.sh lint
-      # The TypeScript the wire packages write is held by their own tests, which write a stale file again and fail.
-      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
-        run: _tools/blood/blood.sh test
-      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
-        run: |
-          bash _tools/scripts/build/build-ic.sh windows-x64
-          bash _tools/scripts/build/build-win-launcher.sh windows-x64
-          _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$RUNNER_TEMP/intentic_explorer_menu.dll" --emit cdylib
-          _tools/blood/build.sh windows-x64 _editor/desktop-app/terminals "$RUNNER_TEMP/intentic_terminals.dll" --emit cdylib
+      # The whole Blood suite runs beside the cross-builds. The step fails if either fails.
+      - id: blood
+        if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: bash _tools/scripts/ci/blood-check.sh
       # THE DAEMON'S END OF THE NETD'S SOCKET, against the binaries built here: checkout-feed-netd needs netd, and
       # remote-terminal-netd intentic-remoted too (a person's terminal on a connected computer, end to end through this
       # netd, that remoted and a real shell). This is the one job that has them, so they run here as the `netd` lane
       # (requires(…, { lane: "netd" }) fails here without the binaries and stands down in every other job).
-      - id: netd-build
-        if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
-        run: |
-          _tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd
-          bash _tools/scripts/build/build-remoted.sh linux-x64 windows-x64
       - id: setup
-        if: ${{ !cancelled() && steps.netd-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.blood.outputs.netd == 'true' }}
         uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
-      - if: ${{ !cancelled() && steps.netd-build.outcome == 'success' && steps.setup.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.blood.outputs.netd == 'true' && steps.setup.outcome == 'success' }}
         run: pnpm --filter @intentic/sandbox exec suites src/git/feed/checkout-feed-netd.integration.test.ts src/hosts/remote/remote-terminal-netd.integration.test.ts
         env:
           INTENTIC_CI_LANE: netd
