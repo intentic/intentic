@@ -1,0 +1,69 @@
+/// A computer at the kernel's own numbers, and one that will not have them raised.
+namespace ic.sandbox.file_watches
+
+fn at(instances: str, watches: str) needs { std.sys.Fs } {
+    ic.fake.file("$FROM/max_user_instances", "$instances\n")
+    ic.fake.file("$FROM/max_user_watches", "$watches\n")
+}
+
+fn asked() -> Vec<str> needs { bounded.Script } {
+    bounded.Script.lines().filter({ line => line.starts_with("docker run") })
+}
+
+/// An engine with one sandbox on it, whose helper comes to `answer`.
+fn engine(answer: bounded.Captured) needs { bounded.Script } {
+    bounded.Script.on("docker ps", bounded.said("intentic-sandbox-work\n"))
+    bounded.Script.on("docker inspect --format {{.Image}}", bounded.said("sha256:abc"))
+    bounded.Script.on("docker run", answer.clone())
+}
+
+test "a computer whose limits are high is left alone and one without them too" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        after_start()
+        at("8192", "1048576")
+        after_start()
+        // What the kernel gives a computer of 64 GB by itself.
+        at("65536", "524288")
+        after_start()
+        assert bounded.Script.lines().len() == 0
+    }
+}
+
+test "only what is low is written by a container that is never pulled" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        at("128", "1048576")
+        engine(bounded.said(""))
+        after_start()
+        let ran = asked()
+        assert ran.len() == 1
+        assert ran[0].contains("--privileged") && ran[0].contains("--pull never") && ran[0].contains("--network none")
+        assert ran[0].ends_with(" sh max_user_instances=8192")
+    }
+}
+
+test "a refusal is said with the command and asked again by a start but not each minute" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        at("128", "65536")
+        engine(bounded.refused(1, "sh: 1: cannot create /proc/sys/fs/inotify/max_user_instances: Permission denied"))
+        round()
+        assert std.sys.Stdio.Capture.stderr_text()?
+            .contains("sudo sysctl -w fs.inotify.max_user_instances=8192 fs.inotify.max_user_watches=1048576")
+        assert asked().len() == 1
+        round()
+        assert asked().len() == 1
+        after_start()
+        assert asked().len() == 2
+    }
+}
+
+test "an engine on another computer is not asked" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("DOCKER_HOST", "ssh://ada@server")
+        at("128", "8192")
+        after_start()
+        assert bounded.Script.lines().len() == 0
+    }
+}

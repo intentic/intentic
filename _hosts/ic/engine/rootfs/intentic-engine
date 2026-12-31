@@ -144,6 +144,27 @@ enable_swap_limits() {
 }
 enable_swap_limits
 
+# HOW MANY FILES THE SANDBOXES MAY WATCH TOGETHER. The kernel's own 128 inotify instances are all the sandboxes' of this
+# PC at once (root in each is one user to it), and a dozen of them use that up. The numbers and the reason are ic's
+# (src/sandbox/file_watches.blood), which does this on a plain Linux.
+raise_file_watches() {
+  limits=/proc/sys/fs/inotify
+  while read -r name low to; do
+    have="$(cat "$limits/$name" 2>/dev/null || true)"
+    [ "${have:-$low}" -lt "$low" ] 2>/dev/null || continue
+    if echo "$to" 2>/dev/null >"$limits/$name"; then
+      say "file watches: $name raised from $have to $to"
+    else
+      say "file watches: $name is $have and could not be raised"
+    fi
+  done <<LIMITS
+max_user_instances 8192 8192
+max_user_watches 524288 1048576
+LIMITS
+  return 0
+}
+raise_file_watches
+
 # ---------------------------------------------------------------------------------------------------------------------
 # THE DATA DISK (2026-12-22). WSL mounts a distro's own disk as ext4 and nothing else ("ext4" is a constant in WSL's
 # WslCoreVm.cpp), and ext4 cannot share one block between two files. XFS can, and a sandbox makes a full checkout of every

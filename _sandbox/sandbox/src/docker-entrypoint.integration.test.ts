@@ -7,6 +7,7 @@ import { crc32 } from "node:zlib";
 import { defaultSandboxSwapGib } from "@intentic/sandbox-run";
 import { ALLOCATOR_ENV, COMPILE_CACHE_ENV, DAEMON_MALLOC_CONF } from "./bootstrap/daemon-env.js";
 import { workloadMemoryMax } from "./system/resources/memory-records.js";
+import { processLimits } from "./system/resources/limits/process-limits.js";
 
 const entrypoint = readFileSync(fileURLToPath(new URL("../docker-entrypoint.sh", import.meta.url)), "utf8");
 // The one-line helpers the sections below share, and where the sections run here end: before sshd, which no test starts.
@@ -130,7 +131,9 @@ describe(`entrypoint daemon cgroup`, () => {
     it(`keeps the daemon resident and weighted above its workload, once the root is emptied into a leaf`, () => {
         const root = stage("cpuset cpu io memory pids");
         run(root);
-        expect(read(join(root, "workload", "cgroup.procs"))).toBe("7");
+        // In the half that is not agents' commands: a cgroup with children takes no process itself.
+        expect(read(join(root, "workload", "own", "cgroup.procs"))).toBe("7");
+        expect(existsSync(join(root, "workload", "cgroup.procs"))).toBe(false);
         expect(read(join(root, "cgroup.subtree_control"))).toBe("+memory");
         expect(read(join(root, "daemon", "memory.swap.max"))).toBe("0");
         expect(read(join(root, "daemon", "cpu.weight"))).toBe("1000");
@@ -283,6 +286,79 @@ describe(`entrypoint workload bounds`, () => {
         expect(ran.status).toBe(0);
         expect(ran.stderr).toBe("intentic: the workload cgroup's swap is not yet bounded (4 GiB asked); the daemon tries again once it starts\n");
         expect(ran.max).toBe(String(workloadMemoryMax(16 * GIB)));
+    });
+});
+
+/* How many processes the workload may run (2026-12-31): the shell's numbers are process-limits.ts's. */
+describe(`entrypoint process limits`, () => {
+    const setup = cgroupSetup();
+    const stage = (controllers: string, allowed: string, refused = false) => {
+        const root = mkdtempSync(join(tmpdir(), "entrypoint-cgroup-"));
+        writeFileSync(join(root, "cgroup.controllers"), `${controllers}\n`);
+        writeFileSync(join(root, "cgroup.subtree_control"), "");
+        writeFileSync(join(root, "cgroup.procs"), "1\n7\n");
+        writeFileSync(join(root, "memory.max"), `${String(16 * 1024 ** 3)}\n`);
+        writeFileSync(join(root, "pids.max"), `${allowed}\n`);
+        if (refused) {
+            // A directory where the control file should be: the write fails, as a kernel refusing it would.
+            mkdirSync(join(root, "workload", "agents", "pids.max"), { recursive: true });
+        }
+        stageMount(root, "rw");
+        return root;
+    };
+    // `machine` is what the kernel allows and how many processors it counts, in place of this one's.
+    const run = (root: string, machine: { readonly pidMax: number; readonly threadsMax: number; readonly cores: number }) => {
+        writeFileSync(`${root}.pid_max`, `${String(machine.pidMax)}\n`);
+        writeFileSync(`${root}.threads-max`, `${String(machine.threadsMax)}\n`);
+        writeFileSync(`${root}.cpuinfo`, Array.from({ length: machine.cores }, (_, at) => `processor\t: ${String(at)}\nmodel name\t: any\n`).join("\n"));
+        const script = cgroupScript(setup, root)
+            .replaceAll("/proc/sys/kernel/pid_max", `${root}.pid_max`)
+            .replaceAll("/proc/sys/kernel/threads-max", `${root}.threads-max`)
+            .replaceAll("/proc/cpuinfo", `${root}.cpuinfo`);
+        const ran = spawnSync("sh", ["-ec", script], { encoding: "utf8", env: { PATH: process.env["PATH"] ?? "" } });
+        const read = (file: string): string | undefined => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8").trim() : undefined);
+        return { status: ran.status, stderr: ran.stderr, read };
+    };
+    const limitsOf = (read: (file: string) => string | undefined) => ({
+        workload: Number(read("workload/pids.max")),
+        agents: Number(read("workload/agents/pids.max")),
+        engine: Number(read("docker/pids.max")),
+    });
+
+    it(`limits the workload, the agents' half of it and nested containers by the TypeScript formula's own numbers`, () => {
+        for (const [allowed, machine] of [
+            // This workspace's runner; a small laptop's WSL; a container allowed 600, as in the audit that found it.
+            ["309356", { pidMax: 4_194_304, threadsMax: 2_062_379, cores: 8 }],
+            ["max", { pidMax: 32_768, threadsMax: 31_000, cores: 2 }],
+            ["max", { pidMax: 4_194_304, threadsMax: 500_000, cores: 64 }],
+            ["600", { pidMax: 4_194_304, threadsMax: 2_062_379, cores: 8 }],
+        ] as const) {
+            const { status, stderr, read } = run(stage("cpu io memory pids", allowed), machine);
+            expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+            expect(limitsOf(read)).toEqual(processLimits(machine.cores, [allowed, String(machine.pidMax), String(machine.threadsMax)]));
+        }
+    });
+
+    it(`gives each half the memory bounds of the whole, for what sizes itself from its own cgroup`, () => {
+        const { read } = run(stage("cpu io memory pids", "max"), { pidMax: 32_768, threadsMax: 31_000, cores: 2 });
+        for (const half of ["own", "agents"]) {
+            expect(read(`workload/${half}/memory.max`)).toBe(read("workload/memory.max"));
+            expect(read(`workload/${half}/memory.swap.max`)).toBe(read("workload/memory.swap.max"));
+        }
+    });
+
+    it(`keeps the workload the one leaf it was where no cgroup can count processes`, () => {
+        const { status, stderr, read } = run(stage("cpu io memory", "max"), { pidMax: 32_768, threadsMax: 31_000, cores: 2 });
+        expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+        expect([read("workload/cgroup.procs"), read("workload/pids.max"), read("workload/own/cgroup.procs")]).toEqual(["7", undefined, undefined]);
+    });
+
+    it(`says so when the limit did not take, and still starts`, () => {
+        const { status, stderr } = run(stage("cpu io memory pids", "max", true), { pidMax: 32_768, threadsMax: 31_000, cores: 2 });
+        expect({ status, stderr }).toEqual({
+            status: 0,
+            stderr: "intentic: the number of processes agents may run is not yet limited; the daemon tries again once it starts\n",
+        });
     });
 });
 

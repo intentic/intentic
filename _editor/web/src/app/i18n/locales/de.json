@@ -6501,6 +6501,11 @@
         "asyncView": {
             "viewCouldntLoad": "Diese Ansicht ließ sich nicht laden."
         },
+        "viewBoundary": {
+            "crashed": "Diese Ansicht ist abgestürzt.",
+            "partCrashed": "Ein Teil dieser Ansicht ist abgestürzt.",
+            "report": "Melden"
+        },
         "viewChunk": {
             "loadsWhenBack": "Diese Ansicht lädt, sobald Intentic wieder antwortet."
         },

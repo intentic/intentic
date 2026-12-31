@@ -12,6 +12,7 @@ import { claimBootMarker } from "../system/boot/restarts/boot-marker.js";
 import { recordBoot } from "../system/boot/restarts/boot-history.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { ProfileTraits } from "../system/boot/profile.js";
+import { parkAgentsApart } from "../terminal/servers/tmux-servers.js";
 
 // Runs before the first service exists, so nothing here may depend on one.
 
@@ -70,6 +71,9 @@ export const prepareDaemonProcess = async (config: Config, traits: ProfileTraits
     if (!traits.sharedTmux) {
         // Defaulted, not forced, so an operator can override.
         process.env["INTENTIC_AGENT_TMUX"] ??= "0";
+    } else {
+        // Before any spawn, so every shell and runtime learns where agents' commands go.
+        parkAgentsApart();
     }
     process.env["INTENTIC_LOG_DIR"] ??= join(logsRoot(config.historyRoot), "intentic-runs");
     // bin/tmux-run and the output filter must agree where raw pane logs live.

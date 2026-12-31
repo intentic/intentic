@@ -82,6 +82,26 @@ export const ownersServer = async (box: Box, port: number): Promise<{ readonly u
     throw new Error("the web server in the owner's terminal never answered");
 };
 
+/**
+ * Puts the shell that runs it, and all it starts, where the sandbox counts agents' commands: a half of the workload's
+ * cgroup, or the whole of it in an image from before it had halves (docker-entrypoint.sh).
+ */
+export const AMONG_AGENTS = "d=/sys/fs/cgroup/workload; [ -d $d/agents ] && d=$d/agents; echo $$ > $d/cgroup.procs";
+
+/** What the owner reads in Activity of `type`, once there is an entry of it; undefined when none came. */
+export const toldOwner = async (box: Box, type: string, withinMs = 10_000): Promise<string | undefined> => {
+    for (const from = Date.now(); Date.now() - from < withinMs; await sleep(500)) {
+        const { events } = await box.hand.json<{ readonly events: readonly { readonly type?: string; readonly content?: string }[] }>({
+            path: "/activity?limit=50",
+        });
+        const told = events.find((event) => event.type === type);
+        if (told !== undefined) {
+            return told.content ?? "";
+        }
+    }
+    return undefined;
+};
+
 const FILE = "faults.txt";
 /** A read of the owner's, over the route the editor and a download use. */
 export const FILE_READ = `/workspace/raw?path=${FILE}`;

@@ -76,8 +76,11 @@ pub struct Leaves {
     pub daemon_path: str
     /// The daemon leaf's directory under the cgroup filesystem.
     pub daemon: str
-    /// The `workload` leaf's directory, beside it.
+    /// The `workload` cgroup's directory, beside it.
     pub workload: str
+    /// Where a stray goes: `workload` itself, or its half for everything but agents' commands where the entrypoint made two,
+    /// since a cgroup with children takes no process (docker-entrypoint.sh, on how many processes the workload may run).
+    pub home: str
     /// The cgroup holding both: the container's own, whose pressure covers everything in the box.
     pub container: str
 }
@@ -86,14 +89,21 @@ pub struct Leaves {
 /// anywhere else (a test's, a developer's) keeps nothing, and nothing guards memory from it.
 pub fn leaves() -> Option<Leaves> needs { std.sys.Fs } {
     let found: Leaves = leaves_at(CGROUP_ROOT, netd.files.text("/proc/self/cgroup")?)?
-    if (try std.sys.Fs.exists("${found.workload}/cgroup.procs")) == .Ok(true) { .Some(found) } else { .None }
+    if (try std.sys.Fs.exists("${found.workload}/cgroup.procs")) != .Ok(true) { return .None }
+    found.home = home_of(found.workload)
+    .Some(found)
+}
+
+fn home_of(workload: str) -> str needs { std.sys.Fs } {
+    let own: str = "$workload/own"
+    if (try std.sys.Fs.exists("$own/cgroup.procs")) == .Ok(true) { own } else { workload.clone() }
 }
 
 fn leaves_at(root: str, proc_self_cgroup: str) -> Option<Leaves> {
     let path: str = daemon_cgroup_of(proc_self_cgroup)?
     let parent: str = path[..path.len() - "/daemon".len()]
     let container: str = if parent.is_empty() { root.clone() } else { "$root$parent" }
-    .Some(Leaves { daemon: "$container/daemon", workload: "$container/workload", container, daemon_path: path })
+    .Some(Leaves { daemon: "$container/daemon", workload: "$container/workload", home: "$container/workload", container, daemon_path: path })
 }
 
 /// What keeps the leaves as they should be, a look at a time.
@@ -165,7 +175,7 @@ priv fn Govern.move_strays(mut g: Govern, leaves: Leaves, keep: Vec<u32>) needs 
     let own: u32 = g.netd
     let moving: Vec<u32> = due(found, mut g.waited) { pid => is_child_of(pid, own) }
     for pid in moving {
-        let .Some(why) = move_to(leaves.workload, pid) else { continue }
+        let .Some(why) = move_to(leaves.home, pid) else { continue }
         if netd.native.code_of(why) == std.os.ESRCH || g.refused.contains(pid) { continue }
         g.refused.push(pid)
         std.Log.warn("a stray process stays in the daemon's cgroup: moving it was refused", [.Str("error", netd.native.worded_io(why)), .Uint("pid", pid.to_u64())])

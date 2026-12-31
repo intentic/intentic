@@ -18,6 +18,7 @@ import { loadChunk } from "@intentic/ui/chunk";
 import { Button, Icon } from "@intentic/ui";
 import AccessGate from "../../components/access/AccessGate.vue";
 import AccessNote from "../../components/access/AccessNote.vue";
+import ViewBoundary from "../../components/crash/ViewBoundary.vue";
 import { useHeldTerminal } from "../../components/heldPlace";
 import { t } from "@intentic/ui/i18n";
 import { browsersSlot, chatBarSlot, chatSlot, chatFullSlot, sideBrowsersSlot, terminalSlot } from "../../workbench/window/panelSlots";
@@ -80,9 +81,13 @@ browsers.onDocked(() => {
     <Teleport :to="chatTarget">
         <!-- In the master view, the chat it shows: the same panel a popped-out window draws, without the tab row (HomeChatSlot.vue).
              Around a page of a sandbox (sandboxBeside), the sandbox's own chat, the rail folded or unrolled. -->
-        <ChatPanel v-if="homeChat" :tabs="false" :only="homeTalking" style="grid-area: chat" />
+        <ViewBoundary v-if="homeChat" over style="grid-area: chat">
+            <ChatPanel :tabs="false" :only="homeTalking" style="grid-area: chat" />
+        </ViewBoundary>
         <!-- Keyed by its build, which the focus check bumps to build a panel again that stopped following the focus (panelFocusWatch.ts). -->
-        <ChatPanel v-else-if="chat.shows.value && sandboxBeside" :key="`chat-${panelEpoch}`" :bar="inBar" style="grid-area: chat" />
+        <ViewBoundary v-else-if="chat.shows.value && sandboxBeside" over style="grid-area: chat">
+            <ChatPanel :key="`chat-${panelEpoch}`" :bar="inBar" style="grid-area: chat" />
+        </ViewBoundary>
     </Teleport>
     <Teleport :to="terminalTarget">
         <div
@@ -95,18 +100,19 @@ browsers.onDocked(() => {
             <AccessNote :reason="terminalShut" :place="t(`shared.terminal`)" />
             <Button tier="quiet" size="small" :aria-label="t(`ui.action.close`)" @click="terminal.setOpen(false)"><template #icon><Icon name="times" /></template></Button>
         </div>
-        <TerminalPanel
-            v-else-if="terminal.open.value && terminalFloat.shows.value && terminalHeld.open.value"
-            :source="globalTerminalSource"
-            storage-key="sandbox"
-            :initial="terminal.requested.value"
-            :surfaced="terminal.surfaced.value"
-            :resizable="!terminalFloat.floats.value"
-            @close="terminal.setOpen(false)"
-        />
+        <ViewBoundary v-else-if="terminal.open.value && terminalFloat.shows.value && terminalHeld.open.value">
+            <TerminalPanel
+                :source="globalTerminalSource"
+                storage-key="sandbox"
+                :initial="terminal.requested.value"
+                :surfaced="terminal.surfaced.value"
+                :resizable="!terminalFloat.floats.value"
+                @close="terminal.setOpen(false)"
+            />
+        </ViewBoundary>
     </Teleport>
     <!-- Mounts once opened, then stays; parked, a framed app keeps its state between looks and the live pictures pause. -->
     <Teleport :to="browsersTarget">
-        <LiveBrowser v-if="browsersOpened && browsers.shows.value" :parked="browsersParked" :beside="browsersBeside" />
+        <ViewBoundary v-if="browsersOpened && browsers.shows.value"><LiveBrowser :parked="browsersParked" :beside="browsersBeside" /></ViewBoundary>
     </Teleport>
 </template>

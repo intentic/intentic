@@ -14,6 +14,7 @@ import { computed, onMounted, onUnmounted, provide, ref, watch, watchPostEffect 
 import { isNavigationFailure, NavigationFailureType, RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { askForAttention } from "../models/fleet/board/attentionOutside";
 import { useTier } from "../client/sandbox/useTier";
+import ViewBoundary from "../components/crash/ViewBoundary.vue";
 import { useHeldDoor } from "../components/heldPlace";
 import { useTerminalPanel } from "../models/terminal/useTerminalPanel";
 import { CARD_METRICS_KEY, LIVE_METRICS_KEY, useLiveMetrics } from "../models/sandbox/liveMetrics";
@@ -512,13 +513,13 @@ useGettingStarted();
                  terminal docks under it, as under any of its pages. -->
             <template v-if="onHome">
                 <div class="min-h-0 flex-1">
-                    <RouterView />
+                    <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
                 </div>
                 <div v-if="!masterRail" ref="terminalSlot" class="contents"></div>
             </template>
             <SandboxGate v-else :covered="pageHidden">
                 <div class="min-h-0 flex-1 overflow-auto">
-                    <RouterView />
+                    <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
                 </div>
                 <!-- Inside the gate: a docked terminal stays mounted through a stall, its own recovery keeping scrollback. -->
                 <div ref="terminalSlot" class="contents"></div>

@@ -16,10 +16,12 @@ test "a question either side asks is answered under its id" {
 }
 
 test "a terminal is planned by intent" {
-    let main: TerminalPlan = .Session { name: "main", create_in: .Some("/workspace") }
+    let main: TerminalPlan = .Session { name: "main", create_in: .Some("/workspace"), server: .None }
     assert both_ways(r#"{"plan":"session","name":"main","createIn":"/workspace"}"#, main)
-    let agent: TerminalPlan = .Session { name: "agent-1", create_in: .None }
+    let agent: TerminalPlan = .Session { name: "agent-1", create_in: .None, server: .None }
     assert both_ways(r#"{"plan":"session","name":"agent-1"}"#, agent)
+    let apart: TerminalPlan = .Session { name: "agent-1", create_in: .None, server: .Some("intentic-agents") }
+    assert both_ways(r#"{"plan":"session","name":"agent-1","server":"intentic-agents"}"#, apart)
 }
 
 test "a preview question is a plain one unless it says probe" {

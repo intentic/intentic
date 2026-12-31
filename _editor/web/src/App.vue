@@ -8,6 +8,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "./client/auth/useAuth";
 import { HANDOFF_ROUTE } from "./features/auth/handoffSpent";
 import { useSandbox } from "./client/sandbox/useSandbox";
+import ViewBoundary from "./components/crash/ViewBoundary.vue";
 import NotificationHost from "./workbench/notifications/NotificationHost.vue";
 import SignInWall from "./features/sandbox/gates/SignInWall.vue";
 import SignInDialog from "./features/auth/SignInDialog.vue";
@@ -71,7 +72,8 @@ watch(user, (current, previous) => {
 </script>
 
 <template>
-    <RouterView />
+    <!-- Each route is a whole window: the shell, a panel, screen or app popped out into its own, the sign-in. -->
+    <ViewBoundary :at="route.path" :parts="false" class="h-screen"><RouterView /></ViewBoundary>
     <WorkspaceRuntime v-if="user && activeSandboxId && !local && workspaceTab" />
     <LocalRuntime v-if="user && activeSandboxId && local" />
     <SignInWall />

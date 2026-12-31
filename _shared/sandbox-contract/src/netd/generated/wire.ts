@@ -135,7 +135,7 @@ export type Scheme = "http" | "https";
 /**
  * What a terminal socket opens onto, as Node decided from its ticket, session name and working directory.
  */
-export type TerminalPlan = { "plan": "session", name: string, createIn?: string, } | { "plan": "tail", path: string, } | { "plan": "exit", code: number, reason: string, } | { "plan": "refused", code: number, reason: string, };
+export type TerminalPlan = { "plan": "session", name: string, createIn?: string, server?: string, } | { "plan": "tail", path: string, } | { "plan": "exit", code: number, reason: string, } | { "plan": "refused", code: number, reason: string, };
 
 /**
  * Everything netd sends Node.

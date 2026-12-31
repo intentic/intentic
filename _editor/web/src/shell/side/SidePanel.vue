@@ -18,6 +18,7 @@ import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { commandsWhileMounted } from "../../workbench/commands/useCommands";
 import { fileTabMenu, type TabStripActions, tabStripMenu } from "../../workbench/commands/tabMenu";
 import PaneFreshness from "../../workbench/notifications/PaneFreshness.vue";
+import ViewBoundary from "../../components/crash/ViewBoundary.vue";
 import { chatSlot } from "../../workbench/window/panelSlots";
 import { toAppPx, toScreenPx, uiLength } from "../../workbench/window/uiScale";
 import { defaultChatWidth, MIN_CHAT_WIDTH, MIN_PANE_PX, roomBesideChat, useLayout } from "../../workbench/window/useLayout";
@@ -464,7 +465,7 @@ commandsWhileMounted(() => [
                     <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
                         <PaneFreshness :quiet="tucked || tab.id !== shownSideActive">
-                            <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
+                            <ViewBoundary :at="tab.id"><component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" /></ViewBoundary>
                         </PaneFreshness>
                     </SideBarSeat>
                 </div>
@@ -481,7 +482,7 @@ commandsWhileMounted(() => [
                     <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
                         <PaneFreshness :quiet="tucked || tab.id !== shownSideActive">
-                            <component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" />
+                            <ViewBoundary :at="tab.id"><component :is="bodyOf(tab)" :input="tab.input" :jump="panel.jumps.value[tab.id]" /></ViewBoundary>
                         </PaneFreshness>
                     </SideBarSeat>
                 </div>

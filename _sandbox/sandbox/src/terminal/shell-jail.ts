@@ -1,11 +1,11 @@
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { forkedExec } from "@intentic/base/git";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { SERVICE_SESSION_PREFIX } from "./terminal-session.js";
+import { type TmuxServer, tmuxOn, tmuxServers } from "./servers/tmux-servers.js";
 import { HOLDER_SESSION, isNoTmuxServer } from "./tmux-server.js";
 
 /* A PERSON'S SHELL IN THE JAIL (2026-11-04). While conversations can be private (conversations/seal/seal-jail.ts), a shell
@@ -89,9 +89,18 @@ const unjailedSessions = (listing: string, armedAt: number): string[] => {
     return [...found];
 };
 
-export type Tmux = (args: readonly string[]) => Promise<string>;
+export type Tmux = (args: readonly string[], server?: TmuxServer) => Promise<string>;
 
-const runTmux: Tmux = async (args) => (await forkedExec("tmux", args, { timeout: 10_000 })).stdout;
+const runTmux: Tmux = async (args, server = "owner") => (await tmuxOn(server, args, { timeout: 10_000 })).stdout;
+
+// A person can open a window on the agents' server too, in a session an agent made by hand, so the line is on every
+// server; each keeps its own default-command and arming time.
+const onEachServer = async (files: ShellJailFiles, tmux: Tmux, work: (files: ShellJailFiles, tmux: Tmux) => Promise<void>): Promise<void> => {
+    for (const server of tmuxServers()) {
+        const own = server === "owner" ? files : { ...files, original: `${files.original}.${server}`, armedAt: `${files.armedAt}.${server}` };
+        await work(own, (args) => tmux(args, server));
+    }
+};
 
 const defaultCommandOf = async (tmux: Tmux): Promise<string> => (await tmux(["show-options", "-gv", "default-command"])).replace(/\n$/u, "");
 
@@ -116,6 +125,31 @@ export const ensureJailEmpty = async (files: Pick<ShellJailFiles, "dir" | "empty
     }
 };
 
+// The line on one server, and that server's sessions opened outside it ended.
+const armServer = async (files: ShellJailFiles, tmux: Tmux): Promise<void> => {
+    // The server must be up before it is told, or the next terminal's client would fork one with the image's own line.
+    await tmux(["new-session", "-A", "-d", "-s", HOLDER_SESSION]);
+    try {
+        const current = await defaultCommandOf(tmux);
+        const original = isJailedDefaultCommand(current) ? ((await readFile(files.original, "utf8").catch(undefinedIfMissing)) ?? "zsh") : current;
+        const line = jailedDefaultCommand(original, files);
+        if (current !== line) {
+            await writeAtomic(files.original, original, 0o600);
+            await tmux(["set-option", "-g", "default-command", line]);
+            await writeAtomic(files.armedAt, String(Math.floor(Date.now() / 1_000)), 0o600);
+        }
+    } finally {
+        // the pin is gone already when a person's session was made meanwhile; exit-empty is off.
+        await tmux(["kill-session", "-t", `=${HOLDER_SESSION}`]).catch(() => undefined);
+    }
+    const armedAt = Number((await readFile(files.armedAt, "utf8").catch(undefinedIfMissing)) ?? "0");
+    const listing = await tmux(["-u", "list-panes", "-a", "-F", `#{session_name}\t#{session_created}\t#{${JAIL_MARK}}`]);
+    for (const session of unjailedSessions(listing, armedAt)) {
+        // a session already gone is what this asks for.
+        await tmux(["kill-session", "-t", `=${session}`]).catch(() => undefined);
+    }
+};
+
 /**
  * Puts every new person's shell in the jail `args` builds (bwrap arguments, without the command), and ends the people's
  * sessions opened outside it. Throws when the server cannot be told, for the caller to refuse the terminal: a shell
@@ -126,28 +160,26 @@ export const armShellJail = (args: readonly string[], files: ShellJailFiles = sh
         await mkdir(files.dir, { recursive: true, mode: 0o700 });
         await writeAtomic(files.empty, "", 0o444);
         await writeAtomic(files.args, Buffer.from(args.map((arg) => `${arg}\0`).join(""), "utf8"), 0o600);
-        // The server must be up before it is told, or the next terminal's client would fork one with the image's own line.
-        await tmux(["new-session", "-A", "-d", "-s", HOLDER_SESSION]);
-        try {
-            const current = await defaultCommandOf(tmux);
-            const original = isJailedDefaultCommand(current) ? ((await readFile(files.original, "utf8").catch(undefinedIfMissing)) ?? "zsh") : current;
-            const line = jailedDefaultCommand(original, files);
-            if (current !== line) {
-                await writeAtomic(files.original, original, 0o600);
-                await tmux(["set-option", "-g", "default-command", line]);
-                await writeAtomic(files.armedAt, String(Math.floor(Date.now() / 1_000)), 0o600);
-            }
-        } finally {
-            // the pin is gone already when a person's session was made meanwhile; exit-empty is off.
-            await tmux(["kill-session", "-t", `=${HOLDER_SESSION}`]).catch(() => undefined);
-        }
-        const armedAt = Number((await readFile(files.armedAt, "utf8").catch(undefinedIfMissing)) ?? "0");
-        const listing = await tmux(["-u", "list-panes", "-a", "-F", `#{session_name}\t#{session_created}\t#{${JAIL_MARK}}`]);
-        for (const session of unjailedSessions(listing, armedAt)) {
-            // a session already gone is what this asks for.
-            await tmux(["kill-session", "-t", `=${session}`]).catch(() => undefined);
-        }
+        await onEachServer(files, tmux, armServer);
     });
+
+const disarmServer = async (files: ShellJailFiles, tmux: Tmux): Promise<void> => {
+    let current: string;
+    try {
+        current = await defaultCommandOf(tmux);
+    } catch (error) {
+        // No server is no line to take back: the next one starts from the image's own configuration.
+        if (isNoTmuxServer(error)) {
+            return;
+        }
+        throw error;
+    }
+    if (!isJailedDefaultCommand(current)) {
+        return;
+    }
+    const original = (await readFile(files.original, "utf8").catch(undefinedIfMissing)) ?? "zsh";
+    await tmux(["set-option", "-g", "default-command", original]);
+};
 
 /** Puts the server's own default-command back once the jail is no longer wanted; nothing when it was never armed. */
 export const disarmShellJail = (files: ShellJailFiles = shellJailFiles(), tmux: Tmux = runTmux): Promise<void> =>
@@ -156,20 +188,6 @@ export const disarmShellJail = (files: ShellJailFiles = shellJailFiles(), tmux: 
         if ((await stat(files.args).catch(undefinedIfMissing)) === undefined) {
             return;
         }
-        let current: string;
-        try {
-            current = await defaultCommandOf(tmux);
-        } catch (error) {
-            // No server is no line to take back: the next one starts from the image's own configuration.
-            if (isNoTmuxServer(error)) {
-                return;
-            }
-            throw error;
-        }
-        if (!isJailedDefaultCommand(current)) {
-            return;
-        }
-        const original = (await readFile(files.original, "utf8").catch(undefinedIfMissing)) ?? "zsh";
-        await tmux(["set-option", "-g", "default-command", original]);
+        await onEachServer(files, tmux, disarmServer);
         await rm(files.args, { force: true });
     });

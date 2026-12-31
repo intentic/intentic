@@ -1,0 +1,106 @@
+/// HOW MANY FILES THE SANDBOXES OF ONE COMPUTER MAY WATCH, RAISED WHERE THE COMPUTER KEEPS IT LOW.
+///
+/// The kernel counts inotify instances per user, and root in every sandbox is one user to it: a stock Linux gives all
+/// the sandboxes of a computer 128 together. One at rest holds about ten, and each dev server, editor and agent takes
+/// one or more, so a dozen sandboxes use them up and the next program that wants one gets "too many open files". One that
+/// is not in use costs nothing, so both limits go to what Intentic OS sets.
+///
+/// Read off `/proc` here and written by a privileged container that ends at once, from an image the engine holds: docker
+/// is root where ic may not be. Nothing is kept on the computer, so an uninstall leaves nothing behind: after a reboot
+/// the first start ic makes raises them again, or the machine agent's `ic sandbox watch` within a minute. ic's WSL engine
+/// raises them itself (engine/rootfs/intentic-engine), and every distro of the PC shares its kernel.
+namespace ic.sandbox.file_watches
+
+const FROM: str = "/proc/sys/fs/inotify"
+
+/// One limit: raised to `to` where it is under `low`.
+@derive(Eq, Show)
+struct Limit {
+    name: str
+    low: u64
+    to: u64
+}
+
+fn limits() -> [Limit; 2] {
+    [
+        Limit { name: "max_user_instances", low: 8192, to: 8192 },
+        // The kernel sets this one from the memory of the computer, up to the number here: half of it is not low.
+        Limit { name: "max_user_watches", low: 524288, to: 1048576 },
+    ]
+}
+
+/// The limits under their number, as the kernel has them now. None where there is no such file to read.
+fn short() -> Vec<(Limit, u64)> needs { std.sys.Fs } {
+    let found: Vec<(Limit, u64)> = []
+    for limit in limits() {
+        let .Some(now) = ic.util.number(ic.util.trimmed(ic.files.text("$FROM/${limit.name}") ?? "")) else { continue }
+        if now < limit.low { found.push((limit.clone(), now)) }
+    }
+    found
+}
+
+/// The write the container does, one `name=number` to an argument.
+const WRITE: str = "for one in \"$$@\"; do echo \"$${one#*=}\" > \"/proc/sys/fs/inotify/$${one%%=*}\" || exit 1; done"
+
+/// The `docker run` that writes them: never pulled, no network, and the host's own user namespace, which is the one the
+/// limits belong to.
+fn run_args(image: str, wanted: [(Limit, u64)]) -> Vec<str> {
+    let out: Vec<str> = [
+        "run", "--rm", "--privileged", "--userns", "host", "--network", "none", "--user", "0:0", "--pull", "never",
+        "--log-driver", "none", "--label", "dev.intentic.kind=file-watches", "--entrypoint", "sh", "$image", "-c", WRITE,
+        "sh",
+    ]
+    for (limit, _) in wanted { out.push("${limit.name}=${limit.to}") }
+    out
+}
+
+/// The command a person types when ic could not.
+fn by_hand(wanted: [(Limit, u64)]) -> str {
+    let all: Vec<str> = ["fs.inotify.${limit.name}=${limit.to}" for (limit, _) in wanted]
+    "sudo sysctl -w ${std.text.join(all, " ")}"
+}
+
+/// Written when the computer would not have it raised, so the round of every minute does not ask again each time.
+fn refused_path() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "file-watches-refused") }
+
+/// After a start, restart, recreate or setup ic performed.
+pub fn after_start() needs { ic.Device } {
+    // Another computer's engine: `/proc` here says nothing about it.
+    if !(std.os.target() is .Linux) || std.sys.Env.var_non_empty("DOCKER_HOST") is .Some(_) { return }
+    let wanted = short()
+    if wanted.len() == 0 { return }
+    let why = "no sandbox image is on this engine"
+    for image in ic.sandbox.egress.helper.images([]).all {
+        match ic.docker.ask(run_args(image, wanted), std.time.seconds(60)) {
+            .Said { .. } => {
+                // The engine may be on another computer than this one after all (a docker context): then nothing here
+                // moved, and asking again each minute would not move it either.
+                if short().len() > 0 { remember("written, and unchanged here"); return }
+                let _ = try std.sys.Fs.remove(refused_path())
+                ic.ui.Screen.note("Raised how many files the sandboxes of this computer may watch together (${changes(wanted)}).")
+                return
+            },
+            .Refused { why: said } => why = said.clone(),
+            .Silent => why = "docker did not answer",
+        }
+    }
+    remember(why)
+    ic.ui.Screen.warn("This computer's sandboxes share ${changes_from(wanted)}, which a dozen of them use up, and it could not be raised ($why). To raise it: ${by_hand(wanted)}")
+}
+
+/// The machine agent's round, which is what raises them again after a reboot.
+pub fn round() needs { ic.Device } { if !ic.files.exists(refused_path()) { after_start() } }
+
+priv fn remember(why: str) needs { std.sys.Env, std.sys.Fs } {
+    // Without the folder there is no note, and the round would start a container every minute.
+    let _ = try std.sys.Fs.make_dir_all(ic.logfile.intentic_home())
+    let _ = try ic.files.write(refused_path(), std.bytes.of_str("$why\n"))
+}
+
+priv fn changes(wanted: [(Limit, u64)]) -> str {
+    std.text.join(["${limit.name} $now → ${limit.to}" for (limit, now) in wanted], ", ")
+}
+
+priv fn changes_from(wanted: [(Limit, u64)]) -> str {
+    std.text.join(["a ${limit.name} of $now" for (limit, now) in wanted], " and ")
+}

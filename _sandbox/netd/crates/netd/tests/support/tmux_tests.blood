@@ -1,5 +1,5 @@
-/// A tmux server of the test's own, reached through a `tmux` on netd's PATH that names its socket. The machine's server, and whatever
-/// runs on it, is never touched.
+/// Tmux servers of the test's own, reached through a `tmux` on netd's PATH that keeps their sockets in the test's folder: the one
+/// tmux takes by itself, and any `-L` names. The machine's servers, and whatever runs on them, are never touched.
 namespace netd_it
 
 /// What a command said, or nothing when it could not be run or did not go well.
@@ -22,7 +22,7 @@ pub fn World.tmux(mut w: World, name: str) -> (str, str) needs { std.sys.Fs, std
     let command: str = "$dir/bin/tmux"
     try {
         std.sys.Fs.make_dir_all("$dir/bin")?
-        std.sys.Fs.write(command, std.bytes.of_str("#!/bin/sh\nunset TMUX\nexec $real -S $dir/tmux.sock \"$$@\"\n"))?
+        std.sys.Fs.write(command, std.bytes.of_str("#!/bin/sh\nunset TMUX\nexport TMUX_TMPDIR=$dir\nexec $real \"$$@\"\n"))?
     } catch { _ => fail Wrong { what: "no command of the test's own" } }
     let _ = ran("chmod", ["755", command.clone()])
     w.tmux.push(command.clone())

@@ -4,7 +4,6 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { LogFileEntry } from "@intentic/sandbox-contract/schemas/logs";
 import { writeFileAtomic } from "@intentic/base/fs";
-import { forkedExec } from "@intentic/base/git";
 import { MARKER_FILE } from "../system/boot/restarts/boot-marker.js";
 import { RESOURCE_METRICS_FILE } from "../system/resources/resource-metrics.js";
 import { PERF_ROLLUPS_FILE } from "../system/resources/rollups/perf-rollup.js";
@@ -12,6 +11,7 @@ import { GPU_USE_FILE, HOST_CRASHES_FILE, RESTART_INTENT_FILE, RESTARTS_FILE } f
 import { logsRoot } from "../seams/logs-root.js";
 import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { tmuxOn, tmuxServers } from "../terminal/servers/tmux-servers.js";
 
 // Daemon-owned debug logs under historyRoot/logs: terminal captures (terminals/), intentic CLI runs (intentic-runs/),
 // daemon.log, and resource-metrics.jsonl. Kept under historyRoot, outside the agent's /work mount.
@@ -326,7 +326,9 @@ const tmuxLogHooks = (historyRoot: string): string[][] => {
 // Re-arms hooks on a tmux server that outlived a daemon restart; tmux.conf (Dockerfile) covers server start.
 // Best-effort no-op when tmux is absent (local dev, tests).
 export const applyTmuxLogHooks = async (historyRoot: string): Promise<void> => {
-    for (const args of tmuxLogHooks(historyRoot)) {
-        await forkedExec("tmux", args).catch(() => undefined);
+    for (const server of tmuxServers()) {
+        for (const args of tmuxLogHooks(historyRoot)) {
+            await tmuxOn(server, args).catch(() => undefined);
+        }
     }
 };

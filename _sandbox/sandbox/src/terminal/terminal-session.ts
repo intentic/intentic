@@ -1,6 +1,6 @@
 import { JOB_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
-import { forkedExec } from "@intentic/base/git";
 import { type TmuxListing, type TmuxPane, tmuxListing } from "./tmux-watch.js";
+import { tmuxOf } from "./servers/session-server.js";
 
 // Tmux session-name charset for the WebSocket route and control-plane list/kill routes: alnum, underscore, dash only,
 // first char not `-` (tmux reads it as a flag). Prefixes are contract vocabulary from session-names.ts.
@@ -34,7 +34,7 @@ export const captureScrollback = async (session: string, lines: number): Promise
     let stdout: string;
     try {
         // `=<name>:` exact-matches the session; a bare name would prefix-match `name-suffix` once `name` is gone.
-        ({ stdout } = await forkedExec("tmux", ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", `=${session}:`], {
+        ({ stdout } = await tmuxOf(session, ["capture-pane", "-p", "-J", "-S", `-${lines}`, "-t", `=${session}:`], {
             maxBuffer: CAPTURE_MAX_BYTES,
         }));
     } catch {
@@ -117,5 +117,5 @@ export const reapFinishedSessions = async (policy: ReapPolicy, listing: TmuxList
         return;
     }
     const confirmed = (await reapable(listing.fresh()).catch((): string[] => [])).filter((name) => candidates.includes(name));
-    await Promise.all(confirmed.map((name) => forkedExec("tmux", ["kill-session", "-t", `=${name}`]).catch(() => undefined)));
+    await Promise.all(confirmed.map((name) => tmuxOf(name, ["kill-session", "-t", `=${name}`]).catch(() => undefined)));
 };

@@ -84,7 +84,11 @@ test("a row reads its session, owner, pid and liveness, and one missing fields i
     const { stamp, panes } = parseTmuxListing(`12 \nagent-a\t$3\t1780000000\t1\t1780000100\tconv-1\t99\t1\nbroken\t$4\n`);
     expect(stamp).toBe("12");
     expect(panes).toEqual([
-        { session: "agent-a", sessionKey: "$3@1780000000", attached: true, activity: "1780000100", owner: "conv-1", pid: 99, dead: true },
+        { session: "agent-a", on: "owner", sessionKey: "$3@1780000000", attached: true, activity: "1780000100", owner: "conv-1", pid: 99, dead: true },
+    ]);
+    // The same row off the other server is another session.
+    expect(parseTmuxListing(`12 \nagent-a\t$3\t1780000000\t1\t1780000100\tconv-1\t99\t1\n`, "agents").panes).toEqual([
+        expect.objectContaining({ session: "agent-a", on: "agents", sessionKey: "$3@1780000000@agents" }),
     ]);
 });
 

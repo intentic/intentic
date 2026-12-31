@@ -126,6 +126,7 @@ pub fn environment(places: Places, instance: str) -> Vec<str> {
         "${netd_wire.NETD_SOCKET_ENV}=${places.control}",
         "${netd_wire.NODE_SOCKET_ENV}=${places.http}",
         "${netd_wire.INSTANCE_ENV}=$instance",
+        "${netd_wire.TMUX_SERVERS_ENV}=1",
     ]
 }
 

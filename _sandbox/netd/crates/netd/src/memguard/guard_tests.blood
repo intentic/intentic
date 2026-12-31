@@ -17,7 +17,7 @@ priv fn picture(root: str, pid: u32, start: str, kib: u64, adj: i32) needs { std
 
 priv fn guard(root: str) -> Guard {
     Guard {
-        leaves: netd.cgroup.Leaves { container: "$root/cg", workload: "$root/cg/workload", daemon: "$root/cg/daemon", daemon_path: "/daemon" },
+        leaves: netd.cgroup.Leaves { container: "$root/cg", workload: "$root/cg/workload", home: "$root/cg/workload", daemon: "$root/cg/daemon", daemon_path: "/daemon" },
         netd_pid: 1,
         records: netd.records.Records.in_dir("$root/logs"),
         procs: netd.memguard.procs.Procs.at("$root/proc"),

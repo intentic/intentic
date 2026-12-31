@@ -1,10 +1,10 @@
 import { PANEL_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
-import { forkedExec } from "@intentic/base/git";
 import { stderrOf } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { CLOSE_AT_OPTION, paneStates } from "../pane-state.js";
 import { freshPanes } from "../pane-listing.js";
 import { isNoTmuxServer, isNoTmuxTarget } from "../tmux-server.js";
+import { tmuxOf } from "../servers/session-server.js";
 
 // A CLOSE THE PERSON CAN TAKE BACK (2026-12-07). The panel's x used to ask "Kill the terminal running cargo?" first; now
 // the tab goes at once and the session is ended CLOSE_GRACE_MS later, unless Undo reopens it before then. Until the
@@ -70,7 +70,7 @@ interface Waiting {
 const tmuxCloseMarks: CloseMarks = {
     mark: async (session, closeAt) => {
         try {
-            await forkedExec("tmux", ["set-option", "-t", `=${session}:`, CLOSE_AT_OPTION, String(closeAt)]);
+            await tmuxOf(session, ["set-option", "-t", `=${session}:`, CLOSE_AT_OPTION, String(closeAt)]);
             return true;
         } catch (cause) {
             if (isGone(cause)) {
@@ -81,7 +81,7 @@ const tmuxCloseMarks: CloseMarks = {
     },
     unmark: async (session) => {
         try {
-            await forkedExec("tmux", ["set-option", "-t", `=${session}:`, "-u", CLOSE_AT_OPTION]);
+            await tmuxOf(session, ["set-option", "-t", `=${session}:`, "-u", CLOSE_AT_OPTION]);
             return true;
         } catch (cause) {
             if (isGone(cause)) {
@@ -92,7 +92,7 @@ const tmuxCloseMarks: CloseMarks = {
     },
     markOf: async (session) => {
         try {
-            const { stdout } = await forkedExec("tmux", ["show-options", "-t", `=${session}:`, "-v", CLOSE_AT_OPTION]);
+            const { stdout } = await tmuxOf(session, ["show-options", "-t", `=${session}:`, "-v", CLOSE_AT_OPTION]);
             const closeAt = Number(stdout.trim());
             return Number.isSafeInteger(closeAt) && closeAt > 0 ? closeAt : undefined;
         } catch (cause) {

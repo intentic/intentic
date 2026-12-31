@@ -6501,6 +6501,11 @@
         "asyncView": {
             "viewCouldntLoad": "Esta vista no se pudo cargar."
         },
+        "viewBoundary": {
+            "crashed": "Esta vista se ha bloqueado.",
+            "partCrashed": "Una parte de esta vista se ha bloqueado.",
+            "report": "Informar"
+        },
         "viewChunk": {
             "loadsWhenBack": "Esta vista se cargará cuando Intentic vuelva a responder."
         },

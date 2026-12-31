@@ -118,6 +118,32 @@ const raiseNice = (pid: number, wanted: number): void => {
 const IO_CLASS_BEST_EFFORT = 2;
 const IO_LEVEL_LOWEST = 7;
 
+// Where agents' commands are counted, apart from the owner's terminals and everything else (system/resources/limits/
+// process-limits.ts). The path is the container's own cgroup namespace's, the only one an entrypoint makes it in.
+const WORKLOAD_HALF = { agents: "/sys/fs/cgroup/workload/agents/cgroup.procs", own: "/sys/fs/cgroup/workload/own/cgroup.procs" } as const;
+const COUNTED_AS_AGENTS: ReadonlySet<WorkloadClass> = new Set(["command", "toolchain"]);
+
+const countIn =
+    (half: keyof typeof WORKLOAD_HALF) =>
+    (pid: number): void => {
+        try {
+            // allow(daemon-sync-io): one write to a cgroup file, made before the child forks.
+            writeFileSync(WORKLOAD_HALF[half], String(pid), { flag: "r+" });
+        } catch {
+            // no such cgroup (a laptop, an older image, a host that counts no processes), or the process is gone already.
+        }
+    };
+
+/** Counts a process, and all it starts from here on, among the ones agents' commands may run. */
+export const countAsAgents = countIn("agents");
+
+// A fenced turn's panes are on a tmux server its own runtime starts inside the turn's sandbox (conversations/worktrees/
+// turn-sandbox.ts), so its commands are its runtime's descendants, and the whole of it is counted as they are.
+const FENCED_TMUX_ENV = "INTENTIC_TMUX_SOCKET";
+
+/** Counts it with the rest of the sandbox's work: the owner's terminals, dev servers and the agents' runtimes. */
+export const countAsOwn = countIn("own");
+
 /**
  * Puts a process that has not yet started its work in its class. The rank and niceness land synchronously, in the call, so a
  * caller that applies it right after spawn (spawnAs) or before typing into a pane (managed panels) covers everything
@@ -130,6 +156,9 @@ export const applyWorkload = async (pid: number, workload: Workload): Promise<vo
     const priority = priorityOf(workload);
     raiseOomScore(pid, priority.oomScoreAdj);
     raiseNice(pid, priority.nice);
+    if (COUNTED_AS_AGENTS.has(workload.class)) {
+        countAsAgents(pid);
+    }
     if (priority.lowIo && nativeAccel()?.setIoPriority(pid, IO_CLASS_BEST_EFFORT, IO_LEVEL_LOWEST) !== true) {
         await forkedExec("ionice", ["-c", String(IO_CLASS_BEST_EFFORT), "-n", String(IO_LEVEL_LOWEST), "-p", String(pid)])
             // no ionice on this machine, or the process is gone; it then shares the disk like the rest.
@@ -158,6 +187,9 @@ export function spawnAs(workload: Workload, command: string, args: readonly stri
     const child = spawn(command, args, { ...options, env: childEnv(options.env) });
     if (child.pid !== undefined) {
         void applyWorkload(child.pid, workload);
+        if ((options.env?.[FENCED_TMUX_ENV] ?? "") !== "") {
+            countAsAgents(child.pid);
+        }
     }
     return child;
 }
@@ -188,15 +220,16 @@ const ownChildren = (): number[] => {
     }
 };
 
-// Whether a process still is the one a stamped spawn started (or one it started in turn, which inherits the stamp): a
-// pid the kernel handed to anything else since does not carry it.
-const carriesStamp = (pid: number, stamp: string): boolean => {
+// The environment of a process that still is the one a stamped spawn started (or one it started in turn, which inherits
+// the stamp): a pid the kernel handed to anything else since does not carry it.
+const stampedEnviron = (pid: number, stamp: string): readonly string[] | undefined => {
     try {
         // allow(daemon-sync-io): as above, one child's environment
-        return readFileSync(`/proc/${String(pid)}/environ`, "utf8").split("\0").includes(`${SPAWN_STAMP_ENV}=${stamp}`);
+        const environ = readFileSync(`/proc/${String(pid)}/environ`, "utf8").split("\0");
+        return environ.includes(`${SPAWN_STAMP_ENV}=${stamp}`) ? environ : undefined;
     } catch {
         // a child that exited between the listing and the read is not the one just spawned
-        return false;
+        return undefined;
     }
 };
 
@@ -218,10 +251,15 @@ export const applyToStampedChild = async (stamp: string, workload: Workload): Pr
     const deadline = Date.now() + STAMP_SEARCH_MS;
     // allow(product-polling): the stamped grandchild's exec has no event; bounded by STAMP_SEARCH_MS.
     for (;;) {
-        const pid = ownChildren().find((child) => carriesStamp(child, stamp));
-        if (pid !== undefined) {
-            void applyWorkload(pid, workload);
-            return pid;
+        for (const pid of ownChildren()) {
+            const environ = stampedEnviron(pid, stamp);
+            if (environ !== undefined) {
+                void applyWorkload(pid, workload);
+                if (environ.some((entry) => entry.startsWith(`${FENCED_TMUX_ENV}=/`))) {
+                    countAsAgents(pid);
+                }
+                return pid;
+            }
         }
         if (Date.now() >= deadline) {
             return undefined;

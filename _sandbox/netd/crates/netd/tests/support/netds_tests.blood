@@ -184,8 +184,9 @@ priv fn Netd.plan(n: Netd, query: str) -> (netd_wire.TerminalPlan, Option<str>) 
         .Over => return (.Exit { code: 0, reason: "the runner's terminal" }, .None),
         .AsAsked => (),
     }
+    let server: str = value_of(query, "server")
     let plan: netd_wire.TerminalPlan = match value_of(query, "plan") {
-        "tmux" => .Session { name: value_of(query, "session"), create_in: .None },
+        "tmux" => .Session { name: value_of(query, "session"), create_in: .None, server: if server.is_empty() { .None } else { .Some(server) } },
         "tail" => .Tail { path: value_of(query, "path") },
         "exit" => .Exit { code: 0, reason: "no such service" },
         _ => .Refused { code: 1008, reason: "unauthorized" },

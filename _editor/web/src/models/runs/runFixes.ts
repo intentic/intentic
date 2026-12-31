@@ -7,7 +7,7 @@ import type { AgentFix } from "../fixes/agentFix";
 // there; only the file it could not read is a plain edit, made in a copy and reviewed. English, like every brief.
 
 const terminalFact = (session: string): string =>
-    `Its output is in the tmux session \`${session}\` (read it with \`tmux capture-pane -p -J -t ${session} -S -400\`).`;
+    `Its output is in the tmux session \`${session}\` (read it with \`tmux -L default capture-pane -p -J -t ${session} -S -400\`).`;
 
 /** A preview whose dev server ran and exited. */
 export const devServerFix = (target: {

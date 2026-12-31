@@ -14,6 +14,7 @@ import { switchableSandboxes } from "../models/sandbox/live/roster";
 import { ownsWayBack } from "../lib/routes/phoneScreens";
 import { HOME_PATH } from "../lib/routes/firstScreens";
 import { here, isPage, page as pages, routeSandbox } from "../lib/routes/links";
+import ViewBoundary from "../components/crash/ViewBoundary.vue";
 import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import { useEdgeBack } from "./edgeBack";
 import { useTerminalPresses } from "../features/terminal/touch/useTerminalPresses";
@@ -88,8 +89,18 @@ if (inApp) {
     useNativeSections();
 }
 
-// The same way back, from the page's left edge (edgeBack.ts): the shell's back where it draws one, and on an agent's
-// screen the board, where that screen's own arrow goes (AgentDetail's link to /agents, which it pushes, so this does too).
+// The same way back, from the page's left edge (edgeBack.ts) and on the card of a page that crashed: the shell's back where
+// it draws one, and on an agent's screen the board, where that screen's own arrow goes (AgentDetail's link to /agents,
+// which it pushes, so this does too).
+const wayBack = computed<PageBack | undefined>(() => {
+    if (inApp) {
+        return undefined;
+    }
+    if (back.value === undefined && (isPage(route, `agent`) || isPage(route, `agentPage`))) {
+        return { label: t(`agents.agentDetail.backToAgents`), go: () => void router.push(here(pages.agents())) };
+    }
+    return back.value;
+});
 const surface = ref<HTMLElement>();
 const page = ref<HTMLElement>();
 const bar = ref<HTMLElement>();
@@ -100,10 +111,7 @@ useEdgeBack({
     page,
     scrim,
     chip,
-    back: () =>
-        inApp
-            ? undefined
-            : (back.value?.go ?? (isPage(route, `agent`) || isPage(route, `agentPage`) ? () => router.push(here(pages.agents())) : undefined)),
+    back: () => wayBack.value?.go,
     route: () => route.fullPath,
 });
 const callLine = callSeat;
@@ -141,13 +149,13 @@ useKeybindings();
                     <!-- Outside the gate, as the desktop's rail is: a sandbox that stopped answering still has a way to another. -->
                     <MobileRail v-if="onBoard && !inApp" :bar-open="sandboxBar ? barOpen : undefined" @toggle-bar="barOpen = !barOpen" />
                     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                        <RouterView v-if="onHome" />
+                        <ViewBoundary v-if="onHome" :at="route.path" :back="wayBack"><RouterView /></ViewBoundary>
                         <SandboxGate v-else>
                             <!-- Up and down only. A phone's page never moves sideways as a whole, and it did by a few pixels under any
                              diagonal swipe wherever a control's 44px touch target (`touch-target`) reached past the screen's edge,
                              as a top bar's last button does. What is wide (a diff, a table, a key row) scrolls in a box of its own. -->
                             <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" style="overscroll-behavior: contain">
-                                <RouterView />
+                                <ViewBoundary :at="route.path" :back="wayBack"><RouterView /></ViewBoundary>
                             </div>
                         </SandboxGate>
                     </div>

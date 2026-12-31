@@ -21,6 +21,7 @@ test("a full stat line yields the comm, both CPU counters, the start time and th
         foreground: -1,
         cpuTicks: 1555,
         childCpuTicks: 49,
+        threads: 11,
         startTimeTicks: 885_210,
         rssPages: 17_344,
     });

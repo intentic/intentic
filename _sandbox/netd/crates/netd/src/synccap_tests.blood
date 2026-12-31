@@ -94,7 +94,7 @@ test "the leaf is bounded and an agent is moved into it at nice nineteen" {
         let proc: str = "$root/proc"
         becomes(proc, pid, AGENT_COMM)?
         netd.files.put("$proc/$pid/cgroup", "0::/workload\n")?
-        let leaves: netd.cgroup.Leaves = netd.cgroup.Leaves { daemon_path: "/daemon", daemon: "$root/daemon", workload: "$root/workload", container: root.clone() }
+        let leaves: netd.cgroup.Leaves = netd.cgroup.Leaves { daemon_path: "/daemon", daemon: "$root/daemon", workload: "$root/workload", home: "$root/workload", container: root.clone() }
         let .Some(cap) = Cap.new(leaves) else { assert false; return }
         cap.settle()
         assert std.sys.Fs.read_text("$root/sync/cpu.max")? == "50000 100000"

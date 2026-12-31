@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import { forkedExec } from "@intentic/base/git";
 import { errnoCode } from "@intentic/base/errors";
 import { pidsOf, procFile, type ProcStat, statOf } from "../../seams/session-processes.js";
 import { isNoTmuxTarget } from "../tmux-server.js";
+import { tmuxOf } from "../servers/session-server.js";
 
 // FORCE QUIT (2026-12-07): what a tab offers once Ctrl+C has gone unheeded for a moment, a program still busy shutting
 // down or ignoring SIGINT altogether. It SIGKILLs what the pane runs in front: the terminal's foreground process group,
@@ -60,7 +60,7 @@ const sessionRows = async (leader: number, procRoot: string): Promise<ProcRow[]>
 
 // The first process of the session's active pane, undefined when tmux holds no such session.
 const activePanePid = async (session: string): Promise<number | undefined> => {
-    const shown = await forkedExec("tmux", ["display-message", "-p", "-t", `=${session}:`, "#{pane_pid}"]).catch((cause: unknown) => {
+    const shown = await tmuxOf(session, ["display-message", "-p", "-t", `=${session}:`, "#{pane_pid}"]).catch((cause: unknown) => {
         if (isNoTmuxTarget(cause)) {
             return undefined;
         }

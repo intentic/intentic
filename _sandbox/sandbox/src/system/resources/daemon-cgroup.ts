@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultSandboxSwapGib } from "@intentic/sandbox-run";
 import { cgroupNumber } from "./cgroup.js";
+import { processLimitSettings } from "./limits/process-limits.js";
 import { SWAP_ENV, WORKLOAD_BOUNDS_OVERRIDE, WorkloadBoundsOverrideSchema, workloadMemoryMax } from "./memory-records.js";
 
 // THE DAEMON'S OWN CGROUP, KEPT AS THE ENTRYPOINT MEANT IT. docker-entrypoint.sh puts the daemon in a `daemon` leaf with
@@ -46,13 +47,13 @@ export const daemonLeafOf = (procSelfCgroup: string): string | undefined => {
     return path !== undefined && path.endsWith("/daemon") ? `${CGROUP_ROOT}${path}` : undefined;
 };
 
-/** The entrypoint's `workload` leaf beside the daemon's, for a process in either of the two; undefined anywhere else. */
+// `/daemon`, `/workload`, or the workload's two halves (process-limits.ts).
+const LEAF_PATH = /^(.*)\/(?:daemon|workload|workload\/(?:own|agents))$/u;
+
+/** The entrypoint's `workload` cgroup beside the daemon's, for a process in either of the two; undefined anywhere else. */
 export const workloadLeafOf = (procSelfCgroup: string): string | undefined => {
-    const path = cgroupPathOf(procSelfCgroup);
-    if (path === undefined || !(path.endsWith("/daemon") || path.endsWith("/workload"))) {
-        return undefined;
-    }
-    return `${CGROUP_ROOT}${path.slice(0, path.lastIndexOf("/"))}/workload`;
+    const parent = LEAF_PATH.exec(cgroupPathOf(procSelfCgroup) ?? "")?.[1];
+    return parent === undefined ? undefined : `${CGROUP_ROOT}${parent}/workload`;
 };
 
 // A cgroup file's value as written: its first line, trimmed (io.weight lists per-device overrides after the default).
@@ -161,8 +162,17 @@ const machineBytesOf = (meminfo: string | undefined): number | undefined => {
 /** One pass over the workload leaf. `root` holds both leaves. */
 export const checkWorkloadLeaf = async (root: string, swapEnv: string | undefined, io: CgroupFiles): Promise<LeafCheck> => {
     const [cap, meminfo, override] = await Promise.all([io.read(`${root}/memory.max`), io.read("/proc/meminfo"), io.read(WORKLOAD_BOUNDS_OVERRIDE)]);
-    return checkLeaf(`${root}/workload`, workloadBounds({ capBytes: capOf(cap), machineBytes: machineBytesOf(meminfo), swapEnv, override }), io);
+    const bounds = workloadBounds({ capBytes: capOf(cap), machineBytes: machineBytesOf(meminfo), swapEnv, override });
+    const checked = await checkLeaf(`${root}/workload`, bounds, io);
+    // The same bounds on its halves, where it has them: what sizes itself from its own cgroup reads the half it runs in.
+    // The parent's are the ones that decide, so only theirs are said.
+    const sizes = bounds.filter(({ file }) => file !== "memory.oom.group");
+    await Promise.all(["own", "agents"].map((half) => checkLeaf(`${root}/workload/${half}`, sizes, io)));
+    return checked;
 };
+
+/** One pass over the limits on how many processes the workload may run (limits/process-limits.ts). */
+const checkProcessLimits = async (root: string, io: CgroupFiles): Promise<LeafCheck> => checkLeaf(root, await processLimitSettings(root, io.read), io);
 
 /* THE DAEMON IN ITS OWN LEAF IS NETD'S TO KEEP. The entrypoint puts the shell it execs netd from into the daemon leaf,
    and netd's child, this daemon, is born there. Observed live on 2026-11-05: the daemon (pid 64) in `workload` instead,
@@ -183,6 +193,15 @@ const cgroupMountOptions = (mounts: string): string | undefined =>
         .split("\n")
         .map((line) => line.split(" "))
         .find((fields) => fields[1] === CGROUP_ROOT && fields[2] === "cgroup2")?.[3];
+
+// Told after each pass over the cgroups: a reader of what they count that need not keep a clock of its own.
+const afterPass = new Set<() => void>();
+
+/** Calls `listener` after each minute's pass; answers the unsubscriber. */
+export const onCgroupPass = (listener: () => void): (() => void) => {
+    afterPass.add(listener);
+    return () => afterPass.delete(listener);
+};
 
 /** Keeps the daemon's leaf as the entrypoint meant it, and the workload leaf beside it bounded, from inside the daemon
  * leaf: at boot and every minute, said once per file each way (once per bound a reshape sets).
@@ -237,7 +256,12 @@ export const startDaemonCgroupKeeper = (
                 logger.warn({ leaf }, "daemon cgroup: the leaf has no memory controller, so nothing keeps the daemon's heap out of swap");
             });
         }
-        await keepWorkload(leaf.slice(0, leaf.lastIndexOf("/")));
+        const root = leaf.slice(0, leaf.lastIndexOf("/"));
+        await keepWorkload(root);
+        await keepProcessLimits(root);
+        for (const listener of afterPass) {
+            listener();
+        }
     };
     // Said once per bound and value: a live reshape that changes the swap is a line of its own, a bound something keeps
     // resetting to the same wrong value is one line, not sixty an hour.
@@ -258,6 +282,22 @@ export const startDaemonCgroupKeeper = (
         if (check.missing.includes("memory.swap.max") && !said.has("workload-missing") && (await io.read(`${leaf}/cgroup.procs`)) !== undefined) {
             once("workload-missing", () => {
                 logger.warn({ leaf }, "workload cgroup: the leaf has no swap bound to keep, so a runaway agent process can page the whole machine");
+            });
+        }
+    };
+    const keepProcessLimits = async (root: string): Promise<void> => {
+        const check = await checkProcessLimits(root, io);
+        for (const { file, was, now } of check.restored) {
+            once(`processes:${file}:${now}`, () => {
+                logger.info({ file: `${root}/${file}`, was, now }, "workload cgroup: the number of processes the sandbox's work may run was not limited as its size asks, set it");
+            });
+        }
+        for (const { file, reason } of check.refused) {
+            once(`processes-refused:${file}`, () => {
+                logger.warn(
+                    { file: `${root}/${file}`, reason },
+                    "workload cgroup: the number of processes the sandbox's work may run is not limited, and writing the limit was refused; a fork loop can take every process the daemon needs",
+                );
             });
         }
     };

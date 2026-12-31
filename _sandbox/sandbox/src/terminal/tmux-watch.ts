@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname } from "node:path";
 import { errorMessage, isMissing, stdoutOf } from "@intentic/base/errors";
 import { forkedExec } from "@intentic/base/git";
 import type { Logger } from "pino";
+import { serverArgs, type TmuxServer, tmuxServers, tmuxSocketPath } from "./servers/tmux-servers.js";
 import { isNoTmuxServer } from "./tmux-server.js";
 
 /* TMUX SAYS WHEN IT CHANGED (2026-12-07). The reaper listed tmux's sessions and panes every minute and the quiet watch its
@@ -76,21 +77,15 @@ const armArgs = (): string[] => [
 /** Fast re-arm for a server whose hooks are already installed: print the stamp and wait, skipping 12 redundant set-hooks. */
 const waitArgs = (): string[] => ["display-message", "-p", TMUX_STAMP_FORMAT, ";", "wait-for", TMUX_CHANGED_CHANNEL];
 
-/** The default server's socket, as a tmux client given no `-L` or `-S` finds it. */
-const tmuxSocketPath = (env: NodeJS.ProcessEnv = process.env, uid: number = process.getuid?.() ?? 0): string => {
-    const inside = env["TMUX"]?.split(",")[0];
-    if (inside !== undefined && inside !== "") {
-        return inside;
-    }
-    const base = env["TMUX_TMPDIR"];
-    return join(base === undefined || base === "" ? "/tmp" : base, `tmux-${String(uid)}`, "default");
-};
-
 interface TmuxWatchDeps {
     readonly logger: Pick<Logger, "warn">;
     // The server's pid each time a server (re)appears to the watch: what the namespace check reads (tmux-server.ts).
     readonly onServer?: (pid: number) => void;
-    // tmux's own arguments ahead of the command (`-S <socket>` in a test); the default server otherwise.
+    // The pid of a server the watch no longer hears from: it stopped, or it refuses the watch (server-keeper.ts tells which).
+    readonly onLost?: (pid: number) => void;
+    // Which of the daemon's servers is watched, the owner's by default; `tmuxArgs` and `socketPath` name any other.
+    readonly server?: TmuxServer;
+    // tmux's own arguments ahead of the command (`-S <socket>` in a test).
     readonly tmuxArgs?: readonly string[];
     readonly socketPath?: string;
     readonly spawnTmux?: (args: readonly string[]) => ChildProcess;
@@ -110,6 +105,8 @@ interface TmuxFollow {
 
 export interface TmuxWatch extends TmuxFollow {
     readonly start: () => void;
+    /** Arms at once on a server this process has just started, without waiting to be told its socket appeared. */
+    readonly look: () => void;
     readonly stop: () => void;
 }
 
@@ -212,13 +209,13 @@ interface StampReading {
 }
 
 // The server's pid as a stamp opens with it.
-const serverOf = (stamp: string): number | undefined => {
+const pidOf = (stamp: string): number | undefined => {
     const pid = Number(stamp.split(" ")[0]);
     return Number.isInteger(pid) && pid > 0 ? pid : undefined;
 };
 
 export const whatStampSays = (stamp: string, known: Readonly<Pick<Known, "generation" | "serverPid" | "armedStamp" | "lastListed">>): StampReading => {
-    const pid = serverOf(stamp);
+    const pid = pidOf(stamp);
     if (pid !== undefined && pid !== known.serverPid) {
         return { moved: true, server: pid };
     }
@@ -285,8 +282,8 @@ const noteRefusal = (logger: Pick<Logger, "warn">, error: Error, last: string | 
 };
 
 export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
-    const socket = deps.socketPath ?? tmuxSocketPath();
-    const spawnTmux = deps.spawnTmux ?? spawnWith(deps.tmuxArgs ?? []);
+    const socket = deps.socketPath ?? tmuxSocketPath(deps.server);
+    const spawnTmux = deps.spawnTmux ?? spawnWith(deps.tmuxArgs ?? serverArgs(deps.server ?? "owner"));
     const watchDir = deps.watchDir ?? watchDirectory;
     const changes = notifier(deps.logger);
     const known: Known = { generation: 0, serverPid: undefined, armedStamp: undefined, lastListed: undefined, blind: false, refusal: undefined, socketMoved: false };
@@ -329,10 +326,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
             return;
         }
         unwatchDir = followSocket(socket, watchDir, {
-            socket: () => {
-                known.socketMoved = true;
-                arm();
-            },
+            socket: look,
             ended: () => {
                 unwatchDir = undefined;
                 watchForServer();
@@ -346,6 +340,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
     };
 
     const lost = (error: Error): void => {
+        const gone = known.serverPid;
         known.serverPid = undefined;
         known.armedStamp = undefined;
         hooksServerPid = undefined;
@@ -356,7 +351,16 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
         if (known.socketMoved) {
             arm();
         }
+        if (gone !== undefined) {
+            deps.onLost?.(gone);
+        }
     };
+
+    // A server may have come: arms on it now, or once the arm in flight, begun before it, has ended.
+    function look(): void {
+        known.socketMoved = true;
+        arm();
+    }
 
     function arm(): void {
         if (!started || stopped || waiter !== undefined) {
@@ -370,7 +374,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
             child,
             (stamp) => {
                 if (needHooks) {
-                    hooksServerPid = serverOf(stamp) ?? hooksServerPid;
+                    hooksServerPid = pidOf(stamp) ?? hooksServerPid;
                 }
                 armed(stamp);
             },
@@ -402,6 +406,7 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
                 arm();
             }
         },
+        look,
         stop: () => {
             stopped = true;
             waiter?.kill();
@@ -410,37 +415,40 @@ export const createTmuxWatch = (deps: TmuxWatchDeps): TmuxWatch => {
     };
 };
 
-/* THE DAEMON'S WATCH. One per daemon, started once the server is pinned (bootstrap/boot-sweeps.ts); until then, and
-   wherever it is not started, `tmuxFollow` follows nothing and every reader lists tmux afresh, as before. */
+/* THE DAEMON'S WATCHES. One for each of its servers, started once that is pinned (servers/server-keeper.ts); until then, and
+   wherever none is started, nothing is followed and every reader lists tmux afresh. */
 
-let active: TmuxWatch | undefined;
+const active = new Map<TmuxServer, TmuxWatch>();
 const followers = new Set<() => void>();
 
-export const tmuxFollow: TmuxFollow = {
-    generation: () => active?.generation(),
-    listed: (stamp, at) => active?.listed(stamp, at),
+/** Told of a settled change on any of the daemon's servers. */
+export const tmuxFollow: Pick<TmuxFollow, "onChange"> = {
     onChange: (listener) => {
         followers.add(listener);
         return () => followers.delete(listener);
     },
 };
 
-/** Starts the daemon's watch; answers its stop. */
-export const startTmuxWatch = (deps: TmuxWatchDeps): (() => void) => {
-    active?.stop();
+/** Starts the daemon's watch of one of its servers. */
+export const startTmuxWatch = (deps: TmuxWatchDeps): Pick<TmuxWatch, "look" | "stop"> => {
+    const server = deps.server ?? "owner";
+    active.get(server)?.stop();
     const started = createTmuxWatch(deps);
-    active = started;
+    active.set(server, started);
     started.onChange(() => {
         for (const follower of followers) {
             follower();
         }
     });
     started.start();
-    return () => {
-        started.stop();
-        if (active === started) {
-            active = undefined;
-        }
+    return {
+        look: started.look,
+        stop: () => {
+            started.stop();
+            if (active.get(server) === started) {
+                active.delete(server);
+            }
+        },
     };
 };
 
@@ -458,7 +466,9 @@ export const TMUX_OWNER_OPTION = "@intentic_owner";
 
 export interface TmuxPane {
     readonly session: string;
-    // Tells two sessions of one name apart, across a server's restart too: its id and when it was made.
+    // The server it is on.
+    readonly on: TmuxServer;
+    // Tells two sessions of one name apart, across a server's restart too: its id and when it was made, and the server.
     readonly sessionKey: string;
     readonly attached: boolean;
     // session_activity as tmux printed it, epoch seconds; may be blank.
@@ -468,9 +478,9 @@ export interface TmuxPane {
     readonly dead: boolean;
 }
 
-interface TmuxListed {
-    // The server's own pid; undefined when there is no server.
-    readonly server: number | undefined;
+export interface TmuxListed {
+    // The pid of each server listed; none when none runs.
+    readonly servers: readonly number[];
     readonly panes: readonly TmuxPane[];
 }
 
@@ -493,7 +503,7 @@ const PANE_ROW = [
 ].join("\t");
 
 /** The stamp line (no tab) and the pane rows a listing printed; a row missing fields is skipped. Pure. */
-export const parseTmuxListing = (stdout: string): TmuxPrinted => {
+export const parseTmuxListing = (stdout: string, on: TmuxServer = "owner"): TmuxPrinted => {
     let stamp: string | undefined;
     const panes: TmuxPane[] = [];
     for (const line of stdout.split("\n")) {
@@ -511,7 +521,8 @@ export const parseTmuxListing = (stdout: string): TmuxPrinted => {
         const panePid = Number(pid);
         panes.push({
             session,
-            sessionKey: `${id ?? ""}@${created ?? ""}`,
+            on,
+            sessionKey: `${id ?? ""}@${created ?? ""}${on === "agents" ? "@agents" : ""}`,
             attached: attached !== "0",
             activity: activity ?? "",
             owner: owner === undefined || owner === "" ? undefined : owner,
@@ -549,17 +560,22 @@ export interface TmuxListing {
     readonly fresh: () => Promise<TmuxListed>;
 }
 
-export const createTmuxListing = (follow: Pick<TmuxFollow, "generation" | "listed">, list: () => Promise<string> = tmuxLister()): TmuxListing => {
+export const createTmuxListing = (
+    follow: Pick<TmuxFollow, "generation" | "listed">,
+    list: () => Promise<string> = tmuxLister(),
+    on: TmuxServer = "owner",
+): TmuxListing => {
     let kept: { readonly at: number; readonly reading: Promise<TmuxListed> } | undefined;
 
     const fresh = (): Promise<TmuxListed> => {
         const at = follow.generation();
         const reading = list().then((stdout) => {
-            const { stamp, panes } = parseTmuxListing(stdout);
+            const { stamp, panes } = parseTmuxListing(stdout, on);
             if (at !== undefined && stamp !== undefined && follow.generation() === at) {
                 follow.listed(stamp, at);
             }
-            return { server: stamp === undefined ? undefined : serverOf(stamp), panes };
+            const server = stamp === undefined ? undefined : pidOf(stamp);
+            return { servers: server === undefined ? [] : [server], panes };
         });
         if (at !== undefined) {
             kept = { at, reading };
@@ -586,5 +602,25 @@ export const createTmuxListing = (follow: Pick<TmuxFollow, "generation" | "liste
     };
 };
 
-/** The daemon's listing, kept between tmux's own changes once its watch runs. */
-export const tmuxListing: TmuxListing = createTmuxListing(tmuxFollow);
+const listingOf = (server: TmuxServer): TmuxListing =>
+    createTmuxListing(
+        { generation: () => active.get(server)?.generation(), listed: (stamp, at) => active.get(server)?.listed(stamp, at) },
+        tmuxLister(serverArgs(server)),
+        server,
+    );
+
+const LISTINGS: Readonly<Record<TmuxServer, TmuxListing>> = { owner: listingOf("owner"), agents: listingOf("agents") };
+
+// Every server's listing as one. One that fails fails the whole: a reader that took half of it for all would end what the
+// other half holds.
+const together = async (read: (listing: TmuxListing) => Promise<TmuxListed>): Promise<TmuxListed> => {
+    const listed = await Promise.all(tmuxServers().map((server) => read(LISTINGS[server])));
+    return { servers: listed.flatMap((one) => one.servers), panes: listed.flatMap((one) => one.panes) };
+};
+
+/** The daemon's listing of every server it keeps, held between tmux's own changes once the watches run. */
+export const tmuxListing: TmuxListing = {
+    current: () => together((listing) => listing.current()),
+    activity: () => together((listing) => listing.activity()),
+    fresh: () => together((listing) => listing.fresh()),
+};

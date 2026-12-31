@@ -1,7 +1,7 @@
-import { forkedExec } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { endWholeSession } from "../../seams/session-processes.js";
 import { isNoTmuxTarget } from "../tmux-server.js";
+import { tmuxOf } from "../servers/session-server.js";
 
 // KILLING A TMUX SESSION SO NOTHING IT RAN OUTLIVES IT, for every terminal the daemon ends (terminal-end.ts) and the
 // process manager's panels (processes/managed-processes.ts).
@@ -15,7 +15,7 @@ import { isNoTmuxTarget } from "../tmux-server.js";
 
 /** Each pane's first process in `session`: the leader of the kernel session that pane's processes keep. */
 export const sessionPanePids = async (session: string): Promise<number[]> => {
-    const listed = await forkedExec("tmux", ["list-panes", "-s", "-t", `=${session}:`, "-F", "#{pane_pid}"]).catch((cause: unknown) => {
+    const listed = await tmuxOf(session, ["list-panes", "-s", "-t", `=${session}:`, "-F", "#{pane_pid}"]).catch((cause: unknown) => {
         // A session that is not there has no panes, and no tmux server means no sessions at all.
         if (isNoTmuxTarget(cause)) {
             return undefined;
@@ -40,7 +40,7 @@ export const killTmuxSession = async (session: string, logger: Pick<Logger, "war
     });
     // `=` forces an exact target match: a bare `-t web-a` would prefix-match `web-ab` once `web-a` is gone. A session
     // already gone is what the kill was for; anything else is said, and the leftovers are still ended below.
-    await forkedExec("tmux", ["kill-session", "-t", `=${session}`]).catch((cause: unknown) => {
+    await tmuxOf(session, ["kill-session", "-t", `=${session}`]).catch((cause: unknown) => {
         if (!isNoTmuxTarget(cause)) {
             logger.warn({ err: cause, session }, "terminals: tmux would not kill a session");
         }

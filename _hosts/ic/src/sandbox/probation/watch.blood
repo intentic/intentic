@@ -68,6 +68,7 @@ pub fn run(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } 
     // The sweep over every sandbox is also where a record that outlived its sandbox stops saying it is asleep.
     if slug is .None { ic.sandbox.sleep.forget_gone() }
     ic.sandbox.egress.round(slug)
+    ic.sandbox.file_watches.round()
 }
 
 /// One sandbox's turn. Unattended (the machine agent's round has no terminal), the other side's swap is that side's to

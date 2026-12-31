@@ -36,6 +36,7 @@ import { type SparedJail, sweepEarlierGenerations } from "../system/boot/generat
 import type { ScannedProcess } from "../system/resources/process-scan.js";
 import { panePids } from "../terminal/terminal-session.js";
 import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
+import { tmuxServers } from "../terminal/servers/tmux-servers.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
 import { linkClaudeState } from "../sessions/session-store.js";
 import { retireSkills } from "../settings/skill-retirement.js";
@@ -63,11 +64,13 @@ interface BootChainStep extends OrderedStep {
 
 // Kills a previous daemon's panel, agent and job tmux sessions, re-adopting a live dockerd or model server,
 // and the terminal of every job an agent kept running for the person (2026-10-05: they were killed at every restart,
-// though keeping them is the point of `keep`); the tmux server is container-wide, so they are the container owner's to
+// though keeping them is the point of `keep`); the tmux servers are container-wide, so they are the container owner's to
 // sweep. Then what an earlier daemon run left running outside tmux (system/boot/generation-sweep.ts).
 const sweepStaleSessions = async ({ logger, role, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
-    await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE);
+    for (const server of tmuxServers()) {
+        await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE, server);
+    }
     // Terminals closed inside their undo's grace when the last daemon stopped (terminal/ending/terminal-close.ts):
     // armed again, or ended now when due; a closed panel is ended before the adoptions below could take it back.
     await services.terminalCloses.resume();

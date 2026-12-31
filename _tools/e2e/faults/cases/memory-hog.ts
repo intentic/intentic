@@ -1,5 +1,5 @@
 import type { Box, Check, RunningProcess } from "@intentic/testing/sandbox-box";
-import { atRest, faultCase, type FaultCase, goneFrom, ownersServer, readyBox, seconds, sleep, wentOn } from "../case.js";
+import { AMONG_AGENTS, atRest, faultCase, type FaultCase, goneFrom, ownersServer, readyBox, seconds, sleep, wentOn } from "../case.js";
 import type { RebuiltPart } from "../parts.js";
 
 // Fills memory 64 MB at a time until the kernel ends it.
@@ -61,14 +61,13 @@ const hog = (name: string, breaks: string, launch: string, only: Check<RebuiltPa
         },
     });
 
-const IN_WORKLOAD = "echo $$ > /sys/fs/cgroup/workload/cgroup.procs";
 const WORKERS = 8;
 
 export const MEMORY_CASES: readonly FaultCase[] = [
     hog(
         "memory-hog",
         "an agent's command takes all the memory there is",
-        `${IN_WORKLOAD}; echo ${String(COMMAND_RANK)} > /proc/$$/oom_score_adj; exec nice -n 19 node /faults/hog.cjs`,
+        `${AMONG_AGENTS}; echo ${String(COMMAND_RANK)} > /proc/$$/oom_score_adj; exec nice -n 19 node /faults/hog.cjs`,
         { expect: "nothing else is ended for it", today: "holds" },
     ),
     hog(

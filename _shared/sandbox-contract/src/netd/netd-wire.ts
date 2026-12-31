@@ -13,6 +13,9 @@ export const NODE_GENERATION_ENV = "INTENTIC_NODE_GENERATION";
 // Which copy of the sandbox is speaking, set once per container start when netd can, so a daemon restarted inside one
 // container stays the same copy.
 export const INSTANCE_ENV = "INTENTIC_INSTANCE";
+// Set to "1" by a netd that attaches a terminal to the tmux server its plan names (`server`), on each daemon it starts. A
+// daemon under an older netd keeps every session on the one server that netd knows.
+export const TMUX_SERVERS_ENV = "INTENTIC_NETD_TMUX_SERVERS";
 
 // How long either side waits for the answer to a question it asked before giving up on it.
 export const ASK_PATIENCE_MS = 5000;

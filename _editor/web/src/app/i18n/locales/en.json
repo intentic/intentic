@@ -6501,6 +6501,11 @@
         "asyncView": {
             "viewCouldntLoad": "This view couldn't load."
         },
+        "viewBoundary": {
+            "crashed": "This view crashed.",
+            "partCrashed": "Part of this view crashed.",
+            "report": "Report"
+        },
         "viewChunk": {
             "loadsWhenBack": "This view loads once it's back."
         },

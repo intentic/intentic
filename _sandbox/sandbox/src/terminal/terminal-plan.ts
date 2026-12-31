@@ -6,6 +6,8 @@ import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX } from "
 import { redeemTicket, type WsTickets } from "../auth/tokens/ws-tickets.js";
 import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { isValidSessionName, SERVICE_SESSION_PREFIX } from "./terminal-session.js";
+import { opt } from "../opt.js";
+import { serverLabel, serverOf } from "./servers/session-server.js";
 
 // A terminal socket is netd's (_sandbox/netd, term/): it asks here, once per socket, whether the socket may open
 // and onto what, and none of its bytes ever pass through this process.
@@ -38,7 +40,10 @@ const planOf = async (deps: TerminalPlanDeps, session: string, cwd: string | nul
         const path = deps.logPathOf(session.slice(SERVICE_SESSION_PREFIX.length));
         return path === undefined ? { plan: "exit", code: 0, reason: "no such service" } : { plan: "tail", path };
     }
-    return attachOnly(session) ? { plan: "session", name: session } : { plan: "session", name: session, createIn: await directoryOf(deps.root, cwd) };
+    const on = opt("server", serverLabel(await serverOf(session)));
+    return attachOnly(session)
+        ? { plan: "session", name: session, ...on }
+        : { plan: "session", name: session, createIn: await directoryOf(deps.root, cwd), ...on };
 };
 
 /**

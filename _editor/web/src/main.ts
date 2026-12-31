@@ -5,16 +5,15 @@ import {
     armAgentControls,
     installChunkRecovery,
     installUi,
-    isStaleChunkError,
     loadChunk,
     provideAgentRunFace,
-    recoverStaleChunk,
 } from "@intentic/ui";
 import { installMotionRest } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, createApp, defineAsyncComponent, watch } from "vue";
 import App from "./App.vue";
+import { vueFault } from "./components/crash/viewFault";
 import { startAppI18n } from "./app/i18n";
 import { initAnalytics, noteCommandRun } from "./app/analytics";
 import { sandboxAnalyticsGate } from "./features/sandbox/analytics/analyticsGate";
@@ -29,7 +28,7 @@ import { startAccountPreferences } from "./app/accountPreferences";
 import { startDesktopPreferences } from "./app/preferences/desktopPreferences";
 import { dropOutdatedMirrors } from "./app/buildEpoch";
 import { dropTranscriptStore } from "./models/conversations/transcript/transcriptCache";
-import { installClientDiagnostics, reportAutomaticReloads, reportClient, reportFault, sendClientDiagnosticsWith } from "./app/clientDiagnostics";
+import { installClientDiagnostics, reportAutomaticReloads, reportClient, sendClientDiagnosticsWith } from "./app/clientDiagnostics";
 import { postClientDiagnostics } from "./client/sandbox/clientReport";
 import { localFace } from "./app/environments/local";
 import { localRosterAtStart } from "./features/sandbox/gates/localRoster";
@@ -55,7 +54,7 @@ import { queryClient, readPersistedQueriesEarly } from "./lib/queryPersistence";
 import { installSkeletonPersistence, readImprintsEarly } from "./lib/skeletonPersistence";
 import { activeSandboxId } from "./app/storage/activeSandbox";
 import { loadContract } from "./client/sandbox/daemon/contract";
-import { installSelfHeal, purgeIfMarked, reportStartupError } from "./app/selfHeal";
+import { installSelfHeal, purgeIfMarked } from "./app/selfHeal";
 import { watchPageLeaving } from "@intentic/ui/reload-reason";
 import { installDocumentAppearance } from "./features/settings/documentAppearance";
 import { installTextZoom } from "./workbench/window/textZoom";
@@ -250,20 +249,10 @@ if (returning) {
 
 // Minimal app-wide wiring: router, PrimeVue, vue-query; server state in useQuery, client state in composables.
 const app = createApp(App);
-// Logs with Vue's `info` context rather than white-screening; during startup a render error signals a poisoned blob, so
-// self-heal turns it into a wipe + reload.
+// What no view's own boundary kept (components/crash/ViewBoundary.vue): logged with Vue's `info` context rather than
+// white-screening; during startup a render error signals a poisoned blob, so self-heal turns it into a wipe + reload.
 app.config.errorHandler = (err, _instance, info) => {
-    console.error(`[vue] ${info}:`, err);
-    // Durable record for whoever actually hit it, not just whoever's watching; `info` carries the diagnosis.
-    reportFault(`vue.${info.replace(/\s+/g, `-`)}`, err);
-    // A render that threw because this tab now runs two builds at once (a view loaded after the dev server re-bundled
-    // its dependencies, against the new bundle) left that view blank, and nothing in the view can repair it: the one
-    // reload onto this page that a dead chunk gets (loadChunk) is the fix here too.
-    // Once per page, as there: a second one on the same page is left to the paths below.
-    if (isStaleChunkError(err) && recoverStaleChunk()) {
-        return;
-    }
-    reportStartupError(err);
+    vueFault(err, info);
 };
 // Dev-only and idle until armed from the console; `import.meta.env.DEV` is compile-time, so the hook and the module
 // behind it leave a production build entirely. So do the WebMCP tools an agent's browser calls (shell/agentDevTools.ts),

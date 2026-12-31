@@ -1,6 +1,5 @@
-import { agentSessionName } from "@intentic/sandbox-contract/session-names";
+import { AGENT_SESSION_PREFIX, agentSessionName } from "@intentic/sandbox-contract/session-names";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
-import { forkedExec } from "@intentic/base/git";
 import { sdk } from "../engines/claude-sdk.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
@@ -9,6 +8,8 @@ import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { captureScrollback } from "./terminal-session.js";
 import type { ParkedCards } from "../conversations/actor/parked-cards.js";
+import { tmuxOf } from "./servers/session-server.js";
+import { tmuxListing } from "./tmux-watch.js";
 
 // Hands the terminal back to the person, the browser handover's twin: every Bash command runs in a tmux window the
 // owner can type into, so a prompt is one keystroke from being answered. Parks only on a command already waiting; the
@@ -36,7 +37,7 @@ const asks = new Map<string, { readonly help: TerminalHelp; readonly abandon: (n
 export const liveWindow = async (session: string): Promise<{ id: string; name: string } | undefined> => {
     let stdout: string;
     try {
-        ({ stdout } = await forkedExec("tmux", [
+        ({ stdout } = await tmuxOf(session, [
             "list-panes",
             "-s",
             "-t",
@@ -65,8 +66,8 @@ export const liveWindow = async (session: string): Promise<{ id: string; name: s
 
 // An attaching client opens on the session's current window, so this puts the owner on the right one instead of
 // whatever ran last. Best-effort: a vanished window is a race the banner survives.
-export const selectWindow = async (id: string): Promise<void> => {
-    await forkedExec("tmux", ["select-window", "-t", id]).catch(() => undefined);
+export const selectWindow = async (session: string, id: string): Promise<void> => {
+    await tmuxOf(session, ["select-window", "-t", id]).catch(() => undefined);
 };
 
 // Raise the ask against a session, the state half the terminals list renders from.
@@ -105,19 +106,12 @@ export const settleTerminalHelpFor = (session: string): void => {
  *  INTENTIC_TURN_OWNER its wrapper inherits): how a loop the daemon serves at its door names its terminal, whatever id
  *  the loop cut the session's name from. Undefined with no tmux server, or none of the conversation's. */
 export const ownedAgentSession = async (conversationId: string): Promise<string | undefined> => {
-    let stdout: string;
-    try {
-        ({ stdout } = await forkedExec("tmux", ["list-sessions", "-F", "#{session_activity} #{session_name} #{@intentic_owner}"]));
-    } catch {
-        // no tmux server at all is nothing to hand over, the same answer as no session of its own.
-        return undefined;
-    }
-    return stdout
-        .split("\n")
-        .flatMap((line) => {
-            const [activity, name, owner] = line.split(" ");
-            return name?.startsWith("agent-") === true && owner === conversationId ? [{ name, at: Number(activity) || 0 }] : [];
-        })
+    // a server that would not be listed is nothing to hand over, the same answer as no session of its own.
+    const listed = await tmuxListing.fresh().catch(() => undefined);
+    return (listed?.panes ?? [])
+        .flatMap(({ session, owner, activity }) =>
+            session.startsWith(AGENT_SESSION_PREFIX) && owner === conversationId ? [{ name: session, at: Number(activity) || 0 }] : [],
+        )
         .toSorted((a, b) => a.at - b.at)
         .at(-1)?.name;
 };
@@ -164,7 +158,7 @@ export const terminalHelpServer = (deps: TerminalHelpDeps): McpSdkServerConfigWi
                             `nothing is waiting in your terminal: run the command that needs a person first, and ask once Bash tells you it is still running`,
                         );
                     }
-                    await selectWindow(window.id);
+                    await selectWindow(session, window.id);
                     const { id, wait } = deps.cards.create(
                         "terminal_help",
                         { kind: "terminal_help", requestId: "", helped: false, note: "the turn ended before anyone could help" },

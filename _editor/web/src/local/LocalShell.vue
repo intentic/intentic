@@ -18,6 +18,7 @@ import { relistFromFolder } from "../features/sandbox/gates/switcherPlace";
 import { localRailUnrolled } from "../models/home/masterRail";
 import OtherSandboxes from "../shell/rail/OtherSandboxes.vue";
 import { useRailMorph } from "../shell/rail/railMorph";
+import ViewBoundary from "../components/crash/ViewBoundary.vue";
 import CloseGuardDialog from "../features/workspace/tabs/CloseGuardDialog.vue";
 import AccountPanel from "../shell/AccountPanel.vue";
 import SkipToContent from "../shell/SkipToContent.vue";
@@ -421,9 +422,11 @@ onUnmounted(() => stopTaking?.());
             <div class="min-h-0 flex-1 overflow-auto">
                 <!-- Keyed by the folder: one pointed at in this window's place gets a page of its own, not the last one's
                      search, selection and layout (folderSwitch.ts). -->
-                <RouterView v-slot="{ Component }">
-                    <component :is="Component" :key="activeSandboxId" />
-                </RouterView>
+                <ViewBoundary :at="`${activeSandboxId} ${route.path}`">
+                    <RouterView v-slot="{ Component }">
+                        <component :is="Component" :key="activeSandboxId" />
+                    </RouterView>
+                </ViewBoundary>
             </div>
         </main>
         <!-- The chat in the right-hand column, with its quick bar over the page while tucked: where agents run here. -->

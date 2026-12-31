@@ -1,6 +1,7 @@
 import { roomHolds } from "../../agent/run/turn/holds/room-holds.js";
 import type { Services } from "../../composition.js";
 import type { LoopWatchdog } from "../../system/resources/loop/loop-watchdog.js";
+import { type SpentWatches, startFileWatchCheck } from "../../system/resources/limits/file-watch-limit.js";
 import type { BootPhase } from "../boot-phase.js";
 import { onWorkHoldsChange } from "../../seams/restart/work-holds.js";
 import { followNetworkMounts, type NetworkMountsOptions } from "../../netdisk/network-mounts.js";
@@ -20,6 +21,7 @@ import { workingNow } from "../working-now.js";
      budget keeps the sampler running by itself;
    - the thread pool's probe (io-pool-probe.ts) also while a network filesystem is mounted (netdisk/network-mounts.ts),
      the one thing that parks the pool for good with nobody working.
+   The look at whether the computer has file watches left (system/resources/limits/file-watch-limit.ts) follows `busy` alone.
    A parked subagent and an armed watch are not busy: one waits for memory as held work, which runs the sampler, or for an
    allowance; the other for its own timer. */
 
@@ -81,10 +83,25 @@ export const startDaemonActivity = (services: DaemonActivityDeps, mounts: Networ
     };
 };
 
+// The computer out of file watches, kept in Activity beside the other limits.
+const startFileWatches = ({ services, logger }: Pick<BootPhase, "services" | "logger">, busy: Activity): (() => void) => {
+    const tell = async ({ limit, allowed, said }: SpentWatches): Promise<void> => {
+        logger.warn({ limit, allowed }, "file watches: the computer has none left");
+        await services.activity.append({ direction: "system", type: "watches.spent", content: said, extra: { limit, allowed } });
+    };
+    return startFileWatchCheck({ tell, logger, busy }).stop;
+};
+
 /** Hands the daemon's activity to the watches it paces, until the daemon stops: main.ts calls it as the gate opens. */
-export const paceDaemonWatches = ({ services, logger, shutdown }: Pick<BootPhase, "services" | "logger" | "shutdown">, watchdog: Pick<LoopWatchdog, "follow">): void => {
+export const paceDaemonWatches = (
+    { role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">,
+    watchdog: Pick<LoopWatchdog, "follow">,
+): void => {
     const activity = startDaemonActivity(services, { logger });
     shutdown.push(activity.stop);
     watchdog.follow(activity.busy, activity.pool);
     services.resources.follow(activity.sampling);
+    if (role.container) {
+        shutdown.push(startFileWatches({ services, logger }, activity.busy));
+    }
 };

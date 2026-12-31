@@ -72,8 +72,10 @@ test "a route is served only at its exact path and method" {
 }
 
 test "a session is created where Node says and otherwise only attached" {
-    assert tmux_arguments("main", .Some("/workspace/app")) == ["new-session", "-A", "-s", "main", "-c", "/workspace/app"]
-    assert tmux_arguments("agent-7", .None) == ["attach-session", "-t", "=agent-7"]
+    assert tmux_arguments("main", .Some("/workspace/app"), .None) == ["new-session", "-A", "-s", "main", "-c", "/workspace/app"]
+    assert tmux_arguments("agent-7", .None, .None) == ["attach-session", "-t", "=agent-7"]
+    // On the server the plan names, which every client is told before its command.
+    assert tmux_arguments("agent-7", .None, .Some("intentic-agents")) == ["-L", "intentic-agents", "attach-session", "-t", "=agent-7"]
 }
 
 test "a control client is started free of any tmux around netd" {
@@ -85,7 +87,8 @@ test "a control client is started free of any tmux around netd" {
 }
 
 test "a plan opens onto a session or a log, or ends at once" {
-    assert feed_of(.Session { name: "s", create_in: .None }) == .Session { session: "s", arguments: ["attach-session", "-t", "=s"] }
+    assert feed_of(.Session { name: "s", create_in: .None, server: .None }) == .Session { session: "s", arguments: ["attach-session", "-t", "=s"] }
+    assert feed_of(.Session { name: "s", create_in: .None, server: .Some("apart") }) == .Session { session: "apart/s", arguments: ["-L", "apart", "attach-session", "-t", "=s"] }
     assert feed_of(.Tail { path: "/tmp/-x.log" }) == .Log { command: ["tail", "-n", "+1", "-F", "--", "/tmp/-x.log"] }
     assert feed_of(.Refused { code: 4401, reason: "who are you" }) == .Over { text: .None, close: Close { code: 4401, reason: "who are you" } }
     assert feed_of(.Exit { code: 0, reason: "" }) == .Over { text: .Some("{\"type\":\"exit\",\"code\":0}"), close: Close { code: 1000, reason: "" } }

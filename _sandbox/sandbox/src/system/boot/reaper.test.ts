@@ -67,7 +67,7 @@ test("the /tmp sweep keeps its own ages, and touches no name it does not know", 
 // that conversation is gone for good; one nobody can name is left alone.
 test("a pane listing is read a session at a time, each the sandbox's own, an agent's, or nobody's", () => {
     const pane = (name: string, owner: string | undefined, activity = "1779996400") =>
-        ({ session: name, sessionKey: `$${name}`, attached: false, activity, owner, pid: 1, dead: false });
+        ({ session: name, on: "owner" as const, sessionKey: `$${name}`, attached: false, activity, owner, pid: 1, dead: false });
     const sessions = sessionsOf([pane("agent-a", "conv-1", ""), pane("dev", "conv-2"), pane("dev", "conv-2", "1"), pane("work", ""), pane("intentic-server-pin", undefined)], NOW);
     expect(sessions.map((entry) => [entry.name, sessionKind(entry), entry.activityAt])).toEqual([
         // An unreadable stamp is "just now": it gates a kill.

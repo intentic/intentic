@@ -15,6 +15,7 @@ const SESSION = `${AGENT_SESSION_PREFIX}gone`;
 
 const pane = (session: string, activityAt: number): TmuxPane => ({
     session,
+    on: "owner",
     sessionKey: "$1@1",
     attached: false,
     activity: String(Math.floor(activityAt / 1_000)),
@@ -42,12 +43,12 @@ const world = () => {
     const tmux: TmuxListing = {
         current: async () => {
             state.reads.push("current");
-            return { server: undefined, panes: state.current };
+            return { servers: [], panes: state.current };
         },
-        activity: async () => ({ server: undefined, panes: state.current }),
+        activity: async () => ({ servers: [], panes: state.current }),
         fresh: async () => {
             state.reads.push("fresh");
-            return { server: undefined, panes: state.fresh };
+            return { servers: [], panes: state.fresh };
         },
     };
     const deps: ReaperDeps = {

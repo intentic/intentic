@@ -1,10 +1,11 @@
 import { readlink } from "node:fs/promises";
 import { errnoCode, stderrOf } from "@intentic/base/errors";
 import type { Logger } from "pino";
-import { forkedExec } from "@intentic/base/git";
 import { CONTAINER_SECRET_ENV } from "../env.config.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { DAEMON_GEN_ENV, DAEMON_ONLY_ENV, TURN_PROOF_ENV, WORKLOAD_ENV } from "../seams/workload-stamp.js";
+import { countAsAgents, countAsOwn } from "../workload/workload-class.js";
+import { type TmuxServer, tmuxOn } from "./servers/tmux-servers.js";
 
 // tmux's answer for "no sessions exist": no binary, no socket, nothing listening on it, or a server holding no session.
 // The last is the daemon's own normal state between boot and the first terminal (pinTmuxServer keeps an emptied server
@@ -100,18 +101,23 @@ export const withTerminalPath = (command: string, file: string = TERMINAL_PATH_F
 // conversation's (tmux-run -e). `terminalPath`, the file of the enabled extensions' bin dirs (TERMINAL_PATH_FILE), goes
 // into the line a person's shell starts with, since tmux gives a pane its client's PATH and never the server's. Only
 // the container's own server gets either. Idempotent, best-effort.
-export const prepareTmuxServer = async (logger: Logger, serverEnv: Readonly<Record<string, string>> = {}, terminalPath?: string): Promise<void> => {
+export const prepareTmuxServer = async (
+    logger: Logger,
+    serverEnv: Readonly<Record<string, string>> = {},
+    terminalPath?: string,
+    server: TmuxServer = "owner",
+): Promise<void> => {
     // Unsetting a name the server never had succeeds, so a failure here is no server yet (nothing holds the names) or a
     // scrub that did not happen, which is worth a line: the names include the container's secrets.
     for (const name of SCRUBBED_SERVER_ENV) {
-        await forkedExec("tmux", ["set-environment", "-g", "-u", name], { timeout: 10_000 }).catch((err: unknown) => {
+        await tmuxOn(server, ["set-environment", "-g", "-u", name], { timeout: 10_000 }).catch((err: unknown) => {
             if (!isNoTmuxServer(err)) {
                 logger.warn({ err, name }, "tmux: a daemon-only variable could not be taken out of the server's environment");
             }
         });
     }
     for (const [name, value] of Object.entries(serverEnv)) {
-        await forkedExec("tmux", ["set-environment", "-g", name, value], { timeout: 10_000 }).catch((err: unknown) => {
+        await tmuxOn(server, ["set-environment", "-g", name, value], { timeout: 10_000 }).catch((err: unknown) => {
             // No server yet: the daemon's own pin starts one and sets it then.
             if (!isNoTmuxServer(err)) {
                 logger.warn({ err, name }, "tmux: panes will not find this in the server's environment");
@@ -119,16 +125,16 @@ export const prepareTmuxServer = async (logger: Logger, serverEnv: Readonly<Reco
         });
     }
     try {
-        const { stdout } = await forkedExec("tmux", ["show-options", "-gv", "update-environment"], { timeout: 10_000 });
+        const { stdout } = await tmuxOn(server, ["show-options", "-gv", "update-environment"], { timeout: 10_000 });
         const kept = withoutHeldNames(stdout, Object.keys(serverEnv));
         if (kept !== undefined) {
-            await forkedExec("tmux", ["set-option", "-g", "update-environment", kept.join(" ")], { timeout: 10_000 });
+            await tmuxOn(server, ["set-option", "-g", "update-environment", kept.join(" ")], { timeout: 10_000 });
         }
         // The owner's proof rides with the stamp (seams/workload-stamp.ts), so a session an agent made by hand can still
         // prove whose it is to the routes that read a conversation for a turn.
         const copied = updateEnvironmentNames(stdout);
         for (const name of [WORKLOAD_ENV, TURN_PROOF_ENV].filter((stamp) => !copied.includes(stamp))) {
-            await forkedExec("tmux", ["set-option", "-ga", "update-environment", name], { timeout: 10_000 });
+            await tmuxOn(server, ["set-option", "-ga", "update-environment", name], { timeout: 10_000 });
         }
     } catch (err) {
         // No server yet: the daemon's own pin starts it from an environment that no longer holds them.
@@ -137,18 +143,18 @@ export const prepareTmuxServer = async (logger: Logger, serverEnv: Readonly<Reco
         }
     }
     if (terminalPath !== undefined) {
-        await useTerminalPath(logger, terminalPath);
+        await useTerminalPath(logger, terminalPath, server);
     }
 };
 
 // Puts the extensions' dirs in front of a person's shell's PATH through the server's default-command; a line that is
 // already so, the jail's, or the owner's own is left as it is (withTerminalPath).
-const useTerminalPath = async (logger: Logger, file: string): Promise<void> => {
+const useTerminalPath = async (logger: Logger, file: string, server: TmuxServer): Promise<void> => {
     try {
-        const { stdout } = await forkedExec("tmux", ["show-options", "-gv", "default-command"], { timeout: 10_000 });
+        const { stdout } = await tmuxOn(server, ["show-options", "-gv", "default-command"], { timeout: 10_000 });
         const line = withTerminalPath(stdout.replace(/\n$/u, ""), file);
         if (line !== undefined) {
-            await forkedExec("tmux", ["set-option", "-g", "default-command", line], { timeout: 10_000 });
+            await tmuxOn(server, ["set-option", "-g", "default-command", line], { timeout: 10_000 });
         }
     } catch (err) {
         // No server yet: the daemon's own pin starts it and prepares it then.
@@ -159,17 +165,24 @@ const useTerminalPath = async (logger: Logger, file: string): Promise<void> => {
 };
 
 // Best-effort: a container without tmux, or one where the server is already up (a daemon restart), must boot exactly as
-// before; not pinning is better than failing to start.
-export const pinTmuxServer = async (logger: Logger, serverEnv: Readonly<Record<string, string>> = {}, terminalPath?: string): Promise<void> => {
+// before; not pinning is better than failing to start. Answers whether the server stands.
+export const pinTmuxServer = async (
+    logger: Logger,
+    serverEnv: Readonly<Record<string, string>> = {},
+    terminalPath?: string,
+    server: TmuxServer = "owner",
+): Promise<boolean> => {
     try {
         // `-d` forks; `-A` attaches rather than erroring if a server already exists (daemon restart).
-        await forkedExec("tmux", ["new-session", "-A", "-d", "-s", HOLDER_SESSION], { timeout: 10_000 });
-        await forkedExec("tmux", ["set-option", "-g", "exit-empty", "off"], { timeout: 10_000 });
-        await prepareTmuxServer(logger, serverEnv, terminalPath);
-        await forkedExec("tmux", ["kill-session", "-t", `=${HOLDER_SESSION}`], { timeout: 10_000 }).catch(() => undefined);
-        logger.info({ session: HOLDER_SESSION }, "tmux: server pinned to the daemon's namespace");
+        await tmuxOn(server, ["new-session", "-A", "-d", "-s", HOLDER_SESSION], { timeout: 10_000 });
+        await tmuxOn(server, ["set-option", "-g", "exit-empty", "off"], { timeout: 10_000 });
+        await prepareTmuxServer(logger, serverEnv, terminalPath, server);
+        await tmuxOn(server, ["kill-session", "-t", `=${HOLDER_SESSION}`], { timeout: 10_000 }).catch(() => undefined);
+        logger.info({ session: HOLDER_SESSION, server }, "tmux: server pinned to the daemon's namespace");
+        return true;
     } catch (err) {
-        logger.warn({ err }, "tmux: could not pin the server; terminals fall back to fork-on-demand");
+        logger.warn({ err, server }, "tmux: could not pin the server; terminals fall back to fork-on-demand");
+        return false;
     }
 };
 
@@ -200,11 +213,16 @@ export const adoptTmuxServer = async (
     serverPid: number,
     serverEnv: Readonly<Record<string, string>> = {},
     terminalPath?: string,
+    server: TmuxServer = "owner",
 ): Promise<void> => {
+    // Every pane is the server's child and counted where it is, so this is what puts agents' commands under their own limit
+    // and keeps the owner's shells out of it, whoever forked the server.
+    const count = server === "agents" ? countAsAgents : countAsOwn;
+    count(serverPid);
     const leak = await tmuxServerLeaked(serverPid);
     if (leak === undefined) {
         try {
-            await forkedExec("tmux", ["set-option", "-g", "exit-empty", "off"], { timeout: 10_000 });
+            await tmuxOn(server, ["set-option", "-g", "exit-empty", "off"], { timeout: 10_000 });
         } catch (err) {
             if (!isNoTmuxServer(err)) {
                 logger.warn({ err }, "tmux: a server forked again will exit with its last session");
@@ -216,5 +234,7 @@ export const adoptTmuxServer = async (
             "tmux: the running server is in a foreign mount namespace — terminals will open in an agent's worktree, not the workspace; restart the sandbox to reclaim it",
         );
     }
-    await prepareTmuxServer(logger, serverEnv, terminalPath);
+    await prepareTmuxServer(logger, serverEnv, terminalPath, server);
+    // Again: netd, which moves whatever the daemon starts out of the daemon's own group, may have read it there before.
+    count(serverPid);
 };

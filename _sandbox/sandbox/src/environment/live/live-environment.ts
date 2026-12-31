@@ -1,6 +1,5 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
-import { forkedExec } from "@intentic/base/git";
 import { LIVE_ENVIRONMENT_PATH, type LiveEnvironment, LiveEnvironmentSchema } from "@intentic/sandbox-contract/schemas/environment";
 import type { Logger } from "pino";
 import { CONTAINER_SECRET_ENV } from "../../env.config.js";
@@ -8,6 +7,7 @@ import { DAEMON_ONLY_ENV } from "../../seams/workload-stamp.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { watchFileChanges } from "../../store/plain-files/file-changes.js";
 import { isNoTmuxServer } from "../../terminal/tmux-server.js";
+import { tmuxOn, tmuxServers } from "../../terminal/servers/tmux-servers.js";
 
 /* A BUILD PUT INTO THIS CONTAINER WITHOUT A RESTART (`ic sandbox apply`, the Environment card's "Apply now").
 
@@ -118,12 +118,12 @@ const tellTmux = async (change: EnvChange, logger: Pick<Logger, "warn">): Promis
         ...Object.entries(change.set).map(([name, value]) => ["set-environment", "-g", name, value]),
         ...Object.entries(change.restored).map(([name, value]) => (value === undefined ? ["set-environment", "-g", "-u", name] : ["set-environment", "-g", name, value])),
     ];
-    for (const args of lines) {
+    for (const [server, args] of tmuxServers().flatMap((on) => lines.map((line) => [on, line] as const))) {
         try {
-            await forkedExec("tmux", args, { timeout: 10_000 });
+            await tmuxOn(server, args, { timeout: 10_000 });
         } catch (error) {
             if (isNoTmuxServer(error)) {
-                return;
+                continue;
             }
             logger.warn({ err: error, name: args.at(-2) }, "live environment: a new terminal will not see this variable until the next restart");
         }

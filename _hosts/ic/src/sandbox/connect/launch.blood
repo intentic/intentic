@@ -77,6 +77,7 @@ priv fn start(setup: Setup, old: Option<Replaced>, key: ic.sandbox.at_rest.Sourc
     // Its egress rules at once, before it is waited on: a machine whose baseline fences every sandbox fences this one
     // from its first minute, and a replaced sandbox keeps the policy its record holds.
     ic.sandbox.egress.after_start(slug)
+    ic.sandbox.file_watches.after_start()
 }
 
 /// After a launch that never started: the replaced sandbox is put back, or what a first setup made is taken away. Says

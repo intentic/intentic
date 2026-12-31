@@ -54,7 +54,7 @@ const jobIn = async (anchor: IsolationAnchor, command: string, conversationId = 
     return job;
 };
 
-const NO_TMUX = { server: undefined, panes: [] };
+const NO_TMUX = { servers: [], panes: [] };
 
 // The turn is over and nothing of the conversation runs; a pane listing that holds none of the jail's, as tmux's own does.
 const reaper = (deps: Partial<ReaperDeps> = {}): ResourceReaper =>

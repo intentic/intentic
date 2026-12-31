@@ -261,7 +261,7 @@ priv fn Feed.open(mut f: Feed, now: u64) needs { std.sys.Random, std.Log, netd.n
         f.inotify = .Some(netd.inotify.open()?)
     } catch {
         std.os.Errno { code } => {
-            let error: str = netd.native.worded(code)
+            let error: str = ran_out(code)
             if first { std.Log.error("the change feed could not start; trying again", [.Str("error", error)]) } else { std.Log.warn("the change feed could not open again; trying again", [.Str("error", error)]) }
             f.again = now.saturating_add(f.retry.after(0))
             return
@@ -546,11 +546,20 @@ priv fn Feed.refuse_reading(mut f: Feed, dir: str, path: [u8], code: i32) needs 
 /// No count of this checkout can be trusted. What it has watched so far is no use to it, and leaves room for others.
 priv fn refuse(mut c: Checkout, mut holders: netd.feed.holders.Holders, path: [u8], code: i32, mut dropped: Vec<i32>) needs { std.Log, netd.native.Native } {
     if !c.refused {
-        std.Log.warn("the change feed could not watch a directory", [.Str("error", netd.native.worded(code)), .Str("path", std.text.from_utf8_lossy(path))])
+        std.Log.warn("the change feed could not watch a directory", [.Str("error", ran_out(code)), .Str("path", std.text.from_utf8_lossy(path))])
     }
     c.refused = true
     forget_all(mut c)
     dropped.append_move(c.dirs.clear(mut holders))
+}
+
+/// The error in words, and where it is the computer's limit on watched files, which that is: every sandbox of the computer
+/// shares it, and only the computer can raise it.
+priv fn ran_out(code: i32) -> str needs { netd.native.Native } {
+    let error: str = netd.native.worded(code)
+    if code == std.os.EMFILE { return "$error: the sandboxes of this computer share fs.inotify.max_user_instances, and it is used up" }
+    if code == std.os.ENOSPC { return "$error: the sandboxes of this computer share fs.inotify.max_user_watches, and it is used up" }
+    error
 }
 
 priv fn is_gone(code: i32) -> bool { code == std.os.ENOENT || code == std.os.ENOTDIR }

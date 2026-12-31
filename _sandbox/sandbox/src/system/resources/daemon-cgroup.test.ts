@@ -65,6 +65,9 @@ test("the workload leaf sits beside the daemon's, whichever of the two a process
     expect(workloadLeafOf("0::/daemon\n")).toBe(WORKLOAD);
     expect(workloadLeafOf("0::/workload\n")).toBe(WORKLOAD);
     expect(workloadLeafOf("0::/docker/abc/daemon\n")).toBe("/sys/fs/cgroup/docker/abc/workload");
+    // The workload's two halves, which an image that limits processes makes.
+    expect(workloadLeafOf("0::/workload/own\n")).toBe(WORKLOAD);
+    expect(workloadLeafOf("0::/docker/abc/workload/agents\n")).toBe("/sys/fs/cgroup/docker/abc/workload");
     expect(workloadLeafOf("0::/\n")).toBeUndefined();
     expect(workloadLeafOf("0::/workload/nested\n")).toBeUndefined();
 });
@@ -201,5 +204,51 @@ describe("the keeper", () => {
         await run.pass();
         run.stop();
         expect(run.saidAt("warn")).toEqual([{ leaf: WORKLOAD, file: "memory.swap.max", reason: "EBUSY" }]);
+    });
+
+    // An image older than the workload's halves, under this daemon: one leaf, limited as a whole.
+    const counted = {
+        [`${ROOT}/cgroup.controllers`]: "cpu io memory pids\n",
+        [`${ROOT}/cgroup.subtree_control`]: "cpu io memory\n",
+        [`${ROOT}/pids.max`]: "309356\n",
+        [`${WORKLOAD}/pids.max`]: "max\n",
+        "/proc/cpuinfo": "processor\t: 0\n\nprocessor\t: 1\n",
+    };
+
+    test("limits how many processes the workload runs, telling the root to count them first", async () => {
+        const run = await keep({ ...leaves("/daemon"), ...counted });
+        run.stop();
+        expect(run.writes.slice(2)).toEqual([[`${ROOT}/cgroup.subtree_control`, "+pids"], [`${WORKLOAD}/pids.max`, "8192"]]);
+    });
+
+    test("limits the agents' half and nested containers too, and bounds both halves' memory as the whole's", async () => {
+        const run = await keep({
+            ...leaves("/daemon"),
+            ...counted,
+            [`${ROOT}/cgroup.subtree_control`]: "cpu io memory pids\n",
+            [`${ROOT}/docker/cgroup.procs`]: "",
+            [`${ROOT}/docker/pids.max`]: "max\n",
+            [`${WORKLOAD}/cgroup.subtree_control`]: "memory pids\n",
+            [`${WORKLOAD}/agents/cgroup.procs`]: "",
+            [`${WORKLOAD}/agents/pids.max`]: "max\n",
+            [`${WORKLOAD}/agents/memory.max`]: "max\n",
+            [`${WORKLOAD}/own/memory.max`]: "max\n",
+        });
+        run.stop();
+        expect(run.texts[`${WORKLOAD}/pids.max`]).toBe("8192\n");
+        expect(run.texts[`${WORKLOAD}/agents/pids.max`]).toBe("6144\n");
+        expect(run.texts[`${ROOT}/docker/pids.max`]).toBe("8192\n");
+        expect(run.texts[`${WORKLOAD}/agents/memory.max`]).toBe(`${14.5 * GIB}\n`);
+        expect(run.texts[`${WORKLOAD}/own/memory.max`]).toBe(`${14.5 * GIB}\n`);
+    });
+
+    test("limits nothing where no cgroup can count processes, and says so once where the limit is refused", async () => {
+        const without = await keep({ ...leaves("/daemon"), ...counted, [`${ROOT}/cgroup.controllers`]: "cpu io memory\n" });
+        without.stop();
+        expect(without.texts[`${WORKLOAD}/pids.max`]).toBe("max\n");
+        const refused = await keep({ ...leaves("/daemon"), ...counted }, { refuse: new Set([`${WORKLOAD}/pids.max`]) });
+        await refused.pass();
+        refused.stop();
+        expect(refused.saidAt("warn")).toEqual([{ file: `${WORKLOAD}/pids.max`, reason: "EBUSY" }]);
     });
 });

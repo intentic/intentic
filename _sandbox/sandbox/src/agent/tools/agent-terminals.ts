@@ -1,7 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
-import { forkedExec } from "@intentic/base/git";
 import { z } from "zod";
 import { handoffDirOf, type TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { namespaceTargetOf, nsenterPrefix } from "../../workload/namespace-entry.js";
@@ -41,6 +40,7 @@ import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { TurnHooks, TurnTools } from "../providers/agent-request.js";
 import { mountedServers } from "./agent-tools.js";
+import { tmuxOf } from "../../terminal/servers/session-server.js";
 
 // Rewrites every Bash tool command through bin/tmux-run so it runs visibly in the `agent-<sdk session>` tmux session
 // the terminal panel attaches to; subagent Bash calls land in the same session as extra windows.
@@ -60,7 +60,7 @@ export const agentShellBusy = async (sessionId: string): Promise<boolean> => {
         return false;
     }
     try {
-        const { stdout } = await forkedExec("tmux", ["list-panes", "-t", `=${session}`, "-F", "#{pane_dead}"]);
+        const { stdout } = await tmuxOf(session, ["list-panes", "-t", `=${session}`, "-F", "#{pane_dead}"]);
         return stdout.split("\n").some((pane) => pane.trim() === "0");
     } catch (error) {
         if (isNoTmuxTarget(error)) {

@@ -249,10 +249,19 @@ fi
 # refusal, like memory.high above, except where the filesystem itself stays read-only.
 cgroup_get "$cgroup_root/cgroup.controllers"
 cgroup_controllers="$value"
+workload_home="$cgroup_root/workload"
 if ! cgroup_writable && has_word "$cgroup_controllers" memory; then
     echo "intentic: $cgroup_root is read-only in this container, so the daemon's heap is not kept out of swap and the first visit after a long idle can wait while it pages back in; run the container privileged, or let it mount (security_opt apparmor=unconfined)" >&2
 elif has_word "$cgroup_controllers" memory; then
     mkdir -p "$cgroup_root/daemon" "$cgroup_root/workload" 2>/dev/null || true
+    # `workload` in two where the host lets a cgroup count processes: `agents` for the commands agents run, `own` for the
+    # rest (the owner's terminals and dev servers, the agents' runtimes, sshd, a `docker exec`), so that a command that
+    # forks without end fills the first and never the second. A cgroup with children holds no process itself, so
+    # everything that would have gone into `workload` goes into `own`: here, and by netd (cgroup.blood). Without the
+    # controller (a rootless engine, an old host) it stays the one leaf it was.
+    if has_word "$cgroup_controllers" pids && mkdir -p "$cgroup_root/workload/own" "$cgroup_root/workload/agents" 2>/dev/null; then
+        workload_home="$cgroup_root/workload/own"
+    fi
     # A cgroup whose children get controllers may hold no process itself, so every process here moves to a leaf first.
     # Tried a few times: a process forked between the read and the write (a `docker exec` that lands here, or sshd
     # answering a local-sync connection, while it still started before this) is left in the root, and the kernel refuses
@@ -261,9 +270,9 @@ elif has_word "$cgroup_controllers" memory; then
     # allow(product-polling): three bounded retries against a process forked mid-move, once at container start.
     for attempt in 1 2 3; do
         while read -r pid; do
-            cgroup_set "$cgroup_root/workload/cgroup.procs" "$pid"
+            cgroup_set "$workload_home/cgroup.procs" "$pid"
         done < "$cgroup_root/cgroup.procs"
-        for controller in cpu io memory; do
+        for controller in cpu io pids memory; do
             if has_word "$cgroup_controllers" "$controller"; then
                 cgroup_set "$cgroup_root/cgroup.subtree_control" "+$controller"
             fi
@@ -340,6 +349,46 @@ elif has_word "$cgroup_controllers" memory; then
     if [ "$value" != "$workload_swap_bytes" ]; then
         echo "intentic: the workload cgroup's swap is not yet bounded (${workload_swap_gib} GiB asked); the daemon tries again once it starts" >&2
     fi
+
+    # HOW MANY PROCESSES THE WORKLOAD MAY RUN (2026-12-31). Nothing limited it: an agent's fork loop took every process the
+    # container was allowed, and the daemon could not start so much as a tmux. The kernel counts threads, each as one. The
+    # numbers and what they were measured against are process-limits.ts's (src/system/resources/limits); this is its
+    # formula again, as with the bounds above, and docker-entrypoint.integration.test.ts holds the two together.
+    if [ "$workload_home" != "$cgroup_root/workload" ]; then
+        cgroup_set "$cgroup_root/workload/cgroup.subtree_control" "+pids"
+        cgroup_set "$cgroup_root/workload/cgroup.subtree_control" "+memory"
+        # The least of what the container, the machine's pids and its threads allow.
+        process_ceiling=""
+        for file in "$cgroup_root/pids.max" /proc/sys/kernel/pid_max /proc/sys/kernel/threads-max; do
+            cgroup_get "$file"
+            case "$value" in '' | *[!0-9]*) continue ;; esac
+            if [ -z "$process_ceiling" ] || [ "$value" -lt "$process_ceiling" ]; then process_ceiling="$value"; fi
+        done
+        process_room=$(($(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true) * 2048))
+        [ "$process_room" -lt 8192 ] && process_room=8192
+        workload_processes="$process_room"
+        engine_processes="$process_room"
+        if [ -n "$process_ceiling" ]; then
+            [ "$workload_processes" -gt $((process_ceiling / 2)) ] && workload_processes=$((process_ceiling / 2))
+            [ "$engine_processes" -gt $((process_ceiling / 4)) ] && engine_processes=$((process_ceiling / 4))
+        fi
+        cgroup_set "$cgroup_root/workload/pids.max" "$workload_processes"
+        cgroup_set "$cgroup_root/workload/agents/pids.max" $((workload_processes * 3 / 4))
+        # Containers started in here (the Docker capability) are the engine's own, in a cgroup of its naming beside these.
+        mkdir -p "$cgroup_root/docker" 2>/dev/null && cgroup_set "$cgroup_root/docker/pids.max" "$engine_processes"
+        # The memory bounds again on each half: a runtime that sizes its heap from its own cgroup (a JVM, .NET) reads the
+        # half it runs in, where `max` would tell it the machine's memory. The bound that decides is still the parent's.
+        for half in own agents; do
+            for file in memory.max memory.swap.max; do
+                cgroup_get "$cgroup_root/workload/$file" max
+                cgroup_set "$cgroup_root/workload/$half/$file" "$value"
+            done
+        done
+        cgroup_get "$cgroup_root/workload/agents/pids.max"
+        if [ "$value" != $((workload_processes * 3 / 4)) ]; then
+            echo "intentic: the number of processes agents may run is not yet limited; the daemon tries again once it starts" >&2
+        fi
+    fi
 fi
 
 # SSHD, BESIDE THE REST OF THE START (2026-12-24): nothing the daemon serves waits for it, and only local sync rides it, so
@@ -348,7 +397,7 @@ fi
 # root back. Forked twice, so the container's init reaps it: netd takes this shell's place and does not know it.
 # /run/sshd may be a fresh tmpfs at runtime, so it is made here rather than relied on from the build layer.
 ( (
-    cgroup_set "$cgroup_root/workload/cgroup.procs" 0
+    cgroup_set "$workload_home/cgroup.procs" 0
     { mkdir -p /run/sshd && /usr/sbin/sshd; } || echo "intentic: sshd did not start; local sync stays down until the next start" >&2
 ) & )
 

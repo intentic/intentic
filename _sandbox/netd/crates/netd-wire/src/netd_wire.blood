@@ -25,6 +25,11 @@ pub const INSTANCE_ENV: str = "INTENTIC_INSTANCE"
 /// that already said hello on it (2026-10-05).
 pub const GENERATION_ENV: str = "INTENTIC_NODE_GENERATION"
 
+/// Told, as `1`, to the daemon this netd spawns: it attaches a terminal to the tmux server a plan names
+/// (`TerminalPlan.Session`'s `server`). A daemon under a netd that does not tell it keeps every session on the one server
+/// that netd knows (2026-12-31).
+pub const TMUX_SERVERS_ENV: str = "INTENTIC_NETD_TMUX_SERVERS"
+
 /// How long either side waits for the answer to a question it asked before giving up on it.
 pub const ASK_PATIENCE_MS: u64 = 5000
 

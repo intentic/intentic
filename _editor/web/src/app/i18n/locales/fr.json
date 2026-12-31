@@ -6501,6 +6501,11 @@
         "asyncView": {
             "viewCouldntLoad": "Cette vue n'a pas pu être chargée."
         },
+        "viewBoundary": {
+            "crashed": "Cette vue a planté.",
+            "partCrashed": "Une partie de cette vue a planté.",
+            "report": "Signaler"
+        },
         "viewChunk": {
             "loadsWhenBack": "Cette vue se chargera dès qu'Intentic répondra."
         },

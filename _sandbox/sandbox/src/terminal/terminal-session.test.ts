@@ -8,6 +8,7 @@ const HOUR = 3_600_000;
 
 const pane = (session: string, idleMs: number, over: Partial<TmuxPane> = {}): TmuxPane => ({
     session,
+    on: "owner",
     sessionKey: session,
     attached: false,
     activity: String(Math.round((NOW - idleMs) / 1000)),

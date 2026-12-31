@@ -4,7 +4,8 @@
     "generation": "INTENTIC_NODE_GENERATION",
     "instance": "INTENTIC_INSTANCE",
     "netdSocket": "INTENTIC_NETD_SOCKET",
-    "nodeSocket": "INTENTIC_NODE_SOCKET"
+    "nodeSocket": "INTENTIC_NODE_SOCKET",
+    "tmuxServers": "INTENTIC_NETD_TMUX_SERVERS"
   },
   "frame": {
     "lengthBytes": 4,
@@ -395,7 +396,7 @@
         "description": "What a terminal socket opens onto, as Node decided from its ticket, session name and working directory.",
         "oneOf": [
           {
-            "description": "The tmux session `name`, created in `create_in` when it does not exist yet; without a directory it is only ever\nattached, so a session that is gone fails as itself rather than as a bare shell in its place. netd composes\nthe command.",
+            "description": "The tmux session `name`, created in `create_in` when it does not exist yet; without a directory it is only ever\nattached, so a session that is gone fails as itself rather than as a bare shell in its place. netd composes\nthe command.\n\n`server` names the tmux server the session is on (`tmux -L`), the machine's own without one (2026-12-31): agents'\ncommands run on a server apart from the owner's terminals. Set only for a netd that told `TMUX_SERVERS_ENV`.",
             "properties": {
               "createIn": {
                 "type": [
@@ -409,6 +410,12 @@
               "plan": {
                 "const": "session",
                 "type": "string"
+              },
+              "server": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

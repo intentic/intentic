@@ -55,9 +55,13 @@ pub enum TerminalPlan {
     /// The tmux session `name`, created in `create_in` when it does not exist yet; without a directory it is only ever
     /// attached, so a session that is gone fails as itself rather than as a bare shell in its place. netd composes
     /// the command.
+    ///
+    /// `server` names the tmux server the session is on (`tmux -L`), the machine's own without one (2026-12-31): agents'
+    /// commands run on a server apart from the owner's terminals. Set only for a netd that told `TMUX_SERVERS_ENV`.
     Session {
         name: str
         @jsonx.Json(omit: true) create_in: Option<str>
+        @jsonx.Json(omit: true) server: Option<str>
     }
     /// A service's log, followed from its first line.
     Tail { path: str }

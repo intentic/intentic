@@ -41,6 +41,7 @@ import {
     NETD_SOCKET_ENV,
     NODE_GENERATION_ENV,
     NODE_SOCKET_ENV,
+    TMUX_SERVERS_ENV,
 } from "./netd-wire.js";
 
 // The manifests `blood test` writes from the packages that define this wire: every value TypeScript restates is read
@@ -55,7 +56,7 @@ const tunnel = manifest("tunnel") as {
 };
 // SAFETY: netd-wire's own test writes this manifest with exactly these keys, and the lock pins them.
 const socket = manifest("netd-wire") as {
-    env: { netdSocket: string; nodeSocket: string; generation: string; instance: string };
+    env: { netdSocket: string; nodeSocket: string; generation: string; instance: string; tmuxServers: string };
     askPatienceMs: number;
     frame: { lengthBytes: number; maxBytes: number };
 };
@@ -106,6 +107,7 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             node: NODE_SOCKET_ENV,
             generation: NODE_GENERATION_ENV,
             instance: INSTANCE_ENV,
+            tmuxServers: TMUX_SERVERS_ENV,
             patience: ASK_PATIENCE_MS,
             length: FRAME_LENGTH_BYTES,
             max: FRAME_MAX_BYTES,
@@ -114,6 +116,7 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             node: socket.env.nodeSocket,
             generation: socket.env.generation,
             instance: socket.env.instance,
+            tmuxServers: socket.env.tmuxServers,
             patience: socket.askPatienceMs,
             length: socket.frame.lengthBytes,
             max: socket.frame.maxBytes,

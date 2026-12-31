@@ -64,6 +64,8 @@ import { announceUnwatchedWrite, subscribeUnwatchedWrites, subscribeWorkspaceCha
 import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
 import { projectDirOf } from "../system/project-dir.js";
 import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
+import { tellProcessLimit } from "../agent/tools/notices/process-limit.js";
+import { startLimitWatch } from "../system/resources/limits/limit-watch.js";
 import { countLandsForRuns } from "../hosts/runs/run-builds.js";
 import { startLandedExtensions } from "../extensions/landed-extensions.js";
 import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
@@ -226,11 +228,21 @@ const startMemoryKills = ({ role, services, logger, shutdown }: Pick<BootPhase, 
     }
 };
 
-// What follows the container's own files rather than a turn: its folder's deliveries, and the memory kills netd and the
-// cgroup detector write down.
+// A start refused at the limit on processes, told to the conversation whose command holds the most of them
+// (agent/tools/notices/process-limit.ts). The container's daemon alone: the cgroups it reads are the container's.
+const startProcessLimits = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
+    if (role.container) {
+        const deps = { conversations: services.conversations, activity: services.activity, logger };
+        shutdown.push(startLimitWatch({ tell: (meeting) => tellProcessLimit(deps, meeting), logger }).stop);
+    }
+};
+
+// What follows the container's own files rather than a turn: its folder's deliveries, the memory kills netd and the
+// cgroup detector write down, and the limit on processes.
 const startContainerFeeds = (phase: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
     startProjectDelivery(phase);
     startMemoryKills(phase);
+    startProcessLimits(phase);
 };
 
 // Work between sandboxes, both halves (links/): a task a contact handed here says when a card holds it or lets it go (its

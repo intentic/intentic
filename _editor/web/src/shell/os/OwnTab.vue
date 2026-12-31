@@ -6,6 +6,7 @@ import { computed, onMounted, onUnmounted, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { LOCAL_NAVIGATE_EVENT, takeEarlyNavigation } from "../../app/environments/local";
 import { localHost } from "../../app/environments/localHost";
+import ViewBoundary from "../../components/crash/ViewBoundary.vue";
 import { navigatedPath } from "../../local/appEvents";
 import { useFaceProcesses } from "../../models/processes/faceProcesses";
 import { processTileOf } from "../../models/processes/processTiles";
@@ -52,6 +53,6 @@ onUnmounted(() => window.removeEventListener(LOCAL_NAVIGATE_EVENT, onNavigate));
 
 <template>
     <main id="main-content" tabindex="-1" class="h-screen overflow-auto bg-canvas text-content">
-        <RouterView />
+        <ViewBoundary :at="route.path"><RouterView /></ViewBoundary>
     </main>
 </template>

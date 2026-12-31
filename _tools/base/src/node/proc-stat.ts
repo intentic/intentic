@@ -18,6 +18,8 @@ export interface ParsedProcStat {
     readonly cpuTicks?: number;
     // The same for children already waited for: what a reaped command leaves in the parent that collected it.
     readonly childCpuTicks?: number;
+    // How many threads it runs, which is what a limit on processes counts it as.
+    readonly threads?: number;
     readonly startTimeTicks?: number;
     // Resident set, in pages.
     readonly rssPages?: number;
@@ -55,6 +57,7 @@ export const parseProcStat = (stat: string): ParsedProcStat | undefined => {
     const foreground = Number(fields[5]);
     const cpuTicks = sumOf(Number(fields[11]), Number(fields[12]));
     const childCpuTicks = sumOf(Number(fields[13]), Number(fields[14]));
+    const threads = Number(fields[17]);
     const startTimeTicks = Number(fields[19]);
     const rssPages = Number(fields[21]);
     if (![ppid, pgrp].every(nonnegativeInteger)) {
@@ -75,6 +78,9 @@ export const parseProcStat = (stat: string): ParsedProcStat | undefined => {
     }
     if (childCpuTicks !== undefined) {
         parsed.childCpuTicks = childCpuTicks;
+    }
+    if (nonnegativeInteger(threads)) {
+        parsed.threads = threads;
     }
     if (nonnegativeInteger(startTimeTicks)) {
         parsed.startTimeTicks = startTimeTicks;

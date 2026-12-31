@@ -23,7 +23,7 @@ import { forkLoop } from "./cases/fork-loop.js";
 import { MEMORY_CASES } from "./cases/memory-hog.js";
 import { netdKilled } from "./cases/netd-killed.js";
 import { slowSync } from "./cases/slow-sync.js";
-import { tmuxKilled } from "./cases/tmux-killed.js";
+import { agentsTmuxKilled, tmuxKilled } from "./cases/tmux-killed.js";
 import { partsOn, type RebuiltPart } from "./parts.js";
 
 const RELEASED = "ghcr.io/intentic/sandbox:stable";
@@ -47,6 +47,7 @@ const ALL: readonly FaultCase[] = [
     daemonKilled,
     netdKilled,
     tmuxKilled,
+    agentsTmuxKilled,
     ...MEMORY_CASES,
     forkLoop,
     diskFull,

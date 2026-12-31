@@ -47,7 +47,7 @@ test.skipIf(!tmux.runs)(tmux.title("the owner lands on the window still waiting,
     expect(picked?.name).toBe("publish");
 
     // And selecting it is what an attaching client opens on: without this the owner gets git-status.
-    await selectWindow(picked!.id);
+    await selectWindow(SESSION, picked!.id);
     const { stdout } = await execFileAsync("tmux", ["display-message", "-p", "-t", `=${SESSION}:`, "#{window_name}"]);
     expect(stdout.trim()).toBe("publish");
 

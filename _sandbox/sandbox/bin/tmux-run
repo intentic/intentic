@@ -87,6 +87,40 @@ fi
 door="${INTENTIC_PANES_SOCKET:-}"
 doorcall() { curl -sS --fail --noproxy '*' --max-time 10 --unix-socket "$door" "$@"; }
 
+# AGENTS' COMMANDS SHARE A LIMIT ON PROCESSES (src/system/resources/limits/process-limits.ts), so a fork loop runs into
+# it instead of taking every process the sandbox may have. The kernel then refuses to start another, and what a tool makes of
+# that ("Resource temporarily unavailable", or nothing) names no cause, so the wrapper reads the limit's own counter around
+# the command and says so. Read with builtins: at the limit nothing can be forked to read it with.
+agent=0
+case "$session" in agent-*) agent=1 ;; esac
+agents_cgroup="${INTENTIC_AGENTS_CGROUP:-/sys/fs/cgroup/workload/agents}"
+limit_hits() {
+    local word count
+    hits=0
+    [ "$agent" = 1 ] && [ -r "$agents_cgroup/pids.events" ] || return 0
+    while read -r word count; do [ "$word" = max ] && hits="$count"; done <"$agents_cgroup/pids.events" 2>/dev/null
+    return 0
+}
+limit_counts() {
+    running=""
+    allowed=""
+    [ -r "$agents_cgroup/pids.current" ] && read -r running <"$agents_cgroup/pids.current"
+    [ -r "$agents_cgroup/pids.max" ] && read -r allowed <"$agents_cgroup/pids.max"
+} 2>/dev/null
+limit_hits
+hits_before="$hits"
+# Nothing is started while the agents' share is full: running the command anyway, outside it, would take the room kept for
+# the owner's terminals.
+refuse_when_full() {
+    [ "$agent" = 1 ] || return 0
+    limit_counts
+    [[ "$running" =~ ^[0-9]+$ && "$allowed" =~ ^[0-9]+$ ]] && [ "$running" -ge "$allowed" ] || return 0
+    local said="--- not run: agents' commands in this sandbox are at their limit of $allowed processes and threads. Nothing more starts until some of them end: stop the command that keeps starting processes, then run this again."
+    printf '%s\n' "$said"
+    [ -n "$jobdir" ] && { printf '%s\n' "$said" >>"$jobdir/out" && echo 1 >"$jobdir/status.part" && mv "$jobdir/status.part" "$jobdir/status"; } 2>/dev/null
+    exit 1
+}
+
 # WHEN THIS DID NOT RUN WHERE IT WAS MEANT TO, SAY SO.
 #
 # Fail open: any tmux failure below must degrade to running the command plainly, never break the caller. That
@@ -101,6 +135,7 @@ doorcall() { curl -sS --fail --noproxy '*' --max-time 10 --unix-socket "$door" "
 # is the difference between a diagnosable fault and a mystery.
 fallback() {
     reason="${1:-tmux unavailable}"
+    refuse_when_full
     # Asked only on the way out, so a healthy command pays nothing for it. A namespace this wrapper was told to
     # reach tmux from and cannot is the cause of everything above, and the one condition invisible from outside.
     if [ -n "${INTENTIC_TMUX_NS:-}" ] && ! nsenter "--mount=$INTENTIC_TMUX_NS" -- true 2>/dev/null; then
@@ -114,6 +149,8 @@ fallback() {
     # A background job's status file is the daemon's ONLY completion signal, so even the degraded path publishes
     # one — otherwise an adopted watch polls for a file no path left behind and reports a timeout for a command
     # that finished. Same atomic rename the pane runner uses, for the same reason.
+    # Counted with the commands that do run in a pane; no such cgroup, or no way to write to it, leaves it where it is.
+    [ "$agent" = 1 ] && { echo "$$" >"$agents_cgroup/cgroup.procs"; } 2>/dev/null
     # A command handed over by file runs from that file, so the degraded path puts it in no argv either.
     run=(bash -c "$cmd")
     [ -n "$cmdfile" ] && run=(bash "$cmdfile")
@@ -148,6 +185,12 @@ fallback() {
 # server is exactly what it must not reach, since that server starts panes anywhere. Its sandbox gets a server of
 # its own on that socket instead: the first call forks it inside the sandbox, every pane inherits the sandbox, and
 # nothing of it reaches the owner's terminals, which talk to the shared server on its default socket.
+#
+# AGENTS' COMMANDS HAVE A TMUX SERVER OF THEIR OWN, named by $INTENTIC_TMUX_SERVER (src/terminal/servers/tmux-servers.ts), so
+# neither side's crash or runaway pane ends the other's terminals. Two sessions stay on the default one: any the daemon runs
+# for the owner (job-…), and an agent's own with a command from before there were two still running in it, which more commands
+# join until it ends. Where the second server will not open a window at all, the default one is asked too.
+#
 # Resolved to a path once because the wrapper below calls the FUNCTION, which must not find itself by name.
 # A domain's wrapper never runs tmux itself, so it needs none on its PATH.
 if [ -z "$door" ]; then
@@ -157,8 +200,9 @@ hop=()
 socket=()
 if [ -n "${INTENTIC_TMUX_SOCKET:-}" ]; then
     socket=(-S "$INTENTIC_TMUX_SOCKET")
-elif [ -n "${INTENTIC_TMUX_NS:-}" ]; then
-    hop=(nsenter "--mount=$INTENTIC_TMUX_NS" --)
+else
+    [ -n "${INTENTIC_TMUX_NS:-}" ] && hop=(nsenter "--mount=$INTENTIC_TMUX_NS" --)
+    [ "$agent" = 1 ] && [ -n "${INTENTIC_TMUX_SERVER:-}" ] && socket=(-L "$INTENTIC_TMUX_SERVER")
 fi
 tmux() { ${hop[@]+"${hop[@]}"} "$tmuxbin" ${socket[@]+"${socket[@]}"} "$@"; }
 
@@ -299,7 +343,7 @@ shown() { wc -c <"$d/out" >"$d/shown" 2>/dev/null; }
 # src/system/system.routes.ts) — so a finished agent's session would never dim, and the panel's "clear
 # finished terminals" sweep could never take it. Both creation forms take the same flags; nothing needs the
 # shell window, since agent/job sessions are attach-only (src/terminal/terminal.ts).
-window=(-P -F '#{pane_id}' -n "$name" -c "$PWD" ${envflags[@]+"${envflags[@]}"} "bash $d/runner")
+window=(-P -F '#{pane_id} #{pid}' -n "$name" -c "$PWD" ${envflags[@]+"${envflags[@]}"} "bash $d/runner")
 attach() { tmux new-window -t "=$session:" "${window[@]}"; }
 create() { tmux new-session -d -s "$session" "${window[@]}"; }
 # Which form is right depends on whether the session exists RIGHT NOW — and concurrent commands flip that under
@@ -315,8 +359,35 @@ if [ -n "$door" ]; then
     pane="$(doorcall --data-urlencode "session=$session" --data-urlencode "name=$name" --data-urlencode "cwd=$PWD" --data-urlencode "runner=$d/runner" http://pane/open)" \
         || fallback "the pane door would not open a window in session $session"
 else
-    pane="$(attach 2>/dev/null)" || pane="$(create 2>/dev/null)" || pane="$(attach)" || fallback "tmux would not open a window in session $session"
+    openpane() { pane="$(attach 2>/dev/null)" || pane="$(create 2>/dev/null)" || pane="$(attach 2>"$d/refused")"; }
+    opened=0
+    if [ "${socket[0]:-}" = -L ]; then
+        # On the agents' own server, a session not there yet may still have a command running on the default one.
+        pane="$(attach 2>/dev/null)" && opened=1
+        if [ "$opened" = 0 ]; then
+            apart=("${socket[@]}")
+            socket=()
+            case "$(tmux list-panes -s -t "=$session" -F '#{pane_dead}' 2>/dev/null)" in
+                *0*) ;;
+                *) socket=("${apart[@]}") ;;
+            esac
+        fi
+    fi
+    [ "$opened" = 0 ] && openpane && opened=1
+    [ "$opened" = 0 ] && refuse_when_full
+    if [ "$opened" = 0 ] && [ "${socket[0]:-}" = -L ]; then
+        socket=()
+        openpane && opened=1
+    fi
+    if [ "$opened" = 0 ]; then
+        cat "$d/refused" >&2 2>/dev/null
+        fallback "tmux would not open a window in session $session"
+    fi
+    # The pane, and the server it is on: gone together, they say that server stopped.
+    serverpid="${pane#* }"
+    pane="${pane%% *}"
 fi
+rm -f "$d/refused"
 [ -n "$wake" ] && { exec 4<>"$d/wake"; } 2>/dev/null || wake=""
 [ -n "${INTENTIC_TERMINAL_LOGS_DIR:-}" ] && logfile="$INTENTIC_TERMINAL_LOGS_DIR/$session-$pane.log"
 
@@ -352,7 +423,14 @@ fi
 # Except for a background job (-b), where the SIGTERM that arrives is the turn's own CLI exiting, not a
 # timeout: killing the pane there is what made `run_in_background` a promise the sandbox could not keep. The
 # capture dir stays too — the daemon reads the status file out of it long after this process is gone.
+# The server the pane was on has gone, and the pane with it: the server started in its place numbers its panes from the start,
+# so a question about this one there would be answered about somebody else's.
+servergone() {
+    case "${serverpid:-}" in '' | *[!0-9]*) return 1 ;; esac
+    [ ! -d "/proc/$serverpid" ]
+}
 endpane() {
+    servergone && return
     if [ -n "$door" ]; then
         doorcall --data-urlencode "pane=$pane" http://pane/kill >/dev/null 2>&1
         return
@@ -383,6 +461,7 @@ panealive() {
         [ "$(doorcall --get --data-urlencode "pane=$pane" http://pane/dead 2>/dev/null)" = "0" ]
         return
     fi
+    servergone && return 1
     [ "$(tmux display -p -t "$pane" '#{pane_dead}' 2>/dev/null)" = "0" ]
 }
 if [ -n "$jobdir" ]; then
@@ -545,9 +624,18 @@ done
 # which turns any non-number into a 2 of its own invention — a code the command never returned, attached to
 # whatever the command actually printed. A wrapper that cannot read a result must say "failed", not make one up.
 code="$(cat "$d/status" 2>/dev/null)"
-case "$code" in '' | *[!0-9]*) code=1 ;; esac
+ended=1
+case "$code" in '' | *[!0-9]*) code=1; ended=0 ;; esac
 # Emit the complete captured output once — the SDK captures this stdout as the whole Bash tool result.
 emit "$code"
+[ "$ended" = 0 ] && servergone &&
+    printf '\n--- the terminal server this command ran on stopped, and the command ended with it before it was done; the sandbox starts the server again by itself\n'
+if [ "$code" -ne 0 ]; then
+    limit_hits
+    limit_counts
+    [ "$hits" -gt "$hits_before" ] 2>/dev/null &&
+        printf '\n--- while this ran, agents'"'"' commands in this sandbox reached their limit of %s processes and threads, and starting more was refused. If this command keeps starting them, start fewer at once; if it does not, another command is: stop that one.\n' "$allowed"
+fi
 # A job dir is the daemon's, not this wrapper's: the adoption may not have read the status yet, and the tmp
 # sweep (system/boot/reaper.ts, `intentic-run-` prefix) reclaims it on its own clock.
 [ -n "$jobdir" ] || rm -rf "$d"

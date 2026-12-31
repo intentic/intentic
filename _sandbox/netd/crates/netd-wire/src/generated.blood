@@ -23,6 +23,7 @@ pub fn manifest() -> str {
             ("nodeSocket", text(netd_wire.NODE_SOCKET_ENV)),
             ("instance", text(netd_wire.INSTANCE_ENV)),
             ("generation", text(netd_wire.GENERATION_ENV)),
+            ("tmuxServers", text(netd_wire.TMUX_SERVERS_ENV)),
         ])),
         ("askPatienceMs", number(netd_wire.ASK_PATIENCE_MS)),
         ("frame", jsonx.object([

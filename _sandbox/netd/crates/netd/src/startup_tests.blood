@@ -33,7 +33,7 @@ test "only the container's own netd writes to the history volume" {
         assert own.own && own.logs == "/kept/logs" && own.cast == browser_wire.BROWSER_MEDIA_SOCKET_DIR && own.devices == browser_wire.DEVICE_SOCKET_DIR
         let other: Places = places("/tmp/run")
         assert !other.own && other.logs == "/tmp/run/logs" && other.cast == "/tmp/run/cast" && other.devices == "/tmp/run/devices" && other.feed == "/tmp/run/feed"
-        assert environment(other, "abc") == ["INTENTIC_NETD_SOCKET=/tmp/run/netd.sock", "INTENTIC_NODE_SOCKET=/tmp/run/node.sock", "INTENTIC_INSTANCE=abc"]
+        assert environment(other, "abc") == ["INTENTIC_NETD_SOCKET=/tmp/run/netd.sock", "INTENTIC_NODE_SOCKET=/tmp/run/node.sock", "INTENTIC_INSTANCE=abc", "INTENTIC_NETD_TMUX_SERVERS=1"]
     }
 }
 

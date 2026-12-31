@@ -28,6 +28,7 @@ test("ppid and pgrp are read from after the last paren, so an executable named w
         foreground: -1,
         cpuTicks: 30,
         childCpuTicks: 0,
+        threads: 1,
         startTimeTicks: 12345,
     });
     expect(parseProcStat("garbage")).toBeUndefined();

@@ -6501,6 +6501,11 @@
         "asyncView": {
             "viewCouldntLoad": "Nie udało się wczytać tego widoku."
         },
+        "viewBoundary": {
+            "crashed": "Ten widok się wysypał.",
+            "partCrashed": "Część tego widoku się wysypała.",
+            "report": "Zgłoś"
+        },
         "viewChunk": {
             "loadsWhenBack": "Ten widok wczyta się, gdy Intentic wróci."
         },

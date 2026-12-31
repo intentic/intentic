@@ -1,5 +1,6 @@
-import { forkedExec } from "@intentic/base/git";
 import { PANE_FORMAT } from "./pane-state.js";
+import { type TmuxServer, tmuxOn, tmuxServers } from "./servers/tmux-servers.js";
+import { isNoTmuxServer } from "./tmux-server.js";
 
 // ONE `tmux list-panes -a` FOR THE DAEMON'S PERIODIC READERS. The runtime sampler (runtime-watch.ts) and the managed
 // processes' state poll (managed-processes.ts) each listed every pane on a timer of about two seconds: 2026-11-24, 55 of
@@ -74,7 +75,20 @@ export const createPaneListing = (listPanes: ListPanes, now: () => number = Date
 };
 
 // tmux replaces tabs with underscores for a non-UTF-8 client, corrupting PANE_FORMAT's field separators.
-const daemonPanes = createPaneListing(() => forkedExec("tmux", ["-u", "list-panes", "-a", "-F", PANE_FORMAT]));
+const listOn = (server: TmuxServer): Promise<{ readonly stdout: string }> => tmuxOn(server, ["-u", "list-panes", "-a", "-F", PANE_FORMAT]);
+
+// Every server's panes in one listing. One that is not running has none; with none running it rejects as tmux did.
+const listEverywhere: ListPanes = async () => {
+    const listed = await Promise.allSettled(tmuxServers().map(listOn));
+    const failed = listed.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
+    const unread = failed.find((reason) => !isNoTmuxServer(reason)) ?? (failed.length === listed.length ? failed[0] : undefined);
+    if (unread !== undefined) {
+        throw unread;
+    }
+    return { stdout: listed.map((one) => (one.status === "fulfilled" ? one.value.stdout : "")).join("") };
+};
+
+const daemonPanes = createPaneListing(listEverywhere);
 export const freshPanes = daemonPanes.fresh;
 export const recentPanes = daemonPanes.recent;
 export const panesChanged = daemonPanes.changed;

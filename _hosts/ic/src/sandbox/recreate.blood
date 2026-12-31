@@ -33,6 +33,7 @@ pub fn run(mode: Mode, slug: Option<str>, preflight: Preflight) needs { ic.Devic
     let _ = recreate(Run { mode: mode.clone(), reach: .Applied, preflight }, slug)?
     // The new container's egress rules, once the swap has settled.
     ic.sandbox.egress.after_start_of(slug)
+    ic.sandbox.file_watches.after_start()
 }
 
 /// Recreates the sandbox where it is, on its own image and in its own shape, with `previous_key` (a host file) mounted as
@@ -44,6 +45,7 @@ pub fn run_with_previous_key(slug: str, previous_key: Option<str>) needs { ic.De
     let again = Run { mode: .Reshape { ask: ic.shape.Ask {} }, reach: .Applied, preflight: .Skip, previous_key: previous_key.clone() }
     let _ = recreate(again, .Some(slug.clone()))?
     ic.sandbox.egress.after_start(slug)
+    ic.sandbox.file_watches.after_start()
 }
 
 /// `ic sandbox prepare`: the pull and the environment's rebuild, taken off the click. Runs against a live sandbox that
@@ -87,6 +89,7 @@ pub fn reshape(slug: str, ask: ic.shape.Ask, preflight: Preflight) needs { ic.De
     ic.shape.Shape {}.with(ask).check_spelling()?
     let _ = recreate(Run { mode: .Reshape { ask: ask.clone() }, reach: .Applied, preflight }, .Some(slug.clone()))?
     ic.sandbox.egress.after_start(slug)
+    ic.sandbox.file_watches.after_start()
 }
 
 /// The run line a restart onto `shape` would use, as the image this sandbox runs answers it, with nothing touched: what

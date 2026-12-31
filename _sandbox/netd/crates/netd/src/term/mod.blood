@@ -65,7 +65,8 @@ pub enum Feed {
         text: Option<str>
         close: Close
     }
-    /// The session, and what follows `tmux -C` for it.
+    /// The session as its hub is told from others, and what follows `tmux -C` for it. The name alone on the machine's own server,
+    /// with the server's before it (`intentic-agents/agent-7`) on any other, where another session may have that name.
     Session {
         session: str
         arguments: Vec<str>
@@ -78,15 +79,22 @@ pub fn feed_of(plan: netd_wire.TerminalPlan) -> Feed {
     match plan {
         .Refused { code, reason } => .Over { text: .None, close: Close { code, reason: reason.clone() } },
         .Exit { code, reason } => .Over { text: .Some(exit(netd.term.outbox.End { code, reason: reason.clone() })), close: Close { code: 1000, reason: "" } },
-        .Session { name, create_in } => .Session { session: name.clone(), arguments: tmux_arguments(name, create_in) },
+        .Session { name, create_in, server } => .Session {
+            session: if server is .Some(label) { "$label/$name" } else { name.clone() },
+            arguments: tmux_arguments(name, create_in, server),
+        },
         .Tail { path } => .Log { command: ["tail", "-n", "+1", "-F", "--", path.clone()] },
     }
 }
 
 /// `new-session -A` both creates a session and reattaches one that exists, `-c` setting the working directory only on creation. A
-/// session with nowhere to be created in is only attached, `=` naming it exactly.
-priv fn tmux_arguments(name: str, create_in: Option<str>) -> Vec<str> {
-    if create_in is .Some(dir) { ["new-session", "-A", "-s", name.clone(), "-c", dir.clone()] } else { ["attach-session", "-t", "=$name"] }
+/// session with nowhere to be created in is only attached, `=` naming it exactly. `-L` comes before the command, for a server that is
+/// not the machine's own.
+priv fn tmux_arguments(name: str, create_in: Option<str>, server: Option<str>) -> Vec<str> {
+    let line: Vec<str> = if server is .Some(label) { ["-L", label.clone()] } else { [] }
+    let command: Vec<str> = if create_in is .Some(dir) { ["new-session", "-A", "-s", name.clone(), "-c", dir.clone()] } else { ["attach-session", "-t", "=$name"] }
+    for word in command { line.push(word.clone()) }
+    line
 }
 
 /// A tmux command line that works from within a tmux too: with $TMUX in netd's own environment tmux would refuse to attach as nested,

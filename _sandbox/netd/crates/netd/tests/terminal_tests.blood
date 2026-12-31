@@ -61,6 +61,25 @@ test "an attach replays the pane then streams its bytes intact" {
     }
 }
 
+// Agents' commands run on a server apart from the owner's terminals (2026-12-31): the same name on the machine's own server is another
+// session, or none.
+test "a session on a server of its own is attached there" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "apart")?
+        let _ = netd_it.ran(tmux, ["-L", "agents", "new-session", "-d", "-s", "agent-1", "-x", "80", "-y", "24", "-c", "/tmp", "sh"])
+        defer { let _ = netd_it.ran(tmux, ["-L", "agents", "kill-server"]) }
+        let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=agent-1&server=agents&cols=80&rows=24")?
+        shows(mut w, socket, RESET)?
+        type_in(mut w, socket, COLOURED)?
+        shows(mut w, socket, "h\u{e9}llo \x1b[31mred\x1b[0m")?
+        let astray: reactor.Stream = open(mut w, of, "plan=tmux&session=agent-1&cols=80&rows=24")?
+        ends(mut w, astray)?
+        assert w.heard(astray).text().is_empty()
+    }
+}
+
 // tmux answers some of what a pane's program asks its terminal and forwards the raw query in the pane's bytes as well, so a socket names
 // the queries its tmux answers before any byte of the pane, and the editor leaves exactly those to tmux.
 test "a socket names the queries its tmux answers before any pane byte" {

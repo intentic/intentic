@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { INSTANCE_ENV, NETD_SOCKET_ENV, NODE_GENERATION_ENV, NODE_SOCKET_ENV } from "@intentic/sandbox-contract/netd-wire";
+import { INSTANCE_ENV, NETD_SOCKET_ENV, NODE_GENERATION_ENV, NODE_SOCKET_ENV, TMUX_SERVERS_ENV } from "@intentic/sandbox-contract/netd-wire";
 
 // Whose work a process the daemon spawned is, stamped into its environment by every spawner (a turn's runtime, a
 // browser, a helper call) and read back by the process scan (system/resources/process-scan.ts), so
@@ -176,5 +176,6 @@ export const detachedStamp = (kind: DetachedKind, deadlineAt?: number): Detached
 // of the daemon this is and which copy of the sandbox, which such a second Node would otherwise claim as its own. Read
 // before they are forgotten: the generation by the hello, the instance by the announce, both at boot. And netd's word that
 // this start is the last build that booted (system/boot/restarts/rolled-back.ts, read when that module loads), which a
-// second Node would otherwise put on its own owner's card.
-export const DAEMON_ONLY_ENV = [NETD_SOCKET_ENV, NODE_SOCKET_ENV, NODE_GENERATION_ENV, INSTANCE_ENV, "INTENTIC_ROLLED_BACK"] as const;
+// second Node would otherwise put on its own owner's card. And what netd says it can do for this daemon's terminals
+// (terminal/servers/tmux-servers.ts, read before the first spawn), which is not that second Node's netd to answer for.
+export const DAEMON_ONLY_ENV = [NETD_SOCKET_ENV, NODE_SOCKET_ENV, NODE_GENERATION_ENV, INSTANCE_ENV, TMUX_SERVERS_ENV, "INTENTIC_ROLLED_BACK"] as const;

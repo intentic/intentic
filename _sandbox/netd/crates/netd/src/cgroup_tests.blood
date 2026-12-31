@@ -57,10 +57,23 @@ test "the parent is read after the command name whatever it holds" {
 }
 
 test "the leaves stand beside each other in the container's cgroup" {
-    assert leaves_at("/cg", "0::/daemon\n") == .Some(Leaves { daemon_path: "/daemon", daemon: "/cg/daemon", workload: "/cg/workload", container: "/cg" })
+    assert leaves_at("/cg", "0::/daemon\n") == .Some(Leaves { daemon_path: "/daemon", daemon: "/cg/daemon", workload: "/cg/workload", home: "/cg/workload", container: "/cg" })
     let .Some(deep) = leaves_at("/cg", "0::/docker/abc/daemon\n") else { assert false; return }
     assert deep.container == "/cg/docker/abc" && deep.workload == "/cg/docker/abc/workload" && deep.daemon_path == "/docker/abc/daemon"
     assert leaves_at("/cg", "0::/workload\n") == .None
+}
+
+// The entrypoint's two halves: `workload` takes no process once it has children, so a stray sent there would stay in the
+// daemon's leaf for good.
+test "a stray goes to the workload's own half where there is one" {
+    provide { std.sys.Host } {
+        let root: str = netd.testing.scratch("cgroup-halves")
+        std.sys.Fs.make_dir_all("$root/workload/own")?
+        assert home_of("$root/workload") == "$root/workload"
+        netd.files.put("$root/workload/own/cgroup.procs", "")?
+        assert home_of("$root/workload") == "$root/workload/own"
+        std.sys.Fs.remove_tree(root)?
+    }
 }
 
 // A leaf of plain files: what is moved is written where a cgroup would take it.
@@ -72,7 +85,7 @@ test "a stray is moved out and node is moved back in" {
         // This very process stands for netd, and for a Node that `/proc` says is somewhere else.
         netd.files.put("$root/daemon/cgroup.procs", "$own\n4194999\n")?
         netd.files.put("$root/workload/cgroup.procs", "")?
-        let leaves: Leaves = Leaves { daemon_path: "/nowhere/daemon", daemon: "$root/daemon", workload: "$root/workload", container: root.clone() }
+        let leaves: Leaves = Leaves { daemon_path: "/nowhere/daemon", daemon: "$root/daemon", workload: "$root/workload", home: "$root/workload", container: root.clone() }
         let govern: Govern = Govern.new(.Some(leaves), own)
         govern.look(.None)
         assert std.sys.Fs.read_text("$root/workload/cgroup.procs")? == "4194999"

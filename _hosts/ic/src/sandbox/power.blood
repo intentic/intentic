@@ -148,7 +148,10 @@ pub fn carry_out(move ready: Ready, power: Power, by: By) needs { ic.Device } fa
     let powered = try power_all(power, container, sidecar)
     // Its egress rules, before anyone is told it is up: a fenced sandbox whose rules cannot go in is stopped again
     // there, with the reason.
-    if powered.is_ok() && !(power is .Stop) { ic.sandbox.egress.after_start(on) }
+    if powered.is_ok() && !(power is .Stop) {
+        ic.sandbox.egress.after_start(on)
+        ic.sandbox.file_watches.after_start()
+    }
     if from_stop { ic.sandbox.ledger.note_at(container, asked_at, ic.sandbox.ledger.START, by is .Keeper) }
     powered?
     rest(on, if power is .Stop { .Held } else { .Awake })

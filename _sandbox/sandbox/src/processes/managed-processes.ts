@@ -13,6 +13,8 @@ import { sessionPanePids } from "../terminal/ending/session-kill.js";
 import { isNoTmuxServer } from "../terminal/tmux-server.js";
 import { withSavedPanels } from "./panel-records.js";
 import { applyWorkload, type WorkloadClass } from "../workload/workload-class.js";
+import { tmuxOn } from "../terminal/servers/tmux-servers.js";
+import { tmuxListing } from "../terminal/tmux-watch.js";
 
 export interface ProcessSpec {
     // User-started panels return at boot until explicitly stopped (panel-records.ts).
@@ -170,17 +172,17 @@ const defaultRunner: ProcessRunner = {
 // restart' holds. `exempt` spares a session the boot chain re-adopted instead of truncating.
 export const killStaleManagedSessions = async (exempt: readonly string[] = []): Promise<void> => {
     try {
-        const { stdout } = await forkedExec("tmux", ["list-sessions", "-F", "#{session_name}"]);
-        const stale = stdout
-            .split("\n")
-            .filter(
-                (name) =>
-                    (name.startsWith(PANEL_SESSION_PREFIX) || name.startsWith(AGENT_SESSION_PREFIX) || name.startsWith(JOB_SESSION_PREFIX)) &&
-                    !exempt.includes(name),
-            );
-        await Promise.all(stale.map((name) => forkedExec("tmux", ["kill-session", "-t", `=${name}`]).catch(() => undefined)));
+        const { panes } = await tmuxListing.fresh();
+        const stale = new Map(
+            panes.flatMap(({ session, on }) =>
+                [PANEL_SESSION_PREFIX, AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX].some((prefix) => session.startsWith(prefix)) && !exempt.includes(session)
+                    ? [[session, on] as const]
+                    : [],
+            ),
+        );
+        await Promise.all([...stale].map(([name, on]) => tmuxOn(on, ["kill-session", "-t", `=${name}`]).catch(() => undefined)));
     } catch {
-        // no tmux server ⇒ nothing stale
+        // a server that would not be listed says of nothing that it is stale
     }
 };
 

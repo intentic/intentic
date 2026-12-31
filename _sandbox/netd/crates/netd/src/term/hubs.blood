@@ -1,4 +1,4 @@
-/// Every session's hub, by session name: one tmux control client per session, started for its first viewer and ended with its last.
+/// Every session's hub, by the name `netd.term.feed_of` gives it: one tmux control client per session, started for its first viewer and ended with its last.
 ///
 /// The program on whose loop this runs starts the client when `join` says so, passes what it writes to `output` and `stderr`, writes
 /// `pending` to its stdin, and says with `ended` when each end of it is over. `leave` and `output` answer whether the client is to be

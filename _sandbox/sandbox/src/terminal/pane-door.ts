@@ -10,6 +10,8 @@ import { isNoTmuxTarget } from "./tmux-server.js";
 import { AGENT_GID } from "../workload/domain/agent-domain.js";
 import { DOOR_DIR } from "../workload/domain/agent-domain-view.js";
 import { agentPaneLine, type NamespaceEntryReference } from "../workload/namespace-entry.js";
+import { serverOf } from "./servers/session-server.js";
+import { type TmuxServer, tmuxOn } from "./servers/tmux-servers.js";
 
 // A DOMAIN'S BASH PANES, OPENED BY THE DAEMON. An agent in the unprivileged domain cannot reach the root tmux server, and
 // must not: that server starts panes anywhere, as root. So bin/tmux-run asks this door instead, over a socket the domain
@@ -45,8 +47,8 @@ interface PaneDoorDeps {
     // The conversation the domain's sessions are stamped with (@intentic_owner, the value tmux-run stamps in root mode).
     readonly owner: string | undefined;
     readonly logger: Pick<Logger, "warn">;
-    // One tmux invocation; stdout. Injected so a test answers for tmux without a server.
-    readonly tmux?: (args: readonly string[]) => Promise<string>;
+    // One tmux invocation on one of the daemon's servers; stdout. Injected so a test answers for tmux without a server.
+    readonly tmux?: (args: readonly string[], server: TmuxServer) => Promise<string>;
     readonly dir?: string;
     // Hands the socket to the domain's group. Injected so a test needs no root.
     readonly provision?: (socket: string) => Promise<void>;
@@ -58,7 +60,7 @@ const provisionSocket = async (socket: string): Promise<void> => {
     await chmod(socket, 0o660);
 };
 
-const runTmux = async (args: readonly string[]): Promise<string> => (await forkedExec("tmux", args, { timeout: 10_000 })).stdout;
+const runTmux = async (args: readonly string[], server: TmuxServer): Promise<string> => (await tmuxOn(server, args, { timeout: 10_000 })).stdout;
 
 // A path the domain names for its own view: absolute and clean, so it cannot smuggle a second argument or a newline into
 // the line tmux runs. Where it leads is the domain's own business: --wdns resolves it inside the domain.
@@ -87,19 +89,21 @@ const reply = (response: ServerResponse, status: number, body: string): void => 
 };
 
 export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
-    const tmux = deps.tmux ?? runTmux;
+    const tmuxAt = deps.tmux ?? runTmux;
     const dir = deps.dir ?? DOOR_DIR;
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
     const socket = join(dir, `${randomBytes(9).toString("base64url")}.sock`);
     let namespace: NamespaceEntryReference | undefined;
-    const opened = new Set<string>();
+    // The panes this door opened, each on the server its session is on: a pane's id says nothing on another.
+    const opened = new Map<string, TmuxServer>();
+    const tmuxAbout = async (pane: string, args: readonly string[]): Promise<string> => tmuxAt(args, opened.get(pane) ?? "owner");
     let inflight = 0;
 
     // The session's owner, or undefined for a session that does not exist yet.
-    const ownerOf = async (session: string): Promise<string | undefined> => {
+    const ownerOf = async (session: string, server: TmuxServer): Promise<string | undefined> => {
         try {
-            return (await tmux(["display-message", "-p", "-t", `=${session}:`, "#{@intentic_owner}"])).trim();
+            return (await tmuxAt(["display-message", "-p", "-t", `=${session}:`, "#{@intentic_owner}"], server)).trim();
         } catch (error) {
             if (isNoTmuxTarget(error)) {
                 return undefined;
@@ -118,14 +122,14 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
 
     // The windows of this door's finished commands, as tmux-run prunes them; asked after a new window exists, so the
     // session outlives its own prune. Best-effort: a window already gone is what a prune wanted.
-    const pruneFinished = async (session: string): Promise<void> => {
+    const pruneFinished = async (session: string, server: TmuxServer): Promise<void> => {
         try {
-            const listing = await tmux(["list-panes", "-s", "-t", `=${session}`, "-F", "#{pane_dead} #{window_id} #{pane_id}"]);
+            const listing = await tmuxAt(["list-panes", "-s", "-t", `=${session}`, "-F", "#{pane_dead} #{window_id} #{pane_id}"], server);
             for (const [dead, windowId, paneId] of listing.split("\n").map((row) => row.split(" "))) {
                 if (dead === "1" && windowId !== undefined && paneId !== undefined && opened.has(paneId)) {
                     opened.delete(paneId);
                     // a window already gone is what this prune wanted, and the next prune asks again for any left.
-                    await tmux(["kill-window", "-t", windowId]).catch(() => undefined);
+                    await tmuxAt(["kill-window", "-t", windowId], server).catch(() => undefined);
                 }
             }
         } catch {
@@ -141,14 +145,15 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
         if (!SESSION.test(session) || !WINDOW.test(name) || cwd === undefined || runner === undefined || !runner.endsWith("/runner")) {
             return [400, "invalid pane request"];
         }
-        const owner = await ownerOf(session);
+        const server = await serverOf(session);
+        const owner = await ownerOf(session, server);
         if (owner !== undefined && owner !== "" && owner !== deps.owner) {
             return [403, "that session belongs to another conversation"];
         }
         const line = agentPaneLine(target, cwd, "bash", [runner]);
         const window = ["-P", "-F", "#{pane_id}", "-n", name, "-c", "/", line];
-        const attach = async (): Promise<string> => tmux(["new-window", "-t", `=${session}:`, ...window, ...settle(session)]);
-        const create = async (): Promise<string> => tmux(["new-session", "-d", "-s", session, ...window, ...settle(session)]);
+        const attach = async (): Promise<string> => tmuxAt(["new-window", "-t", `=${session}:`, ...window, ...settle(session)], server);
+        const create = async (): Promise<string> => tmuxAt(["new-session", "-d", "-s", session, ...window, ...settle(session)], server);
         // Racing first commands create the session in both orders, as in tmux-run: attach, else create, else attach.
         const createOrAttach = async (): Promise<string> => {
             try {
@@ -174,14 +179,14 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
         if (!PANE.test(id)) {
             return [500, "tmux did not name the pane it opened"];
         }
-        opened.add(id);
-        void pruneFinished(session);
+        opened.set(id, server);
+        void pruneFinished(session, server);
         return [200, id];
     };
 
     const dead = async (pane: string): Promise<[number, string]> => {
         try {
-            return [200, (await tmux(["display-message", "-p", "-t", pane, "#{pane_dead}"])).trim() === "0" ? "0" : "1"];
+            return [200, (await tmuxAbout(pane, ["display-message", "-p", "-t", pane, "#{pane_dead}"])).trim() === "0" ? "0" : "1"];
         } catch {
             // A pane tmux no longer knows is as dead as one that exited: tmux-run stops waiting either way.
             return [200, "1"];
@@ -192,7 +197,7 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
     // process; ending that session ends what the command left running, as tmux-run's endpane does in root mode.
     const kill = async (pane: string): Promise<[number, string]> => {
         try {
-            const leader = (await tmux(["display-message", "-p", "-t", pane, "#{pane_pid}"])).trim();
+            const leader = (await tmuxAbout(pane, ["display-message", "-p", "-t", pane, "#{pane_pid}"])).trim();
             if (/^\d+$/u.test(leader)) {
                 // a leader that already exited has no /proc entry, and so no session left to end.
                 const children = (await readFile(`/proc/${leader}/task/${leader}/children`, "utf8").catch(() => "")).trim().split(/\s+/u).filter(Boolean);
@@ -203,7 +208,7 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
             }
         } finally {
             // a window already gone (its command ended and tmux-run pruned it) is the killed this answers.
-            await tmux(["kill-window", "-t", pane]).catch(() => undefined);
+            await tmuxAbout(pane, ["kill-window", "-t", pane]).catch(() => undefined);
             opened.delete(pane);
         }
         return [200, "killed"];
