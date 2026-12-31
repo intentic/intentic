@@ -10,7 +10,7 @@ import { COMPLETE } from "../programs/builds.js";
 import { deployStack } from "./deploy.js";
 import { DEPLOY_RECORD, readDeployRecord, STACK_STATE_DIR } from "./stack-folder.js";
 import { stackInspect } from "./stack-inspect.js";
-import { envDigestOf } from "./stack-state.js";
+import { envDigestOf, readPins } from "./stack-state.js";
 import { listStacks, stackAction, stackLogs, stacksRoot } from "./stacks.js";
 
 // Managed deploys (deploy_stack's `stacks-managed` fields) on real folders: `suites` gives this run a throwaway HOME, so
@@ -164,7 +164,7 @@ test("images mode pulls and then brings up without building; pins are laid over 
     const dir = join(stacksRoot(), "pinned");
     const file = join(dir, "compose.yaml");
     const pinsFile = join(dir, STACK_STATE_DIR, "pins.yaml");
-    const pins = { web: `ghcr.io/me/web@sha256:${  "a".repeat(64)}` };
+    const pins = { web: `ghcr.io/me/web@sha256:${"a".repeat(64)}`, worker: `sha256:${"b".repeat(64)}` };
     const { docker, calls } = fakeDocker();
 
     await deployStack(args("pinned", pushed(), { mode: "images", pins }), granted, SANDBOX, docker, fakeDeploySeams().seams);
@@ -173,7 +173,8 @@ test("images mode pulls and then brings up without building; pins are laid over 
         ["compose", "-p", "pinned", "-f", file, "-f", pinsFile, "pull"],
         ["compose", "-p", "pinned", "-f", file, "-f", pinsFile, "up", "-d", "--remove-orphans"],
     ]);
-    expect(JSON.parse(readFileSync(pinsFile, "utf8"))).toEqual({ services: { web: { image: pins.web } } });
+    expect(JSON.parse(readFileSync(pinsFile, "utf8"))).toEqual({ services: { web: { image: pins.web }, worker: { image: pins.worker, pull_policy: "never" } } });
+    expect(await readPins(pinsFile)).toEqual(pins);
 
     const later = fakeDocker();
     await deployStack(args("pinned", pushed(), { mode: "build" }), granted, SANDBOX, later.docker, fakeDeploySeams().seams);

@@ -181,8 +181,11 @@ export const stackDockerConfig = async (dir: string): Promise<string | undefined
 // ---- image pins --------------------------------------------------------------------------------------------------
 
 // The pins as a compose override, and read back out of one (an operation adds to them when it goes back). JSON is YAML, so a service name or a reference is never quoted by hand.
+// (2026-12-31) An image pinned by its id is on this computer or nowhere: no registry finds it, and `compose pull` fails the
+// whole stack over it unless the service says not to pull.
+const pinned = (image: string): { image: string; pull_policy?: "never" } => (image.startsWith("sha256:") ? { image, pull_policy: "never" } : { image });
 const pinsOverride = (pins: StackImagePins): string =>
-    `${JSON.stringify({ services: Object.fromEntries(Object.entries(pins).map(([service, image]) => [service, { image }])) }, undefined, 2)}\n`;
+    `${JSON.stringify({ services: Object.fromEntries(Object.entries(pins).map(([service, image]) => [service, pinned(image)])) }, undefined, 2)}\n`;
 
 const PinsOverrideSchema = z.object({ services: z.record(z.string(), z.object({ image: z.string() })) });
 export const readPins = async (path: string): Promise<StackImagePins | undefined> => {
