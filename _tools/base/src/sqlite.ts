@@ -15,26 +15,71 @@ export interface SqliteOptions {
     readonly pageBytes?: number;
 }
 
+// SQLite's primary result code of an error it raised; an extended code keeps it in its low byte.
+const resultCode = (error: unknown): number | undefined => {
+    const code = (error as { readonly errcode?: unknown } | null)?.errcode;
+    return typeof code === "number" ? code & 0xff : undefined;
+};
+
+// SQLITE_CORRUPT and SQLITE_NOTADB.
+const DAMAGED_CODES: readonly (number | undefined)[] = [11, 26];
+// SQLITE_IOERR, SQLITE_FULL and SQLITE_CANTOPEN.
+const REFUSED_CODES: readonly (number | undefined)[] = [10, 13, 14];
+
+/** Whether SQLite says the file itself is broken. A disk that refuses, and a lock held elsewhere, say nothing of the file. */
+export const isSqliteDamage = (error: unknown): boolean => DAMAGED_CODES.includes(resultCode(error));
+
+/** Whether the disk is what stopped SQLite: full, failing, or refusing a file. */
+export const isSqliteRefusal = (error: unknown): boolean => REFUSED_CODES.includes(resultCode(error));
+
 // WAL, so a reader never waits on a writer; NORMAL, since under WAL a crash loses no committed transaction, only power loss can.
+const opened = (path: string, options: SqliteOptions, alone: boolean): DatabaseSync => {
+    const onDisk = path !== IN_MEMORY && options.readOnly !== true;
+    const db = new DatabaseSync(path, { readOnly: options.readOnly === true });
+    try {
+        // Foreign keys are per connection and off unless asked; the timeout is set before anything below needs a lock.
+        db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+        if (alone) {
+            // Ahead of the log's first use, which is what decides where its index is kept.
+            db.exec("PRAGMA locking_mode = EXCLUSIVE;");
+        }
+        if (options.pageBytes !== undefined) {
+            // Ahead of the log's first write, which fixes it.
+            db.exec(`PRAGMA page_size = ${options.pageBytes};`);
+        }
+        if (onDisk) {
+            // The log is cut to nothing each time SQLite starts it over, rather than overwritten from the start (2026-12-26): its
+            // frames cross disk blocks, so once the kernel dropped the old log from memory every commit first read a block of it
+            // back, and on a busy disk held the sandbox daemon's one thread for up to 0.9 s.
+            db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 0;");
+        }
+        return db;
+    } catch (error) {
+        db.close();
+        throw error;
+    }
+};
+
+/**
+ * A FULL DISK STILL OPENS WHAT IS ON IT. A WAL database needs an index of its log beside it (`-shm`) before a row can be
+ * read, and the last connection to close takes that file away: a database closed in order could not be opened again while
+ * the disk was full, though every row was there. Opened by one connection alone it needs no such file, since SQLite then
+ * keeps the index in memory; its writes fail until there is room, and succeed after. Another connection waits meanwhile,
+ * so this is only for a disk that refused the ordinary way.
+ */
 export const openSqlite = (path: string, options: SqliteOptions = {}): DatabaseSync => {
-    const memory = path === IN_MEMORY;
-    if (!memory && options.readOnly !== true) {
+    const onDisk = path !== IN_MEMORY && options.readOnly !== true;
+    if (onDisk) {
         mkdirSync(dirname(path), { recursive: true });
     }
-    const db = new DatabaseSync(path, { readOnly: options.readOnly === true });
-    // Foreign keys are per connection and off unless asked; the timeout is set before anything below needs a lock.
-    db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
-    if (options.pageBytes !== undefined) {
-        // Ahead of the log's first write, which fixes it.
-        db.exec(`PRAGMA page_size = ${options.pageBytes};`);
+    try {
+        return opened(path, options, false);
+    } catch (error) {
+        if (!onDisk || !isSqliteRefusal(error)) {
+            throw error;
+        }
+        return opened(path, options, true);
     }
-    if (!memory && options.readOnly !== true) {
-        // The log is cut to nothing each time SQLite starts it over, rather than overwritten from the start (2026-12-26): its
-        // frames cross disk blocks, so once the kernel dropped the old log from memory every commit first read a block of it
-        // back, and on a busy disk held the sandbox daemon's one thread for up to 0.9 s.
-        db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 0;");
-    }
-    return db;
 };
 
 // All of `work` or none of it: an open transaction is joined, so the outermost caller's covers it.

@@ -1,6 +1,6 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { sqliteAgentsStore } from "../conversations/registry/agents-store.js";
@@ -172,4 +172,73 @@ test("a volume that refuses even a new file leaves the daemon up on a database i
     sqliteAgentsStore(db).save([conversationEntry({ id: "for-now" })]);
     expect(sqliteAgentsStore(db).any()).toBe(true);
     expect(reported(root)).toHaveLength(1);
+});
+
+const idsIn = (db: ReturnType<typeof openConversationsDb>): readonly string[] =>
+    sqliteAgentsStore(db)
+        .load()
+        .map(({ id }) => id)
+        .toSorted();
+
+// A DISK THAT REFUSES SAYS NOTHING OF THE FILE (2026-12-31). A link to nowhere standing where SQLite wants a file of its own
+// is a file the disk will not make, which is what a full disk is to it; _tools/e2e/faults fills a real one.
+const refuse = (path: string): void => symlinkSync(join(dirname(path), "no", "such", "place"), path);
+
+test("a sound database opens on a disk with no room for the file SQLite keeps beside it, and nothing is set aside", () => {
+    const root = historyRoot();
+    const path = conversationsDbPath(root);
+    populated(root, ["alpha", "beta"]);
+    refuse(`${path}-shm`);
+
+    for (const check of [false, true]) {
+        const { db, recovery } = boot(root, check);
+        expect(recovery).toBeUndefined();
+        expect(idsIn(db)).toEqual(["alpha", "beta"]);
+        sqliteAgentsStore(db).save([conversationEntry({ id: "alpha" })]);
+        db.db.close();
+    }
+    expect(readdirSync(root).filter((name) => name.includes("corrupt"))).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test("a sound database the disk will not open at all stays where it is, and the next boot reads it", () => {
+    const root = historyRoot();
+    const path = conversationsDbPath(root);
+    populated(root, ["alpha", "beta"]);
+    const before = readFileSync(path);
+    const refused = [`${path}-shm`, `${path}-wal`];
+    refused.forEach(refuse);
+
+    const { db, recovery } = boot(root);
+
+    expect(recovery).toMatchObject({ kind: "memory", reason: expect.any(String) });
+    sqliteAgentsStore(db).save([conversationEntry({ id: "for-now" })]);
+    expect(readFileSync(path)).toEqual(before);
+    expect(readdirSync(root).filter((name) => name.includes("corrupt"))).toEqual([]);
+    expect(reported(root)?.[0]?.fix).toContain("the earlier conversations are listed again");
+
+    for (const link of refused) {
+        rmSync(link);
+    }
+    const next = boot(root);
+    expect(next.recovery).toBeUndefined();
+    expect(idsIn(next.db)).toEqual(["alpha", "beta"]);
+});
+
+test("a damaged database the disk has no room to copy is left for a boot that has", () => {
+    const root = historyRoot();
+    const path = conversationsDbPath(root);
+    populated(root, ["alpha", "beta"]);
+    miscountFreePages(path);
+    const damaged = readFileSync(path);
+    // Where the copy of what still reads is made.
+    mkdirSync(`${path}.salvaged`);
+
+    expect(boot(root, true).recovery).toMatchObject({ kind: "memory" });
+    expect(readFileSync(path)).toEqual(damaged);
+
+    rmdirSync(`${path}.salvaged`);
+    const { db, recovery } = boot(root, true);
+    expect(recovery).toMatchObject({ kind: "salvaged", conversations: 2 });
+    expect(idsIn(db)).toEqual(["alpha", "beta"]);
 });

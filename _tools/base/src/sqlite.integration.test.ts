@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { IN_MEMORY, immediateTransaction, openSqlite } from "./sqlite.js";
+import { IN_MEMORY, immediateTransaction, isSqliteDamage, isSqliteRefusal, openSqlite } from "./sqlite.js";
 
 const dirs: string[] = [];
 const tempDir = (): string => {
@@ -58,6 +58,54 @@ test("openSqlite keeps an in-memory database out of WAL, and a read-only open cr
     const missing = join(tempDir(), "absent", "state.db");
     expect(() => openSqlite(missing, { readOnly: true })).toThrow();
     expect(existsSync(join(missing, ".."))).toBe(false);
+});
+
+// A link to nowhere in its place is a log's index the disk will not make, as a full one will not.
+test("a database whose log's index the disk refuses still opens, reads and writes, by one connection alone", () => {
+    const path = join(tempDir(), "state.db");
+    const before = openSqlite(path);
+    before.exec("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1)");
+    before.close();
+    symlinkSync(join(dirname(path), "no", "such", "place"), `${path}-shm`);
+
+    const db = openSqlite(path);
+    db.exec("INSERT INTO t VALUES (2)");
+    expect([pragma(db, "journal_mode"), db.prepare("SELECT n FROM t").all()]).toEqual(["wal", [{ n: 1 }, { n: 2 }]]);
+    db.close();
+
+    // The next one has the ordinary way back.
+    rmSync(`${path}-shm`);
+    const after = openSqlite(path);
+    expect([pragma(after, "locking_mode"), after.prepare("SELECT count(*) AS n FROM t").get()]).toEqual(["normal", { n: 2 }]);
+    after.close();
+});
+
+test("only what SQLite says of the file is damage: a disk that refuses and a lock held elsewhere are not", () => {
+    const thrownBy = (work: () => unknown): unknown => {
+        try {
+            return work();
+        } catch (error) {
+            return error;
+        }
+    };
+    const dir = tempDir();
+    const garbage = join(dir, "garbage.db");
+    writeFileSync(garbage, "bytes that are no database, and long enough for SQLite to read a header from them ".repeat(3));
+    const folder = join(dir, "folder.db");
+    mkdirSync(folder);
+    const locked = join(dir, "locked.db");
+    const holder = openSqlite(locked);
+    const other = openSqlite(locked);
+    other.exec("PRAGMA busy_timeout = 0");
+    holder.exec("BEGIN IMMEDIATE");
+    const said = [thrownBy(() => openSqlite(garbage)), thrownBy(() => openSqlite(folder)), thrownBy(() => other.exec("BEGIN IMMEDIATE"))];
+    expect(said.map((error) => [isSqliteDamage(error), isSqliteRefusal(error)])).toEqual([
+        [true, false],
+        [false, true],
+        [false, false],
+    ]);
+    holder.close();
+    other.close();
 });
 
 test("immediateTransaction commits its work together, and a throw rolls every statement back", () => {

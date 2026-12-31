@@ -1,7 +1,7 @@
 import { existsSync, renameSync } from "node:fs";
 import { constants, DatabaseSync } from "node:sqlite";
 import { errorMessage } from "@intentic/base/errors";
-import { IN_MEMORY, immediateTransaction, openSqlite } from "@intentic/base/sqlite";
+import { IN_MEMORY, immediateTransaction, isSqliteDamage, openSqlite } from "@intentic/base/sqlite";
 import { sqlIdentifier } from "@intentic/sandbox-run/quote";
 
 // The file of a database whose owner holds it in memory (memory-database.ts), brought level with that memory. It runs on
@@ -62,13 +62,6 @@ export const setAside = (path: string, aside: string): void => {
 
 const { SQLITE_CHANGESET_CONFLICT, SQLITE_CHANGESET_DATA, SQLITE_CHANGESET_OMIT, SQLITE_CHANGESET_REPLACE } = constants;
 
-// SQLite's primary result codes for a file that is not, or no longer, a sound database; an extended code's low byte.
-const DAMAGED_CODES: readonly number[] = [11, 26];
-const isDamage = (error: unknown): boolean => {
-    const code = (error as { readonly errcode?: unknown } | null)?.errcode;
-    return typeof code === "number" && DAMAGED_CODES.includes(code & 0xff);
-};
-
 const versionOf = (db: DatabaseSync, schema: string): number => Number(db.prepare(`PRAGMA ${schema}.user_version`).get()?.["user_version"] ?? 0);
 
 // The tables of an attached schema, each with whether its rows have a rowid, whose order is the order they came in.
@@ -127,7 +120,7 @@ export const keptFile = (path: string, superseded: () => boolean = () => false):
             return { ok: true, astray: work(file()) };
         } catch (error) {
             close();
-            return { ok: false, reason: errorMessage(error), damaged: isDamage(error) };
+            return { ok: false, reason: errorMessage(error), damaged: isSqliteDamage(error) };
         }
     };
     return {

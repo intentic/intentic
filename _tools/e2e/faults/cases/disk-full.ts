@@ -14,6 +14,7 @@ const DISK = "/faults/disk";
 const SIZE = "512m";
 const DAEMON_WITHIN_MS = 60_000;
 const CONTAINER_WITHIN_MS = 120_000;
+const CONVERSATION = "faults-on-a-full-disk-aaaa";
 
 const ONTO_ONE_DISK = `#!/bin/sh
 set -e
@@ -31,6 +32,8 @@ cd /work
 exec /usr/local/bin/docker-entrypoint.sh
 `;
 
+const holderOf = (volume: string): string => `${volume}-holder`;
+
 const smallDisk = async ({ image, run }: Bench): Promise<string> => {
     const volume = `intentic-box-${run}-disk`;
     const label = ["--label", labelOf(run)];
@@ -39,7 +42,7 @@ const smallDisk = async ({ image, run }: Bench): Promise<string> => {
         "run",
         "--detach",
         "--name",
-        `${volume}-holder`,
+        holderOf(volume),
         ...label,
         "--volume",
         `${volume}:${DISK}`,
@@ -58,6 +61,7 @@ export const diskFull = faultCase({
         serves: { expect: "files stay readable", today: "holds" },
         daemon: { expect: `a daemon killed on it is ready again within ${seconds(DAEMON_WITHIN_MS)}`, today: "holds" },
         container: { expect: `the whole container, restarted on it, is ready within ${seconds(CONTAINER_WITHIN_MS)}`, today: "holds" },
+        keeps: { expect: "the conversations are listed after it, and no file of theirs is set aside", today: "holds" },
     },
     run: async (bench) => {
         const volume = await smallDisk(bench);
@@ -69,6 +73,8 @@ export const diskFull = faultCase({
         });
         const { hand } = box;
         await readableFile(box);
+        // A turn nobody can answer (no provider is connected) still opens its conversation.
+        await hand.json({ method: "POST", path: "/agent", body: { prompt: "hello", conversationId: CONVERSATION } });
         await sleep(2_000);
         const free = async (): Promise<number> => Number((await box.exec("stat -f -c '%a' /history")).trim());
         await box.exec("cat /dev/zero > /history/filler 2> /dev/null || true");
@@ -82,10 +88,16 @@ export const diskFull = faultCase({
         const killedAt = await hand.signal((await box.daemon()).pid, "SIGKILL");
         const again = await hand.ready({ after: killedAt, timeoutMs: DAEMON_WITHIN_MS });
 
+        // As an update and a restored backup leave the conversation database: closed in order, so without the file SQLite
+        // keeps beside it, which a full disk has no room to make again.
+        await docker(["stop", "--timeout", "10", box.container]);
+        await docker(["exec", holderOf(volume), "rm", "-f", `${DISK}/history/conversations.db-shm`]);
         await box.restart();
         const whole = await box.hand.ready({ timeoutMs: CONTAINER_WITHIN_MS });
         const { startedAt } = await box.state();
         const read = await box.hand.ask({ path: FILE_READ });
+        const listed = await box.hand.ask({ path: `/agents/${CONVERSATION}` });
+        const aside = (await box.exec("ls /history | grep corrupt || true")).trim();
         const left = await free();
         if (left > 256) {
             throw new Error(`${String(left)} blocks came free on the way, so the restarts were not on a full disk`);
@@ -96,6 +108,10 @@ export const diskFull = faultCase({
             container: {
                 held: whole.ready && read.status === 200,
                 saw: whole.ready ? `${seconds(whole.at - startedAt)} after it started, its files readable` : whole.last,
+            },
+            keeps: {
+                held: listed.status === 200 && aside === "",
+                saw: `the conversation answers ${String(listed.status)}${aside === "" ? "" : `; set aside: ${aside}`}`,
             },
         };
     },

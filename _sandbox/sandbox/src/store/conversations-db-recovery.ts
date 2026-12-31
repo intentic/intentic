@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { IN_MEMORY } from "@intentic/base/sqlite";
+import { IN_MEMORY, isSqliteRefusal } from "@intentic/base/sqlite";
 import { errorMessage } from "@intentic/base/errors";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -10,6 +10,7 @@ import { conversationsRoot } from "./conversation-units.js";
 import {
     type ConversationsDb,
     conversationsDbPath,
+    ConversationsDamagedError,
     ConversationsUpgradeError,
     damageIn,
     openCheckedConversationsDb,
@@ -28,16 +29,21 @@ import { type ManifestProblem, recordStandingProblem } from "./manifest/manifest
 // setting it aside would tell the owner a healthy database was damaged and run this build without it, when the fault is
 // the build's. That boot fails instead (system/boot/boot-failure.ts): netd restarts it with backoff, the host reads
 // why, and an update on probation is put back on the version before it, which reads the file as it was.
+//
+// ONLY DAMAGE SETS A FILE ASIDE. Until 2026-12-31 any failure to open did, a full disk's included: every conversation was
+// renamed away and an empty list put in its place, which the next boot found sound. A disk that refuses says nothing of
+// what is on it, so the file stays, this run keeps its rows in memory, and the next one reads it.
 
 // What opening found and did, when the file was not simply there and sound.
 export type ConversationsDbRecovery =
     // Gone while conversation directories remained: an empty database was made in its place.
     | { readonly kind: "missing"; readonly directories: number }
-    // It failed to open or to pass the check: set aside, and what still read of it copied into a new file.
+    // It is broken, by its bytes or by the check: set aside, and what still read of it copied into a new file.
     | { readonly kind: "salvaged"; readonly aside: string; readonly reason: string; readonly conversations: number }
     // As above, with nothing that could be copied: set aside, and an empty database made in its place.
     | { readonly kind: "replaced"; readonly aside: string; readonly reason: string; readonly salvage: string }
-    // Not even a new file could be made (the volume refused the write): this run keeps its rows in memory.
+    // The volume would not let the file be opened, copied or made: this run keeps its rows in memory, and a file that is
+    // there is left as it is.
     | { readonly kind: "memory"; readonly reason: string };
 
 export interface OpenedConversationsDb {
@@ -72,23 +78,10 @@ const removeScratch = (paths: readonly string[]): void => {
     }
 };
 
-// Copies what still reads of the set-aside database into a new file at `path`, answering why it could not. Worked on a
-// scratch copy, so the set-aside bytes stay exactly as they were found. VACUUM INTO writes every table and index anew,
-// which gets past damage outside them (a miscounted free list, pages nothing uses) but not a damaged table or index
-// page, and the copy must pass the check before it takes the database's place.
-const salvage = (aside: string, path: string): string | undefined => {
-    const scratch = `${path}.salvaging`;
-    const copy = `${path}.salvaged`;
-    const leftovers = [scratch, ...SIDECARS.map((suffix) => `${scratch}${suffix}`), copy];
-    removeScratch(leftovers);
+// What SQLite can copy of the database at `scratch` into a new file, answering why it could not: the file's damage, unless
+// the disk is what stopped it, which throws.
+const copyOut = (scratch: string, copy: string): string | undefined => {
     try {
-        // allow(daemon-sync-io): as above, before anything is served.
-        copyFileSync(aside, scratch);
-        // allow(daemon-sync-io): as above, before anything is served.
-        if (existsSync(`${aside}-wal`)) {
-            // allow(daemon-sync-io): as above, before anything is served.
-            copyFileSync(`${aside}-wal`, `${scratch}-wal`);
-        }
         const source = new DatabaseSync(scratch);
         try {
             source.prepare("VACUUM INTO ?").run(copy);
@@ -96,22 +89,45 @@ const salvage = (aside: string, path: string): string | undefined => {
             source.close();
         }
         const copied = new DatabaseSync(copy);
-        let damage: string | undefined;
         try {
-            damage = damageIn(copied);
+            const damage = damageIn(copied);
+            return damage === undefined ? undefined : `the copy failed the integrity check too: ${damage}`;
         } finally {
             copied.close();
         }
-        if (damage !== undefined) {
-            return `the copy failed the integrity check too: ${damage}`;
-        }
-        // allow(daemon-sync-io): as above, before anything is served.
-        renameSync(copy, path);
-        return undefined;
     } catch (error) {
+        if (isSqliteRefusal(error)) {
+            throw error;
+        }
         return errorMessage(error);
+    }
+};
+
+// Copies what still reads of the damaged database at `path` into a new file at `copy`, answering why it could not. Worked
+// on a scratch copy, so the damaged bytes stay exactly as they were found, and before they are set aside: a disk with no
+// room for the copy throws, with the file where it was for a boot that has some. VACUUM INTO writes every table and index
+// anew, which gets past damage outside them (a miscounted free list, pages nothing uses) but not a damaged table or index
+// page, and the copy must pass the check before it takes the database's place.
+const salvage = (path: string, copy: string): string | undefined => {
+    const scratch = `${path}.salvaging`;
+    const working = [scratch, ...SIDECARS.map((suffix) => `${scratch}${suffix}`)];
+    removeScratch([...working, copy]);
+    let failed: string | undefined;
+    try {
+        // allow(daemon-sync-io): as above, before anything is served.
+        copyFileSync(path, scratch);
+        // allow(daemon-sync-io): as above, before anything is served.
+        if (existsSync(`${path}-wal`)) {
+            // allow(daemon-sync-io): as above, before anything is served.
+            copyFileSync(`${path}-wal`, `${scratch}-wal`);
+        }
+        failed = copyOut(scratch, copy);
+        return failed;
+    } catch (error) {
+        failed = errorMessage(error);
+        throw error;
     } finally {
-        removeScratch(leftovers);
+        removeScratch(failed === undefined ? working : [...working, copy]);
     }
 };
 
@@ -134,14 +150,19 @@ const openOnDisk = (path: string, historyRoot: string, check: boolean, now: () =
     try {
         return { db: openCheckedConversationsDb(path, check), recovery: undefined };
     } catch (error) {
-        if (error instanceof ConversationsUpgradeError) {
+        if (!(error instanceof ConversationsDamagedError)) {
             throw error;
         }
         reason = errorMessage(error);
     }
+    const copy = `${path}.salvaged`;
+    const failed = salvage(path, copy);
     const aside = `${path}.corrupt-${String(now())}`;
     setAside(path, aside);
-    const failed = salvage(aside, path);
+    if (failed === undefined) {
+        // allow(daemon-sync-io): as above, before anything is served.
+        renameSync(copy, path);
+    }
     const db = openConversationsDb(path);
     return {
         db,
@@ -179,8 +200,8 @@ const problemOf = (recovery: ConversationsDbRecovery): ManifestProblem => {
             return {
                 kind: "unreadable",
                 reason: "io",
-                detail: `It could not be opened or made again (${recovery.reason}), so this run keeps its conversations in memory and loses them when it stops.`,
-                fix: "Make sure the sandbox's history volume is writable and has room, then restart the sandbox.",
+                detail: `The disk would not let it be opened (${recovery.reason}), so this run keeps its conversations in memory and loses them when it stops.`,
+                fix: "Nothing was changed on the disk. Make sure the sandbox's history volume is writable and has room, then restart the sandbox: the earlier conversations are listed again.",
             };
     }
 };

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { errorMessage } from "@intentic/base/errors";
-import { IN_MEMORY, immediateTransaction, openSqlite } from "@intentic/base/sqlite";
+import { IN_MEMORY, immediateTransaction, isSqliteDamage, openSqlite } from "@intentic/base/sqlite";
 import { headerSchemaVersion, migrateSqlite, type SqliteStep, targetVersion } from "./evolution/sqlite-migrations.js";
 import { defineStep } from "./evolution/state-steps.js";
 import { loadImage } from "./memory/kept-file.js";
@@ -281,36 +281,74 @@ export class ConversationsUpgradeError extends Error {
     }
 }
 
-// What the quick check says of a database something already failed on; a check that cannot run is damage too.
-const damageAfterFailure = (db: DatabaseSync): string | undefined => {
+// Thrown for a file that is itself broken, as its bytes or SQLite's own check say: the one failure it may be set aside for.
+export class ConversationsDamagedError extends Error {
+    constructor(reason: string, cause?: unknown) {
+        super(reason, { cause });
+        this.name = "ConversationsDamagedError";
+    }
+}
+
+const asDamage = (error: unknown): unknown => (isSqliteDamage(error) ? new ConversationsDamagedError(errorMessage(error), error) : error);
+
+// Why an open database could not be brought to this build's schema: the file, if the check finds it broken, else the
+// upgrade. A check that could not be made for the disk's sake says neither, and its own error stands.
+const upgradeFailure = (db: DatabaseSync, error: unknown): unknown => {
     try {
-        return damageIn(db);
+        return damageIn(db) === undefined ? new ConversationsUpgradeError(error) : new ConversationsDamagedError(errorMessage(error), error);
+    } catch (unchecked) {
+        return asDamage(unchecked);
+    }
+};
+
+const throwDamage = (db: DatabaseSync, check: boolean): void => {
+    const damage = check ? damageIn(db) : undefined;
+    if (damage !== undefined) {
+        throw new ConversationsDamagedError(`the integrity check found damage: ${damage}`);
+    }
+};
+
+// Reads the file without a write, the quick check over it when `check` asks, and throws for one that is broken: the last
+// connection that may write folds the log into the file as it closes and deletes it, and what is set aside is to be as it
+// was found. Answers whether it could be read, which a disk with no room for the log's index does not allow.
+const looked = (path: string, check: boolean): boolean => {
+    let db: DatabaseSync | undefined;
+    try {
+        db = openSqlite(path, { readOnly: true });
+        db.prepare("SELECT count(*) FROM sqlite_schema").get();
+        throwDamage(db, check);
+        return true;
     } catch (error) {
-        return errorMessage(error);
+        const told = asDamage(error);
+        if (told instanceof ConversationsDamagedError) {
+            throw told;
+        }
+        return false;
+    } finally {
+        db?.close();
     }
 };
 
 // Opens the file, runs the quick check over it first when `check` asks, and brings it to this build's schema; throws
-// when any of that fails, having closed what it opened. A failure to open, or damage the check finds, is the file's,
-// and the caller sets the file aside (conversations-db-recovery.ts). A failure past the open over a file the check then
-// calls sound is the upgrade's: ConversationsUpgradeError.
+// when any of that fails, having closed what it opened. ConversationsDamagedError is the file's fault, and the caller
+// sets it aside (conversations-db-recovery.ts); ConversationsUpgradeError is this build's, over a file the check calls
+// sound. Anything else is the disk's or a lock's, and says nothing against the file.
 export const openCheckedConversationsDb = (path: string, check: boolean): ConversationsDb => {
-    const db = openSqlite(path);
+    const read = looked(path, check);
+    let db: DatabaseSync | undefined;
     try {
-        const damage = check ? damageIn(db) : undefined;
-        if (damage !== undefined) {
-            throw new Error(`the integrity check found damage: ${damage}`);
-        }
+        db = openSqlite(path);
+        throwDamage(db, check && !read);
     } catch (error) {
-        db.close();
-        throw error;
+        db?.close();
+        throw asDamage(error);
     }
     try {
         return conversationsDbOver(db, path);
     } catch (error) {
-        const damage = damageAfterFailure(db);
+        const failure = upgradeFailure(db, error);
         db.close();
-        throw damage === undefined ? new ConversationsUpgradeError(error) : error;
+        throw failure;
     }
 };
 
