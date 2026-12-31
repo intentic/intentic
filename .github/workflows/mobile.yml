@@ -107,7 +107,11 @@ jobs:
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
-          java-version: "17"
+          # The last is JAVA_HOME, which the app is built with, as mobile-release.yml builds it. 21 runs the recovery
+          # key's proof below, as Robolectric's Android 16 needs it.
+          java-version: |
+            21
+            17
       # The licences are fed from a process substitution, not `yes |`: under pipefail that pipe dies 141 the moment
       # sdkmanager stops reading (_tools/scripts/ci/mobile-android-sdk.sh learned it first).
       - name: Rust for the emulator's core, and the NDK
@@ -180,7 +184,7 @@ jobs:
       # What only Android's own views can prove, on Robolectric's Android 16 (src/proofs): a recovery key's screen reaches
       # the person and TalkBack, and no screenshot, agent, other service, intent, log, notification or clipboard.
       - name: The recovery key's screen is sealed
-        run: bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testDirectDebugUnitTest -Pintentic.proofs
+        run: JAVA_HOME="$JAVA_HOME_21_X64" bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testDirectDebugUnitTest -Pintentic.proofs
       - uses: ./.github/actions/upload-artifact-retry
         with:
           name: android-validation-apk
