@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.110.0. Feature-detect the optional members.
+            use. The current API is 2.111.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -360,6 +360,13 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 </td>
             </tr>
             <tr><td><code>fillDiff(<wbr>payload)</code></td><td>Fills a pending diff, only while its tab is still open and unchanged.</td></tr>
+            <tr>
+                <td><code>showChanges(<wbr>changes)</code></td>
+                <td>
+                    Shows a set of changed files over your view, the list beside the editor's diff viewer. You give the <code>files</code>{" "}
+                    and a <code>read(file)</code> that answers one file's two sides when it is looked at. Since 2.111.0.
+                </td>
+            </tr>
         </tbody>
     </table>
     <p>
@@ -1315,7 +1322,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.110.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.111.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

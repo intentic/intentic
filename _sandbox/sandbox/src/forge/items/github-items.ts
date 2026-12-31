@@ -4,7 +4,8 @@ import { z } from "zod";
 import { opt } from "../../opt.js";
 import { type FetchFn, githubHeaders, json, posted } from "../http.js";
 import type { ForgeProject } from "../projects.js";
-import { refusalOf, throwOn } from "../refusals.js";
+import { CiRefused, refusalOf, throwOn } from "../refusals.js";
+import { fileDiff, fileSide } from "./file-sides.js";
 import { githubAlerts, switchOnGithubAlerts } from "./github-alerts.js";
 import { whileStill } from "./github-still.js";
 import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
@@ -166,8 +167,9 @@ const CommentSchema = z.object({
     html_url: z.string().optional(),
 });
 const IssueSchema = z.object({ state: z.string(), body: z.string().nullable().optional() });
-const PullSchema = z.object({ state: z.string(), merged: z.boolean().optional(), body: z.string().nullable().optional(), changed_files: z.number().optional(), additions: z.number().optional(), deletions: z.number().optional() });
-const FileSchema = z.object({ filename: z.string(), additions: z.number(), deletions: z.number(), status: z.string().optional() });
+const PullSchema = z.object({ state: z.string(), merged: z.boolean().optional(), body: z.string().nullable().optional(), changed_files: z.number().optional(), additions: z.number().optional(), deletions: z.number().optional(), base: z.object({ sha: z.string() }).optional(), head: z.object({ sha: z.string() }).optional() });
+const FileSchema = z.object({ filename: z.string(), previous_filename: z.string().optional(), additions: z.number(), deletions: z.number(), status: z.string().optional(), patch: z.string().optional() });
+const ComparisonSchema = z.object({ merge_base_commit: z.object({ sha: z.string() }) });
 const RepositorySchema = z.object({ allow_merge_commit: z.boolean().optional(), allow_squash_merge: z.boolean().optional(), allow_rebase_merge: z.boolean().optional() });
 const MergeAnswerSchema = z.object({ sha: z.string().optional(), merged: z.boolean().optional(), message: z.string().optional() });
 
@@ -195,6 +197,31 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
     const send = async (project: ForgeProject, method: "POST" | "PATCH", path: string, body: Record<string, string>, what: string): Promise<void> => {
         await throwOn(await fetchFn(rest(project, path), { ...posted(githubHeaders(project.account.token), body), method }), what);
     };
+    const filesOf = (project: ForgeProject, number: number) => get(project, `/pulls/${number}/files?per_page=${ITEMS_READ}`, z.array(FileSchema), "GitHub's changed files");
+    // The two commits a pull request's changes run between: where its branch left the base, which moves on without it, and
+    // its head. A second page of the comparison carries that commit without the changes themselves. A comparison GitHub
+    // refuses (a base that is gone) leaves the list of files without their diffs, never the item unread.
+    const spanOf = async (project: ForgeProject, { base, head }: z.infer<typeof PullSchema>): Promise<Pick<ForgeDiffStat, "from" | "to">> => {
+        if (base === undefined || head === undefined) {
+            return {};
+        }
+        try {
+            const { merge_base_commit: left } = await get(project, `/compare/${base.sha}...${head.sha}?per_page=1&page=2`, ComparisonSchema, "GitHub's comparison");
+            return { from: left.sha, to: head.sha };
+        } catch (error) {
+            if (error instanceof CiRefused) {
+                return {};
+            }
+            throw error;
+        }
+    };
+    const sideAt = async (project: ForgeProject, sha: string, path: string) =>
+        fileSide(
+            await fetchFn(rest(project, `/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`), {
+                headers: { ...githubHeaders(project.account.token), Accept: "application/vnd.github.raw+json" },
+            }),
+            "GitHub's copy of the file",
+        );
     // What is open, in one query.
     const queried = async (project: ForgeProject): Promise<ForgeItemsResponse> => {
         const [owner = "", name = ""] = project.project.split("/");
@@ -228,15 +255,22 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
                 const issue = await get(project, `/issues/${number}`, IssueSchema, "GitHub's issue");
                 return { state: issue.state === "open" ? "open" : "closed", body: issue.body ?? "", comments };
             }
-            const pull = await get(project, `/pulls/${number}`, PullSchema, "GitHub's pull request");
-            const files = await get(project, `/pulls/${number}/files?per_page=${ITEMS_READ}`, z.array(FileSchema), "GitHub's changed files");
+            const [pull, files] = await Promise.all([get(project, `/pulls/${number}`, PullSchema, "GitHub's pull request"), filesOf(project, number)]);
             const diff: ForgeDiffStat = {
                 files: pull.changed_files ?? files.length,
                 additions: pull.additions ?? files.reduce((sum, file) => sum + file.additions, 0),
                 deletions: pull.deletions ?? files.reduce((sum, file) => sum + file.deletions, 0),
-                changed: files.map((file) => ({ path: file.filename, additions: file.additions, deletions: file.deletions, ...opt("status", file.status) })),
+                changed: files.map((file) => ({ path: file.filename, additions: file.additions, deletions: file.deletions, ...opt("status", file.status), ...opt("was", file.previous_filename) })),
+                ...(await spanOf(project, pull)),
             };
             return { state: pull.merged === true ? "merged" : pull.state === "open" ? "open" : "closed", body: pull.body ?? "", comments, diff };
+        },
+        file: async (project, { number, path, was, status, from, to }) => {
+            const [before, after] = await Promise.all([
+                status === "added" ? undefined : sideAt(project, from, was ?? path),
+                status === "removed" ? undefined : sideAt(project, to, path),
+            ]);
+            return fileDiff(before, after, async () => (await filesOf(project, number)).find((file) => file.filename === path)?.patch);
         },
         alerts: (project) => githubAlerts(fetchFn, project),
         alertsOn: (project) => switchOnGithubAlerts(fetchFn, project),

@@ -43,6 +43,7 @@ import { embedded } from "../app/environments/nativeApp";
 import { sandboxKey } from "../app/storage/activeSandbox";
 import { rpcKey } from "../lib/queryKeys";
 import { useSandbox } from "../client/sandbox/useSandbox";
+import { shownChanges } from "../models/workspace/changes/shownChanges";
 import { useWorkspaceTabs } from "../models/workspace/tabs/useWorkspaceTabs";
 import { diffTabId } from "../models/workspace/tabs/workspaceTabs";
 import { documentProvider, registerDocumentProvider } from "../workbench/views/documentRegistry";
@@ -422,6 +423,10 @@ export const createExtensionApi = (
             },
             // No navigation or focus change on either device: filling a tab is not a gesture the user made.
             fillDiff: (payload) => useWorkspaceTabs().fillDiff(payload),
+            // The shell draws it over whatever page asked (ShownChangesHost), on either device.
+            showChanges: (changes) => {
+                shownChanges.value = changes;
+            },
             // Through this extension's gated client, so the manifest grant still applies and the answer arrives parsed.
             file: async (path) => {
                 try {

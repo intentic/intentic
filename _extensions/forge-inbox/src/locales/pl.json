@@ -146,7 +146,9 @@
         "couldNotRead": "Nie udało się odczytać z {host}: {message}",
         "changes": "{count} zmieniony plik | {count} zmienione pliki | {count} zmienionych plików",
         "moreFiles": "i {count} więcej",
-        "description": "Opis",
+        "showAll": "Pokaż całość",
+        "showLess": "Pokaż mniej",
+        "picture": "Obraz",
         "noDescription": "Brak opisu.",
         "comments": "{count} komentarz | {count} komentarze | {count} komentarzy",
         "deleted": "usunięte konto"

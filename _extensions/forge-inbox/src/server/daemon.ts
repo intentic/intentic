@@ -16,6 +16,8 @@ export type ForgeItems = Answer<"items">;
 export type ForgeIssue = ForgeItems["issues"][number];
 export type ForgePull = ForgeItems["pulls"][number];
 export type ForgeItem = Answer<"item">;
+export type ForgeFile = Answer<"file">;
+export type FileRef = Parameters<Forge["file"]>[0];
 export type ItemRef = Parameters<Forge["item"]>[0];
 
 /** An issue or a pull request as the forge's item routes name it. A batch of alerts is neither: no press or wake that
@@ -39,6 +41,7 @@ export interface ForgeDaemon {
     readonly repos: () => Promise<readonly ForgeRepo[]>;
     readonly items: (repo: string) => Promise<ForgeItems>;
     readonly item: (ref: ItemRef) => Promise<ForgeItem>;
+    readonly file: (ref: FileRef) => Promise<ForgeFile>;
     // A repository's open security alerts, and which of GitHub's lists are switched off for it.
     readonly alerts: (repo: string) => Promise<{ readonly alerts: readonly Alert[]; readonly off?: AlertKind[] | undefined }>;
     // Has GitHub watch a repository's dependencies.
@@ -58,6 +61,7 @@ export const daemonOf = ({ rpc }: Pick<ExtensionServerApi["daemon"], "rpc">): Fo
     repos: async () => (await rpc.forge.repos()).repos,
     items: (repo) => rpc.forge.items({ repo }),
     item: (ref) => rpc.forge.item(ref),
+    file: (ref) => rpc.forge.file(ref),
     alerts: (repo) => rpc.forge.alerts({ repo }),
     alertsOn: async (repo) => {
         await rpc.forge.alertsOn({ repo });

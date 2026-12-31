@@ -30,7 +30,7 @@ const hunkBody = (stdout: string): string | undefined => {
 
 // Cuts to the budget at a region boundary, or at a line when a single region (an add/delete) exceeds it; `more` flags
 // either cut.
-const clip = (body: string): { readonly patch: string; readonly more: boolean } => {
+export const clipPatch = (body: string): { readonly patch: string; readonly more: boolean } => {
     if (Buffer.byteLength(body, "utf8") <= MAX_PATCH_BYTES) {
         return { patch: body, more: false };
     }
@@ -63,7 +63,7 @@ interface PartialDiffResult {
 // from `head`, a line-trimmed prefix (`whole` says if it reached the end).
 export const additionPatch = (head: string, whole: boolean): { readonly patch: string; readonly more: boolean } => {
     const rows = (head.endsWith("\n") ? head.slice(0, -1) : head).split("\n");
-    const cut = clip(`@@ -0,0 +1,${rows.length} @@\n${rows.map((line) => `+${line}`).join("\n")}`);
+    const cut = clipPatch(`@@ -0,0 +1,${rows.length} @@\n${rows.map((line) => `+${line}`).join("\n")}`);
     return { patch: cut.patch, more: cut.more || !whole };
 };
 
@@ -85,6 +85,6 @@ export const partialDiff = async (
     if (body === undefined) {
         return { binary: BINARY_LINE.test(stdout), partial: bytes };
     }
-    const { patch, more } = clip(body);
+    const { patch, more } = clipPatch(body);
     return { binary: false, partial: { ...bytes, patch, ...opt("more", more || undefined) } };
 };

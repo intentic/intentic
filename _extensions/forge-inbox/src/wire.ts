@@ -194,8 +194,12 @@ const DiffStatSchema = z.object({
     files: z.number(),
     additions: z.number(),
     deletions: z.number(),
-    changed: z.array(z.object({ path: z.string(), additions: z.number(), deletions: z.number(), status: z.string().optional() })),
+    changed: z.array(z.object({ path: z.string(), additions: z.number(), deletions: z.number(), status: z.string().optional(), was: z.string().optional() })),
+    // The commits the changes run between, which each file's two sides are read at; absent when the forge would not say.
+    from: z.string().optional(),
+    to: z.string().optional(),
 });
+export type DiffStat = z.infer<typeof DiffStatSchema>;
 
 export const DetailSchema = z.object({
     body: z.string(),
@@ -239,5 +243,7 @@ export const routes = {
     refresh: `/refresh`,
     scanners: (verb: ScannersVerb) => `/scanners/${verb}`,
     detail: (id: string) => `/items/${encodeURIComponent(id)}/detail`,
+    // One file a pull request changes, before and after, by its path in the detail's `changed`.
+    file: (id: string, path: string) => `/items/${encodeURIComponent(id)}/file?${new URLSearchParams({ path }).toString()}`,
     item: (id: string, verb: ItemAction) => `/items/${encodeURIComponent(id)}/${verb}`,
 } as const;

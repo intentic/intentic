@@ -3,7 +3,7 @@ import type { page as appPages, PageLink } from "@intentic/sandbox-contract/app-
 import type { InferClientInputs } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { Component, ComputedRef, MaybeRefOrGetter, Ref } from "vue";
-import type { DiffPayload } from "./diff.js";
+import type { DiffPayload, ShownChanges } from "./diff.js";
 import type { Disposable } from "./disposable.js";
 import type { CapabilityFacts, RepoFacts } from "./facts.js";
 import type { Loaded } from "./loaded.js";
@@ -441,6 +441,9 @@ export interface IntenticApi {
         openDiff(payload: DiffPayload): void;
         // Fills a pending diff only if its tab is still open and unchanged.
         fillDiff(payload: DiffPayload): void;
+        // Shows a set of changed files over the page, the list beside the app's diff viewer, and leaves the page as it was
+        // when it is put away. `openDiff` opens one file, in the editor area.
+        showChanges(changes: ShownChanges): void;
         // Reads and writes workspace files without the encoding boilerplate. Gated exactly as
         // `sandbox.request`/`sandbox.json`: the manifest grant is unchanged.
         // The file's text, or undefined when it doesn't exist — a valid first state, not a thrown error.

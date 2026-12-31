@@ -459,4 +459,8 @@
 // (`ExtensionProcessModule` in the runtime). A connector's gateway then costs a few megabytes where a process cost seventy.
 // Additive: `command` stays required, and an older host, or one that cannot run the module, runs it as before, so it needs
 // no higher `engines.intentic` floor. The recorded surface grows the manifest schema.
-export const extensionApiVersion = "2.110.0";
+// 2.111.0 (2026-12-31) lets a view show what changed without leaving it: `api.workspace.showChanges(changes)` opens a set
+// of files over the page, their list beside the app's own diff viewer, each file read as it is looked at (`ShownChanges`,
+// `ShownChange`). `openDiff` still opens one file as a tab of the editor area. Additive: an extension that calls it raises
+// its `engines.intentic` floor to here. The recorded surface grows `workspaceApi`.
+export const extensionApiVersion = "2.111.0";

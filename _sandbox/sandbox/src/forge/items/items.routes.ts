@@ -68,6 +68,7 @@ export const createForgeRoutes = (services: Services, fetchFn: FetchFn = fetch) 
         })),
         items: i.items.handler(({ input }) => onRepo(input.repo, (client, project) => client.list(project))),
         item: i.item.handler(({ input }) => onRepo(input.repo, (client, project) => client.read(project, input.kind, input.number))),
+        file: i.file.handler(({ input: { repo, ...ask } }) => onRepo(repo, (client, project) => client.file(project, ask))),
         alerts: i.alerts.handler(({ input }) => onRepo(input.repo, async (client, project) => (await client.alerts?.(project)) ?? { alerts: [] })),
         alertsOn: i.alertsOn.handler(async ({ input }) => {
             await onRepo(input.repo, async (client, project) => {

@@ -1,6 +1,7 @@
 import type { RawContext } from "@intentic/contract-serve";
 import { json } from "../../transport";
 import { putCard, workCard } from "../board/workCards";
+import { fileSides } from "./forge-inbox.files";
 import { API, type DemoItem, seed, WEB } from "./forge-inbox.items";
 
 // The forge-inbox extension's backend namespace (its src/server/routes.ts): the open issues and pull requests of
@@ -29,11 +30,12 @@ interface DemoDetail {
         readonly files: number;
         readonly additions: number;
         readonly deletions: number;
-        readonly changed: readonly { readonly path: string; readonly additions: number; readonly deletions: number; readonly status?: string }[];
+        readonly changed: readonly { readonly path: string; readonly additions: number; readonly deletions: number; readonly status?: string; readonly was?: string }[];
     };
 }
 
-// What opens under a row. Every word not Ada's is somebody else's: the view shows it as plain text.
+// What opens under a row, as markdown. Every word not Ada's is somebody else's: the view draws it with nothing of its own
+// look, and a stranger's picture as a link.
 const issueDetails = (now: number) =>
     ({
         [`api:issue:88`]: {
@@ -48,7 +50,23 @@ const issueDetails = (now: number) =>
             comments: [{ author: `ada-lovelace`, own: true, body: `Fixed on main, ships with 2.4.`, createdAt: now - 1 * DAY }],
         },
         [`web:issue:212`]: {
-            body: `Steps: add one item, apply WELCOME100, remove the item. The total reads "NaN zł" and Pay stays enabled.`,
+            body: `### Steps to reproduce
+
+1. Add **one** item to the cart
+2. Apply \`WELCOME100\`
+3. Remove the item
+
+The total reads \`NaN zł\` and **Pay** stays enabled.
+
+![The checkout with a NaN total](https://user-images.example.com/212/checkout-nan.png)
+
+| Browser | Total |
+| --- | --- |
+| Firefox 133 | NaN |
+| Chrome 131 | NaN |
+| Safari 17 | 0,00 zł |
+
+See [the coupon rules](../blob/main/docs/coupons.md).`,
             comments: [
                 {
                     author: `mkowalski`,
@@ -99,7 +117,38 @@ const issueDetails = (now: number) =>
 const webPullDetails = (now: number) =>
     ({
         [`web:pull:219`]: {
-            body: `Bumps vite from 6.2.4 to 6.3.1.\n\nRelease notes: the dev server now rejects requests whose Host header is not listed in server.allowedHosts.`,
+            body: `Bumps [vite](https://github.com/vitejs/vite) from 6.2.4 to 6.3.1.
+
+<details open>
+<summary>Release notes</summary>
+
+#### 6.3.1
+
+- **server**: requests whose \`Host\` header is not listed in \`server.allowedHosts\` are now rejected
+- **css**: \`@import\` with a layer keeps its order
+- **build**: assets over 4 kB are no longer inlined twice
+- **hmr**: a file saved twice within one tick is sent once
+
+#### 6.3.0
+
+- **config**: \`builder.sharedConfigBuild\` is stable
+- **ssr**: externalised packages keep their conditions
+- **deps**: rollup 4.34, esbuild 0.25
+- **preview**: \`--host\` prints every address
+
+#### 6.2.5
+
+- **server**: a query after \`?raw\` no longer reads past the root
+- **optimizer**: a lockfile change invalidates the cache
+
+</details>
+
+---
+
+You can trigger Dependabot actions by commenting on this PR:
+
+- \`@dependabot rebase\` will rebase this PR
+- \`@dependabot ignore this major version\` will close this PR and stop Dependabot creating any more for this major version`,
             comments: [
                 {
                     author: `dependabot[bot]`,
@@ -148,7 +197,18 @@ const webPullDetails = (now: number) =>
             },
         },
         [`web:pull:215`]: {
-            body: `Waits for the confirmation email instead of a fixed two seconds. Fixes #201.`,
+            body: `Waits for the confirmation email instead of a fixed two seconds. Fixes #201.
+
+- **before**: 1 run in 14 failed, always on \`inbox.latest\`
+- **after**: 50 runs, no flake
+
+The mail queue drains in bursts, so a fixed wait was either too short
+or a second longer than it had to be. \`inbox.waitFor\` polls for the
+address's own mail and gives up after 15 s.
+
+\`\`\`sh
+pnpm e2e signup --repeat-each 50
+\`\`\``,
             comments: [
                 {
                     author: `gracehopper`,
@@ -158,7 +218,16 @@ const webPullDetails = (now: number) =>
                     createdAt: now - 2 * HOUR,
                 },
             ],
-            diff: { files: 1, additions: 9, deletions: 4, changed: [{ path: `e2e/signup.spec.ts`, additions: 9, deletions: 4, status: `modified` }] },
+            diff: {
+                files: 3,
+                additions: 11,
+                deletions: 5,
+                changed: [
+                    { path: `e2e/signup.spec.ts`, additions: 7, deletions: 3, status: `modified` },
+                    { path: `e2e/support/inbox.ts`, additions: 4, deletions: 2, status: `renamed`, was: `e2e/inbox.ts` },
+                    { path: `e2e/__screenshots__/signup.png`, additions: 0, deletions: 0, status: `modified` },
+                ],
+            },
         },
         [`web:pull:217`]: {
             body: `Stripe Checkout behind the pricing page's Buy buttons, test keys only.`,
@@ -225,6 +294,11 @@ const detailOf = (id: string): DemoDetail => {
     const now = Date.now();
     details ??= { ...issueDetails(now), ...webPullDetails(now), ...apiPullDetails(now) };
     return details[id] ?? { body: ``, comments: [] };
+};
+// The commits a pull request's changes run between, which the view needs to open any of their files.
+const answered = (id: string) => {
+    const { diff, ...rest } = detailOf(id);
+    return diff === undefined ? rest : { ...rest, diff: { ...diff, from: `b45e000`, to: `4ead000` } };
 };
 
 const snapshot = () => {
@@ -303,7 +377,8 @@ const press = async (id: string, verb: string, context: RawContext): Promise<Res
 // the id percent-encoded as the view's `encodeURIComponent` sends it.
 const itemRoutes = Object.fromEntries(
     seed(0).flatMap(({ id }) => [
-        [`GET ${FORGE_INBOX}/items/${encodeURIComponent(id)}/detail`, () => json(detailOf(id))] as const,
+        [`GET ${FORGE_INBOX}/items/${encodeURIComponent(id)}/detail`, () => json(answered(id))] as const,
+        [`GET ${FORGE_INBOX}/items/${encodeURIComponent(id)}/file`, ({ request }: RawContext) => json(fileSides(new URL(request.url).searchParams.get(`path`) ?? ``))] as const,
         ...[`fix`, `merge`, `comment`, `close`, `reopen`].map(
             (verb) => [`POST ${FORGE_INBOX}/items/${encodeURIComponent(id)}/${verb}`, (context: RawContext) => press(id, verb, context)] as const,
         ),

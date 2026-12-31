@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, Problem, ProblemAttempt } from "@intentic/extension-api";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import { type Detail, fixBase, type FixRequest, type Item, type ScannersVerb, type Snapshot } from "../wire.js";
-import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
+import { type ForgeDaemon, type ForgeFile, type ForgeItem, itemRefOf } from "./daemon.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
 import { titleOf } from "./brief.js";
@@ -48,6 +48,8 @@ export interface Service {
     // words of whoever is blocked left out; and as the view shows it.
     readonly given: (item: Item) => Promise<ForgeItem>;
     readonly detail: (item: Item) => Promise<Detail>;
+    // One file a pull request changes, before and after; undefined for a path it does not change.
+    readonly file: (item: Item, path: string) => Promise<ForgeFile | undefined>;
     // The connected account's login on a repository's forge.
     readonly login: (repo: string) => Promise<string | undefined>;
     // A round now, answered when it ends.
@@ -324,6 +326,14 @@ export const createService = (deps: ServiceDeps): Service => {
         item: async (id) => itemIn(await deps.state.read(), await deps.daemon.roster(), id),
         given,
         detail: async (item) => detailOf(await readWhole(item), await login(item.repo)),
+        file: async (item, path) => {
+            const diff = (await readWhole(item)).diff;
+            const file = diff?.changed.find((each) => each.path === path);
+            if (file === undefined || diff?.from === undefined || diff.to === undefined) {
+                return undefined;
+            }
+            return deps.daemon.file({ repo: item.repo, number: item.number, path, was: file.was, status: file.status, from: diff.from, to: diff.to });
+        },
         login,
         refresh: () => {
             alertsAskedAt.clear();

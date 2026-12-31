@@ -139,12 +139,15 @@ export const ForgeDiffFileSchema = z.object({
     additions: z.number().int().nonnegative(),
     deletions: z.number().int().nonnegative(),
     status: z.string().optional().describe("The forge's word for what happened to it (added, modified, removed, renamed)."),
+    was: z.string().optional().describe("What it was called before the change, for one it renamed."),
 });
 export const ForgeDiffStatSchema = z.object({
     files: z.number().int().nonnegative().describe("How many files it changes."),
     additions: z.number().int().nonnegative(),
     deletions: z.number().int().nonnegative(),
     changed: z.array(ForgeDiffFileSchema).describe("Each file it changes, as far as one read lists them."),
+    from: z.string().optional().describe("The commit its branch left the base at, which its changes are counted from. Absent when the forge would not say."),
+    to: z.string().optional().describe("The commit at the head of its branch, which its changes run up to. Absent when the forge would not say."),
 });
 export type ForgeDiffStat = z.infer<typeof ForgeDiffStatSchema>;
 
@@ -155,6 +158,25 @@ export const ForgeItemResponseSchema = z.object({
     diff: ForgeDiffStatSchema.optional().describe("What a pull request changes, file by file. Absent for an issue."),
 });
 export type ForgeItemResponse = z.infer<typeof ForgeItemResponseSchema>;
+
+// A file's address inside a repository. A `..` in it would leave the repository's own part of the forge's API, which is
+// asked with the owner's token.
+const pathInRepo = z
+    .string()
+    .min(1)
+    .refine((path) => path.split("/").every((part) => part !== "" && part !== "." && part !== ".."), "a path inside the repository");
+const commitField = z.string().regex(/^[0-9a-f]{7,64}$/, "a commit's id");
+
+export const ForgeFileParamSchema = z.object({
+    repo: repoField,
+    number: numberField,
+    path: pathInRepo.describe("The file, as the pull request leaves it."),
+    was: pathInRepo.optional().describe("What it was called before, for one the pull request renames."),
+    status: z.string().optional().describe("What happened to it, as its row in `changed` says: an added file has no before, a removed one no after."),
+    from: commitField.describe("The commit the changes are counted from: `from` on the pull request's `diff`."),
+    to: commitField.describe("The commit they run up to: `to` on the pull request's `diff`."),
+});
+export type ForgeFileParam = z.infer<typeof ForgeFileParamSchema>;
 
 // A comment's or a closing note's words: GitHub refuses past 65 536 characters.
 const FORGE_COMMENT_MAX = 65_536;

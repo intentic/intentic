@@ -79,6 +79,7 @@ export const cooledItems = (client: ForgeItemsClient, fetchFn: FetchFn, listLimi
         login: (account) => cooling(fetchFn)(account, () => client.login(account)),
         list: guardOf(fetchFn, listLimit)(client.list),
         read: guard(client.read),
+        file: guard(client.file),
         ...opt("alerts", client.alerts === undefined ? undefined : guard(client.alerts)),
         ...opt("alertsOn", client.alertsOn === undefined ? undefined : guard(client.alertsOn)),
         comment: guard(client.comment),

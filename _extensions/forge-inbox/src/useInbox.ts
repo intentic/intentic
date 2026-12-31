@@ -2,6 +2,7 @@ import type { AgentLaunchCard, ViewBadge } from "@intentic/extension-api";
 import { sandboxPoll } from "@intentic/extension-api";
 import type { AgentRunBooking, AgentRunChoice } from "@intentic/extension-ui";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
+import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
@@ -83,6 +84,9 @@ export const useDetail = (item: MaybeRefOrGetter<Item>, open: MaybeRefOrGetter<b
         staleTime: POLL_MS,
     });
 };
+
+/** One file a pull request changes, before and after, as the app's viewer asks for it. */
+export const readFile = (item: Item, path: string): Promise<FileDiff> => host().backend.json<FileDiff>(routes.file(item.id, path));
 
 export function useInbox() {
     const api = host();

@@ -8,7 +8,7 @@
     "category": "work",
     "icon": "pull-request",
     "engines": {
-        "intentic": "^2.99.0"
+        "intentic": "^2.111.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -21,6 +21,7 @@
             "POST /forge/items/comment",
             "POST /forge/items/close",
             "POST /forge/items/reopen",
+            "POST /forge/pulls/file",
             "POST /forge/pulls/merge",
             "GET /ci/runs",
             "POST /agent",

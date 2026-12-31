@@ -57,3 +57,13 @@ test("a write the forge refuses comes back in its words; a merge it refuses is a
     expect(await call(routes.merge, { repo: "app", number: 9, sha: "abc", method: "merge" }, { context })).toEqual({ merged: false, message: "SHA does not match HEAD of source branch" });
     expect(asks()).toEqual(["POST /issues/3/notes", "PUT /merge_requests/9/merge"]);
 });
+
+test("a file is asked for by a path inside the repository and by commits, nothing that would reach another part of the forge", async () => {
+    const { routes, asks } = await harness({ "GET /repository/files/a.ts/raw": "words" });
+    const file = { repo: "app", number: 9, path: "a.ts", from: "f04c000", to: "4ead000" };
+    expect(await call(routes.file, file, { context })).toEqual({ before: "words", after: "words" });
+    for (const outside of [{ path: "../../user" }, { path: "/user" }, { was: "a/../../b" }, { from: "main" }, { to: "4ead000&x=1" }]) {
+        await expect(call(routes.file, { ...file, ...outside }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(asks()).toHaveLength(2);
+});

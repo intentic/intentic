@@ -20,6 +20,7 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
 import { agentAsked, agentFree, loudPress, owedOf } from "./owed";
+import PullFacts from "./PullFacts.vue";
 import { descriptionOf, handleOf, type SectionId, titleOf } from "./sections";
 import type { Item, ItemAction } from "./wire";
 
@@ -182,15 +183,22 @@ const { mobile } = useDevice();
             <Button v-else-if="press === `reopen`" :label="t(`row.reopen`)" size="small" tier="quiet" :loading="busy === item.id" :disabled="busy !== undefined" @click="emit(`write`, item, `reopen`)" />
         </template>
         <template #below>
-            <div class="flex flex-col gap-2">
-                <!-- A batch says what is wrong first; there is little else to press on one. What was written on an issue is long. -->
-                <AlertList v-if="item.alerts" :item="item" />
-                <div class="flex flex-wrap gap-2 pt-1">
-                    <Button v-for="action in presses" :key="action.id" :label="action.label" size="small" tier="boring" :disabled="action.disabled" @click="action.run($event.currentTarget as HTMLElement)">
-                        <template #icon><Icon :name="action.icon" /></template>
-                    </Button>
+            <!-- What was written and what it changes on one side; where it stands and what else can be done on the other,
+                 which a narrow pane stacks first: what was written can be long. A batch says what is wrong first; there is
+                 little else to press on one. -->
+            <div class="@container pt-1 pb-2">
+                <div :class="item.alerts ? `flex flex-col gap-2` : `flex flex-col gap-4 @3xl:flex-row @3xl:gap-8`">
+                    <AlertList v-if="item.alerts" :item="item" />
+                    <div class="flex flex-col gap-4" :class="item.alerts ? `` : `@3xl:order-last @3xl:w-1/3`">
+                        <PullFacts v-if="item.pull" :pull="item.pull" />
+                        <div class="flex flex-wrap gap-2">
+                            <Button v-for="action in presses" :key="action.id" :label="action.label" size="small" tier="boring" :disabled="action.disabled" @click="action.run($event.currentTarget as HTMLElement)">
+                                <template #icon><Icon :name="action.icon" /></template>
+                            </Button>
+                        </div>
+                    </div>
+                    <ItemEvidence v-if="item.alerts === undefined" class="@3xl:flex-1" :item="item" :open="open" :now="now" />
                 </div>
-                <ItemEvidence v-if="item.alerts === undefined" :item="item" :open="open" :now="now" />
             </div>
         </template>
     </DisclosureRow>

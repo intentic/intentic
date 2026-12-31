@@ -1,5 +1,5 @@
 {
-    "version": "2.110.0",
+    "version": "2.111.0",
     "manifestSchema": "cd3891517c58546a2c2413d1ebb6df52f6e4295238047a7c48db19339d04891e",
     "since": {
         "manifest": {
@@ -109,6 +109,7 @@
             "readJson": "2.10.0",
             "repos": "2.10.0",
             "setProject": "2.13.0",
+            "showChanges": "2.111.0",
             "write": "2.10.0"
         },
         "terminalApi": {

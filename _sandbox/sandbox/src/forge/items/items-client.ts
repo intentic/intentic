@@ -1,10 +1,12 @@
 import type {
     ForgeAlertsResponse,
+    ForgeFileParam,
     ForgeItemKind,
     ForgeItemResponse,
     ForgeItemsResponse,
     ForgeMergeResponse,
 } from "@intentic/sandbox-contract/schemas/forge";
+import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import type { GitHost } from "../../capabilities/cli/git-access.js";
 import { cooledItems } from "../forge-cooldown.js";
 import type { FetchFn } from "../http.js";
@@ -27,11 +29,15 @@ export interface MergeAsk {
     readonly method?: "merge" | "squash" | "rebase" | undefined;
 }
 
+// One file of a pull request, at the two commits its changes run between.
+export type FileAsk = Omit<ForgeFileParam, "repo">;
+
 export interface ForgeItemsClient {
     // The connected account's own login on the forge.
     readonly login: (account: GitHost) => Promise<string>;
     readonly list: (project: ForgeProject) => Promise<ForgeItemsResponse>;
     readonly read: (project: ForgeProject, kind: ForgeItemKind, number: number) => Promise<ForgeItemResponse>;
+    readonly file: (project: ForgeProject, ask: FileAsk) => Promise<FileDiff>;
     // The open security alerts, and Dependabot's switched on (github-alerts.ts); absent on GitLab, which keeps no such
     // lists here.
     readonly alerts?: (project: ForgeProject) => Promise<ForgeAlertsResponse>;

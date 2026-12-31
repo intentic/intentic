@@ -146,7 +146,9 @@
         "couldNotRead": "Couldn't read it from {host}: {message}",
         "changes": "{count} file changed | {count} files changed",
         "moreFiles": "and {count} more",
-        "description": "Description",
+        "showAll": "Show all",
+        "showLess": "Show less",
+        "picture": "Picture",
         "noDescription": "No description.",
         "comments": "{count} comment | {count} comments",
         "deleted": "a deleted account"

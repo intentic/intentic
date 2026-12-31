@@ -41,6 +41,7 @@ import { removeSandboxNeeded } from "../models/sandbox/removal/removeSandbox";
 import { conversationSettingsAsk } from "../models/fleet/presses/conversationSettings";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
 import { sendToAsk } from "../models/send-to/sendToAsk";
+import { shownChanges } from "../models/workspace/changes/shownChanges";
 import { followedSetups, newSandboxBusy, newSandboxGeneration, newSandboxShownBy, setupToTakeUp } from "../features/home/newSandbox/newSandbox";
 import { tellHomeRuns } from "../features/home/homeProcesses";
 import { useAuth } from "../client/auth/useAuth";
@@ -69,6 +70,8 @@ const NewSandboxHost = defineAsyncComponent(() => loadChunk(loadNewSandboxHost))
 const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../features/share-links/ShareLinkHost.vue`)));
 // Its one "Send to…" (models/send-to/sendToAsk.ts), likewise.
 const SendToHost = defineAsyncComponent(() => loadChunk(() => import(`../features/send-to/SendToHost.vue`)));
+// Its one set of changed files read over a page (models/workspace/changes/shownChanges.ts), likewise.
+const ShownChangesHost = defineAsyncComponent(() => loadChunk(() => import(`../features/workspace/changes/shown/ShownChangesHost.vue`)));
 // Its one dialog of a conversation's settings (models/fleet/presses/conversationSettings.ts), likewise.
 const ConversationSettingsHost = defineAsyncComponent(() => loadChunk(() => import(`../features/agents/settings/ConversationSettingsHost.vue`)));
 
@@ -191,5 +194,6 @@ tellHomeRuns();
     <NewSandboxHost v-if="newSandboxHosted" :key="newSandboxGeneration" />
     <ShareLinkHost v-if="shareLinkAsk" />
     <SendToHost v-if="sendToAsk" />
+    <ShownChangesHost v-if="shownChanges" />
     <ConversationSettingsHost v-if="conversationSettingsAsk" />
 </template>

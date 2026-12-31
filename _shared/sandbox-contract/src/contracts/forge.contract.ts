@@ -3,6 +3,7 @@ import {
     ForgeAlertsResponseSchema,
     ForgeCloseParamSchema,
     ForgeCommentParamSchema,
+    ForgeFileParamSchema,
     ForgeItemParamSchema,
     ForgeItemResponseSchema,
     ForgeItemsParamSchema,
@@ -11,6 +12,7 @@ import {
     ForgeMergeResponseSchema,
     ForgeReposResponseSchema,
 } from "../schemas/forge.js";
+import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // (2026-12-15) The issues and pull requests open on the workspace repositories' GitHub and GitLab remotes, through the
@@ -47,6 +49,16 @@ export const forgeContract = {
         })
         .input(ForgeItemParamSchema)
         .output(ForgeItemResponseSchema),
+    file: procedure
+        .route({
+            method: "POST",
+            path: "/forge/pulls/file",
+            summary: "One file a pull request changes, before and after",
+            description:
+                "The file whole as it was where the branch left its base and as the branch leaves it, asked of the forge now. A file too big to send twice comes as the forge's own patch of it, a binary one is only named so.",
+        })
+        .input(ForgeFileParamSchema)
+        .output(FileDiffSchema),
     alerts: procedure
         .route({
             method: "POST",

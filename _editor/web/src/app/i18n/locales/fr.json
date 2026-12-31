@@ -17895,6 +17895,12 @@
         }
     },
     "workspace": {
+        "shownChanges": {
+            "binary": "Ce fichier n'est pas du texte : il n'y a pas de diff à lire ici.",
+            "close": "Fermer",
+            "files": "{count} fichier | {count} fichiers",
+            "list": "Fichiers modifiés"
+        },
         "bigTextView": {
             "follow": "Suivre",
             "gone": "Ce fichier n'existe plus.",

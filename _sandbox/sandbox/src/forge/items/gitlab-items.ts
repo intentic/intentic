@@ -5,6 +5,7 @@ import { opt } from "../../opt.js";
 import { type FetchFn, gitlabHeaders, json, posted } from "../http.js";
 import type { ForgeProject } from "../projects.js";
 import { throwOn } from "../refusals.js";
+import { fileDiff, fileSide } from "./file-sides.js";
 import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
 
 // GITLAB'S ISSUES AND MERGE REQUESTS through REST: the open lists, then each open merge request once more for its head
@@ -49,7 +50,8 @@ const MergeRequestDetailSchema = z.object({
     description: z.string().nullable().optional(),
 });
 const NoteSchema = z.object({ body: z.string(), author: UserSchema, created_at: z.string(), system: z.boolean().optional(), id: z.number().optional() });
-const DiffSchema = z.object({ new_path: z.string(), diff: z.string().optional(), new_file: z.boolean().optional(), deleted_file: z.boolean().optional(), renamed_file: z.boolean().optional() });
+const RefsSchema = z.object({ base_sha: z.string().nullable(), head_sha: z.string().nullable() });
+const DiffSchema = z.object({ new_path: z.string(), old_path: z.string().optional(), diff: z.string().optional(), new_file: z.boolean().optional(), deleted_file: z.boolean().optional(), renamed_file: z.boolean().optional() });
 const ProjectSchema = z.object({ squash_option: z.string().optional() });
 const MergedSchema = z.object({ state: z.string().optional(), merge_commit_sha: z.string().nullable().optional(), squash_commit_sha: z.string().nullable().optional() });
 // GitLab says a refusal as one sentence, a list of them, or a field's list; only the first two are words to show.
@@ -200,7 +202,7 @@ const gitlabCalls = (fetchFn: FetchFn) => {
     const send = async (project: ForgeProject, method: "POST" | "PUT", path: string, body: Record<string, string | boolean>, what: string): Promise<void> => {
         await throwOn(await fetchFn(api(project, path), { ...posted(gitlabHeaders(project.account.token), body), method }), what);
     };
-    return { api, get, page, send };
+    return { api, fetched, get, page, send };
 };
 
 // Who may write to a project. A token GitLab does not tell leaves the board without that word, never without its items.
@@ -223,7 +225,7 @@ const writersReader = (fetchFn: FetchFn, get: ReturnType<typeof gitlabCalls>["ge
 };
 
 export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
-    const { api, get, page, send } = gitlabCalls(fetchFn);
+    const { api, fetched, get, page, send } = gitlabCalls(fetchFn);
     const kindPath = (kind: "issue" | "pull", number: number): string => `/${kind === "issue" ? "issues" : "merge_requests"}/${number}`;
     const writersOf = writersReader(fetchFn, get);
     const notes = async (project: ForgeProject, kind: "issue" | "pull", number: number, web: string): Promise<ForgeComment[]> => {
@@ -233,6 +235,9 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
         ]);
         return read.filter((note) => note.system !== true).map((note) => noteOf(note, web, writers));
     };
+    const filesOf = (project: ForgeProject, number: number) => get(project, `${kindPath("pull", number)}/diffs?per_page=${ITEMS_READ}`, z.array(DiffSchema), "GitLab's changed files");
+    const sideAt = async (project: ForgeProject, sha: string, path: string) =>
+        fileSide(await fetched(project, `/repository/files/${encodeURIComponent(path)}/raw?ref=${sha}`), "GitLab's copy of the file");
     const squashByDefault = async (project: ForgeProject): Promise<boolean> => {
         const { squash_option: option } = await get(project, "", ProjectSchema, "GitLab's project settings");
         return option === "always" || option === "default_on";
@@ -266,9 +271,14 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
                 const issue = await get(project, kindPath(kind, number), IssueSchema.extend({ state: z.string() }), "GitLab's issue");
                 return { state: issue.state === "opened" ? "open" : "closed", body: issue.description ?? "", comments: await notes(project, kind, number, issue.web_url) };
             }
-            const request = await get(project, kindPath(kind, number), MergeRequestSchema.extend({ state: z.string() }), "GitLab's merge request");
-            const files = await get(project, `${kindPath(kind, number)}/diffs?per_page=${ITEMS_READ}`, z.array(DiffSchema), "GitLab's changed files");
-            const changed = files.map((file) => ({ path: file.new_path, ...diffCounts(file.diff ?? ""), status: fileStatus(file) }));
+            const request = await get(project, kindPath(kind, number), MergeRequestSchema.extend({ state: z.string(), diff_refs: RefsSchema.nullable().optional() }), "GitLab's merge request");
+            const files = await filesOf(project, number);
+            const changed = files.map((file) => ({
+                path: file.new_path,
+                ...diffCounts(file.diff ?? ""),
+                status: fileStatus(file),
+                ...opt("was", file.renamed_file === true ? file.old_path : undefined),
+            }));
             return {
                 state: request.state === "merged" ? "merged" : request.state === "opened" ? "open" : "closed",
                 body: request.description ?? "",
@@ -278,8 +288,17 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
                     additions: changed.reduce((sum, file) => sum + file.additions, 0),
                     deletions: changed.reduce((sum, file) => sum + file.deletions, 0),
                     changed,
+                    ...opt("from", request.diff_refs?.base_sha ?? undefined),
+                    ...opt("to", request.diff_refs?.head_sha ?? undefined),
                 },
             };
+        },
+        file: async (project, { number, path, was, status, from, to }) => {
+            const [before, after] = await Promise.all([
+                status === "added" ? undefined : sideAt(project, from, was ?? path),
+                status === "removed" ? undefined : sideAt(project, to, path),
+            ]);
+            return fileDiff(before, after, async () => (await filesOf(project, number)).find((file) => file.new_path === path)?.diff);
         },
         comment: (project, kind, number, body) => send(project, "POST", `${kindPath(kind, number)}/notes`, { body }, "GitLab refused the comment"),
         close: async (project, kind, number, comment) => {

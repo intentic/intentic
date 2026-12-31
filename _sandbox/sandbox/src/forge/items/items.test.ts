@@ -151,8 +151,10 @@ describe("github", () => {
                 { user: { login: "drive-by", id: 66, type: "User" }, author_association: "NONE", body: "nice", created_at: "2026-12-14T00:00:00Z", html_url: "c1" },
                 { user: null, body: null, created_at: "2026-12-14T01:00:00Z" },
             ],
-            "GET /pulls/70/files": [{ filename: "a.ts", additions: 3, deletions: 1, status: "modified" }],
-            "GET /pulls/70": { state: "closed", merged: true, body: "why", changed_files: 1, additions: 3, deletions: 1 },
+            "GET /pulls/70/files": [{ filename: "a.ts", previous_filename: "old.ts", additions: 3, deletions: 1, status: "renamed" }],
+            "GET /pulls/70": { state: "closed", merged: true, body: "why", changed_files: 1, additions: 3, deletions: 1, base: { sha: "ba5e000" }, head: { sha: "4ead000" } },
+            // The base has moved on since the branch left it: what the branch changed is counted from where it left.
+            "GET /compare/ba5e000...4ead000": { merge_base_commit: { sha: "f04c000" } },
         });
         expect(await client.read(GITHUB, "pull", 70)).toEqual({
             state: "merged",
@@ -161,8 +163,39 @@ describe("github", () => {
                 { author: "drive-by", association: "NONE", body: "nice", createdAt: Date.parse("2026-12-14T00:00:00Z"), url: "c1", parameters: [{ name: "github.account", value: "66", what: "GitHub account", shown: "drive-by", size: "one" }] },
                 { body: "", createdAt: Date.parse("2026-12-14T01:00:00Z") },
             ],
-            diff: { files: 1, additions: 3, deletions: 1, changed: [{ path: "a.ts", additions: 3, deletions: 1, status: "modified" }] },
+            diff: { files: 1, additions: 3, deletions: 1, changed: [{ path: "a.ts", additions: 3, deletions: 1, status: "renamed", was: "old.ts" }], from: "f04c000", to: "4ead000" },
         });
+    });
+
+    it("lists a pull request's files without their commits when GitHub will not compare them", async () => {
+        const { client } = github({
+            "GET /issues/70/comments": [],
+            "GET /pulls/70/files": [{ filename: "a.ts", additions: 3, deletions: 1 }],
+            "GET /pulls/70": { state: "open", base: { sha: "ba5e000" }, head: { sha: "4ead000" } },
+        });
+        expect((await client.read(GITHUB, "pull", 70)).diff).toEqual({ files: 1, additions: 3, deletions: 1, changed: [{ path: "a.ts", additions: 3, deletions: 1 }] });
+    });
+
+    it("reads a renamed file from where it was and to where it is, and asks for no side a file has not", async () => {
+        const { client, asks } = github({ "GET /contents/src/old%20name.ts?ref=f04c000": "was\n", "GET /contents/src/a.ts?ref=4ead000": "is\n" });
+        const span = { number: 70, from: "f04c000", to: "4ead000" };
+        expect(await client.file(GITHUB, { ...span, path: "src/a.ts", was: "src/old name.ts", status: "renamed" })).toEqual({ before: "was\n", after: "is\n" });
+        expect(await client.file(GITHUB, { ...span, path: "src/a.ts", status: "added" })).toEqual({ after: "is\n" });
+        expect(asks()).toEqual(["GET /contents/src/old%20name.ts?ref=f04c000", "GET /contents/src/a.ts?ref=4ead000", "GET /contents/src/a.ts?ref=4ead000"]);
+    });
+
+    it("sends a file too big to ship twice as GitHub's own patch of it, and a binary one as no more than that", async () => {
+        const lock = "x".repeat(600 * 1024);
+        const { client } = github({
+            "GET /contents/pnpm-lock.yaml": lock,
+            "GET /contents/logo.png": new Response(new Uint8Array([137, 80, 0, 71])),
+            "GET /pulls/70/files": [{ filename: "pnpm-lock.yaml", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b" }],
+        });
+        const ask = { number: 70, from: "f04c000", to: "4ead000", status: "modified" };
+        expect(await client.file(GITHUB, { ...ask, path: "pnpm-lock.yaml" })).toEqual({
+            partial: { beforeBytes: lock.length, afterBytes: lock.length, patch: "@@ -1 +1 @@\n-a\n+b" },
+        });
+        expect(await client.file(GITHUB, { ...ask, path: "logo.png" })).toEqual({ binary: true });
     });
 
     it("closes with its comment said first and reopens, a pull request by its own path", async () => {
@@ -522,7 +555,7 @@ describe("gitlab", () => {
                 { id: 2, body: "Looks good", author: { username: "owner", id: 41 }, created_at: "2026-12-10T01:00:00Z", system: false },
             ],
             "GET /merge_requests/9/diffs": [{ new_path: "a.ts", new_file: true, diff: "--- a\n+++ b\n@@ -1 +1,2 @@\n-x\n+one\n+two\n" }],
-            "GET /merge_requests/9": { ...request, state: "opened" },
+            "GET /merge_requests/9": { ...request, state: "opened", diff_refs: { base_sha: "f04c000", head_sha: "4ead000", start_sha: "ba5e000" } },
             "GET /members/all?": [
                 { id: 41, access_level: 40 },
                 { id: 40, access_level: 20 },
@@ -540,8 +573,10 @@ describe("gitlab", () => {
                     parameters: [{ name: "gitlab.account", value: "41", what: "GitLab account", shown: "owner", size: "one", trusted: "writes to the repository" }],
                 },
             ],
-            diff: { files: 1, additions: 2, deletions: 1, changed: [{ path: "a.ts", additions: 2, deletions: 1, status: "added" }] },
+            diff: { files: 1, additions: 2, deletions: 1, changed: [{ path: "a.ts", additions: 2, deletions: 1, status: "added" }], from: "f04c000", to: "4ead000" },
         });
+        const files = gitlab({ "GET /repository/files/src%2Fa.ts/raw?ref=f04c000": "was", "GET /repository/files/src%2Fa.ts/raw?ref=4ead000": "is" });
+        expect(await files.client.file(GITLAB, { number: 9, path: "src/a.ts", from: "f04c000", to: "4ead000" })).toEqual({ before: "was", after: "is" });
     });
 
     it("closes with its comment said first and reopens, an issue and a merge request each by its own path", async () => {

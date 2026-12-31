@@ -17895,6 +17895,12 @@
         }
     },
     "workspace": {
+        "shownChanges": {
+            "binary": "Diese Datei ist kein Text, hier gibt es also kein Diff zu lesen.",
+            "close": "Schließen",
+            "files": "{count} Datei | {count} Dateien",
+            "list": "Geänderte Dateien"
+        },
         "bigTextView": {
             "follow": "Folgen",
             "gone": "Diese Datei ist nicht mehr da.",

@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller } from "@intentic/extension-api";
+import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { type Detail, FixRequestSchema, type Item, type ItemAction, ItemActionSchema, ScannersRequestSchema, ScannersVerbSchema, type Snapshot, WriteRequestSchema } from "../wire.js";
 import { ActionRefused, type Service } from "./service.js";
 
@@ -10,7 +11,7 @@ import { ActionRefused, type Service } from "./service.js";
    Pipelines board's Fix do. Nothing else writes: not this backend on a round, not an agent. */
 
 // Everything a door answers.
-type Answer = Snapshot | Detail | { readonly error: string; readonly conversationId?: string } | { readonly conversationId: string } | { readonly ok: true };
+type Answer = Snapshot | Detail | FileDiff | { readonly error: string; readonly conversationId?: string } | { readonly conversationId: string } | { readonly ok: true };
 const json = (body: Answer, status = 200): Response => Response.json(body, { status });
 
 // A person at the maintainer floor or above, or nobody on a sandbox that runs without sign-in.
@@ -99,8 +100,15 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
         return item === undefined ? json({ error: `the forge no longer lists that as open; read the board again` }, 404) : json(await service.detail(item));
     };
 
+    // Only a path the pull request changes: the browser names one off the list it was given, never a file of its own.
+    const file = async (id: string, path: string | null): Promise<Response> => {
+        const item = await service.item(id);
+        const read = item === undefined || path === null ? undefined : await service.file(item, path);
+        return read === undefined ? json({ error: `the pull request no longer changes that file; read the board again` }, 404) : json(read);
+    };
+
     return async (request: Request): Promise<Response | undefined> => {
-        const { pathname } = new URL(request.url);
+        const { pathname, searchParams } = new URL(request.url);
         const [, head, id, verb, extra] = pathname.split(`/`).map((segment) => decodeURIComponent(segment));
         try {
             if (head === `snapshot` && id === undefined && request.method === `GET`) {
@@ -115,6 +123,9 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
             }
             if (head === `items` && id !== undefined && verb === `detail` && extra === undefined && request.method === `GET`) {
                 return await detail(id);
+            }
+            if (head === `items` && id !== undefined && verb === `file` && extra === undefined && request.method === `GET`) {
+                return await file(id, searchParams.get(`path`));
             }
             if (head === `items` && id !== undefined && verb !== undefined && extra === undefined && request.method === `POST`) {
                 return await press(request, id, verb);

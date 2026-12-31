@@ -146,7 +146,9 @@
         "couldNotRead": "Konnte nicht von {host} gelesen werden: {message}",
         "changes": "{count} Datei geändert | {count} Dateien geändert",
         "moreFiles": "und {count} weitere",
-        "description": "Beschreibung",
+        "showAll": "Alles anzeigen",
+        "showLess": "Weniger anzeigen",
+        "picture": "Bild",
         "noDescription": "Keine Beschreibung.",
         "comments": "{count} Kommentar | {count} Kommentare",
         "deleted": "ein gelöschtes Konto"

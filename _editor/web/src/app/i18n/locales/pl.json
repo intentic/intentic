@@ -16750,6 +16750,12 @@
         }
     },
     "workspace": {
+        "shownChanges": {
+            "binary": "To nie jest plik tekstowy, więc nie ma tu diffa do przeczytania.",
+            "close": "Zamknij",
+            "files": "{count} plik | {count} pliki | {count} plików",
+            "list": "Zmienione pliki"
+        },
         "bigTextView": {
             "follow": "Podążaj",
             "gone": "Tego pliku już nie ma.",

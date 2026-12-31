@@ -1,5 +1,5 @@
 import type { ChangeStatus } from "@intentic/sandbox-contract/schemas/git/git";
-import type { PartialFileDiff } from "@intentic/sandbox-contract/schemas/history";
+import type { FileDiff, PartialFileDiff } from "@intentic/sandbox-contract/schemas/history";
 
 // The argument to `api.workspace.openDiff`: the extension says what changed, the host owns the tab, viewer and
 // dirty-buffer bookkeeping. Lives in the public api package because the app's own review surfaces build the identical
@@ -40,4 +40,33 @@ export interface DiffPayload extends DiffRawSides {
     readonly pending?: boolean;
     // A peek, not an open: reuses the strip's one transient tab slot instead of pinning a new one; absent keeps it.
     readonly preview?: boolean;
+}
+
+// One changed file as its row in `workspace.showChanges` names it.
+export interface ShownChange {
+    readonly path: string;
+    readonly status: ChangeStatus;
+    // Where a rename came from.
+    readonly from?: string;
+    readonly additions?: number;
+    readonly deletions?: number;
+}
+
+// The argument to `api.workspace.showChanges`: a set of changed files read over the page that asked, the list beside the
+// app's own diff viewer, for a decision made where the reader already is (a pull request on a board). The host owns the
+// dialog, the list, the viewer and its reading habits; the extension says what changed and reads one file at a time.
+export interface ShownChanges {
+    // What was changed, as a diff tab's identity is (`DiffPayload`): a file opened on in the workspace is that tab.
+    readonly key: string;
+    readonly scope: string;
+    // What the dialog is titled: the thing these files belong to.
+    readonly title: string;
+    readonly files: readonly ShownChange[];
+    // The file shown first, by its path; the first of the list when absent.
+    readonly open?: string;
+    // One file's two sides, asked when it is looked at and kept for as long as `key` stands for the same change. A
+    // rejection is said in place of the diff, with a way to ask again.
+    readonly read: (file: ShownChange) => Promise<FileDiff>;
+    // The same change on the page it came from, offered where the viewer has nothing to draw (a binary file).
+    readonly source?: { readonly label: string; readonly url: string };
 }
