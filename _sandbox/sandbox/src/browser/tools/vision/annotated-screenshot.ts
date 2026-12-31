@@ -1,6 +1,6 @@
 import { rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
 import { isRecord } from "@intentic/base/escape";

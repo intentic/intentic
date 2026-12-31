@@ -3,7 +3,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { within } from "@intentic/base/async";
-import { type FromThread, START_ENV, type ThreadStart, type ToThread } from "./thread-wire.js";
+import { type FromThread, START_ENV, type ThreadStart, TOLD, type ToThread } from "./thread-wire.js";
 
 // One place extensions run: a thread of this process, or a process of its own for code that may not share one. It
 // starts, carries messages and ends; what an end means for whoever was in it is the host's (thread-host.ts).
@@ -40,6 +40,9 @@ export interface Room {
     readonly worker: Worker | undefined;
     // The number of the unit inside a call that stops the thread, 0 for none (blocking-calls.ts).
     readonly inside: () => number;
+    // The number of the only unit with a request under way in it, 0 for none and for several. The thread's own count: one that
+    // was sent and never read, as every one is once the thread stands still, is nobody's doing.
+    readonly atWork: () => number;
     readonly send: (message: ToThread) => void;
     // Whether it is truly over, which a thread told to end inside a native call is not yet.
     readonly gone: () => boolean;
@@ -62,9 +65,10 @@ const outOfMemory = (error: Error & { readonly code?: string }): boolean => erro
 export const openRoom = (options: RoomOptions): Room => {
     opened += 1;
     const socket = join(options.dir, `${String(opened)}.sock`);
-    const inside = options.kind === "thread" ? new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT) : undefined;
-    const slot = inside === undefined ? undefined : new Int32Array(inside);
-    const start: ThreadStart = { socket, host: options.host, sharesProcess: options.kind === "thread", shared: options.shared, inside };
+    const told = options.kind === "thread" ? new SharedArrayBuffer(Object.keys(TOLD).length * Int32Array.BYTES_PER_ELEMENT) : undefined;
+    const slots = told === undefined ? undefined : new Int32Array(told);
+    const read = (slot: number): number => (slots === undefined ? 0 : Atomics.load(slots, slot));
+    const start: ThreadStart = { socket, host: options.host, sharesProcess: options.kind === "thread", shared: options.shared, told };
     let ending = false;
     const gone = Promise.withResolvers<void>();
     // An out of memory thread says `error` and then `exit`: the first word on it is the one that counts.
@@ -111,7 +115,8 @@ export const openRoom = (options: RoomOptions): Room => {
         socket,
         worker,
         gone: () => ended,
-        inside: () => (slot === undefined ? 0 : Atomics.load(slot, 0)),
+        inside: () => read(TOLD.inside),
+        atWork: () => read(TOLD.atWork),
         send,
         end: async () => {
             ending = true;

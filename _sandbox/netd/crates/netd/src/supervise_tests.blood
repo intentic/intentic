@@ -121,6 +121,21 @@ test "a crash restarts the daemon" {
     }
 }
 
+// Told the time, so that nothing here is measured against a busy machine.
+test "the first crash is answered at once and those soon after it with backoff" {
+    provide { std.sys.Host } {
+        let supervisor: Supervisor = Supervisor.new(detached())
+        assert supervisor.restart_after(5 * netd.span.SECOND) == 0
+        let second: u64 = supervisor.restart_after(5 * netd.span.SECOND)
+        assert second >= netd.span.SECOND && second <= 2 * netd.span.SECOND
+        let third: u64 = supervisor.restart_after(59 * netd.span.SECOND)
+        assert third >= netd.span.SECOND && third <= 4 * netd.span.SECOND
+        // One that worked: what ended it is the first crash again, and the climb starts from the floor.
+        assert supervisor.restart_after(WORKED_AFTER) == 0
+        assert supervisor.restart_after(0) <= 2 * netd.span.SECOND
+    }
+}
+
 test "a stop forwards sigterm and waits for the daemon" {
     provide { std.sys.Host, std.Log.Null, netd.native.Native } {
         let stage: Stage = stage("trap 'exit 0' TERM; while :; do sleep 0.05; done", .None)?

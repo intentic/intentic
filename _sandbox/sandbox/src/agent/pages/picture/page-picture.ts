@@ -5,7 +5,7 @@ import { SingleFlight } from "@intentic/base/async";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { intoHead, type PageAppearance, pageByItself, SEALED_PAGE_POLICY, sizedFirst } from "@intentic/sandbox-contract/text/pages";
 import type { Browser } from "playwright";
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import { z } from "zod";
 import { statePath } from "../../../state-paths.js";
 import { cacheFile } from "../../../store/open-document.js";

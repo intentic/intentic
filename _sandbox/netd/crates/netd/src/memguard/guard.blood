@@ -50,12 +50,26 @@ pub fn Guard.look(mut g: Guard, node: Option<u32>) needs { std.sys.Fs, std.sys.P
     let now: u64 = std.sys.Clock.now()
     let reading: netd.memguard.Reading = netd.memguard.read(g.leaves)
     let spared: netd.memguard.procs.Spared = netd.memguard.procs.Spared { netd: g.netd_pid, node, daemon: g.leaves.daemon_path.clone() }
+    if reading.filling() { g.rank(node) }
     if g.trigger.observe(now, reading) is .Some(reason) {
         g.act(reason, reading, spared)
         g.trigger.rest(std.sys.Clock.now())
     }
     if g.sampler.observe(now, reading.short()) { g.sample(reading, spared) }
     g.calm = netd.memguard.calm(reading, g.trigger, g.sampler)
+}
+
+// Gives what nobody ranked its tier, and says which. A process is ranked once, so an hour at the bound says it once.
+priv fn Guard.rank(mut g: Guard, node: Option<u32>) needs { std.sys.Fs, std.Log } {
+    let named: Vec<str> = []
+    for proc in netd.memguard.procs.unranked(g.procs.scan(), g.leaves.workload_path(), node) {
+        if g.procs.rank(proc, netd.memguard.procs.UNRANKED_TIER) { named.push("${proc.pid} ${proc.comm}") }
+    }
+    if named.is_empty() { return }
+    std.Log.info("memory is filling up: programs nobody had ranked, such as those in the owner's terminals, go before the agents now", [
+        .Uint("count", named.len()),
+        .Str("programs", std.text.fmt_quoted(std.text.join(named, ", "))),
+    ])
 }
 
 // The one process whose kill frees the most (`netd.memguard.procs.victim`), outside the daemon's leaf, killed and written down: in

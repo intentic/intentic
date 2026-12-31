@@ -48,6 +48,25 @@ test "the process chosen is killed and written down, and no other" {
     }
 }
 
+priv fn rank_of(root: str, pid: u32) -> str needs { std.sys.Fs } { (netd.files.text("$root/proc/$pid/oom_score_adj") ?? "").trim().clone() }
+
+test "what nobody ranked is ranked once memory fills up, and once only" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("guard-rank")
+        let guard: Guard = guard(root)
+        for (pid, kib, tier) in [(900_001u32, 200_000u64, 0i32), (900_002, 200_000, 100), (900_003, 4_000, 0)] { picture("$root/proc", pid, "5", kib, tier)? }
+        std.sys.Fs.make_dir_all("$root/cg/workload")?
+        netd.files.put("$root/cg/workload/memory.max", "1000000000")?
+        netd.files.put("$root/cg/workload/memory.current", "400000000")?
+        guard.look(.None)
+        assert rank_of(root, 900_001) == "0"
+        netd.files.put("$root/cg/workload/memory.current", "600000000")?
+        guard.look(.None)
+        assert rank_of(root, 900_001) == "600" && rank_of(root, 900_002) == "100" && rank_of(root, 900_003) == "0"
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
 test "with nothing large enough to kill, nothing is killed" {
     provide { std.sys.Host, std.Log.Null, netd.native.Native } {
         let root: str = netd.testing.scratch("guard-small")

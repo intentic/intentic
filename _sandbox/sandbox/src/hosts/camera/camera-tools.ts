@@ -7,7 +7,7 @@ import { type WatchEventsRead, WatchEventsArgs } from "@intentic/sandbox-contrac
 import { DEVICE_CAMERA_SWITCH, type DeviceCameraControl } from "@intentic/sandbox-contract/schemas/device-camera";
 import { DEVICE_FEATURE_CAMERA, type DeviceFacts, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
-import sharp from "sharp";
+import { sharp } from "../../seams/picture-library.js";
 import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";

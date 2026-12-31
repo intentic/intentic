@@ -96,6 +96,27 @@ test "a stray is moved out and node is moved back in" {
     }
 }
 
+// filesd is netd's own child, and what everybody's files go through is not to be ended for the memory of a build.
+test "a child of netd's own goes to the helpers where there are some" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("cgroup-helpers")
+        for leaf in ["daemon", "workload", "helpers"] { std.sys.Fs.make_dir_all("$root/$leaf")? }
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let child: u32 = children.start(netd.testing.line(["sleep", "1000"]), [])?
+        let leaves: Leaves = Leaves { daemon_path: "/daemon", daemon: "$root/daemon", workload: "$root/workload", home: "$root/workload", helpers: .Some("$root/helpers"), container: root.clone() }
+        for (pid, to) in [(child, "helpers"), (4_194_999u32, "workload")] {
+            netd.files.put("$root/daemon/cgroup.procs", "$pid\n")?
+            let govern: Govern = Govern.new(.Some(leaves.clone()), std.sys.Process.pid())
+            // Its own child waits a look, since it may be the Node that is starting.
+            govern.look(.None)
+            govern.look(.None)
+            assert std.sys.Fs.read_text("$root/$to/cgroup.procs")? == "$pid"
+        }
+        let _ = netd.native.Native.kill(netd.native.as_pid(child), netd.native.SIGKILL)
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
 priv fn nices(pid: u32) -> Vec<i32> needs { std.sys.Fs } {
     let found: Vec<i32> = []
     for thread in netd.files.numbered("/proc/$pid/task") ?? [] {

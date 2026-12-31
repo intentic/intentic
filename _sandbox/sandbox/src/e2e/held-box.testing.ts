@@ -16,8 +16,9 @@ export const HELD_UP = `while [ ! -e ${GO} ]; do sleep 0.1; done`;
 
 const idOf = (name: string): string => `held-${name}-aaaa`;
 
-// Prints the daemon's pid: the lowest, since a child it just started bears its command line until it runs its own program.
-const DAEMON = `for p in $(ls /proc | grep '^[0-9]' | sort -n); do case "$(tr '\\0' ' ' < /proc/$p/cmdline 2>/dev/null)" in node\\ */opt/sandbox/dist/main.js*) echo $p; break;; esac; done`;
+// Prints the daemon's pid and nothing else, whatever ends while it looks. A child of its bears its command line until it runs its
+// own program, also with no daemon there any more: netd starts each daemon at the head of a process group, which no child is.
+const DAEMON = `for p in $(ls /proc | grep '^[0-9]' | sort -n); do case "$(tr '\\0' ' ' 2>/dev/null < /proc/$p/cmdline)" in node\\ */opt/sandbox/dist/main.js*) [ "$(ps -o pgid= -p $p | tr -d ' ')" = $p ] && echo $p && break;; esac; done 2>/dev/null`;
 
 export interface HeldBox {
     /** What a shell says inside the sandbox. */
@@ -36,8 +37,8 @@ export interface HeldBox {
     /** The held agent of each turn at work, by the turn: its pid and when it started. */
     readonly agents: () => Promise<Record<string, string>>;
     readonly letGo: (names: readonly string[]) => Promise<unknown>;
-    /** The turns are each at their step, or past it. */
-    readonly reached: (steps: Readonly<Record<string, number>>) => Promise<unknown>;
+    /** The turns are each at their step, or past it, within a minute unless `withinMs` says otherwise. */
+    readonly reached: (steps: Readonly<Record<string, number>>, withinMs?: number) => Promise<unknown>;
     readonly over: (names: readonly string[]) => Promise<unknown>;
     readonly record: (name: string) => string;
     readonly daemon: () => Promise<string>;
@@ -62,6 +63,9 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
     ]);
     const inside = async (script: string): Promise<string> => (await container.exec(["bash", "-c", script])).output.trim();
     await inside(`nohup node ${FAULTS_DIR}/model.mjs > ${FAULTS_DIR}/model.log 2>&1 &`);
+    // Answering before anything is told of it: the daemon asks a provider for its models as it is added, and the translator, which
+    // Codex goes through, serves none of one that was not there yet.
+    await until(async () => (await inside(`curl -s -o /dev/null http://127.0.0.1:${String(MODEL_PORT)}/v1/models && echo up`)) === "up" || undefined, "the model inside the sandbox");
 
     const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
         const response = await fetch(`${daemonUrl(container)}${path}`, {
@@ -77,6 +81,7 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
         return (response.headers.get("content-type")?.includes("json") === true ? JSON.parse(said) : said) as T;
     };
     const summary: HeldBox["summary"] = (name) => call("GET", `/agents/${idOf(name)}`);
+    const rows: HeldBox["rows"] = async (name) => (await call<{ readonly messages: readonly TranscriptRow[] }>("GET", `/agents/${idOf(name)}/transcript`)).messages;
     const asked: HeldBox["asked"] = async () =>
         (await inside(`cat ${FAULTS_DIR}/requests.jsonl 2>/dev/null || true`))
             .split("\n")
@@ -109,7 +114,7 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
             const card = await until(async () => (await summary(name)).chat?.offers?.find(({ kind }) => kind === "answer")?.id, `the card of ${name}`);
             return call("POST", "/agent/reply", { requestId: card, ...reply });
         },
-        rows: async (name) => (await call<{ readonly messages: readonly TranscriptRow[] }>("GET", `/agents/${idOf(name)}/transcript`)).messages,
+        rows,
         agents: async () => {
             const lines = await inside(
                 `for r in /run/intentic/held/*.json; do echo "$(grep -o 'held-[a-z]*-aaaa' "$r" | head -1) $(ps -o pid=,lstart= -p "$(grep -o '"agent":{"pid":[0-9]*' "$r" | grep -o '[0-9]*$')")"; done`,
@@ -117,15 +122,19 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
             return Object.fromEntries(lines.split("\n").map((line) => [line.split("-")[1]!, line.replace(/^\S+\s*/u, "")]));
         },
         letGo: (names) => inside(`touch ${names.map(goOf).join(" ")}`),
-        reached: (steps) =>
+        reached: (steps, withinMs = 60_000) =>
             until(
                 async () => {
                     const at = new Map((await asked()).map(({ case: name, step }) => [name, step]));
                     return Object.entries(steps).every(([name, step]) => (at.get(name) ?? -1) >= step) || undefined;
                 },
                 `every turn at its step (${JSON.stringify(steps)})`,
-                60_000,
-            ),
+                withinMs,
+            ).catch(async (error: unknown) => {
+                // A turn that never got there mostly says why, and the box is gone by the time anybody looks.
+                const states = await Promise.all(Object.keys(steps).map(async (name) => ({ name, status: (await summary(name)).status, rows: await rows(name) })));
+                throw new Error(`${String(error)}\n${JSON.stringify({ asked: await asked(), states }, undefined, 1)}\n${await inside("tail -n 60 /history/logs/daemon.log")}`, { cause: error });
+            }),
         // A cut turn that is to run again is no turn's run in between.
         over: (names) => until(async () => (await Promise.all(names.map(summary))).every(({ run, status }) => run === undefined && status !== "interrupted") || undefined, `every turn over (${names.join(", ")})`, 60_000),
         record: (name) => `$(grep -l ${idOf(name)} /run/intentic/held/*.json)`,

@@ -68,6 +68,7 @@ test("the workload leaf sits beside the daemon's, whichever of the two a process
     // The workload's two halves, which an image that limits processes makes.
     expect(workloadLeafOf("0::/workload/own\n")).toBe(WORKLOAD);
     expect(workloadLeafOf("0::/docker/abc/workload/agents\n")).toBe("/sys/fs/cgroup/docker/abc/workload");
+    expect(workloadLeafOf("0::/helpers\n")).toBe(WORKLOAD);
     expect(workloadLeafOf("0::/\n")).toBeUndefined();
     expect(workloadLeafOf("0::/workload/nested\n")).toBeUndefined();
 });
@@ -99,13 +100,18 @@ describe("the workload leaf's bounds", () => {
             [`${WORKLOAD}/memory.max`]: "max\n",
             [`${WORKLOAD}/memory.swap.max`]: "max\n",
             [`${WORKLOAD}/memory.oom.group`]: "0\n",
+            [`${ROOT}/helpers/memory.max`]: "max\n",
         });
         const check = await checkWorkloadLeaf(ROOT, undefined, io);
         expect(check.restored).toEqual([
             { file: "memory.max", was: "max", now: String(12.5 * GIB) },
             { file: "memory.swap.max", was: "max", now: String(4 * GIB) },
         ]);
-        expect(writes).toEqual([[`${WORKLOAD}/memory.max`, String(12.5 * GIB)], [`${WORKLOAD}/memory.swap.max`, String(4 * GIB)]]);
+        expect(writes).toEqual([
+            [`${WORKLOAD}/memory.max`, String(12.5 * GIB)],
+            [`${WORKLOAD}/memory.swap.max`, String(4 * GIB)],
+            [`${ROOT}/helpers/memory.max`, String(12.5 * GIB)],
+        ]);
         expect((await checkWorkloadLeaf(ROOT, undefined, io)).restored).toEqual([]);
     });
 });

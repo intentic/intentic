@@ -11,6 +11,7 @@ import type {
     PostApprovalSummary,
 } from "@intentic/sandbox-contract/schemas/approvals";
 import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { waitFor } from "@intentic/testing/bun";
 import type { Services } from "../composition.js";
 import type { InstalledExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import { recordApproval, type SpentApproval } from "./approval-decisions.js";
@@ -434,7 +435,8 @@ test.each([
     const listed = jest.spyOn(services.approvals, "list");
     const executor = createApprovalsExecutor(services);
     await executor.arm();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // What starts is waited for, as long as a busy machine takes; that nothing does has only a while to show.
+    await (status === "failed" ? waitFor(() => expect(services.started.length).toBe(1)) : new Promise((resolve) => setTimeout(resolve, 100)));
     executor.stop();
     expect(services.rows.get("act")).toMatchObject({ status });
     // What waits behind it goes only once it is over, and until then is not looked at in a loop.

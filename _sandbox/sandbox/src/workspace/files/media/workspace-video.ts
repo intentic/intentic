@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import { runCheck } from "../../../workload/run-check.js";
 
 // A video seen as a picture: the frame its tile shows, and the box it plays in, both read with ffmpeg where the sandbox

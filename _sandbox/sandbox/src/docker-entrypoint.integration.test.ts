@@ -257,6 +257,9 @@ describe(`entrypoint workload bounds`, () => {
         const script = cgroupScript(setup, root).replaceAll("/run/intentic/workload-bounds.json", overridePath);
         const ran = spawnSync("sh", ["-ec", script], { encoding: "utf8", env: { PATH: process.env["PATH"] ?? "", ...env } });
         const read = (file: string): string | undefined => (existsSync(join(root, "workload", file)) ? readFileSync(join(root, "workload", file), "utf8").trim() : undefined);
+        if (!refuseSwap) {
+            expect([read("../helpers/memory.max") ?? "max", read("../helpers/memory.swap.max")]).toEqual([read("memory.max") ?? "max", read("memory.swap.max")]);
+        }
         return { status: ran.status, stderr: ran.stderr, max: read("memory.max"), swap: refuseSwap ? undefined : read("memory.swap.max"), group: read("memory.oom.group") };
     };
 

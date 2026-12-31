@@ -3,7 +3,7 @@ import { extname, join } from "node:path";
 import { SingleFlight, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { S2sFileFrame } from "@intentic/sandbox-contract/schemas/s2s";
-import sharp from "sharp";
+import { sharp } from "../../seams/picture-library.js";
 import { opt } from "../../opt.js";
 import { encodedPicture } from "../../workspace/files/workspace-thumbnail.js";
 import { isVideo, videoFacts, videoPoster, videoToolsPresent } from "../../workspace/files/media/workspace-video.js";

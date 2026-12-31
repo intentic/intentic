@@ -1,6 +1,6 @@
 /// Keeps the entrypoint's `daemon` cgroup leaf (no swap, top cpu/io weight) to netd and Node alone: anything else that lands there
-/// by inheritance moves to the sibling `workload` leaf, Node moves back in whenever it is found outside, and Node's children run
-/// at nice 10.
+/// by inheritance moves to the sibling `workload` leaf, or to `helpers` where netd started it itself, Node moves back in whenever it
+/// is found outside, and Node's children run at nice 10.
 namespace netd.cgroup
 
 pub const CGROUP_ROOT: str = "/sys/fs/cgroup"
@@ -81,9 +81,15 @@ pub struct Leaves {
     /// Where a stray goes: `workload` itself, or its half for everything but agents' commands where the entrypoint made two,
     /// since a cgroup with children takes no process (docker-entrypoint.sh, on how many processes the workload may run).
     pub home: str
+    /// Beside them, what everything in the sandbox relies on: filesd here, and the helpers the daemon puts there itself
+    /// (workload-class.ts). The kernel ends nothing of it for memory the workload used up. None where the entrypoint made none.
+    pub helpers: Option<str> = .None
     /// The cgroup holding both: the container's own, whose pressure covers everything in the box.
     pub container: str
 }
+
+/// The `workload` cgroup as `/proc/<pid>/cgroup` names it: `/workload`.
+pub fn Leaves.workload_path(l: Leaves) -> str { "${l.daemon_path[..l.daemon_path.len() - "/daemon".len()]}/workload" }
 
 /// The leaves, when netd runs in the entrypoint's daemon leaf and its workload sibling exists: the container's own netd. A netd
 /// anywhere else (a test's, a developer's) keeps nothing, and nothing guards memory from it.
@@ -91,6 +97,8 @@ pub fn leaves() -> Option<Leaves> needs { std.sys.Fs } {
     let found: Leaves = leaves_at(CGROUP_ROOT, netd.files.text("/proc/self/cgroup")?)?
     if (try std.sys.Fs.exists("${found.workload}/cgroup.procs")) != .Ok(true) { return .None }
     found.home = home_of(found.workload)
+    let helpers: str = "${found.container}/helpers"
+    if (try std.sys.Fs.exists("$helpers/cgroup.procs")) == .Ok(true) { found.helpers = .Some(helpers) }
     .Some(found)
 }
 
@@ -175,7 +183,9 @@ priv fn Govern.move_strays(mut g: Govern, leaves: Leaves, keep: Vec<u32>) needs 
     let own: u32 = g.netd
     let moving: Vec<u32> = due(found, mut g.waited) { pid => is_child_of(pid, own) }
     for pid in moving {
-        let .Some(why) = move_to(leaves.home, pid) else { continue }
+        // Of netd's own children only filesd is not Node (`netd.filesd.keeper`).
+        let to: str = if leaves.helpers is .Some(helpers) && is_child_of(pid, own) { helpers.clone() } else { leaves.home.clone() }
+        let .Some(why) = move_to(to, pid) else { continue }
         if netd.native.code_of(why) == std.os.ESRCH || g.refused.contains(pid) { continue }
         g.refused.push(pid)
         std.Log.warn("a stray process stays in the daemon's cgroup: moving it was refused", [.Str("error", netd.native.worded_io(why)), .Uint("pid", pid.to_u64())])

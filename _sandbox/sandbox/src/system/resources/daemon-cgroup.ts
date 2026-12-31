@@ -47,10 +47,10 @@ export const daemonLeafOf = (procSelfCgroup: string): string | undefined => {
     return path !== undefined && path.endsWith("/daemon") ? `${CGROUP_ROOT}${path}` : undefined;
 };
 
-// `/daemon`, `/workload`, or the workload's two halves (process-limits.ts).
-const LEAF_PATH = /^(.*)\/(?:daemon|workload|workload\/(?:own|agents))$/u;
+// `/daemon`, `/helpers`, `/workload`, or the workload's two halves (process-limits.ts).
+const LEAF_PATH = /^(.*)\/(?:daemon|helpers|workload|workload\/(?:own|agents))$/u;
 
-/** The entrypoint's `workload` cgroup beside the daemon's, for a process in either of the two; undefined anywhere else. */
+/** The entrypoint's `workload` cgroup beside the daemon's, for a process in any of its cgroups; undefined anywhere else. */
 export const workloadLeafOf = (procSelfCgroup: string): string | undefined => {
     const parent = LEAF_PATH.exec(cgroupPathOf(procSelfCgroup) ?? "")?.[1];
     return parent === undefined ? undefined : `${CGROUP_ROOT}${parent}/workload`;
@@ -167,7 +167,8 @@ export const checkWorkloadLeaf = async (root: string, swapEnv: string | undefine
     // The same bounds on its halves, where it has them: what sizes itself from its own cgroup reads the half it runs in.
     // The parent's are the ones that decide, so only theirs are said.
     const sizes = bounds.filter(({ file }) => file !== "memory.oom.group");
-    await Promise.all(["own", "agents"].map((half) => checkLeaf(`${root}/workload/${half}`, sizes, io)));
+    // And on the helpers beside it (workload-class.ts), so that one of theirs that runs away meets a wall below the cap too.
+    await Promise.all(["workload/own", "workload/agents", "helpers"].map((part) => checkLeaf(`${root}/${part}`, sizes, io)));
     return checked;
 };
 

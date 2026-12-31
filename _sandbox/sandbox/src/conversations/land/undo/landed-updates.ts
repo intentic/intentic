@@ -98,7 +98,8 @@ const standingCommits = async (repo: string, dir: string, id: string, since: num
     return commits.filter((commit) => commit.conversations.includes(id) && !commit.merges && !reverted(commit.sha));
 };
 
-// The commits of one land put together: each repository's under the one message, no two from the same repository.
+// The commits of one land put together: each repository's under the one message, no two from the same repository, in the order
+// the repositories came in rather than by which was a second later.
 const grouped = (commits: readonly ReadCommit[]): ReadCommit[][] => {
     const updates: ReadCommit[][] = [];
     for (const commit of commits.toSorted((a, b) => b.at - a.at)) {
@@ -109,7 +110,8 @@ const grouped = (commits: readonly ReadCommit[]): ReadCommit[][] => {
             updates.push([commit]);
         }
     }
-    return updates;
+    const repos = [...new Set(commits.map(({ repo }) => repo))];
+    return updates.map((update) => update.toSorted((a, b) => repos.indexOf(a.repo) - repos.indexOf(b.repo)));
 };
 
 const committedUpdate = (deps: Pick<Services, "agents">, id: string, commits: readonly [ReadCommit, ...ReadCommit[]]): UndoableUpdate => {

@@ -160,7 +160,7 @@ describe("a process that ends", () => {
         expect(acknowledged.filter((id) => !there.has(id))).toEqual([]);
         // Each transaction is there with all its rows, and none after one that is missing.
         expect([kept["conversation_repo"]?.length, kept["turn_journal"]?.length]).toEqual([there.size, there.size]);
-        expect([...Array(there.size).keys()].filter((n) => !there.has(`c${n}`))).toEqual([]);
+        expect(Array.from({ length: there.size }, (_, n) => n).filter((n) => !there.has(`c${n}`))).toEqual([]);
     });
 
     test("that chose to end wrote its last changes on its way out", async () => {
@@ -216,7 +216,7 @@ describe("the store thread", () => {
             expect(onDisk(path)).toEqual(rowsIn(kept.db));
         }
         expect(startsIn(dir)).toBe(3);
-        expect(lines.lines).toEqual(Array(2).fill("warn: store: the thread that writes the database ended; it is started again and the file written whole"));
+        expect(lines.lines).toEqual([1, 2].map(() => "warn: store: the thread that writes the database ended; it is started again and the file written whole"));
     });
 
     test("that cannot be kept running leaves the main loop to write, said once", async () => {
@@ -369,7 +369,7 @@ describe("a damaged file", () => {
         }
         expect(onDisk(path)).toEqual(rowsIn(kept.db));
         expect(told).toHaveLength(1);
-        expect(readdirSync(join(path, "..")).filter((name) => name.includes(".corrupt-"))).toHaveLength(1);
+        expect(readdirSync(join(path, "..")).filter((name) => name.includes(".damaged-"))).toHaveLength(1);
         expect(lines.lines).toEqual(["error: store: the database file is damaged; it is set aside and made again from memory"]);
     });
 

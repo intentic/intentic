@@ -1,12 +1,11 @@
 import { PUSH_LOAN_LIFE_MS, PUSH_LOAN_MAX, type PushLoan } from "@intentic/api-contract/ingress";
 import { errorMessage } from "@intentic/base/errors";
 import type { WebPushChannel } from "@intentic/sandbox-contract/schemas/push";
-// allow(crypto-primitives): Web Push (RFC 8292): VAPID is P-256, which the browsers' push services fix
-import { getVapidHeaders } from "web-push";
 import type { Services } from "../composition.js";
 import { callIngress } from "../system/platform-client.js";
 import type { StoredChannel } from "./push-store.js";
 import { VAPID_SUBJECT } from "./senders/webpush.js";
+import { webPush } from "./web-push-library.js";
 
 /* THE OWNER'S BROWSERS, LENT TO THE PLATFORM (2026-12-31), so it can tell the owner that this sandbox went silent when the
  * sandbox itself cannot (api-contract silence-schemas.ts). Each is lent with an authorization signed here for that push
@@ -27,7 +26,7 @@ export const ownersBrowsers = (channels: readonly StoredChannel[], owner: string
 
 const loanOf = (channel: WebPushChannel, keys: { readonly publicKey: string; readonly privateKey: string }, now: number): PushLoan => {
     const until = now + SIGNED_FOR_MS;
-    const { Authorization: authorization } = getVapidHeaders(
+    const { Authorization: authorization } = webPush().getVapidHeaders(
         new URL(channel.endpoint).origin,
         VAPID_SUBJECT,
         keys.publicKey,

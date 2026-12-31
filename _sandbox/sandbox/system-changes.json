@@ -1,8 +1,8 @@
 {
     "format": 1,
     "inputs": {
-        "entrypoint": "206be8dc30c55a4e",
-        "netd": "a9c09d3e5bc76514",
+        "entrypoint": "0268df4a1fd77f50",
+        "netd": "9a499258ac0dbd29",
         "runtime": "07d5d510dd866b4b",
         "tools": "f34f0199179a29f7"
     },
@@ -32,6 +32,13 @@
             "revision": 4,
             "date": "2026-12-31",
             "why": "awslc wipes the AES-GCM key schedule after each seal and open; nothing in the image calls either",
+            "needed": false,
+            "urgent": false
+        },
+        {
+            "revision": 5,
+            "date": "2026-12-31",
+            "why": "a program that fills the memory no longer takes the extensions or the model translator with it, and a crashed daemon is started again at once",
             "needed": false,
             "urgent": false
         }

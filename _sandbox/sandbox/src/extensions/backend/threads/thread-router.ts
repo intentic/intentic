@@ -49,15 +49,7 @@ export const routeTo = async (host: ThreadHost, request: IncomingMessage, respon
             return;
         }
         const { room } = where;
-        room.waiting.set(id, (room.waiting.get(id) ?? 0) + 1);
-        const failure = await forward(room, request, response).finally(() => {
-            const left = (room.waiting.get(id) ?? 1) - 1;
-            if (left === 0) {
-                room.waiting.delete(id);
-            } else {
-                room.waiting.set(id, left);
-            }
-        });
+        const failure = await forward(room, request, response);
         if (failure === undefined) {
             return;
         }

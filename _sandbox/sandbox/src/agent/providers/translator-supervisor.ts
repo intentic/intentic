@@ -68,10 +68,15 @@ export const superviseTranslator = (deps: TranslatorSupervisorDeps): TranslatorS
         const startedAt = Date.now();
         // The proxy logs its exit reason on stdout, not stderr; both streams are captured, in order.
         const output = outputTail(OUTPUT_TAIL_CHARS);
-        const spawned = await deps.spawn(copy.binary);
+        // Before it is spawned, which reads the endpoints first: one added from here on is pushed to it once it listens
+        // (endpoint-translator.ts), where a proxy that is not up is left to read it as it starts.
+        noteEngineServing("translator", copy);
+        const spawned = await deps.spawn(copy.binary).catch((error: unknown) => {
+            noteEngineServing("translator", undefined);
+            throw error;
+        });
         child = spawned;
         runningBinary = copy.binary;
-        noteEngineServing("translator", copy);
         output.follow(spawned.stdout);
         output.follow(spawned.stderr);
         spawned.on("exit", (code) => {

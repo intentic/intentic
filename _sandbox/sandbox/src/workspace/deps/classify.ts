@@ -1,6 +1,5 @@
 import { extname, join } from "node:path";
 import type { WorkspaceBucket, WorkspaceClassification, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { fileTypeFromFile } from "file-type";
 import { withRegularFile } from "../../store/plain-files/regular-file.js";
 
 // Local mirror of a walked tree node: zod's recursive `get children()` degrades to `Record<string, unknown>[]` in a
@@ -130,6 +129,8 @@ const isProbablyText = async (abs: string): Promise<boolean> =>
     })) ?? false;
 
 const classifyFile = async (abs: string, path: string): Promise<Item> => {
+    // Loaded by the first file that needs it: imported, it cost every start of the daemon 80 ms (2026-12-31).
+    const { fileTypeFromFile } = await import("file-type");
     const magic = await fileTypeFromFile(abs);
     if (magic) {
         // A recognized binary with no bucket (e.g. application/wasm) is still "other", keeping the mime as the reason.

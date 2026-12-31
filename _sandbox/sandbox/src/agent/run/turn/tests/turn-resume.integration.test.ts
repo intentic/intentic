@@ -15,6 +15,7 @@ import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-spe
 import { setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
 import { waitFor, SETTLES } from "@intentic/testing/bun";
 import { type PersistedAgent, sqliteAgentsStore } from "../../../../conversations/registry/agents-store.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { conversationsDbPath, openConversationsDb } from "../../../../store/conversations-db.js";
 import { fileHeldWakesStore } from "../../../../automations/held-wakes-store.js";
 import { fileAutomationsStore } from "../../../../automations/automations-store.js";
@@ -78,6 +79,7 @@ const fakeServices = ({ root = freshRoot(), abandoned = [], takes = () => true, 
     // On the same database file the journal below is, so a turn this suite resumes journals where the boot pass reads.
     const { conversations } = memoryFleet(fleetStoreOver(openConversationsDb(conversationsDbPath(root))));
     return unstubbed<Services>("services", {
+        adapters: RUNTIME_ADAPTERS,
         // Nobody signs in here, so a card only the owner may answer is anybody's.
         auth: undefined,
         // Parked with the same actors, so a restored card is the one a reply resolves.

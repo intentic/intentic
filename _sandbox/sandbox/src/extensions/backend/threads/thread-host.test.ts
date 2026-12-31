@@ -12,6 +12,8 @@ interface FakeRoom {
     readonly options: RoomOptions;
     readonly asked: ToThread[];
     alive: boolean;
+    // The number of the only unit whose request it had begun.
+    atWork?: number;
     // It ends without being asked to.
     readonly die: (end?: Partial<RoomEnd>) => void;
 }
@@ -50,6 +52,7 @@ const hostOf = (starts: Starts = {}, loads = true) => {
                 socket: "/nowhere/1.sock",
                 worker: undefined,
                 inside: () => 0,
+                atWork: () => room.atWork ?? 0,
                 gone: () => !room.alive,
                 send: (message) => {
                     room.asked.push(message);
@@ -131,6 +134,17 @@ test("while the thread still gets others through, a late one is given more time 
     rooms[0]?.options.said({ say: "started", id: "slower", stoppable: true });
     await advanceTimersByTimeAsync(HOST_TIMING.startMaxMs);
     expect(host.statuses().map(({ state, runsIn }) => [state, runsIn])).toEqual([["running", "pool"], ["running", "pool"]]);
+});
+
+test("a shared thread that ends for want of memory before anybody looked is put down to the one whose request it had begun", async () => {
+    const { host, rooms } = hostOf();
+    await host.apply([backend("good"), backend("bad")]);
+    rooms[0]!.atWork = 2;
+    rooms[0]!.die({ memory: true });
+    await advanceTimersByTimeAsync(10);
+    expect(statusOf(host, "bad")).toMatchObject({ state: "running", runsIn: "thread", movedOut: { why: expect.stringContaining("ran out of memory") } });
+    expect(statusOf(host, "good")).toMatchObject({ state: "running", runsIn: "pool" });
+    expect(statusOf(host, "good")?.movedOut).toBeUndefined();
 });
 
 test("a shared thread that keeps ending with nobody to name is split until one extension is alone with it", async () => {

@@ -15,7 +15,7 @@ import { type LoadedExtension, loadOne, unload } from "../backend-load.js";
 import { extensionOfPath } from "../extension-of-path.js";
 import { markBlockingCalls } from "./blocking-calls.js";
 import { type HeldMemory, sampleHeldMemory } from "./held-memory.js";
-import { dirOf, type FromThread, RUNNING_UNIT, START_ENV, type ThreadStart, type ThreadUnit, type ToThread } from "./thread-wire.js";
+import { dirOf, type FromThread, RUNNING_UNIT, START_ENV, type ThreadStart, type ThreadUnit, TOLD, type ToThread } from "./thread-wire.js";
 import { ownerOfStack, pathsOf, type UnitPaths } from "./unit-paths.js";
 
 /* ONE THREAD OF THE EXTENSION HOST, OR ONE PROCESS OF IT. It loads what the main thread names, answers their requests on
@@ -110,9 +110,34 @@ if (start.sharesProcess) {
     };
 }
 
-if (start.inside !== undefined) {
-    markBlockingCalls(new Int32Array(start.inside), () => numbered.indexOf(running.getStore() ?? "") + 1);
+const numberOf = (id: string | undefined): number => numbered.indexOf(id ?? "") + 1;
+const told = start.told === undefined ? undefined : new Int32Array(start.told);
+if (told !== undefined) {
+    markBlockingCalls(told, () => numberOf(running.getStore()));
 }
+
+// The requests begun and not answered, by whose they are: a thread that ends or stands still is most likely at the one it began.
+const begun = new Map<string, number>();
+const atWork = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
+    const count = (by: 1 | -1): void => {
+        const now = (begun.get(id) ?? 0) + by;
+        if (now === 0) {
+            begun.delete(id);
+        } else {
+            begun.set(id, now);
+        }
+        if (told !== undefined) {
+            const [only] = begun.keys();
+            Atomics.store(told, TOLD.atWork, begun.size === 1 ? numberOf(only) : 0);
+        }
+    };
+    count(1);
+    try {
+        return await work();
+    } finally {
+        count(-1);
+    }
+};
 
 // What a hosted process prints is its own log's, as it was when the process was one.
 for (const stream of [process.stdout, process.stderr]) {
@@ -229,7 +254,7 @@ const answer = async (request: Request): Promise<Response> => {
     }
     const loadedOr = (id: string) => held.get(id)?.loaded ?? json({ error: `no backend for extension "${id}"` }, 404);
     const id = extensionOfPath(url.pathname);
-    return id === undefined ? answerExtension(request, loadedOr) : running.run(id, () => answerExtension(request, loadedOr));
+    return id === undefined ? answerExtension(request, loadedOr) : running.run(id, () => atWork(id, () => answerExtension(request, loadedOr)));
 };
 
 const server = createAdaptorServer({ fetch: answer });

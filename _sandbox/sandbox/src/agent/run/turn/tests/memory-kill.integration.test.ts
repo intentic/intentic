@@ -16,6 +16,7 @@ import { fleetStoreOver, memoryFleet } from "../../../../conversations/registry/
 import { sqliteAgentsStore } from "../../../../conversations/registry/agents-store.js";
 import { conversationEntry } from "../../../../conversations/registry/agents-store.testing.js";
 import { readMemoryRestart } from "../../../../bootstrap/restart/memory-restart-read.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { logsRoot } from "../../../../seams/logs-root.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { fileTranscriptRecord } from "../../../../sessions/transcript-record.js";
@@ -77,6 +78,7 @@ const fleetOn = async (ids: readonly string[], parents: ReadonlyMap<string, stri
     const room: Room = { since: undefined, shortRecently: false };
     const ledger: unknown[] = [];
     const services = unstubbed<Services>("services", {
+        adapters: RUNTIME_ADAPTERS,
         agents,
         conversations,
         turnJournal: journal,

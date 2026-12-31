@@ -35,9 +35,17 @@ export interface ThreadStart {
     readonly sharesProcess: boolean;
     // Whether extensions share the thread: then none may end it, and what each holds in memory is sampled.
     readonly shared: boolean;
-    // One slot naming who is inside a call that stops the thread (blocking-calls.ts), read while the thread cannot answer.
-    readonly inside: SharedArrayBuffer | undefined;
+    // What it says of itself where it can still be read once it answers nothing any more, or is over: one number a slot (`TOLD`).
+    readonly told: SharedArrayBuffer | undefined;
 }
+
+/** The slots of `ThreadStart.told`. Each numbers a unit, in the order the thread was given them, and is 0 for none. */
+export const TOLD = {
+    // Who is inside a call that stops the thread (blocking-calls.ts).
+    inside: 0,
+    // Whose requests it has begun and not answered, where they are all of one extension.
+    atWork: 1,
+} as const;
 
 export type ToThread =
     | { readonly ask: "ping"; readonly n: number }

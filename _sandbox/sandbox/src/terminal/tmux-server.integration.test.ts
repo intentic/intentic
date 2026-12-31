@@ -95,6 +95,20 @@ test("a server forked again after the pin is adopted: kept alive, the ssh agent 
     expect(Number(await tmux("display", "-p", "#{pid}"))).toBe(pid);
 });
 
+test("a variable tmux will not set keeps none of the others back, and is named", async () => {
+    await tmux("kill-server").catch(() => undefined);
+    await tmux("new-session", "-d", "-s", "intentic-holder-probe");
+    const said: unknown[] = [];
+    try {
+        // tmux takes no name with a "=" in it, and drops whatever follows a command that fails.
+        await prepareTmuxServer({ warn: (context: unknown) => said.push(context) } as unknown as typeof logger, { "NOT=A NAME": "x", SSH_AUTH_SOCK: "/run/intentic/ssh/owner.sock" });
+        expect(await tmux("show-environment", "-g", "SSH_AUTH_SOCK")).toBe("SSH_AUTH_SOCK=/run/intentic/ssh/owner.sock");
+        expect(said).toEqual([expect.objectContaining({ name: "NOT=A NAME" })]);
+    } finally {
+        await tmux("kill-server").catch(() => undefined);
+    }
+});
+
 // 2026-12-08: `winapp --help` in the owner's terminal said "command not found" while an agent ran it. tmux hands a new
 // pane its creating client's PATH (netd's, fixed when netd started), over the server's environment; the server's line
 // for a session made without a command is what the daemon can still change.

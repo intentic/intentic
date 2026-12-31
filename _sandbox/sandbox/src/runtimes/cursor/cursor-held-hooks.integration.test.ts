@@ -258,6 +258,6 @@ test("the hooks wait as long as a person may take only where agents may outlive 
     };
     expect(timeouts(await startHooks())).toEqual([3_600]);
     await closeHooks();
-    stubEnv("INTENTIC_REBUILT_PARTS", undefined);
+    stubEnv("INTENTIC_REBUILT_PARTS", "-held-engines");
     expect(timeouts(await startHooks())).toEqual([undefined]);
 });

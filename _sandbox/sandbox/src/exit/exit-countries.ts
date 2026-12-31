@@ -3,8 +3,10 @@ import type { ExitPoint } from "@intentic/sandbox-contract/schemas/exit";
 // What a country code means here: a name to render, and a timezone/locale to dress a browser in. Names and locale come
 // from ICU (ships with Node); no hand-written tables for either.
 
-// `fallback: "none"` makes an unassigned code answer undefined, not echoed back, which isCountryCode relies on.
-const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+// `fallback: "none"` makes an unassigned code answer undefined, not echoed back, which isCountryCode relies on. Made by the
+// first code looked up: reading the language data took 7 ms of every start of the daemon (2026-12-31).
+let regionNames: Intl.DisplayNames | undefined;
+const regionName = (code: string): string | undefined => (regionNames ??= new Intl.DisplayNames(["en"], { type: "region", fallback: "none" })).of(code);
 
 // CLDR's own placeholders (ZZ "Unknown Region", XA/XB pseudo-locales), none a country an exit comes out of.
 const NON_COUNTRIES = new Set(["ZZ", "XA", "XB"]);
@@ -16,7 +18,7 @@ export const isCountryCode = (code: string): boolean => {
         return false;
     }
     try {
-        return regionNames.of(code.toUpperCase()) !== undefined;
+        return regionName(code.toUpperCase()) !== undefined;
     } catch {
         return false;
     }
@@ -25,7 +27,7 @@ export const isCountryCode = (code: string): boolean => {
 // "DE" -> "Germany"; falls back to the code itself for anything ICU declines, never throws.
 export const countryName = (code: string): string => {
     try {
-        return (NON_COUNTRIES.has(code.toUpperCase()) ? undefined : regionNames.of(code.toUpperCase())) ?? code.toUpperCase();
+        return (NON_COUNTRIES.has(code.toUpperCase()) ? undefined : regionName(code.toUpperCase())) ?? code.toUpperCase();
     } catch {
         return code.toUpperCase();
     }

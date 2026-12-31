@@ -159,7 +159,7 @@ export const startTranslator = (services: Services): void => {
             await writeFile(configPath, rendered, { mode: 0o600 });
             // Daemon-owned and stamped, so the in-life sweep never reads it as abandoned. A plain child in the daemon's
             // own process group, so a crashed daemon's copy is reclaimed with it by netd (supervise.blood).
-            return spawnAs({ class: "service" }, binary, ["--config", configPath], {
+            return spawnAs({ class: "helper" }, binary, ["--config", configPath], {
                 stdio: ["ignore", "pipe", "pipe"],
                 env: { ...process.env, ...workloadStamp(DAEMON_OWNER) },
             });

@@ -129,6 +129,10 @@ const startSshAgent = async (services: Services, shutdown: DisposableStore, logg
 
 // Everything up to and including the gate opening. Throws whatever stops the boot short of it.
 const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): Promise<Ready> => {
+    // Before anything that can fail: a failure past this line is recorded as this build's, and the host answers one by going
+    // back to the last version. On 2026-12-31 an agent ran this program in its own shell, the runner check below refused it, and
+    // the keeper took a healthy sandbox back a version over the record it left.
+    const netdSockets = requireNetdSockets();
     // Runner mode is validated before anything else builds: a misassembled runner (runner-mode.ts) crashes here with
     // the reason logged, rather than half-booting. A well-formed runner otherwise boots like any loopback sandbox.
     const runnerEnv = runnerModeRequested(process.env);
@@ -142,7 +146,6 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     requireAuthWhenReachable(config);
     requireLocalContract(config);
     requireProjectDir(config);
-    const netdSockets = requireNetdSockets();
     // Profile differences below read a named trait, never the profile value directly (system/boot/profile.ts).
     const traits = profileTraits(config, await bootsAsRunner(runnerEnv, config.historyRoot));
     const host = listenHost(config);
@@ -159,7 +162,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // past a stop that throws or hangs and names it; the exit happens whatever the teardown did.
     let stopping: Promise<void> | undefined;
     // Once the services are built: what its last writes are waited for by, once everything that writes has stopped.
-    let database: Services["conversationsDb"] | undefined;
+    const opened: { database?: Services["conversationsDb"] } = {};
     // This process alone ends, for another program to take its place: what runs in the container goes on.
     let switching = false;
     const stop = (exitCode = 0, cause?: StopCause): void => {
@@ -176,7 +179,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
             if (unstopped !== undefined) {
                 logger.error({ detail: unstopped }, "shutdown: one or more subsystems did not stop cleanly");
             }
-            await flushLast(database, logger);
+            await flushLast(opened.database, logger);
             // Fires the exit hook in daemon-env.ts, stamping the marker exited so the next boot reads a deliberate stop.
         })().finally(() => process.exit(exitCode));
     };
@@ -236,7 +239,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     attempt.stage = "Building the services";
     const services = createServices(config, logger);
     attempt.services = services;
-    database = services.conversationsDb;
+    opened.database = services.conversationsDb;
     // From here a stall line names the perf spans across it, which only the services track.
     loopWatchdog.attribute(services.perf);
     superviseServices(services, traits, shutdown, () => switching);

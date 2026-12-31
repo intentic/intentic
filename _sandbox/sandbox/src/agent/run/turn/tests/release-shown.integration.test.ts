@@ -8,6 +8,7 @@ import type { Services } from "../../../../composition.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
 import { carryingOn } from "../../../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { createDomainEvents } from "../../../../seams/domain-events.js";
 import { transcriptPageOf } from "../../../../sessions/agent-transcript.js";
 import { turnDoors } from "../turn-doors.js";
@@ -31,6 +32,7 @@ const atRest = async () => {
     await conversations.send("c1", { kind: "queue-returned", items: [words("held", "sent first")] }).settled;
     await conversations.send("c1", { kind: "queue-scheduled", item: words("later", "for later"), booking: { until: NOW + 86_400_000 } }).settled;
     const services = unstubbed<Services>("services", {
+        adapters: RUNTIME_ADAPTERS,
         agents,
         conversations,
         events: createDomainEvents(() => {}),

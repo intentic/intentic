@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readKernelLog } from "./kernel-oom.js";
+import { kernelLogRefused, readKernelLog } from "./kernel-oom.js";
 
 /* Reading the ring: /dev/kmsg without blocking, dmesg where there is none, and nothing (with the reason) where neither. */
 
@@ -41,3 +41,26 @@ test("with no /dev/kmsg, dmesg is read; with neither, the reason is said and not
     expect(none).toEqual({ source: "none", lines: [], problem: "/dev/kmsg: ENOENT; dmesg: EPERM" });
 });
 
+test("a kernel that keeps its log from this process is not asked through dmesg, and one that does not is", async () => {
+    const restrict = join(dir, "dmesg_restrict");
+    const status = join(dir, "status");
+    const refused = async (restricted: string, capabilities: string): Promise<boolean> => {
+        await writeFile(restrict, restricted);
+        await writeFile(status, `Name:\tnode\nCapEff:\t${capabilities}\nSeccomp:\t2\n`);
+        return kernelLogRefused(restrict, status);
+    };
+    // What a plain container holds.
+    expect(await refused("1\n", "00000000a80425fb")).toBe(true);
+    // With CAP_SYSLOG, with CAP_SYS_ADMIN, and where the host restricts nothing.
+    expect(await refused("1\n", "00000004a80425fb")).toBe(false);
+    expect(await refused("1\n", "00000000a82425fb")).toBe(false);
+    expect(await refused("0\n", "00000000a80425fb")).toBe(false);
+    // Neither file there: nothing is known, so dmesg is asked.
+    expect(kernelLogRefused(join(dir, "none"), join(dir, "none"))).toBe(false);
+
+    expect(readKernelLog({ kmsgPath: join(dir, "no-kmsg"), refused: () => true })).toEqual({
+        source: "none",
+        lines: [],
+        problem: "/dev/kmsg: ENOENT; dmesg: kept from this sandbox by kernel.dmesg_restrict",
+    });
+});

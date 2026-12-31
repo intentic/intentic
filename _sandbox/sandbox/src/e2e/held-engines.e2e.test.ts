@@ -7,8 +7,9 @@ import { HELD_UP, type HeldBox, nothingHeld, startHeldBox } from "./held-box.tes
 
 // What held-agents.e2e.test.ts proves of Claude Code, of every other engine whose agents outlive the daemon
 // (agent/run/held/held-engine.ts): its real CLI on a scripted model, the daemon of a real sandbox killed with -9 under it.
-// Some turns go on by themselves while no daemon is there: one to its end, one into a call the owner's rules hold, which may
-// not run before a person was asked. Each case is run a second time with nothing in its way, and the rows have to be the same.
+// Some turns finish a command while no daemon is there, and go no further: what a command prints is the daemon's to mask, and
+// most models are reached through it. One of them then ends, one goes into a call the owner's rules hold, which may not run
+// before a person was asked. Each case is run a second time with nothing in its way, and the rows have to be the same.
 const tier = e2eTier("engines over a daemon that is killed (real container, real CLIs, fake model)", { enabledBy: "INTENTIC_E2E" });
 
 const WORDS = Array.from({ length: 60 }, (_word, n) => `word${String(n)}`).join(" ");
@@ -24,8 +25,8 @@ interface Case {
     readonly script: readonly ScriptedStep[];
     // The step the turn has to be at when the daemon dies.
     readonly at: number;
-    // The step it gets to by itself before the next daemon is there.
-    readonly alone?: number;
+    // Its command is let go while no daemon is there.
+    readonly alone?: true;
     readonly turn?: Record<string, unknown>;
     readonly answer?: Record<string, unknown>;
     // Said into the turn with the daemon that dies, and with the one after it.
@@ -40,8 +41,8 @@ const CASES: Record<string, Case> = {
     question: { script: [{ call: { name: "mcp__ui__ask", args: { questions: [{ question: "Which one?", header: "Pick", options: OPTIONS }] } } }, { text: "Thanks." }], at: 0, answer: PICK },
     permission: { script: [{ shell: gated("permission") }, { text: "Ran it." }], at: 0, answer: ONCE },
     steered: { script: [{ shell: `${HELD_UP}; echo heard` }, { text: "Heard both." }], at: 0, before: "steer:before please", after: "steer:after please" },
-    ended: { script: [{ shell: `${HELD_UP}; echo alone` }, { text: "Finished by itself." }], at: 0, alone: 1 },
-    gated: { script: [{ shell: `${HELD_UP}; echo alone` }, { shell: gated("gated") }, { text: "Ran it once allowed." }], at: 0, alone: 1, answer: ONCE },
+    ended: { script: [{ shell: `${HELD_UP}; echo alone` }, { text: "Finished by itself." }], at: 0, alone: true },
+    gated: { script: [{ shell: `${HELD_UP}; echo alone` }, { shell: gated("gated") }, { text: "Ran it once allowed." }], at: 0, alone: true, answer: ONCE },
 };
 
 interface Engine {
@@ -50,11 +51,11 @@ interface Engine {
     readonly cases: Readonly<Record<string, Case>>;
     // An answer that was under way broke off with the daemon, which its model is reached through, and is asked for again.
     readonly streamsThrough: boolean;
-    // What its commands print is the daemon's to mask, so a turn goes no further by itself than the end of its command.
-    readonly printsThrough?: true;
     // It says that it makes a call over one way and asks about it over another, so whether the card or the call is drawn first is
     // chance in any turn of its: what its rows hold is compared, not which of two neighbours holds it.
     readonly asksBeside?: true;
+    // No image may carry its program: some 290 MB come down with the first turn that needs it (runtimes/muse/muse-cli.ts).
+    readonly fetched?: true;
 }
 
 // Neighbours of the agent's as one row: nothing said, called or asked is left out, and nothing twice becomes once.
@@ -88,7 +89,6 @@ const ENGINES: readonly Engine[] = [
             approval: { script: [{ shell: "echo allowed" }, { text: "Ran it." }], at: 0, turn: { permissionMode: "default" }, answer: ONCE },
         },
         streamsThrough: true,
-        printsThrough: true,
     },
     {
         harness: "muse",
@@ -99,6 +99,8 @@ const ENGINES: readonly Engine[] = [
             approval: { script: [{ shell: "echo allowed" }, { text: "Ran it." }], at: 0, turn: { permissionMode: "default" }, answer: ONCE },
         },
         streamsThrough: true,
+        asksBeside: true,
+        fetched: true,
     },
 ];
 
@@ -119,7 +121,7 @@ const said = (rows: readonly TranscriptRow[]): unknown =>
             .replaceAll(/intentic-mask-\w+\/[\w-]+\.json|intentic-mask-\w+/gu, "mask"),
     );
 
-describe.skipIf(!tier.runs).each(ENGINES)(`${tier.title}: $harness`, ({ harness, cases: own, streamsThrough, printsThrough, asksBeside }) => {
+describe.skipIf(!tier.runs).each(ENGINES)(`${tier.title}: $harness`, ({ harness, cases: own, streamsThrough, asksBeside, fetched }) => {
     const cases: Readonly<Record<string, Case>> = { ...CASES, ...own };
     const names = Object.keys(cases);
     let box: HeldBox;
@@ -129,8 +131,14 @@ describe.skipIf(!tier.runs).each(ENGINES)(`${tier.title}: $harness`, ({ harness,
             [name, script],
             [calm(name), script],
         ]);
-        box = await startHeldBox("held-agents,held-engines", Object.fromEntries(scripts));
+        box = await startHeldBox("held-agents,held-engines", Object.fromEntries([...scripts, ["fetch", [{ text: "Here." }]]]));
         await box.call("POST", "/capabilities", { id: "fake", kind: "endpoint", config: { baseUrl: `http://127.0.0.1:${String(MODEL_PORT)}/v1`, protocol: "openai", apiKey: "fake" } });
+        if (fetched === true) {
+            await box.start("fetch", { agent: "endpoint/fake", harness, model: "fake-model" });
+            await box.reached({ fetch: 0 }, 600_000);
+            await box.over(["fetch"]);
+            await nothingHeld(box);
+        }
     }, 1_200_000);
 
     afterAll(async () => {
@@ -180,10 +188,11 @@ describe.skipIf(!tier.runs).each(ENGINES)(`${tier.title}: $harness`, ({ harness,
             return pid === "" || pid === dying ? undefined : pid;
         }, "the next daemon's process");
         await box.inside(`kill -STOP ${next}`);
-        const alone = names.filter((name) => cases[name]!.alone !== undefined);
+        const alone = names.filter((name) => cases[name]!.alone === true);
         await box.letGo(alone);
-        await box.reached(Object.fromEntries(alone.map((name) => [name, printsThrough === true ? cases[name]!.at : cases[name]!.alone!])));
-        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        // Really alone: a pid read wrong stops nothing, and the turns then went on with a daemon that ran.
+        expect(await box.inside(`ps -o pid=,stat= -p ${next} | tr -s ' ' | cut -c1-20`)).toMatch(new RegExp(`^ ?${next} T`, "u"));
         const unasked = await box.inside(`cat ${ran("gated")} ${ran("permission")} 2>/dev/null || true`);
         await box.inside(`kill -CONT ${next}`);
         await box.nextDaemon(dying);

@@ -211,7 +211,7 @@ export const createThreadsBackend = (services: () => ExtensionHost, daemonPort: 
             apiVersion: extensionApiVersion,
             ...reload,
         };
-        const child = spawnAs({ class: "service" }, command.file, command.args, {
+        const child = spawnAs({ class: "helper" }, command.file, command.args, {
             // Stamped as today's host is, so the boot sweep ends one an earlier daemon left. Its threads share libuv's one
             // pool, so a few of them waiting for a slow mount must not be all of it.
             env: { ...childEnv({ ...process.env, UV_THREADPOOL_SIZE: "8", GOMAXPROCS: "4" }), ...detachedStamp("backend-host"), [BACKEND_CONFIG_ENV]: JSON.stringify(config) },

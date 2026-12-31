@@ -287,7 +287,7 @@ describe("whose turns share their agent's process", () => {
 
     test("and no agent is started to be asked where none is held, or for a turn that is not", async () => {
         const agent = asked(false);
-        for (const parts of ["held-agents", "held-engines,-held-agents"]) {
+        for (const parts of ["-held-engines", "-held-agents"]) {
             stubEnv("INTENTIC_REBUILT_PARTS", parts);
             expect(await sharesItsProcess(agent.connections, at, turn)).toEqual({});
         }

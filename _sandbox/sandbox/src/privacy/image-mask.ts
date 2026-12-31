@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { sharp } from "../seams/picture-library.js";
 import { distance, fillPolygon, type Point, type Quad } from "@intentic/ocr/geometry";
 import { type OcrLine, pageText, stretchOf } from "@intentic/ocr/paddle-ocr";
 import { decodeImage } from "@intentic/ocr/raster";

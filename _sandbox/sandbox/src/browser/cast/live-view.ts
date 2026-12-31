@@ -1,7 +1,7 @@
 import { clamp } from "@intentic/base/format";
 import type { BrowserViewClientMessage, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
-import sharp from "sharp";
+import { sharp } from "../../seams/picture-library.js";
 import { windowSoundOf } from "../media/cast-audio.js";
 import { castdDir, castdMediaKey } from "../media/castd.js";
 import { castWindow, type CastWindow } from "../media/cast-window.js";

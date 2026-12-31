@@ -1,5 +1,7 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
+import { parseProcStat } from "@intentic/base/proc-stat";
 import { AGENT_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
@@ -20,6 +22,12 @@ const NEIGHBOUR = "conv-on-the-same-server";
 const execFileAsync = promisify(execFile);
 const ask = async (...args: string[]): Promise<string> => (await execFileAsync("tmux", args)).stdout.trim();
 const sessions = async (): Promise<string[]> => (await ask("list-sessions", "-F", "#{session_name}")).split("\n").toSorted();
+
+// Gone, or a zombie PID 1 has not collected.
+const hasEnded = async (pid: string): Promise<boolean> => {
+    const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => undefined);
+    return stat === undefined || parseProcStat(stat)?.zombie === true;
+};
 
 /** A session as tmux-run makes one: by a client carrying its conversation's stamp, its owner set on the session. */
 const sessionOf = (owner: string): string => {
@@ -61,8 +69,11 @@ beforeEach(() => {
 });
 afterEach(async () => {
     clock.mockRestore();
-    if (tmux.runs) {
+    const server = tmux.runs ? await ask("display-message", "-p", "#{pid}").catch((): string => "") : "";
+    if (server !== "") {
         await ask("kill-server").catch((): string => "");
+        // It answers before the server is gone, and the next test's session would go with it.
+        await waitFor(async () => expect(await hasEnded(server)).toBe(true), SETTLES);
     }
 });
 

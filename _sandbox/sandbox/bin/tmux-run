@@ -408,11 +408,12 @@ stamp=()
 # own prune, and the creation above would then have no session to add a window to.
 # Concurrent commands can both observe the same dead window; the first kill wins and the second target is gone.
 # That cleanup race is expected, so keep tmux's "can't find window" diagnostic out of an unrelated tool result.
+# This command's own window is left out: a quick one is over before a busy machine gets here, and its session went with it.
 # A read loop rather than `xargs tmux`: xargs execs the BINARY it is given and would walk straight past the
 # namespace hop the function above exists to make.
 if [ -z "$door" ]; then
-    tmux ${stamp[@]+"${stamp[@]}"} list-panes -s -t "=$session" -F '#{pane_dead} #{window_id}' 2>/dev/null \
-        | awk '$1==1{print $2}' | while read -r dead; do tmux kill-window -t "$dead" 2>/dev/null; done
+    tmux ${stamp[@]+"${stamp[@]}"} list-panes -s -t "=$session" -F '#{pane_dead} #{window_id} #{pane_id}' 2>/dev/null \
+        | awk -v own="$pane" '$1==1 && $3!=own{print $2}' | while read -r dead; do tmux kill-window -t "$dead" 2>/dev/null; done
 fi
 
 # A SIGTERM (the SDK's Bash timeout, or the daemon runner's abort/watchdog) takes the pane down with the

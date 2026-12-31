@@ -23,6 +23,7 @@ import { engineKilled } from "./cases/engine.js";
 import { EXTENSION_CASES } from "./cases/extensions.js";
 import { daemonKilledMidway, filesdKilled, shareHangs } from "./cases/files.js";
 import { forkLoop } from "./cases/fork-loop.js";
+import { lostList } from "./cases/lost-list.js";
 import { MEMORY_CASES } from "./cases/memory-hog.js";
 import { netdKilled } from "./cases/netd-killed.js";
 import { PROGRAM_SWITCH_CASES } from "./cases/program-switch.js";
@@ -60,6 +61,7 @@ const ALL: readonly FaultCase[] = [
     ...MEMORY_CASES,
     forkLoop,
     diskFull,
+    lostList,
     slowSync,
     ...PROGRAM_SWITCH_CASES,
 ];

@@ -253,7 +253,10 @@ workload_home="$cgroup_root/workload"
 if ! cgroup_writable && has_word "$cgroup_controllers" memory; then
     echo "intentic: $cgroup_root is read-only in this container, so the daemon's heap is not kept out of swap and the first visit after a long idle can wait while it pages back in; run the container privileged, or let it mount (security_opt apparmor=unconfined)" >&2
 elif has_word "$cgroup_controllers" memory; then
-    mkdir -p "$cgroup_root/daemon" "$cgroup_root/workload" 2>/dev/null || true
+    # `helpers` beside the two holds what the sandbox itself relies on: the extensions' host, the model translator and filesd,
+    # each put there by whoever starts it (workload-class.ts, netd's cgroup.blood). When the workload has used up its memory the
+    # kernel ends one of the workload's processes, so a build that fills it, wherever it was started, takes none of these.
+    mkdir -p "$cgroup_root/daemon" "$cgroup_root/workload" "$cgroup_root/helpers" 2>/dev/null || true
     # `workload` in two where the host lets a cgroup count processes: `agents` for the commands agents run, `own` for the
     # rest (the owner's terminals and dev servers, the agents' runtimes, sshd, a `docker exec`), so that a command that
     # forks without end fills the first and never the second. A cgroup with children holds no process itself, so
@@ -344,6 +347,11 @@ elif has_word "$cgroup_controllers" memory; then
     workload_swap_bytes=$((workload_swap_gib * 1073741824))
     cgroup_set "$cgroup_root/workload/memory.swap.max" "$workload_swap_bytes"
     cgroup_set "$cgroup_root/workload/memory.oom.group" 0
+    # The helpers' own wall: the same, so that one that runs away is ended for it alone.
+    for file in memory.max memory.swap.max; do
+        cgroup_get "$cgroup_root/workload/$file" max
+        cgroup_set "$cgroup_root/helpers/$file" "$value"
+    done
     # The one bound worth a word when it did not take: without it a runaway pages the whole machine to a standstill.
     cgroup_get "$cgroup_root/workload/memory.swap.max"
     if [ "$value" != "$workload_swap_bytes" ]; then

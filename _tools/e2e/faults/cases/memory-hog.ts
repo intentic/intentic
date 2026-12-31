@@ -74,11 +74,6 @@ export const MEMORY_CASES: readonly FaultCase[] = [
         "memory-hog-terminal",
         `a build of ${String(WORKERS)} processes in the owner's terminal takes all the memory there is`,
         `tmux new-session -d -s hog 'for worker in $(seq ${String(WORKERS)}); do node /faults/hog.cjs & done; wait'`,
-        {
-            expect: "nothing else is ended for it",
-            today: "fails",
-            because:
-                "a program in a terminal ranks with the daemon (0) and the sandbox's helpers above it (500), so while each of its processes holds under half the memory the kernel ends the extensions and the model translator first",
-        },
+        { expect: "nothing else is ended for it", today: "holds" },
     ),
 ];

@@ -26,6 +26,9 @@ priv const MEMORY_MOST: i32 = 8 * 1024 * 1024
 @derive(Eq, Show)
 pub struct Proc {
     pub pid: u32
+    pub parent: u32 = 0
+    /// Its command name, cut to 15 characters by the kernel.
+    pub comm: str = ""
     pub pgid: u32
     /// When it started, in clock ticks since boot: with the pid, what tells it from a later process given the same pid.
     pub starttime: u64
@@ -42,17 +45,24 @@ pub struct Proc {
 /// What a `/proc/<pid>/stat` line says that the guard needs.
 @derive(Eq, Show)
 pub struct Stat {
+    pub comm: str
     pub state: str
+    pub parent: u32
     pub pgid: u32
     pub flags: u64
     pub starttime: u64
 }
 
-/// The fields of a `/proc/<pid>/stat` line, counted after the `)` that closes the command name, which may itself hold spaces and
-/// parentheses: state (3), group (5), flags (9) and start time (22).
+/// The command name in a `/proc/<pid>/stat` line, and its fields counted after the `)` that closes that name, which may itself hold
+/// spaces and parentheses: state (3), parent (4), group (5), flags (9) and start time (22).
 pub fn parse_stat(stat: str) -> Option<Stat> {
+    let opens: u64 = (try stat.find("(")).ok()?
+    let closes: u64 = (try stat.rfind(")")).ok()?
+    if closes < opens { return .None }
     .Some(Stat {
+        comm: stat[opens + 1..closes].clone(),
         state: first_letter(netd.cgroup.stat_field(stat, 3)?),
+        parent: netd.cgroup.parent_of(stat)?,
         pgid: netd.files.whole(netd.cgroup.stat_field(stat, 5)?)?,
         flags: netd.files.count(netd.cgroup.stat_field(stat, 9)?)?,
         starttime: netd.files.count(netd.cgroup.stat_field(stat, 22)?)?,
@@ -111,6 +121,39 @@ pub fn ranked(move procs: Vec<Proc>, spared: Spared) -> Vec<Proc> {
 priv fn weight(proc: Proc) -> std.u64.Wide {
     let tier: i32 = if proc.oom_score_adj < -1000 { -1000 } else if proc.oom_score_adj > 1000 { 1000 } else { proc.oom_score_adj }
     proc.bytes.mul_wide((tier + 1000).to_u64())
+}
+
+/// THE TIER OF WHAT NOBODY GAVE ONE (2026-12-31). The daemon ranks what it starts for a purpose; a program run from the owner's
+/// terminal, over ssh or by a `docker exec` has the daemon's own rank, 0. A build of eight processes there, each with a tenth of the
+/// memory, was thus the last thing the kernel ended for the memory it took: every agent, dev server and helper came before it. The
+/// kernel ends something as soon as the workload meets its bound, long before the guard's own triggers hold, so all the guard can do
+/// is put them in order the moment memory gets short. An agent's command has this tier: run again, nothing is lost.
+pub const UNRANKED_TIER: i32 = 600
+
+/// The processes to give `UNRANKED_TIER`: in the workload (`workload`, as `/proc/<pid>/cgroup` names it), of the daemon's own rank,
+/// and large enough for their end to free anything. A shell and a small program in a terminal stay what they are, and so do the tmux
+/// server, which holds every terminal, and what `node` itself runs without a rank, such as the process its gits are forked from.
+pub fn unranked(procs: Vec<Proc>, workload: str, node: Option<u32>) -> Vec<Proc> {
+    let parents: std.Map<u32, u32> = std.Map.new()
+    for proc in procs { let _ = parents.insert(proc.pid, proc.parent) }
+    let found: Vec<Proc> = []
+    for proc in procs {
+        if proc.oom_score_adj != 0 || proc.inert || proc.bytes < VICTIM_AT_LEAST || !within(proc.cgroup, workload) { continue }
+        if node == .Some(proc.pid) || proc.comm.starts_with("tmux") || descends(proc.parent, node, parents) { continue }
+        found.push(proc.clone())
+    }
+    found
+}
+
+// Whether `pid` is `node` or was started by it, however far down. A table read while it changes may name parents in a circle.
+priv fn descends(pid: u32, node: Option<u32>, parents: std.Map<u32, u32>) -> bool {
+    let .Some(ancestor) = node else { return false }
+    let at: u32 = pid
+    for _ in 0..parents.len() {
+        if at == ancestor { return true }
+        at = parents.get_cloned(at) ?? return false
+    }
+    false
 }
 
 /// The least a victim may hold, whatever else there is: a kill that frees less than this frees nothing the guard is for.
@@ -207,6 +250,11 @@ pub fn Procs.scan(p: Procs) -> Vec<Proc> needs { std.sys.Fs } {
     found
 }
 
+/// Gives `proc` the tier; false where it ended meanwhile or the kernel refused. What it starts from here on has it too.
+pub fn Procs.rank(p: Procs, proc: Proc, tier: i32) -> bool needs { std.sys.Fs } {
+    p.is_still(proc) && (try netd.files.put("${p.root}/${proc.pid}/oom_score_adj", "$tier")) is .Ok(_)
+}
+
 fn Procs.read(p: Procs, pid: u32) -> Option<Proc> needs { std.sys.Fs } {
     let dir: str = "${p.root}/$pid"
     let stat: Stat = parse_stat(netd.files.text("$dir/stat")?)?
@@ -217,6 +265,8 @@ fn Procs.read(p: Procs, pid: u32) -> Option<Proc> needs { std.sys.Fs } {
     let tier: str = netd.files.text("$dir/oom_score_adj") ?? ""
     .Some(Proc {
         pid,
+        parent: stat.parent,
+        comm: stat.comm.clone(),
         pgid: stat.pgid,
         starttime: stat.starttime,
         inert: stat.flags & PF_KTHREAD != 0 || stat.state.starts_with("Z") || stat.state.starts_with("X") || stat.state.starts_with("x"),

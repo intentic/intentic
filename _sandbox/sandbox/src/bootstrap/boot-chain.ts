@@ -138,9 +138,7 @@ const standingSessions = async (services: Services, logger: BootRun["logger"]): 
 // sweep. Then what an earlier daemon run left running outside tmux (system/boot/generation-sweep.ts).
 const sweepStaleSessions = async ({ config, logger, role, services }: BootRun): Promise<void> => {
     // A server that outlived the last daemon (or that netd started) still hands every new pane netd's sockets.
-    for (const server of tmuxServers()) {
-        await prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE, server);
-    }
+    await Promise.all(tmuxServers().map((server) => prepareTmuxServer(logger, { SSH_AUTH_SOCK: services.sshAgent.owner }, TERMINAL_PATH_FILE, server)));
     // Terminals closed inside their undo's grace when the last daemon stopped (terminal/ending/terminal-close.ts):
     // armed again, or ended now when due; a closed panel is ended before the adoptions below could take it back.
     await services.terminalCloses.resume();

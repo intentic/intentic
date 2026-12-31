@@ -1,5 +1,5 @@
-/// Runs the Node daemon as a child and keeps it running. A crash restarts it with backoff while netd holds every socket, once what
-/// the dead daemon left in its process group is gone. A Node found stuck has its threads and a diagnostic report kept
+/// Runs the Node daemon as a child and keeps it running. A crash restarts it at once, and with backoff when it crashes again soon,
+/// while netd holds every socket, once what the dead daemon left in its process group is gone. A Node found stuck has its threads and a diagnostic report kept
 /// (`netd.evidence`), is killed, the kill written down (`netd-kills.jsonl`) naming them, and is restarted the same way. A restart
 /// into a sandbox stalling on memory waits for it to ease (`netd.memguard`). A deliberate stop (exit 0) or a refused config
 /// (exit 78) ends netd too, as they ended the container, unless Node runs a program on trial (`outlive`), whose word that is not yet to
@@ -20,6 +20,12 @@ pub const RESTART_WINDOW: u64 = 10 * netd.span.MINUTE
 
 /// How long a crashed daemon's leftovers get to end on SIGTERM before SIGKILL. Short, since nothing reads what they do any more.
 const LEFTOVER_GRACE: u64 = netd.span.SECOND
+
+/// How often they are looked at meanwhile: the next daemon starts as soon as the last of them is gone.
+const LEFTOVER_LOOK: u64 = 20 * netd.span.MILLISECOND
+
+/// A daemon that ran for this long was working, and what ended it says nothing about how the next one will do.
+const WORKED_AFTER: u64 = 60 * netd.span.SECOND
 
 /// How long whoever gathers evidence may take before the stuck Node is killed without it. Longer than it ever takes.
 const GATHERED_WITHIN: u64 = netd.evidence.CAPTURE_WITHIN + netd.evidence.REPORT_WITHIN + 5 * netd.span.SECOND
@@ -100,8 +106,9 @@ priv enum Phase {
     Stopping { kill_at: Option<u64> }
     /// It was asked to end so that another program can be started, and is killed at `kill_at`.
     TurningOver { kill_at: Option<u64> }
-    /// What it left in its group was asked to end, and is killed at `until`. `turned` when the next start waits for nothing else.
-    Reclaiming { until: u64, turned: bool }
+    /// What it left in its group was asked to end, is looked at again at `look`, and is killed at `until`. `turned` when the next
+    /// start waits for nothing else.
+    Reclaiming { look: u64, until: u64, turned: bool }
     /// Restart backoff. `may_hold` after a crash, not after a start that failed.
     Waiting { until: u64, may_hold: bool }
     /// Waiting for memory, looked at again at `look`.
@@ -124,6 +131,8 @@ pub struct Supervisor {
     priv outlived: Outlived = .Nothing
     priv phase: Phase = .Starting
     priv backoff: relay.Backoff
+    /// Whether the crash that is answered at once has been, since a daemon last worked.
+    priv hurried: bool = false
     /// Which start of Node this is, told to each in `GENERATION_ENV` and said back in its hello: the control socket lets a newer
     /// start take the link from an older one, and never a copy of the same start.
     priv generation: u64 = 0
@@ -136,10 +145,10 @@ pub struct Supervisor {
     priv steps: Vec<Step> = [.Start]
 }
 
-/// Restarts climb from a second to thirty. A run of a minute counts as working, and the next crash starts from the floor.
-pub fn Supervisor.new(move container: Container) -> Supervisor {
-    Supervisor { container, backoff: relay.Backoff.new(netd.span.SECOND, 30 * netd.span.SECOND, 60 * netd.span.SECOND) }
-}
+pub fn Supervisor.new(move container: Container) -> Supervisor { Supervisor { container, backoff: restart_backoff() } }
+
+// Restarts after the first climb from a second to thirty.
+priv fn restart_backoff() -> relay.Backoff { relay.Backoff.new(netd.span.SECOND, 30 * netd.span.SECOND, WORKED_AFTER) }
 
 /// The next thing to do or to know, until there is none.
 pub fn Supervisor.next(mut s: Supervisor) -> Option<Step> { s.steps.try_remove(0) }
@@ -147,7 +156,8 @@ pub fn Supervisor.next(mut s: Supervisor) -> Option<Step> { s.steps.try_remove(0
 /// When `turn` has to be called at the latest.
 pub fn Supervisor.due(s: Supervisor) -> Option<u64> {
     match s.phase {
-        .Gathering { until, .. } | .Reclaiming { until, .. } | .Waiting { until, .. } => .Some(until),
+        .Gathering { until, .. } | .Waiting { until, .. } => .Some(until),
+        .Reclaiming { look, .. } => .Some(look),
         .Stopping { kill_at } | .TurningOver { kill_at } => kill_at,
         .Holding { look, .. } => .Some(look),
         .Starting | .Running | .Killing { .. } | .Over => .None,
@@ -280,7 +290,12 @@ pub fn Supervisor.turn(mut s: Supervisor, mut children: netd.children.Children, 
             children.signal(s.pid, netd.native.SIGKILL)
             s.phase = .TurningOver { kill_at: .None }
         },
-        .Reclaiming { turned, .. } => {
+        .Reclaiming { until, turned, .. } => {
+            if now < until && netd.children.group_of(s.pid).len() > 0 {
+                let soon: u64 = now.saturating_add(LEFTOVER_LOOK)
+                s.phase = .Reclaiming { look: if soon < until { soon } else { until }, until, turned }
+                return
+            }
             children.signal_group(s.pid, netd.native.SIGKILL)
             s.go_on(mut children, turned, now)
         },
@@ -328,7 +343,7 @@ priv fn Supervisor.over(mut s: Supervisor, mut children: netd.children.Children,
     }
     std.Log.warn("the daemon left processes behind; ending them", [.Uint("group", s.pid.to_u64())])
     children.signal_group(s.pid, netd.native.SIGTERM)
-    s.phase = .Reclaiming { until: now.saturating_add(LEFTOVER_GRACE), turned }
+    s.phase = .Reclaiming { look: now.saturating_add(LEFTOVER_LOOK), until: now.saturating_add(LEFTOVER_GRACE), turned }
 }
 
 // Nothing of the last Node is left.
@@ -343,9 +358,20 @@ priv fn Supervisor.go_on(mut s: Supervisor, mut children: netd.children.Children
 
 priv fn Supervisor.back_off(mut s: Supervisor, mut children: netd.children.Children, now: u64) needs { std.sys.Random, netd.native.Native } {
     children.release(s.pid)
-    let wait: u64 = s.backoff.after(now.saturating_sub(s.since))
+    let wait: u64 = s.restart_after(now.saturating_sub(s.since))
     s.phase = .Waiting { until: now.saturating_add(wait), may_hold: true }
     if s.stopping { s.finish() }
+}
+
+// How long the next start waits, after a daemon that ran for `lived`. The first crash since one worked is answered at once, as most
+// have a cause that is over with it (memory that ran out, a kill), and somebody is waiting. Only a daemon that dies again soon is
+// one whose restarts are themselves a load.
+fn Supervisor.restart_after(mut s: Supervisor, lived: u64) -> u64 needs { std.sys.Random } {
+    if lived >= WORKED_AFTER { s.hurried = false }
+    if s.hurried { return s.backoff.after(lived) }
+    s.hurried = true
+    s.backoff = restart_backoff()
+    0
 }
 
 priv fn Supervisor.start_again(mut s: Supervisor) {

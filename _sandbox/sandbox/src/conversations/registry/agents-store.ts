@@ -425,6 +425,19 @@ export type PersistedAgent = z.infer<typeof PersistedAgentSchema>;
 export type LeftOpenHeld = { readonly [K in "leftOpen" | "leftOpenAnswered"]?: PersistedAgent[K] | undefined };
 export type LeftOpenAnswered = NonNullable<PersistedAgent["leftOpenAnswered"]>[number];
 
+/**
+ * A stored record as it comes back after its conversation was off the list for days (store/conversations-listed-again.ts):
+ * nothing in it starts by itself. What people had written waits for a press, as after a Stop; a booked send, a turn held for
+ * an allowance and what a land still owed belong to a day that has passed. Read as JSON, since an older build wrote it.
+ */
+export const nothingPending = (stored: string): string => {
+    const { limitHold: _held, landMarks: _owed, ...record } = JSON.parse(stored) as JsonObject;
+    const queue = record["queue"] as { readonly items?: readonly JsonObject[]; readonly revision?: number } | undefined;
+    const items = (queue?.items ?? []).filter((item) => item["continues"] !== true).map(({ until: _at, after: _land, reopenOf: _reopen, ...item }) => item);
+    delete record["queue"];
+    return JSON.stringify(items.length === 0 ? record : { ...record, queue: { items, revision: (queue?.revision ?? 0) + 1, paused: "stopped" } });
+};
+
 // A queue as records before per-message bookings kept a scheduled one: the booking on the queue, none on its messages.
 type LegacyBookedQueue = JsonObject & {
     readonly paused: "scheduled";

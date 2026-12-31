@@ -68,8 +68,8 @@ export const containerIdOf = (sources: IdentitySources): string | undefined => {
 };
 
 // This sandbox's own leaves, as the kernel names them on a machine that is the sandbox (a VM with no container around
-// it, where nothing namespaces the cgroup tree): the entrypoint's `workload` and `daemon`.
-const VM_LEAVES = ["/workload", "/daemon"];
+// it, where nothing namespaces the cgroup tree): the entrypoint's `workload`, `helpers` and `daemon`.
+const VM_LEAVES = ["/workload", "/helpers", "/daemon"];
 
 /**
  * Whether a kill's `task_memcg` is this sandbox's: a segment of it is this container's id (a short id matches the full
@@ -145,12 +145,29 @@ const readKmsg = (path: string): KernelLog => {
 
 const DENIED = new Set(["EPERM", "EACCES"]);
 
+// linux/capability.h: either lets a process read the kernel's log where kernel.dmesg_restrict keeps it from the rest.
+const CAP_SYS_ADMIN = 21n;
+const CAP_SYSLOG = 34n;
+
+/**
+ * Whether the kernel would refuse this process its log, so there is no use in running `dmesg` to be told so: most hosts
+ * restrict it, a container holds neither capability, and the daemon that follows a crash waited 60 to 130 ms for that
+ * answer (2026-12-31). False where it cannot be told, and dmesg is asked.
+ */
+export const kernelLogRefused = (restrictPath = "/proc/sys/kernel/dmesg_restrict", statusPath = "/proc/self/status"): boolean => {
+    if (readOptional(restrictPath)?.trim() !== "1") {
+        return false;
+    }
+    const held = /^CapEff:\s*([0-9a-f]+)$/imu.exec(readOptional(statusPath) ?? "")?.[1];
+    return held !== undefined && (BigInt(`0x${held}`) & ((1n << CAP_SYSLOG) | (1n << CAP_SYS_ADMIN))) === 0n;
+};
+
 /**
  * The kernel's log as far back as its ring still reaches, read without blocking: /dev/kmsg from its oldest record to its
  * newest, else `dmesg` where there is no /dev/kmsg. A log the sandbox may not read (EPERM) or that is not there reads
  * as no lines with the reason, never a throw: a post-mortem without the kernel's word is still one.
  */
-export const readKernelLog = (options: { readonly kmsgPath?: string; readonly dmesg?: () => string } = {}): KernelLog => {
+export const readKernelLog = (options: { readonly kmsgPath?: string; readonly dmesg?: () => string; readonly refused?: () => boolean } = {}): KernelLog => {
     let kmsgProblem: string;
     try {
         return readKmsg(options.kmsgPath ?? "/dev/kmsg");
@@ -162,8 +179,11 @@ export const readKernelLog = (options: { readonly kmsgPath?: string; readonly dm
             return { lines: [], source: "none", problem: kmsgProblem };
         }
     }
+    if (options.dmesg === undefined && (options.refused ?? kernelLogRefused)()) {
+        return { lines: [], source: "none", problem: `${kmsgProblem}; dmesg: kept from this sandbox by kernel.dmesg_restrict` };
+    }
     try {
-        // allow(process-tiers): one dmesg per boot, only where there is no /dev/kmsg, bounded by its 3 s timeout and 16 MiB of output; the post-mortem reads the log synchronously and runCheck cannot.
+        // allow(process-tiers): one dmesg per boot, only where there is no /dev/kmsg and it may be read, bounded by its 3 s timeout and 16 MiB of output; the post-mortem reads the log synchronously and runCheck cannot.
         // allow(daemon-sync-io): as above, before the daemon serves anything
         const text = options.dmesg?.() ?? execFileSync("dmesg", [], { encoding: "utf8", timeout: 3000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
         return { lines: kernelLinesOf(text), source: "dmesg" };

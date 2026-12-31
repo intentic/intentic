@@ -37,10 +37,10 @@ import { pressCall, pressCard, pressWords } from "./manage-words.js";
    conversations, extensions and runners are not there to act on. All but one: a conversation asking to come off its runner,
    which that sandbox answers and does once the turn is over (loops/asked-move.ts). */
 
-const PRESSES = pressRoutes(sandboxContract);
+let pressable: ReadonlyMap<string, PressRoute> | undefined;
 
-/** Every action an agent may press, by name. */
-export const presses = (): ReadonlyMap<string, PressRoute> => PRESSES;
+/** Every action an agent may press, by name. Read off the contract by the first press: at the daemon's start it took 29 ms (2026-12-31). */
+export const presses = (): ReadonlyMap<string, PressRoute> => (pressable ??= pressRoutes(sandboxContract));
 
 /** The header the `manage` command carries the agent's case in, URI-encoded: a route's own body is the action's alone. */
 export const MANAGE_WHY_HEADER = "x-intentic-manage-why";
@@ -227,7 +227,7 @@ export const mayLeaveRunner = async (
 ): Promise<CliAnswer | { readonly why: string; readonly source: string | undefined }> => {
     const { conversationId, turn, signal } = ask;
     const why = ask.why.slice(0, WHY_MAX);
-    const route = PRESSES.get(MOVE_HERE);
+    const route = presses().get(MOVE_HERE);
     if (route === undefined || turnStandingOf(services.conversations, conversationId)?.powers.sandbox === false) {
         return refusalAnswer(403, "withheld", "This turn's role leaves managing the sandbox out.");
     }
@@ -243,7 +243,7 @@ export const agentPresses = (services: Services, deps: AskDeps = askDepsOf(() =>
         // The path the token was admitted on, so nothing is let in there and missed here.
         const path = routedPath(c.req.path);
         const served = sandboxRouteFor(c.req.method, path);
-        const route = served === undefined || (c.req.header("x-intentic-agent") ?? "") === "" ? undefined : PRESSES.get(served.name);
+        const route = served === undefined || (c.req.header("x-intentic-agent") ?? "") === "" ? undefined : presses().get(served.name);
         if (route === undefined) {
             return next();
         }

@@ -12,6 +12,7 @@ import type { TurnStarter } from "../seams/turn-starter.js";
 import { conversationUnits, type ConversationUnits } from "../store/conversation-units.js";
 import { type ConversationsDb, conversationsInMemory, openConversationsDb } from "../store/conversations-db.js";
 import { type OpenedConversationsDb, openConversationsDbAtBoot, reportRemade } from "../store/conversations-db-recovery.js";
+import { listLostConversations } from "../store/conversations-listed-again.js";
 import { rebuilt } from "../seams/rebuilt-parts.js";
 import type { DatabasesIn } from "../store/evolution/sqlite-migrations.js";
 import type { PerfTracker } from "../system/resources/perf.js";
@@ -29,7 +30,7 @@ import { createFilesInFlight, type FilesInFlight, parentOpening, parentTouching 
 import { unlandedPaths } from "./land/branch/unlanded-paths.js";
 import { type AgentsRegistry, createFleet } from "./registry/agents-registry.js";
 import { type ComposerDrafts, registryDrafts } from "./drafts/composer-drafts.js";
-import { sqliteAgentsStore } from "./registry/agents-store.js";
+import { nothingPending, sqliteAgentsStore } from "./registry/agents-store.js";
 import { createExpiryTracker } from "./registry/expiry.js";
 import { createTurnIsolation, type TurnIsolation } from "./worktrees/isolation.js";
 import { type AgentWorktrees, createAgentWorktrees } from "./worktrees/worktrees.js";
@@ -42,6 +43,8 @@ export interface ConversationsSlice {
     readonly agents: AgentsRegistry;
     // Every conversation's directory on the history volume; the boot sweep takes the ones no registry row owns.
     readonly conversationUnits: ConversationUnits;
+    // The conversations an earlier version had lost from its list and this boot found again (store/conversations-listed-again.ts).
+    readonly listedAgain: readonly string[];
     // The database the registry and every row keyed by a conversation live in: as a bundle packs and lands it, and as
     // a person diagnosing one conversation reads it.
     readonly conversationsDb: Pick<ConversationsDb, "snapshot" | "empty" | "adopt" | "rowsOf" | "flushed" | "flushedAfter">;
@@ -156,18 +159,22 @@ const cardSources = ({ whole, logger }: Pick<ConversationsDeps, "whole" | "logge
 // The database on the volume, held in memory with a thread of its own to write it (store/memory/memory-database.ts) where
 // that part is switched on, and on its file otherwise. A volume that refused even a new file has nothing to write to.
 // Loaded into memory it is checked every time: damage carried in with it would be served from there and never found again.
-const openedDatabase = ({ historyRoot, previousRunDied, logger, perf }: Pick<ConversationsDeps, "historyRoot" | "previousRunDied" | "logger" | "perf">): OpenedConversationsDb => {
+const openedDatabase = ({ historyRoot, previousRunDied, logger, perf }: Pick<ConversationsDeps, "historyRoot" | "previousRunDied" | "logger" | "perf">): OpenedConversationsDb & { readonly listedAgain: readonly string[] } => {
     const inMemory = rebuilt("store-thread");
     const opened = openConversationsDbAtBoot({ historyRoot, check: inMemory || previousRunDied(), logger });
-    if (!inMemory || opened.recovery?.kind === "memory") {
-        return opened;
+    if (opened.recovery?.kind === "memory") {
+        return { ...opened, listedAgain: [] };
+    }
+    const listedAgain = listLostConversations({ historyRoot, db: opened.db, settled: nothingPending, logger, now: Date.now });
+    if (!inMemory) {
+        return { ...opened, listedAgain };
     }
     const db = conversationsInMemory(opened.db, {
         logger,
         wrote: (ms, bytes) => perf.record("store.write", ms, { bytes }),
         damaged: (aside, reason) => reportRemade(opened.db.path, aside, reason),
     });
-    return { ...opened, db };
+    return { ...opened, db, listedAgain };
 };
 
 // Builds the conversations slice: one database for the registry and everything keyed by a conversation, so a fact
@@ -175,8 +182,8 @@ const openedDatabase = ({ historyRoot, previousRunDied, logger, perf }: Pick<Con
 export const createConversationsSlice = ({ historyRoot, databases, workspace, logger, perf, whole, turns, turnEngine, previousRunDied, cardSettled, away }: ConversationsDeps): ConversationsParts => {
     // Opened so a missing or damaged file never keeps the daemon from coming up: set aside, salvaged or made again,
     // logged and reported (store/conversations-db-recovery.ts). Checked up front only after a run that died unannounced.
-    const { db: conversationsDb, recovery } =
-        databases === "memory" ? { db: openConversationsDb(IN_MEMORY), recovery: undefined } : openedDatabase({ historyRoot, previousRunDied, logger, perf });
+    const { db: conversationsDb, recovery, listedAgain } =
+        databases === "memory" ? { db: openConversationsDb(IN_MEMORY), recovery: undefined, listedAgain: [] } : openedDatabase({ historyRoot, previousRunDied, logger, perf });
     const agentsStore = sqliteAgentsStore(conversationsDb, logger);
     // A database made again this boot, or kept in memory, does not name the directories on the volume, so the orphan sweep
     // holds off.
@@ -229,6 +236,7 @@ export const createConversationsSlice = ({ historyRoot, databases, workspace, lo
         slice: {
             agents,
             conversationUnits: units,
+            listedAgain,
             conversationsDb,
             turns,
             turnEngine,

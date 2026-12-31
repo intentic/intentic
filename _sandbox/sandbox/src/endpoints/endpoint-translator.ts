@@ -1,6 +1,8 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Capability, EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../composition.js";
+import { engineServing } from "../engines/engine-resolve.js";
 import { isDeepSeek, isMistral, parseHeaders, versionedBase } from "./endpoint-config.js";
 import { endpointConfigOf } from "./local-model.js";
 import { mistralLevels } from "./mistral/mistral-models.js";
@@ -156,20 +158,73 @@ export const endpointsYaml = (entries: EndpointEntries): string => {
     ].join("\n");
 };
 
+// How long a proxy that was started may take to listen, and how often it is asked meanwhile.
+const LISTENS_WITHIN_MS = 15_000;
+const ASKED_AGAIN_MS = 250;
+
+export interface EndpointSyncOptions {
+    /** Whether this daemon's proxy was started and has not ended. */
+    readonly running?: () => boolean;
+    readonly listensWithinMs?: number;
+    readonly askedAgainMs?: number;
+}
+
+// The push under way to each proxy, and the one that follows it.
+const pushes = new WeakMap<Services["cliProxy"], { readonly now: Promise<void>; next?: Promise<void> }>();
+
 // Pushes current entries to a running proxy so a UI change takes effect without a restart; each PUT replaces a whole list
-// since the daemon owns every entry. Best-effort: failures are swallowed since the next render carries the same
-// entries.
-export const syncEndpointCompat = async (services: Services): Promise<void> => {
+// since the daemon owns every entry. So one goes at a time, and whatever is asked for meanwhile is one more after it: of two
+// at once, the one that had read the entries before a change could arrive last and take the change back, as adding an endpoint
+// asks twice, once for its models and once as it is kept (2026-12-31).
+export const syncEndpointCompat = (services: Services, options: EndpointSyncOptions = {}): Promise<void> => {
     if (services.config.translator.url === "") {
-        return;
+        return Promise.resolve();
     }
-    const entries = await endpointEntries(services);
-    const response = await services.cliProxy.putEndpoints(entries).catch((error: unknown) => {
-        services.logger.warn({ err: error }, "translator: endpoint sync could not reach the management api");
-        return undefined;
-    });
-    if (response !== undefined && !response.ok) {
-        services.logger.warn({ status: response.status, reason: response.reason }, "translator: endpoint sync rejected");
+    const { cliProxy } = services;
+    const push = (): Promise<void> => {
+        const now = pushEntries(services, options).finally(() => {
+            // Kept while one waits to follow it, so nothing asked for in between starts beside that one.
+            if (pushes.get(cliProxy)?.next === undefined) {
+                pushes.delete(cliProxy);
+            }
+        });
+        pushes.set(cliProxy, { now });
+        return now;
+    };
+    const under = pushes.get(cliProxy);
+    if (under === undefined) {
+        return push();
+    }
+    // Whoever asked for the one under way hears how it failed; this one goes either way.
+    under.next ??= under.now.catch(() => undefined).then(push);
+    return under.next;
+};
+
+// A proxy that is starting read its entries before a change and does not listen yet, so it is asked until it does: given up
+// on, an endpoint added in those seconds was unknown to it until its next start (2026-12-31). One that does not run renders
+// the same entries as it starts. Best effort beyond that.
+const pushEntries = async (
+    services: Services,
+    { running = () => engineServing("translator") !== undefined, listensWithinMs = LISTENS_WITHIN_MS, askedAgainMs = ASKED_AGAIN_MS }: EndpointSyncOptions,
+): Promise<void> => {
+    const until = Date.now() + listensWithinMs;
+    // allow(product-polling): the proxy is another project's program and says that it listens nowhere but in its own log; asked only while it starts with a change it has not heard, for 15 s at most.
+    for (;;) {
+        // Read again each time: what changed while it was waited for goes with it.
+        const entries = await endpointEntries(services);
+        try {
+            const response = await services.cliProxy.putEndpoints(entries);
+            if (!response.ok) {
+                services.logger.warn({ status: response.status, reason: response.reason }, "translator: endpoint sync rejected");
+            }
+            return;
+        } catch (error) {
+            if (!running() || Date.now() >= until) {
+                services.logger.warn({ err: error }, "translator: endpoint sync could not reach the management api");
+                return;
+            }
+        }
+        await sleep(askedAgainMs);
     }
 };
 

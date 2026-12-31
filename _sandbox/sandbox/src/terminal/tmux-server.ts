@@ -107,23 +107,51 @@ export const prepareTmuxServer = async (
     terminalPath?: string,
     server: TmuxServer = "owner",
 ): Promise<void> => {
-    // Unsetting a name the server never had succeeds, so a failure here is no server yet (nothing holds the names) or a
-    // scrub that did not happen, which is worth a line: the names include the container's secrets.
-    for (const name of SCRUBBED_SERVER_ENV) {
-        await tmuxOn(server, ["set-environment", "-g", "-u", name], { timeout: 10_000 }).catch((err: unknown) => {
-            if (!isNoTmuxServer(err)) {
-                logger.warn({ err, name }, "tmux: a daemon-only variable could not be taken out of the server's environment");
-            }
-        });
+    const settings: readonly (readonly string[])[] = [
+        ...SCRUBBED_SERVER_ENV.map((name) => ["set-environment", "-g", "-u", name]),
+        ...Object.entries(serverEnv).map(([name, value]) => ["set-environment", "-g", name, value]),
+    ];
+    // Unsetting a name the server never had succeeds, so a failure here is no server yet (nothing holds the names, and the
+    // daemon's own pin starts one and sets them then) or a change that did not happen, which is worth a line: the names
+    // include the container's secrets.
+    const failed = await inOneCall(server, settings);
+    if (failed === "no server") {
+        return;
     }
-    for (const [name, value] of Object.entries(serverEnv)) {
-        await tmuxOn(server, ["set-environment", "-g", name, value], { timeout: 10_000 }).catch((err: unknown) => {
-            // No server yet: the daemon's own pin starts one and sets it then.
-            if (!isNoTmuxServer(err)) {
-                logger.warn({ err, name }, "tmux: panes will not find this in the server's environment");
-            }
-        });
+    for (const { command, error } of failed) {
+        logger.warn({ err: error, name: command.find((word) => !word.startsWith("-") && word !== "set-environment") }, "tmux: a variable of the server's environment could not be set as it should be");
     }
+    // Together: each reads and writes an option of its own.
+    await Promise.all([carryAgentsStamp(logger, serverEnv, server), terminalPath === undefined ? undefined : useTerminalPath(logger, terminalPath, server)]);
+};
+
+/**
+ * Runs `commands` in one call of tmux, as each boot has some twenty-five for each server and a call apiece held every
+ * terminal and agent up for 0.5 to 1.4 s (2026-12-31). tmux drops what follows a command that fails, so after a failure
+ * each is run by itself, and those that still fail are answered.
+ */
+const inOneCall = async (server: TmuxServer, commands: readonly (readonly string[])[]): Promise<"no server" | readonly { readonly command: readonly string[]; readonly error: unknown }[]> => {
+    try {
+        await tmuxOn(server, commands.flatMap((command, index) => (index === 0 ? command : [";", ...command])), { timeout: 10_000 });
+        return [];
+    } catch (error) {
+        if (isNoTmuxServer(error)) {
+            return "no server";
+        }
+    }
+    const failed: { readonly command: readonly string[]; readonly error: unknown }[] = [];
+    for (const command of commands) {
+        try {
+            await tmuxOn(server, command, { timeout: 10_000 });
+        } catch (error) {
+            failed.push({ command, error });
+        }
+    }
+    return failed;
+};
+
+// Has a session made by a client whose environment names a conversation carry that name on (prepareTmuxServer above).
+const carryAgentsStamp = async (logger: Logger, serverEnv: Readonly<Record<string, string>>, server: TmuxServer): Promise<void> => {
     try {
         const { stdout } = await tmuxOn(server, ["show-options", "-gv", "update-environment"], { timeout: 10_000 });
         const kept = withoutHeldNames(stdout, Object.keys(serverEnv));
@@ -141,9 +169,6 @@ export const prepareTmuxServer = async (
         if (!isNoTmuxServer(err)) {
             logger.warn({ err }, "tmux: sessions an agent makes by hand will not carry its conversation");
         }
-    }
-    if (terminalPath !== undefined) {
-        await useTerminalPath(logger, terminalPath, server);
     }
 };
 

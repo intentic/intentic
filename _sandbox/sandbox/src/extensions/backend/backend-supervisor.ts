@@ -341,7 +341,7 @@ export const createExtensionBackend = (
             extensions: collected.runnable,
         };
         const command = hostCommand();
-        const child = spawnAs({ class: "service" }, command.file, command.args, {
+        const child = spawnAs({ class: "helper" }, command.file, command.args, {
             // Stamped, since its own group is out of reach of netd's group kill: the boot sweep ends one an
             // earlier daemon run left behind. Bounded thread pools via childEnv so the daemon's UV_THREADPOOL_SIZE=32
             // does not leak 32 idle libuv worker threads into the extension host.

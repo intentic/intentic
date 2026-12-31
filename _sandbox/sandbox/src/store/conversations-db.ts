@@ -216,7 +216,7 @@ const REPLACED_BY = [
     ["fire_admission", "id"],
 ] as const;
 
-const columnsOf = (db: DatabaseSync, table: string): readonly string[] =>
+export const columnsOf = (db: DatabaseSync, table: string): readonly string[] =>
     (db.prepare("SELECT name FROM pragma_table_info(?)").all(table) as { name: string }[]).map(({ name }) => name);
 
 // Every row of `arrived` into `db`, over the columns both builds' schemas have. Answers the conversations that arrived.

@@ -3,7 +3,7 @@ import { withTimeout } from "@intentic/base/async";
 import { dirname, join } from "node:path";
 import type { Page } from "playwright";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
-import sharp from "sharp";
+import { sharp } from "../../seams/picture-library.js";
 import { z } from "zod";
 import { type Display, displayOf } from "../cast/display.js";
 import { readRegion, type Region } from "../cast/region.js";

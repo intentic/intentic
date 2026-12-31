@@ -133,12 +133,8 @@ export interface ProvidersDeps extends Pick<
 
 // Builds the providers slice.
 export const createProvidersSlice = ({ historyRoot, conversations, whole, ...built }: ProvidersDeps): ProvidersSlice => {
-    // One translator sync at a time: a sync reads every endpoint's list, so a change found while one runs is in it.
-    let syncing: Promise<void> | undefined;
     const resyncTranslator = (): void => {
-        syncing ??= syncEndpointCompat(whole()).finally(() => {
-            syncing = undefined;
-        });
+        void syncEndpointCompat(whole()).catch((error: unknown) => whole().logger.warn({ err: error }, "translator: its endpoints could not be read"));
     };
     // The refusal ledger decides what a picker skips; each change it makes is logged, through the finished
     // services' logger, resolved when a line is written since this slice is built before it is handed back.

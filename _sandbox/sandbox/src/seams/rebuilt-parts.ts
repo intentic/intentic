@@ -23,8 +23,8 @@ export const REBUILT_PARTS = [
 
 export type RebuiltPart = (typeof REBUILT_PARTS)[number];
 
-// On in every released sandbox: all but what is still being built.
-const ON: readonly RebuiltPart[] = REBUILT_PARTS.filter((part) => part !== "held-engines");
+// On in every released sandbox.
+const ON: readonly RebuiltPart[] = REBUILT_PARTS;
 
 // Comma-separated: `-<part>` keeps one off, `none` every one but those named, `<part>` or `all` switches on what is off by
 // default. For tests, the fault suite and going back in one sandbox: `docker run -e INTENTIC_REBUILT_PARTS=-filesd`.

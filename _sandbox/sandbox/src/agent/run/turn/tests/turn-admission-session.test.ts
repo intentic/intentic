@@ -1,6 +1,7 @@
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
 import type { QueuedItem } from "../../../../conversations/actor/conversation-queue.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { createDomainEvents } from "../../../../seams/domain-events.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
@@ -30,6 +31,7 @@ const doorsOver = (fleet: Awaited<ReturnType<typeof holding>>, signIns: Partial<
     const seen: TurnInput[] = [];
     const services = unstubbed<Services>("services", {
         ...signIns,
+        adapters: RUNTIME_ADAPTERS,
         agents: fleet.agents,
         conversations: fleet.conversations,
         events: createDomainEvents(() => {}),

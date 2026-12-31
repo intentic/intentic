@@ -103,7 +103,8 @@ test("a turn's environment and standing instructions go to its exact id alone, a
 describe("the hooks file", () => {
     test("promises exactly the shape Cursor is documented to read, every hook that can refuse failing closed", async () => {
         const { script, hooksFile } = await startHooks();
-        const hook = (mode: string, failClosed: boolean) => [{ command: `node ${JSON.stringify(script)} ${mode}`, failClosed }];
+        // As long as a person may take to answer: this daemon's agents may outlive it.
+        const hook = (mode: string, failClosed: boolean) => [{ command: `node ${JSON.stringify(script)} ${mode}`, failClosed, timeout: 3_600 }];
         expect(JSON.parse(readFileSync(hooksFile, "utf8"))).toEqual({
             version: 1,
             hooks: {

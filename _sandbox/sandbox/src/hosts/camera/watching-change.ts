@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { sharp } from "../../seams/picture-library.js";
 
 /* HOW MUCH OF THE PICTURE CHANGED (a watching session's `onChange`, schemas/camera.ts): each frame is shrunk to a small
    greyscale thumbnail, which averages the sensor's noise and JPEG's blocks away, and compared pixel by pixel with the

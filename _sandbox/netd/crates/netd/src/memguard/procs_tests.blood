@@ -30,7 +30,7 @@ priv fn victim_of(procs: Vec<Proc>, in_use: Option<u64>) -> Option<u32> {
 
 test "the stat line is read after the command name" {
     let stat: str = "4242 (a (b) c) S 7 4200 4200 0 -1 4194560 100 0 0 0 5 3 0 0 20 10 1 0 123456 4096 25"
-    assert parse_stat(stat) == .Some(Stat { state: "S", pgid: 4200, flags: 4_194_560, starttime: 123_456 })
+    assert parse_stat(stat) == .Some(Stat { comm: "a (b) c", state: "S", parent: 7, pgid: 4200, flags: 4_194_560, starttime: 123_456 })
     // The state is one letter: of more, the first.
     assert parse_stat(stat.replace(") S ", ") SZ ")) == parse_stat(stat)
     for text in ["4242 (short) S 7 4200", "", ")", "4242 no parentheses at all"] { assert parse_stat(text) == .None }
@@ -58,6 +58,48 @@ test "the largest goes first outside the daemon's leaf" {
     assert pids(procs) == [303, 302, 301, 300]
     // netd is spared wherever it is.
     assert pids([proc(7, 2000, "/workload")]).is_empty()
+}
+
+priv fn started_by(parent: u32, comm: str, move proc: Proc) -> Proc {
+    proc.parent = parent
+    proc.comm = comm.clone()
+    move proc
+}
+
+priv fn unranked_of(procs: Vec<Proc>, node: Option<u32>) -> Vec<u32> {
+    let found: Vec<u32> = []
+    for proc in unranked(procs, "/workload", node) { found.push(proc.pid) }
+    found
+}
+
+// 2026-12-31: a build in the owner's terminal had the daemon's own rank, so every agent and helper was ended before it.
+test "a large program nobody ranked is one to rank, wherever it was started but by the daemon" {
+    let elsewhere: Proc = started_by(20, "node", sized(33, 200, 0))
+    elsewhere.cgroup = "/daemon"
+    let half: Proc = started_by(21, "node", sized(34, 200, 0))
+    half.cgroup = "/workload/own"
+    let procs: Vec<Proc> = [
+        // The terminals' own server, however much it scrolled past, and a shell with a build under it.
+        started_by(1, "tmux: server", sized(20, 90, 0)),
+        started_by(20, "bash", sized(21, 5, 0)),
+        started_by(21, "node", sized(30, 200, 0)),
+        started_by(30, "cc1plus", sized(31, 40, 0)),
+        // One an agent's runtime was given a rank for.
+        started_by(20, "claude", sized(32, 200, 100)),
+        elsewhere,
+        half,
+        // What the daemon runs, and what that runs.
+        started_by(7, "node", sized(64, 400, 0)),
+        started_by(64, "git-broker", sized(65, 50, 0)),
+        started_by(65, "git", sized(66, 300, 0)),
+        // A `docker exec` has no parent here.
+        started_by(0, "make", sized(40, 64, 0)),
+    ]
+    assert unranked_of(procs, .Some(64)) == [30, 31, 34, 40]
+    // While no daemon runs, what it left is nobody's either.
+    assert unranked_of([started_by(1, "node", sized(65, 50, 0))], .None) == [65]
+    // Parents read in a circle end nothing here.
+    assert unranked_of([started_by(51, "a", sized(50, 64, 0)), started_by(50, "b", sized(51, 64, 0))], .Some(64)) == [50, 51]
 }
 
 // 2026-11-17, the shinobi-society audit: the kernel's score put a 20 KB sccache in the build tier ahead of a 9.9 GB command, and the
@@ -133,8 +175,8 @@ test "the table and a record's detail are read as procfs lays them out" {
         let procs: Vec<Proc> = table.scan()
         procs.sort_by { a, b => a.pid.cmp(b.pid) }
         assert procs == [
-            Proc { pid: 2, pgid: 0, starttime: 1, inert: true, oom_score: 0, oom_score_adj: 0, bytes: 0, cgroup: "/" },
-            Proc { pid: 300, pgid: 250, starttime: 777, inert: false, oom_score: 1650, oom_score_adj: 800, bytes: 3 * MIB, cgroup: "/workload" },
+            Proc { pid: 2, parent: 0, comm: "kthreadd", pgid: 0, starttime: 1, inert: true, oom_score: 0, oom_score_adj: 0, bytes: 0, cgroup: "/" },
+            Proc { pid: 300, parent: 250, comm: "cc1plus", pgid: 250, starttime: 777, inert: false, oom_score: 1650, oom_score_adj: 800, bytes: 3 * MIB, cgroup: "/workload" },
         ]
         let whole: Detail = Detail { comm: "cc1plus", rss_bytes: .Some(2048 * 1024), swap_bytes: .Some(1024 * 1024), argv: .Some("cc1plus -O2 big.cc"), owner: .Some("calm-arrow-4pe9") }
         assert table.details([300], true) == [whole.clone()]

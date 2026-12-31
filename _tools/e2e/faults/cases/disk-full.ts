@@ -97,7 +97,7 @@ export const diskFull = faultCase({
         const { startedAt } = await box.state();
         const read = await box.hand.ask({ path: FILE_READ });
         const listed = await box.hand.ask({ path: `/agents/${CONVERSATION}` });
-        const aside = (await box.exec("ls /history | grep corrupt || true")).trim();
+        const aside = (await box.exec("ls /history | grep -e corrupt -e damaged || true")).trim();
         const left = await free();
         if (left > 256) {
             throw new Error(`${String(left)} blocks came free on the way, so the restarts were not on a full disk`);

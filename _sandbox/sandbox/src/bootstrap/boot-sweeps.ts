@@ -70,6 +70,19 @@ const sweepOrphanUnits = async ({ logger, services }: BootPhase): Promise<void> 
     }
 };
 
+// Said once, by the boot that found them: they come back to a list the owner had stopped expecting them on.
+const tellListedAgain = async ({ services }: BootPhase): Promise<void> => {
+    const { length: count } = services.listedAgain;
+    if (count > 0) {
+        await services.activity.append({
+            direction: "system",
+            type: "conversations.listed-again",
+            content: `${String(count)} ${count === 1 ? "conversation that was" : "conversations that were"} missing from the list ${count === 1 ? "is" : "are"} back. An earlier version dropped ${count === 1 ? "it" : "them"} when the disk was full.`,
+            extra: { count },
+        });
+    }
+};
+
 const startRootSweeps = (phase: BootPhase): void => {
     const { logger, role, services, shutdown } = phase;
     if (!role.roots) {
@@ -79,6 +92,7 @@ const startRootSweeps = (phase: BootPhase): void => {
         logger.warn({ err: error }, "workspace: could not hide the local state folder from search tools, so a Cursor turn may scan all of it"),
     );
     void sweepVanishedWorktrees(phase).catch((error: unknown) => logger.warn({ err: error }, "agents: boot worktree sweep failed"));
+    void tellListedAgain(phase).catch((error: unknown) => logger.warn({ err: error }, "conversations: the owner could not be told which are listed again"));
     void sweepOrphanUnits(phase).catch((error: unknown) => logger.warn({ err: error }, "conversations: boot directory sweep failed"));
     void sweepStateAtBoot(services.workspace.root, logger).catch((error: unknown) => logger.warn({ err: error }, "state janitor: boot sweep failed"));
     // Only over the git dirs this daemon keeps (a workspace the owner's own git owns is theirs to fsck). A run that left

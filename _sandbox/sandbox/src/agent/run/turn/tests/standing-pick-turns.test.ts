@@ -7,6 +7,7 @@ import type { QueuedItem } from "../../../../conversations/actor/conversation-qu
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { opt } from "../../../../opt.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { createDomainEvents } from "../../../../seams/domain-events.js";
 import type { ConversationTurn, RoutedTurn, TurnStarter } from "../../../../seams/turn-starter.js";
 import { turnDoors } from "../turn-doors.js";
@@ -33,6 +34,7 @@ const onA = async () => {
 
     const ran: RoutedTurn[] = [];
     const services = unstubbed<Services>("services", {
+        adapters: RUNTIME_ADAPTERS,
         agents,
         conversations,
         events: createDomainEvents(() => {}),

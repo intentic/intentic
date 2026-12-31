@@ -12,6 +12,8 @@
 ///   the one process whose kill frees the most, outside the daemon's leaf (in `workload`, or in a Docker container the sandbox runs
 ///   itself, under `/docker`), and writes down what it killed and why (`memory-kills.jsonl`), so the boot after and the
 ///   conversation it hurt are told.
+/// - each time the kernel wakes it, and every second while memory is short, it ranks the large programs nobody ranked, those of the
+///   owner's terminals above all, so that the kernel's own OOM killer takes them before an agent (`netd.memguard.procs.unranked`).
 /// - while memory is short it writes a sample every ten seconds (`pressure.jsonl`), the trail the daemon's own sampler cannot leave
 ///   while its loop is frozen.
 ///
@@ -40,6 +42,9 @@ priv const FULL_HELD: u64 = 10 * netd.span.SECOND
 const OURS_PERCENT: u64 = 80
 priv const SPENT_PERCENT: u64 = 95
 priv const SPENT_HELD: u64 = 5 * netd.span.SECOND
+
+/// THE RANKING (`Reading.filling`): below half of its bound nothing is about to be ended, whatever woke the guard.
+priv const FILLING_PERCENT: u64 = 50
 
 /// After a kill the pressure average still remembers the ten seconds before it, and the kernel needs a moment to free what the
 /// process held: no second kill for this long, and the trigger then has to hold afresh.
@@ -163,6 +168,14 @@ fn Reading.pressure_is_ours(r: Reading) -> bool {
     let workload: Option<bool> = r.workload.held_at_least(OURS_PERCENT)
     let container: Option<bool> = r.container.held_at_least(OURS_PERCENT)
     (workload is .None && container is .None) || workload == .Some(true) || container == .Some(true)
+}
+
+/// Whether the sandbox may soon run out: it holds half of what it may, or nothing bounds it and something waits for memory.
+pub fn Reading.filling(r: Reading) -> bool {
+    let workload: Option<bool> = r.workload.held_at_least(FILLING_PERCENT)
+    let container: Option<bool> = r.container.held_at_least(FILLING_PERCENT)
+    if workload is .None && container is .None { return if r.psi is .Some(psi) { psi.some_avg10 > 0.0 } else { false } }
+    workload == .Some(true) || container == .Some(true)
 }
 
 // What made the pressure ours, for the reason a kill is written down with.

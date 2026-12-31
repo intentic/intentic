@@ -38,7 +38,7 @@ interface Boot {
     readonly run: () => Promise<void>;
 }
 
-// `deadlineMs` stands in for every step's own, which are minutes.
+// `deadlineMs` stands in for every step's own, which are minutes: long enough that on a busy machine only the step a test holds misses it.
 const booting = async ({ byArea, deadlineMs }: { readonly byArea: boolean; readonly deadlineMs?: number }): Promise<Boot> => {
     const base = mkdtempSync(join(tmpdir(), "boot-chain-"));
     over.push(() => rmSync(base, { recursive: true, force: true }));
@@ -137,7 +137,7 @@ test("a step that throws leaves its area open without it, and every other as it 
 
 // It moves credentials out of files an agent reads, so nothing that starts one may open beside it.
 test("a step that runs on past its time and may not be overtaken keeps its areas closed, with the reason in the answer, until it ends", async () => {
-    const boot = await booting({ byArea: true, deadlineMs: 500 });
+    const boot = await booting({ byArea: true, deadlineMs: 3_000 });
     let end = (): void => undefined;
     jest.spyOn(boot.services, "vaultManifestSecrets").mockImplementation(() => new Promise((resolve) => (end = () => resolve([]))));
     const done = boot.run();
@@ -145,7 +145,7 @@ test("a step that runs on past its time and may not be overtaken keeps its areas
     expect(refused.status).toBe(503);
     expect(refused.headers.get("retry-after")).toBe("30");
     expect(await refused.json()).toEqual({
-        error: "“Securing stored credentials” is still running past its 1 second and could not be stopped: an agent started now could read a credential it has not moved yet.",
+        error: "“Securing stored credentials” is still running past its 3 seconds and could not be stopped: an agent started now could read a credential it has not moved yet.",
         reason: "boot",
     });
     expect((await boot.get(PAGE)).status).toBe(200);
@@ -159,7 +159,7 @@ test("a step that runs on past its time and may not be overtaken keeps its areas
 }, 60_000);
 
 test("a step that ends after its deadline, and changes nothing by it, is left behind", async () => {
-    const boot = await booting({ byArea: true, deadlineMs: 500 });
+    const boot = await booting({ byArea: true, deadlineMs: 3_000 });
     let end = (): void => undefined;
     jest.spyOn(boot.services.agents, "init").mockImplementation(() => new Promise((resolve) => (end = () => resolve(undefined))));
     await boot.run();

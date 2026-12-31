@@ -38,6 +38,9 @@ export const loadImage = (db: DatabaseSync, image: Uint8Array, dbName = "main"):
 // The database file's two sidecars, which a move must take with it: a WAL database is the three of them.
 export const SIDECARS = ["-wal", "-shm"] as const;
 
+/** The name a damaged database is set aside under. Until 2026-12-31 it was `.corrupt-<ms>`, which sound ones got too (conversations-listed-again.ts). */
+export const damagedAside = (path: string, at: number): string => `${path}.damaged-${String(at)}`;
+
 // Moves the file and its sidecars aside under one name, the sidecars first so that a failure never leaves a stale WAL
 // beside the new file. The sidecars keep their suffixes, so the set-aside copy opens as the database it was. A file
 // that will not move takes its sidecars back, so it is never parted from its log.

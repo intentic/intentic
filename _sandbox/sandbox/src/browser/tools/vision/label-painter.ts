@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import { GLYPH_HEIGHT, textCoverage, textUnits } from "../../../privacy/token-glyphs.js";
 import type { Box, ScreenLabel } from "./screenshot-labels.js";
 

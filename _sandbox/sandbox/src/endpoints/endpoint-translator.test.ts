@@ -1,6 +1,7 @@
+import { waitFor } from "@intentic/testing/bun";
 import { services, withTranslator } from "../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
-import { endpointEntries, endpointsYaml } from "./endpoint-translator.js";
+import { endpointEntries, endpointsYaml, syncEndpointCompat } from "./endpoint-translator.js";
 
 const entriesOf = (geminiModels: { id: string; label: string }[]) =>
     endpointEntries({
@@ -114,4 +115,81 @@ test("a DeepSeek key's models carry the efforts DeepSeek takes, Max among them",
         is-compat: true
         thinking:
           levels: ["low","high","max"]`);
+});
+
+describe("what the translator is told of", () => {
+    const adding = (answers: readonly ("refused" | "taken")[]) => {
+        const pushed: (readonly string[])[] = [];
+        const added = [`first`];
+        const base = services({ config: withTranslator });
+        const sandbox: typeof base = {
+            ...base,
+            capabilities: {
+                ...base.capabilities,
+                list: async () => added.map((id) => ({ id, kind: `endpoint` as const, config: { baseUrl: `https://${id}.example.com/v1`, protocol: `openai` as const } })),
+            },
+            endpointModels: { models: async () => ({ models: [], default: `` }), voices: async () => [], forget: async () => {} },
+            cliProxy: {
+                ...base.cliProxy,
+                putEndpoints: async ({ compat }) => {
+                    pushed.push(compat.map(({ name }) => name));
+                    if ((answers[pushed.length - 1] ?? answers.at(-1)) === "refused") {
+                        throw new TypeError("fetch failed");
+                    }
+                    return { ok: true, status: 200 };
+                },
+            },
+        };
+        return { sandbox, pushed, added };
+    };
+
+    // It read what it serves as it started, and does not listen for a moment yet: nothing else tells it of one added then.
+    it("reaches one that is starting once it listens, with what was added meanwhile", async () => {
+        const { sandbox, pushed, added } = adding(["refused", "refused", "taken"]);
+        const synced = syncEndpointCompat(sandbox, { running: () => true, askedAgainMs: 20 });
+        added.push(`second`);
+        await synced;
+        expect(pushed.length).toBe(3);
+        expect(pushed.at(-1)).toEqual([`first`, `second`]);
+    });
+
+    it("is left to its next start where none runs, and given up on where one never listens", async () => {
+        const stopped = adding(["refused"]);
+        await syncEndpointCompat(stopped.sandbox, { running: () => false });
+        expect(stopped.pushed.length).toBe(1);
+        const deaf = adding(["refused"]);
+        await syncEndpointCompat(deaf.sandbox, { running: () => true, askedAgainMs: 10, listensWithinMs: 60 });
+        expect(deaf.pushed.length).toBeGreaterThan(1);
+    });
+
+    // Adding one asks for this twice: as its models are read, before it is kept, and as it is kept. The first had read the
+    // list without it, arrived last, and the endpoint was unknown to the translator until its next start.
+    it("goes one at a time, so none that read the list earlier is the last to arrive", async () => {
+        const { sandbox, pushed, added } = adding(["taken"]);
+        const { putEndpoints } = sandbox.cliProxy;
+        const held = Promise.withResolvers<void>();
+        const arrived: (readonly string[])[] = [];
+        const slowFirst = {
+            ...sandbox,
+            cliProxy: {
+                ...sandbox.cliProxy,
+                putEndpoints: async (entries: Parameters<typeof putEndpoints>[0]) => {
+                    const answer = await putEndpoints(entries);
+                    await (pushed.length === 1 ? held.promise : undefined);
+                    arrived.push(entries.compat.map(({ name }) => name));
+                    return answer;
+                },
+            },
+        };
+        const first = syncEndpointCompat(slowFirst);
+        await waitFor(() => expect(pushed.length).toBe(1));
+        added.push(`second`);
+        const later = [syncEndpointCompat(slowFirst), syncEndpointCompat(slowFirst)];
+        held.resolve();
+        await Promise.all([first, ...later]);
+        expect(arrived).toEqual([[`first`], [`first`, `second`]]);
+        // And one asked for after all that starts at once.
+        await syncEndpointCompat(slowFirst);
+        expect(arrived.length).toBe(3);
+    });
 });

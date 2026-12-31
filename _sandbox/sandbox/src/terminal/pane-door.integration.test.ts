@@ -3,6 +3,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
+import { waitFor } from "@intentic/testing/bun";
 import { agentPaneLine, forgetNamespaceEntry, registerAgentDomainEntry, registerMountEntry, type NamespaceEntryReference } from "../workload/namespace-entry.js";
 import { openPaneDoor, type PaneDoor } from "./pane-door.js";
 
@@ -102,6 +103,24 @@ test("adds a window to an existing session of its own conversation", async () =>
     door.attach(domain);
     expect(await ask(door.socket, "POST", "/open", OPEN)).toEqual({ status: 200, body: "%9" });
     expect(calls[1]?.args.slice(0, 3)).toEqual(["new-window", "-t", "=agent-abc12345:"]);
+});
+
+test("takes away the windows of finished commands, and never the one it just opened, however soon that is over", async () => {
+    let made = 0;
+    const { door, calls } = await open((args) => {
+        if (args[0] === "display-message") {
+            return "c1\n";
+        }
+        // Every pane there is has ended by the time it is listed; %1 is nobody's this door opened.
+        return args[0] === "list-panes" ? ["1 @1 %1", ...Array.from({ length: made }, (_, n) => `1 @${String(n + 7)} %${String(n + 7)}`)].join("\n") : `%${String(6 + (made += args[0] === "new-window" ? 1 : 0))}\n`;
+    });
+    door.attach(domain);
+    const closed = (): readonly string[] => calls.filter(({ args }) => args[0] === "kill-window").map(({ args }) => args.at(-1)!);
+    const listed = (): number => calls.filter(({ args }) => args[0] === "list-panes").length;
+    await ask(door.socket, "POST", "/open", OPEN);
+    await waitFor(() => expect(listed()).toBe(1));
+    await ask(door.socket, "POST", "/open", OPEN);
+    await waitFor(() => expect(closed()).toEqual(["@7"]));
 });
 
 test("refuses a session another conversation owns, and opens nothing", async () => {

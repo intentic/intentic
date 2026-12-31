@@ -100,6 +100,17 @@ panes="$(tmux list-panes -s -t "=$S" -F '#{pane_dead} #{window_name} #{pane_curr
 printf '%s\n' "$panes" | grep -q '^0 ' \
     && { echo "FAIL: live pane left in a session whose commands all finished:"; printf '  %s\n' "$panes"; exit 1; }
 
+# And where the wrapper gets to its prune late, as on a busy machine, with the command long over: its own window stays.
+SLOW="$(mktemp -d)"
+printf '#!/bin/bash\ncase "$*" in *list-panes*window_id*) sleep 1 ;; esac\nexec %q "$@"\n' "$(command -v tmux)" > "$SLOW/tmux"
+chmod +x "$SLOW/tmux"
+for n in 1 2; do
+    PATH="$SLOW:$PATH" bash "$W" "$S-late" "echo $n" run >/dev/null
+    panes="$(tmux list-panes -s -t "=$S-late" -F '#{pane_dead}' 2>&1)"
+    [ "$panes" = 1 ] || { echo "FAIL: a quick command's window went with its own prune, or its predecessor's stayed: '$panes'"; exit 1; }
+done
+rm -rf "$SLOW"
+
 # -e NAME resolves from the wrapper's own env onto the window (name-only; the value never rides an argv).
 out="$(FOO=bar bash "$W" -e FOO "$S" 'echo "$FOO"' run)"; rc=$?
 [ "$out" = bar ] && [ "$rc" = 0 ] || { echo "FAIL: -e name got out='$out' rc=$rc (want bar/0)"; exit 1; }

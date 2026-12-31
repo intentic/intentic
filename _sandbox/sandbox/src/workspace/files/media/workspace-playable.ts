@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { extname, join } from "node:path";
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import { serialLock, SingleFlight, within } from "@intentic/base/async";
 import { statePath } from "../../../state-paths.js";
 import { withRegularFile } from "../../../store/plain-files/regular-file.js";

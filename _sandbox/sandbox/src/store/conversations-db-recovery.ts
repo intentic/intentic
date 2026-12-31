@@ -16,7 +16,7 @@ import {
     openCheckedConversationsDb,
     openConversationsDb,
 } from "./conversations-db.js";
-import { setAside, SIDECARS } from "./memory/kept-file.js";
+import { damagedAside, setAside, SIDECARS } from "./memory/kept-file.js";
 import { type ManifestProblem, recordStandingProblem } from "./manifest/manifest-problems.js";
 
 // How the daemon opens its conversation database at boot, where a file that is missing or damaged must never keep it
@@ -32,7 +32,8 @@ import { type ManifestProblem, recordStandingProblem } from "./manifest/manifest
 //
 // ONLY DAMAGE SETS A FILE ASIDE. Until 2026-12-31 any failure to open did, a full disk's included: every conversation was
 // renamed away and an empty list put in its place, which the next boot found sound. A disk that refuses says nothing of
-// what is on it, so the file stays, this run keeps its rows in memory, and the next one reads it.
+// what is on it, so the file stays, this run keeps its rows in memory, and the next one reads it. What was renamed away
+// before then is listed again (conversations-listed-again.ts).
 
 // What opening found and did, when the file was not simply there and sound.
 export type ConversationsDbRecovery =
@@ -157,7 +158,7 @@ const openOnDisk = (path: string, historyRoot: string, check: boolean, now: () =
     }
     const copy = `${path}.salvaged`;
     const failed = salvage(path, copy);
-    const aside = `${path}.corrupt-${String(now())}`;
+    const aside = damagedAside(path, now());
     setAside(path, aside);
     if (failed === undefined) {
         // allow(daemon-sync-io): as above, before anything is served.

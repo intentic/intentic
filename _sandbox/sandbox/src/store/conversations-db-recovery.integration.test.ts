@@ -82,7 +82,7 @@ test("a file that is not a database is set aside with its sidecars, never delete
 
     const { db, recovery } = boot(root);
 
-    const aside = `${path}.corrupt-${String(NOW)}`;
+    const aside = `${path}.damaged-${String(NOW)}`;
     expect(recovery).toMatchObject({ kind: "replaced", aside, reason: expect.stringContaining("not a database") });
     expect(readFileSync(aside, "utf8")).toBe("not a database at all, just bytes that happen to sit where one should");
     expect(readFileSync(`${aside}-wal`, "utf8")).toBe("a log of nothing");
@@ -90,7 +90,7 @@ test("a file that is not a database is set aside with its sidecars, never delete
     // Nothing of the salvage attempt is left behind beside the database.
     expect(readdirSync(root).filter((name) => name.includes("salvag"))).toEqual([]);
     // The owner is told where the damaged file is kept.
-    expect(reported(root)?.[0]?.fix).toContain(`${HISTORY_ROOT}/conversations.db.corrupt-${String(NOW)}`);
+    expect(reported(root)?.[0]?.fix).toContain(`${HISTORY_ROOT}/conversations.db.damaged-${String(NOW)}`);
 });
 
 // Bumps the header's count of free pages past what the file holds: SQLite's quick check reports it, while every row
@@ -121,7 +121,7 @@ test("damage the check finds after a run that died is set aside, and the rows th
 
     const { db, recovery } = boot(root, true);
 
-    const aside = `${path}.corrupt-${String(NOW)}`;
+    const aside = `${path}.damaged-${String(NOW)}`;
     expect(recovery).toEqual({ kind: "salvaged", aside, conversations: 2, reason: "the integrity check found damage: Freelist: size is 0 but should be 5" });
     expect(readFileSync(aside)).toEqual(damaged);
     expect(
@@ -150,7 +150,7 @@ test("a sound database this build cannot upgrade is left where it is, and the bo
     expect(() => boot(root)).toThrow(
         "the conversation database is sound, but this build could not bring it to its schema (no such column: conversation_id); it was left as it is",
     );
-    expect(readdirSync(root).filter((name) => name.includes("corrupt") || name.includes("salvag"))).toEqual([]);
+    expect(readdirSync(root).filter((name) => name.includes("damaged") || name.includes("salvag"))).toEqual([]);
     const kept = new DatabaseSync(path);
     expect(kept.prepare("SELECT id FROM watch").all()).toEqual([{ id: "armed" }]);
     expect(kept.prepare("PRAGMA user_version").get()).toEqual({ user_version: 0 });
@@ -197,7 +197,7 @@ test("a sound database opens on a disk with no room for the file SQLite keeps be
         sqliteAgentsStore(db).save([conversationEntry({ id: "alpha" })]);
         db.db.close();
     }
-    expect(readdirSync(root).filter((name) => name.includes("corrupt"))).toEqual([]);
+    expect(readdirSync(root).filter((name) => name.includes("damaged"))).toEqual([]);
     expect(errors).toEqual([]);
 });
 
@@ -214,7 +214,7 @@ test("a sound database the disk will not open at all stays where it is, and the 
     expect(recovery).toMatchObject({ kind: "memory", reason: expect.any(String) });
     sqliteAgentsStore(db).save([conversationEntry({ id: "for-now" })]);
     expect(readFileSync(path)).toEqual(before);
-    expect(readdirSync(root).filter((name) => name.includes("corrupt"))).toEqual([]);
+    expect(readdirSync(root).filter((name) => name.includes("damaged"))).toEqual([]);
     expect(reported(root)?.[0]?.fix).toContain("the earlier conversations are listed again");
 
     for (const link of refused) {

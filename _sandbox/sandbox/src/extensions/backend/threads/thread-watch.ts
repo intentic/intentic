@@ -42,6 +42,7 @@ export interface Stuck {
     // `starved`: the machine gave it no processor or no answer from the disk, for longer than anything should wait.
     // `memory`: it filled what it may hold, and is as good as over: V8 ends it, or collects without end.
     readonly kind: "loop" | "blocked" | "starved" | "memory";
+    // Undefined where nobody could be seen at it from here.
     readonly culprit: string | undefined;
     readonly silentMs: number;
     readonly usedMb: number;
@@ -53,8 +54,6 @@ export interface WatchedRoom {
     readonly task: () => string | undefined;
     readonly loading: () => boolean;
     readonly name: () => Promise<string | undefined>;
-    // The one inside a call that stops the thread, or the only one a request is waiting on.
-    readonly suspect: () => string | undefined;
     readonly stuck: (stuck: Stuck) => void;
     // It turned again by itself after being named.
     readonly slow: (culprit: string, silentMs: number) => void;
@@ -172,7 +171,7 @@ export const watchRoom = (watched: WatchedRoom, timing: WatchTiming = WATCH_TIMI
             }
             if (!over() && silentMs >= (filling ? timing.endedMs : timing.blockedMs) * times) {
                 const kind = busy ? "loop" : "blocked";
-                watched.stuck({ kind: filling ? "memory" : kind, culprit: current.culprit ?? watched.suspect(), silentMs, usedMb });
+                watched.stuck({ kind: filling ? "memory" : kind, culprit: current.culprit, silentMs, usedMb });
             }
             return;
         }

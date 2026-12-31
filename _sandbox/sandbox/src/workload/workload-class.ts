@@ -46,6 +46,9 @@ export type Workload =
     | { readonly class: "agentRuntime"; readonly spawnDepth: number }
     // A process the daemon supervises and restarts: extension gateways, the translator, backends.
     | { readonly class: "service" }
+    // A service everything else relies on, which must not be ended for memory something else used up: the extensions' host
+    // and the model translator. Small ones only, since what they hold comes out of the room kept for the daemon.
+    | { readonly class: "helper" }
     // A panel's pane: a dev server or operator app the owner runs from the sidebar.
     | { readonly class: "panel" }
     // A dependency install the daemon runs in a panel pane.
@@ -55,7 +58,8 @@ export type Workload =
     // An agent's command a heavy-command rule matched: a build, test or typecheck.
     | { readonly class: "toolchain" };
 
-export type WorkloadClass = Workload["class"];
+// What is admitted by the memory budget (resource-budget.ts); a helper starts whatever there is, on the daemon's own room.
+export type WorkloadClass = Exclude<Workload["class"], "helper">;
 
 export interface WorkloadPriority {
     // The niceness the class runs at; only ever raised.
@@ -69,8 +73,9 @@ export interface WorkloadPriority {
 const WORKLOAD_NICE = 10;
 const COMMAND_NICE = 19;
 
-const PRIORITY: Readonly<Record<Exclude<WorkloadClass, "agentRuntime">, WorkloadPriority>> = {
+const PRIORITY: Readonly<Record<Exclude<Workload["class"], "agentRuntime">, WorkloadPriority>> = {
     service: { nice: WORKLOAD_NICE, lowIo: false, oomScoreAdj: OOM_SCORE.service },
+    helper: { nice: WORKLOAD_NICE, lowIo: false, oomScoreAdj: OOM_SCORE.service },
     panel: { nice: WORKLOAD_NICE, lowIo: false, oomScoreAdj: OOM_SCORE.service },
     install: { nice: WORKLOAD_NICE, lowIo: true, oomScoreAdj: OOM_SCORE.command },
     command: { nice: COMMAND_NICE, lowIo: true, oomScoreAdj: OOM_SCORE.command },
@@ -121,28 +126,35 @@ const IO_LEVEL_LOWEST = 7;
 // Where agents' commands are counted, apart from the owner's terminals and everything else (system/resources/limits/
 // process-limits.ts). The path is the container's own cgroup namespace's, the only one an entrypoint makes it in.
 const WORKLOAD_HALF = { agents: "/sys/fs/cgroup/workload/agents/cgroup.procs", own: "/sys/fs/cgroup/workload/own/cgroup.procs" } as const;
-const COUNTED_AS_AGENTS: ReadonlySet<WorkloadClass> = new Set(["command", "toolchain"]);
+const COUNTED_AS_AGENTS: ReadonlySet<Workload["class"]> = new Set(["command", "toolchain"]);
 
-const countIn =
-    (half: keyof typeof WORKLOAD_HALF) =>
+// A cgroup beside the workload's, so what is in it is none of the processes the kernel chooses among when the workload has
+// used up its memory (docker-entrypoint.sh, 2026-12-31). No rank says that: ranked behind every build, the extensions were
+// still ended with one now and then, and before every program of the owner's terminal, which nobody ranks.
+const HELPERS = "/sys/fs/cgroup/helpers/cgroup.procs";
+
+const moveInto =
+    (procs: string) =>
     (pid: number): void => {
         try {
             // allow(daemon-sync-io): one write to a cgroup file, made before the child forks.
-            writeFileSync(WORKLOAD_HALF[half], String(pid), { flag: "r+" });
+            writeFileSync(procs, String(pid), { flag: "r+" });
         } catch {
             // no such cgroup (a laptop, an older image, a host that counts no processes), or the process is gone already.
         }
     };
 
 /** Counts a process, and all it starts from here on, among the ones agents' commands may run. */
-export const countAsAgents = countIn("agents");
+export const countAsAgents = moveInto(WORKLOAD_HALF.agents);
 
 // A fenced turn's panes are on a tmux server its own runtime starts inside the turn's sandbox (conversations/worktrees/
 // turn-sandbox.ts), so its commands are its runtime's descendants, and the whole of it is counted as they are.
 const FENCED_TMUX_ENV = "INTENTIC_TMUX_SOCKET";
 
 /** Counts it with the rest of the sandbox's work: the owner's terminals, dev servers and the agents' runtimes. */
-export const countAsOwn = countIn("own");
+export const countAsOwn = moveInto(WORKLOAD_HALF.own);
+
+const keepApart = moveInto(HELPERS);
 
 /**
  * Puts a process that has not yet started its work in its class. The rank and niceness land synchronously, in the call, so a
@@ -158,6 +170,9 @@ export const applyWorkload = async (pid: number, workload: Workload): Promise<vo
     raiseNice(pid, priority.nice);
     if (COUNTED_AS_AGENTS.has(workload.class)) {
         countAsAgents(pid);
+    }
+    if (workload.class === "helper") {
+        keepApart(pid);
     }
     if (priority.lowIo && nativeAccel()?.setIoPriority(pid, IO_CLASS_BEST_EFFORT, IO_LEVEL_LOWEST) !== true) {
         await forkedExec("ionice", ["-c", String(IO_CLASS_BEST_EFFORT), "-n", String(IO_LEVEL_LOWEST), "-p", String(pid)])

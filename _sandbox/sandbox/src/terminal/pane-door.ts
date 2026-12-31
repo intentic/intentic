@@ -121,12 +121,13 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
     ];
 
     // The windows of this door's finished commands, as tmux-run prunes them; asked after a new window exists, so the
-    // session outlives its own prune. Best-effort: a window already gone is what a prune wanted.
-    const pruneFinished = async (session: string, server: TmuxServer): Promise<void> => {
+    // session outlives its own prune, and never `newest`: a quick command may be over by the time this looks.
+    // Best-effort: a window already gone is what a prune wanted.
+    const pruneFinished = async (session: string, server: TmuxServer, newest: string): Promise<void> => {
         try {
             const listing = await tmuxAt(["list-panes", "-s", "-t", `=${session}`, "-F", "#{pane_dead} #{window_id} #{pane_id}"], server);
             for (const [dead, windowId, paneId] of listing.split("\n").map((row) => row.split(" "))) {
-                if (dead === "1" && windowId !== undefined && paneId !== undefined && opened.has(paneId)) {
+                if (dead === "1" && windowId !== undefined && paneId !== undefined && paneId !== newest && opened.has(paneId)) {
                     opened.delete(paneId);
                     // a window already gone is what this prune wanted, and the next prune asks again for any left.
                     await tmuxAt(["kill-window", "-t", windowId], server).catch(() => undefined);
@@ -180,7 +181,7 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
             return [500, "tmux did not name the pane it opened"];
         }
         opened.set(id, server);
-        void pruneFinished(session, server);
+        void pruneFinished(session, server, id);
         return [200, id];
     };
 

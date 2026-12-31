@@ -4,7 +4,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { IN_MEMORY, immediateTransaction } from "@intentic/base/sqlite";
 import { siblingModule, workerCalls } from "@intentic/base/worker-calls";
 import type { Logger } from "pino";
-import { keptFile, loadImage, readImage, writeCopy, type Written } from "./kept-file.js";
+import { damagedAside, keptFile, loadImage, readImage, writeCopy, type Written } from "./kept-file.js";
 
 /* A DATABASE THE MAIN LOOP READS AND WRITES IN MEMORY, AND A THREAD OF ITS OWN PUTS ON DISK (2026-12-31). On its file it
    ran on the daemon's one loop, so every commit could wait for the disk and everything waited with it: under disk
@@ -237,7 +237,7 @@ export const memoryDatabase = (file: DatabaseSync, path: string, options: Memory
         if (!written.ok) {
             // Set aside once; a file made new that is damaged again is the disk's doing, and waits like any refusal.
             if (written.damaged && (sent.ask.do === "write" || sent.ask.aside === undefined)) {
-                const aside = `${path}.corrupt-${String(Date.now())}`;
+                const aside = damagedAside(path, Date.now());
                 logger.error({ path, aside, reason: written.reason }, "store: the database file is damaged; it is set aside and made again from memory");
                 damaged?.(aside, written.reason);
                 batch = whole(aside);
@@ -319,9 +319,9 @@ export const memoryDatabase = (file: DatabaseSync, path: string, options: Memory
             return;
         }
         Atomics.store(new Int32Array(ended), 0, 1);
-        const file = keptFile(path);
-        const written = file.level(memory.serialize());
-        file.close();
+        const kept = keptFile(path);
+        const written = kept.level(memory.serialize());
+        kept.close();
         if (!written.ok) {
             logger.error({ path, reason: written.reason }, "store: the last writes before the exit could not be put on disk");
         }

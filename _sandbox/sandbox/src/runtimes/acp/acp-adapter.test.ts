@@ -35,6 +35,8 @@ const harness = () => {
         agents: unstubbed("agents", { entry: () => undefined }),
         blocks: memoryBlocks(),
         logger: createLogger(testConfig),
+        // Asked before a turn that may be held (acp-held.ts `sharesItsProcess`).
+        acpConnections: unstubbed("acpConnections", { resumes: async () => true }),
         async *acpAgent(_id, _launch, _request, options) {
             ran.push(options);
             yield { kind: "done" } satisfies AgentEvent;

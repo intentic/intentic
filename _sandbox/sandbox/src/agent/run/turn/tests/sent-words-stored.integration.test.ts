@@ -10,6 +10,7 @@ import { beginTurn } from "../../../../conversations/actor/conversation-actors.t
 import type { FleetStore } from "../../../../conversations/registry/agents-registry.js";
 import { fleetStoreOver, memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { type PersistedAgent, sqliteAgentsStore } from "../../../../conversations/registry/agents-store.js";
+import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { createDomainEvents } from "../../../../seams/domain-events.js";
 import type { Said, TurnInput, TurnStarter } from "../../../../seams/turn-starter.js";
 import { transcriptPageOf } from "../../../../sessions/agent-transcript.js";
@@ -63,6 +64,7 @@ const daemonOver = async (root: string, body: Body, over: Partial<Services> = {}
     await agents.init();
     const rows: TranscriptRow[] = [];
     const services: Services = unstubbed<Services>("services", {
+        adapters: RUNTIME_ADAPTERS,
         agents,
         conversations,
         turnJournal: sqliteTurnJournal(db),

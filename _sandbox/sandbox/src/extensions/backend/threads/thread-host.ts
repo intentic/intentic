@@ -134,8 +134,6 @@ export interface LiveRoom {
     // When something in it last finished starting.
     progressAt: number;
     holders: readonly { readonly id: string; readonly bytes: number }[];
-    // Requests waiting on each, by id.
-    readonly waiting: Map<string, number>;
     // Who called process.exit on it, and why it was ended, for the requests it takes with it.
     exiting?: { readonly id: string | undefined; readonly code: number } | undefined;
     endedWhy?: string | undefined;
@@ -293,7 +291,6 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
             ready: false,
             progressAt: Date.now(),
             holders: [],
-            waiting: new Map(),
             over: new AbortController(),
         };
         rooms.set(group, live);
@@ -311,7 +308,6 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
         task: () => live.task,
         loading: () => !live.ready || tenantsOf(live).some((unit) => unit.state === "starting"),
         name: async () => (live.room.shared ? unitRunningOn(worker.threadId, [...live.tenants.values()].map((tenant) => tenant.paths)) : live.numbered.at(-1)),
-        suspect: () => live.numbered[live.room.inside() - 1] ?? onlyWaiting(live),
         stuck: (stuck: Stuck) => {
             const why = {
                 loop: `it kept its thread busy for ${seconds(stuck.silentMs)} without letting anything else run`,
@@ -319,7 +315,8 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
                 memory: `it filled the memory it may use (${String(Math.round(stuck.usedMb))} of ${String(live.room.limitMb)} MB) and stopped answering`,
                 starved: `its thread did not answer for ${seconds(stuck.silentMs)}`,
             }[stuck.kind];
-            endFaulty(live, stuck.culprit, why, stuck.kind !== "starved");
+            const faulty = stuck.kind !== "starved";
+            endFaulty(live, faulty ? (stuck.culprit ?? suspectOf(live)) : undefined, why, faulty);
         },
         slow: (culprit: string, silentMs: number) => {
             const unit = units.get(culprit);
@@ -331,7 +328,9 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
         memory: (usedMb: number) => measured(live, usedMb),
     });
 
-    const onlyWaiting = (live: LiveRoom): string | undefined => (live.waiting.size === 1 ? [...live.waiting.keys()][0] : undefined);
+    // The one inside a call that stops the thread, or the only one whose request it had begun: what the thread said of itself
+    // for when nothing names who it was.
+    const suspectOf = ({ room, numbered }: LiveRoom): string | undefined => numbered[room.inside() - 1] ?? numbered[room.atWork() - 1];
 
     const measured = (live: LiveRoom, usedMb: number): void => {
         const { shared, limitMb } = live.room;
@@ -355,7 +354,7 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
         }
         // A silent one is looked into first (thread-watch.ts), which names it better.
         if (usedMb >= limitMb && live.watch?.silent() !== true) {
-            endFaulty(live, mostHeld(live), `it used ${String(Math.round(usedMb))} MB of memory, over its limit of ${String(limitMb)} MB`);
+            endFaulty(live, mostHeld(live) ?? suspectOf(live), `it used ${String(Math.round(usedMb))} MB of memory, over its limit of ${String(limitMb)} MB`);
         }
     };
 
@@ -476,7 +475,7 @@ export const createThreadHost = (deps: ThreadHostDeps): ThreadHost => {
         const exited = live.exiting === undefined ? end.detail : `it called process.exit(${String(live.exiting.code)})`;
         const why = end.memory ? `it ran out of memory (it may use ${String(live.room.limitMb)} MB)` : exited;
         live.endedWhy = why;
-        replace(live, live.exiting?.id ?? (end.memory ? mostHeld(live) : undefined) ?? live.watch?.named() ?? onlyWaiting(live), why, true);
+        replace(live, live.exiting?.id ?? (end.memory ? mostHeld(live) : undefined) ?? live.watch?.named() ?? suspectOf(live), why, true);
     };
 
     // The thread is gone: its extensions start again, without the one it failed by. Not `faulty`, it was the machine's

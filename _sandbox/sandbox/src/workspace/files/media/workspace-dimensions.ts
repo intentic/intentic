@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { mapPool } from "@intentic/base/async";
 import { BoundedMap } from "@intentic/base/held";
-import sharp from "sharp";
+import { sharp } from "../../../seams/picture-library.js";
 import type { WorkspaceDimension } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { thumbnailable } from "../workspace-thumbnail.js";
 import { isVideo, videoFacts, videoToolsPresent } from "./workspace-video.js";
