@@ -108,7 +108,7 @@ it.each<[string, QueuedNeed, string, string, object]>([
 
 it(`says why a call waited after outside content in a few words, where it first came in and how many conversations carried it, and names the guardrail that held it`, () => {
     const el = card(RELAYED);
-    expect(textOf(el, `[data-queued-because]`)).toBe(`Fetched in the shell, via 2 chats`);
+    expect(textOf(el, `[data-queued-because]`)).toBe(`Fetched in the shell, using 2 chats`);
     expect(textOf(el, `[data-queued-rule]`)).toBe(`Risky steps after outside content`);
     // The daemon's sentence and the paragraph on what a yes does are the hover card's to draw, not the card's to say.
     expect(el.textContent).not.toContain(`which had taken in`);

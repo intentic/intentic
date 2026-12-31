@@ -5,7 +5,7 @@ import { LEGAL_CONTACT_EMAIL, type LegalDoc } from "./legal";
 // "How long we keep things", said shorter.
 export const deleteAccountDoc: LegalDoc = {
     title: "Delete your intentic account",
-    intro: "You delete your account yourself, in the intentic app for Android or in a browser. It takes effect immediately.",
+    intro: "You delete your account yourself, in the intentic app for Android or in a browser. It applies immediately.",
     sections: [
         {
             heading: "How to delete it",

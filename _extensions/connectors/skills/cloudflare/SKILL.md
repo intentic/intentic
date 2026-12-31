@@ -1,6 +1,6 @@
 ---
 name: cloudflare
-description: Manage Cloudflare DNS, zones, cache, tunnels, Workers and Pages via the Cloudflare API. Use when the user asks about their domains, DNS records, cache purging, or apps hosted on Cloudflare.
+description: Manage Cloudflare DNS, zones, cache, tunnels, Workers and Pages using the Cloudflare API. Use when the user asks about their domains, DNS records, cache purging, or apps hosted on Cloudflare.
 ---
 
 # Cloudflare (connected)

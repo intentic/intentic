@@ -36,7 +36,7 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
   the notes it may drop.
 
 A sandbox with no `roles.json` has one role, `leon` (**Leon**, called by that name). It is a card like any other: edited
-or removed for good. A sandbox from before roles had names was given it too, under the name its owner had chosen to call
+or removed permanently. A sandbox from before roles had names was given it too, under the name its owner had chosen to call
 the sandbox by, if any.
 
 A new role holds no access of its own and reaches what the people it works for may. **Limit it** gives it one, named
@@ -211,7 +211,7 @@ them, so "spawn the cheap work on model X" in `AGENTS.md` is followed, not enfor
   for the owner's own chats: for about 45 minutes with all that runs there, where the window reopens within six hours (a
   subagent it cuts off goes on by itself at the reset), else to the subagent's end. And only once the sandbox has memory for it (counting the computer under it down to its
   1.5 GiB floor). Until then it waits, pending, with its place in line, and work people send goes first. It waits up to
-  six hours, then ends unstarted and its parent is woken. One refused for a spent allowance waits up to six hours for
+  six hours, then ends unstarted and its parent is woken. One refused for a spent limit waits up to six hours for
   the reset (90 minutes when spawned with fallbacks, then moves to them). `agents show <id>` says where a pending one
   stands.
 - **The brief.** A subagent's spawn prompt opens every turn the sandbox starts on it until a model has read it. The

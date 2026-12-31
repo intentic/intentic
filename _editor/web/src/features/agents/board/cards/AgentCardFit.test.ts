@@ -25,7 +25,7 @@ const mount = (agent: FleetAgent, fit: CardFit, query: Record<string, unknown> =
     onPage(AgentCard, { agent, fit, ...query }, { plugins: [(app) => app.use(router)] });
 
 const titled = (el: HTMLElement): boolean => [...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === TITLE);
-const lands = (el: HTMLElement): boolean => [...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Land now`);
+const lands = (el: HTMLElement): boolean => [...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Apply now`);
 
 it(`keeps the title and what it asks at every fit, and the press it asks for wherever a card has room`, () => {
     const kept = ([`full`, `compact`, `mini`, `tile`] as const).map((fit) => {

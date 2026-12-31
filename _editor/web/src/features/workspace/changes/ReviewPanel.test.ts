@@ -242,7 +242,7 @@ it(`waits only for the first answer, then keeps it while the daemon is asked aga
 });
 
 // The FROM chip a land under way is shown on, named for a screen reader as the line it replaced was worded.
-const arriving = (el: HTMLElement, title: string): Element | null => el.querySelector(`[role="status"][aria-label="Landing ${title}…"]`);
+const arriving = (el: HTMLElement, title: string): Element | null => el.querySelector(`[role="status"][aria-label="Applying ${title}…"]`);
 
 // The complaint this answers: press Land on the board, switch here, and read a flat denial that anything is happening
 // for as long as the patch takes. The list is deliberately the tree from before the land — the review doesn't rescan
@@ -521,7 +521,7 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
         expect(queueLandingCommit).toHaveBeenCalledWith({ origin: `a1` }, { context: { gitView: {} } });
         expect(buttonNamed(el, `Queued`)).toBeInstanceOf(HTMLButtonElement);
         // Said in the empty box, where the message will come.
-        expect(el.querySelector(`textarea`)?.placeholder).toBe(`Commits as soon as the work lands`);
+        expect(el.querySelector(`textarea`)?.placeholder).toBe(`Commits as soon as the work applies`);
 
         // Landed and staged by the sandbox, its message still being written: the chip is lit, and nothing is taken back.
         heldCommits = heldCommits.map(({ landing: _in, ...one }) => ({ ...one, repos: [`root`] }));

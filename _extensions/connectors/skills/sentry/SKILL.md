@@ -1,6 +1,6 @@
 ---
 name: sentry
-description: Query Sentry organizations, projects, and unresolved issues/errors via the Sentry API. Use when the user asks about Sentry errors, issues, or projects.
+description: Query Sentry organizations, projects, and unresolved issues/errors using the Sentry API. Use when the user asks about Sentry errors, issues, or projects.
 ---
 
 # Sentry (connected)

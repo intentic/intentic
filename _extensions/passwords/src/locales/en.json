@@ -137,7 +137,7 @@
             "refused": "{what} · refused",
             "undo-remove": "Put back from Recently deleted",
             "import": "Brought back from a backup",
-            "purge": "Deleted for good",
+            "purge": "Deleted permanently",
             "add-hello": "Windows Hello turned on",
             "master-password": "Passphrase changed"
         },
@@ -356,9 +356,9 @@
             "none": "Nothing was deleted in the last 30 days.",
             "when": "deleted {when}",
             "putBack": "Put back",
-            "deleteForGood": "Delete for good",
+            "deleteForGood": "Delete permanently",
             "emptyAsk": "Empty Recently deleted?",
-            "deleteAsk": "Delete {title} for good?",
+            "deleteAsk": "Delete {title} permanently?",
             "cannotUndo": "This can't be undone. Passwords asks you to confirm on this computer.",
             "final": "This can't be undone."
         },

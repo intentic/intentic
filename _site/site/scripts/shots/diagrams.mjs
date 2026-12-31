@@ -72,7 +72,7 @@ const flow = {
             ["plan", "Approve the plan", "It reads, then proposes. <b>Nothing changes</b> until you say yes."],
             ["branches", "Run in parallel", "Each agent on its <b>own git worktree</b> and branch. Run ten at once."],
             ["away", "Walk away", "Close the browser. <b>Runs keep going.</b> Check in from your phone."],
-            ["land", "Review, then land", "Read <b>every diff</b>. Land it on your branch, or discard it."],
+            ["land", "Review, then apply", "Read <b>every diff</b>. Apply it on your branch, or discard it."],
         ];
         return `<div class="pad"><div class="panel">
           <div class="steps"><div class="rule"></div>${steps
@@ -81,7 +81,7 @@ const flow = {
                       `<div class="step"><div class="medal"><span class="ico">${ICONS[key]}</span><span class="num">${index + 1}</span></div><div class="t">${title}</div><div class="d">${text}</div></div>`,
               )
               .join("")}</div>
-          <div class="foot"><span><i class="dot"></i>Your machine</span><span><i class="dot"></i>Your AI subscriptions</span><span><i class="dot"></i>Your review before anything lands</span></div>
+          <div class="foot"><span><i class="dot"></i>Your machine</span><span><i class="dot"></i>Your AI subscriptions</span><span><i class="dot"></i>Your review before anything applies</span></div>
         </div></div>`;
     },
 };
@@ -141,7 +141,7 @@ const architecture = {
         const agents = [
             ["claude", "Claude Code", "agent/checkout", "Waiting for you", "var(--ember-ink)"],
             ["codex", "Codex", "agent/flaky-test", "Working", "var(--muted)"],
-            ["cursor", "Cursor", "agent/soft-deletes", "Ready to land", "var(--ok)"],
+            ["cursor", "Cursor", "agent/soft-deletes", "Ready to apply", "var(--ok)"],
             ["gemini", "Gemini", "agent/release-notes", "Working", "var(--muted)"],
         ];
         const tools = [

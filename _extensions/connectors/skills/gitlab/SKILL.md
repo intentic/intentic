@@ -1,6 +1,6 @@
 ---
 name: gitlab
-description: Read and manage GitLab projects, issues, merge requests, and pipelines via the GitLab REST API. Use when the user asks about GitLab projects, issues, MRs, or pipelines.
+description: Read and manage GitLab projects, issues, merge requests, and pipelines using the GitLab REST API. Use when the user asks about GitLab projects, issues, MRs, or pipelines.
 ---
 
 # GitLab (connected)

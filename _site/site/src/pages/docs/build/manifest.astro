@@ -30,7 +30,7 @@ const fields: DocsIndexRow[] = [
     { anchor: `contributes-public-routes`, label: `contributes.publicRoutes`, what: `Routes anyone on the internet may call, behind the sandbox's protections.` },
     { anchor: `contributes-app-sources`, label: `contributes.appSources`, what: `Programs with a window your backend offers in the Apps view.` },
     { anchor: `contributes-environment`, label: `contributes.environment`, what: `Packages baked into the sandbox image.` },
-    { anchor: `when-each-contribution-takes-effect`, label: `When each takes effect`, code: false, what: `At once, from the next turn, or at the next rebuild.` },
+    { anchor: `when-each-contribution-takes-effect`, label: `When each applies`, code: false, what: `At once, from the next turn, or at the next rebuild.` },
 ];
 
 const permissions = `"permissions": {
@@ -583,7 +583,7 @@ const processes = `"processes": [
     </table>
     <p><code>FROM</code> and privileged directives are rejected. The owner approves the composed overlay and rebuilds, so it applies at the next rebuild.</p>
 
-    <h2 id="when-each-contribution-takes-effect">When each contribution takes effect</h2>
+    <h2 id="when-each-contribution-takes-effect">When each contribution applies</h2>
     <table>
         <thead><tr><th>Contribution</th><th>Applies</th></tr></thead>
         <tbody>

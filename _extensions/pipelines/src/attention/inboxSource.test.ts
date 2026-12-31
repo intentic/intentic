@@ -98,7 +98,7 @@ it(`says a failing main's landed fix clears when its workflow passes, and that i
         return findings({ runs: [nightly(1), ...runs], failures }, [landed], 4_000);
     };
     expect(board(1, nightly(2, { status: `running` }))).toMatchObject([
-        { title: `Nightly fails on main`, move: `others`, clearing: true, owes: `clears when Nightly passes again`, severity: `info`, since: 1_500, agent: { label: `Fix landed` } },
+        { title: `Nightly fails on main`, move: `others`, clearing: true, owes: `clears when Nightly passes again`, severity: `info`, since: 1_500, agent: { label: `Fix applied` } },
     ]);
     expect(board(2, nightly(2))).toMatchObject([
         { move: `agent`, clearing: undefined, owes: `failed again: its agent gets the new failure by itself`, agent: { stance: `waiting`, label: `Failed again` } },

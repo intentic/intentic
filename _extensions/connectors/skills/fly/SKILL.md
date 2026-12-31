@@ -19,7 +19,7 @@ flyapi() { local m="$1" p="$2"; shift 2; curl -s -X "$m" -H "Authorization: Bear
 The machine is the unit: an app is a namespace with its own private network, and scaling means creating or
 destroying machines inside one. A failure answers non-2xx with `{"error": "…"}`, so read `.error` rather than
 assuming the shape of the result: 404 is definitively gone, 401/403 is a token that never covered this, and an
-app-scoped token refuses org-wide calls outright instead of answering an empty list.
+app-scoped token refuses org-wide calls instead of answering an empty list.
 
 ## Reading
 

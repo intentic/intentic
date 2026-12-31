@@ -38,7 +38,7 @@ const settle = async (): Promise<void> => {
 };
 
 const confirm = async (): Promise<void> => {
-    const button = [...document.body.querySelectorAll(`button`)].find((node) => node.textContent?.trim() === `Roll back`);
+    const button = [...document.body.querySelectorAll(`button`)].find((node) => node.textContent?.trim() === `Revert`);
     button?.click();
     await settle();
 };
@@ -53,11 +53,11 @@ afterEach(() => {
 it(`asks the platform, not the sandbox, and leaves the restart it causes expected until the sandbox answers`, async () => {
     const dialog = mount();
     await nextTick();
-    expect(document.body.textContent).toContain(`Roll acme-shop back?`);
+    expect(document.body.textContent).toContain(`Revert acme-shop?`);
     expect(document.body.textContent).toContain(`Its files and conversations stay.`);
     await confirm();
     expect(hostedRollback).toHaveBeenCalledWith({ sandboxId: `sb1` });
-    expect(restartExpected(`sb1`)?.what).toBe(`Rolling this sandbox back`);
+    expect(restartExpected(`sb1`)?.what).toBe(`Reverting this sandbox`);
     expect(dialog.closed()).toBe(1);
     // The row says whether anything is left to go back to; it is read again rather than guessed.
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -68,7 +68,7 @@ it(`says a refusal where it was pressed and takes the expected restart back`, as
     const dialog = mount();
     await nextTick();
     await confirm();
-    expect(document.body.textContent).toContain(`Couldn't roll this sandbox back.`);
+    expect(document.body.textContent).toContain(`Couldn't revert this sandbox.`);
     expect(document.body.textContent).toContain(`No earlier image is kept for this machine.`);
     expect(restartExpected(`sb1`)).toBeUndefined();
     expect(dialog.closed()).toBe(0);

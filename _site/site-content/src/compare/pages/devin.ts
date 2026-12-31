@@ -25,7 +25,7 @@ const page = {
         differences: [
             {
                 title: "Devin pricing: read the current plan",
-                body: "Free is $0 with a light quota, Pro is $20 a month, and Max is $200 a month. Pro refreshes daily and weekly, Max weekly, and use past that allowance is billed at API pricing. Teams is a flat $80 a month for up to 100 members, with no per-seat fee. That $80 is shared credit, and admins buy more. Enterprise is quoted separately. intentic is MIT, with no feature tiers. Standard hosting is $20 a month per sandbox, a $0 size caps awake hours, and intentic does not meter tokens.",
+                body: "Free is $0 with a light quota, Pro is $20 a month, and Max is $200 a month. Pro refreshes daily and weekly, Max weekly, and use past that limit is billed at API pricing. Teams is a flat $80 a month for up to 100 members, with no per-seat fee. That $80 is shared credit, and admins buy more. Enterprise is quoted separately. intentic is MIT, with no feature tiers. Standard hosting is $20 a month per sandbox, a $0 size caps awake hours, and intentic does not meter tokens.",
             },
             {
                 title: "What Devin Outposts self-hosts",
@@ -79,7 +79,7 @@ const page = {
             },
             {
                 question: "How much does Devin cost?",
-                answer: "Free is $0, Pro is $20 a month, Max is $200 a month, and Teams is a flat $80 a month for up to 100 members with no per-seat price. Pro and Max include an allowance, daily and weekly on Pro and weekly on Max, and then bill at API pricing. The Teams fee is shared credit, and admins buy more. Enterprise is quoted separately. A separate offer gives $200 of cloud credit for 30 days on a standard Linux machine if you connect GitHub and use a ChatGPT plan.",
+                answer: "Free is $0, Pro is $20 a month, Max is $200 a month, and Teams is a flat $80 a month for up to 100 members with no per-seat price. Pro and Max include a limit, daily and weekly on Pro and weekly on Max, and then bill at API pricing. The Teams fee is shared credit, and admins buy more. Enterprise is quoted separately. A separate offer gives $200 of cloud credit for 30 days on a standard Linux machine if you connect GitHub and use a ChatGPT plan.",
             },
             {
                 question: "Can Devin be self-hosted with Outposts?",

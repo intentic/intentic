@@ -194,7 +194,7 @@ it(`offers a ready agent's land from its chat, and shares the chat being read fr
     open(`ready-1`);
     await flush();
     await menuOn(`ready-1`);
-    const order = [`Rename`, `Share`, `Copy name`, `Close`, `Land now`];
+    const order = [`Rename`, `Share`, `Copy name`, `Close`, `Apply now`];
     expect(offered().filter((label) => order.includes(label))).toEqual(order);
     await barMenu();
     await choose(`Share`);

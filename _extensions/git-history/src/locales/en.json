@@ -31,8 +31,8 @@
         "history": "History"
     },
     "gitHistoryTab": {
-        "abort": "Abort",
-        "abortOperation": "Abort {operation}",
+        "abort": "Stop",
+        "abortOperation": "Stop {operation}",
         "action": "Action",
         "actions": "Actions",
         "author": "Author",
@@ -78,7 +78,7 @@
         "removesStash": "Removes the stash",
         "requestedBy": "Requested by",
         "resetCurrentBranchTo": "Reset current branch to this Commit…",
-        "resolveConflictsInChanges": "Resolve the conflicts in the Changes panel and stage them to continue, or abort to return this repository to where the {operation} began.",
+        "resolveConflictsInChanges": "Resolve the conflicts in the Changes panel and stage them to continue, or stop to return this repository to where the {operation} began.",
         "restorePointSaved": "Restore point saved first",
         "restorePointSavedFirst2": "A restore point is saved first, so this is reversible from Restore points.",
         "restoreWork": "Restore work",
@@ -139,7 +139,7 @@
         "unmerged": "Branch has unmerged commits, deleting it would lose them."
     },
     "useOperation": {
-        "couldntAbort": "Could not abort: try it in a terminal."
+        "couldntAbort": "Could not stop: try it in a terminal."
     },
     "usePush": {
         "pushFinished": "Push finished",

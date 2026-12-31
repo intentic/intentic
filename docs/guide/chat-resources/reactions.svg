@@ -12,7 +12,7 @@ text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",
 <text x="373" y="28" class="b m y">Waits for you</text>
 <text x="12" y="60" class="b">AI accounts</text>
 <rect x="258" y="70" width="230" height="34" rx="8" class="you"/>
-<text x="270" y="92">The allowance is spent</text>
+<text x="270" y="92">The limit is spent</text>
 <rect x="258" y="110" width="230" height="34" rx="8" class="you"/>
 <text x="270" y="132">The provider is down</text>
 <rect x="258" y="150" width="230" height="34" rx="8" class="you"/>

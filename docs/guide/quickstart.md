@@ -1,20 +1,20 @@
 # Set up your first sandbox
 
-Create a sandbox, connect your AI plan and land an agent's first change.
+Create a sandbox, connect your AI plan and apply an agent's first change.
 
 A sandbox is your agents' own computer. It runs on a machine: one we run, your own computer with the Desktop app or any computer where you run the setup command. You open it at https://app.intentic.dev.
 
 1. Sign in at https://app.intentic.dev and go to **Home ▸ Add sandbox**.
 2. Answer the questions and press **Create sandbox**:
-   - **Who handles the code?** **I do** means you review and land. **Intentic does** means finished work is accepted, saved and backed up by itself.
+   - **Who handles the code?** **I do** means you review and apply. **Intentic does** means finished work is accepted, saved and backed up by itself.
    - **How careful should agents be?** **Comfort** lets most steps run. **Secure** makes more of them wait for you.
    - **Where it runs.** To use a computer of your own, open **More ways**, pick **A command for a server**, and run the command there without `sudo`.
 3. Open **Sandbox ▸ Models** and sign in to a provider, or add an API key.
 4. In **Workspace**, paste a repository address and press **Clone**. You can also press **Upload files** or **Start from scratch**.
 5. Press **New agent**, or on a phone the line at the foot of the board. Write the task and how to check it.
 6. For a first try, add "make a plan first and wait for my yes", then send. Say yes when the plan looks right.
-7. When the bar reads **Ready to land**, press **Review** and read the changes.
-8. Press **Land now**. The work arrives as uncommitted changes under **Workspace ▸ Changes**.
+7. When the bar reads **Ready to apply**, press **Review** and read the changes.
+8. Press **Apply now**. The work arrives as uncommitted changes under **Workspace ▸ Changes**.
 9. Press **Commit**.
 
 The setup command looks like this. The app shows yours with its setup code filled in.

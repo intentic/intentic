@@ -20,7 +20,7 @@ it.each<[string, Why, string]>([
             { kind: `conversation`, handle: `mirror-ja45` },
             { kind: `source`, words: `shell-fetch` },
         ]),
-        `Fetched in the shell, via 1 chat`,
+        `Fetched in the shell, using 1 chat`,
     ],
     [`a subagent's report`, outside([{ kind: `runtime`, runtime: `pi` }]), `A subagent on pi`],
     [`a source it could not read`, outside(), `Outside content`],
@@ -59,7 +59,7 @@ it(`draws how outside content came in from where it first did to this agent, the
     expect(lanes.map((lane) => [lane.name, lane.steps.map((step) => step.text)])).toEqual([
         [`How it came in`, [`Fetched in the shell`, `fawn-8r92`, `mirror-ja45`, `This agent`]],
         [`Allow once`, [`This exact call`, `Runs once`]],
-        [`After that`, [`Anything else`, `Decided afresh`]],
+        [`After that`, [`Anything else`, `Decided again`]],
     ]);
     // With no chain to draw (a payment, a guardrail), only what a yes does.
     expect(queuedLanes({ source: `cap` }).map((lane) => lane.name)).toEqual([`Allow once`, `After that`]);

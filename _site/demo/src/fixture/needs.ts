@@ -27,7 +27,7 @@ export const queuedDelete = (now: number): Need => ({
         source: `outside`,
         because: `this turn took in outside content (a fetched web page)`,
         outsideFrom: [{ kind: `source`, words: `a fetched web page` }],
-        explain: `Deletes the browsers Playwright downloaded on ada-air. They come back on the next install, but anything else kept in that folder is gone for good.`,
+        explain: `Deletes the browsers Playwright downloaded on ada-air. They come back on the next install, but anything else kept in that folder is gone permanently.`,
         key: `q-3f9a1c7e`,
         loggedAt: now - minutes(4),
     },

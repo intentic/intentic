@@ -35,7 +35,7 @@ To use Docker Compose, take the **Docker Compose** tab instead: paste its servic
 ## Good to know
 
 - Files are in the volumes `intentic-workspace-<slug>` and `intentic-history-<slug>`. The slug is the first part of the sandbox's address.
-- `docker volume rm` or `docker compose down -v` deletes them for good.
+- `docker volume rm` or `docker compose down -v` deletes them permanently.
 - The setup command caps memory at the engine's total less 3 GiB, never under 4 GiB.
 - The sandbox connects out to intentic. You open no port on your router.
 - Adding the **Docker** connection gives the sandbox the machine's full control, after you approve the rebuild.

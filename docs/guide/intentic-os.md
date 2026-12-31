@@ -36,7 +36,7 @@ Idle, only the screen locks. The first person sets a PIN no agent can enter or c
 
 ![An update fills the spare slot. Checks keep it or go back; your data stays.](intentic-os/updates.svg)
 
-Updates download daily and start with the next restart. If one fails, the old version returns. **System settings ▸ System ▸ Roll back** does it by hand. [More help](intentic-os-recovery.md).
+Updates download daily and start with the next restart. If one fails, the old version returns. **System settings ▸ System ▸ Revert** does it by hand. [More help](intentic-os-recovery.md).
 
 ## Good to know
 

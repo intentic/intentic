@@ -15,7 +15,7 @@ Before anything breaks, keep the **recovery key**. Without it, a disk this PC ca
 | | Do this |
 | --- | --- |
 | An update does not start, or shows no screen | Nothing. The version before comes back by itself. |
-| The new version works badly | **System settings ▸ System ▸ Roll back**. It stays away. |
+| The new version works badly | **System settings ▸ System ▸ Revert**. It stays away. |
 | The screen stays dark or unreadable | Open the recovery menu and start with the settings the PC came with. |
 | It never gets as far as working | After three such starts the recovery menu opens by itself. |
 | The disk is full, and no sandbox starts | Restart: some room is kept for that. Then delete files. |

@@ -230,7 +230,7 @@ const tellOthers = async (
 const WHOLE_ALLOWANCE = "*";
 
 // The sentence the ledger keeps as the refusal's words, since the provider's own were said to another sandbox.
-const HEARD_MESSAGE = "This account's allowance ran out in another sandbox signed in to it.";
+const HEARD_MESSAGE = "This account's limit ran out in another sandbox signed in to it.";
 
 /**
  * One heard run-out as this sandbox's ledger files it, on the local account that fingerprint names. Of no model: a signal

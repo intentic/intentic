@@ -1,6 +1,6 @@
 ---
 name: github
-description: Read and manage GitHub repos, issues, pull requests, and code search via the GitHub REST API. Use when the user asks about GitHub repos, issues, PRs, or code.
+description: Read and manage GitHub repos, issues, pull requests, and code search using the GitHub REST API. Use when the user asks about GitHub repos, issues, PRs, or code.
 ---
 
 # GitHub (connected)

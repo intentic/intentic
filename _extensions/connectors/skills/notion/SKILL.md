@@ -1,6 +1,6 @@
 ---
 name: notion
-description: Search, read, create and update pages and databases in your Notion workspace via the Notion API. Use when the user asks to find, read, or write Notion pages, notes, docs, or database rows.
+description: Search, read, create and update pages and databases in your Notion workspace using the Notion API. Use when the user asks to find, read, or write Notion pages, notes, docs, or database rows.
 ---
 
 # Notion (connected)

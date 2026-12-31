@@ -16,7 +16,7 @@ irm https://intentic.dev/uninstall | iex
 
 | Choice | What happens |
 | --- | --- |
-| **Remove everything** (preselected) | Sandboxes are deleted for good, with saved passwords and all of intentic. |
+| **Remove everything** (preselected) | Sandboxes are deleted permanently, with saved passwords and all of intentic. |
 | **Keep my sandboxes** | The desktop app, folder sync and caches go. Sandboxes keep running. |
 
 3. To remove everything when there are sandboxes, confirm it. In a terminal, type how many there are.

@@ -251,7 +251,7 @@ export const guidePages: GuidePage[] = [
             {
                 id: "agent-overnight",
                 question: "Is it safe to leave an agent working overnight?",
-                answer: "It is safe when the limits are set beforehand: a spending cap, credentials scoped to the job, and work that lands on a branch for review. Without those, an unattended agent can spend a lot and change a lot before anyone looks.",
+                answer: "It is safe when the limits are set before: a spending cap, credentials scoped to the job, and work that lands on a branch for review. Without those, an unattended agent can spend a lot and change a lot before anyone looks.",
             },
         ],
         related: [
@@ -829,7 +829,7 @@ export const guidePages: GuidePage[] = [
                 points: [
                     "Where the code lives: the checkout and its history stay on a disk you control rather than a vendor VM.",
                     "Whose credentials: database passwords and deploy keys stay on your machine instead of going into a vendor's environment settings.",
-                    "Subscriptions: the agent CLI signs in with the same Claude or ChatGPT plan, and turns draw on the same allowance either way.",
+                    "Subscriptions: the agent CLI signs in with the same Claude or ChatGPT plan, and turns draw on the same limit either way.",
                     "Uptime: the machine has to be on. A desktop that sleeps at night is not a server.",
                     "The environment: any image, any toolchain, any internal host, and no time limit on setup.",
                 ],
@@ -863,7 +863,7 @@ export const guidePages: GuidePage[] = [
             {
                 id: "self-host-same-subscription",
                 question: "Can I self-host and still use my Claude or ChatGPT subscription?",
-                answer: "Yes. The agent CLIs sign in with the same plan wherever they run, so a session on your server draws on the same allowance as one on your laptop. intentic connects your own subscriptions and never resells inference.",
+                answer: "Yes. The agent CLIs sign in with the same plan wherever they run, so a session on your server draws on the same limit as one on your laptop. intentic connects your own subscriptions and never resells inference.",
             },
             {
                 id: "self-hosted-more-private",
@@ -1012,7 +1012,7 @@ export const guidePages: GuidePage[] = [
             {
                 id: "unattended-agent-safe",
                 question: "Is it safe to let a coding agent run unattended?",
-                answer: "It is safe when the limits are set beforehand: an isolated checkout or container, credentials scoped to the job, a spend cap, and output that lands on a branch for review. Without those, an unattended agent can spend a lot and change a lot before anyone looks.",
+                answer: "It is safe when the limits are set before: an isolated checkout or container, credentials scoped to the job, a spend cap, and output that lands on a branch for review. Without those, an unattended agent can spend a lot and change a lot before anyone looks.",
             },
             {
                 id: "background-agent-cost",
@@ -1110,7 +1110,7 @@ export const guidePages: GuidePage[] = [
                 goodFor:
                     "Parallel work with nothing to operate, started from a browser or phone, running while your laptop sleeps. Included from ChatGPT Plus (Codex) and Claude Pro (Claude Code).",
                 breaksWhen:
-                    "Code or keys must stay on your infrastructure, your repository is not on GitHub (Codex cloud supports only GitHub so far), or you want several vendors' agents in one place. Cloud tasks also draw down the same plan allowance as your local work.",
+                    "Code or keys must stay on your infrastructure, your repository is not on GitHub (Codex cloud supports only GitHub so far), or you want several vendors' agents in one place. Cloud tasks also draw down the same plan limit as your local work.",
             },
             {
                 name: "intentic",
@@ -1155,7 +1155,7 @@ export const guidePages: GuidePage[] = [
                 heading: "Price and licence, side by side",
                 body: [
                     "Open-source options: Claude Squad (AGPL-3.0), Sculptor, Nimbalyst and intentic (MIT), and Vibe Kanban (Apache-2.0). Superset publishes its source under the Elastic License 2.0, which is not an OSI licence. Conductor and Devin are commercial products with free tiers.",
-                    "With every local tool, model usage comes out of your own provider subscription. Cloud agents spend the same allowance: OpenAI notes that cloud tasks may use more of it than local messages.",
+                    "With every local tool, model usage comes out of your own provider subscription. Cloud agents spend the same limit: OpenAI notes that cloud tasks may use more of it than local messages.",
                 ],
             },
         ],

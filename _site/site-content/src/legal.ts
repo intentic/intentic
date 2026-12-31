@@ -64,12 +64,12 @@ export const privacyDoc: LegalDoc = {
                 "Session data: a session token, and the IP address and browser user agent of each sign-in, kept to keep accounts secure. Expired sessions are deleted automatically.",
                 "Sandbox records: sandbox names, their public addresses, any domain of your own you add to one, with the TLS certificate we obtain for it and its private key, and the connection tokens used to reach them. Tokens and private keys are stored encrypted.",
                 "Where your sandboxes run: a sandbox registered with the platform checks in about once an hour so that its address keeps working, saying which copy of it is running, which version of our software it runs, the name of the computer it runs on, and that computer's operating system and container engine. We keep the latest check-in with the sandbox record and use its time to show whether the sandbox is online and to count how many sandboxes are in use. We use the version to count how many sandboxes still run each release, kept as daily totals that name no sandbox, so we know when support for an old release can end and whose sandbox to remind to update first.",
-                "Setup and upkeep reports: when setting up a sandbox on your own computer fails, the ic program sends us the step that failed and its error text, which we keep with the sandbox record so we can see what broke and fix it. Computers set up with ic also report the outcome of their upkeep checks, with the computer's name, its operating system and the version of our software running there. Before any of this leaves your computer, your home folder, your user name, the computer's name inside the text, email addresses, network addresses and anything that looks like a credential are replaced.",
-                "Run-out signals: a keyed fingerprint of an AI subscription your sandboxes share and when it ran out of allowance, as described under Sandboxes you run yourself.",
+                "Setup and maintenance reports: when setting up a sandbox on your own computer fails, the ic program sends us the step that failed and its error text, which we keep with the sandbox record so we can see what broke and fix it. Computers set up with ic also report the outcome of their maintenance checks, with the computer's name, its operating system and the version of our software running there. Before any of this leaves your computer, your home folder, your user name, the computer's name inside the text, email addresses, network addresses and anything that looks like a credential are replaced.",
+                "Run-out signals: a keyed fingerprint of an AI subscription your sandboxes share and when it ran out of limit, as described under Sandboxes you run yourself.",
                 "Hosted sandbox requests: the network address and the domain of your email address each time you create a hosted sandbox, kept 30 days, to limit how many free machines one source can create.",
                 "Hosted machine records: for a sandbox we host, the machine and volume identifiers at our infrastructure provider and the region it runs in.",
                 "Teammate emails: addresses you enter when sharing a sandbox, stored so the invitee's account can find it. Invitations never accepted are deleted after 90 days.",
-                "Hosted plan records: your subscription status and billing period from Stripe. Hosted usage: the awake minutes of your hosted sandbox each calendar month, so the free plan's allowance can be enforced; kept 13 months so you can query a limit you were told you hit.",
+                "Hosted plan records: your subscription status and billing period from Stripe. Hosted usage: the awake minutes of your hosted sandbox each calendar month, so the free plan's limit can be enforced; kept 13 months so you can query a limit you were told you hit.",
                 "Past free-trial usage: until 21 December 2026 we offered a free model trial, and counted the model messages you used on it each day. Those counts are deleted 13 months after the day they are for.",
             ],
         },
@@ -77,7 +77,7 @@ export const privacyDoc: LegalDoc = {
             heading: "What we do not collect",
             paragraphs: [
                 "We run no advertising and no ad or cross-site tracking, on the website or in the app, and we sell no data to anyone. The only cookie is the strictly necessary session cookie that keeps you signed in. We count visits to the website without storing anything in your browser, and we run product analytics in the workspace app and the desktop app, and count which parts of the product each sandbox uses: the next section says exactly what each captures, and who is asked first.",
-                "A sandbox reports very little to us, and never your code, your files or your prompts. One you run on your own machine sends the hourly check-in and the reports listed above and, if several of your sandboxes use the same AI subscription, a note when that subscription runs out of allowance. Any sandbox connected to the platform, hosted or your own, also sends a daily usage summary unless its owner has switched product analytics off for it: counts of which parts of the product it used, keyed only by names we define, as the next section sets out. Nothing the platform sells is priced on anything a sandbox reports. Beyond those counts, what the analytics below sees is the workspace interface in your browser, and the next section is explicit about that.",
+                "A sandbox reports very little to us, and never your code, your files or your prompts. One you run on your own machine sends the hourly check-in and the reports listed above and, if several of your sandboxes use the same AI subscription, a note when that subscription runs out of limit. Any sandbox connected to the platform, hosted or your own, also sends a daily usage summary unless its owner has switched product analytics off for it: counts of which parts of the product it used, keyed only by names we define, as the next section sets out. Nothing the platform sells is priced on anything a sandbox reports. Beyond those counts, what the analytics below sees is the workspace interface in your browser, and the next section is explicit about that.",
                 "We never receive your payment card details. Stripe collects them directly and we see only a customer reference, the subscription status and the billing period.",
             ],
         },
@@ -101,7 +101,7 @@ export const privacyDoc: LegalDoc = {
             paragraphs: [
                 "When your sandbox runs on your own machine or your own server, your code, files, credentials and everything your agent produces are stored there and nowhere else. The platform stores the address and the token needed to reach it, the check-in and reports described under What we collect about you, and nothing of what is inside.",
                 "Reaching it from a browser is a different matter, and we want to be precise about it. When you open a sandbox at its intentic address (sandbox-….sbx.intentic.dev), or at a domain of your own you added to it, the traffic between your browser and the sandbox passes through our ingress: a relay we run at Fly.io, currently on one machine in the United States (Ashburn, Virginia) and one in the European Union (Frankfurt, Germany). Your browser reaches whichever of the two the network finds nearest, and so does your sandbox's tunnel; when they differ, the first forwards the request to the second, so a request can pass through both. Each leg is encrypted, from your browser to the ingress and from the ingress down the tunnel your sandbox opened to it, but the ingress decrypts the traffic in order to route it. So what you view and type in the workspace, including files, prompts and the agent's replies, passes through a server we operate in readable form while it is in transit. The ingress stores none of it: its only disk holds TLS certificates and their private keys, its own and those of the domains people add to their sandboxes, and it logs only tunnel events (which sandbox, the name and network address of the machine it runs on, and when a tunnel opened or closed), never the address or content of a request. For this traffic we act as your processor, under the Data Processing Agreement.",
-                "Sharing run-outs between your own sandboxes. When an AI subscription one of your sandboxes uses runs out of its allowance, the sandbox tells the platform, so that your other sandboxes signed in to the same subscription stop sending work to it until it resets. The subscription is named only by a fingerprint: a keyed hash of the provider's own identifiers for the account (for Google's Gemini, the account's email address and project), under a key that is unique to your intentic account. The same subscription used by two different people therefore gets two unrelated fingerprints, and the platform answers each of your sandboxes only with your own sandboxes' signals. We store the fingerprint, which allowance ran out, when, and when it resets, for at most eight days. No credential, usage reading or prompt is sent.",
+                "Sharing run-outs between your own sandboxes. When an AI subscription one of your sandboxes uses runs out of its limit, the sandbox tells the platform, so that your other sandboxes signed in to the same subscription stop sending work to it until it resets. The subscription is named only by a fingerprint: a keyed hash of the provider's own identifiers for the account (for Google's Gemini, the account's email address and project), under a key that is unique to your intentic account. The same subscription used by two different people therefore gets two unrelated fingerprints, and the platform answers each of your sandboxes only with your own sandboxes' signals. We store the fingerprint, which limit ran out, when, and when it resets, for at most eight days. No credential, usage reading or prompt is sent.",
                 "Google Workspace. If you connect Google Workspace in a sandbox, the sandbox keeps the refresh token Google issued. Whenever the sandbox needs a fresh access token (each lasts about an hour), it passes that refresh token through the platform, which holds the app credentials Google requires for the exchange. The platform does not store the token.",
                 "You can avoid the relay entirely. A sandbox opened on the machine it runs on, through its local address, is reached directly. And the platform, ingress included, is open source and can be run on your own servers, in which case none of this traffic reaches us.",
             ],
@@ -178,7 +178,7 @@ export const privacyDoc: LegalDoc = {
         {
             heading: "Who else processes your data",
             paragraphs: [
-                "We use a small number of providers to run the service, listed with what each one does, where it processes data and under what safeguard, on our sub-processors page. We keep that page current and announce changes there before they take effect.",
+                "We use a small number of providers to run the service, listed with what each one does, where it processes data and under what safeguard, on our sub-processors page. We keep that page current and announce changes there before they apply.",
                 "Your own model provider is not among them: you contract with them directly, and they process your data under your agreement, not ours.",
             ],
         },
@@ -189,7 +189,7 @@ export const privacyDoc: LegalDoc = {
                 "Performance of our contract with you (Art. 6(1)(b)) for account data, sandbox records, hosted machines, hosted usage and the hosted plan.",
                 "Our legitimate interest (Art. 6(1)(f)) in keeping accounts and infrastructure secure, for session and sign-in security data, for acting on abuse reports, and for the hosted standing we keep after an account is deleted.",
                 "Our legitimate interest (Art. 6(1)(f)) in improving the product for the product analytics above and each sandbox's daily usage summary, which you can object to at any time by switching them off under Settings, Data, or, for a sandbox's summary, with that sandbox's product analytics switch.",
-                "Our legitimate interest (Art. 6(1)(f)) in running and fixing the service, for sandbox check-ins, setup and upkeep reports, run-out signals and hosted sandbox requests.",
+                "Our legitimate interest (Art. 6(1)(f)) in running and fixing the service, for sandbox check-ins, setup and maintenance reports, run-out signals and hosted sandbox requests.",
                 "Compliance with a legal obligation (Art. 6(1)(c)) for tax and accounting records of payments.",
             ],
         },
@@ -222,7 +222,7 @@ export const privacyDoc: LegalDoc = {
         {
             heading: "Your rights",
             paragraphs: [
-                "You can access, correct, export and erase your data at any time: Settings offers self-service export and account deletion, and deletion takes effect immediately. Two things hold it back until someone else acts, so that deleting your account cannot strand other people: while an organisation holds a sandbox your account owns, an admin of that organisation must release it first, and while you are the only admin of an organisation other people still belong to, you must make one of them an admin first. What outlives it is listed under How long we keep things: the payment records tax law requires, analytics PostHog holds until its retention ends, and the hosted standing. You also have the rights to restriction, objection and portability under the GDPR.",
+                "You can access, correct, export and erase your data at any time: Settings offers self-service export and account deletion, and deletion applies immediately. Two things hold it back until someone else acts, so that deleting your account cannot strand other people: while an organisation holds a sandbox your account owns, an admin of that organisation must release it first, and while you are the only admin of an organisation other people still belong to, you must make one of them an admin first. What outlives it is listed under How long we keep things: the payment records tax law requires, analytics PostHog holds until its retention ends, and the hosted standing. You also have the rights to restriction, objection and portability under the GDPR.",
                 `You can complain to the Polish supervisory authority (UODO, uodo.gov.pl) or to the authority where you live. For anything else, write to ${LEGAL_CONTACT_EMAIL} and we will answer within 30 days.`,
             ],
         },
@@ -235,7 +235,7 @@ export const privacyDoc: LegalDoc = {
         {
             heading: "Changes",
             paragraphs: [
-                "We will update this policy as the service changes and move the effective date above. Material changes are announced in the app before they take effect.",
+                "We will update this policy as the service changes and move the effective date above. Material changes are announced in the app before they apply.",
             ],
         },
     ],
@@ -271,7 +271,7 @@ export const termsDoc: LegalDoc = {
             heading: "Sandboxes we host",
             paragraphs: [
                 "You may have one hosted sandbox per account. We create it at Fly.io on a machine of the size published in the app, with a disk of the published size, and we pay the bill. It stops on its own after a period of inactivity and starts again when you return.",
-                "Without the hosted plan it also has an allowance of running time each calendar month, of the number of hours published in the app. Only time the machine is actually running counts against it; while it is asleep, nothing does. When the allowance is used up we will not start the machine again until the next month begins, and we will say so rather than failing quietly. We never stop a machine that is already running to enforce this. The hosted plan removes the allowance entirely.",
+                "Without the hosted plan it also has a limit of running time each calendar month, of the number of hours published in the app. Only time the machine is actually running counts against it; while it is asleep, nothing does. When the limit is used up we will not start the machine again until the next month begins, and we will say so rather than failing quietly. We never stop a machine that is already running to enforce this. The hosted plan removes the limit entirely.",
                 "Four things about it you should plan around, because they are not incidental limitations but the terms on which it is free:",
             ],
             list: [
@@ -286,7 +286,7 @@ export const termsDoc: LegalDoc = {
             heading: "What we may do to a hosted sandbox",
             paragraphs: [
                 "We can create, stop, start and destroy the machine. We cannot read what is on it, and we will not build ourselves a way to.",
-                "We may stop or destroy a hosted machine: at your request; when you delete the sandbox or your account; immediately and without notice if it breaches our Acceptable Use Policy or if leaving it running would expose us or others to harm or legal liability; after telling you first, if we discontinue the hosted offering or if a machine whose owner is not on the hosted plan has gone unopened for the period published in the app. We may also decline to start a machine whose free monthly running-time allowance is used up, until that allowance resets.",
+                "We may stop or destroy a hosted machine: at your request; when you delete the sandbox or your account; immediately and without notice if it breaches our Acceptable Use Policy or if leaving it running would expose us or others to harm or legal liability; after telling you first, if we discontinue the hosted offering or if a machine whose owner is not on the hosted plan has gone unopened for the period published in the app. We may also decline to start a machine whose free monthly running-time limit is used up, until that limit resets.",
                 "Because we cannot inspect the machine, stopping or destroying it is the whole of our response to an abuse report: we cannot investigate what is inside, and we will not pretend to. Where we destroy a machine and the circumstances allow it, we will give you a chance to retrieve your data first; where they do not, we will not.",
             ],
         },
@@ -314,7 +314,7 @@ export const termsDoc: LegalDoc = {
         {
             heading: "The hosted plan and payment",
             paragraphs: [
-                "The hosted plan is billed monthly in advance through Stripe, renews automatically until cancelled, and is stated exclusive of any VAT that applies to you. You can cancel at any time in Settings; cancellation takes effect at the end of the period you have paid for, and the plan continues until then. If a payment fails, the plan pauses while Stripe retries: the free plan's allowance and removal rules apply to your hosted sandbox until it resumes.",
+                "The hosted plan is billed monthly in advance through Stripe, renews automatically until cancelled, and is stated exclusive of any VAT that applies to you. You can cancel at any time in Settings; cancellation applies at the end of the period you have paid for, and the plan continues until then. If a payment fails, the plan pauses while Stripe retries: the free plan's limit and removal rules apply to your hosted sandbox until it resumes.",
                                 "If you are a consumer in the EU, you have 14 days to withdraw from the subscription. By starting to use the plan within that period you ask us to begin immediately and accept that you will owe a proportionate amount for what you used before withdrawing.",
             ],
         },
@@ -356,7 +356,7 @@ export const termsDoc: LegalDoc = {
         {
             heading: "Changes, law and disputes",
             paragraphs: [
-                "We may update these terms. Material changes are announced in the app, take effect from the stated effective date, and are re-accepted at sign-in; continued use after that date means acceptance. If you do not accept a change, stop using the service and delete your account.",
+                "We may update these terms. Material changes are announced in the app, apply from the stated effective date, and are re-accepted at sign-in; continued use after that date means acceptance. If you do not accept a change, stop using the service and delete your account.",
                 "These terms are governed by Polish law, and the courts of Poland have jurisdiction: except that if you are a consumer, you keep the protection of the mandatory law of your country of residence and may bring proceedings where you live. EU consumers may also use the European Commission's online dispute resolution platform (ec.europa.eu/consumers/odr).",
                 `Contact: ${LEGAL_CONTACT_EMAIL}.`,
             ],
@@ -385,7 +385,7 @@ export const acceptableUseDoc: LegalDoc = {
                 "Host or distribute malware, ransomware, exploit kits, phishing pages, or infrastructure for fraud.",
                 "Store or transmit material that is unlawful where you are or where the machine runs, and in particular child sexual abuse material, which we report to the authorities.",
                 "Infringe intellectual property or misappropriate someone else's confidential information.",
-                "Circumvent limits: the per-account hosted machine allowance or any other quota, whether by extra accounts, automation or otherwise.",
+                "Circumvent limits: the per-account hosted machine limit or any other quota, whether by extra accounts, automation or otherwise.",
                 "Resell the hosted sandbox, or provide it to third parties as your own service.",
                 "Deploy production services or anything other people depend on. The hosted box is a workspace, not a hosting product, and it is sized and operated accordingly.",
             ],
@@ -512,7 +512,7 @@ export const dpaDoc: LegalDoc = {
 
 export const subprocessorsDoc: LegalDoc = {
     title: "Sub-processors",
-    intro: `Effective ${LEGAL_VERSION}. The providers we use to run the intentic platform, what each one does, and where it processes data. We announce changes here before they take effect.`,
+    intro: `Effective ${LEGAL_VERSION}. The providers we use to run the intentic platform, what each one does, and where it processes data. We announce changes here before they apply.`,
     sections: [
         {
             heading: "The list",
@@ -575,7 +575,7 @@ export const subprocessorsDoc: LegalDoc = {
         {
             heading: "Changes",
             paragraphs: [
-                "If we add or replace a sub-processor, we update this page and announce it in the app before the change takes effect, so customers relying on our Data Processing Agreement can object. Objecting means you can stop using the hosted sandbox and delete it.",
+                "If we add or replace a sub-processor, we update this page and announce it in the app before the change applies, so customers relying on our Data Processing Agreement can object. Objecting means you can stop using the hosted sandbox and delete it.",
             ],
         },
     ],

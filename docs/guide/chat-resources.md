@@ -2,7 +2,7 @@
 
 A conversation needs an AI account and a machine, and when one falls short it goes on by itself or waits for you.
 
-![Waits for you: a spent allowance, a provider that is down, a plan that lacks the model, a refused sign-in, a nearly full disk, a runner that is off when you send. The rest goes on by itself.](chat-resources/reactions.svg)
+![Waits for you: a spent limit, a provider that is down, a plan that lacks the model, a refused sign-in, a nearly full disk, a runner that is off when you send. The rest goes on by itself.](chat-resources/reactions.svg)
 
 ## AI accounts
 
@@ -10,7 +10,7 @@ The sandbox reads what each account has left, where the provider tells, and reme
 
 | What happens | What the conversation does |
 | --- | --- |
-| The allowance is spent | Stops and keeps the work. Continue uses another account of that provider if one has room |
+| The limit is spent | Stops and keeps the work. Continue uses another account of that provider if one has room |
 | The provider is down | Stops and keeps the work. Continue tries again |
 | The sign-in is refused | Tries to renew a Claude sign-in. Any other waits until you reconnect it |
 | The plan lacks the model | Keeps your message until you pick another model |

@@ -103,10 +103,10 @@ export const network = {
         line: "An author's id is the hash of its inception statement, the signed statement that creates it, and stays the same whatever keys come and go. Its key set holds signed statements with no order of their own. Together they form an authority tree. A key adds keys below itself and removes only itself and keys below it. The offline recovery key can remove any key. A host here is only an address where an author can be found, not a machine and not the app.",
         tag: { state: "today", text: "Works today: a sandbox's own key, its rotations, and a recovery by its recovery key" } satisfies NetworkTag,
         tagLater: { state: "protocol", text: "Not in nodes yet: more devices" } satisfies NetworkTag,
-        label: "Ada's key set. The inception names her sandbox key, and the hash of that statement becomes her author id for good. Her phone is added below the sandbox key, then removed at count 17. A handover brings in the rotated sandbox key at the old key's place. The statements may arrive in any order. Her name stays the same; the hosts that serve her are only locators.",
+        label: "Ada's key set. The inception names her sandbox key, and the hash of that statement becomes her author id permanently. Her phone is added below the sandbox key, then removed at count 17. A handover brings in the rotated sandbox key at the old key's place. The statements may arrive in any order. Her name stays the same; the hosts that serve her are only locators.",
         author: "Ada",
         id: `inp://${ADA}`,
-        idNote: "the hash of her inception statement, for good",
+        idNote: "the hash of her inception statement, permanently",
         setTitle: "Ada's key set",
         statements: [
             { op: "inception", key: "sandbox key", by: "signed by itself" },

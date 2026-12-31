@@ -50,8 +50,8 @@ it.each<[string, Feed, ViewBadge | undefined]>([
         { ...owed("danger", "web main · failed, nobody is on it"), running: "1 running" },
     ],
     ["a failure a fix agent works", feed([failed], [fixing(failed, "running")]), { running: "1 being fixed" }],
-    ["a landed fix", feed([failed], [fixing(failed, "landed")]), owed("info", "web main · fix landed: commit and push it")],
-    ["a release's landed fix", feed([release], [fixing(release, "landed")]), owed("info", "web v1.413.0 · fix landed: release again to check it")],
+    ["a landed fix", feed([failed], [fixing(failed, "landed")]), owed("info", "web main · fix applied: commit and push it")],
+    ["a release's landed fix", feed([release], [fixing(release, "landed")]), owed("info", "web v1.413.0 · fix applied: release again to check it")],
     // 2026-11-12: the rail said "1 failed" over a tag whose fix was a field in a store's dashboard, and offered a third agent.
     [
         "a release's step outside the repository",

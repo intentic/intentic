@@ -1,6 +1,6 @@
 ---
 name: redmine
-description: Read and manage Redmine projects, issues, and updates via the Redmine REST API. Use when the user asks about Redmine tickets/issues or projects.
+description: Read and manage Redmine projects, issues, and updates using the Redmine REST API. Use when the user asks about Redmine tickets/issues or projects.
 ---
 
 # Redmine (connected)

@@ -168,7 +168,7 @@ const mountDetail = async (): Promise<HTMLElement> => {
 // In the header on a desktop, under the review on a phone.
 it(`draws the land press once on either form factor`, async () => {
     const presses = (within: Element | null): number =>
-        [...(within?.querySelectorAll(`button`) ?? [])].filter((button) => button.textContent?.trim() === `Land now`).length;
+        [...(within?.querySelectorAll(`button`) ?? [])].filter((button) => button.textContent?.trim() === `Apply now`).length;
     knobs.pending = [`src/a.ts`];
     knobs.mobile = false;
     const desktop = await mountDetail();
@@ -226,7 +226,7 @@ it(`gives a phone's open diff the whole screen, header and land press aside`, as
     const el = await mountDetail();
     await pressed(el, `Read a file`);
     expect(el.querySelector<HTMLElement>(`.view-header`)?.style.display).toBe(`none`);
-    expect(el.textContent).not.toContain(`Land now`);
+    expect(el.textContent).not.toContain(`Apply now`);
 });
 
 it(`outside the app keeps its way back to the board and turns to the chat in place`, async () => {

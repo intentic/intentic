@@ -66,7 +66,7 @@ page by name.
   `/reset`), `/rename`, `/copy`, `/stop`, `/config` (`/settings`). The agent's own commands and skills (`/compact`,
   `/code-review`, a workspace skill by name) run as a message. A skill somebody wrote keeps its name over the editor's.
   Anything else starting with `/` is an ordinary message.
-- **Memory** (the percentage in the status strip of a long-lived chat, the kind kept for good, as a person's assistant
+- **Memory** (the percentage in the status strip of a long-lived chat, the kind kept permanently, as a person's assistant
   is): how close it is to starting over by itself, which it does at 150k tokens, or half that once its cache is cold. A
   press opens **New topic** (the next message opens a fresh session told only of its subagents and the person's standing
   preferences; what is above it stays, faded), **Start fresh** (the same with a summary and the latest messages) and

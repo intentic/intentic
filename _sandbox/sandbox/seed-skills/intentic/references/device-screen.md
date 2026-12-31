@@ -4,7 +4,7 @@ Holds for every connected computer. `<device>` is its name, as its own skill and
 `mcp__devices__…` one and takes it as `device`. "Here" and "this machine" are that computer, never the sandbox.
 
 `device` is for the things with no other way in: a dialog with an OK button, a native app with no API, a
-settings pane. It is the LAST resort: a command is exact and repeatable, a browser tool acts on named elements,
+settings panel. It is the LAST resort: a command is exact and repeatable, a browser tool acts on named elements,
 and a click is a guess about where something is. If the job can be done with `run_command` or `browser_*`, do
 that instead.
 

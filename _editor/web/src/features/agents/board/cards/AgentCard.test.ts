@@ -182,26 +182,26 @@ describe(`what a waiting card asks`, () => {
 });
 
 describe(`the presses that land its work`, () => {
-    const LANDS = [`Land now`, `Land again`, `Landing…`, `Retry`];
+    const LANDS = [`Apply now`, `Apply again`, `Applying…`, `Retry`];
     const gone = { landedPresence: { landed: 4, present: 0 } };
 
     // `landing` is the daemon's own word, from this press or another window's: the button stays, pressed out, since a
     // second land is refused and one that vanished under the click would leave nothing saying the land is running.
     it.each<[string, Partial<FleetAgent>, string | undefined, string[]]>([
-        [`finished work waiting on its branch`, { status: `ready` }, undefined, [`Land now`]],
-        [`the same, its land just pressed`, { status: `ready` }, `land`, [`(Landing…)`]],
-        [`the same, held by some other action`, { status: `ready` }, `archive`, [`(Land now)`]],
-        [`a land under way`, { status: `landing` }, undefined, [`(Landing…)`]],
+        [`finished work waiting on its branch`, { status: `ready` }, undefined, [`Apply now`]],
+        [`the same, its land just pressed`, { status: `ready` }, `land`, [`(Applying…)`]],
+        [`the same, held by some other action`, { status: `ready` }, `archive`, [`(Apply now)`]],
+        [`a land under way`, { status: `landing` }, undefined, [`(Applying…)`]],
         [`work already in the workspace`, {}, undefined, []],
         // Land now would apply the new remainder alone and leave the discarded half missing, so Land again replaces it.
-        [`landed work that left the workspace, with more on the branch`, { status: `ready`, ...gone }, undefined, [`Land again`]],
-        [`the same, landing again`, { status: `landing`, ...gone }, undefined, [`(Landing…)`]],
+        [`landed work that left the workspace, with more on the branch`, { status: `ready`, ...gone }, undefined, [`Apply again`]],
+        [`the same, landing again`, { status: `landing`, ...gone }, undefined, [`(Applying…)`]],
         // An agent that took landed work out did so on purpose: only what is new on the branch is offered.
         [
             `landed work another agent took out`,
             { status: `ready`, landedPresence: { ...gone.landedPresence, removedBy: { kind: `agent`, id: `o`, title: `Orchestrator` } } },
             undefined,
-            [`Land now`],
+            [`Apply now`],
         ],
         [`a land whose process stopped`, { status: `error`, landFailure: { reason: `the forker exited`, code: `forker_exited`, at: 1 } }, undefined, [`Retry`]],
         [`a land awaiting its restore from the archive`, { status: `ready`, archivedAt: 5 }, undefined, []],
@@ -211,9 +211,9 @@ describe(`the presses that land its work`, () => {
 
     it(`asks the board for the land each one names`, () => {
         const [onLand, onReland] = [jest.fn(), jest.fn()];
-        pressNamed(mount(card({ status: `ready` }), { onLand, onReland }), `Land now`)!.click();
+        pressNamed(mount(card({ status: `ready` }), { onLand, onReland }), `Apply now`)!.click();
         expect([onLand.mock.calls.length, onReland.mock.calls.length]).toEqual([1, 0]);
-        pressNamed(mount(card(gone), { onLand, onReland }), `Land again`)!.click();
+        pressNamed(mount(card(gone), { onLand, onReland }), `Apply again`)!.click();
         expect([onLand.mock.calls.length, onReland.mock.calls.length]).toEqual([1, 1]);
     });
 });
@@ -286,7 +286,7 @@ it(`names a refusal in its corner and on one line, and drops both once the conve
 it(`says a land broke in plain words, never git's own command`, () => {
     const reason = `Command failed: git --no-optional-locks diff --output=/tmp/out HEAD 3e03\nfatal: bad object 3e03`;
     const el = mount(card({ status: `idle`, landFailure: { reason, code: `unlinked`, at: 1 } }));
-    expect(el.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Couldn't land`);
+    expect(el.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Couldn't apply`);
     expect(el.querySelector(`[data-failure]`)?.textContent?.trim()).toBe(`This agent's copy lost its link to your workspace's history`);
 });
 
@@ -294,7 +294,7 @@ it(`says a land broke in plain words, never git's own command`, () => {
 // user's uncommitted work, so on a refusal held by that alone the daemon refuses "have the agent resolve it" on arrival.
 describe(`a refused land`, () => {
     const FILE = `docs/reports/composer.md`;
-    const PRESSES = [`Have the agent resolve it`, `Keep deleted`, `Restore & land`];
+    const PRESSES = [`Have the agent resolve it`, `Keep deleted`, `Restore & apply`];
     const conflicted = (conflictCauses: FleetAgent[`conflictCauses`], props = {}): HTMLElement =>
         mount(card({ status: `conflict`, attention: { ...NO_ATTENTION, conflict: true }, conflictCauses }), props);
     const heldBy = (path: string, status?: `deleted` | `modified`): void => {
@@ -319,9 +319,9 @@ describe(`a refused land`, () => {
         heldBy(FILE, `deleted`);
         const el = conflicted([`workspace`], { onKeepDeleted, onRestoreDeleted });
         expect(el.textContent).toContain(`You deleted composer.md`);
-        expect(offers(el, ...PRESSES)).toEqual([`Keep deleted`, `Restore & land`]);
+        expect(offers(el, ...PRESSES)).toEqual([`Keep deleted`, `Restore & apply`]);
         pressNamed(el, `Keep deleted`)!.click();
-        pressNamed(el, `Restore & land`)!.click();
+        pressNamed(el, `Restore & apply`)!.click();
         const owner = { kind: `deleted`, blockers: [{ repo: `root`, path: FILE, reason: `workspace` }], only: FILE };
         expect([onKeepDeleted.mock.calls, onRestoreDeleted.mock.calls]).toEqual([[[owner, `main`]], [[owner]]]);
 

@@ -388,7 +388,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 key: "perPaymentMaxUsd",
                 label: "Most per payment (USD)",
                 default: "1.00",
-                hint: "A hard ceiling: anything dearer is refused outright.",
+                hint: "A hard ceiling: anything costlier is refused.",
             },
             {
                 key: "dailyCapUsd",
@@ -404,7 +404,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 optional: true,
                 advanced: true,
                 placeholder: "Same as most per payment",
-                hint: "A dearer payment waits until you approve it. Empty: the most per payment.",
+                hint: "A costlier payment waits until you approve it. Empty: the most per payment.",
             },
             {
                 key: "requirePasskey",
@@ -460,7 +460,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             scopes: "`provision`: create sandboxes on this account and mint their setup codes, and nothing else",
             steps: [
                 "Press `Allow`: the app makes a provisioning token for this sandbox, listed under its name on `Settings` → `Tokens`.",
-                "It stays with this sandbox's daemon and is never put in the agent's environment.",
+                "It stays with this sandbox's service and is never put in the agent's environment.",
                 "Remove this card, or revoke the token there, and provisioning stops at once.",
             ],
         },

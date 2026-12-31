@@ -110,7 +110,7 @@ export const checks = (deps: PeerRegistryDeps): readonly InvariantCheck[] => [
         deps.hosts,
         deps.capabilities,
         "device",
-        "a key into this sandbox that no device row stands for: remove it from the Devices screen, which lists it under 'Leftover connections'",
+        "a key into this sandbox that no device row stands for: remove it from the Devices screen, which lists it under 'Unused connections'",
     ),
     grantCheck(
         "enrolled-browsers-have-cards",

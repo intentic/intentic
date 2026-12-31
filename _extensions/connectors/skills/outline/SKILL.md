@@ -1,6 +1,6 @@
 ---
 name: outline
-description: Search, read, and create documents in your Outline wiki via the Outline API. Use when the user asks to find, read, or write Outline docs / knowledge base.
+description: Search, read, and create documents in your Outline wiki using the Outline API. Use when the user asks to find, read, or write Outline docs / knowledge base.
 ---
 
 # Outline (connected)

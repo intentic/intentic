@@ -143,7 +143,7 @@ describe(`a sandbox notice, as the chat says it`, () => {
     it(`leads a provider's words with their kind's line, and keeps them whole as the row's details`, () => {
         const said = `API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.`;
         const [retrying] = turn([{ kind: `error`, code: `provider-outage`, message: said, autoResume: `scheduled`, retries: { made: 1, max: 6 } }]);
-        expect(noticeLine(retrying!, `developer`)).toBe(`The provider failed to answer. Retrying: attempt 2 of 6.`);
+        expect(noticeLine(retrying!, `developer`)).toBe(`The provider failed to answer. Retrying: try 2 of 6.`);
         expect(noticeFailure(retrying!)).toEqual({ line: `The provider failed to answer.`, said, ends: true });
         // A failure the sandbox worded itself is its own line, with nothing behind it to open.
         expect(noticeFailure(FOLDED.find((row) => row.noticeCode?.params?.[`error`] === `agent-busy`)!)?.said).toBeUndefined();

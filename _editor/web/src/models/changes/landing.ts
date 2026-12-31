@@ -29,5 +29,5 @@ export const landingLineOf = (names: readonly string[]): string | undefined => {
     if (first === undefined) {
         return undefined;
     }
-    return rest.length === 0 ? `Landing ${first}` : `Landing ${first} and ${rest.length} more`;
+    return rest.length === 0 ? `Applying ${first}` : `Applying ${first} and ${rest.length} more`;
 };

@@ -34,7 +34,7 @@ export const watchedFindings = (now: number): DemoFinding[] => [
         title: `Disk nearly full on db-2`,
         summary: `412 GB of 450 GB used. It grows by about 6 GB a day.`,
         since: now - 5 * HOUR,
-        agent: { conversationId: `ops-disk`, attempt: 1, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.`, why: `Nightly snapshots are kept for good since the October migration, and they now take 290 GB of the volume.` },
+        agent: { conversationId: `ops-disk`, attempt: 1, stance: `ended`, label: `Nothing changed`, said: `unchanged`, hint: ``, ownerStep: `Delete the snapshots from before November on db-2, or give the volume 200 GB more.`, why: `Nightly snapshots are kept permanently since the October migration, and they now take 290 GB of the volume.` },
     }),
     told(`check`, `Nightly backup`, `ops-backup`, {
         title: `Nightly backup`,

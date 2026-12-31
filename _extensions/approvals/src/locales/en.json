@@ -153,7 +153,7 @@
         "approving": "Approving {count} item | Approving {count} items",
         "holdingBack": "Holding back {count} item | Holding back {count} items",
         "approved": "Approved {count} item | Approved {count} items",
-        "heldBack": "Held back {count} item | Held back {count} items",
+        "heldBack": "Blocked {count} item | Blocked {count} items",
         "refusedItem": "{item}: {reason}"
     },
     "extension": {

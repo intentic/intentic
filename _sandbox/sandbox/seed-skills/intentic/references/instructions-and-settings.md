@@ -103,7 +103,7 @@ back at the editor, or with **I'm still here**.
 carry on with its own recommendation instead of stopping for a go-ahead, to stop only before something destructive or
 outward-facing, and to end with what it decided. It is words, not a gate: permission cards, held commands and
 connection requests still wait as the guardrails say. One conversation can say otherwise in its settings (its
-menu ▸ **Conversation settings…** ▸ **Proceed without asking**, `POST /agents/{id}/proceed`, `null` to follow again). A subagent follows
+menu ▸ **Conversation settings…** ▸ **Continue without asking**, `POST /agents/{id}/proceed`, `null` to follow again). A subagent follows
 the conversation that started it. Such an answer is listed among Guardrails' **Exceptions**, where Remove undoes it.
 
 **The guardrails** (Privacy & safety ▸ Guardrails, kept outside the workspace): what the sandbox does wherever it would

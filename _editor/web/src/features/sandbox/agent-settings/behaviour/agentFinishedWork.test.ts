@@ -53,7 +53,7 @@ const daemonHolding = (rules: Rule[]): void => {
 
 // Nothing here chooses words, so the rows read in git's (a developer's): commit and push.
 const BACK_UP = `Push each commit`;
-const SAVE = `Commit landed work`;
+const SAVE = `Commit applied work`;
 test(`without Save a version the back-up switch is off and cannot be turned on`, async () => {
     daemonHolding([]);
     const el = mount();
@@ -61,7 +61,7 @@ test(`without Save a version the back-up switch is off and cannot be turned on`,
     expect(switchBeside(el, BACK_UP).disabled).toBe(true);
     expect(switchBeside(el, BACK_UP).getAttribute(`aria-checked`)).toBe(`false`);
     // The held switch says which one frees it, in place of what it does.
-    expect(el.querySelector(`[data-back-up]`)?.textContent).toContain(`Turn on “Commit landed work” first`);
+    expect(el.querySelector(`[data-back-up]`)?.textContent).toContain(`Turn on “Commit applied work” first`);
 });
 
 test(`switching Save a version off takes the back-up with it, in one save`, async () => {

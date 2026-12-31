@@ -449,12 +449,12 @@ it(`offers each version the machine kept behind Roll back, and sends the image o
             sandboxes: [{ ...container(`work`), version: `1.316.0`, rollbackTargets: kept }],
         }),
     ]);
-    await pressRow(el, CARD, `Roll back`);
+    await pressRow(el, CARD, `Revert`);
     expect(menuRows().map(({ label }) => label)).toEqual(expect.arrayContaining([`1.315.0`, `1.314.0`]));
     menuRows().find(({ label }) => label === `1.314.0`)?.row.click();
     await nextTick();
-    expect(everything()).toContain(`Roll work back to 1.314.0?`);
-    dialogButton(`Roll back`)?.click();
+    expect(everything()).toContain(`Revert work to 1.314.0?`);
+    dialogButton(`Revert`)?.click();
     await nextTick();
     expect(verbCalls).toEqual([{ hostId: `host-1`, slug: `work`, op: `rollback`, to: `intentic-sandbox:kept-2` }]);
 });

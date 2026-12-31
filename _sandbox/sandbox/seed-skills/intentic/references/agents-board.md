@@ -28,7 +28,7 @@ is Records ▸ Usage. The card shows neither the role nor the repository.
 **Reactions** are the one mark people add: 👍 and 👎 in one press, the rest from **Add reaction**. Everyone sees them
 and who left each. Up to 24 different emoji on a conversation. The board cannot filter by them.
 
-A chat tab's right-click menu offers what the board card does (**Review changes**, **Land now**, a fresh session,
+A chat tab's right-click menu offers what the board card does (**Review changes**, **Apply now**, a fresh session,
 **Archive**) beside its closes. A tab is this browser's state. There is no pin.
 
 ## There are no tags
@@ -53,23 +53,23 @@ agent's working copy is committed and freed the same way after `heldCheckoutDays
 **Idle agents' files**), and sooner while more than 25 working copies stand: the ones idle longest go first, none idle
 under six hours. A card still **Stopping** can be archived too and is filed away once the stop finishes.
 
-A subagent rides in the tray under its parent's card. When it stops (an error, a spent allowance, a Stop) its parent
+A subagent rides in the tray under its parent's card. When it stops (an error, a spent limit, a Stop) its parent
 is told, so the parent's card is in **Attention** only until the parent moved past it. What only a person can answer (a
 permission, a plan, a setup, a credential) and a question nobody answered still reach **Attention**. Archiving a parent
 takes the subagents that stopped before it last moved with it.
 
-A subagent's finished work goes into its parent's working copy, and the owner lands the parent once, for all of it. Work
-its parent has not taken yet stays in the tray as a row reading **Ready to land**, never as a card of its own in
-**Finished**; its right-click **Land now** puts it into the parent's work. When the parent's working copy was already
-freed, the work goes to the nearest agent above that still has one. Subagents of an agent on a connected computer land
-in the workspace themselves, so each of those keeps its own card with **Land now**.
+A subagent's finished work goes into its parent's working copy, and the owner applies the parent once, for all of it. Work
+its parent has not taken yet stays in the tray as a row reading **Ready to apply**, never as a card of its own in
+**Finished**; its right-click **Apply now** puts it into the parent's work. When the parent's working copy was already
+freed, the work goes to the nearest agent above that still has one. Subagents of an agent on a connected computer apply
+in the workspace themselves, so each of those keeps its own card with **Apply now**.
 
 A parent whose turn ended stays in **Active** while a subagent of its still works, since that report starts its next
 turn; what it asked as it closed brings it to **Attention** only once nothing it started is still running. Where
-finished work lands by itself, what its subagents brought lands with that turn, so its card offers no **Accept**
-meanwhile: hovering the line count says so, and the card's ⋯ menu still lands it at once. Once nothing it started is at
-work and no turn is on its way, that work lands by itself. Where landing waits for a press, **Land now** is on the card
-throughout. A subagent's work going in never shows as the parent landing.
+finished work applies by itself, what its subagents brought applies with that turn, so its card offers no **Accept**
+meanwhile: hovering the line count says so, and the card's ⋯ menu still applies it at once. Once nothing it started is at
+work and no turn is on its way, that work applies by itself. Where applying waits for a press, **Apply now** is on the card
+throughout. A subagent's work going in never shows as the parent applying.
 
 A finished turn's closing words are read for what they ask. A question, or a step only a person can do, puts the card in
 **Attention** with those words on it. What the agent left or offered and nobody waits for keeps the card in **Finished**
@@ -86,7 +86,7 @@ gives the answer as a secret: the value is stored under a name read off the ques
 are set, and the agent gets only its reference. Words typed into
 the composer meanwhile go after the answers as a note. What the agent says it will do next by itself is never listed,
 and while its subagents work only its questions are. A thing asked about is one question, never an offer beside it, and
-one answered or skipped comes back only where a later reply asks it again. While the chat's account is out of allowance
+one answered or skipped comes back only where a later reply asks it again. While the chat's account is out of limit
 a press books the message for the reset and says when (**Do at 14:10**). Where nothing can send, the press reads **Add to
 message** and goes into the message box. "Land it" and "push it" are neither: the card offers both itself.
 

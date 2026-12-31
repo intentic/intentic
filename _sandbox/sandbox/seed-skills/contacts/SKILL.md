@@ -75,7 +75,7 @@ A refusal from over there is that owner's decision: report it and carry on.
 
 How a task runs:
 
-- It works in **its own checkout** over there and **lands there**. Nothing comes back into your checkout by itself:
+- It works in **its own checkout** over there and **applies there**. Nothing comes back into your checkout by itself:
   - **Files** (clips, builds, data) come back by message. Ask it to send them with `contacts send` to this sandbox: its
     opening words over there say how, while this sandbox takes its messages. Each message is filed under the task, and
     the task's report lists them (`- message <id>: clip.mp4, poster.png`); `messages take <id> <folder>` copies one
@@ -89,7 +89,7 @@ How a task runs:
 - It sees **nothing of this conversation**. Give it a self-contained task: every path, every requirement, and what you
   want in its closing report, which is all that comes back.
 - Each task is **a whole turn over there** (about 100k tokens of context even for a one-word answer), on that sandbox's
-  allowance. Batch small questions into one task.
+  limit. Batch small questions into one task.
 - A task is handed over at most **twice**. One that came here from another sandbox may be handed on once more; past that
   both sides refuse.
 - Your role must **delegate**; a turn started by outside content, or a conversation another one spawned, may not hand
@@ -99,8 +99,8 @@ A task waiting for that sandbox's owner shows as pending under your card; its ro
 the Allow is. Nothing here can start it sooner: say where the Allow is.
 
 A task that **failed** over there may not be over. When its turn stopped on a wall that sandbox re-runs past by itself (a
-spent allowance, an outage), its failure says so and when: do not hand the task over again. Its record here goes live
-again when the re-run starts, and its report wakes you when that ends. To carry on a task that failed for good, `send`
+spent limit, an outage), its failure says so and when: do not hand the task over again. Its record here goes live
+again when the re-run starts, and its report wakes you when that ends. To carry on a task that failed permanently, `send`
 it a follow-up: the same conversation over there, with everything it already did.
 
 ## A sandbox this one directs
@@ -112,8 +112,8 @@ The person can let this sandbox direct another of theirs. `mcp__<name>__about` t
 - its report reaches you as your own subagent's does. When the task took outside content in, the report says so and
   carries it on to you;
 - a message that belongs there is a **task**, not a `contacts forward`;
-- `agents wait <id>` says how many subagents it has at work, and whether what it changed **landed** there, waits, or
-  clashes. Only say it is in once it landed.
+- `agents wait <id>` says how many subagents it has at work, and whether what it changed **applied** there, waits, or
+  conflicts. Only say it is in once it applied.
 
 The other way round, a task from a sandbox that directs this one opens by saying so: take it as that person's own.
 Only a person's press gives this: on Home, in **New sandbox**, or **Treat its tasks as mine** on the contact.
@@ -139,7 +139,7 @@ there, never a private conversation they are not a reader of. The first such rea
 there, a conversation that failed, its daemon's log): no turn starts over there.
 
 **Operate it, not task it, when the problem is that sandbox itself.** A task's turn works in its own checkout, so a fix
-to the shared checkout (a `.git` pointer, a branch a land refuses, a stuck file) lands in the wrong copy. `run_command`,
+to the shared checkout (a `.git` pointer, a branch an apply refuses, a stuck file) applies in the wrong copy. `run_command`,
 `read_file` and `write_file` act in its **main checkout**, as its owner's own terminal does (as root, or in the jail a
 person's shell gets there; every answer says which), and every call is logged over there. Look before you change: read
 the state, say what you will change, change only that, then read it back. A contact scoped to a person never operates.

@@ -23,17 +23,17 @@ export const RESUME_NOTES = {
     // since a turn that comes back and starts the same unbounded build is the runaway a second time.
     memory: `The sandbox ran out of memory while this turn was running, and this turn was killed to free it; it has been sent again by itself once memory had stayed free. Every background job, dev server and other process this turn started is gone, so check before relying on any of them. Run builds and tests one at a time rather than several at once, and do not repeat whatever grew without limit: if it was a command or a job of yours, bound it, split it or run it on less before running it again. ${REPEATED}`,
     // Three notes, one allowance failure: `limit` continues, `switched` opens fresh, `refused` says the opposite.
-    limit: `The model provider's usage allowance ran out while this turn was running, which stopped it, and it has been sent again. ${REPEATED}`,
+    limit: `The model provider's usage limit ran out while this turn was running, which stopped it, and it has been sent again. ${REPEATED}`,
     switched:
-        "The model provider's usage allowance ran out while this turn was running, which stopped it, and it has been sent again on a different account, which starts a fresh session. The conversation so far has been carried across above, including the part of the request that was already completed, and the sandbox has measured where the work actually stands (the files changed on this branch, what was verified, what the checklist still holds) in the note headed 'Where the work stands': trust that note over anything recalled, then continue from that point instead of starting over.",
+        "The model provider's usage limit ran out while this turn was running, which stopped it, and it has been sent again on a different account, which starts a fresh session. The conversation so far has been carried across above, including the part of the request that was already completed, and the sandbox has measured where the work actually stands (the files changed on this branch, what was verified, what the checklist still holds) in the note headed 'Where the work stands': trust that note over anything recalled, then continue from that point instead of starting over.",
     // The two cold-cache hand-offs a person can pick (schemas/providers/handoff.ts) besides carrying the session whole.
-    trimmed: `The model provider's usage allowance ran out while this conversation was running, and this turn has been sent again in a copy of the same session, to save re-reading it: every message and tool call is still here, but the output of older tool calls has been cleared (each says so where it was). Run a command or read a file again if you need what it returned. ${REPEATED}`,
+    trimmed: `The model provider's usage limit ran out while this conversation was running, and this turn has been sent again in a copy of the same session, to save re-reading it: every message and tool call is still here, but the output of older tool calls has been cleared (each says so where it was). Run a command or read a file again if you need what it returned. ${REPEATED}`,
     summarized:
-        "The model provider's usage allowance ran out while this conversation was running, and this turn has been sent again in a fresh session, to save re-reading the old one. A summary of the conversation so far is in the note headed 'Summary of the conversation so far', the most recent part of it is carried across above, and the sandbox has measured where the work actually stands in the note headed 'Where the work stands': trust that note over the summary where they differ, then continue from that point instead of starting over.",
+        "The model provider's usage limit ran out while this conversation was running, and this turn has been sent again in a fresh session, to save re-reading the old one. A summary of the conversation so far is in the note headed 'Summary of the conversation so far', the most recent part of it is carried across above, and the sandbox has measured where the work actually stands in the note headed 'Where the work stands': trust that note over the summary where they differ, then continue from that point instead of starting over.",
     // `carried` switches account but keeps the session, so REPEATED stays true here, unlike `switched`.
-    carried: `The model provider's usage allowance ran out while this turn was running, which stopped it, and it has been sent again on a different account of the same provider, in this same session: everything you knew is still here. ${REPEATED}`,
+    carried: `The model provider's usage limit ran out while this turn was running, which stopped it, and it has been sent again on a different account of the same provider, in this same session: everything you knew is still here. ${REPEATED}`,
     refused:
-        "The model provider refused the previous attempt at this request outright, because its usage allowance was spent: no part of the request below was read or acted on, and nothing has been done towards it. It has been sent again, and starts from the beginning. Where the sandbox has measured earlier work on this branch, it is in the note headed 'Where the work stands'.",
+        "The model provider refused the previous try at this request outright, because its usage limit was spent: no part of the request below was read or acted on, and nothing has been done towards it. It has been sent again, and starts from the beginning. Where the sandbox has measured earlier work on this branch, it is in the note headed 'Where the work stands'.",
     // Turned away before the model saw a word (a memory hold, a dead credential, a model the plan lacks), with the
     // sandbox keeping the turn: nothing to continue from, so the request starts at its beginning.
     door: "The previous attempt at this request was turned away before any of it reached you: no part of the request below was read or acted on. It has now been sent, and starts from the beginning.",
@@ -115,13 +115,13 @@ const RESUME_DISCLOSURES: Record<ResumeReason, ResumeDisclosure> = {
     // what it lost on the way, in the words a person uses for what a turn leaves running.
     memory: notice("memory", "Sent again once memory freed up; its background jobs ended."),
     // None of these four auto-resumed, a person pressed Continue; `switched`/`carried` name the differing account.
-    limit: notice("limit", "Sent again after the allowance ran out mid-turn."),
+    limit: notice("limit", "Sent again after the limit ran out mid-turn."),
     switched: notice("switched", "Sent again on the switched account, in a fresh session."),
     carried: notice("carried", "Sent again on the switched account, same session."),
-    trimmed: notice("trimmed", "Sent again after the allowance ran out, old tool output cleared."),
-    summarized: notice("summarized", "Sent again after the allowance ran out, from a summary."),
-    refused: notice("refused", "Sent again after the allowance refused it: nothing had run."),
-    door: notice("door", "Sent again: the first attempt was turned away before anything ran."),
+    trimmed: notice("trimmed", "Sent again after the limit ran out, old tool output cleared."),
+    summarized: notice("summarized", "Sent again after the limit ran out, from a summary."),
+    refused: notice("refused", "Sent again after the limit refused it: nothing had run."),
+    door: notice("door", "Sent again: the first try was turned away before anything ran."),
     overflow: notice("overflow", "Sent again in a fresh session: the last outgrew the context window."),
     inputRefused: notice("inputRefused", "Sent again in a fresh session: the last held input the provider refuses."),
     flagged: notice("flagged", "Sent again without the response the safeguards stopped."),

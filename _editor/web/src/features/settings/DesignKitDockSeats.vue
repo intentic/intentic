@@ -39,7 +39,7 @@ const picked = ref<Readonly<Record<string, LeftPick>>>({ [listed[0]!]: `yes` });
                     </ChatDockList>
                 </template>
             </ChatDockLine>
-            <ChatDockLine seat="land" about="work" icon="git-branch" tone="done" title="Ready to land">
+            <ChatDockLine seat="land" about="work" icon="git-branch" tone="done" title="Ready to apply">
                 <template #meta><span>9 files</span></template>
                 <template #actions>
                     <Button size="small" thumb tier="boring">Review</Button>

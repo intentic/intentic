@@ -22,7 +22,7 @@ point the user there first. Otherwise generate the same link for them:
    Attach Files + Create Public Threads + Send Messages in Threads + Connect + Speak (answer in a thread of its own with a
    status card, react, and join voice channels to transcribe and answer aloud).
 4. Tell them: in the Developer Portal → your app → Bot, enable the **Message Content** privileged intent
-   (required to read message text; it can't be toggled via the API). Reading needs it; posting does not.
+   (required to read message text; it can't be toggled using the API). Reading needs it; posting does not.
 Then confirm it landed: `curl -s -H "Authorization: Bot $DISCORD_BOT_TOKEN" "$DISCORD_API_URL/v10/users/@me/guilds" | jq '.[] | {id, name}'`
 5. For the team to hand the bot work by mentioning it, the owner switches on the **Team assistant on Discord**
    automation (Automations, under the suggestions): a mention opens a thread where the agent works and answers.

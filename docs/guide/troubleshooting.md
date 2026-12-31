@@ -36,7 +36,7 @@ ic sandbox logs <slug>
 | The session has expired | Press **Sign in again**. |
 | The setup code no longer works | Codes last 30 minutes. Copy a fresh command from the app. |
 | The awake hours are used up | Hosted only. They return on the 1st, or pick a bigger plan. |
-| Worse since an update | [Roll back](updates.md). |
+| Worse since an update | [Revert](updates.md). |
 | Written by a newer intentic | Update again. |
 
 ## Windows setup

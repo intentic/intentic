@@ -1,6 +1,6 @@
 ---
 name: signoz
-description: Query observability (services, traces, logs, metrics) from a SigNoz instance via its API. Use when the user asks about app performance, errors, latency, or telemetry in SigNoz.
+description: Query observability (services, traces, logs, metrics) from a SigNoz instance using its API. Use when the user asks about app performance, errors, latency, or telemetry in SigNoz.
 ---
 
 # SigNoz (connected)

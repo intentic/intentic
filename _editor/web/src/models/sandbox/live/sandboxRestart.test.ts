@@ -65,8 +65,8 @@ it(`never lets one sandbox's rebuild explain another's silence, wherever it was 
     run();
     expect(restartExpected(`sbx-2`)).toBeUndefined();
     // The switcher rolls any of the owner's sandboxes back, not only the one on screen.
-    run({ sandbox: `sbx-3` }, `sandbox/hosted-rollback/sbx-3`, `Rolling this sandbox back`);
-    expect(restartExpected(`sbx-3`)?.what).toBe(`Rolling this sandbox back`);
+    run({ sandbox: `sbx-3` }, `sandbox/hosted-rollback/sbx-3`, `Reverting this sandbox`);
+    expect(restartExpected(`sbx-3`)?.what).toBe(`Reverting this sandbox`);
     expect(restartRunning(`sbx-1`)).toBe(`Rebuilding from your checkout`);
 });
 

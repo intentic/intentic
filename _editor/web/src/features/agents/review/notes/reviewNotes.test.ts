@@ -30,15 +30,15 @@ describe(`a refused land`, () => {
     const owners = [`src/schema.ts`, `workspace`] as const;
     const settings = [`${STATE_DIR}/config/roles.json`, `workspace`] as const;
     const RESTING = { streaming: false, writing: false, busy: false, asked: false, queued: false };
-    const MARKERS = `Land with conflict markers`;
+    const MARKERS = `Apply with conflict markers`;
 
     // Merging writes markers through the index, so git refuses it on any file with the owner's edits. Work brought in by
     // hand can always be recorded: without it Discard, which deletes the conversation, was the only way out (2026-10-20).
     it.each([
         [`the agent's own half`, blocked(agents), {}, [`Already merged`, MARKERS]],
         [`the owner's edits too`, blocked(agents, owners), {}, [`Open Changes`, `Already merged`]],
-        [`only settings a Sandbox page wrote`, blocked(settings), {}, [`Save settings and land`, `Already merged`]],
-        [`settings and the agent's half`, blocked(settings, agents), {}, [`Save settings and land`, `Already merged`]],
+        [`only settings a Sandbox page wrote`, blocked(settings), {}, [`Save settings and apply`, `Already merged`]],
+        [`settings and the agent's half`, blocked(settings, agents), {}, [`Save settings and apply`, `Already merged`]],
         [`settings beside a file of the owner's`, blocked(settings, owners), {}, [`Open Changes`, `Already merged`]],
         [`an agent in another sandbox`, blocked(agents), { box: `laptop` }, [`Open in laptop`, `Already merged`, MARKERS]],
         [`the fix running`, blocked(agents), { asked: true, streaming: true }, [`Stop`]],
@@ -51,7 +51,7 @@ describe(`a refused land`, () => {
     it(`saves exactly the settings files that held it`, async () => {
         const saved = jest.fn();
         const el = await mount(AgentConflictReport, { ...RESTING, conflicts: blocked(settings, agents), onSaveSettings: saved });
-        named(el, `Save settings and land`)[0]!.click();
+        named(el, `Save settings and apply`)[0]!.click();
         expect(saved.mock.calls).toEqual([[[`${STATE_DIR}/config/roles.json`]]]);
     });
 });

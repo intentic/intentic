@@ -1,4 +1,4 @@
-# Land, Accept, Commit, Back up, Rebuild: what each does, in order
+# Apply, Accept, Commit, Back up, Rebuild: what each does, in order
 
 The words follow how the sandbox runs (Overview ▸ **How it runs**): git's own on a hands-on sandbox, plain ones on a
 hands-off one, for everyone on it.
@@ -6,11 +6,11 @@ hands-off one, for everyone on it.
 | Hands-on | Hands-off | What it is |
 |---|---|---|
 | branch | draft | where one agent's work sits until it is applied |
-| **Ready to land** | **Ready to accept** | a card whose finished work waits for that press |
-| **Review & land** | **Look & accept** | the way from that card to the work, to read it first |
-| **Land now** | **Accept** | apply that work to the workspace, uncommitted |
-| **Landed** / **Couldn't land** | **Accepted** / **Couldn't accept** | how that press went |
-| **Land again** | **Accept again** | apply it once more after it was taken out |
+| **Ready to apply** | **Ready to accept** | a card whose finished work waits for that press |
+| **Review & apply** | **Look & accept** | the way from that card to the work, to read it first |
+| **Apply now** | **Accept** | apply that work to the workspace, uncommitted |
+| **Applied** / **Couldn't apply** | **Accepted** / **Couldn't accept** | how that press went |
+| **Apply again** | **Accept again** | apply it once more after it was taken out |
 | **Commit** | **Commit** (made by itself) | a git commit of the workspace |
 | **History** ▸ **Revert** | **History** ▸ **Undo** | what was merged, a row per conversation a day; opened, its files, its chat and that press |
 | **Restore points** (History's foot) | the same | every state of the files that was kept, to put all of them back to |
@@ -22,55 +22,55 @@ hands-off one, for everyone on it.
 ## The order
 
 1. **An agent works on its own branch.** Each conversation has a private worktree on `agent/<conversation-id>`. When a
-   turn ends cleanly its card reads **Ready to land**, and pressing it opens **Review & land**: the changes, to read.
-2. **Land / Accept** applies the work to the workspace as uncommitted changes. HEAD does not move. It is all or
+   turn ends cleanly its card reads **Ready to apply**, and pressing it opens **Review & apply**: the changes, to read.
+2. **Apply / Accept** applies the work to the workspace as uncommitted changes. HEAD does not move. It is all or
    nothing: one conflict and nothing is written, and a card names the files. The button is on the agent's card on
-   `/agents`, on its review page and over the composer of its chat. A **Collaborator** gets **Request land** instead. With **Land
-   finished work automatically** on (Agent ▸ Finishing, off by default, or one agent's More ▸ **Land when done**), a
-   clean turn lands by itself, also while its agent still watches something outside (a release, a CI run, a timer); while
-   a command of its own runs, it lands once that is done. A failed or stopped one never does. A land that conflicts with what the main line
+   `/agents`, on its review page and over the composer of its chat. A **Collaborator** gets **Request apply** instead. With **Apply
+   finished work automatically** on (Agent ▸ Finishing, off by default, or one agent's More ▸ **Apply when done**), a
+   clean turn applies by itself, also while its agent still watches something outside (a release, a CI run, a timer); while
+   a command of its own runs, it applies once that is done. A failed or stopped one never does. An apply that conflicts with what the main line
    committed meanwhile is handed back to the agent once, as a turn of its own, to rebase. A second conflict waits for
-   the owner. A refused land loses nothing. A subagent's work goes into its parent's checkout instead: a clash there is
+   the owner. A refused apply loses nothing. A subagent's work goes into its parent's checkout instead: a conflict there is
    told to the parent, which merges it, settles it or says in its reply what it left out. The owner's board never asks
    about it.
    - Held work is retried whenever the main line moves under a file it changed. One that no longer merges says so at
      once: a notice in its record, an Activity row, "no longer merges" on its `agents ls` row, and `agents show` naming
-     the files and whose landed work they clash with. Work that lands by itself gets one short resolve turn. A
+     the files and whose applied work they conflict with. Work that applies by itself gets one short resolve turn. A
      subagent's parent is told while its turn runs. Other held work is only told, so message it to rebase.
-   - Scratch-shaped untracked files (a new hidden folder, logs and dumps, a checkout of its own) never ride a land:
-     they stay in the conversation's copy, listed on its review, until the owner includes or deletes them. A land that
+   - Scratch-shaped untracked files (a new hidden folder, logs and dumps, a checkout of its own) never ride an apply:
+     they stay in the conversation's copy, listed on its review, until the owner includes or deletes them. An apply that
      changes an ignore file keeps what the main tree's old rules ignored hidden (moved with a renamed folder, or held
      through `info/exclude`) and says so on Activity (`land.unhidden`).
-3. **Commit** makes it a version. Until then the landed work is uncommitted and isolated agents, which
+3. **Commit** makes it a version. Until then the applied work is uncommitted and isolated agents, which
    start from the last commit, do not see it. With nothing staged, **Commit all** takes the whole tree. Every
    stage-everything in the main tree leaves out scratch and any new folder over 2,000 files or 256 MB (one "Left out of
    saves" row in Changes), and a nested git repository unless `.gitmodules` declares it (an older recorded one shows as
-   a "repository" row with **Stop tracking**). With **Save a version of accepted work** on (**Commit landed work** in
-   git's words), this happens by itself after each land, and the owner's own edits are committed before the next agent
+   a "repository" row with **Stop tracking**). With **Save a version of accepted work** on (**Commit applied work** in
+   git's words), this happens by itself after each apply, and the owner's own edits are committed before the next agent
    starts. **Save changes** in a file's own editor is different: it writes that file to disk.
 4. **Back up / Push** sends the commits to the remote, by default as its own press, running the repository's pre-push
    hook. The hook is skipped, and the push says so, while conversations here can be private or someone is below Full
    access: an agent could have written it, and a push runs as root. Saving from Changes skips the commit hooks the same
    way. CI checks what was pushed. With **Back up each saved version** on (**Push each commit** on Agent ▸ Finishing,
-   under Save a version, which it needs), each version a land commits is pushed by itself, after the secret check
+   under Save a version, which it needs), each version an apply commits is pushed by itself, after the secret check
    (Hands-off, step 5). It never forces and pushes only a branch that already tracks a remote one. With **Keep up with
    the remote** on, what someone else pushed is merged in within minutes. The three switches together take a clean
    turn all the way to the remote.
 
-**Land again / Accept again** appears only when work that already landed was later taken out of the workspace, and
+**Apply again / Accept again** appears only when work that already applied was later taken out of the workspace, and
 puts it back. The card says who took it out (**Removed by you**, or a named agent). When an agent did, the button
-moves to the card's ⋯ menu. Later turns of the same agent land only their new work, unless that work edits what was
+moves to the card's ⋯ menu. Later turns of the same agent apply only their new work, unless that work edits what was
 taken out, which puts the whole branch back.
 
-A land that fails puts the card in **Attention** with **Couldn't land** and the reason until a land goes through. If
-the owner's uncommitted edits sit on the files a land needs, the card says so: committing them unblocks it, or **Have
-the agent resolve it** (**Have the assistant resolve it**) merges in the agent's worktree first. Work that lands by
+An apply that fails puts the card in **Attention** with **Couldn't apply** and the reason until an apply goes through. If
+the owner's uncommitted edits sit on the files an apply needs, the card says so: committing them unblocks it, or **Have
+the agent resolve it** (**Have the assistant resolve it**) merges in the agent's worktree first. Work that applies by
 itself goes in once those edits are committed, with no second press.
 
 ## Hands-off: the sandbox ships by itself
 
 A sandbox runs **hands-on** or **hands-off** (settings `mode`). It is picked as **Intentic handles the code**
-where the sandbox is made, and a maintainer changes it on Overview. While hands-off, Land automatically, Save a version
+where the sandbox is made, and a maintainer changes it on Overview. While hands-off, Apply automatically, Save a version
 and Back up stand on whatever a setting says. Switching back changes no rule.
 
 1. **An agent's clean turn is accepted, saved under the subject written for it, and backed up**, also one that ran on
@@ -86,13 +86,13 @@ and Back up stand on whatever a setting says. Switching back changes no rule.
    before an agent's turn starts. Finished work that needs the files they are in saves them first and goes in on top; where
    both changed the same lines, the agent settles it. The subject names what changed ("Edit index.html", "Your edits: 7 files"), and
    **History** always shows them, however busy the day. Never while a conversation works in the shared workspace, in a
-   repository halted mid-merge, or over a land still being saved.
+   repository halted mid-merge, or over an apply still being saved.
 4. **Every saved version is backed up**: a repository ahead of its remote branch is pushed after about 20 seconds with
    no new commit, a minute after the sandbox starts, and at once after keeping up brought something in. A branch with
    no remote branch is published and tracked. Keep up with the remote is on. Pushes never force. **Back up** and
    `backup now` skip the wait.
-   The Workspace shows **What changed**, and its tile a count, only for what this did not finish: landed work not saved
-   within 2 minutes, edits no conversation landed (after 10 seconds, until they are saved), a conflict, a repository
+   The Workspace shows **What changed**, and its tile a count, only for what this did not finish: applied work not saved
+   within 2 minutes, edits no conversation applied (after 10 seconds, until they are saved), a conflict, a repository
    off its main line or halted mid-merge, a refused backup. It is the hands-on Changes panel. **History** says whether
    everything is backed up.
 5. **What looks like a credential is held.** An untracked `.env`, `.env.local` or `.env.production` is scratch in every

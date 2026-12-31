@@ -1087,7 +1087,7 @@ const messages: TranscriptRow[] = [
         ...unspokenPromptRow(
             stoppedWords(
                 { child: `sub-kite-2m9d`, title: `#5 Trim the WSL page cache on idle` },
-                `its allowance never reopened. Send it again to run it.`,
+                `its limit never reopened. Send it again to run it.`,
             ),
         )!,
         openedAt: Date.now() - 47 * 60_000,
@@ -1182,7 +1182,7 @@ const messages: TranscriptRow[] = [
         todos: todos(4, -1),
         usage: { durationMs: 728_000 },
     },
-    { role: `notice`, text: `Finished: ready to land from this agent's review.`, noticeCode: { code: `landHeld` } },
+    { role: `notice`, text: `Finished: ready to apply from this agent's review.`, noticeCode: { code: `landHeld` } },
     { role: `user`, text: `Continue`, sentAt: Date.now() - 20 * 60_000 },
     {
         role: `assistant`,

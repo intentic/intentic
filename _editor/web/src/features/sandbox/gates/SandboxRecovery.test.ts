@@ -121,10 +121,10 @@ describe(`other options`, () => {
         relays.value = [{ sandboxId: `lab`, devices: [rogWith(false)] }];
         const el = await mount();
         folded(el)
-            .find((button) => button.textContent?.trim() === `Roll back on rog`)
+            .find((button) => button.textContent?.trim() === `Revert on rog`)
             ?.click();
         await nextTick();
-        expect(document.body.textContent).toContain(`Roll back on rog?`);
+        expect(document.body.textContent).toContain(`Revert on rog?`);
         expect(manageDeviceSandbox).toHaveBeenCalledTimes(0);
     });
 

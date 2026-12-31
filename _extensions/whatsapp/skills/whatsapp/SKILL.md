@@ -1,6 +1,6 @@
 ---
 name: whatsapp
-description: Read and send messages in the WhatsApp number's chats and groups via the whatsapp CLI. Use when asked to message, reply or react on WhatsApp, read a chat, or pair a number. Owner chat: whatsapp-agent.
+description: Read and send messages in the WhatsApp number's chats and groups using the whatsapp CLI. Use when asked to message, reply or react on WhatsApp, read a chat, or pair a number. Owner chat: whatsapp-agent.
 ---
 
 # WhatsApp number (connected)

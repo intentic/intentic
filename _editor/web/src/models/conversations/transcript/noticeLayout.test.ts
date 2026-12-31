@@ -30,7 +30,7 @@ const limit = (id: number): ChatMessage => ({
     text: `Claude usage limit reached.`,
     noticeCode: { code: `failed`, params: { message: `Claude usage limit reached.`, error: `rate_limit` } },
 });
-const landed = (id: number): ChatMessage => ({ id, role: `notice`, text: `Landed in your workspace.`, noticeCode: { code: `landed` } });
+const landed = (id: number): ChatMessage => ({ id, role: `notice`, text: `Applied in your workspace.`, noticeCode: { code: `landed` } });
 const report = (id: number, title: string, failed = false): ChatMessage => ({
     id,
     ...agentWordsRow(childReportPrompt({ child: `sub-${id}`, title, failed, report: `Done.`, verification: undefined }))!,

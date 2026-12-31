@@ -738,10 +738,10 @@ const pickedTier = ref(`collaborator`);
                                     <span class="font-medium text-content">{{ tier.name }}</span>
                                     <span class="ml-1 font-mono text-3xs text-subtle">{{ tier.spelling }}</span><span class="block max-w-64 whitespace-normal text-3xs text-subtle">{{ tier.when }}</span>
                                 </td>
-                                <td><Button v-bind="tier.props" label="Land now" /></td>
-                                <td><Button v-bind="tier.props" label="Land now" size="small" /></td>
-                                <td><Button v-bind="tier.props" label="Land now" size="small" :disabled="true" /></td>
-                                <td><Button v-bind="tier.props" label="Land now" size="small" :loading="true" /></td>
+                                <td><Button v-bind="tier.props" label="Apply now" /></td>
+                                <td><Button v-bind="tier.props" label="Apply now" size="small" /></td>
+                                <td><Button v-bind="tier.props" label="Apply now" size="small" :disabled="true" /></td>
+                                <td><Button v-bind="tier.props" label="Apply now" size="small" :loading="true" /></td>
                             </tr>
                         </tbody>
                     </table>

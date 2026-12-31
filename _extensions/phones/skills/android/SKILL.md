@@ -1,6 +1,6 @@
 ---
 name: android
-description: The user's OWN Android phone "${id}", via the Intentic app on it. Use when they say "my phone", name it, or need what only the phone has (an app with no web version, a texted code).
+description: The user's OWN Android phone "${id}", using the Intentic app on it. Use when they say "my phone", name it, or need what only the phone has (an app with no web version, a texted code).
 ---
 
 ${tools}

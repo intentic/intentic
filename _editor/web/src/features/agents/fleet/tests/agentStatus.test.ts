@@ -153,7 +153,7 @@ describe(`why a card needs the reader`, () => {
         const mine = card(`conflict`, { conflictCauses: [`workspace`] });
         const mixed = card(`conflict`, { conflictCauses: [`workspace`, `diverged`] });
         expect([mine, mixed, card(`conflict`, { conflictCauses: [] })].map(conflictIsYours)).toEqual([true, false, false]);
-        expect([mine, mixed, card(`conflict`)].map(attentionReason)).toEqual([`Your edits`, `Land conflict`, `Land conflict`]);
+        expect([mine, mixed, card(`conflict`)].map(attentionReason)).toEqual([`Your edits`, `Apply conflict`, `Apply conflict`]);
     });
 
     it(`names a wait and a classified failure instead of an error, and an ask over either`, () => {
@@ -216,14 +216,14 @@ describe(`what a card counts to`, () => {
         // An instant somebody chose is counted to the nearest minute, so the hour just booked never reads "61m".
         expect([says(timed, booked.at - 60 * MIN - 8_000), says(timed, booked.at - 5_000), says(timed, booked.at + 1)]).toEqual([`sends in 60m`, `sends in 1m`, `sends in a moment`]);
         const waiting = card(`ready`, { next: afterLand });
-        expect([says(waiting, NOW, names), says(waiting)]).toEqual([`sends after Fix the login bug in th… lands`, `sends after another agent lands`]);
+        expect([says(waiting, NOW, names), says(waiting)]).toEqual([`sends after Fix the login bug in th… applies`, `sends after another agent applies`]);
         expect(says(card(`error`))).toBeUndefined();
         expect([timed, waiting, moving].map((agent) => selfStartTicks(agent, NOW))).toEqual([true, false, true]);
     });
 
     it(`says Scheduled ahead of news and behind a call`, () => {
         expect(standingChip({ ...card(`idle`, { next: booked }), unread: true })?.label).toBe(`Scheduled`);
-        expect(standingChip({ ...card(`conflict`, { next: booked }), unread: true })?.label).toBe(`Land conflict`);
+        expect(standingChip({ ...card(`conflict`, { next: booked }), unread: true })?.label).toBe(`Apply conflict`);
     });
 });
 
@@ -288,7 +288,7 @@ describe(`work kept separate`, () => {
 
     it(`says so instead of asking to be accepted, in a hands-off sandbox alone`, () => {
         const said = () => [keptSeparate(held), agentStandingMeta(held).label];
-        expect(said()).toEqual([false, `Ready to land`]);
+        expect(said()).toEqual([false, `Ready to apply`]);
         adoptSandboxMode(`hands-off`);
         expect(said()).toEqual([true, `Kept separate`]);
     });

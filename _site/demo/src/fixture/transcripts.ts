@@ -647,7 +647,7 @@ const SUPPORT_CARD: AgentTranscript = {
                 },
             ],
         },
-        { role: `notice`, text: `Finished: ready to land from this agent's review.` },
+        { role: `notice`, text: `Finished: ready to apply from this agent's review.` },
     ],
 };
 

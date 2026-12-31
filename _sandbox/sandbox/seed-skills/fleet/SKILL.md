@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: Create, list, move and remove sandboxes on the owner's account via the `sandboxes` CLI. Use when a task needs a SEPARATE sandbox (another project, or an agent with its own tools and access).
+description: Create, list, move and remove sandboxes on the owner's account using the `sandboxes` CLI. Use when a task needs a SEPARATE sandbox (another project, or an agent with its own tools and access).
 ---
 
 # The owner's other sandboxes
@@ -78,7 +78,7 @@ the same one in a conversation.
 
 - **It never provisions hosted machines.** A new sandbox runs on a computer the owner has connected as a
   device. Nothing here can spend their hosted plan or their money.
-- **It removes only behind a card, every time, and never for good.** `sandboxes remove` names the sandbox and what
+- **It removes only behind a card, every time, and never permanently.** `sandboxes remove` names the sandbox and what
   goes on the card. On a machine this sandbox reaches it runs `ic sandbox remove` there, which keeps its files
   for a week; a sandbox that never came up, or whose machine is out of reach, leaves only the account, and
   Recently deleted brings it back for a week. It never removes the sandbox it runs in, a hosted one, or one of

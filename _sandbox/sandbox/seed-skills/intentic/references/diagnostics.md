@@ -74,7 +74,7 @@ A bug the owner met in ANOTHER of their sandboxes is read from here, never by `d
                       histograms), restarts.jsonl, resource-metrics.jsonl, heap-holders.jsonl (what the daemon's heap
                       holds, hourly, by the code that allocated it), client.jsonl (the editor's own reports),
                       filter-stats.jsonl, command-runs.jsonl (failed commands, a month), prompt-cache.jsonl,
-                      raw-output/ (a filtered call's whole output), terminals/ (every pane's lossless log)
+                      raw-output/ (a filtered call's whole output), terminals/ (every panel's lossless log)
 /history/activity.jsonl                              turns, CI repairs, refused pushes
 /history/conversations/<id>/transcript.jsonl.zst     a conversation's transcript
 ```
@@ -85,6 +85,6 @@ Log lines are pino JSON: `time`, `level` (a label), `message` (not `msg`), `ctx.
 ## Report
 
 Nothing here changes anything. Give the findings in causal order with the evidence line for each. Name the first
-failure at an owner boundary as such (a refused token, a spent allowance, an outage, a withheld tool). Then the next
+failure at an owner boundary as such (a refused token, a spent limit, an outage, a withheld tool). Then the next
 action, split into what you can fix in the workspace and what is the owner's (a setting, a connection, a rebuild, a
 restart from the host). Say plainly that nothing was changed.

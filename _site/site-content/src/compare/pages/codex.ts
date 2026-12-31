@@ -85,7 +85,7 @@ const page = {
             },
             {
                 question: "How much does OpenAI Codex cost?",
-                answer: "Plus is $20 a month and includes the web, the CLI, the IDE extension, iOS, and cloud tasks. Free is $0, Go is $8 a month, and Pro is $100, $200, or $500 a month. An API key is billed separately and has no cloud features. Local messages and cloud chats share the plan allowance, and weekly limits can apply too.",
+                answer: "Plus is $20 a month and includes the web, the CLI, the IDE extension, iOS, and cloud tasks. Free is $0, Go is $8 a month, and Pro is $100, $200, or $500 a month. An API key is billed separately and has no cloud features. Local messages and cloud chats share the plan limit, and weekly limits can apply too.",
             },
             {
                 question: "Can Codex run local models?",

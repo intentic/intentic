@@ -561,7 +561,7 @@ it(`shows one copy of a checklist restored by failed retries in an older transcr
     useChat().active.value.transcript.restoreMessages([
         { role: `user`, text: `fix the picker` },
         { role: `assistant`, text: ``, todos },
-        { role: `notice`, text: `Sent again after the allowance ran out.` },
+        { role: `notice`, text: `Sent again after the limit ran out.` },
         { role: `assistant`, text: ``, todos },
     ]);
     await mountPanel();

@@ -37,7 +37,7 @@ export type ManagedRule = keyof typeof MANAGED_RULE_IDS;
 const MANAGED = {
     land: {
         id: MANAGED_RULE_IDS.land,
-        label: "Land finished work automatically",
+        label: "Apply finished work automatically",
         moment: "agent.finished",
         action: { kind: "verdict", verdict: "allow" },
         enabled: true,

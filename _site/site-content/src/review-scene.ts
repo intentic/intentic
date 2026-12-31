@@ -57,7 +57,7 @@ export const reviewScene: ReviewScene = {
         ],
         finding: "It switched off the test that failed.",
         reply: "Put that test back and make it pass.",
-        actions: { discard: "Discard", land: "Land now" },
+        actions: { discard: "Discard", land: "Apply now" },
     },
     also: {
         label: "On the same screen",
@@ -72,5 +72,5 @@ export const reviewScene: ReviewScene = {
     label:
         "The same finished job, seen twice. In a chat box the agent says: Done, expired cards are declined, and all 48 tests pass. " +
         "In intentic you read the diff of checkout.spec.ts, where the agent added .skip to the test for an expired card, so the test that failed no longer runs. " +
-        "You answer from the same screen: put that test back and make it pass. Land now waits until you press it.",
+        "You answer from the same screen: put that test back and make it pass. Apply now waits until you press it.",
 };

@@ -1,6 +1,6 @@
 ---
 name: whatsapp-agent
-description: Message the owner in this sandbox's WhatsApp agent chat via the whatsapp-agent CLI, send or fetch files, or set it up. Use when asked to message or notify the owner on WhatsApp. Not for other chats.
+description: Message the owner in this sandbox's WhatsApp agent chat using the whatsapp-agent CLI, send or fetch files, or set it up. Use when asked to message or notify the owner on WhatsApp. Not for other chats.
 ---
 
 # WhatsApp Agent (connected)
@@ -9,7 +9,7 @@ This sandbox is connected to a **WhatsApp agent**: WhatsApp's official Agents fe
 agent has one chat of its own with the person who created it, the owner, and nothing else:
 
 - It can write **only to the owner**, in that chat. It cannot message anyone else, read the owner's other chats,
-  see their contacts, or join a group. WhatsApp refuses any of that outright.
+  see their contacts, or join a group. WhatsApp refuses any of that.
 - It is official and runs on the owner's own number: no extra phone, no risk of a ban.
 - Messages in that chat are **not end-to-end encrypted**: they pass through a Meta service on the way here. Never
   send secrets, tokens or passwords into it.

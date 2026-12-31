@@ -167,7 +167,7 @@ ask first.
 `POST /agent` on its own token, never through a webhook automation whose token a person copies in. Declare
 `"permissions": { "daemon": ["POST /agent"] }` and the job under `contributes.modelRoles`, then send
 `{ "conversationId", "prompt", "title", "isolated": true, "unattended": true, "job": "<its id>" }` (a new
-`conversationId` opens a conversation). The run uses the sandbox's models and allowance on the level the owner gave
+`conversationId` opens a conversation). The run uses the sandbox's models and limit on the level the owner gave
 that job on Agent ▸ Jobs. A model, provider or account the body names is dropped. A Node backend calls
 `api.daemon.json("/agent", …)`, or `api.daemon.asCaller(api.caller(request))` to run as whoever pressed (the only way a
 model picked in the run button's caret applies). A process in any language reads `INTENTIC_DAEMON` and

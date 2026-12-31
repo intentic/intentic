@@ -16,14 +16,14 @@ from it.
 
 - **Conversations are agents on worktrees.** Each works on its own branch (`agent/<conversation-id>`), in a worktree
   mounted over `/work` and rebased onto the main tree's last commit before each turn. A clean turn's work waits as
-  **Ready to land** until the owner **lands** it into their main tree as UNCOMMITTED changes: their own commit is the
-  review boundary, which is why you commit only when asked. A land that will not apply is refused whole, with a card
+  **Ready to apply** until the owner **applies** it into their main tree as UNCOMMITTED changes: their own commit is the
+  review boundary, which is why you commit only when asked. One that will not apply is refused whole, with a card
   naming the paths.
 - **A hands-off sandbox ships by itself** (Overview ▸ **How it runs**, settings `mode`): a clean turn's work is
   accepted, saved and backed up with no press, so there you never commit or push this workspace, even when asked, and
   `git push` from your checkout is refused. A repository outside it (a clone in `/tmp`) is not backed up: push there when
   asked. Its editor uses plain words for everyone instead of git's (`references/land-save-rebuild.md`).
-- **Nothing holds your work back.** No check gates a land, a commit or a push. CI checks what is pushed. Run checks
+- **Nothing holds your work back.** No check gates an apply, a commit or a push. CI checks what is pushed. Run checks
   scoped to what you changed, never the whole repository (`pnpm test`, `pnpm typecheck`, `pnpm verify`, an unfiltered
   `turbo run`): conversations share the machine. A failure in code you did not touch may be main's own
   (`references/checks-and-ci.md`).
@@ -84,9 +84,9 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | a backlog worked to the end without anyone typing "continue" | `agents loop '<prompt>' --until '<check>'` (`--max`, `--stall`, `--spend`). `agents continue <handle>` |
 | to wait on CI, a deploy, anything outside | up to a day: `mcp__watch__start` with a cheap check, then end the turn. Longer, recurring, or on an arrival (a mail, a release, a page change): `automations propose <id>` with `--watch <kind>`, `--url`, `--guard '<cmd>'` or `--on <provider>` (`automations kinds`, `automations sources`), never `automations.json` by hand |
 | to wait on a background command or subagent you started | `mcp__subagents__wait` (`until: "<regex>"` for an output line), `mcp__subagents__stop`. Never `sleep` or a process you detach |
-| a subagent that starts only after others land | `after: [ids]` on spawn (`agents spawn --after`). Its brief needs only the task (`references/roles-and-models.md`) |
+| a subagent that starts only after others apply | `after: [ids]` on spawn (`agents spawn --after`). Its brief needs only the task (`references/roles-and-models.md`) |
 | ANOTHER sandbox: words or files, work done there, a problem reported, a message passed on | `contacts` skill (`contacts send`, `task`, `report`, `forward`), replies with `messages` |
-| something they would press a button for in the editor: a runner added or removed, a conversation landed, renamed or archived, an extension updated or switched, an automation run, storage freed, a computer paired | `manage list <word>`, `manage show <action>`, then `manage <action> name=value --why "…"`. Never send them to find the button. Pairing, deleting for good and moving a sandbox put a card to them each time |
+| something they would press a button for in the editor: a runner added or removed, a conversation applied, renamed or archived, an extension updated or switched, an automation run, storage freed, a computer paired | `manage list <word>`, `manage show <action>`, then `manage <action> name=value --why "…"`. Never send them to find the button. Pairing, deleting permanently and moving a sandbox put a card to them each time |
 | a SEPARATE sandbox (another project, an agent with its own tools) | `fleet` skill (`sandboxes`). Different behaviour is a role, not a machine |
 | on a runner, a file or folder that stayed in the sandbox it works for (`refs/`, an artifact, an uncommitted file, another conversation's checkout) | `bring ls refs`, `bring <path>` (`bring --help`) |
 | a repository's apps to start, run and preview from Apps | `panels` skill (`.intentic/run.json`) |
@@ -105,7 +105,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | a stack in `.intentic/stacks.json` deployed, rolled back or promoted | the Deployments extension's tools (`deploy_environment` and its siblings, where "environment" means a deployment). Its secrets: `secrets grant-stack` |
 | a change to an installed extension | its checkout under `/work/extensions/<name>` (`extension list`), then `extension dev <name>`. Pushing publishes it, so ask first |
 | whether work is on its remote, or a person asking to push or back up | `backup status`, `backup now [--repo <repo>] [--wait]` |
-| Land, Accept, Save, Back up, Rebuild, and their order | `references/land-save-rebuild.md` |
+| Apply, Accept, Save, Back up, Rebuild, and their order | `references/land-save-rebuild.md` |
 | what a page, card or button does, or where a setting is | `references/editor.md` |
 | something to try values in or fill in, shown in the chat | `mcp__ui__show_document` with an `app` (`references/document-apps.md`) |
 | agents renamed, told apart, tagged | `references/agents-board.md` (there are no tags) |

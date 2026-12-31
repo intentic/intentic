@@ -54,7 +54,7 @@ describe(`the account menu's plan chip`, () => {
             { label: `ending`, variant: `warning`, detail: { rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }], note: `Then each sandbox moves to Free` } },
         ],
         [`is a trial`, subscriber({ status: `trialing` }), { label: `trial`, variant: `info`, detail: { rows: [{ label: `Ends`, value: formatDayShort(RENEWS_AT) }] } }],
-        [`is given`, state({ onPlan: true, comped: true }), { label: `complimentary`, variant: `info`, detail: { note: `No card, no renewal` } }],
+        [`is given`, state({ onPlan: true, comped: true }), { label: `free`, variant: `info`, detail: { note: `No card, no renewal` } }],
         [`has no date`, state({ onPlan: true }), { label: `paid`, variant: `primary` }],
         ...[`past_due`, `unpaid`, `incomplete`].map(
             (status) => [`has a card that fails (${status})`, state({ status, hosted: hosted(0) }), { label: `payment failed`, variant: `danger` }] as const,

@@ -190,7 +190,7 @@
     "diagnosis": {
         "gone": {
             "reason": "The address no longer has a feed.",
-            "step": "If the site moved its feed, remove this source and add the new address. If the feed is gone for good, remove it."
+            "step": "If the site moved its feed, remove this source and add the new address. If the feed is gone permanently, remove it."
         },
         "refused": {
             "reason": "The site refused to hand it over.",
@@ -362,7 +362,7 @@
         "keyword": "Topic",
         "search": "Search",
         "hint": "Asks the guides in Settings (guides). Each answer is verified against the sandbox it names.",
-        "via": "via {guide}",
+        "via": "using {guide}",
         "none": "No guide knows a match.",
         "types": {
             "posts": "Posts",

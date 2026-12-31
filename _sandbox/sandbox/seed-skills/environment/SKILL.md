@@ -58,7 +58,7 @@ owner-approved custom section. You propose ONLY custom-section content.
 ## Install an app by name: `environment install`
 
 When the owner asks for an app or a system package by name ("install GIMP", "I want inkscape here"), or the task
-plainly needs one for good, do not `apt-get install` it and do not write a draft: run
+plainly needs one permanently, do not `apt-get install` it and do not write a draft: run
 
 ```sh
 environment install gimp --why "the owner edits screenshots here"
@@ -367,7 +367,7 @@ continues this conversation by itself (`needs` lists what is still waiting). Exi
 reached: the error is on stdout.
 
 The owner can also take a tool out again (**Remove from environment** on the Environment card). A draft the owner
-already answered (approved, removed or declined) is not proposed again when a copy of it lands with your work, so
+already answered (approved, removed or declined) is not proposed again when a copy of it applies with your work, so
 a removed tool stays removed. If the task truly needs it back, say why and run `environment propose` again: that
 is the only way to re-ask for the same steps.
 

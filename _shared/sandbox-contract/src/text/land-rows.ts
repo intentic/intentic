@@ -75,14 +75,14 @@ const intoParentRow = (event: Extract<AgentEvent, { kind: "landed" }>): Transcri
     if (event.landed) {
         return {
             role: "notice",
-            text: `Changes went into the parent agent's checkout; they land with it.`,
+            text: `Changes went into the parent agent's checkout; they apply with it.`,
             noticeCode: noticeCode({ code: "intoParent" }),
         };
     }
     const files = (event.conflicts ?? []).flatMap((conflict) => conflict.paths).length;
     return {
         role: "notice",
-        text: `${files} ${files === 1 ? `file clashes` : `files clash`} with the parent agent's edits; the parent was told.`,
+        text: `${files} ${files === 1 ? `file conflicts` : `files conflict`} with the parent agent's edits; the parent was told.`,
         noticeCode: noticeCode({ code: "intoParentClash", params: { files } }),
     };
 };
@@ -94,7 +94,7 @@ export const landedRow = (event: Extract<AgentEvent, { kind: "landed" }>): Trans
         return intoParentRow(event);
     }
     if (event.held === true) {
-        return { role: "notice", text: `Finished: ready to land from this agent's review.`, noticeCode: noticeCode({ code: "landHeld" }) };
+        return { role: "notice", text: `Finished: ready to apply from this agent's review.`, noticeCode: noticeCode({ code: "landHeld" }) };
     }
     if (!event.landed) {
         // Per-file cause (your edits, a moved main line, a binary) is spelled out in the review, not named here.
@@ -103,7 +103,7 @@ export const landedRow = (event: Extract<AgentEvent, { kind: "landed" }>): Trans
         const repos = conflicts.map((conflict) => conflict.repo).join(`, `);
         return {
             role: "notice",
-            text: `${files} ${files === 1 ? `file` : `files`} couldn't land in ${repos}: resolve in the agent's review.`,
+            text: `${files} ${files === 1 ? `file` : `files`} couldn't apply in ${repos}: resolve in the agent's review.`,
             noticeCode: noticeCode({ code: "landConflict", params: { files, repos } }),
         };
     }
@@ -112,7 +112,7 @@ export const landedRow = (event: Extract<AgentEvent, { kind: "landed" }>): Trans
     const row: TranscriptRow = {
         role: "notice",
         // A home's land (the only one named) is committed too, by nobody pressing anything: said, not left to the Changes panel.
-        text: `${event.land === undefined ? "Landed in your workspace." : "Landed and committed."}${dependencyLine(event.deps)}`,
+        text: `${event.land === undefined ? "Applied in your workspace." : "Applied and committed."}${dependencyLine(event.deps)}`,
         noticeCode: noticeCode({
             code: "landed",
             params: deps === undefined && event.land === undefined ? undefined : { deps: deps?.missing, queued: deps?.deferred || undefined, land: event.land },

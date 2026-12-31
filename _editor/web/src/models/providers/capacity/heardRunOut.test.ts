@@ -20,7 +20,7 @@ const reading: AccountUsage = {
 const heard = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({
     at: NOW - 60_000,
     kind: `limit`,
-    message: `This account's allowance ran out in another sandbox signed in to it.`,
+    message: `This account's limit ran out in another sandbox signed in to it.`,
     account: `claude-1`,
     resetsAt: Math.floor(NOW / 1000) + 3600,
     source: `another-sandbox`,

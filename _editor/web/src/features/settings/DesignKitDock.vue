@@ -56,7 +56,7 @@ const handoff = ref<string>(`summary`);
                     </ChatDockRow>
                 </ChatDock>
                 <ChatDock>
-                    <ChatDockRow icon="git-branch" tone="done" title="Ready to land">
+                    <ChatDockRow icon="git-branch" tone="done" title="Ready to apply">
                         <template #meta><span>9 files</span><span class="text-success">+210</span><span class="text-danger">−14</span></template>
                         <template #actions>
                             <Button size="small" thumb tier="boring">Review</Button>

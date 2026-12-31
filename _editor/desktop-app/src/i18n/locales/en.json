@@ -553,7 +553,7 @@
         "checkFailed": "The check for updates didn't finish",
         "checking": "Checking…",
         "checkForUpdates": "Check for updates",
-        "rollBack": "Roll back",
+        "rollBack": "Revert",
         "browser": {
             "title": "Browser and password backup",
             "never": "Never",
@@ -621,7 +621,7 @@
             "rollbackTitle": "Go back to the previous version?",
             "rollbackTitleTo": "Go back to version {version}?",
             "rollback": "This computer starts the previous version of Intentic OS the next time it restarts. Nothing changes until then.",
-            "rollBack": "Roll back",
+            "rollBack": "Revert",
             "channelTitle": {
                 "stable": "Switch to the stable channel?",
                 "beta": "Switch to the beta channel?"

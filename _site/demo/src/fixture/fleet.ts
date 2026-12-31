@@ -296,7 +296,7 @@ const auditFamily = (now: number): AgentSummary[] => {
             branch: `agent/test-audit`,
             base: `4f1c8ab`,
             costUsd: 1.84,
-            activity: { tool: `Bash`, target: `agents wait any`, todo: `Resume the Codex batches when the allowance reopens` },
+            activity: { tool: `Bash`, target: `agents wait any`, todo: `Resume the Codex batches when the limit reopens` },
             startedAt: now - minutes(38),
             updatedAt: now - 2_400,
             seenAt: now - minutes(30),

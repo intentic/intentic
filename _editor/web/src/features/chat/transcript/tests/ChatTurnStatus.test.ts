@@ -91,7 +91,7 @@ it.each<[string, Partial<Running>, Roster, string, boolean]>([
 // Counted to the next try, never from the turn's start; a harness that gives no time has only the attempt to show for it.
 it.each<[string, { status?: number; nextAttemptAt?: number }, string]>([
     [`with a time`, { status: 529, nextAttemptAt: NOW + 12_000 }, `Provider at capacity · retrying in 12s`],
-    [`without one`, { status: 429 }, `Provider is rate-limiting · retrying, attempt 2`],
+    [`without one`, { status: 429 }, `Provider is rate-limiting · retrying, try 2`],
 ])(`says an outage and its next try, %s`, async (_name, over, words) => {
     const { chat, said } = live();
     chat.turn.providerRetry.value = { kind: `provider_retry`, attempt: 2, ...over };
@@ -106,12 +106,12 @@ it(`says a turn a person stopped is stopping, with no clock and nothing claimed 
 
 // The owner's pick (2026-12-29): the line that says it is working is the one that then says how it went.
 it(`carries the turn's events while it works, and says how it went in the same row once it is done`, async () => {
-    const landed = { id: 5, role: `notice`, text: `Landed in your workspace.`, noticeCode: { code: `landed` } } as const;
+    const landed = { id: 5, role: `notice`, text: `Applied in your workspace.`, noticeCode: { code: `landed` } } as const;
     const { element, props, said } = live({}, { receipt: { ...NO_EVENTS, rows: [landed], land: landed, durationMs: 92_000 } });
     const row = element.querySelector(`[data-turn-status]`)!.parentElement;
     expect(said()).toBe(`Thinking 35s 1 event`);
     Object.assign(props, { live: false, working: false });
     await nextTick();
-    expect(said()).toBe(`Done in 1m 32s · Landed 1 event`);
+    expect(said()).toBe(`Done in 1m 32s · Applied 1 event`);
     expect(element.querySelector(`[data-notice-receipt-count]`)!.parentElement).toBe(row);
 });

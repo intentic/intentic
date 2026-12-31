@@ -88,7 +88,7 @@ const listed = (el: HTMLElement): string[] => rows(el).map((row) => row.textCont
 const heading = (el: HTMLElement, name: string): HTMLElement =>
     [...el.querySelectorAll<HTMLElement>(`[class*="group/head"] > button`)].find((button) => button.textContent?.trim().startsWith(name))!;
 const filters = (el: HTMLElement): string[] =>
-    [...el.querySelectorAll(`button`)].map((button) => button.textContent?.trim() ?? ``).filter((label) => /^(All|Conflicts|Code|Tests|Not landed|In history) \d+$/.test(label));
+    [...el.querySelectorAll(`button`)].map((button) => button.textContent?.trim() ?? ``).filter((label) => /^(All|Conflicts|Code|Tests|Not applied|In history) \d+$/.test(label));
 const press = async (button: HTMLElement): Promise<void> => {
     button.click();
     await settle();
@@ -156,12 +156,12 @@ it(`pins the conflicted files above every repo and opens the first, and narrows 
 
 // A mark every row wears distinguishes nothing, and the header's Land button already says it for the whole review.
 it(`points at what is still unlanded only once part of the review has landed`, async () => {
-    expect((await mount(changes)).textContent).not.toContain(`Not landed`);
+    expect((await mount(changes)).textContent).not.toContain(`Not applied`);
     unmount();
     const [root, docs] = changes.repos;
     const el = await mount({ ...changes, conflicts: undefined, repos: [root!, { ...docs!, changes: [file(`README.md`, true)] }] });
-    expect(filters(el)).toContain(`Not landed 4`);
-    expect(diffBar(el)).toContain(`Not landed`);
+    expect(filters(el)).toContain(`Not applied 4`);
+    expect(diffBar(el)).toContain(`Not applied`);
 });
 
 it(`groups by the packages of the agent's own tree, and folds one without losing its size or the open file`, async () => {
@@ -198,8 +198,8 @@ it(`says which work no land carries, and nothing about copies that were carried`
         elsewhere: [{ repo: `registry`, branch: `ci/extension` }, { repo: `intent` }, { repo: `site`, branch: `docs/tidy`, carried: true }],
         outside: [{ repo: `office`, reason: `unborn`, files: 118 }],
     });
-    expect(el.textContent).toContain(`Work in registry, intent isn't on the agent's branch, so it won't land.`);
-    expect(el.textContent).toContain(`118 files in office are outside this conversation's checkout, so they won't land.`);
+    expect(el.textContent).toContain(`Work in registry, intent isn't on the agent's branch, so it won't apply.`);
+    expect(el.textContent).toContain(`118 files in office are outside this conversation's checkout, so they won't apply.`);
 });
 
 // The header says the board card's number (change-modules.ts), so a rebuilt bundle is in the list and not in the total.

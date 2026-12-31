@@ -3,8 +3,8 @@
         "download": "Download",
         "files": "Files",
         "report": "Report",
-        "sharedBy": "Shared by {name} via {intentic}",
-        "sharedVia": "Shared via {intentic}"
+        "sharedBy": "Shared by {name} using {intentic}",
+        "sharedVia": "Shared using {intentic}"
     },
     "closed": {
         "damaged": "This link's key does not open this page",
@@ -78,7 +78,7 @@
         "sharedWithYouAnon": "This was shared with you",
         "signInAgain": "Your sign-in ran out. Sign in again to keep reading.",
         "signInLine": "Sign in with the address it was shared with.",
-        "tooMany": "Too many attempts. Try again in {wait}.",
+        "tooMany": "Too many tries. Try again in {wait}.",
         "unexpected": "That did not work. Try again.",
         "unlocking": "Unlocking",
         "wrongCode": "That code is not right.",
