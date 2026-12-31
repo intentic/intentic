@@ -1,0 +1,25 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Control Panel\Colors]
+"Menu"="32 32 32"
+"MenuBar"="32 32 32"
+"MenuText"="224 224 224"
+"MenuHilight"="70 70 70"
+"ButtonFace"="32 32 32"
+"ButtonText"="224 224 224"
+"ButtonShadow"="60 60 60"
+"ButtonHilight"="60 60 60"
+"ButtonLight"="40 40 40"
+"ButtonDkShadow"="24 24 24"
+"Scrollbar"="44 44 44"
+"Window"="38 38 38"
+"WindowText"="224 224 224"
+"GrayText"="130 130 130"
+
+[HKEY_CURRENT_USER\Control Panel\Desktop]
+"CursorBlinkRate"="-1"
+"FontSmoothing"="2"
+"FontSmoothingType"=dword:00000001
+"FontSmoothingGamma"=dword:00000578
+"FontSmoothingOrientation"=dword:00000001
+"LogPixels"=dword:00000090

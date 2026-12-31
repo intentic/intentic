@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { osCompare, osJobs, osScenes, osShelves, osSystems } from "@intentic/site-content/machines/os";
+import { osCompare, osCompareChecked, osJobs, osScenes, osShelves, osSystems } from "@intentic/site-content/machines/os";
 import { osBoot, osGame, osMemory, osMemoryWithoutScreen } from "@intentic/site-content/machines/os-measured";
 
 const root = repoRoot(import.meta.url);
@@ -55,6 +55,16 @@ describe("the drawings", () => {
     it("answer every question for every system", () => {
         for (const { cells } of osCompare) {
             expect(cells).toHaveLength(osSystems.length);
+        }
+    });
+
+    it("name where every other system's answers come from", () => {
+        const { on, sources } = osCompareChecked;
+        expect(new Date(on).toISOString()).toStartWith(on);
+        expect(new Set(sources.map(({ url }) => url)).size).toBe(sources.length);
+        expect(sources.filter(({ url }) => !url.startsWith("https://"))).toEqual([]);
+        for (const system of osSystems.slice(1)) {
+            expect([system, sources.some(({ label }) => label.includes(system.split(" ")[0] ?? system))]).toEqual([system, true]);
         }
     });
 

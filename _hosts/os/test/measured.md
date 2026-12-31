@@ -26,7 +26,7 @@ Xonotic 0.8.6 plays its own recording `the-big-keybench` full screen at 1920×10
 
 Two more runs, begun while another was still ending, made 337.7 and 258.6 and are not counted.
 
-**With nearly every thread busy the game can stop.** Beside twelve such loops, 11 of the 12 threads, two runs of three went down to less than one picture a second and stayed there until they were stopped: one with Sandbox priority off, one with it on **Full-screen windows**. The third, with it on, made 220.1. While it stands still the graphics card is idle, sway does nothing, and the game's driver waits 3.8 seconds in `DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT` for each picture. The page does not say that a game runs beside a full processor.
+**With nearly every thread busy the game can stop.** Beside twelve such loops, 11 of the 12 threads, two runs of three went down to less than one picture a second and stayed there until they were stopped: one with Sandbox priority off, one with it on **Full-screen windows**. The third, with it on, made 220.1. While it stands still the graphics card is idle, sway does nothing, and the game's driver waits 3.8 seconds in `DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT` for each picture. Both stopped within their first 330 pictures. Later that day, with a TV on the NVIDIA card's HDMI port, three runs played for 27, 17 and 8 seconds and none stopped: a screen there has the card interrupt 30 times a second, which may be what frees it. The page does not say that a game runs beside a full processor.
 
 ## Memory
 

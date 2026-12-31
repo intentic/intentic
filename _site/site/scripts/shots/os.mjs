@@ -5,18 +5,15 @@
 //   … shots:os os-home os-agents                                         those two
 //
 // The strip and the bar are the desktop app's own window (`vite.local.config.ts`, its stand-in for the system), and the
-// sandbox in it is the demo. By hand, not at night: `os-site` is a page of Wikipedia as it is that day.
-//
-// The three programs are not taken here, as each needs a screen and the program itself:
-//   os-linux-app     Blender 5.3 on Xvfb at 2400×1290, `blender --factory-startup --python scripts/shots/os/lotus.py`
-//   os-windows-app   the Windows build of Notepad++ 8.9 in Wine 11 at 144 dpi, with scripts/shots/os/pond.py open
-//   os-game          SuperTuxKart playing itself, recorded from a tab at 60 fps; assets/os/kart.mp4 goes on from the same frame
+// sandbox in it is the demo. `os-site` is a page of Wikipedia as it is that day. The nightly pipeline runs this after shots.mjs;
+// the three programs under the other tabs are programs.mjs's.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { chromium } from "playwright";
 import sharp from "sharp";
-import { LOOKS } from "./catalogue.mjs";
+import { settled } from "./camera.mjs";
+import { LOOKS, pictureTime } from "./catalogue.mjs";
 import { openDemo } from "./demo.mjs";
 import { keep } from "./keep.mjs";
 
@@ -67,6 +64,24 @@ const wear = ({ scheme, skin, wallpaper }) => {
 };
 
 const browser = await chromium.launch({ headless: true, channel: "chromium" });
+// Nobody looks at a night's pictures before they are on the page: the clock stands still, so that unchanged code is the same
+// picture, and a page that broke is no picture (`broke`, read when one has been taken).
+const broke = new WeakMap();
+const steady = async (context) => {
+    await context.clock.setFixedTime(pictureTime());
+    const page = await context.newPage();
+    broke.set(page, []);
+    page.on("pageerror", (error) => broke.get(page).push(error.message.split("\n")[0]));
+    return page;
+};
+const taken = async (page, on = page, options = {}) => {
+    const image = await on.screenshot(options);
+    await page.context().close();
+    if (broke.get(page).length > 0) {
+        throw new Error(`an error on the page: ${broke.get(page).join("; ")}`);
+    }
+    return image;
+};
 const pageOf = async ({ height = SCREEN.height, scale = SCALE, dressed = true } = {}) => {
     const context = await browser.newContext({
         viewport: { width: SCREEN.width, height },
@@ -79,7 +94,7 @@ const pageOf = async ({ height = SCREEN.height, scale = SCALE, dressed = true } 
     if (dressed) {
         await context.addInitScript(wear, LOOKS.sunset);
     }
-    return context.newPage();
+    return steady(context);
 };
 
 const SHELL = "__TAURI_INTERNALS__";
@@ -121,14 +136,10 @@ const pictures = {
     "os-home": async ({ demo, origin }) => {
         const page = await pageOf();
         await page.goto(`${origin}/files/browser?os&boxes=1&apps=8&room=${encodeURIComponent(`${demo}/s/demo/floating/assistant`)}`);
-        await page
-            .frameLocator("iframe")
-            .getByText("What do you need done?")
-            .first()
-            .waitFor({ timeout: 60_000 })
-            .catch(() => {});
-        await wait(12_000);
-        return page.screenshot({ clip: { x: 0, y: TABS, width: SCREEN.width, height: SCREEN.height - TABS } });
+        await page.frameLocator("iframe").getByPlaceholder("What do you need done?").first().waitFor({ timeout: 60_000 });
+        await settled(await (await page.locator("iframe").first().elementHandle()).contentFrame());
+        await wait(2_000);
+        return taken(page, page, { clip: { x: 0, y: TABS, width: SCREEN.width, height: SCREEN.height - TABS } });
     },
     // A sandbox in its tab. Its page draws no header there: the bar has what it would say (barControls.ts).
     "os-agents": async ({ demo, origin }) => {
@@ -140,7 +151,7 @@ const pictures = {
                     words.currentNode.data = words.currentNode.data.replace(/Bright Harbor|Quiet Meadow/u, "acme-shop");
                 }
             });
-            return page.screenshot({ clip: BAR_CLIP });
+            return taken(page, page, { clip: BAR_CLIP });
         };
         const board = async () => {
             const page = await pageOf({ height: SCREEN.height - TABS - BAR });
@@ -151,8 +162,8 @@ const pictures = {
             await page.getByRole("button", { name: "Keep planning" }).first().waitFor({ timeout: 60_000 });
             await page.goto(`${demo}/s/demo/agents`);
             await page.getByText("Attention").first().waitFor({ timeout: 60_000 });
-            await wait(5_000);
-            return page.screenshot();
+            await settled(page);
+            return taken(page);
         };
         return under(...(await Promise.all([bar(), board()])));
     },
@@ -160,11 +171,14 @@ const pictures = {
     "os-site": async ({ origin }) => {
         const bar = async () => {
             const page = await windowOn(origin, { url: ARTICLE, title: "Nymphaea", readable: true });
-            return page.screenshot({ clip: BAR_CLIP });
+            return taken(page, page, { clip: BAR_CLIP });
         };
         const site = async () => {
             const page = await pageOf({ height: SCREEN.height - TABS - BAR, dressed: false });
-            await page.goto(ARTICLE, { waitUntil: "load" });
+            const answer = await page.goto(ARTICLE, { waitUntil: "load" });
+            if (!answer.ok()) {
+                throw new Error(`${ARTICLE} answered ${answer.status()}`);
+            }
             await page.addStyleTag({ content: "#siteNotice, #centralNotice, .vector-column-end, .mw-indicators { display: none !important }" });
             await page.evaluate(() => {
                 const root = document.documentElement.classList;
@@ -176,7 +190,7 @@ const pictures = {
                 document.activeElement?.blur();
                 scrollTo(0, 0);
             });
-            return page.screenshot();
+            return taken(page);
         };
         return under(...(await Promise.all([bar(), site()])));
     },
@@ -193,11 +207,11 @@ const pictures = {
             timezoneId: "UTC",
         });
         await context.addInitScript(wear, LOOKS.sunset);
-        const page = await context.newPage();
+        const page = await steady(context);
         await page.goto(`${demo}/s/demo/agents`);
         await page.getByText("Attention").first().waitFor({ timeout: 60_000 });
-        await wait(5_000);
-        return page.screenshot();
+        await settled(page);
+        return taken(page);
     },
     // What agents may do on each site: the bar's own panel, opened.
     "os-agent-access": async ({ origin }) => {
@@ -209,7 +223,7 @@ const pictures = {
             .locator("xpath=ancestor::*[contains(@class,'ui-overlay') or @popover or @role='dialog'][1]");
         await panel.waitFor();
         await wait(700);
-        return panel.screenshot();
+        return taken(page, panel);
     },
 };
 
@@ -224,8 +238,15 @@ const [demo, desk] = await Promise.all([openDemo(), openWindow()]);
 try {
     await Promise.all(
         names.map(async (name) => {
-            const image = await pictures[name]({ demo: demo.url, origin: desk.url });
-            console.log(`  ${(await keep(image, join(OUT, `${name}.webp`))) ? "wrote" : "same "} ${name}`);
+            const take = () => pictures[name]({ demo: demo.url, origin: desk.url });
+            try {
+                const image = await take().catch(take);
+                console.log(`  ${(await keep(image, join(OUT, `${name}.webp`))) ? "wrote" : "same "} ${name}`);
+            } catch (error) {
+                // The others still go; this one keeps the picture it has.
+                process.exitCode = 1;
+                console.error(`  FAILED ${name}: ${error instanceof Error ? error.message : error}`);
+            }
         }),
     );
 } finally {

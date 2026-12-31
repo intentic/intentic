@@ -48,8 +48,8 @@ const prepare = (context, shot, look) =>
         },
     );
 
-/** Resolves once the page says it is done (the editor's own word for it, _editor/web/src/shell/agentPage.ts). */
-const settled = async (page) => {
+/** Resolves once the page, or a frame of one, says it is done (the editor's own word for it, _editor/web/src/shell/agentPage.ts). */
+export const settled = async (page) => {
     await page.waitForFunction(() => window.intenticPage !== undefined, undefined, { timeout: LOAD_MS });
     // Its own patience is for a warm server; the first pages of a cold one wait for each module to be built.
     const { waitingOn } = await page.evaluate((patience) => window.intenticPage.settled(patience), LOAD_MS);

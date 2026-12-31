@@ -52,6 +52,7 @@ on:
           - perf-sandbox
           - faults
           - alignment
+          - program-shots
           - shots
 
 concurrency:
@@ -1106,6 +1107,75 @@ jobs:
       - run: pnpm turbo run build --filter=@intentic/sandbox-contract --output-logs=errors-only
       - run: pnpm --filter @intentic/e2e e2e:alignment
 
+  # THE THREE PROGRAMS ON THE SCREEN OF /os/, RETAKEN (_site/site/scripts/shots/programs.mjs): Blender, a Windows program in Wine
+  # and a game, each when its makers have released another version or its scene here was changed. Most nights that is a lookup
+  # and nothing more.
+  #
+  # A JOB OF ITS OWN, WITHOUT THE RIGHT TO WRITE: it runs other people's newest builds, minutes after they published them. It
+  # hands five files to `shots`, which commits them, and the token for the lookup is gone before the first of them starts.
+  program-shots:
+    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'shots' || inputs.only == 'program-shots' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+      TURBO_CACHE_DIR: /__w/_cache/turbo
+      CI_HOST_JOBS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm-setup
+      - run: pnpm turbo run build --filter=@intentic/constants --output-logs=errors-only
+      - name: See which programs have a newer version
+        id: due
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          due="$(node _site/site/scripts/shots/programs.mjs --due)"
+          echo "$due" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$due" != "[]" ]; then echo "due=$due" >> "$GITHUB_OUTPUT"; fi
+      # A screen drawn by the processor, Wine, a clock that can run slow, and the libraries Blender and the game look for.
+      - name: Install what the programs need
+        if: steps.due.outputs.due != ''
+        run: >-
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends
+          xvfb wine wine64 faketime ffmpeg fonts-liberation xz-utils libgl1-mesa-dri libglx-mesa0 libgl1 libegl1
+          libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libxrandr2 libxcursor1 libxinerama1
+      # Ends non-zero when one could not be taken; its picture stays as it is, and the others still go.
+      - name: Take the pictures
+        if: steps.due.outputs.due != ''
+        env:
+          DUE: ${{ steps.due.outputs.due }}
+        run: node _site/site/scripts/shots/programs.mjs
+      - name: Hand them on
+        if: ${{ !cancelled() && steps.due.outputs.due != '' }}
+        uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: program-shots
+          path: |
+            _site/site/src/assets/product/sunset/os-linux-app.webp
+            _site/site/src/assets/product/sunset/os-windows-app.webp
+            _site/site/src/assets/product/sunset/os-game.webp
+            _site/site/src/assets/os/kart.mp4
+            _site/site/scripts/shots/os/taken.json
+          if-no-files-found: error
+          retention-days: "7"
+
   # EVERY PICTURE OF THE APP ON THE SITE, IN THE README AND IN THE PRESS KIT, RETAKEN (_site/site/scripts/shots). The demo is photographed as
   # main draws it tonight, and the pictures a reader could tell from the committed ones go to main in one commit, which
   # Cloudflare then builds the site from. A new look, a moved button or a redesigned card is on both the next morning with
@@ -1113,7 +1183,9 @@ jobs:
   #
   # ON GITHUB'S RUNNER, in a tree of its own: the fleet's checkouts outlive their jobs, and this one commits.
   shots:
-    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'shots' }}
+    needs: program-shots
+    # Whatever became of the programs: the app's own pictures do not wait for a game that would not start.
+    if: ${{ !cancelled() && ((inputs.only || 'all') == 'all' || inputs.only == 'shots' || inputs.only == 'program-shots') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -1140,9 +1212,29 @@ jobs:
       # The browser gets the demo from source, but Node reads builds: the site's words import the constants, and the demo's
       # Vite config the base package.
       - run: pnpm turbo run build --filter=@intentic/constants --filter=@intentic/base --output-logs=errors-only
-      # Ends non-zero when a page could not be photographed; the step after it still commits the rest.
+      # Ends non-zero when a page could not be photographed; the steps after it still take and commit the rest.
       - name: Take the pictures
+        if: inputs.only != 'program-shots'
         run: pnpm --filter @intentic/site shots
+      - name: Take the screen of Intentic OS
+        if: ${{ !cancelled() && inputs.only != 'program-shots' }}
+        run: pnpm --filter @intentic/site shots:os
+      - name: Fetch the programs' pictures
+        if: ${{ !cancelled() && needs.program-shots.outputs.due != '' }}
+        uses: ./.github/actions/download-artifact-retry
+        with:
+          name: program-shots
+          path: ${{ runner.temp }}/program-shots
+      # By name, and only over a file that is there: what ran in that job wrote these.
+      - name: Put them in their places
+        if: ${{ !cancelled() && needs.program-shots.outputs.due != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in src/assets/product/sunset/os-{linux-app,windows-app,game}.webp src/assets/os/kart.mp4 scripts/shots/os/taken.json; do
+            test -f "_site/site/$file" && test ! -L "$RUNNER_TEMP/program-shots/$file"
+            cp -- "$RUNNER_TEMP/program-shots/$file" "_site/site/$file"
+          done
       - name: Commit the ones that changed
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !github.event.repository.fork }}
         shell: bash
@@ -1152,7 +1244,7 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git add -- docs/marketing/readme docs/marketing/press-kit _site/site/src/assets/product
+          git add -- docs/marketing/readme docs/marketing/press-kit _site/site/src/assets/product _site/site/src/assets/os _site/site/scripts/shots/os/taken.json
           if git diff --cached --quiet; then
             echo "every picture still shows the app as it is" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0

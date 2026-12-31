@@ -14,7 +14,8 @@
         "astro": "astro",
         "sync:registry": "node scripts/sync-registry.mjs",
         "shots": "node scripts/shots/shots.mjs",
-        "shots:os": "node scripts/shots/os.mjs"
+        "shots:os": "node scripts/shots/os.mjs",
+        "shots:programs": "node scripts/shots/programs.mjs"
     },
     "dependencies": {
         "@astrojs/sitemap": "catalog:",

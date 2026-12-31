@@ -1,0 +1,14 @@
+{
+    "os-windows-app": {
+        "version": "8.9.9.1",
+        "scene": "a9eae5582531f33f"
+    },
+    "os-linux-app": {
+        "version": "5.3.1",
+        "scene": "ce565bc512e2c1d1"
+    },
+    "os-game": {
+        "version": "1.5",
+        "scene": "cd38c172a9a371fd"
+    }
+}

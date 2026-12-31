@@ -204,8 +204,11 @@ export const osUpkeep = [
     { glyph: "shield", title: "No open ports", line: "The PC dials out; nothing on the internet can dial in." },
 ] as const;
 
-/** BESIDE OTHER SYSTEMS, as each comes. `is` draws the mark: yes, partly, no. Checked 2026-12-31: Bazzite's rollback page
- *  (docs.bazzite.gg), Windows' removal of an update that stops it starting (Windows 10 1903 and later). */
+/** BESIDE OTHER SYSTEMS, each as it comes. `is` draws the mark: yes, partly, no. What each cell rests on is in
+ *  osCompareSources, which the page shows; a cell without a page behind it does not go in. Of Intentic OS it is
+ *  _hosts/os/README.md. Windows' agent accounts are off until turned on and in preview. Epic's anti-cheat starts only where
+ *  every key of Secure Boot is on Epic's list, which has Ubuntu's and Bazzite's and not ours. Bazzite counts failed starts
+ *  with greenboot and goes back after three (its greenboot.conf). */
 type Is = "yes" | "partly" | "no";
 export const osSystems = ["Intentic OS", "Windows 11", "Ubuntu", "Bazzite"] as const;
 export const osCompare: readonly { what: string; cells: readonly [is: Is, words: string][] }[] = [
@@ -213,7 +216,7 @@ export const osCompare: readonly { what: string; cells: readonly [is: Is, words:
         what: "Agents shut out of your logins",
         cells: [
             ["yes", "Built in"],
-            ["no", "Yours to set up"],
+            ["partly", "In preview, off"],
             ["no", "Yours to set up"],
             ["no", "Yours to set up"],
         ],
@@ -221,28 +224,28 @@ export const osCompare: readonly { what: string; cells: readonly [is: Is, words:
     {
         what: "Linux apps",
         cells: [
-            ["yes", "All"],
-            ["partly", "Inside WSL"],
-            ["yes", "All"],
-            ["yes", "All"],
+            ["yes", "In a sandbox"],
+            ["partly", "Through WSL"],
+            ["yes", "Yes"],
+            ["yes", "Yes"],
         ],
     },
     {
         what: "Windows programs",
         cells: [
             ["partly", "Many, through Wine"],
-            ["yes", "All"],
+            ["yes", "Yes"],
             ["partly", "Wine, by hand"],
-            ["partly", "Wine, by hand"],
+            ["partly", "Many, through Lutris"],
         ],
     },
     {
         what: "Windows games",
         cells: [
-            ["partly", "Without kernel anti-cheat"],
-            ["yes", "All"],
-            ["partly", "Without kernel anti-cheat"],
-            ["partly", "Without kernel anti-cheat"],
+            ["partly", "Most, not Fortnite"],
+            ["yes", "Yes"],
+            ["partly", "Most, Fortnite in beta"],
+            ["partly", "Most, Fortnite in beta"],
         ],
     },
     {
@@ -251,7 +254,7 @@ export const osCompare: readonly { what: string; cells: readonly [is: Is, words:
             ["yes", "By itself"],
             ["yes", "By itself"],
             ["no", "By hand"],
-            ["partly", "From the boot menu"],
+            ["yes", "By itself"],
         ],
     },
     {
@@ -264,6 +267,27 @@ export const osCompare: readonly { what: string; cells: readonly [is: Is, words:
         ],
     },
 ];
+/** The pages the other systems' cells were checked against, and the day. */
+export const osCompareChecked = {
+    on: "2026-12-31",
+    sources: [
+        { label: "Windows: agent accounts", url: "https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features" },
+        { label: "Windows: Linux apps", url: "https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps" },
+        {
+            label: "Windows: failed updates",
+            url: "https://support.microsoft.com/en-us/windows/deployment/updates-lifecycle/startup-failure-we-removed-some-recently-installed-updates",
+        },
+        { label: "Ubuntu: 26.10", url: "https://documentation.ubuntu.com/release-notes/26.10/" },
+        { label: "Bazzite: software", url: "https://docs.bazzite.gg/Installing_and_Managing_Software/software-intro/" },
+        { label: "Bazzite: failed starts", url: "https://github.com/ublue-os/bazzite/blob/main/system_files/overrides/etc/greenboot/greenboot.conf" },
+        { label: "Valve: Proton", url: "https://partner.steamgames.com/doc/steamhardware/proton" },
+        { label: "Epic: anti-cheat", url: "https://onlineservices.epicgames.com/news/introducing-easy-anti-cheat-linux-v2" },
+        { label: "Anti-cheat by game", url: "https://areweanticheatyet.com/" },
+        { label: "Windows: printers", url: "https://support.microsoft.com/en-us/windows/hardware/printer/add-or-install-a-printer-in-windows" },
+        { label: "Ubuntu: printers", url: "https://ubuntu.com/os/docs/latest/how-to/networking/sharing/cups-print-server" },
+        { label: "Bazzite: what is in it", url: "https://github.com/ublue-os/bazzite#readme" },
+    ],
+} as const;
 export const osChoose = ["Agents work on this PC", "You need every Windows program", "You shape your own Linux", "You only want to play"] as const;
 
 /** What the PC has to be, and what is missing. */
@@ -311,7 +335,7 @@ const faq: FaqItem[] = [
         id: "which-games",
         question: "Will my games run?",
         answer: [
-            "Linux games do. Windows games start through Proton, the same layer the Steam Deck uses, so ProtonDB is the place to look yours up. Games whose anti-cheat loads into the Windows kernel do not: Valorant, Fortnite, Destiny 2 and PUBG among them. An NVIDIA card has to be a GTX 16, an RTX 20 or newer.",
+            "Linux games do. Windows games start through Proton, the same layer the Steam Deck uses, so ProtonDB is the place to look yours up. Some online games do not, for their anti-cheat: Valorant, Destiny 2 and PUBG shut Linux out, and Fortnite's Linux beta takes only the systems on Epic's list, which Intentic OS is not on. An NVIDIA card has to be a GTX 16, an RTX 20 or newer.",
         ],
         more: { label: "Games on Intentic OS", href: docsHref("intentic-os-games") },
     },
@@ -349,7 +373,7 @@ export const osContent = {
         not: "These will not run: Valorant, Fortnite, Destiny 2 and PUBG.",
         tip: {
             title: "Which ones run",
-            body: "We ran the Windows programs shown here ourselves. The games are ones ProtonDB's players rate gold or better. Anti-cheat that loads into the Windows kernel has no kernel here to load into.",
+            body: "We ran the Windows programs shown here ourselves. The games are ones ProtonDB's players rate gold or better. The four that do not run are kept out by their anti-cheat.",
         },
     },
     day: {

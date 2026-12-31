@@ -1,7 +1,7 @@
 ---
 /* BESIDE THE SYSTEMS PEOPLE KNOW (/os/): one row a thing they ask about, a mark that can be read without its words, and the
    rows this system loses among those it wins. On a phone each system is asked in turn, since four columns do not fit one. */
-import { osChoose, osCompare, osSystems } from "@intentic/site-content/machines/os";
+import { osChoose, osCompare, osCompareChecked, osSystems } from "@intentic/site-content/machines/os";
 import { held } from "../../../lib/design/copy-budgets";
 import { glyphSvg } from "../../../lib/diagram-glyphs";
 
@@ -11,6 +11,7 @@ for (const row of osCompare) {
         held("label", words, "OsCompare");
     }
 }
+const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(new Date(osCompareChecked.on));
 ---
 
 {/* The roles are the table's own, said again: a phone lays the rows out as blocks, which would take them away. */}
@@ -44,6 +45,20 @@ for (const row of osCompare) {
             </tr>
         </tbody>
     </table>
+    <div class="checked">
+        <p>Checked <time datetime={osCompareChecked.on}>{day}</time></p>
+        <ul>
+            {
+                osCompareChecked.sources.map(({ label, url }) => (
+                    <li>
+                        <a href={url} target="_blank" rel="noopener nofollow">
+                            {label}
+                        </a>
+                    </li>
+                ))
+            }
+        </ul>
+    </div>
 </div>
 
 <style>
@@ -106,6 +121,26 @@ for (const row of osCompare) {
     [data-is="partly"] .sign {
         color: var(--color-gold-bright);
         border-color: var(--color-gold);
+    }
+    .checked {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.1rem;
+        margin-top: 1.5rem;
+        font-size: var(--text-note);
+        color: var(--color-subtle);
+    }
+    .checked ul {
+        display: contents;
+    }
+    .checked a {
+        color: var(--color-muted);
+        text-decoration: underline;
+        text-decoration-color: var(--color-line-strong);
+        text-underline-offset: 0.25em;
+    }
+    .checked a:hover {
+        color: var(--color-link);
     }
     .choose > * {
         border-bottom: 0;
