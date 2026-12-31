@@ -84,27 +84,32 @@ SITE="${WINDOWS_SIGN_URL:-https://intentic.dev}"
 #      registration trusts through a federated credential (docs/ops/windows-code-signing.md). Nothing to store
 #      and nothing to rotate, which is why it is the one the release uses.
 # Both need AZURE_TENANT_ID and AZURE_CLIENT_ID, which identify and are not secret.
+#
+# Each request is tried again while its server says it is not there right now, never when it says no. A failed one ends it
+# here by `|| return`, since `set -e` does not hold inside `$(…)`: a 503 for the job's token went on as an empty one, and
+# the release failed on Entra's 401 for that (2026-12-31).
 azure_token() {
     : "${AZURE_TENANT_ID:?Artifact Signing needs AZURE_TENANT_ID (or a token in WINDOWS_SIGN_STOREPASS)}"
     : "${AZURE_CLIENT_ID:?Artifact Signing needs AZURE_CLIENT_ID (or a token in WINDOWS_SIGN_STOREPASS)}"
     local endpoint="https://login.microsoftonline.com/${AZURE_TENANT_ID}/oauth2/v2.0/token"
     local scope="https://codesigning.azure.net/.default"
     local response assertion
+    local ask=(curl -fsS --retry 5 --retry-connrefused --retry-max-time 180 --connect-timeout 15 --max-time 60)
     if [ -n "${AZURE_CLIENT_SECRET:-}" ]; then
-        response="$(curl -fsS "$endpoint" \
+        response="$("${ask[@]}" "$endpoint" \
             --data-urlencode grant_type=client_credentials \
             --data-urlencode "client_id=${AZURE_CLIENT_ID}" \
             --data-urlencode "client_secret=${AZURE_CLIENT_SECRET}" \
-            --data-urlencode "scope=${scope}")"
+            --data-urlencode "scope=${scope}")" || return
     elif [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-        assertion="$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api://AzureADTokenExchange" | jq -r .value)"
-        response="$(curl -fsS "$endpoint" \
+        assertion="$("${ask[@]}" -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api://AzureADTokenExchange" | jq -er .value)" || return
+        response="$("${ask[@]}" "$endpoint" \
             --data-urlencode grant_type=client_credentials \
             --data-urlencode "client_id=${AZURE_CLIENT_ID}" \
             --data-urlencode client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
             --data-urlencode "client_assertion=${assertion}" \
-            --data-urlencode "scope=${scope}")"
+            --data-urlencode "scope=${scope}")" || return
     else
         echo "error: no Azure credential to sign with — set AZURE_CLIENT_SECRET, or run in a GitHub job with 'id-token: write'" >&2
         return 2
