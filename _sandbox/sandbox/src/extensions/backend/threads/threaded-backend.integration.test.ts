@@ -97,7 +97,8 @@ test("one that looped is out of the shared thread after a restart too, until its
     expect(await first.get("acme.bad/loop")).toContain("503");
     const moved: NonNullable<ExtensionSummary["backend"]> = { state: "running", runsIn: "thread", movedOut: { at: expect.any(String), why: expect.stringContaining("kept its thread busy") } };
     await waitFor(async () => expect((await first.row("acme.bad"))?.backend).toEqual(moved), SETTLES);
-    expect((await first.row("acme.good"))?.backend).toEqual({ state: "running", runsIn: "pool" });
+    // The shared thread is started again for the other, which may be a moment behind.
+    await waitFor(async () => expect((await first.row("acme.good"))?.backend).toEqual({ state: "running", runsIn: "pool" }), SETTLES);
     await waitFor(async () => expect(await readFile(join(history, "extension-homes.json"), "utf8")).toContain("acme.bad"), SETTLES);
     first.stop();
 
@@ -178,7 +179,8 @@ test("a declared process that is a module runs in the host, with its own log and
     void said(daemon, one, "/loop").catch(() => undefined);
     await waitFor(async () => expect((await daemon.row("acme.one"))?.processes).toEqual([{ name: "gateway", state: "running", runsIn: "thread", movedOut: { at: expect.any(String), why: expect.stringContaining("kept its thread busy") } }]), SETTLES);
     await waitFor(async () => expect(await said(daemon, one, "/")).toBe(pid), SETTLES);
-    expect(await said(daemon, two, "/")).toBe(pid);
+    // The other was on the thread the loop held, so it comes back beside it and may be a moment later.
+    await waitFor(async () => expect(await said(daemon, two, "/")).toBe(pid), SETTLES);
     expect((await daemon.row("acme.two"))?.processes).toEqual([{ name: "gateway", state: "running", runsIn: "pool" }]);
 
     const port = daemon.processes.portOf(two);

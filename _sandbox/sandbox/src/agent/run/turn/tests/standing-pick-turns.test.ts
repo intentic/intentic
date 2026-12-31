@@ -39,6 +39,8 @@ const onA = async () => {
         // Not a runner: a sandbox's own words start its own turns, never a parent's (runners/ownership/wake.ts).
         runnerParent: {},
         workspace: unstubbed<Services["workspace"]>("workspace", { root: "/nowhere/standing-pick" }),
+        // Where a turn's own files are named, its agent's log among them (sessions/held-files.ts).
+        config: unstubbed<Services["config"]>("config", { historyRoot: "/nowhere/standing-pick/history" }),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", {
             append: async () => {},
             count: async () => 0,

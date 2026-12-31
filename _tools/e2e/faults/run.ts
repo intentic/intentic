@@ -15,6 +15,7 @@ import {
     versionIn,
 } from "@intentic/testing/sandbox-box";
 import { type Bench, type FaultCase, seconds } from "./case.js";
+import { agentsAtWork } from "./cases/agents-at-work.js";
 import { bootGitHangs } from "./cases/boot-git-hangs.js";
 import { daemonFrozen, daemonKilled } from "./cases/daemon.js";
 import { diskFull } from "./cases/disk-full.js";
@@ -45,6 +46,7 @@ const ALL: readonly FaultCase[] = [
     bootGitHangs,
     daemonFrozen,
     daemonKilled,
+    agentsAtWork,
     netdKilled,
     tmuxKilled,
     agentsTmuxKilled,

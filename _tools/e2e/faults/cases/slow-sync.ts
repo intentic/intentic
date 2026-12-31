@@ -13,6 +13,7 @@ export const slowSync = faultCase({
             today: "fails",
             because:
                 "the conversations database is written on the daemon's one thread, which waits for SQLite's syncs, three in a row when it folds its log in",
+            holdsWith: ["store-thread"],
         },
     },
     run: async (bench) => {

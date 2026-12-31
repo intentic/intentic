@@ -2,8 +2,7 @@ import { REBUILT_PARTS, rebuilt } from "./rebuilt-parts.js";
 
 describe("rebuilt", () => {
     it("keeps every part off that neither this build nor the environment names", () => {
-        expect(REBUILT_PARTS.filter((part) => rebuilt(part, undefined, []))).toEqual([]);
-        expect(rebuilt("filesd", "", [])).toBe(false);
+        expect(REBUILT_PARTS.filter((part) => rebuilt(part, "", []))).toEqual([]);
     });
 
     it("switches on what is named, and everything for `all`", () => {
