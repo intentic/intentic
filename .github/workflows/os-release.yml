@@ -2,6 +2,8 @@
 # newest released app in it, run in virtual machines, signed twice and published, and from then on every installed machine on
 # the channel is offered it. So release the app first when the system needs something new of it.
 #
+#   keep      puts the commit on a branch, without which GitHub refuses the release's tag hours later if a workflow changed on
+#             main meanwhile (_tools/scripts/release/release-keep.sh).
 #   build     makes the image as machines get it, and from the same kernel and programs the images of the system tests, and
 #             runs those. The published image has no shell for the tests: `release` installs and starts it by keyboard and
 #             screen. Holds no secret.
@@ -30,7 +32,25 @@ permissions:
   contents: read
 
 jobs:
+  keep:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Keep the commit on a branch until it is tagged
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          kept=$(bash _tools/scripts/release/release-keep.sh release/os-candidate)
+          [ "$kept" = kept ] || { echo "::error::a workflow file changed on main after this run's commit, so GitHub would refuse the release's tag: start a new run"; exit 1; }
+
   build:
+    needs: keep
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 300

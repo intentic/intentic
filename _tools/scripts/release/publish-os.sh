@@ -13,6 +13,7 @@
 # Neither is ever GitHub's "latest": the app's own downloads go by that. Running it again after it broke off is safe.
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+. "$repo/_tools/scripts/lib/git-token.sh"
 cd "$1"
 folder=$PWD
 { read -r version; read -r channel; read -r edition; } < <(jq -r '.release | .version, .channel, .edition' release.json)
@@ -52,7 +53,12 @@ if [ "$draft" != false ]; then
 $note"
   # A draft until all of it is up. One that is there already broke off.
   [ "$draft" != true ] || gh release delete "os-$version" --yes
-  gh release create "os-$version" --draft --prerelease --latest=false ${GITHUB_SHA:+--target "$GITHUB_SHA"} --title "Intentic OS $version" \
+  # The tag first, and with git: GitHub refuses one that `gh` makes when a workflow changed on main since this commit
+  # (release-keep.sh). One that is there already, from a run that broke off, stays.
+  if [ -n "${GITHUB_SHA:-}" ]; then
+    (git_token "${GH_TOKEN:-}" && git -C "$repo" push --quiet origin "$GITHUB_SHA:refs/tags/os-$version")
+  fi
+  gh release create "os-$version" --draft --prerelease --latest=false --title "Intentic OS $version" \
     --notes "$note
 
 Installing erases the PC's disk: [how it goes](https://intentic.dev/docs/intentic-os/). SOURCES.txt says what is in it and where the source of each part is." \

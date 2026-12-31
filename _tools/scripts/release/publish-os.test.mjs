@@ -28,6 +28,11 @@ case $what in
   download) [ -d "$at" ] || exit 1; case "$*" in *--output*) cat "$at/release.json" ;; *) cp "$at"/release.* . ;; esac ;;
 esac
 `;
+// Only the push of the tag, in the same log as what `gh` is asked.
+const GIT = `#!/usr/bin/env bash
+[ -z "\${NO_TAG:-}" ] || { echo "refused" >&2; exit 1; }
+echo "git \${*:3}" >> "$HUB.log"
+`;
 const PNPM = `#!/usr/bin/env bash
 [ -z "\${NO_KEYS:-}" ] || { echo "no keys" >&2; exit 1; }
 folder=\${*: -1}
@@ -43,7 +48,7 @@ const place = (name) => {
     const at = join(root, name);
     mkdirSync(join(at, "bin"), { recursive: true });
     mkdirSync(join(at, "hub"));
-    for (const [program, text] of Object.entries({ gh: GH, pnpm: PNPM, sbverify: SBVERIFY })) {
+    for (const [program, text] of Object.entries({ gh: GH, git: GIT, pnpm: PNPM, sbverify: SBVERIFY })) {
         writeFileSync(join(at, "bin", program), text);
         chmodSync(join(at, "bin", program), 0o755);
     }
@@ -89,6 +94,18 @@ test("puts a release up whole, and only then on its channel, release.json last",
             .filter((line) => line.startsWith("release create"))
             .every((line) => line.includes("--prerelease --latest=false")),
     );
+});
+
+test("pushes the tag with git before the release is made on it, and makes no release without it", () => {
+    const { hub, image, publish, log } = place("tagged");
+    const folder = image("2026.12.27.130");
+    assert.notEqual(publish(folder, { NO_TAG: "1" }).code, 0);
+    assert.equal(existsSync(join(hub, "os-2026.12.27.130")), false);
+    assert.equal(publish(folder).code, 0);
+    const does = log().filter((line) => /^(?:git|release create)/u.test(line));
+    assert.equal(does[0], "git push --quiet origin abc:refs/tags/os-2026.12.27.130");
+    assert.match(does[1], /^release create os-2026\.12\.27\.130 /u);
+    assert.ok(does.every((line) => !line.includes("--target")));
 });
 
 test("goes on where an earlier run broke off, and leaves a published release as it is", () => {

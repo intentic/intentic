@@ -67,9 +67,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: read
+      # Moves the branch `release/candidate` (release-keep.sh), and nothing else.
+      contents: write
     outputs:
-      version: ${{ steps.release.outputs.version }}
+      version: ${{ steps.keep.outputs.version }}
     steps:
       # The planner reads every tag and the commits since the last release. Only HEAD needs file contents.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,6 +111,22 @@ jobs:
       - name: The publish set is publishable
         if: ${{ steps.release.outputs.version != '' }}
         run: node _tools/scripts/release/check-publishable.mjs
+
+      # Without it GitHub refuses the finished release's tag when a workflow changed on main during the build. Answers
+      # with no version when it is too late already, and then nothing below is built (release-keep.sh says why).
+      - name: Keep the commit on a branch until it is tagged
+        id: keep
+        if: ${{ steps.release.outputs.version != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          kept=$(bash _tools/scripts/release/release-keep.sh release/candidate)
+          if [ "$kept" = kept ]; then
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No release planned::A workflow file changed on main after this commit, so GitHub would refuse the tag v$VERSION. The run of a newer commit releases it."
+          fi
 
   # THE ic CLI, built ONCE per release and handed to everything that ships it. The shims download these five binaries
   # from the GitHub Release, and both desktop installers carry their platform's one beside the app (tauri.conf.json
