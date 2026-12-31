@@ -82,6 +82,7 @@ import { agentSeed, setAsideLeftOpen } from "./useAgents-actions";
 import { applyRosterChanges, auditRoster, setAgents } from "./useAgents-registry";
 import { clockOffset, resetSandboxClock } from "../agent-status/sandboxClock";
 import { childAgent, fleetAgent, idsOf } from "../../testing/fleetAgent";
+import { findingsStanding } from "./board/asksStanding";
 import { runningTurn } from "../../testing/runningTurn";
 import { IDLE } from "../conversations/session/runPhase";
 
@@ -312,6 +313,10 @@ it("counts the Attention lane on the rail, not unread finishes", () => {
     // A bare awaiting status belongs in Attention even without a raised flag.
     setAgents([card(`a1`), card(`a3`, { status: `awaiting` })], 2);
     expect([idsOf(lanes.value.attention), useAgents().attention.value]).toEqual([[`a3`], 1]);
+    // The findings that wait on the reader stand there on one card, however many.
+    findingsStanding.value = 3;
+    expect(useAgents().attention.value).toBe(2);
+    findingsStanding.value = 0;
 });
 
 // A roster frame that never applied leaves the board silently frozen until reload. The heartbeat states the daemon's last

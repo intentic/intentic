@@ -1138,7 +1138,8 @@
         },
         "agentsTile": {
             "needYou": "{count} a besoin de vous | {count} ont besoin de vous",
-            "needYouOutside": "{owed} ({outside} hors de {project})"
+            "needYouOutside": "{owed} ({outside} hors de {project})",
+            "needYouFindings": "{owed}, {findings} de la boîte de réception comptant pour une seule"
         },
         "laneDrop": {
             "agentsRaiseFlags": "Les agents signalent eux-mêmes qu'ils ont besoin d'attention",

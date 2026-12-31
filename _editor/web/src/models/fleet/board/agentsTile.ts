@@ -8,6 +8,7 @@ import { useRoles } from "../../sandbox/roles/useRoles";
 import { trackBacklogAsks } from "../batches/useBacklogs";
 import { watchRemoteSeen } from "../fleetScope";
 import { useAgents } from "../useAgents";
+import { findingsStanding } from "./asksStanding";
 import { attentionOutsideProject, trackScopeInputs } from "./attentionOutside";
 
 // What the agents tile shows, wherever it is drawn (the desktop rail's tile, the phone rail's): this sandbox's Attention
@@ -22,7 +23,10 @@ export const agentsBadge = computed<ViewBadge | undefined>(() => {
     if (total <= 0) {
         return undefined;
     }
-    const needYou = t(`agents.agentsTile.needYou`, { count: total }, total);
+    const cards = t(`agents.agentsTile.needYou`, { count: total }, total);
+    // The findings' card says a number of its own, so a 1 here over a 3 there needs its reason.
+    const found = findingsStanding.value;
+    const needYou = found > 1 ? t(`agents.agentsTile.needYouFindings`, { owed: cards, findings: t(`agents.batches.findingsCount`, { count: found }, found) }) : cards;
     // The count is the sandbox's; the board shows the open project. Saying how many sit outside it is what keeps a badge
     // over a quiet board from reading as a bug.
     const outside = attentionOutsideProject.value;

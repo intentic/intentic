@@ -5,6 +5,6 @@ import { sandboxRef } from "@intentic/extension-api";
 // (useBoardAsks.trackAsks).
 export const asksStanding = sandboxRef(() => 0);
 
-// Whether the one card of findings that wait on the reader stands there too, 1 or 0 (features/inbox/useOwedFindings.ts
-// `trackFindings`).
+// How many findings wait on the reader there (features/inbox/useOwedFindings.ts `trackFindings`). They stand on one card
+// however many, so they are one in that count, and the tile's hover says so (agentsTile.ts).
 export const findingsStanding = sandboxRef(() => 0);

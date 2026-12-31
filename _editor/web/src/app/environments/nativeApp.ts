@@ -140,6 +140,8 @@ export interface NativeCard {
     readonly mark: NativeMark;
     readonly title: string;
     readonly end?: string;
+    /** `end` is why it waits on the reader, or that it failed: said as a lit tag in this tone (`StatusBadge`'s `loud`). */
+    readonly loud?: `warning` | `danger`;
     readonly says?: string;
     readonly note?: string;
     readonly rows?: readonly NativeCardRow[];

@@ -1138,7 +1138,8 @@
         },
         "agentsTile": {
             "needYou": "{count} braucht Sie | {count} brauchen Sie",
-            "needYouOutside": "{owed} ({outside} außerhalb von {project})"
+            "needYouOutside": "{owed} ({outside} außerhalb von {project})",
+            "needYouFindings": "{owed}, {findings} im Eingang zählen als eins"
         },
         "laneDrop": {
             "agentsRaiseFlags": "Agenten setzen ihre Aufmerksamkeitsmarkierungen selbst",

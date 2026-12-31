@@ -34,11 +34,11 @@ export const useBoardFindings = ({ archive, filter }: BoardFilter): Readonly<Ref
     });
 };
 
-/** Called once from the shell. One card however many it holds, so it counts as one, as a list's questions do. */
+/** Called once from the shell, so the Agents tile counts their card with the board closed. */
 export const trackFindings = (): void => {
     const owed = useOwedFindings();
     watch(
-        () => (owed.value.length === 0 ? 0 : 1),
+        () => owed.value.length,
         (count) => (findingsStanding.value = count),
         { immediate: true },
     );

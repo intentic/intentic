@@ -17,6 +17,8 @@ import androidx.core.view.ViewCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.CardGroup
 import dev.intentic.app.shell.SectionGlyph
+import dev.intentic.app.ui.Tag
+import dev.intentic.app.ui.Tone
 import dev.intentic.app.ui.Ui
 
 /** What the page's cards' presses reach (BoardView). */
@@ -89,7 +91,7 @@ class PagedCard(private val ui: Ui, private val acts: PagedActs) : LinearLayout(
         val waits = card.busy || null in row.waiting
         mark.show(card.mark)
         title.text = card.title
-        end.put(card.end)
+        ui.sayEnd(end, card)
         says.put(card.says)
         note.put(card.note)
         failure.put(card.failure)
@@ -278,7 +280,23 @@ internal class PagedMark(private val ui: Ui, side: Int) : FrameLayout(ui.context
 private fun Ui.end(): TextView = text("", Ui.Type.META, R.color.subtle).apply {
     maxLines = 1
     fontFeatureSettings = "tnum"
+    compoundDrawablePadding = dp(5)
     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }
+}
+
+// A card's own, said as the lit tag of a card that waits on the reader where its page says it does. The view was another
+// card's a moment ago, so it is put back first.
+private fun Ui.sayEnd(end: TextView, card: PageCard) {
+    end.put(card.end)
+    style(end, Ui.Type.META)
+    end.setTextColor(color(R.color.subtle))
+    end.setCompoundDrawablesRelative(null, null, null, null)
+    val tone = when (card.loud) {
+        "warning" -> Tone.WARNING
+        "danger" -> Tone.DANGER
+        else -> null
+    }
+    if (tone != null && card.end != null) say(end, card.end, Tag(tone, loud = true))
 }
 
 // Words under a title, on its edge.

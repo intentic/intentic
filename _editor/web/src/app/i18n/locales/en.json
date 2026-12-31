@@ -1138,7 +1138,8 @@
         },
         "agentsTile": {
             "needYou": "{count} needs you | {count} need you",
-            "needYouOutside": "{owed} ({outside} outside {project})"
+            "needYouOutside": "{owed} ({outside} outside {project})",
+            "needYouFindings": "{owed}, counting {findings} in the Inbox as one"
         },
         "laneDrop": {
             "agentsRaiseFlags": "Agents raise their own attention flags",

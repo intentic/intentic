@@ -96,6 +96,7 @@
                 },
                 "title": "A card",
                 "end": "5m",
+                "loud": "warning",
                 "says": "What it is",
                 "note": "What is left",
                 "rows": [
@@ -300,6 +301,7 @@
             },
             "title": "A card",
             "end": "5m",
+            "loud": "warning",
             "says": "What it is",
             "note": "What is left",
             "rows": [

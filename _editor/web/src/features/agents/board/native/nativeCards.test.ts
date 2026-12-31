@@ -3,7 +3,8 @@ import type { BacklogItem, BacklogSummary } from "@intentic/sandbox-contract/sch
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { t } from "@intentic/ui/i18n";
 import { bareCard, keepCards, nativeCardPressed } from "../../../../app/environments/nativeCardPresses";
-import { backlogAskCard, backlogCard, heldCard, launchCard, ROWS_TOLD, runCard } from "./nativeCards";
+import type { InboxRow } from "../../../inbox/inboxSources";
+import { backlogAskCard, backlogCard, heldCard, launchCard, owedCard, ROWS_TOLD, runCard } from "./nativeCards";
 
 // Each card of the board that is no agent's, as the app is told of it: where it stands, its words, and which press does what.
 
@@ -55,6 +56,14 @@ it(`asks a list's questions one by one and all at once, and offers no answer to 
     expect(backlogAskCard(list(), asks.slice(0, 1), answer, page).rows?.[0]?.presses).toBeUndefined();
     const read = backlogAskCard(list(), asks, undefined, page);
     expect([read.presses, read.rows?.[0]?.presses]).toEqual([[], []]);
+});
+
+it(`tells every card that waits on the reader to light what is at its end, and no other`, () => {
+    const found = owedCard([{ key: `f1`, owner: `forge`, source: {}, finding: { id: `f1`, facet: `ci`, title: `Release failed`, move: `you`, severity: `danger` } } as unknown as InboxRow], { now: 1, inbox: `/ext/inbox`, pressed: () => ({ busy: false }), fix: () => undefined, finish: () => undefined }, page);
+    expect(found).toMatchObject({ title: t(`inbox.title`), end: t(`agents.batches.findingsCount`, { count: 1 }, 1), mark: { tone: `warning` } });
+    const held = heldCard({ id: `h1`, automationId: `nightly`, title: `Nightly docs`, at: 0 } as unknown as AutomationApproval, 1, () => undefined, page);
+    const waiting = backlogCard(list(), { words: `08:00`, underWay: false, next: [] }, page);
+    expect([found, held, backlogAskCard(list(), [], undefined, page), waiting].map(({ loud }) => loud)).toEqual([`warning`, `warning`, `warning`, undefined]);
 });
 
 it(`keeps a run in the lane that says what it is doing, with Stop while it runs and Archive after`, () => {

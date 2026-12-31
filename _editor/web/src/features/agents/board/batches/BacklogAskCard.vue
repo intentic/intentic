@@ -59,6 +59,7 @@ const everything = (go: boolean): Promise<void> => answer(asks.value.map(({ id }
             icon="question-circle"
             :title="backlog.title"
             :words="t(`agents.batches.ask`, { count: backlog.counts.ask }, backlog.counts.ask)"
+            asks
             :fit="fit"
             :links="backlog.conversationId !== undefined"
             :to="chat"

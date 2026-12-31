@@ -1138,7 +1138,8 @@
         },
         "agentsTile": {
             "needYou": "{count} te necesita | {count} te necesitan",
-            "needYouOutside": "{owed} ({outside} fuera de {project})"
+            "needYouOutside": "{owed} ({outside} fuera de {project})",
+            "needYouFindings": "{owed}, contando {findings} de la Bandeja como uno"
         },
         "laneDrop": {
             "agentsRaiseFlags": "Los agentes levantan sus propios avisos de atención",

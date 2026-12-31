@@ -1138,7 +1138,8 @@
         },
         "agentsTile": {
             "needYou": "{count} sprawa czeka na Ciebie | {count} sprawy czekają na Ciebie | {count} spraw czeka na Ciebie",
-            "needYouOutside": "{owed} ({outside} poza {project})"
+            "needYouOutside": "{owed} ({outside} poza {project})",
+            "needYouFindings": "{owed}, licząc {findings} w Skrzynce jako jedną"
         },
         "laneDrop": {
             "agentsRaiseFlags": "Agenci sami zgłaszają, że potrzebują uwagi",

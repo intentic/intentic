@@ -49,6 +49,7 @@ export const heldCard = (entry: AutomationApproval, now: number, release: (verb:
     mark: mark(`pause`, `warning`),
     title: heldTitle(entry),
     end: t(`agents.heldWakeCard.held`),
+    loud: `warning`,
     says: heldLine(entry, now),
     ...said(`note`, heldPayload(entry)),
     presses: [
@@ -74,7 +75,7 @@ export const runCard = (run: WorkflowRun, { needsYou, stopping, path }: { readon
         at: `over`,
         mark: mark(`sitemap`, RUN_TONES[run.state]),
         title: run.workflow.name,
-        ...said(`end`, needsYou ? t(`agents.workflowRunCard.needs`) : undefined),
+        ...(needsYou ? { end: t(`agents.workflowRunCard.needs`), loud: `warning` as const } : {}),
         says: joined([
             running ? t(`agents.workflowRunCard.live`, { count: liveSessions(run).length }) : run.state,
             t(`agents.workflowRunCard.steps`, { done: run.steps.filter(({ state }) => state === `done`).length, count: run.steps.length }),
@@ -100,7 +101,7 @@ export const launchCard = (launch: AgentLaunch, dismiss: () => void): LiveCard =
     title: launch.title,
     ...(launch.failure === undefined
         ? { says: launch.conversationId === undefined ? (launch.note ?? t(`agents.launchCard.waiting`)) : t(`agents.launchCard.opening`) }
-        : { end: t(`agents.launchCard.notStarted`), failure: launch.failure, presses: [{ id: `dismiss`, label: t(`ui.action.dismiss`), run: dismiss }] }),
+        : { end: t(`agents.launchCard.notStarted`), loud: `danger` as const, failure: launch.failure, presses: [{ id: `dismiss`, label: t(`ui.action.dismiss`), run: dismiss }] }),
 });
 
 const ITEM_MARKS: Partial<Record<BacklogItem[`state`], NativeMark>> = {
@@ -157,6 +158,7 @@ export const backlogAskCard = (backlog: BacklogSummary, asks: readonly BacklogIt
         mark: mark(`question-circle`, `warning`),
         title: backlog.title,
         end: t(`agents.batches.ask`, { count: backlog.counts.ask }, backlog.counts.ask),
+        loud: `warning`,
         ...listed(
             asks.map((item) => ({ id: item.id, title: item.title, mark: {}, ...said(`note`, item.note), ...(asks.length > 1 ? { presses: both([item.id], one) } : {}) })),
             backlog.counts.ask,
@@ -204,7 +206,7 @@ const SEVERITY: Record<InboxRow[`finding`][`severity`], NativeMark[`tone`]> = { 
 /** A first run's checklist: no card of the board's, but a page of its own like theirs (shell/rail/phone/NativeShellFeed.vue). */
 export const GETTING_STARTED = `getting-started`;
 
-/** The findings that wait on the reader, all of them on one card whose name opens the Inbox. */
+/** The findings that wait on the reader, all of them on one card named for the Inbox, which it opens. */
 export const OWED = `owed`;
 export const owedCard = (
     rows: readonly InboxRow[],
@@ -214,9 +216,10 @@ export const owedCard = (
     id: OWED,
     lane: `attention`,
     at: `under`,
-    mark: mark(`inbox`),
-    title: t(`agents.batches.findingsCount`, { count: rows.length }, rows.length),
-    end: t(`inbox.title`),
+    mark: mark(`inbox`, `warning`),
+    title: t(`inbox.title`),
+    end: t(`agents.batches.findingsCount`, { count: rows.length }, rows.length),
+    loud: `warning`,
     ...listed(
         rows.map((row) => {
             const { finding, source, key } = row;

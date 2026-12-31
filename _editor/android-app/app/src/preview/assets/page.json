@@ -29,10 +29,12 @@
       "mark": {
        "glyph": {
         "outline": "M3 13 6 4h12l3 9v6l-2 2H5l-2-2Z M3 13h5l1 3h6l1-3h5"
-       }
+       },
+       "tone": "warning"
       },
-      "title": "16 findings",
-      "end": "Inbox",
+      "title": "Inbox",
+      "end": "16 findings",
+      "loud": "warning",
       "rest": 3,
       "path": "/ext/inbox",
       "rows": [
@@ -305,6 +307,7 @@
       },
       "title": "Changes in other shops",
       "end": "2 questions",
+      "loud": "warning",
       "rest": 3,
       "path": "/cards/list-asks:other-shops",
       "rows": [

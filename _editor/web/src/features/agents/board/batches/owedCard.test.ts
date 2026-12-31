@@ -44,11 +44,17 @@ it(`stands a few at rest under how many there are, more on a press, and every ma
     expect(drawn(mount({ rows, query: `Problem` }))).toBe(5);
 });
 
+// The Agents tile counts the card as one, so it carries the one lit tag its neighbours in the lane do, and its name is no number.
+it(`is named for the Inbox, how many it holds said as what waits on the reader`, () => {
+    const host = mount({ rows: [row(`a`), row(`b`)] });
+    expect(button(host, `Inbox`)?.querySelector(`.ui-tag-lit`)?.textContent?.trim()).toBe(`2 findings`);
+});
+
 it(`opens a finding on its source's board, and its name the Inbox`, async () => {
     const host = mount({ rows: [row(`a`)] });
     await press(host, `Problem a`);
     expect(opened).toHaveBeenCalledWith(`a`);
-    await press(host, `1 finding`);
+    await press(host, `Inbox`);
     expect(String(went.mock.calls[0]?.[0])).toContain(`/ext/inbox`);
 });
 

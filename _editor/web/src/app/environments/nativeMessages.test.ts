@@ -22,6 +22,7 @@ const card = {
     mark,
     title: `A card`,
     end: `5m`,
+    loud: `warning`,
     says: `What it is`,
     note: `What is left`,
     rows: [row],

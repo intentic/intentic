@@ -56,7 +56,8 @@ data class PageRow(
 /**
  * A card of the board that is no agent's (`NativeCard`, nativeApp.ts): what the web's board draws beside them. The page
  * words it, orders it and answers its presses by their ids (`nativeCards.ts`); the app draws what it is told and holds no
- * rule of any of them, so a kind it has never heard of is drawn like the rest.
+ * rule of any of them, so a kind it has never heard of is drawn like the rest. [loud] when [end] says that it waits on the
+ * reader, or that it failed: the tone its lit tag wears.
  */
 @Serializable
 data class PageCard(
@@ -67,6 +68,7 @@ data class PageCard(
     val mark: PageMark = PageMark(),
     val title: String,
     val end: String? = null,
+    val loud: String? = null,
     val says: String? = null,
     val note: String? = null,
     val rows: List<PageRow> = emptyList(),
