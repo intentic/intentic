@@ -4,7 +4,7 @@ import { sleep } from "@intentic/base/async";
 import { GATE_SERVER, PRE_TOOL_USE, refusal } from "../../../../guard/gate-words.js";
 import { forwardHeaders } from "../../../../http/forward-headers.js";
 import { LOCAL_SOCKET_SERVER } from "../../../../http/local-socket-server.js";
-import { isAskedAgain, UNKNOWN_OUTCOME } from "../asked-again.js";
+import { DOOR_CLOSED, isAskedAgain, UNKNOWN_OUTCOME } from "../asked-again.js";
 
 /* WHAT A HELD AGENT REACHES THE DAEMON'S DOOR THROUGH (`/mcp/<server>`, agent/tools/turn-mounts.routes.ts). An agent that
  * outlives the daemon goes on calling its tools and its hooks while there is none, and a hook nobody answers is one Codex
@@ -14,7 +14,8 @@ import { isAskedAgain, UNKNOWN_OUTCOME } from "../asked-again.js";
  * - One that never reached a daemon is made once there is one. So is one the daemon did not know the caller of: a daemon
  *   that has not come to this turn yet, whose gate and cards are not there to ask either.
  * - One that was with the daemon as it went is made again where that is the same call twice (asked-again.ts, and every
- *   question to the policy gate). Any other is answered that nobody knows what it did.
+ *   question to the policy gate). Any other is answered that nobody knows what it did. A daemon that stops in order says so
+ *   itself, of each call it leaves (DOOR_CLOSED), and that is no answer either.
  * - A question to the gate is only ever answered with a decision. Where none is to be had, the call it is about does not run.
  *
  * It imports nothing of the daemon but words: it runs for as long as one agent does, beside every other one.
@@ -96,6 +97,7 @@ interface Rpc {
     readonly method?: string;
     readonly params?: { readonly name?: unknown };
     readonly result?: { readonly isError?: unknown; readonly content?: readonly { readonly text?: unknown }[] };
+    readonly error?: { readonly message?: unknown };
 }
 
 const PREFIX = "/mcp/";
@@ -103,21 +105,24 @@ const PREFIX = "/mcp/";
 // makes its calls (runtimes/cursor/cursor-shield.ts). Its address names no server, so no call there is known for one to repeat.
 const SHIELDED_PREFIX = "/privacy/mcp/";
 
+const messagesIn = (said: unknown): Rpc[] => (Array.isArray(said) ? said : [said]).filter((message): message is Rpc => typeof message === "object" && message !== null);
+
 const askedOf = async (incoming: IncomingMessage): Promise<Asked> => {
     const body = await whole(incoming);
     const said = jsonIn(body.toString("utf8"));
     const path = incoming.url ?? "/";
-    const messages = (Array.isArray(said) ? said : [said]).filter((message): message is Rpc => typeof message === "object" && message !== null);
     return {
         method: incoming.method ?? "GET",
         path,
         headers: incoming.headers,
         body,
         server: path.startsWith(PREFIX) ? decodeURIComponent(path.slice(PREFIX.length).split(/[/?]/u)[0] ?? "") : "",
-        calls: messages.flatMap(({ id, method, params }) => (method === "tools/call" ? [{ id: id ?? null, tool: String(params?.name) }] : [])),
+        calls: messagesIn(said).flatMap(({ id, method, params }) => (method === "tools/call" ? [{ id: id ?? null, tool: String(params?.name) }] : [])),
         batch: Array.isArray(said),
     };
 };
+
+const leavesIt = (answered: string): boolean => answered.includes(DOOR_CLOSED) && messagesIn(jsonIn(answered)).some(({ error }) => error?.message === DOOR_CLOSED);
 
 const ask = (daemon: string, { method, path, headers, body }: Asked, signal: AbortSignal): Promise<Came> =>
     new Promise((resolve) => {
@@ -133,7 +138,7 @@ const ask = (daemon: string, { method, path, headers, body }: Asked, signal: Abo
                 const says = answered.toString("utf8", 0, 200);
                 if (status === NETD_AWAY.status && says === NETD_AWAY.says) {
                     resolve({ kind: "away" });
-                } else if (!response.complete || (status === NETD_CUT.status && says === NETD_CUT.says)) {
+                } else if (!response.complete || (status === NETD_CUT.status && says === NETD_CUT.says) || leavesIt(answered.toString("utf8"))) {
                     cut();
                 } else {
                     resolve({ kind: "answer", status, headers: response.headers, body: answered });

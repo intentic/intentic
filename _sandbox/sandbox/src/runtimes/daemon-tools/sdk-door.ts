@@ -1,4 +1,5 @@
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { DOOR_CLOSED } from "../../agent/run/held/asked-again.js";
 import type { InProcessServer, RpcMessage } from "../../agent/tools/turn-mounts.js";
 
 // One of the daemon's own tool servers, built for the Claude Code loop as an SDK in-process server (a live McpServer the
@@ -14,7 +15,6 @@ type DoorTransport = Parameters<SdkInstance["connect"]>[0];
 type JsonRpc = Parameters<DoorTransport["send"]>[0];
 
 // What the server says when the door closed under a call: the turn ended, and the lease with it.
-export const DOOR_CLOSED = "this turn's tool server is closed";
 const CLOSED = { code: -32000, message: DOOR_CLOSED } as const;
 // A call whose HTTP client hung up before the server answered.
 const ABANDONED = { code: -32000, message: "the call was abandoned by its client" } as const;

@@ -5,7 +5,7 @@ import { UNKNOWN_OUTCOME } from "../agent/run/held/asked-again.js";
 import { until } from "../harness/e2e-harness.js";
 import type { StandInResult, StandInStep } from "../runtimes/cursor/cursor-sdk.testing.js";
 import { FAULTS_DIR } from "./held-agents-model.testing.js";
-import { HELD_UP, type HeldBox, nothingHeld, startHeldBox } from "./held-box.testing.js";
+import { HELD_UP, type HeldBox, nothingHeld, startHeldBox, without } from "./held-box.testing.js";
 
 // What held-engines.e2e.test.ts proves of the engines with a CLI of their own, of Cursor, whose SDK is a library: the daemon of
 // a real sandbox killed with -9 under turns whose SDK runs in this package's own process, on the pipes its holder keeps. The
@@ -100,21 +100,6 @@ const withStandIn = async (box: HeldBox): Promise<void> => {
     await put(`${SDK}/index.js`, await outputs[0]!.text());
     await put(`${SDK}/package.json`, JSON.stringify(manifest));
     await put("/work/.intentic/secrets/auth/cursor/stand-in.json", JSON.stringify(account));
-};
-
-/** Has the daemon end by `signal` and another take its place, with `alone` done in between. */
-const without = async (box: HeldBox, signal: "KILL" | "HUP", alone: () => Promise<void>): Promise<void> => {
-    // The next daemon is stopped as it starts, so the turns are alone for as long as they need.
-    const dying = await box.daemon();
-    await box.inside(`kill -${signal} ${dying}`);
-    const next = await until(async () => {
-        const pid = await box.daemon();
-        return pid === "" || pid === dying ? undefined : pid;
-    }, "the next daemon's process");
-    await box.inside(`kill -STOP ${next}`);
-    await alone();
-    await box.inside(`kill -CONT ${next}`);
-    await box.nextDaemon(dying);
 };
 
 const startTurn = (box: HeldBox, name: string, turn: Record<string, unknown> = {}): Promise<unknown> => box.start(name, { agent: "cursor", model: "auto", ...turn });

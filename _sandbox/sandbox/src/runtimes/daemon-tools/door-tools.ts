@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../agent/providers/adapter.js";
+import { type ArmPlan, armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../agent/providers/adapter.js";
 import type { AgentRequest, TurnCredential } from "../../agent/providers/agent-request.js";
 import { turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
 import { devicesNoteOf, REACH_SERVER } from "../../agent/run/harness/devices-on-demand.js";
@@ -51,6 +51,7 @@ export interface DoorArm<C extends TurnCredential> {
     // The account that serves, stamped on the turn's usage and refusal frames.
     readonly account?: string | undefined;
     readonly mounts?: DoorMounts;
+    readonly unheld?: ArmPlan["unheld"];
 }
 
 // The mounted half of a turn's request, and the lease under it.
@@ -135,5 +136,5 @@ export const doorServed =
         }
         const { tools, hooks, release } = await doorToolsOf(services, input, context, granted, armed);
         const spec = { ...request.spec, ...opt("steering", context.steering) };
-        return { ...armPlan(releasingMounts(armed.loop, { release }), { ...request, spec, tools, hooks }, armed.account), release };
+        return { ...armPlan(releasingMounts(armed.loop, { release }), { ...request, spec, tools, hooks }, armed.account), release, ...opt("unheld", armed.unheld) };
     };

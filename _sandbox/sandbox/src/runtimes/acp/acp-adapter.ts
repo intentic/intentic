@@ -5,6 +5,7 @@ import { opt } from "../../opt.js";
 import { commandListOf, publishedCommandOf } from "../../agent/providers/agent-commands.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
+import { acpHeld, sharesItsProcess } from "./acp-held.js";
 import { acpLaunchOf } from "./acp-spawn.js";
 
 // Any provider id outside the native ones is an installed `agent`-kind capability served over the Agent Client Protocol.
@@ -12,7 +13,7 @@ import { acpLaunchOf } from "./acp-spawn.js";
 // catalog, credentials and packs are the capability system's business.
 
 // What the ACP adapter reads: the installed manifest it finds the agent in, and the warm connection pool.
-export type AcpAdapterDeps = DoorToolsDeps & Pick<Services, "acpAgent" | "capabilities">;
+export type AcpAdapterDeps = DoorToolsDeps & Pick<Services, "acpAgent" | "acpConnections" | "capabilities">;
 
 // Harness doesn't apply here, the agent is its own loop, and neither do the Claude-only request fields; the turn's MCP
 // servers, browsers included, and the daemon's own reach the agent over http where it advertises http MCP, else through
@@ -38,6 +39,7 @@ export const planAcpTurn = doorServed<AcpAdapterDeps, ContainerCredential>(async
             credential: { kind: "container" },
         },
         mounts: { warmSession: true },
+        ...(await sharesItsProcess(services.acpConnections, { id: provider, launch, cwd: context.base.spec.cwd }, context)),
     };
 });
 
@@ -63,4 +65,5 @@ export const ACP_ADAPTER: AgentAdapter<"acp", AcpAdapterDeps> = {
         assertAgentExecutionContext(execution);
         return true;
     },
+    held: acpHeld("The agent"),
 };

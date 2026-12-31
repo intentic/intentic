@@ -81,6 +81,8 @@ export interface ArmPlan {
     // Gives back what the arm leased for its loop. The loop does it as it ends; a plan dropped before it ran is dropped
     // through this. Absent where nothing is leased.
     readonly release?: () => void;
+    // Its agent is not to outlive the daemon, though its runtime's do (agent/run/held): it is no turn's own.
+    readonly unheld?: true;
 }
 
 export type TurnArmPlan = TurnRefusal | ArmPlan;

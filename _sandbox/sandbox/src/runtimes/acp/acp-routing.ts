@@ -11,6 +11,7 @@ import { acpSdk } from "./acp-sdk.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AcpDialect, type ChildSession, type DialectFrames, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "@intentic/acp-events/dialects";
 import { z } from "zod";
+import { refusePermission } from "@intentic/acp-events/answers";
 import { decidePermission } from "./acp-permissions.js";
 import { recordOptions, type SessionOptions } from "@intentic/acp-events/model";
 import { noteMode, type SessionModes } from "@intentic/acp-events/modes";
@@ -58,6 +59,10 @@ export interface SessionRouting extends SessionOptions {
     // What the agent says beyond the protocol (acp-events dialects): absent, plain ACP, and an extension the agent sends
     // is dropped, or refused as an unknown method, as before.
     readonly dialect?: { readonly speaks: AcpDialect; readonly reader: DialectReader };
+    // On a process that outlives the daemon, whose one turn an ask is that names a session no turn is bound to: an agent asks
+    // while no daemon is there, and a new one hears it before it has its turn back (acp-held-connection.ts turnAwaited).
+    // Undefined once nobody will come. Absent, there is no such ask.
+    readonly awaited?: () => Promise<TurnHooks | undefined>;
 }
 
 // Every bound turn hears that the dialect read something, with the frames for its own session; what a session used is
@@ -78,9 +83,19 @@ const DECLINED: CreateElicitationResponse = { action: "decline" };
 // An elicitation tied to a session; one tied to a request outside any session (an agent's own setup) names none.
 const SessionScopeSchema = z.object({ sessionId: z.string() });
 
+// Hands an ask to the turn bound to its session, or to the one that is awaited; `none` where neither is.
+const asked = <T>(routing: SessionRouting, sessionId: string, hand: (hooks: TurnHooks) => T | Promise<T>, none: () => T | Promise<T>): T | Promise<T> => {
+    const hooks = routing.turns.get(sessionId);
+    if (hooks !== undefined) {
+        return hand(hooks);
+    }
+    return routing.awaited === undefined ? none() : routing.awaited().then((later) => (later === undefined ? none() : hand(later)));
+};
+
 // The per-session routing every connection shares, the test fixture's included: a session's asks reach the turn bound
-// to it. A late permission with no bound turn falls back to the standing auto-allow policy, unless the session was
-// abandoned mid-turn; a form with no turn to show it on, or scoped to no session, is declined.
+// to it. A late permission with no bound turn falls back to the standing auto-allow policy on the warm process, unless the
+// session was abandoned mid-turn, and is refused on one that outlives the daemon, where it may come from a turn no daemon
+// has yet; a form with no turn to show it on, or scoped to no session, is declined.
 export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientApp =>
     app
         // First of every handler: the SDK tries handlers in registration order, awaiting each, while a response settles
@@ -108,14 +123,17 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
                 hooks?.onFrames?.(placed.extra);
             }
         })
-        .onRequest(acpSdk().methods.client.session.requestPermission, ({ params }) => {
-            const hooks = routing.turns.get(params.sessionId);
-            return hooks !== undefined ? hooks.permission(params) : decidePermission(params, "execute", routing.abandoned.has(params.sessionId));
-        })
+        .onRequest(acpSdk().methods.client.session.requestPermission, ({ params }) =>
+            asked(
+                routing,
+                params.sessionId,
+                (hooks) => hooks.permission(params),
+                () => (routing.awaited === undefined ? decidePermission(params, "execute", routing.abandoned.has(params.sessionId)) : refusePermission(params)),
+            ),
+        )
         .onRequest(acpSdk().methods.client.elicitation.create, ({ params }) => {
             const scope = SessionScopeSchema.safeParse(params);
-            const elicit = scope.success ? routing.turns.get(scope.data.sessionId)?.elicit : undefined;
-            return elicit === undefined ? DECLINED : elicit(params);
+            return scope.success ? asked(routing, scope.data.sessionId, ({ elicit }) => elicit?.(params) ?? DECLINED, () => DECLINED) : DECLINED;
         })
         // What the agent sends beyond the protocol, read by its dialect; without one, or unread, dropped.
         .onNotification("*", ({ method, params }) => {
@@ -133,6 +151,5 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
             if (question === undefined) {
                 throw acpSdk().RequestError.methodNotFound(method);
             }
-            const ask = routing.turns.get(question.sessionId)?.ask;
-            return ask === undefined ? question.cancelled : ask(question);
+            return asked(routing, question.sessionId, ({ ask }) => ask?.(question) ?? question.cancelled, () => question.cancelled);
         });

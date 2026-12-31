@@ -7,6 +7,7 @@ import { opt } from "../../opt.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
+import { acpHeld } from "../acp/acp-held.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { CLI_OWN_PICK } from "./vendor-cli-catalog.js";
 import { type CliParts, type CliSignIn, signInGone } from "./vendor-cli-slice.js";
@@ -112,4 +113,5 @@ export const cliAdapter = <R extends VendorCli["runtime"], D extends CliTurnDeps
         assertAgentExecutionContext(execution);
         return true;
     },
+    held: acpHeld(cli.name),
 });

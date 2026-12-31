@@ -4,7 +4,7 @@ import type { Stream } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DialectId } from "@intentic/acp-events/dialects";
-import { spawnAs } from "../../workload/workload-class.js";
+import { spawnAs, type Workload } from "../../workload/workload-class.js";
 import { stopTree } from "../../workload/process-group.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
 import { webStream } from "@intentic/base/web-stream";
@@ -31,7 +31,20 @@ export const parseEnvBlock = (block: string | undefined): Record<string, string>
     return env;
 };
 
-const STDERR_TAIL = 2000;
+export const STDERR_TAIL = 2000;
+
+/** The protocol's messages both ways. */
+export type MessageStream = Stream;
+
+/** A running agent, as its connection reaches it. */
+export interface AgentProcess {
+    readonly stream: MessageStream;
+    readonly stderrTail: () => string;
+    readonly onExit: (heard: (code: number | null) => void) => void;
+    /** Nothing more will be said to it. */
+    readonly endInput: () => void;
+    readonly stop: () => void;
+}
 
 export interface AcpProcess {
     readonly child: ChildProcessByStdio<NodeJS.WritableStream & Writable, NodeJS.ReadableStream & Readable, NodeJS.ReadableStream & Readable>;
@@ -62,19 +75,20 @@ export type AcpSessionMeta = Readonly<Record<string, string | number | boolean>>
 
 export const acpLaunchOf = (config: AcpAgentConfig): AcpLaunch => ({ argv: splitCommand(config.command), env: parseEnvBlock(config.env) });
 
-export const spawnAcpProcess = (launch: AcpLaunch, cwd: string): AcpProcess => {
-    const [bin, ...args] = launch.argv;
+/** The program of a launch and its arguments; throws for one that names none. */
+export const commandOf = ({ argv: [bin, ...args] }: AcpLaunch): readonly [string, ...string[]] => {
     if (bin === undefined || bin === "") {
         throw new Error("ACP agent command is empty");
     }
-    // A runtime because this adapter started it, whatever its command (`npx some-agent`, `bun run agent`): pooled
-    // across turns, so it ranks at the top of the spawn tree rather than any one turn's depth.
-    const child = spawnAs({ class: "agentRuntime", spawnDepth: 0 }, bin, args, {
+    return [bin, ...args];
+};
+
+/** The agent as a child of the daemon's. */
+export const startAgent = (workload: Workload, launch: AcpLaunch, cwd: string, env: NodeJS.ProcessEnv): AcpProcess["child"] => {
+    const [bin, ...args] = commandOf(launch);
+    return spawnAs(workload, bin, args, {
         cwd,
-        // Stamped as the DAEMON's rather than any one turn's, because that is what a pooled agent is: it
-        // deliberately outlives the turn that warmed it (acp-connection.ts), so the in-life sweep must never
-        // read one as abandoned.
-        env: { ...process.env, ...launch.env, ...workloadStamp(DAEMON_OWNER) },
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         // The leader of a process group of its own, so stopping it (stopAcpProcess) ends the whole tree: `npx`'s real
         // agent and the MCP servers that agent started, which a signal to the wrapper alone left running (2026-11-24).
@@ -83,6 +97,14 @@ export const spawnAcpProcess = (launch: AcpLaunch, cwd: string): AcpProcess => {
         // of the tree inherited from the daemon's environment, ending the group it leads.
         detached: true,
     });
+};
+
+export const spawnAcpProcess = (launch: AcpLaunch, cwd: string): AcpProcess => {
+    // A runtime because this adapter started it, whatever its command (`npx some-agent`, `bun run agent`): pooled
+    // across turns, so it ranks at the top of the spawn tree rather than any one turn's depth.
+    // Stamped as the DAEMON's rather than any one turn's, because that is what a pooled agent is: it deliberately outlives
+    // the turn that warmed it (acp-connection.ts), so the in-life sweep must never read one as abandoned.
+    const child = startAgent({ class: "agentRuntime", spawnDepth: 0 }, launch, cwd, { ...process.env, ...launch.env, ...workloadStamp(DAEMON_OWNER) });
     const stderr = outputTail(STDERR_TAIL);
     stderr.follow(child.stderr);
     const stream = acpSdk().ndJsonStream(
@@ -94,3 +116,15 @@ export const spawnAcpProcess = (launch: AcpLaunch, cwd: string): AcpProcess => {
 
 /** Stops an agent process and everything it started; also sweeps what a leader that exited on its own left behind. */
 export const stopAcpProcess = (proc: AcpProcess, graceMs?: number): void => stopTree(proc.child, graceMs);
+
+/** The warm process an agent's turns share, as a connection has it. */
+export const warmAgent = (launch: AcpLaunch, cwd: string): AgentProcess => {
+    const proc = spawnAcpProcess(launch, cwd);
+    return {
+        stream: proc.stream,
+        stderrTail: proc.stderrTail,
+        onExit: (heard) => void proc.child.on("exit", heard),
+        endInput: () => void proc.child.stdin.end(),
+        stop: () => stopAcpProcess(proc),
+    };
+};

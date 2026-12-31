@@ -1032,7 +1032,7 @@ async function* runPreparedTurn(
     }
     const startedAt = takeover === undefined ? Date.now() : (run?.startedAt ?? Date.now());
     announceRuntime(services, state, run, startedAt);
-    const held = await heldFor(services, { held: holding, input, turnId, account, request, isolation, refs: worktree?.refs, door: plan.door === true });
+    const held = await heldFor(services, { held: holding, input, turnId, account, request, isolation, refs: worktree?.refs, door: plan.door === true || plan.unheld === true });
     const spec: TurnSpec = held === undefined ? request.spec : { ...request.spec, held };
     const release = holdTurn(request.credential);
     const releaseEarlier = takeover?.record.tokens.oauth === undefined ? undefined : holdDigest(takeover.record.tokens.oauth);

@@ -69,6 +69,11 @@ const RECORD_SUFFIX = ".json";
 
 export const heldPaths = (run: string, root: string = heldRoot()): HeldPaths => ({ record: join(root, `${run}${RECORD_SUFFIX}`), socket: join(root, `${run}.sock`) });
 
+const besidePrefix = (run: string): string => `${run}-`;
+
+/** The socket of a program that run `run` keeps beside its agent (held-run.ts `placeBeside`), whose holder leaves it behind as every holder does. */
+export const besideSocket = (run: string, name: string, root: string = heldRoot()): string => join(root, `${besidePrefix(run)}${name}.sock`);
+
 const LOGS_PREFIX = "held-";
 
 /** Where the holder of run `run` keeps its logs: the conversation's own unit, beside the run's log. */
@@ -106,6 +111,9 @@ export const removeHeld = async (run: string, logs: string | undefined, root: st
         await rm(logs, { recursive: true, force: true });
     }
     await rm(socket, { force: true });
+    for (const name of ((await readdir(root).catch(undefinedIfMissing)) ?? []).filter((name) => name.startsWith(besidePrefix(run)))) {
+        await rm(join(root, name), { force: true });
+    }
     await rm(record, { force: true });
 };
 

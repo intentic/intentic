@@ -5,19 +5,26 @@ import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Services } from "../../composition.js";
+import type { HeldRun } from "../../agent/run/held/held-run.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import type { SessionModels } from "@intentic/acp-events/model";
 import type { SessionModes } from "@intentic/acp-events/modes";
 import { type UsageLedger, usageLedger } from "@intentic/acp-events/usage";
 import { type AcpDialect, type ChildStop, type DialectReader, dialectOf, type Json, plainReader } from "@intentic/acp-events/dialects";
 import { routeSessions, type SessionRouting, type TurnHooks } from "./acp-routing.js";
+import { type AcpPast, movedSince, noteProgram, pastOf } from "./acp-held.js";
+import { AgentPosition, heldAgent, type HeldTurn, turnAwaited, windDown } from "./acp-held-connection.js";
+import { heldTerminals, leftRunning } from "./acp-held-terminals.js";
 import { type AcpTerminals, createAcpTerminals } from "./acp-terminal.js";
-import { type AcpLaunch, spawnAcpProcess, stopAcpProcess } from "./acp-spawn.js";
+import { type AcpLaunch, type AgentProcess, warmAgent } from "./acp-spawn.js";
 
 // One warm subprocess per agent capability, kept across turns since ACP multiplexes sessions over one connection;
 // reaped when idle, respawned after an exit or config change. Turn-scoped hooks bind per session id, so concurrent
 // conversations on one agent never cross. Warm only while a conversation's session is open on it: a process that served
 // nothing but model probes and helpers' one-shot sessions ends a short grace after the last of them lets go.
+//
+// A turn whose agent outlives the daemon has a process of its own instead (acp-held.ts says why): the same connection over
+// it, which its turn alone is on, and which ends as that turn does.
 
 export type { TurnHooks } from "./acp-routing.js";
 
@@ -77,13 +84,21 @@ export interface AcpConnection {
     // Ends what a session still has running through the dialect's own stop methods, each probed once per process first
     // with params that name no child, so an agent without one is never sent a stop it cannot read.
     readonly stopChildren: (sessionId: string) => void;
+    // What the one turn of a process that outlives the daemon reads of it (acp-held-connection.ts): how far into what the
+    // agent said it is, and what the logs say of an agent an earlier daemon started. Absent on the warm process.
+    readonly outlives?: { readonly held: HeldRun; readonly position: AgentPosition; readonly past: AcpPast | undefined };
 }
 
 export interface AcpConnections {
     // The agent's process, one per id whatever the cwd (the cwd only places a process this call starts; each session
     // names its own), started when none is live or its launch changed. Each call is a use its caller ends with `letGo`.
-    readonly acquire: (id: string, launch: AcpLaunch, cwd: string) => Promise<AcpConnection>;
-    // Kills and forgets the connection; a live turn on it then errors, acceptable for an explicit removal.
+    // `turn`: one whose agent is held, given a process of its own, which `letGo` ends. Throws where an earlier daemon's
+    // agent is not one this daemon goes on with.
+    readonly acquire: (id: string, launch: AcpLaunch, cwd: string, turn?: HeldTurn) => Promise<AcpConnection>;
+    // Whether the agent can load a session another process of its opened, read off its process once for each launch.
+    readonly resumes: (id: string, launch: AcpLaunch, cwd: string) => Promise<boolean>;
+    // Kills and forgets the agent's processes, and what they left running; a live turn on one then errors, acceptable for
+    // an explicit removal.
     readonly drop: (id: string) => void;
 }
 
@@ -92,6 +107,9 @@ interface Pooled {
     readonly connection: AcpConnection;
     // Opens one use of the connection (AcpConnection.letGo ends it).
     readonly enter: () => void;
+    // Forgets a session another process of the agent goes on with, which this one's copy is behind from there on: a later
+    // turn here loads it again.
+    readonly forget: (sessionId: string) => void;
 }
 
 // The method that ends a session in the agent, preferring `delete` (gone from its list too) over `close`; undefined when
@@ -103,19 +121,22 @@ const endMethod = (capabilities: AgentCapabilities) =>
           ? acpSdk().methods.agent.session.close
           : undefined;
 
-// What `release` does, shared with the in-process fixture: forget the session's recorded state, then end it in the agent.
-// A refusal is only said: a session that never ends costs idle CPU, not correctness.
+// The one that puts it away and leaves it to be loaded again, where the agent has one.
+const closeMethod = (capabilities: AgentCapabilities) => (capabilities.sessionCapabilities?.close != null ? acpSdk().methods.agent.session.close : undefined);
+
+// What `release` does, shared with the in-process fixture: forget the session's recorded state, then end it in the agent,
+// by `method`. A refusal is only said: a session that never ends costs idle CPU, not correctness.
 export const releaseSession = (
     connection: Pick<AcpConnection, "agent" | "capabilities" | "alive" | "sessions" | "models" | "thoughts" | "modes" | "usage">,
     sessionId: string,
     refused: (reason: string) => void,
+    method: ReturnType<typeof endMethod> = endMethod(connection.capabilities),
 ): void => {
     connection.sessions.delete(sessionId);
     connection.models.delete(sessionId);
     connection.thoughts.delete(sessionId);
     connection.modes.delete(sessionId);
     connection.usage.forget(sessionId);
-    const method = endMethod(connection.capabilities);
     if (method !== undefined && connection.alive()) {
         connection.agent.request(method, { sessionId }).then(
             () => undefined,
@@ -166,13 +187,23 @@ const signIn = async (
 };
 
 // The client's terminal methods, run in the bound turn's tmux session (acp-terminal.ts).
-const serveTerminals = (app: ClientApp, terminals: AcpTerminals, terminalContext: (sessionId: string) => NonNullable<TurnHooks["terminal"]>): ClientApp =>
+const serveTerminals = (app: ClientApp, terminals: AcpTerminals, turnOf: (sessionId: string) => TurnHooks | undefined | Promise<TurnHooks | undefined>): ClientApp =>
     app
-        .onRequest(acpSdk().methods.client.terminal.create, async ({ params }) => {
-            const context = terminalContext(params.sessionId);
+        .onRequest(acpSdk().methods.client.terminal.create, async ({ params, requestId }) => {
+            // Refused if the session has no bound turn to run it in.
+            const context = (await turnOf(params.sessionId))?.terminal;
+            if (context === undefined) {
+                throw new Error("no terminal is available for this session");
+            }
+            // Admitted and begun already, by a daemon that went before the agent heard so.
+            const made = terminals.made?.(requestId);
+            if (made !== undefined) {
+                context.onCreate();
+                return { terminalId: made };
+            }
             const prepared = await context.admit(params);
             context.onCreate();
-            return { terminalId: terminals.create(context, params, prepared) };
+            return { terminalId: await terminals.create(context, params, prepared, requestId) };
         })
         .onRequest(acpSdk().methods.client.terminal.output, ({ params }) => {
             const response = terminals.output(params.terminalId);
@@ -307,21 +338,36 @@ const createReaper = (
     };
 };
 
-interface PoolDeps {
-    readonly logger: Services["logger"];
-    readonly terminalRun: TerminalRunner;
-    readonly reapAfter: AcpReapTimes;
-    readonly pool: Map<string, Pooled>;
+type Reaper = ReturnType<typeof createReaper>;
+
+// What a connection stands on: the warm process its agent's turns share, or the one a held turn has to itself.
+interface Footing {
+    readonly proc: AgentProcess;
+    readonly terminals: AcpTerminals;
+    // What ends it when nothing holds it any more.
+    readonly reaper: (holds: Parameters<typeof createReaper>[1], end: (kind: ReapKind) => void) => Reaper;
+    // Its one turn's use of it is over; the warm process has the reaper for that.
+    readonly over?: (connection: AcpConnection, kill: () => void) => void;
+    // A turn is bound to the session, until the answer is called.
+    readonly bound?: (sessionId: string, hooks: TurnHooks) => () => void;
+    // Whose an ask is that no turn is bound for (acp-routing.ts SessionRouting).
+    readonly awaited?: () => Promise<TurnHooks | undefined>;
+    readonly outlives?: AcpConnection["outlives"];
+    // It is dead, by a kill or by itself.
+    readonly gone: (connection: AcpConnection | undefined) => void;
+}
+
+interface Connected {
+    readonly connection: AcpConnection;
+    readonly reaper: Reaper;
 }
 
 const connect = async (
-    { logger, terminalRun, reapAfter, pool }: PoolDeps,
+    { logger, terminalRun }: Pick<PoolDeps, "logger" | "terminalRun">,
     id: string,
     launch: AcpLaunch,
-    cwd: string,
-    configKey: string,
-): Promise<Pooled> => {
-    const proc = spawnAcpProcess(launch, cwd);
+    { proc, terminals, awaited, ...footing }: Footing,
+): Promise<Connected> => {
     const dialect = dialectOf(launch.dialect);
     const reader = dialect?.reader() ?? plainReader();
     const routing: SessionRouting = {
@@ -332,14 +378,14 @@ const connect = async (
         modes: new Map(),
         usage: usageLedger(),
         ...opt("dialect", dialect === undefined ? undefined : { speaks: dialect, reader }),
+        ...opt("awaited", awaited),
     };
     const { turns, abandoned } = routing;
-    const terminals = createAcpTerminals(terminalRun);
     let dead = false;
     const sessions = new Set<string>();
     // Set once initialize has answered; a process that dies or is killed before then was never pooled.
     let published: AcpConnection | undefined = undefined;
-    const reaper = createReaper(reapAfter, { turns: () => turns.size, sessions: () => sessions.size }, (kind) => {
+    const reaper = footing.reaper({ turns: () => turns.size, sessions: () => sessions.size }, (kind) => {
         logger.info({ agent: id }, kind === "idle" ? "acp: reaping idle connection" : "acp: ending a process no conversation holds");
         kill();
     });
@@ -348,28 +394,18 @@ const connect = async (
         dead = true;
         reaper.stop();
         terminals.disposeAll();
-        stopAcpProcess(proc);
-        if (published !== undefined && pool.get(id)?.connection === published) {
-            pool.delete(id);
-        }
+        proc.stop();
+        footing.gone(published);
     };
 
-    proc.child.on("exit", (code) => {
+    proc.onExit((code) => {
         // A leader that exited on its own leaves its children in its group; stamped as the daemon's, nothing else
         // would ever end them.
         kill();
         logger.info({ agent: id, code }, "acp: agent process exited");
     });
 
-    // Resolves a turn's tmux context by session id; refused if the session has no bound turn.
-    const terminalContext = (sessionId: string): NonNullable<TurnHooks["terminal"]> => {
-        const context = turns.get(sessionId)?.terminal;
-        if (context === undefined) {
-            throw new Error("no terminal is available for this session");
-        }
-        return context;
-    };
-    const app = serveTerminals(routeSessions(acpSdk().client({ name: "intentic" }), routing), terminals, terminalContext);
+    const app = serveTerminals(routeSessions(acpSdk().client({ name: "intentic" }), routing), terminals, (sessionId) => turns.get(sessionId) ?? awaited?.());
     const conn = app.connect(proc.stream);
 
     // Hard timeout: SDK cancellation is cooperative, so a non-answering binary would otherwise hang forever.
@@ -416,7 +452,9 @@ const connect = async (
             abandoned.delete(sessionId);
             turns.set(sessionId, hooks);
             reaper.bound();
+            const unbound = footing.bound?.(sessionId, hooks);
             return () => {
+                unbound?.();
                 if (turns.get(sessionId) !== hooks) {
                     return;
                 }
@@ -435,16 +473,111 @@ const connect = async (
             releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not end a session nobody resumes"));
             reaper.settle();
         },
-        letGo: reaper.letGo,
+        letGo: () => (footing.over === undefined ? reaper.letGo() : footing.over(connection, kill)),
         kill,
         dialect,
         reader,
         stopChildren: (sessionId) => stopChildren(sessionId),
+        ...opt("outlives", footing.outlives),
     };
     const stopChildren = childStopper(connection, (reason) => logger.warn({ agent: id, reason }, "acp: the agent refused to stop a child of a stopped turn"));
     published = connection;
     reaper.start();
-    return { configKey, connection, enter: reaper.enter };
+    return { connection, reaper };
+};
+
+interface PoolDeps {
+    readonly logger: Services["logger"];
+    readonly terminalRun: TerminalRunner;
+    readonly reapAfter: AcpReapTimes;
+    readonly pool: Map<string, Pooled>;
+}
+
+const connectWarm = async (deps: PoolDeps, id: string, launch: AcpLaunch, cwd: string, configKey: string): Promise<Pooled> => {
+    const { logger, terminalRun, reapAfter, pool } = deps;
+    const { connection, reaper } = await connect(deps, id, launch, {
+        proc: warmAgent(launch, cwd),
+        terminals: createAcpTerminals(terminalRun),
+        reaper: (holds, end) => createReaper(reapAfter, holds, end),
+        gone: (dead) => {
+            if (dead !== undefined && pool.get(id)?.connection === dead) {
+                pool.delete(id);
+            }
+        },
+    });
+    return {
+        configKey,
+        connection,
+        enter: reaper.enter,
+        forget: (sessionId) => {
+            if (connection.sessions.has(sessionId)) {
+                releaseSession(connection, sessionId, (reason) => logger.warn({ agent: id, reason }, "acp: could not close a session another process goes on with"), closeMethod(connection.capabilities));
+                reaper.settle();
+            }
+        },
+    };
+};
+
+// A held turn's process ends with its turn, and with nothing else.
+const NEVER_REAPED: Reaper = { start: () => undefined, enter: () => undefined, letGo: () => undefined, settle: () => undefined, bound: () => undefined, unbound: () => undefined, stop: () => undefined };
+
+/** The connection of one held turn; undefined for a turn that is not held after all. */
+const connectHeld = async (
+    deps: Pick<PoolDeps, "logger" | "terminalRun">,
+    left: ReturnType<typeof leftRunning>,
+    id: string,
+    launch: AcpLaunch,
+    cwd: string,
+    turn: HeldTurn,
+    gone: (connection: AcpConnection | undefined) => void,
+): Promise<AcpConnection | undefined> => {
+    const { logger, terminalRun } = deps;
+    const { held } = turn;
+    const past = pastOf(held);
+    const moved = past === undefined ? undefined : await movedSince(past, launch);
+    if (moved !== undefined) {
+        logger.warn({ agent: id, conversationId: turn.conversationId, why: moved }, "acp: the agent of a cut turn is not gone on with, so its turn runs again");
+        throw new Error(`The agent that was at work is not gone on with: ${moved}.`);
+    }
+    const position = new AgentPosition();
+    const proc = heldAgent(launch, cwd, turn, position);
+    if (proc === undefined) {
+        return undefined;
+    }
+    if (past === undefined) {
+        await noteProgram(held, launch);
+    }
+    const terminals = await heldTerminals({ held, past, runner: terminalRun, workload: { class: "agentRuntime", spawnDepth: turn.spawnDepth }, logger });
+    const awaited = turnAwaited();
+    let session = turn.sessionId;
+    const { connection } = await connect(deps, id, launch, {
+        proc,
+        terminals,
+        reaper: () => NEVER_REAPED,
+        awaited: awaited.turn,
+        outlives: { held, position, past },
+        bound: (sessionId, hooks) => {
+            session = sessionId;
+            left.busy(sessionId);
+            if (hooks.terminal !== undefined) {
+                terminals.belong(hooks.terminal);
+            }
+            return awaited.bind(hooks);
+        },
+        over: (connection, kill) => {
+            awaited.end();
+            if (session !== undefined) {
+                // As the warm process would, which outlives the turn: a dev server is there after the turn that started it.
+                left.idle(id, session, terminals.letGo());
+            }
+            void (connection.alive() ? windDown(connection, proc, session) : Promise.resolve()).finally(kill);
+        },
+        gone: (dead) => {
+            awaited.end();
+            gone(dead);
+        },
+    });
+    return connection;
 };
 
 export const createAcpConnections = (
@@ -457,13 +590,18 @@ export const createAcpConnections = (
     // A start still answering initialize, so a probe and a turn asking for one agent at once share one process rather
     // than each spawning its own, the earlier left out of the pool to sit out its reap.
     const starting = new Map<string, { readonly configKey: string; readonly pooled: Promise<Pooled> }>();
+    // The processes held turns have to themselves, by whose they are.
+    const own = new Map<AcpConnection, string>();
+    const left = leftRunning(reapAfter.idleMs);
+    // What each launch answered `resumes` with.
+    const resuming = new Map<string, boolean>();
 
     const startOnce = (id: string, launch: AcpLaunch, cwd: string, configKey: string): Promise<Pooled> => {
         const pending = starting.get(id);
         if (pending !== undefined && pending.configKey === configKey) {
             return pending.pooled;
         }
-        const pooled = connect(deps, id, launch, cwd, configKey).then((started) => {
+        const pooled = connectWarm(deps, id, launch, cwd, configKey).then((started) => {
             pool.set(id, started);
             return started;
         });
@@ -477,22 +615,58 @@ export const createAcpConnections = (
         return pooled;
     };
 
+    // Command/env/credential changes take effect on the next turn: a stale pooled process is killed and respawned.
+    const configKeyOf = (launch: AcpLaunch): string =>
+        JSON.stringify([launch.argv, launch.env, launch.authenticate ?? null, launch.sessionMeta ?? null, launch.dialect ?? null]);
+
+    const warm = async (id: string, launch: AcpLaunch, cwd: string): Promise<AcpConnection> => {
+        const configKey = configKeyOf(launch);
+        const pooled = pool.get(id);
+        if (pooled !== undefined && pooled.connection.alive() && pooled.configKey === configKey) {
+            pooled.enter();
+            return pooled.connection;
+        }
+        pooled?.connection.kill();
+        const started = await startOnce(id, launch, cwd, configKey);
+        started.enter();
+        return started.connection;
+    };
+
     return {
-        acquire: async (id, launch, cwd) => {
-            // Command/env/credential changes take effect on the next turn: a stale pooled process is killed and respawned.
-            const configKey = JSON.stringify([launch.argv, launch.env, launch.authenticate ?? null, launch.sessionMeta ?? null, launch.dialect ?? null]);
-            const pooled = pool.get(id);
-            if (pooled !== undefined && pooled.connection.alive() && pooled.configKey === configKey) {
-                pooled.enter();
-                return pooled.connection;
+        acquire: async (id, launch, cwd, turn) => {
+            if (turn === undefined) {
+                return warm(id, launch, cwd);
             }
-            pooled?.connection.kill();
-            const started = await startOnce(id, launch, cwd, configKey);
-            started.enter();
-            return started.connection;
+            if (turn.sessionId !== undefined) {
+                pool.get(id)?.forget(turn.sessionId);
+            }
+            const connection = await connectHeld(deps, left, id, launch, cwd, turn, (dead) => dead !== undefined && own.delete(dead));
+            if (connection === undefined) {
+                return warm(id, launch, cwd);
+            }
+            if (connection.alive()) {
+                own.set(connection, id);
+            }
+            return connection;
+        },
+        resumes: async (id, launch, cwd) => {
+            const configKey = configKeyOf(launch);
+            const known = resuming.get(configKey);
+            if (known !== undefined) {
+                return known;
+            }
+            const answer = await withConnection(warm(id, launch, cwd), async ({ capabilities }) => capabilities.loadSession === true);
+            resuming.set(configKey, answer);
+            return answer;
         },
         drop: (id) => {
             pool.get(id)?.connection.kill();
+            for (const [connection, agent] of own) {
+                if (agent === id) {
+                    connection.kill();
+                }
+            }
+            left.drop(id);
         },
     };
 };

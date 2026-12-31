@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { killIdentity, stillRuns } from "../../../../sessions/held-files.js";
-import { UNKNOWN_OUTCOME } from "../asked-again.js";
+import { DOOR_CLOSED, UNKNOWN_OUTCOME } from "../asked-again.js";
 import { type DoorRelay, doorOrigin, startDoorRelay, throughRelay } from "./door-relay.js";
 import { createDoorRelay, NETD_AWAY, NETD_CUT } from "./door-relay-server.js";
 
@@ -174,6 +174,7 @@ describe("a daemon that goes away with a call in hand", () => {
         ["hangs up", hangUp],
         ["stops half way through its answer", halfSaid],
         ["is said by netd not to have answered", (_: Heard, answer: ServerResponse) => plain(answer, NETD_CUT)],
+        ["closes its door under the call as it stops", (_: Heard, answer: ServerResponse) => says(answer, { jsonrpc: "2.0", id: 7, error: { code: -32000, message: DOOR_CLOSED } })],
     ] as const) {
         test(`a call that may have run is not made again where it ${how}`, async () => {
             const { answered, heard } = await cutThenBack("deps", call("install"), cut);

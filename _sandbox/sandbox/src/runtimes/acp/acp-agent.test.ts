@@ -5,7 +5,8 @@ import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentRequest, ContainerCredential, TurnPolicy, TurnSpec } from "../../agent/providers/agent-request.js";
-import { fakeAcpAgentApp, fakeAcpConnection } from "./__fixtures__/fake-acp-agent.js";
+import { fakeAcpAgentApp } from "./__fixtures__/fake-acp-agent.js";
+import { fakeAcpConnection } from "./__fixtures__/fake-acp-connection.js";
 import { type AcpTurnOptions, createAcpAgent } from "./acp-agent.js";
 import type { AcpTimeouts } from "./acp-prompt.js";
 import type { AcpConnection } from "./acp-connection.js";
@@ -47,7 +48,7 @@ const run = async (
     turn: AgentRequest<ContainerCredential>,
     how: { readonly timeouts?: Partial<AcpTimeouts>; readonly options?: AcpTurnOptions; readonly launch?: Partial<AcpLaunch>; readonly answer?: (event: AgentEvent) => Reply | undefined } = {},
 ): Promise<AgentEvent[]> => {
-    const agent = createAcpAgent({ acquire: async () => connection, drop: () => {} }, { ...TIMEOUTS, ...how.timeouts });
+    const agent = createAcpAgent({ acquire: async () => connection, resumes: async () => false, drop: () => {} }, { ...TIMEOUTS, ...how.timeouts });
     const events: AgentEvent[] = [];
     for await (const event of agent("fake", { argv: ["fake", "acp"], env: {}, ...how.launch }, turn, how.options)) {
         events.push(event);

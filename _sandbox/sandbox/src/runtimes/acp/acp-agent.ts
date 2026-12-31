@@ -1,10 +1,11 @@
-import { resolve } from "node:path";
 import type { ContentBlock, CreateTerminalRequest, PromptResponse, RequestPermissionRequest, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { acpSdk } from "./acp-sdk.js";
 import { ACP, type AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
+import { Reached } from "../../agent/run/held/held-position.js";
+import { heldProcessOf } from "../../agent/run/held/held-run.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { type Person, personOfTurn } from "../../agent/person/person.js";
@@ -27,16 +28,18 @@ import { whenAborted } from "@intentic/base/async";
 import { withStderrTail } from "../../engines/failure-sentences.js";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
 import { type AcpConnection, type AcpConnections, releasingSession, type TurnHooks } from "./acp-connection.js";
+import type { HeldTurn } from "./acp-held-connection.js";
 import type { AcpLaunch, AcpSessionMeta } from "./acp-spawn.js";
 import { answerElicitation, answerVendorQuestion } from "./acp-elicitation.js";
 import { type ChildSession, childFrame } from "@intentic/acp-events/dialects";
 import { sessionUpdateEvent } from "./acp-events.js";
 import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
-import { callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
+import { admittedPrograms, callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
 import { type AcpTimeouts, cancelOnStop, openToolCalls, phasePull, sealedWords } from "./acp-prompt.js";
 import { failureFrame, failureOf, openPhaseSession } from "./acp-session-setup.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
+import { opt } from "../../opt.js";
 
 // The ACP provider adapter, the seam runAgent/createCodexAgent/createOpenCodeAgent share: AgentRequest in, AgentEvent out,
 // over any agent speaking the Agent Client Protocol. One warm connection per agent, one session per conversation. A
@@ -44,6 +47,9 @@ import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 // AcpTurnOptions only where someone picked one (a native provider's catalog, a spawn naming one). What the agent advertises
 // per session is used where it is: its modes for the turn's posture (acp-events modes.ts), its `thought_level` option for the
 // turn's effort, and form elicitation for questions (acp-elicitation.ts).
+//
+// A turn whose agent outlives the daemon (acp-held.ts) runs the same way on a process of its own. What it draws of each of
+// the agent's messages goes through its queue with where the message ends, which is how a later daemon knows what was drawn.
 
 // What a provider built on this runtime decides per turn beyond the request: Devin's and the vendor CLIs' arms from their
 // catalogs, an installed agent's from the model its turn names (acp-adapter.ts).
@@ -57,36 +63,6 @@ export interface AcpTurnOptions {
 // is ready for a yes, so the emulation (plan-mode.ts) runs the two phases, with the agent's own plan mode under the first
 // where it has one (acp-events modes.ts).
 const EMULATED_PLAN: Pick<AgentCapabilities, "permissions" | "editChecks"> = { permissions: "plan", editChecks: ACP.editChecks };
-
-// A command line as the rulebook and the dedupe read it: spacing collapsed, so one call's two spellings match.
-const normalizedProgram = (program: string): string => program.trim().replaceAll(/\s+/g, " ");
-
-// The commands a permission let through this phase, each counted once: the agent asks about a call, then runs it through
-// terminal/create, and the rulebook already answered the ask, so the create it announced is not asked about again. In the
-// folder it was asked about alone, `cwd` where either names none: the answer was for that one.
-const admittedPrograms = (cwd: string) => {
-    const counts = new Map<string, number>();
-    const keyOf = (program: string, folder: string | null | undefined): string => JSON.stringify([normalizedProgram(program), resolve(cwd, folder ?? "")]);
-    return {
-        add: (program: string, folder: string | undefined): void => {
-            const key = keyOf(program, folder);
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-        },
-        take: (program: string, folder: string | null | undefined): boolean => {
-            const key = keyOf(program, folder);
-            const count = counts.get(key) ?? 0;
-            if (count === 0) {
-                return false;
-            }
-            if (count === 1) {
-                counts.delete(key);
-            } else {
-                counts.set(key, count - 1);
-            }
-            return true;
-        },
-    };
-};
 
 // What one phase reads of its turn: its phase, the turn's rulebook gate (one for the whole turn, its sink repointed per
 // phase rather than rebuilt), and the person its cards ask.
@@ -107,13 +83,17 @@ interface PhaseTurn {
     readonly commands: AbortController;
 }
 
+// What waits for the turn: a frame, or, of an agent that outlives the daemon, the end of one of its messages, behind all
+// that message drew.
+type Queued = AgentEvent | Reached;
+
 // How a phase reads what the agent says: its updates into the queue (a child session's under the call that spawned it,
 // a planning phase's answer held back as the plan), and what its dialect read beyond the protocol.
 const phaseReading = (
     connection: AcpConnection,
     request: AgentRequest,
     captureText: boolean,
-    into: { readonly queue: AgentEvent[]; readonly held: { text: string }; readonly wake: () => void },
+    into: { readonly said: (...events: readonly AgentEvent[]) => void; readonly held: { text: string }; readonly wake: () => void },
 ): Pick<TurnHooks, "onUpdate"> & Required<Pick<TurnHooks, "onFrames">> => ({
     onUpdate: (notification: SessionNotification, child?: ChildSession): void => {
         const update = notification.update;
@@ -126,26 +106,90 @@ const phaseReading = (
         const read = sessionUpdateEvent(update, request.spec.cwd, connection.terminalExit, connection.dialect);
         const event = read === undefined || child === undefined ? read : childFrame(read, child, notification.sessionId);
         if (event !== undefined) {
-            into.queue.push(event);
+            into.said(event);
         }
         into.wake();
     },
     // Called with no frames too, so a turn held open on the agent's own wake-up looks again.
     onFrames: (events) => {
-        into.queue.push(...events);
+        into.said(...events);
         into.wake();
     },
 });
+
+// The phase's queue on a process that outlives the daemon: which message each frame is of, and the marks between them.
+const queueOf = ({ outlives }: AcpConnection, wake: () => void) => {
+    const queue: Queued[] = [];
+    const ends = new WeakMap<AgentEvent, number>();
+    let over = false;
+    const unheard = outlives?.position.heardBy((at) => {
+        queue.push(new Reached(at));
+        wake();
+    });
+    return {
+        queue,
+        ends,
+        // Frames of the message the agent's client is on.
+        said: (...events: readonly AgentEvent[]): void => {
+            const at = outlives?.position.on;
+            for (const event of events) {
+                if (at !== undefined) {
+                    ends.set(event, at);
+                }
+                queue.push(event);
+            }
+        },
+        // A frame from beside what the agent says: a card, the terminal's tab.
+        beside: (event: AgentEvent): void => {
+            // Nobody takes one off a queue whose phase is over, which the run would wait for.
+            if (!over) {
+                outlives?.held.aside(event);
+                queue.push(event);
+            }
+        },
+        close: (): void => {
+            over = true;
+            unheard?.();
+        },
+    };
+};
+
+// The phase's pull over that queue. Of an agent that outlives the daemon the run hears as the turn is done with each of its
+// messages (agent/run/held/held-position.ts): with all of what one drew, so a frame is only ever part of it.
+const turnPull = <T extends symbol>(
+    { outlives }: AcpConnection,
+    ends: WeakMap<AgentEvent, number>,
+    pull: () => Promise<Queued | T>,
+): (() => Promise<AgentEvent | T>) => {
+    const items =
+        outlives === undefined
+            ? undefined
+            : outlives.held.follow({ next: async () => ({ done: false, value: await pull() }) }, (next) => {
+                  if (next instanceof Reached) {
+                      return { at: next.at };
+                  }
+                  // Settled, the turn is on the answer to its prompt, which draws what it used and how it ended.
+                  return typeof next === "symbol" ? { at: outlives.position.reached } : { at: ends.get(next), satOn: true };
+              });
+    return async () => {
+        for (;;) {
+            const next = items === undefined ? await pull() : (await items.next()).value;
+            if (!(next instanceof Reached)) {
+                return next;
+            }
+        }
+    };
+};
 
 // A phase's live half: what the agent sends lands in `queue` (or, while planning, in `text`), and every landing wakes
 // the loop. The gate's sink is repointed here, since the gate outlives a phase and the queue does not. `clock` is the
 // phase's watchdog, held while a permission, a form or a command is decided: the agent is waiting on the daemon then,
 // and a card open on a person is not a stalled agent.
 const bindPhase = (connection: AcpConnection, request: AgentRequest, session: string, turn: PhaseTurn, wait: IdleWait, clock: Pick<TurnWatchdog, "hold">) => {
-    const queue: AgentEvent[] = [];
+    const { queue, ends, said, beside, close } = queueOf(connection, wait.wake);
     const held = { text: "" };
     turn.sink.push = (event) => {
-        queue.push(event);
+        beside(event);
         wait.wake();
     };
     const push = (event: AgentEvent): void => turn.sink.push(event);
@@ -159,14 +203,15 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
             ? (ask: RequestPermissionRequest) => person.approve(callAskOf(ask, { cwd: request.spec.cwd, enforcing: turn.gate.enforcing }), { push })
             : undefined;
     const admitted = admittedPrograms(request.spec.cwd);
-    const { onUpdate, onFrames } = phaseReading(connection, request, turn.captureText, { queue, held, wake: wait.wake });
+    connection.outlives?.past?.admit(admitted);
+    const { onUpdate, onFrames } = phaseReading(connection, request, turn.captureText, { said, held, wake: wait.wake });
     // terminal/create runs in the conversation's own tmux session; the first one surfaces it in the panel.
     const tmuxSession = agentSessionName(session);
     const shell = acpTerminalShell(request, session, tmuxRunEnabled(), turn.commands.signal);
     let terminalSurfaced = false;
     if (turn.sealed) {
         // No form (absent declines it) and no terminal (absent refuses it); a permission is refused without asking.
-        return { queue, held, unbind: connection.bindTurn(session, { onUpdate, onFrames, permission: async (permissionRequest) => refusePermission(permissionRequest) }) };
+        return { queue, ends, held, unbind: connection.bindTurn(session, { onUpdate, onFrames, permission: async (permissionRequest) => refusePermission(permissionRequest) }) };
     }
     const unbind = connection.bindTurn(session, {
         onUpdate,
@@ -197,8 +242,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                       onCreate: () => {
                           if (!terminalSurfaced) {
                               terminalSurfaced = true;
-                              queue.push({ kind: "terminal", session: tmuxSession });
-                              wait.wake();
+                              push({ kind: "terminal", session: tmuxSession });
                           }
                       },
                       // The daemon runs this command itself, so the rulebook is asked here, unless the permission the
@@ -226,9 +270,10 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
     });
     const release = (): void => {
         unbind();
+        close();
         void shell.dispose();
     };
-    return { queue, held, unbind: release };
+    return { queue, ends, held, unbind: release };
 };
 
 // What the prompt's own answer says once it settles: a thrown failure, or a stop reason the agent gave up on. End_turn
@@ -276,11 +321,16 @@ async function* runAcpTurn(
     const wait = idleWait();
     // Started before the phase binds, since a permission the agent asks for holds it.
     const clock = turnWatchdog(turn.timeouts);
-    const { queue, held, unbind } = bindPhase(connection, request, session, turn, wait, clock);
+    const { queue, ends, held, unbind } = bindPhase(connection, request, session, turn, wait, clock);
     // The daemon's own tools (daemon-servers.ts) reach this phase: a card they raise lands in its stream, a call they
     // answer holds its watchdog, and a script the agent runs through `code` is asked of the turn's gate. Per phase, as the
     // queue and clock are; what a tool did between phases waits in the relay.
-    const detach = request.hooks.relay?.attach({ push: turn.sink.push, hold: clock.hold, guard: { gate: turn.gate, taint: turn.taint } });
+    const detach = request.hooks.relay?.attach({
+        push: turn.sink.push,
+        hold: clock.hold,
+        guard: { gate: turn.gate, taint: turn.taint },
+        ...opt("written", connection.outlives === undefined ? undefined : () => connection.outlives!.held.written()),
+    });
     const { cancel, unwatch: unwatchAbort } = cancelOnStop(connection, session, request.signal, wait);
     const calls = openToolCalls(clock);
     let settled = false;
@@ -307,7 +357,11 @@ async function* runAcpTurn(
         const frame = connection.usage.taken(session, response);
         return frame === undefined ? [] : [frame];
     };
-    const pull = phasePull(queue, () => settled && !connection.reader.holding(session), { clock, wait, signal: request.signal, graceMs: turn.timeouts.abortGraceMs });
+    const pull = turnPull(
+        connection,
+        ends,
+        phasePull(queue, () => settled && !connection.reader.holding(session), { clock, wait, signal: request.signal, graceMs: turn.timeouts.abortGraceMs }),
+    );
     try {
         for (let next = await pull(); next !== SETTLED; next = await pull()) {
             if (next === EXPIRED) {
@@ -341,18 +395,25 @@ async function* runAcpTurn(
     }
 }
 
+// The agent of a turn that is held (agent/run/held); a helper's one question is nobody's to go on with.
+const heldTurnOf = ({ spec, policy }: AgentRequest): HeldTurn | undefined => {
+    const held = policy.sealed === true ? undefined : heldProcessOf(spec);
+    return held === undefined ? undefined : { held, sessionId: spec.sessionId, conversationId: spec.conversationId, spawnDepth: spec.spawnDepth ?? 0 };
+};
+
 // One pooled process per id: an installed card's own id, or a native provider's per-account key, since the launch's
 // environment is the process's whole identity. A connection failure surfaces as an error frame, then done.
-export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeouts = DEFAULT_TURN_TIMEOUTS) =>
+export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeouts = DEFAULT_TURN_TIMEOUTS) => {
     async function* runAcpAgent(
         id: string,
         launch: AcpLaunch,
         request: AgentRequest<ContainerCredential>,
-        options: AcpTurnOptions = {},
+        options: AcpTurnOptions,
+        turn: HeldTurn | undefined,
     ): AsyncGenerator<AgentEvent> {
         const model = { wanted: options.model, announced: false };
         yield* vendorTurn(request, {
-            open: () => connections.acquire(id, launch, request.spec.cwd),
+            open: () => connections.acquire(id, launch, request.spec.cwd, turn),
             // The turn's use of the process ends with it: one that opened no conversation's session (a helper's) goes
             // after the short grace rather than the idle reap (acp-connection.ts).
             close: (connection) => connection.letGo(),
@@ -410,4 +471,10 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                 }
             },
         });
+    }
+    return (id: string, launch: AcpLaunch, request: AgentRequest<ContainerCredential>, options: AcpTurnOptions = {}): AsyncGenerator<AgentEvent> => {
+        const turn = heldTurnOf(request);
+        const frames = runAcpAgent(id, launch, request, options, turn);
+        return turn?.held.pulled(frames, request.signal) ?? frames;
     };
+};

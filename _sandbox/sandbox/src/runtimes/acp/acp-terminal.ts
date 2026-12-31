@@ -4,6 +4,7 @@ import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import { whenAborted } from "@intentic/base/async";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
+import { opt } from "../../opt.js";
 import { createShellLines } from "../decorators/shell-line.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
 
@@ -75,19 +76,26 @@ export const acpTerminalShell = (request: Pick<AgentRequest, "spec" | "tools" | 
     };
 };
 
+/** A command the daemon runs for an agent, wherever it runs. */
+export interface TerminalCommand {
+    /** How it ended and what it printed; never rejects. Without a code it was ended by a signal, or did not start. */
+    readonly ended: Promise<{ readonly code: number | undefined; readonly output: string }>;
+    readonly stop: () => void;
+}
+
 interface Handle {
     output: string;
     exit: TerminalExitStatus | undefined;
     killed: boolean;
     readonly limit: number | undefined;
-    readonly controller: AbortController;
+    readonly command: TerminalCommand;
     readonly done: Promise<void>;
 }
 
 const stop = (handle: Handle): void => {
     if (handle.exit === undefined) {
         handle.killed = true;
-        handle.controller.abort();
+        handle.command.stop();
     }
 };
 
@@ -99,9 +107,20 @@ export interface TerminalTurn {
     readonly ended: AbortSignal;
 }
 
+/** What a terminal's handle knows of its command beyond the command itself. */
+export interface TrackedCommand {
+    readonly limit: number | undefined;
+    // The agent asked for it to be ended already.
+    readonly killed?: boolean;
+}
+
 export interface AcpTerminals {
-    // `prepared`, the line the one command runner made of it, runs in place of the agent's own words.
-    readonly create: (turn: TerminalTurn, request: CreateTerminalRequest, prepared: PreparedTerminal) => string;
+    // `prepared`, the line the one command runner made of it, runs in place of the agent's own words. `call` is the id the
+    // agent asked under.
+    readonly create: (turn: TerminalTurn, request: CreateTerminalRequest, prepared: PreparedTerminal, call: string | number | null) => string | Promise<string>;
+    // The terminal a request to create one made already, where a daemon before this one was asked and went before the agent
+    // heard of it (acp-held-terminals.ts). Throws where nobody knows whether its command ran.
+    readonly made?: (call: string | number | null) => string | undefined;
     readonly output: (terminalId: string) => TerminalOutputResponse | undefined;
     readonly waitForExit: (terminalId: string) => Promise<TerminalExitStatus> | undefined;
     readonly kill: (terminalId: string) => boolean;
@@ -131,75 +150,102 @@ const exitMemory = () => {
     };
 };
 
-export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
+/** The terminals of one connection, by the ids the agent names them by, whatever runs their commands. */
+export const terminalBook = () => {
     const handles = new Map<string, Handle>();
     const exits = exitMemory();
-    let next = 0;
-
     return {
-        create: ({ session, cwd, ended }, request, prepared) => {
-            const id = `acpterm-${(next += 1)}`;
-            const controller = new AbortController();
-            const done = runner
-                .tryRun(session, prepared.command, {
-                    cwd: request.cwd ?? cwd,
-                    window: "acp",
-                    env: prepared.env,
-                    signal: controller.signal,
-                    direct: true,
-                })
-                .then(
-                    ({ code, output }) => {
-                        handle.output = output;
-                        handle.exit = handle.killed ? { exitCode: code, signal: "SIGTERM" } : { exitCode: code };
-                        exits.settled(id, handle.killed ? undefined : code);
-                    },
-                    () => {
-                        // An aborted runner throws (the kill path); anything else is a spawn failure.
-                        handle.exit = handle.killed ? { signal: "SIGTERM" } : { exitCode: 1 };
-                    },
-                );
-            const handle: Handle = { output: "", exit: undefined, killed: false, limit: request.outputByteLimit ?? undefined, controller, done };
+        track: (id: string, command: TerminalCommand, { limit, killed = false }: TrackedCommand): void => {
+            const done = command.ended.then(({ code, output }) => {
+                handle.output = output;
+                // A signal the agent did not ask for is a command that failed.
+                handle.exit = { ...opt("exitCode", code ?? (handle.killed ? undefined : 1)), ...(handle.killed ? { signal: "SIGTERM" } : {}) };
+                exits.settled(id, handle.killed ? undefined : code);
+            });
+            const handle: Handle = { output: "", exit: undefined, killed, limit, command, done };
             handles.set(id, handle);
-            void done.then(whenAborted(ended, () => stop(handle)));
-            return id;
         },
-        output: (terminalId) => {
-            const handle = handles.get(terminalId);
-            if (handle === undefined) {
-                return undefined;
-            }
-            const { limit, output } = handle;
-            const truncated = limit !== undefined && output.length > limit;
-            return {
-                output: truncated ? output.slice(output.length - limit) : output,
-                truncated,
-                ...(handle.exit !== undefined ? { exitStatus: handle.exit } : {}),
-            };
-        },
-        waitForExit: (terminalId) => {
-            const handle = handles.get(terminalId);
-            return handle?.done.then(() => handle.exit ?? { exitCode: 1 });
-        },
-        exitCode: exits.read,
-        kill: (terminalId) => {
-            const handle = handles.get(terminalId);
-            if (handle === undefined) {
-                return false;
-            }
-            stop(handle);
-            return true;
-        },
-        release: (terminalId) => {
-            const handle = handles.get(terminalId);
-            if (handle !== undefined) {
-                stop(handle);
-                handles.delete(terminalId);
+        // Ends the command of `id` with the turn it belongs to, where that ends before it.
+        endWith: (id: string, ended: AbortSignal): void => {
+            const handle = handles.get(id);
+            if (handle !== undefined && handle.exit === undefined) {
+                void handle.done.then(whenAborted(ended, () => stop(handle)));
             }
         },
-        disposeAll: () => {
-            handles.forEach(stop);
+        exited: exits.settled,
+        // The commands still running, which nobody asks about by their id any more.
+        letGo: (): TerminalCommand[] => {
+            const running = [...handles.values()].flatMap((handle) => (handle.exit === undefined && !handle.killed ? [handle.command] : []));
             handles.clear();
+            return running;
+        },
+        desk: {
+            output: (terminalId: string): TerminalOutputResponse | undefined => {
+                const handle = handles.get(terminalId);
+                if (handle === undefined) {
+                    return undefined;
+                }
+                const { limit, output } = handle;
+                const truncated = limit !== undefined && output.length > limit;
+                return {
+                    output: truncated ? output.slice(output.length - limit) : output,
+                    truncated,
+                    ...(handle.exit !== undefined ? { exitStatus: handle.exit } : {}),
+                };
+            },
+            waitForExit: (terminalId: string): Promise<TerminalExitStatus> | undefined => {
+                const handle = handles.get(terminalId);
+                return handle?.done.then(() => handle.exit ?? { exitCode: 1 });
+            },
+            exitCode: exits.read,
+            kill: (terminalId: string): boolean => {
+                const handle = handles.get(terminalId);
+                if (handle === undefined) {
+                    return false;
+                }
+                stop(handle);
+                return true;
+            },
+            release: (terminalId: string): void => {
+                const handle = handles.get(terminalId);
+                if (handle !== undefined) {
+                    stop(handle);
+                    handles.delete(terminalId);
+                }
+            },
+            disposeAll: (): void => {
+                handles.forEach(stop);
+                handles.clear();
+            },
+        },
+    };
+};
+
+export const terminalId = (n: number): string => `acpterm-${String(n)}`;
+
+/** A terminal's command as a child of the daemon's, which ends with it. */
+export const commandHere = (runner: TerminalRunner, { session, cwd }: TerminalTurn, request: CreateTerminalRequest, prepared: PreparedTerminal): TerminalCommand => {
+    const controller = new AbortController();
+    return {
+        ended: runner.tryRun(session, prepared.command, { cwd: request.cwd ?? cwd, window: "acp", env: prepared.env, signal: controller.signal, direct: true }).then(
+            ({ code, output }) => ({ code, output }),
+            // An aborted runner throws (the kill path); anything else is a spawn failure.
+            () => ({ code: undefined, output: "" }),
+        ),
+        stop: () => controller.abort(),
+    };
+};
+
+export const createAcpTerminals = (runner: TerminalRunner): AcpTerminals => {
+    const book = terminalBook();
+    let made = 0;
+    return {
+        ...book.desk,
+        create: (turn, request, prepared) => {
+            const id = terminalId((made += 1));
+            book.track(id, commandHere(runner, turn, request, prepared), { limit: request.outputByteLimit ?? undefined });
+            book.endWith(id, turn.ended);
+            return id;
         },
     };
 };

@@ -8,7 +8,7 @@ import { opt } from "../../../opt.js";
 import { signalGroup, stopTree } from "../../../workload/process-group.js";
 import type { Workload } from "../../../workload/workload-class.js";
 import type { TurnSpec } from "../../providers/agent-request.js";
-import { appendNote, heldPaths, type HeldRecord, heldRoot, HOLDER_FILES, killIdentity, removeHeld, writeHeldRecord } from "../../../sessions/held-files.js";
+import { appendNote, besideSocket, heldPaths, type HeldRecord, heldRoot, HOLDER_FILES, killIdentity, removeHeld, writeHeldRecord } from "../../../sessions/held-files.js";
 import { type HeldDeps, type HeldFacts, HELD_RUNS, type Takeover } from "./held.js";
 import type { HeldEngine, HeldLines, HeldPast } from "./held-engine.js";
 import { HeldPosition, SETTLE_MS, type ToldSteers } from "./held-position.js";
@@ -423,6 +423,16 @@ export class HeldRun extends HeldPosition<HeldTakeover> {
             deps.logger.warn({ err: error, conversationId: deps.conversationId, run: deps.run }, "held agents: a turn's notes could not be written, so no later daemon goes on with its agent");
             this.abandon();
         });
+    }
+
+    /**
+     * Where a program the turn runs beside its agent is held, by the `name` a note says it under: one whose output the agent
+     * waits for has to outlive the daemon as well. Undefined for an agent that is not held. Its logs and its socket go with
+     * the run's.
+     */
+    async placeBeside(name: string): Promise<{ readonly logs: string; readonly socket: string } | undefined> {
+        await this.begun;
+        return this.record === undefined || this.abandoned ? undefined : { logs: join(this.record.logs, name), socket: besideSocket(this.deps.run, name, this.root) };
     }
 
     // From here on nobody takes this run over, though its agent may work on: a CLI a prune started goes on from a session of

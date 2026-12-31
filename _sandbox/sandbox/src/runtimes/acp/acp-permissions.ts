@@ -36,6 +36,43 @@ export const permissionCommand = (request: RequestPermissionRequest): { readonly
     return program === undefined ? undefined : { program, folder: askCwdOf(input) };
 };
 
+// A command line as the rulebook and the dedupe read it: spacing collapsed, so one call's two spellings match.
+const normalizedProgram = (program: string): string => program.trim().replaceAll(/\s+/g, " ");
+
+/** The commands a permission let through that the agent has not run yet. */
+export interface AdmittedPrograms {
+    readonly add: (program: string, folder: string | undefined) => void;
+    // Whether this one was, which it is once for each time.
+    readonly take: (program: string, folder: string | null | undefined) => boolean;
+}
+
+// The commands a permission let through this phase, each counted once: the agent asks about a call, then runs it through
+// terminal/create, and the rulebook already answered the ask, so the create it announced is not asked about again. In the
+// folder it was asked about alone, `cwd` where either names none: the answer was for that one.
+export const admittedPrograms = (cwd: string): AdmittedPrograms => {
+    const counts = new Map<string, number>();
+    const keyOf = (program: string, folder: string | null | undefined): string => JSON.stringify([normalizedProgram(program), resolve(cwd, folder ?? "")]);
+    return {
+        add: (program: string, folder: string | undefined): void => {
+            const key = keyOf(program, folder);
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+        },
+        take: (program: string, folder: string | null | undefined): boolean => {
+            const key = keyOf(program, folder);
+            const count = counts.get(key) ?? 0;
+            if (count === 0) {
+                return false;
+            }
+            if (count === 1) {
+                counts.delete(key);
+            } else {
+                counts.set(key, count - 1);
+            }
+            return true;
+        },
+    };
+};
+
 // How much of a title the button repeats; the card shows all of it.
 const LABEL_MAX = 80;
 

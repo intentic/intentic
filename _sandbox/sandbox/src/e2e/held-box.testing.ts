@@ -22,12 +22,14 @@ const DAEMON = `for p in $(ls /proc | grep '^[0-9]' | sort -n); do case "$(tr '\
 export interface HeldBox {
     /** What a shell says inside the sandbox. */
     readonly inside: (script: string) => Promise<string>;
+    /** Writes a file inside it, its folder made where there is none. */
+    readonly put: (path: string, content: string) => Promise<unknown>;
     readonly call: <T>(method: string, path: string, body?: unknown) => Promise<T>;
     readonly start: (name: string, turn?: Record<string, unknown>) => Promise<unknown>;
     readonly steer: (name: string, text: string) => Promise<unknown>;
     /** Answers the card a turn has up. */
     readonly answer: (name: string, reply: Record<string, unknown>) => Promise<unknown>;
-    readonly summary: (name: string) => Promise<{ readonly run?: string; readonly status: string; readonly chat?: { readonly offers?: readonly { readonly kind: string; readonly id: string }[] } }>;
+    readonly summary: (name: string) => Promise<{ readonly run?: string; readonly sessionId?: string; readonly status: string; readonly chat?: { readonly offers?: readonly { readonly kind: string; readonly id: string }[] } }>;
     readonly rows: (name: string) => Promise<readonly TranscriptRow[]>;
     /** Every request the model had of a turn, in order. */
     readonly asked: () => Promise<readonly Asked[]>;
@@ -94,6 +96,10 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
     await nextDaemon("");
     return {
         inside,
+        put: async (path, content) => {
+            await inside(`mkdir -p "$(dirname ${path})"`);
+            await container.copyContentToContainer([{ content, target: path }]);
+        },
         call,
         summary,
         asked,
@@ -128,6 +134,21 @@ export const startHeldBox = async (parts: string, scripts: Readonly<Record<strin
         logs: async () => (await promisify(execFile)("docker", ["logs", container.getId()], { maxBuffer: 64 * 1024 * 1024 })).stdout,
         stop: () => container.stop().catch(() => undefined),
     };
+};
+
+/** Has the daemon end by `signal` and another take its place, with `alone` done in between. */
+export const without = async (box: HeldBox, signal: "KILL" | "HUP", alone: () => Promise<void>): Promise<void> => {
+    // The next daemon is stopped as it starts, so the turns are alone for as long as they need.
+    const dying = await box.daemon();
+    await box.inside(`kill -${signal} ${dying}`);
+    const next = await until(async () => {
+        const pid = await box.daemon();
+        return pid === "" || pid === dying ? undefined : pid;
+    }, "the next daemon's process");
+    await box.inside(`kill -STOP ${next}`);
+    await alone();
+    await box.inside(`kill -CONT ${next}`);
+    await box.nextDaemon(dying);
 };
 
 /** Nothing is left of any held turn: no holder, no record, no log. OpenCode's one server is no turn's, and waits for the next. */

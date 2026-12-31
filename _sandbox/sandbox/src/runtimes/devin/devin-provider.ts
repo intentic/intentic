@@ -11,6 +11,7 @@ import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
 import type { AcpConnections } from "../acp/acp-connection.js";
+import { acpHeld } from "../acp/acp-held.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { type DevinAccountDeps, devinAccountDoor } from "./accounts/devin-accounts.js";
 import { type DevinStore, fileDevinStore, liveDevinAccounts, readDevinCredentials, type StoredDevinAccount } from "./accounts/devin-credentials.js";
@@ -160,6 +161,7 @@ const DEVIN_ADAPTER: AgentAdapter<"devin", DevinPlanDeps> = {
         assertAgentExecutionContext(execution);
         return true;
     },
+    held: acpHeld("Devin"),
 };
 
 // What the Devin module reads beyond its adapter: the account door's seams, and the auth root its pack wish is read from.

@@ -14,4 +14,8 @@ export const isAskedAgain = (server: unknown, tool: unknown): boolean => {
     return call !== PASSES_ON && (ASKED_AGAIN.has(String(server)) || ASKED_AGAIN.has(call));
 };
 
+// What a tool server of the daemon's says of a call still with it as its door closes (runtimes/daemon-tools/sdk-door.ts): the
+// turn is over, or the daemon is stopping in order, and then the call is one it went away from.
+export const DOOR_CLOSED = "this turn's tool server is closed";
+
 export const UNKNOWN_OUTCOME = "The sandbox restarted while this call was running, so what it did is not known. Look at what is there before making it again.";

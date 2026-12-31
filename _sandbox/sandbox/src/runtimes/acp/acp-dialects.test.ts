@@ -7,7 +7,7 @@ import type { AgentRequest, ContainerCredential } from "../../agent/providers/ag
 import { opt } from "../../opt.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { fakeAcpConnection } from "./__fixtures__/fake-acp-agent.js";
+import { fakeAcpConnection } from "./__fixtures__/fake-acp-connection.js";
 import { replayedAcpAgentApp } from "./__fixtures__/replayed-acp-agent.js";
 import { createAcpAgent } from "./acp-agent.js";
 import type { AcpConnection } from "./acp-connection.js";
@@ -29,7 +29,7 @@ const request = (prompt: string, sessionId?: string): AgentRequest<ContainerCred
 });
 
 const run = async (connection: AcpConnection, onQuestion?: (event: Extract<AgentEvent, { kind: "question" }>) => void, sessionId?: string): Promise<AgentEvent[]> => {
-    const agent = createAcpAgent({ acquire: async () => connection, drop: () => {} }, { inactivityMs: 10_000, maxTurnMs: 10_000 });
+    const agent = createAcpAgent({ acquire: async () => connection, resumes: async () => false, drop: () => {} }, { inactivityMs: 10_000, maxTurnMs: 10_000 });
     const events: AgentEvent[] = [];
     for await (const event of agent("replayed", { argv: ["replayed"], env: {} }, request("Fixture prompt", sessionId))) {
         events.push(event);

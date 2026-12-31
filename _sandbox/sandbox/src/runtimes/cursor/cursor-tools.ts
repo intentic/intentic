@@ -2,11 +2,11 @@ import type { McpServerConfig as CursorMcpServer, SDKCustomTool, SDKCustomToolRe
 import { z } from "zod";
 import { DOCUMENT_TOOL_NAME, PAGE_TOOL_NAMES } from "../../agent/pages/page-names.js";
 import type { AgentRequest, TurnTools } from "../../agent/providers/agent-request.js";
+import { DOOR_CLOSED } from "../../agent/run/held/asked-again.js";
 import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
 import { JS_TOOL_NAME } from "../../seams/js-tool-names.js";
 import { ASK_TOOL_NAMES } from "../../sessions/vocabulary/question-answers.js";
-import { DOOR_CLOSED } from "../daemon-tools/sdk-door.js";
 import { CallLeft, type CursorToolContext } from "./cursor-host.js";
 import { type CursorOwner, mcpAsk } from "./turn/cursor-approvals.js";
 import { secretMaskedCustomTools } from "./turn/cursor-secrets.js";

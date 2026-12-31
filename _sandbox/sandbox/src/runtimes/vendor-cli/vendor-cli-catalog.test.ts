@@ -1,5 +1,6 @@
 import { methods } from "@agentclientprotocol/sdk/unstable";
-import { fakeAcpAgentApp, fakeAcpConnection } from "../acp/__fixtures__/fake-acp-agent.js";
+import { fakeAcpAgentApp } from "../acp/__fixtures__/fake-acp-agent.js";
+import { fakeAcpConnection } from "../acp/__fixtures__/fake-acp-connection.js";
 import { cliCatalogOf, offeredModels } from "./vendor-cli-catalog.js";
 
 /* A CLI's model list as its own session offers it: every model, each with the reasoning depths it takes. */

@@ -2,10 +2,7 @@ import {
     agent,
     type AgentApp,
     type AgentContext,
-    type AgentCapabilities,
-    client,
     methods,
-    PROTOCOL_VERSION,
     RequestError,
     type PromptResponse,
     type RequestPermissionRequest,
@@ -13,16 +10,13 @@ import {
     type SessionModeState,
     type SessionUpdate,
 } from "@agentclientprotocol/sdk/unstable";
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { opt } from "../../../opt.js";
-import { type AcpDialect, plainReader } from "@intentic/acp-events/dialects";
-import { usageLedger } from "@intentic/acp-events/usage";
-import { type AcpConnection, childStopper, releaseSession } from "../acp-connection.js";
 import type { AcpSessionMeta } from "../acp-spawn.js";
-import { routeSessions, type SessionRouting } from "../acp-routing.js";
 
-/* This fixture uses the ACP SDK in-process without transport. */
+/* The fake agent itself, which nothing of the daemon is part of: a test connects it in-process (fake-acp-connection.ts), or
+ * runs it as a program of its own over stdio. */
 
 // What a test reads back of a session's `_meta`: the scalar switches a launch sends (AcpSessionMeta).
 const SessionMetaSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional();
@@ -49,7 +43,7 @@ const readStatus = (sessionId: string, cwd: string): RequestPermissionRequest =>
 });
 
 // An ELICITATION form the agent asks: a titled single choice (required) and a yes/no.
-const SHIP_FORM = {
+export const SHIP_FORM = {
     type: "object",
     properties: {
         target: { type: "string", title: "Target", oneOf: [{ const: "prod", title: "Production" }, { const: "stage", title: "Staging" }] },
@@ -144,6 +138,10 @@ export const fakeAcpAgentApp = (
         readonly sessionMeta?: (meta: AcpSessionMeta | undefined) => void;
         // Told each session ended by session/delete or session/close, and by which.
         readonly ended?: (sessionId: string, how: "delete" | "close") => void;
+        // Loads a session another process of it opened, as Devin's, Grok Build's and Kimi's agents do.
+        readonly resumes?: true;
+        // Answers a prompt in place of the behaviours below; undefined leaves it to them.
+        readonly prompt?: (text: string, sessionId: string, ctx: AgentContext) => Promise<PromptResponse | undefined>;
     } = {},
 ): AgentApp => {
     let nextSession = 0;
@@ -202,7 +200,7 @@ export const fakeAcpAgentApp = (
     return agent({ name: "fake-acp" })
         .onRequest(methods.agent.initialize, ({ params }) => {
             perCall = params.clientCapabilities?.session?.tokenUsage != null;
-            return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+            return { protocolVersion: 1, agentCapabilities: options.resumes === true ? { loadSession: true, sessionCapabilities: { close: {} } } : { loadSession: false } };
         })
         .onRequest(methods.agent.session.load, () => {
             fail("load");
@@ -211,7 +209,8 @@ export const fakeAcpAgentApp = (
         .onRequest(methods.agent.session.new, ({ params }) => {
             options.sessionMeta?.(SessionMetaSchema.parse(params["_meta"] ?? undefined));
             fail("new");
-            const sessionId = `fake-${(nextSession += 1)}`;
+            // One that another process may load is told apart from that process's own.
+            const sessionId = `fake-${options.resumes === true ? randomUUID() : String((nextSession += 1))}`;
             return { sessionId, configOptions: configOptions(sessionId) ?? null, modes: modeState(sessionId) ?? null };
         })
         .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
@@ -251,6 +250,10 @@ export const fakeAcpAgentApp = (
         .onRequest(methods.agent.session.prompt, async ({ params, client: ctx }) => {
             fail("prompt");
             const text = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
+            const scripted = await options.prompt?.(text, params.sessionId, ctx);
+            if (scripted !== undefined) {
+                return scripted;
+            }
             const push = (update: SessionUpdate): Promise<void> => ctx.notify(methods.client.session.update, { sessionId: params.sessionId, update });
             const metered = text.includes("meter");
             if (metered && perCall) {
@@ -308,73 +311,4 @@ export const fakeAcpAgentApp = (
             });
             return { stopReason: "end_turn", ...(metered && !perCall ? { usage: { totalTokens: 2, inputTokens: 1, outputTokens: 1 } } : {}) };
         });
-};
-
-// A hand-built AcpConnection over the in-process composition, what acp-connection.ts produces from a spawned
-// process, minus the process. Mirrors its per-session turn routing so the adapter under test is the real one.
-export const fakeAcpConnection = (app: AgentApp, capabilities: AgentCapabilities = { loadSession: false }, dialect?: AcpDialect): AcpConnection => {
-    const reader = dialect?.reader() ?? plainReader();
-    const routing: SessionRouting = {
-        turns: new Map(),
-        abandoned: new Set(),
-        models: new Map(),
-        thoughts: new Map(),
-        modes: new Map(),
-        usage: usageLedger(),
-        ...opt("dialect", dialect === undefined ? undefined : { speaks: dialect, reader }),
-    };
-    const { turns, abandoned } = routing;
-    let dead = false;
-    let terminals = 0;
-    const conn = routeSessions(client({ name: "fake-client" }), routing)
-        // terminal/create as the production connection admits it, minus tmux: the rulebook's word, then an id.
-        .onRequest(methods.client.terminal.create, async ({ params }) => {
-            const context = turns.get(params.sessionId)?.terminal;
-            if (context === undefined) {
-                throw new Error("no terminal is available for this session");
-            }
-            await context.admit(params);
-            context.onCreate();
-            return { terminalId: `term-${(terminals += 1)}` };
-        })
-        .connect(app);
-    // The agent answers nothing else before this; what a test sends next is read after it.
-    void conn.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { session: { tokenUsage: {} } } });
-    const connection: AcpConnection = {
-        agent: conn.agent,
-        capabilities,
-        alive: () => !dead,
-        stderrTail: () => "",
-        sessions: new Set<string>(),
-        models: routing.models,
-        thoughts: routing.thoughts,
-        modes: routing.modes,
-        usage: routing.usage,
-        terminalExit: () => undefined,
-        bindTurn: (sessionId, hooks) => {
-            abandoned.delete(sessionId);
-            turns.set(sessionId, hooks);
-            return () => {
-                if (turns.get(sessionId) === hooks) {
-                    turns.delete(sessionId);
-                }
-            };
-        },
-        abandon: (sessionId) => {
-            abandoned.add(sessionId);
-            if (turns.size === 0) {
-                dead = true;
-            }
-        },
-        release: (sessionId) => releaseSession(connection, sessionId, () => {}),
-        letGo: () => {},
-        kill: () => {
-            dead = true;
-        },
-        dialect,
-        reader,
-        stopChildren: (sessionId) => stopChildren(sessionId),
-    };
-    const stopChildren = childStopper(connection, () => {});
-    return connection;
 };

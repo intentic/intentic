@@ -80,6 +80,11 @@ export const terminalExec =
 // Boot plumbing's contract, exempt from the visible-terminal rule: nobody watches, no job session for it.
 export const directExec: ExecInTerminal = (file, args) => execFileAsync(file, [...args]);
 
+const forwardedTo = (env: TerminalRunOptions["env"]): Readonly<Record<string, string>> => ({ UV_THREADPOOL_SIZE: "4", GOMAXPROCS: "4", ...env });
+
+/** What a command run as written (`direct`) has for its environment, for one that is started elsewhere than here (runtimes/acp/acp-held-terminals.ts). */
+export const directRunEnv = (env: TerminalRunOptions["env"]): NodeJS.ProcessEnv => childEnv({ ...process.env, ...forwardedTo(env) });
+
 export const createTerminalRunner = (): TerminalRunner => {
     // allow(daemon-sync-io): a file of the image, looked at once as the daemon is composed
     const visible = existsSync(TMUX_RUN_BIN);
@@ -91,7 +96,7 @@ export const createTerminalRunner = (): TerminalRunner => {
         // Cancelled while it waited its turn: it never starts, so nothing announces a window that would only be killed.
         options.signal?.throwIfAborted();
         options.onStarted?.();
-        const forwarded = { UV_THREADPOOL_SIZE: "4", GOMAXPROCS: "4", ...options.env };
+        const forwarded = forwardedTo(options.env);
         const env = childEnv({ ...process.env, ...forwarded });
         const execOptions = {
             cwd: options.cwd,
