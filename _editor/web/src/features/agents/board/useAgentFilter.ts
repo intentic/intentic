@@ -136,6 +136,12 @@ const useDaemonTier = (typed: Readonly<Ref<string>>, needle: Readonly<Ref<string
     return { remote, sessions, partial, quoteAhead };
 };
 
+/** The conversations no agent carries: a session one of `agents` runs in is that agent's card, and one chat is one result. */
+export const uncarded = (sessions: readonly ChatSession[], agents: readonly Pick<FleetAgent, `sessionId`>[]): readonly ChatSession[] => {
+    const carded = new Set(agents.map((agent) => agent.sessionId));
+    return sessions.filter((session) => !carded.has(session.id));
+};
+
 // `jobLabel`: what an extension's job is called (extensionRuns.useJobLabel), which names the stack its runs are drawn as.
 export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     const { fleet, archived, archiveLoading, agentById } = useAgents();
@@ -266,8 +272,7 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         if (!active.value || sessions.value.length === 0) {
             return [];
         }
-        const carded = new Set([...fleet.value, ...archived.value].map((agent) => agent.sessionId));
-        return sessions.value.filter((session) => !carded.has(session.id));
+        return uncarded(sessions.value, [...fleet.value, ...archived.value]);
     });
 
     // Taken off by a press elsewhere, which goes on to what the filter was hiding: the board is whole on its next line.

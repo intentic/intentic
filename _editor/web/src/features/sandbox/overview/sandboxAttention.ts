@@ -272,6 +272,9 @@ export function useSandboxAttention() {
         return { mark: ready.icon, tone: ready.tone, tooltip: ready.message };
     });
 
+    // Read at all yet: until then an empty list says nothing.
+    const known = computed(() => isGuest.value || query.data.value !== undefined);
+
     // No `items`: a surface reading the undivided list is the old heading bug again.
-    return { needs, notes, badge };
+    return { needs, notes, badge, known };
 }

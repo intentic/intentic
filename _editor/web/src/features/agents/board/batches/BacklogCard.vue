@@ -8,7 +8,9 @@ import { Picker, SegmentedControl, ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
+import { here, page } from "../../../../lib/routes/links";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { leftOf, paceOf, standingOf } from "../../../../models/fleet/batches/backlogStanding";
 import { DRAFTS_AT_REST, DRAFTS_STEP, itemDraft } from "../../../../models/fleet/batches/upcoming";
@@ -19,7 +21,7 @@ import BacklogEnd from "./BacklogEnd.vue";
 import BatchHead from "./BatchHead.vue";
 import DraftList from "./DraftList.vue";
 
-const { backlog, row = false, fit = `full`, now } = defineProps<{ backlog: BacklogSummary; row?: boolean; fit?: CardFit; now: number }>();
+const { backlog, row = false, fit = `full`, now, alone = false } = defineProps<{ backlog: BacklogSummary; row?: boolean; fit?: CardFit; now: number; alone?: boolean }>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
 
 const t = useT();
@@ -28,8 +30,11 @@ const sets = computed(() => can(`backlogs.pace`));
 
 const standing = computed(() => standingOf(backlog, sandboxNow(now)));
 const { standingWords } = useStandingWords();
-const opened = ref(false);
+// Alone on a page of its own (native/BoardCardScreen.vue) it stands open.
+const opened = ref(alone);
 const whole = computed(() => fit === `full` || fit === `compact`);
+// On a page of its own its chat is another page, so what leads there is a link; on the board the chat opens beside it.
+const chat = computed(() => (alone && backlog.conversationId !== undefined ? here(page.agent(backlog.conversationId)) : undefined));
 
 const left = computed(() => leftOf(backlog));
 
@@ -96,6 +101,7 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
             :folds="row && whole"
             :fit="fit"
             :links="!(row && whole) && backlog.conversationId !== undefined"
+            :to="chat"
             @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
         />
         <div v-if="whole && (!row || opened)" class="flex min-w-0 flex-col gap-2.5" :class="row ? `px-3 pb-3 pt-1 pl-10` : `pl-7`">
@@ -112,7 +118,8 @@ const source = computed({ get: () => backlog.group ?? EVERY, set: (next) => void
                 <Picker v-if="backlog.groups.length > 1" v-model="source" :options="sources" variant="ghost" :aria-label="t(`agents.batches.source`)" class="min-w-0 max-w-full" />
                 <BacklogEnd v-if="backlog.pace.kind !== `off`" :backlog="backlog" @set="(pace) => set(pace)" />
             </div>
-            <button v-if="row && backlog.conversationId !== undefined" type="button" :class="ui.textButton({ size: `xs` })" @click="emit(`open`, backlog.conversationId)">
+            <RouterLink v-if="row && chat !== undefined" :to="chat" :class="ui.textButton({ size: `xs` })">{{ t(`agents.batches.lastBatch`) }}</RouterLink>
+            <button v-else-if="row && backlog.conversationId !== undefined" type="button" :class="ui.textButton({ size: `xs` })" @click="emit(`open`, backlog.conversationId)">
                 {{ t(`agents.batches.lastBatch`) }}
             </button>
         </div>

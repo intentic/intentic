@@ -56,7 +56,13 @@ struct Held {
     /// words wait there with it. Absent until the board or the archive said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     started: Option<bool>,
+    /// Why the sandbox would not take a message that came back into them, until they are changed here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused: Option<String>,
 }
+
+/// What each composer shows: its words, and why they came back.
+type Boxes = BTreeMap<Option<String>, (DraftWords, Option<String>)>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Synced {
@@ -146,6 +152,7 @@ impl Held {
             pending: false,
             tried: Vec::new(),
             started: None,
+            refused: None,
         }
     }
 
@@ -206,12 +213,12 @@ impl Kept {
     }
 
     /// What every composer shows, the New agent box under no conversation.
-    fn boxes(&self) -> BTreeMap<Option<String>, DraftWords> {
+    fn boxes(&self) -> Boxes {
         self.drafts
             .iter()
             .map(|(id, held)| {
                 let agent = (self.new.as_ref() != Some(id)).then(|| id.clone());
-                (agent, DraftWords::from(&held.words))
+                (agent, (DraftWords::from(&held.words), held.refused.clone()))
             })
             .collect()
     }
@@ -265,11 +272,43 @@ impl Kept {
                 words,
                 since,
                 pending: true,
+                // An edit made before the box was told of the words that came back is no answer to why they did.
+                refused: held.refused.filter(|_| was != &before),
                 ..held
             };
             self.put(&id, next);
         }
         after
+    }
+
+    /// `back`, a message of `id`'s that did not go, comes back ahead of what its composer holds. `refused`: why the
+    /// sandbox would not take it. `fresh`: it was to open the conversation.
+    fn come_back(
+        &mut self,
+        id: &str,
+        back: DraftWords,
+        refused: Option<String>,
+        fresh: bool,
+        at: Millis,
+    ) {
+        let mut held = self.drafts.get(id).cloned().unwrap_or_default();
+        if !holds(&held.words) {
+            held.since = at;
+        }
+        held.words.text = joined_text(&back.text, &held.words.text);
+        let mut files = back.attachments;
+        for file in std::mem::take(&mut held.words.attachments) {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+        held.words.attachments = files;
+        held.pending = true;
+        held.refused = refused.or(held.refused);
+        if fresh {
+            held.started = Some(false);
+        }
+        self.put(id, held);
     }
 
     /// The sandbox's own list of the drafts.
@@ -411,7 +450,7 @@ impl Kept {
     /// The New agent box's words went as the first message of the conversation this names, if they were a draft.
     fn sent_new(&mut self, at: Millis) -> Option<String> {
         let id = self.new.clone()?;
-        let was = self.boxes().remove(&None)?;
+        let (was, _) = self.boxes().remove(&None)?;
         self.edit(None, &was, DraftWords::default(), at);
         self.new = None;
         Some(id)
@@ -551,15 +590,32 @@ impl Client {
         for agent in before.keys() {
             after.entry(agent.clone()).or_default();
         }
-        for (agent, words) in after {
-            if before.get(&agent) != Some(&words) {
+        for (agent, shown) in after {
+            if before.get(&agent) != Some(&shown) {
+                let (words, refused) = shown;
                 self.emit(Event::Draft {
                     sandbox: sandbox.to_owned(),
                     agent,
                     words,
+                    refused,
                 });
             }
         }
+    }
+
+    /// Words of `agent`'s that did not go are its composer's again ([`Kept::come_back`]).
+    pub(super) fn words_back(
+        &'static self,
+        sandbox: &str,
+        agent: &str,
+        back: DraftWords,
+        refused: Option<String>,
+        fresh: bool,
+    ) {
+        self.hear_drafts(sandbox, |_, kept| {
+            kept.come_back(agent, back, refused, fresh, now());
+        });
+        self.write_drafts(sandbox, false);
     }
 
     pub(super) async fn keep_draft(
@@ -572,13 +628,16 @@ impl Client {
             return;
         };
         let held = self.change_drafts(&sandbox, |_, kept| {
-            kept.edit(agent.clone(), &was, words.clone(), now())
+            let held = kept.edit(agent.clone(), &was, words.clone(), now());
+            let refused = kept.of(agent.as_deref());
+            (held, refused.and_then(|draft| draft.refused.clone()))
         });
-        if let Some(words) = held.filter(|held| held != &words) {
+        if let Some((words, refused)) = held.filter(|(held, _)| held != &words) {
             self.emit(Event::Draft {
                 sandbox: sandbox.clone(),
                 agent,
                 words,
+                refused,
             });
         }
         self.write_drafts(&sandbox, false);
@@ -605,13 +664,13 @@ impl Client {
         let words = sandbox
             .and_then(|sandbox| {
                 self.change_drafts(&sandbox, |_, kept| {
-                    kept.of(agent).map(|held| DraftWords::from(&held.words))
+                    let held = kept.of(agent)?;
+                    Some((DraftWords::from(&held.words), held.refused.clone()))
                 })
             })
             .flatten();
-        Outcome::Draft {
-            words: words.unwrap_or_default(),
-        }
+        let (words, refused) = words.unwrap_or_default();
+        Outcome::Draft { words, refused }
     }
 
     /// The conversation a first message opens: the one its words were a draft for, so the draft another device shows

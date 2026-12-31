@@ -19,7 +19,7 @@ import java.util.Date
 /**
  * "I'm leaving", from the board's moon (redesign area 3b): the web's panel (`BoardAway.vue`) as a phone sheet. One
  * sentence, then who answers what while you are gone, drawn ([AwayFigure]) before anyone presses it, since it decides
- * things in the owner's name; once left, since when. All settings opens the switch and the minutes agents otherwise wait where they are kept
+ * things in the owner's name, over the way to where that is decided; once left, since when. All settings opens the switch and the minutes agents otherwise wait where they are kept
  * (the web's Sandbox ▸ Agent ▸ Finishing): the panel's own are not drawn here. The shell keeps one and [prepare]s it
  * while the app is idle.
  */
@@ -72,7 +72,17 @@ class AwaySheet(private val activity: Activity, private val place: (path: String
     private fun build() {
         if (built) return
         built = true
-        val words = ui.column(ui.spaced(heading), ui.spaced(since, top = 2), ui.spaced(figure, top = 20), ui.spaced(refusal, top = 12)).apply {
+        val rules = activity.getString(R.string.sandbox_agent_proceed_change_in_guardrails)
+        val guardrails = ui.button(rules, Ui.Tier.QUIET) {
+            sheet.dismiss()
+            place(GUARDRAILS, rules)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = ui.dp(4)
+            }
+        }
+        val words = ui.column(ui.spaced(heading), ui.spaced(since, top = 2), ui.spaced(figure, top = 20), guardrails, ui.spaced(refusal, top = 12)).apply {
             setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(12))
         }
         val title = activity.getString(R.string.agents_board_away_all_settings)
@@ -118,5 +128,6 @@ class AwaySheet(private val activity: Activity, private val place: (path: String
     private companion object {
         // The legacy route of the setting's group (`page.sandboxSettings("agent", {section: "finishing"})` and its hash).
         const val SETTINGS = "/sandbox/agent?section=finishing#setting-agent-when-away"
+        const val GUARDRAILS = "/sandbox/guardrails"
     }
 }

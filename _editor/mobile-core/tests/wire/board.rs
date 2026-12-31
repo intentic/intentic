@@ -149,8 +149,8 @@ fn the_check_reaches_nested_rows() {
 fn acting_on_agents() {
     use intentic_mobile::wire::act::{
         self, AgentAutoApprove, AgentIds, AgentLand, AgentReact, AgentRename, AgentSearchResult,
-        AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved, AutoApproved,
-        FamilyStopped, LandResult, StopAnswer,
+        AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved, AgentsRemoved,
+        AutoApproved, FamilyStopped, LandResult, StopAnswer,
     };
     let mut samples = Samples::load("board-acts.json");
     samples.checked::<AgentIds>("AgentIdsSchema");
@@ -160,6 +160,7 @@ fn acting_on_agents() {
             .iter()
             .any(|(_, answer)| answer.moved.is_empty() && !answer.failed.is_empty())
     );
+    samples.checked::<AgentsRemoved>("AgentsRemovedSchema");
     let restored = samples.checked::<AgentsMoved>("AgentsMovedSchema");
     assert_eq!(restored[0].1.moved.len(), 1);
     samples.checked::<AgentRename>("AgentRenameSchema");
@@ -195,6 +196,7 @@ fn acting_on_agents() {
     for route in [
         act::ARCHIVE,
         act::UNARCHIVE,
+        act::PURGE,
         act::RENAME,
         act::LAND,
         act::REACT,

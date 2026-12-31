@@ -15,6 +15,7 @@ import dev.intentic.app.board.AgeText
 import dev.intentic.app.board.CardWords
 import dev.intentic.app.board.RingView
 import dev.intentic.app.board.ageOf
+import dev.intentic.app.board.titled
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
@@ -83,7 +84,7 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
     private fun chat(ui: Ui, card: BoardCard, named: String, age: String, onClick: () -> Unit): View {
         val here = card.id == current
         val ring = RingView(activity, RING).apply { show(card.ring, quiet = card.archived, children = 0) }
-        val title = ui.text(named, if (here) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, if (here) R.color.link else R.color.content).apply {
+        val title = ui.text(card.short?.let(ui::titled) ?: named, if (here) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, if (here) R.color.link else R.color.content).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }

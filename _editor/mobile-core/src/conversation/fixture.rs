@@ -184,6 +184,7 @@ impl Stream {
                         patches.push(TranscriptPatch::Text {
                             index: row,
                             text: self.prose[at..end].iter().collect(),
+                            at: None,
                         });
                         self.phase = Phase::Writing { row, at: end };
                         self.next = self.next.saturating_add(self.spec.every_ms);

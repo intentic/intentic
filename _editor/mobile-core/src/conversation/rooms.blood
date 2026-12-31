@@ -127,17 +127,7 @@ pub fn Rooms.started(r: Rooms, agent: str, run: str) {
 /// Tells each conversation its agent's run as the board now sees it.
 pub fn Rooms.follow_board(r: Rooms, agents: [mobile.wire.AgentSummary]) {
     let all: [Room] = r.open.view_linear()
-    for i in 0..all.len() {
-        for agent in agents {
-            if agent.id != all[i].agent { continue }
-            if sound(all[i]) {
-                let queued: Vec<str> = []
-                if agent.queue is .Some(queue) { for message in queue.items { queued.push(message.id.clone()) } }
-                std.sync.Shared.with_mutex(all[i].rows) { mut held => held.queue_holds(queued) }
-            }
-            if agent.run != all[i].run_wanted() { all[i].runs(agent.run) }
-        }
-    }
+    for i in 0..all.len() { for agent in agents { if agent.id == all[i].agent && agent.run != all[i].run_wanted() { all[i].runs(agent.run) } } }
 }
 
 priv fn Room.run_wanted(room: Room) -> Option<str> { std.sync.Shared.with_mutex(room.wanted) { mut wanted => wanted.run.clone() } }

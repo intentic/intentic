@@ -52,6 +52,9 @@ shared.active
 shared.finished
 agents.agentStatus.untitledAgent
 agents.agentsView.noAgentsWorkingStart
+agents.firstAgentSlot.title
+agents.firstAgentSlot.line
+agents.firstAgentSlot.writeYourOwn
 sandbox.useSandboxLiveness.noSandboxSelected
 sandbox.sandboxSwitcher.sandboxes
 sandbox.sandboxSwitcher.asleepShort
@@ -88,8 +91,12 @@ chat.chatQuestionCard.submit
 ui.action.done
 chat.chatMessageView.notNow
 chat.chatMessageView.openTerminal
+chat.chatMessageView.openBrowser
+chat.chatMessageView.openSetup
+chat.chatMessageView.paymentOwnerOnly
+chat.cardOffer.ownerOnly
+chat.words.cantHelpNow
 views.vocabulary.accept
-auth.desktopAuth.openInBrowser
 
 # The web's screens, in the shared WebView.
 shared.workspace
@@ -120,6 +127,7 @@ agents.agentStatus.noAccess
 agents.agentStatus.signedOut
 agents.agentStatus.keyRefused
 agents.agentStatus.providerDown
+agents.agentStatus.noInternet
 agents.agentStatus.modelUnavailable
 agents.agentStatus.settingsRefused
 agents.agentStatus.contextFull
@@ -139,6 +147,7 @@ agents.agentStatus.seeWhatItNeeds
 agents.agentStatus.seeRequest
 agents.words.setUp
 agents.agentCard.skip
+agents.agentCard.archiveCancelsScheduled
 agents.agentStatus.couldntLandChip
 agents.agentStatus.couldntLand
 agents.agentActions.landCouldntReach
@@ -158,12 +167,74 @@ chat.chatHeld.sendsAfter
 chat.chatHeld.sendsAfterTurn
 chat.sendLater.anotherAgent
 chat.chatQueue.sendNow
+chat.chatHeld.sendsIn
+chat.chatHeld.sendsAtClock
+chat.chatHeld.waitsForGone
+chat.chatHeld.continuesShortly
+chat.chatHeld.continuesIn
+chat.chatHeld.continuesAtClock
+chat.chatHeld.continueNow
+chat.chatHeld.change
+chat.chatHeld.takeBack
+chat.chatHeld.notSent
+chat.chatHeld.stopped
+chat.chatHeld.refused
+chat.chatHeld.memoryLow
+chat.chatHeld.trialRefused
+chat.chatHeld.sendAnyway
+chat.chatHeld.sendAt
+agents.words.sendAgain
+chat.chatQueue.goesWhenFree
+chat.chatQueue.goesAfterTurn
+chat.chatQueue.goesAfterAnswer
+chat.chatQueue.goesWithHeldTurn
+chat.chatQueue.continuation
+chat.chatQueue.fromSandbox
+chat.chatQueue.fromAgent
+chat.chatQueue.editLabel
+chat.chatQueue.removeLabel
+chat.turnClient.queueChangedElsewhere
+chat.turnClient.queueGone
+chat.sendLater.reschedule
+chat.turnBreak.goesAt
+chat.turnBreak.goesSoon
+chat.turnBreak.goesWhenOnline
+chat.turnBreak.goesWhenRoom
+chat.turnBreak.movingNowAnother
+chat.turnBreak.allowanceBack
+chat.turnBreak.resetUnknown
+chat.chatContinueStrip.tryNow
+chat.chatContinueStrip.otherWaysOn
+chat.chatContinueStrip.otherAccounts
+chat.chatContinueStrip.otherModelTitle
+chat.composerIntent.continueAt
+chat.turnBreak.limitEnding
+chat.sendLater.sendsWhen
+chat.sendLater.landsByItself
+chat.sendLater.waitsForYou
+chat.sendLater.inWorkspace
+chat.nextMessage.title
+chat.nextMessage.carryNote
+chat.nextMessage.trimNote
+chat.nextMessage.summaryNote
+chat.nextMessage.recentNote
+chat.handoffChoice.carry
+chat.handoffChoice.trim
+chat.handoffChoice.summary
+chat.chatAccountPanel.isntConnectedInSandbox
+chat.sendAvailability.spentTitle
+chat.sendAvailability.adminTitle
+chat.sendAvailability.verifyTitle
+chat.sendAvailability.waitTitle
+chat.sendAvailability.planTitle
+chat.chatPaneNotices.privacySafety
 agents.agentCard.sends
 agents.words.new
 chat.failure.access
 chat.failure.signedOut
 chat.failure.key
 chat.failure.outage
+chat.failure.offline
 chat.failure.model
 chat.failure.settings
 chat.failure.contextFull
@@ -196,6 +267,7 @@ agents.words.landNow
 ui.action.rename
 agents.agentReactions.addReaction
 agents.agentSessionMenu.copyName
+agents.freshSession.startsAfterTurn
 agents.cardMenu.stopAll
 agents.cardMenu.stopAllHint
 agents.words.stopWatching
@@ -233,7 +305,21 @@ ui.action.clear
 agents.agentsView.everyone
 agents.agentsView.mine
 agents.agentsView.whoseSessions
+agents.agentsView.noAgentMentions
+agents.agentsView.thoseExactCapitals
+agents.agentsView.ignoreCase
+ui.searchBar.aa
+ui.searchBar.matchCase
 agents.agentsView.openArchive
+agents.agentsView.deleteAll
+agents.agentsView.deleteAllArchivedAgents
+agents.agentsView.deleteEveryArchivedAgent
+agents.agentsView.archivedWillBeDeleted
+agents.agentsView.archivedOthers
+agents.agentsView.workTheyAlreadyLanded
+agents.agentsView.deleteAgents
+agents.useAgentsArchive.deletedCount
+agents.useAgentsArchive.couldntDeleteArchive
 shared.archived
 agents.agentsView.archiveEveryFinishedAgent
 ui.action.close
@@ -277,6 +363,8 @@ agents.agentStatus.seeWhatBlocked
 views.vocabulary.landWhileAgentWorking
 views.vocabulary.agentStillWritingLanding
 views.vocabulary.landAnyway
+views.vocabulary.requestLand
+views.vocabulary.landRequested
 agents.agentSessionMenu.tryLandAgain
 agents.agentSessionMenu.landsIfConflictsGone
 agents.agentSessionMenu.proceedWithoutAsking
@@ -305,6 +393,7 @@ chat.chatLeftOpen.done
 chat.chatLeftOpen.doneGoOn
 chat.chatLeftOpen.youDoIt
 chat.chatLeftOpen.doIt
+chat.chatLeftOpen.doAt
 chat.chatLeftOpen.doAll
 chat.chatLeftOpen.skip
 chat.chatLeftOpen.skipAll
@@ -335,6 +424,8 @@ chat.chatMessageView.allowOnceHint
 chat.chatMessageView.allowEverything
 chat.chatMessageView.allowEverythingHint
 chat.chatMessageView.allowMore
+chat.chatChildAgentAsk.changeRun
+chat.chatChildAgentAsk.modelAccountEffort
 chat.chatPaneNotices.archived
 chat.chatPaneNotices.archivedDetail
 chat.chatLandStrip.files
@@ -342,8 +433,10 @@ shared.review
 chat.wayOut.workspace
 chat.wayOut.workspaceRepeated
 chat.wayOut.repeated
+chat.wayOut.runner
 chat.wayOut.newConversation
 chat.wayOut.tryAgain
+chat.chatPlacementMenu.moveHere
 chat.turnBreak.limitStatusKept
 chat.turnBreak.limitStatusRefused
 chat.turnBreak.outageStatus
@@ -353,12 +446,22 @@ chat.turnBreak.flaggedStatus
 chat.turnBreak.flaggedStatusKept
 ui.action.continue
 chat.chatLeftRunning.title
-chat.chatJobsReadout.running
 chat.chatLeftRunning.leftForYou
 chat.chatLeftRunning.stuckAtPrompt
 chat.chatLeftRunning.running
 chat.chatLeftRunning.atPrompt
+chat.chatLeftRunning.stopping
+chat.chatLeftRunning.servedOn
+chat.chatLeftRunning.servedNowhere
+chat.chatLeftRunning.wakesOnExit
+chat.chatLeftRunning.watchLine
+chat.chatLeftRunning.timeLine
+chat.chatLeftRunning.openInPreview
 chat.chatLeftRunning.stopFailed
+chat.chatShipStrip.commit
+chat.chatSubagentBar.backTo
+chat.chatSubagentBar.write
+chat.seal.asks.asks
 chat.chatPane.editingMessage
 chat.chatPane.belowReplacedSend
 chat.chatPane.replacedSend
@@ -367,6 +470,9 @@ chat.words.editMessage
 chat.chatForkCut.askDifferently
 chat.chatForkCut.fork
 chat.chatForkCut.newChatOwnCopy
+chat.chatForkCut.forkChatOnly
+chat.chatForkCut.openFork
+chat.chatForkCut.untitledFork
 chat.chatForkCut.newChatFilesThey
 chat.chatForkCut.rewindChat
 chat.chatForkCut.goBackHere
@@ -383,6 +489,13 @@ chat.readAloud.stop
 chat.readAloud.reading
 chat.readAloud.failed
 chat.chatPaneTurns.couldntOpen
+chat.chatForkLine.sourceChat
+chat.chatForkLine.chatNoLongerHere
+agents.freshSession.lineOf
+agents.freshSession.lineKind.review
+agents.freshSession.lineKind.test
+agents.freshSession.lineKind.ask
+agents.freshSession.originGone
 ui.action.tryAgain
 workspace.derivedTextView.copyText
 ui.status.loading
@@ -413,6 +526,7 @@ chat.composerIntent.refusalUploadFailed
 chat.chatMessageView.waitingToSend
 chat.composerVoice.failed
 shared.model
+shared.harness
 chat.modelPicker.searchModels
 chat.modelPicker.noModelsMatch
 chat.modelPicker.loadingModels
@@ -432,6 +546,8 @@ chat.effortScale.medium
 chat.effortScale.high
 chat.effortMeter.reasoningEffort2
 chat.pickerRunSettings.defaultEffort
+chat.pickerRunSettings.extendedThinking
+chat.pickerRunSettings.fastSpeed
 chat.words.whereRuns
 shared.thisSandbox
 chat.chatPlacementMenu.runnerOffline
@@ -458,16 +574,18 @@ chat.seal.who
 chat.seal.sharedHint
 chat.seal.privateHint
 chat.sendLater.title
-chat.sendLater.sendAt
 chat.sendLater.tomorrow
+chat.sendLater.today
+chat.sendLater.reset
+chat.sendLater.before
+chat.sendLater.after
+chat.sendLater.allowance
 chat.sendLater.passed
 chat.sendLater.outOfRange
 chat.sendLater.pickTime
 chat.sendLater.afterAgent
 chat.sendLater.afterAgentNote
 chat.sendLater.noAgents
-chat.sendLater.landsByItself
-chat.sendLater.waitsForYou
 chat.sendLater.caretNote
 chat.chatCommandPopover.commands
 chat.slashCommands.help
@@ -476,6 +594,17 @@ chat.slashCommands.effort
 chat.slashCommands.status
 chat.slashCommands.clear
 chat.slashCommands.stop
+chat.slashCommands.usage
+chat.slashCommands.context
+chat.slashCommands.todos
+chat.slashCommands.rename
+chat.slashCommands.copy
+chat.slashCommands.config
+chat.slashCommands.hint.rename
+chat.slashCommands.renameUsage
+chat.slashCommands.renamed
+chat.slashCommands.nothingToCopy
+chat.slashCommands.copied
 chat.slashCommands.hint.model
 chat.slashCommands.hint.effort
 chat.slashCommands.title.status
@@ -581,11 +710,21 @@ shell.desktopSignal.finished
 chat.composerVoice.dictateNewAgent
 # The New agent sheet: a fork's own first message, the way to a first model, and the computers a sandbox can run it on.
 chat.chatForkLine.forked
+chat.chatTurnStatus.preparing
+chat.chatTurnStatus.notSentYet
+chat.chatTurnStatus.thinking
+chat.chatTurnStatus.waitingOnSubagents
+chat.chatTurnStatus.providerAtCapacity
+chat.chatTurnStatus.providerRateLimiting
+chat.chatTurnStatus.providerNotResponding
+chat.chatTurnStatus.retryingAt
+chat.chatTurnStatus.retryingAttempt
 ui.action.remove
 chat.words.connectAModel
 sandbox.sandboxOverview.runsOn
 
 # Redesign area 3b (shell): the board's moon and its sheet, More's Devices count.
+sandbox.agentProceed.changeInGuardrails
 agents.boardAway.leave
 agents.boardAway.left
 agents.boardAway.lit
@@ -617,6 +756,7 @@ phoneRules.page.yours
 # The frame around a web screen: a page still loading, or one that did not (web/WebCover.kt).
 sandbox.wait.late
 sandbox.diagnosis.offlineTitle
+sandbox.diagnosis.stuckTitle
 sandbox.diagnosis.platformDownTitle
 ui.await.couldntLoad
 
@@ -650,14 +790,23 @@ ui.action.reconnect
 chat.modelPicker.searchAllProviders
 chat.modelPicker.showOlder
 chat.modelPicker.connectMore
+chat.modelPickerState.useCustomModelId
 chat.pickerAccounts.autoPicked
 chat.pickerAccounts.notOnPlanNote
 chat.pickerAccounts.apiKey
 chat.pickerAccounts.billedPerToken
 
+# What stands under a lane's own order, and the board's cards that are no agent's, whose words are the page's (board/PagedCard.kt).
+agents.activeGroups.next
+agents.activeGroups.routines
+agents.asks.pressFailed
+
 # Words kept and not sent: the composer's Draft, and the board's drafts.
 agents.activeGroups.drafts
 common.matchLine.draft
+common.matchLine.you
+common.matchLine.agent
+common.matchLine.more
 
 # The plain words a hands-off sandbox says in place of git's (state/Vocabulary.kt, the web's `maker` column); the few it
 # shares with other surfaces stand with those, above.
@@ -667,6 +816,8 @@ views.plain.untitledConversation
 views.plain.laneActiveEmpty
 views.vocabulary.accepting
 views.vocabulary.accepted
+views.vocabulary.askToAccept
+views.vocabulary.askedToAccept
 views.vocabulary.readyToAccept
 views.vocabulary.couldntAccept
 views.vocabulary.acceptWhileAssistantStill
@@ -723,6 +874,10 @@ chat.chatCapacityRail.lastReadAge
 chat.drafts.keep
 chat.drafts.kept
 chat.drafts.discarded
+chat.fleetAdvice.statusPlain
+chat.fleetAdvice.startThere
+chat.fleetAdvice.movedPlain
+chat.fleetAdvice.keepHere
 shell.mobileMenu.pinSandbox
 shell.mobileMenu.shortcutName
 shell.mobileMenu.pinFailed
@@ -755,3 +910,32 @@ recoveryKeys.scanAgain
 recoveryKeys.none
 recoveryKeys.noneHow
 recoveryKeys.unreadable
+
+# An agent's alert over the app's own screens (shell/AlertDesk.kt).
+alerts.card.left
+alerts.missed.title
+
+# The app's own frame around its screens, beside what the page words for it (shell/PageShell.kt).
+shared.hereNow
+phoneRules.door.yours
+home.title
+calls.open
+calls.hangUp
+sandbox.sandboxSwitcher.asleepComputerOff
+
+# Why an assistant's work has not reached the workspace (conversation/AskDock.kt).
+home.heldYourEdits
+home.heldConflict
+home.heldNextTurn
+home.heldForMaintainer
+
+# What is wrong with the backups a computer keeps of the sandbox, before the page has worded it (shell/MoreView.kt).
+sandbox.deviceBackups.trouble.damaged
+sandbox.deviceBackups.trouble.damagedOutside
+sandbox.deviceBackups.trouble.restoreFailed
+sandbox.deviceBackups.trouble.noWorkspace
+sandbox.deviceBackups.trouble.partial
+sandbox.deviceBackups.trouble.smaller
+sandbox.deviceBackups.trouble.old
+sandbox.deviceBackups.trouble.outsideOld
+sandbox.deviceBackups.trouble.outsideNone

@@ -1,0 +1,220 @@
+/// The messages that wait at a conversation's foot, and the presses on them: nothing a person wrote is lost to either.
+namespace mobile
+
+fn Stage.foot(s: Stage, agent: str) -> Vec<mobile.bridge.WaitingWords> needs { std.sys.Clock, Process } {
+    if s.call(.Waiting { agent: agent.clone() }) is .Waiting { waiting: shown } { shown.clone() } else { [] }
+}
+
+/// What reads as waiting to be sent, at the foot of `agent`.
+fn Stage.unsent(s: Stage, agent: str) -> Vec<str> needs { std.sys.Clock, Process } {
+    let texts: Vec<str> = []
+    for group in s.foot(agent) { if group.why == .Unsent { for one in group.messages { texts.push(one.text.clone()) } } }
+    texts
+}
+
+/// `cnv_1` with these messages of a person's in its queue, held as `paused` says.
+priv fn holding(paused: mobile.wire.QueuePause, ids: Vec<str>) -> mobile.wire.AgentSummary {
+    let card = mobile.board.agent("cnv_1", "error")
+    card.queue = .Some(mobile.wire.ConversationQueue {
+        items: [mobile.wire.QueuedMessage { id: id.clone(), text: "words of $id", voice: "person", queued_at: mobile.wire.Millis { at: 1 }, revision: 3, attachments: .Some(["uploads/a.png"]) } for id in ids]
+        revision: 3
+        paused: .Some(paused.clone())
+    })
+    card
+}
+
+priv fn Stage.box(s: Stage, agent: str) -> (mobile.bridge.DraftWords, Option<str>) needs { std.sys.Clock, Process } {
+    if s.call(.Draft { agent: .Some(agent.clone()) }) is .Draft { words, refused } { (words.clone(), refused.clone()) } else { (words_of("no answer"), .None) }
+}
+
+priv fn words_of(text: str) -> mobile.bridge.DraftWords { mobile.bridge.DraftWords { text: text.clone(), attachments: [] } }
+
+test "a message refused after the sandbox was away is the composer's again, with the reason" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("POST", "/sbx_1/agent", .Gone)
+            assert s.call(saying(.Some("cnv_1"), "Ship it")) == .Sent { agent: "cnv_1", queued: true }
+            // Typed since, into the empty box.
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: words_of(""), words: words_of("And the docs") }) == .Done
+            s.fake.on("POST", "/sbx_1/agent", refusal(400, r#"{"code":"BAD_REQUEST","message":"no such model"}"#))
+            s.fake.push("/sbx_1/events", HEARTBEAT)
+            let told = s.until("the words back") { event => event is .Draft { agent: .Some(agent), refused: .Some(_), .. } && agent == "cnv_1" }
+            let both = words_of("Ship it\n\nAnd the docs")
+            assert told is .Draft { words, refused: .Some(why), .. } && words == both && why.contains("no such model")
+            assert s.foot("cnv_1") == []
+            // The reason stands until the words are changed.
+            assert s.box("cnv_1").1 is .Some(_)
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: both, words: words_of("") }) == .Done
+            assert s.box("cnv_1") == (words_of(""), .None)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a first message refused later is a draft of its own" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [])
+            s.fake.on("POST", "/sbx_1/agent", .Gone)
+            let agent: str = if s.call(saying(.None, "Profile the export")) is .Sent { agent, queued: true } { agent.clone() } else { "" }
+            assert s.unsent(agent) == ["Profile the export"]
+            s.fake.on("POST", "/sbx_1/agent", refusal(403, r#"{"code":"FORBIDDEN","message":"not yours to start"}"#))
+            s.fake.push("/sbx_1/events", HEARTBEAT)
+            let _ = s.until("its draft beside the board") { event => event is .Drafts { fresh, .. } && fresh.any({ draft => draft.agent == agent && draft.words.text == "Profile the export" }) }
+            assert s.box(agent).1 is .Some(_)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "an unsent message taken back is the composer's and never goes" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("POST", "/sbx_1/agent", .Gone)
+            let _ = s.call(saying(.Some("cnv_1"), "Never mind"))
+            let id = s.foot("cnv_1")[0].messages[0].id.clone()
+            assert s.call(.TakeBack { agent: "cnv_1", id }) == .TakenBack { unopened: false }
+            assert s.box("cnv_1") == (words_of("Never mind"), .None)
+            // A try already out when it was taken back still arrives.
+            let _ = s.during(100 * MILLI)
+            let tried = s.fake.asked("/sbx_1/agent").len()
+            s.fake.push("/sbx_1/events", HEARTBEAT)
+            let _ = s.during(300 * MILLI)
+            assert s.fake.asked("/sbx_1/agent").len() == tried
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a held message is sent on the composer's pick, or taken back by its revision" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [holding(.Refused, ["m1", "m2"])])
+            let resume = "/sbx_1/agent/queue/resume"
+            s.fake.on("POST", resume, json(r#"{"run":"r2"}"#))
+            let options = std.Default.default<mobile.bridge.SendOptions>()
+            options.provider = .Some("codex")
+            options.model = .Some("gpt-6.1")
+            assert s.call(.SendWaiting { agent: "cnv_1", ids: ["m1"], options }) == .Done
+            // This one's queue says nothing of when: it goes whole.
+            assert s.fake.asked(resume)[0].body == r#"{"conversationId":"cnv_1","routing":{"agent":"codex","harness":"native","model":"gpt-6.1"}}"#
+            let remove = "/sbx_1/agent/queue/remove"
+            s.fake.on("POST", remove, refusal(412, r#"{"code":"PRECONDITION_FAILED","message":"changed since"}"#))
+            assert s.call(.TakeBack { agent: "cnv_1", id: "m2" }) is .Failed { code, .. } && code == .Some("PRECONDITION_FAILED")
+            assert s.box("cnv_1") == (words_of(""), .None)
+            s.fake.on("POST", remove, json(r#"{"items":[],"revision":4}"#))
+            assert s.call(.TakeBack { agent: "cnv_1", id: "m2" }) == .TakenBack { unopened: false }
+            assert s.fake.asked(remove)[1].body == r#"{"conversationId":"cnv_1","id":"m2","revision":3}"#
+            assert s.box("cnv_1") == (mobile.bridge.DraftWords { text: "words of m2", attachments: ["uploads/a.png"] }, .None)
+            assert s.foot("cnv_1")[0].messages.len() == 1
+            // The last thing a conversation nothing started had: it goes with it, and its words are a draft of their own.
+            s.fake.on("POST", remove, json(r#"{"items":[],"revision":5,"unopened":true}"#))
+            let (gone, seen) = s.ask(.TakeBack { agent: "cnv_1", id: "m1" })
+            assert gone == .TakenBack { unopened: true }
+            assert seen.any({ event => event is .Drafts { fresh, .. } && fresh.any({ draft => draft.agent == "cnv_1" }) })
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a pick is the conversation's from the moment it is made" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [holding(.Stopped, ["m1"])])
+            let pick = "/sbx_1/agent/pick"
+            s.fake.on("POST", pick, json(r#"{"picked":{"agent":"codex","harness":"codex","model":"gpt-6.1"}}"#))
+            let options = std.Default.default<mobile.bridge.SendOptions>()
+            options.harness = .Some("codex")
+            options.model = .Some("gpt-6.1")
+            // Nothing named is nothing picked.
+            assert s.call(.Pick { agent: "cnv_1", options: options.clone() }) == .Done
+            assert s.fake.asked(pick).is_empty()
+            options.provider = .Some("codex")
+            let (told, seen) = s.ask(.Pick { agent: "cnv_1", options })
+            assert told == .Done
+            assert s.fake.asked(pick)[0].body == r#"{"conversationId":"cnv_1","agent":"codex","harness":"codex","model":"gpt-6.1"}"#
+            assert seen.any({ event => event is .Board { cards, .. } && cards.any({ card => card.picked is .Some(on) && on.provider == "codex" }) })
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a booking is moved by its message, and reads so at once" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [holding(.Stopped, ["m1"])])
+            let schedule = "/sbx_1/agent/queue/schedule"
+            s.fake.on("POST", schedule, json(r#"{"revision":5,"items":[{"id":"m1","text":"words","voice":"person","queuedAt":1,"revision":5,"until":4102444800000}]}"#))
+            assert s.call(.BookWaiting { agent: "cnv_1", ids: ["m1"], booking: mobile.bridge.Booking { at: .Some(4_102_444_800_000.0), reopen: true } }) == .Done
+            assert s.fake.asked(schedule)[0].body == r#"{"conversationId":"cnv_1","sendAt":4102444800000,"sendAtReopen":true,"ids":["m1"]}"#
+            let shown = s.foot("cnv_1")
+            assert shown[0].why == .Booked && shown[0].at == .Some(4_102_444_800_000.0)
+            let go_on = "/sbx_1/agent/queue/continue"
+            s.fake.on("POST", go_on, json(r#"{"revision":6,"items":[]}"#))
+            assert s.call(.BookContinue { agent: "cnv_1", booking: mobile.bridge.Booking { after: .Some("cnv_2") } }) == .Done
+            let body = s.fake.asked(go_on)[0].body.clone()
+            assert body.contains("\"sendAfter\":\"cnv_2\"") && body.contains("\"messageId\":") && !body.contains("sendAt")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a continue names the ending it was pressed on" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let card = mobile.board.agent("cnv_1", "error")
+            card.chat = .Some(mobile.wire.ChatState { situation: "stopped", offers: [mobile.wire.ChatOffer { kind: "answer", id: "ask_1" }, mobile.wire.ChatOffer { kind: "continue", id: "end_7" }] })
+            s.live("sbx_1", [card, mobile.board.agent("cnv_2", "error")])
+            s.fake.on("POST", "/sbx_1/agent", refusal(409, r#"{"code":"CONFLICT","message":"gone on since"}"#))
+            for agent in ["cnv_1", "cnv_2"] { assert s.call(.Continue { agent: agent.clone() }) is .Failed { .. } }
+            let asked = s.fake.asked("/sbx_1/agent")
+            assert asked[0].body.contains("\"offer\":\"end_7\"")
+            // A sandbox from before the offers names none.
+            assert !asked[1].body.contains("\"offer\"")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "what the next message starts from is the sandbox's answer" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let large = mobile.board.agent("cnv_1", "idle")
+            large.fresh_pays = .Some(.Now)
+            s.live("sbx_1", [large, mobile.board.agent("cnv_small", "idle")])
+            s.fake.on("GET", "/sbx_1/agent/next-message", json(r#"{"offer":{"suggested":"carry","basis":"size","carry":{"tokens":180000},"summary":{"tokens":14000,"reads":180000}}}"#))
+            let next: Option<mobile.bridge.NextMessage> = if s.call(.NextMessage { agent: "cnv_1" }) is .NextMessage { next, .. } { next.clone() } else { .None }
+            assert next is .Some(next) && next.ways.len() == 2 && next.ways[1].summarized
+            // A small one has no choice, and the sandbox is not asked.
+            assert s.call(.NextMessage { agent: "cnv_small" }) is .NextMessage { next: .None, .. }
+            assert s.fake.count("/sbx_1/agent/next-message") == 1
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

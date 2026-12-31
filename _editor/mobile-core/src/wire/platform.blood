@@ -40,6 +40,10 @@ pub const SILENCE_TAG: str = "silence-"
 /// The account's deleted sandboxes that its recovery window still holds: `TrashList` (redesign area 3, the account
 /// sheet's "Recently deleted").
 pub const SANDBOX_TRASH: Endpoint = Endpoint { method: .Get, path: "/rpc/sandbox/trash" }
+/// The account's own preferences, which every browser, computer and phone of theirs shares: `Preferences`.
+pub const PREFERENCES: Endpoint = Endpoint { method: .Get, path: "/rpc/me/preferences" }
+/// Sets the ones named and leaves every other: `Preferences` in and out.
+pub const SET_PREFERENCES: Endpoint = Endpoint { method: .Post, path: "/rpc/me/preferences" }
 /// The owner's wallet on one network as its signer stands: `WalletNetwork` in, `WalletStatus` out (2026-12-21).
 pub const WALLET_STATUS: Endpoint = Endpoint { method: .Post, path: "/rpc/wallet/status" }
 /// The owner's yes on one payment a card showed, which the signer asks for above the wallet's "pay without asking"
@@ -56,6 +60,19 @@ pub struct User {
     pub image: Option<str> = .None
     /// `google`, `email`, or both; absent from a platform older than email sign-in, where every account is Google's.
     @jsonx.Json(omit: true) pub sign_in_methods: Option<Vec<str>> = .None
+}
+
+/// What the account keeps of its person's choices, by name (`AccountPreferencesSchema`): the editor's own strings.
+@derive(jsonx.Json, Eq)
+pub struct Preferences {
+    pub values: std.BTreeMap<str, str>
+}
+
+/// One of them, to set.
+pub fn Preferences.of(name: str, value: str) -> Preferences {
+    let values: std.BTreeMap<str, str> = std.BTreeMap.new()
+    values.insert(name.clone(), value.clone())
+    Preferences { values }
 }
 
 /// The longest text a report takes (`MESSAGE_REPORT_TEXT_MAX`), counted as the platform counts it, in UTF-16 units.

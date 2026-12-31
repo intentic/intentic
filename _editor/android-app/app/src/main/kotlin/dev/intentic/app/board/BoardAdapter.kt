@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.CardGroup
 import dev.intentic.app.core.DraftCard
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.usage.UsageStrip
@@ -24,6 +25,12 @@ interface LaneActs {
     fun clearFinished()
 
     fun closeArchive()
+
+    /** Deletes the whole archive for good, once asked. */
+    fun purgeArchive()
+
+    /** Folds the drafts, or brings them back. */
+    fun foldDrafts()
 
     /** Draws [LANE_PAGE] more of the cards [lane]'s foot folds. */
     fun more(lane: BoardLane)
@@ -50,7 +57,7 @@ interface Clocked {
 }
 
 /** The board's rows. The diff runs off the main thread (ListAdapter), so a whole-board event costs a frame nothing. */
-class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val lanes: LaneActs) : ListAdapter<BoardRow, BoardAdapter.Holder>(SAME) {
+class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val lanes: LaneActs, private val paged: PagedActs) : ListAdapter<BoardRow, BoardAdapter.Holder>(SAME) {
     private val ages = AgeText(ui.context)
     private var now = System.currentTimeMillis()
 
@@ -80,12 +87,15 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
 
     override fun getItemViewType(position: Int): Int =
         when (getItem(position)) {
-            is BoardRow.Lane, is BoardRow.Archive, is BoardRow.Drafts -> LANE
+            is BoardRow.Lane, is BoardRow.Archive -> LANE
             is BoardRow.Card -> CARD
             is BoardRow.Elsewhere -> ELSEWHERE
             is BoardRow.Usage -> USAGE
             is BoardRow.Draft -> DRAFT
             is BoardRow.More -> MORE
+            is BoardRow.Paged -> PAGED
+            is BoardRow.Pile -> PILE
+            is BoardRow.Group, is BoardRow.Drafts -> GROUP
         }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -104,6 +114,15 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
                 MORE -> LaneFoot(ui).apply {
                     layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
                 }
+                PAGED -> PagedCard(ui, paged).apply { layoutParams = onItsOwn() }
+                PILE -> ui.button("", Ui.Tier.QUIET) {}.apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.WRAP_CONTENT, RecyclerView.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
+                    ui.onGround(this)
+                }
+                GROUP -> GroupHeading(ui).apply {
+                    layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
+                }
                 else -> AgentCard(ui, acts, ages).apply { layoutParams = onItsOwn() }
             },
         )
@@ -117,11 +136,24 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
         when (val row = getItem(position)) {
             is BoardRow.Lane -> (holder.itemView as LaneHeading).lane(row, lanes)
             is BoardRow.Archive -> (holder.itemView as LaneHeading).archive(row, lanes)
-            is BoardRow.Drafts -> (holder.itemView as LaneHeading).drafts(row)
+            is BoardRow.Drafts -> (holder.itemView as GroupHeading).bind(R.string.agents_active_groups_drafts, row.count, row.folded, lanes::foldDrafts)
             is BoardRow.Draft -> (holder.itemView as DraftRow).bind(row.draft, now)
             is BoardRow.Usage -> (holder.itemView as UsageStrip).bind(row.gauges)
             is BoardRow.Card -> (holder.itemView as AgentCard).bind(row, now)
             is BoardRow.More -> (holder.itemView as LaneFoot).bind(row, lanes)
+            is BoardRow.Paged -> (holder.itemView as PagedCard).bind(row)
+            is BoardRow.Group -> (holder.itemView as GroupHeading).bind(
+                when (row.group) {
+                    CardGroup.Next -> R.string.agents_active_groups_next
+                    CardGroup.Routines -> R.string.agents_active_groups_routines
+                },
+                row.count,
+                row.folded,
+            ) { paged.fold(row.group) }
+            is BoardRow.Pile -> (holder.itemView as TextView).apply {
+                text = if (row.opened) context.getString(R.string.ui_action_show_fewer) else context.getString(R.string.agents_child_rows_calls_more, row.folded.toString())
+                setOnClickListener { paged.pile(row.pile) }
+            }
             is BoardRow.Elsewhere -> (holder.itemView as ElsewhereLine).apply {
                 bind(row, underHeading = position > 0)
                 setOnClickListener { lanes.showElsewhere(row.sandbox) }
@@ -142,6 +174,9 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
         const val USAGE = 3
         const val DRAFT = 4
         const val MORE = 5
+        const val PAGED = 6
+        const val PILE = 7
+        const val GROUP = 8
 
         val SAME = object : DiffUtil.ItemCallback<BoardRow>() {
             override fun areItemsTheSame(old: BoardRow, new: BoardRow): Boolean =
@@ -152,7 +187,10 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
                     (old is BoardRow.Usage && new is BoardRow.Usage) ||
                     (old is BoardRow.Drafts && new is BoardRow.Drafts) ||
                     (old is BoardRow.Draft && new is BoardRow.Draft && old.draft.agent == new.draft.agent) ||
-                    (old is BoardRow.Card && new is BoardRow.Card && old.card.id == new.card.id)
+                    (old is BoardRow.Card && new is BoardRow.Card && old.card.id == new.card.id) ||
+                    (old is BoardRow.Paged && new is BoardRow.Paged && old.card.id == new.card.id) ||
+                    (old is BoardRow.Pile && new is BoardRow.Pile && old.pile == new.pile) ||
+                    (old is BoardRow.Group && new is BoardRow.Group && old.group == new.group)
 
             override fun areContentsTheSame(old: BoardRow, new: BoardRow): Boolean = old == new
         }
@@ -162,7 +200,8 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
 /**
  * A lane's heading, its name alone as the web's `LaneHeader.vue` draws it, a heading to TalkBack that says how many
  * cards the lane holds too; the Finished lane's carries the archive's door and Clear (`FinishedLaneActions.vue`), and
- * the open archive's its Close. Without a press it is the mock's `.lane`, as tall as its words; with one, 48 dp.
+ * the open archive's its Delete all, which asks first, and its Close. Without a press it is the mock's `.lane`, as tall as
+ * its words; with one, 48 dp.
  */
 class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
     private val label = ui.text("", Ui.Type.LABEL).apply {
@@ -176,6 +215,10 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
     private val clear = ui.button(ui.context.getString(R.string.ui_action_clear), Ui.Tier.QUIET) {}.apply {
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     }
+    private val purge = ui.button(ui.context.getString(R.string.agents_agents_view_delete_all), Ui.Tier.QUIET) {}.apply {
+        setTextColor(ui.color(R.color.danger))
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    }
     private val close = ui.iconButton(R.drawable.ic_board_close, ui.context.getString(R.string.ui_action_close)) {}
 
     init {
@@ -184,6 +227,7 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
         addView(label)
         addView(door)
         addView(clear)
+        addView(purge)
         addView(close)
     }
 
@@ -195,6 +239,7 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
         clear.visibility = if (row.clearable > 0) VISIBLE else GONE
         clear.contentDescription = context.getString(R.string.agents_agents_view_archive_every_finished_agent)
         clear.setOnClickListener { acts.clearFinished() }
+        purge.visibility = GONE
         close.visibility = GONE
         fit()
     }
@@ -203,15 +248,11 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
         name(context.getString(R.string.shared_archived), row.count)
         door.visibility = GONE
         clear.visibility = GONE
+        purge.visibility = if (row.purges) VISIBLE else GONE
+        purge.contentDescription = context.getString(R.string.agents_agents_view_delete_all_archived_agents, row.count.toString())
+        purge.setOnClickListener { acts.purgeArchive() }
         close.visibility = if (row.open) VISIBLE else GONE
         close.setOnClickListener { acts.closeArchive() }
-        fit()
-    }
-
-    fun drafts(row: BoardRow.Drafts) {
-        label.text = context.getString(R.string.agents_active_groups_drafts)
-        label.contentDescription = "${label.text}, ${row.count}"
-        for (press in listOf(door, clear, close)) press.visibility = GONE
         fit()
     }
 
@@ -224,7 +265,7 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
     // The mock's `.lane` (12 over the words, 8 under, the card's own 5 of it) with its words on the cards' edge plus 4,
     // inside the board's 12; a lane with a press is that press's 48 dp tall.
     private fun fit() {
-        val pressed = door.visibility == VISIBLE || clear.visibility == VISIBLE || close.visibility == VISIBLE
+        val pressed = door.visibility == VISIBLE || clear.visibility == VISIBLE || purge.visibility == VISIBLE || close.visibility == VISIBLE
         val least = if (pressed) ui.dp(48) else 0
         if (minimumHeight != least) minimumHeight = least
         setPadding(ui.dp(16), ui.dp(if (pressed) 6 else 14), ui.dp(4), ui.dp(if (pressed) 0 else 3))

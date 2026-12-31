@@ -10,6 +10,8 @@ priv const DAY: i64 = 24 * 60 * 60 * 1000
 priv const RENEW_WITHIN: i64 = 7 * DAY
 /// How long the platform gets to say which database it reads, the web client's five seconds: a refresh waits on it.
 pub const IDENTITY_PATIENCE: u64 = 5_000_000_000
+/// How long a sign-in waits to hear which sandbox was used last before it opens the first there is.
+priv const PREFERENCES_PATIENCE: u64 = 5_000_000_000
 
 pub enum SessionError {
     Http(mobile.net.HttpError)
@@ -167,6 +169,19 @@ pub fn sandboxes_in(answer: Result<mobile.net.Told, SessionError>) -> Vec<mobile
 /// The account's deleted sandboxes the platform still holds.
 pub fn Platform.trash(p: Platform, cookie: str, errand: mobile.net.Errand) -> Vec<mobile.wire.TrashedSandbox> needs { fetch.Http } fails { SessionError } {
     p.read<mobile.wire.TrashList>(mobile.wire.SANDBOX_TRASH, .Some(cookie.clone()), .None, errand)?.sandboxes
+}
+
+/// The account's own preferences, which every device of theirs shares.
+pub fn Platform.preferences(p: Platform, cookie: str, errand: mobile.net.Errand) -> mobile.wire.Preferences needs { fetch.Http } fails { SessionError } {
+    let what = p.ask(mobile.wire.PREFERENCES, .Some(cookie.clone()), .None)
+    what.within = PREFERENCES_PATIENCE
+    let told = mobile.net.ask(what, errand) catch { why => fail refused(why) }
+    told.read<mobile.wire.Preferences>() catch { why => fail .Http(why) }
+}
+
+/// Sets the ones `named` and leaves every other.
+pub fn Platform.set_preferences(p: Platform, cookie: str, named: mobile.wire.Preferences, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
+    let _ = p.read<mobile.wire.Preferences>(mobile.wire.SET_PREFERENCES, .Some(cookie.clone()), .Some(jsonx.encode(named)), errand)?
 }
 
 /// Reports a message to the platform's operators.

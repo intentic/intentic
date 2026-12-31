@@ -12,6 +12,7 @@ use crate::session::SessionError;
 use crate::wire::attach::{
     ATTACH, AgentTranscript, AttachFrame, AttachTurn, TRANSCRIPT, transcript_query,
 };
+use crate::wire::notes::{NOTES, NotesList};
 use crate::wire::platform::RpcError;
 use crate::wire::transcript::TranscriptRow;
 use std::sync::{Arc, Mutex};
@@ -114,6 +115,19 @@ impl Client {
             more: held.more(),
             first: held.from() as u32,
         });
+    }
+
+    /// Tells the app what `agent`'s run is at, where that is news; `again` for a screen that was told nothing.
+    pub(super) fn say_turn(&self, agent: &str, held: &mut Conversation, again: bool) {
+        if held.closed {
+            return;
+        }
+        if let Some(now) = held.turn_moved(again) {
+            self.emit(Event::Turn {
+                agent: agent.to_owned(),
+                now,
+            });
+        }
     }
 
     /// Starts following `agent`'s conversation; `again` where its rows are there already.
@@ -230,6 +244,7 @@ impl Follower {
                 }
             }
             if !self.dropped && (wanted.run.is_none() || self.acted == Some(wanted.version)) {
+                self.learn_notes().await;
                 return None;
             }
             match self.attach().await {
@@ -268,17 +283,26 @@ impl Follower {
         let page: Option<AgentTranscript> =
             client.stored(|store| store.get_json(&page_key(&self.sandbox, &self.agent)));
         let waiting = client.outbox(&self.sandbox);
+        let board = client.roster(&self.sandbox);
         let Ok(mut held) = self.rows.lock() else {
             return;
         };
+        if let Some(card) = board.iter().find(|card| card.id == self.agent) {
+            held.card_is(card);
+        }
         if let Some(page) = page {
             let change = held.reset(page);
             client.say_rows(&self.agent, &held, change);
         }
         for outgoing in waiting {
-            if outgoing.agent == self.agent && !held.awaits(&outgoing.message_id) {
+            if outgoing.agent != self.agent || held.awaits(&outgoing.message_id) {
+                continue;
+            }
+            if client.sending(&outgoing.message_id) {
                 let change = held.sent_to_go(outgoing.row(), outgoing.goes());
                 client.say_rows(&self.agent, &held, change);
+            } else {
+                held.waits_to_go(outgoing.row(), outgoing.goes());
             }
         }
     }
@@ -298,6 +322,29 @@ impl Follower {
         };
         for change in changes {
             client.say_rows(&self.agent, &held, change);
+        }
+        client.say_turn(&self.agent, &mut held, false);
+    }
+
+    /// Where the sandbox keeps its notes, once a turn here wrote markdown: only that says which of those files are
+    /// notes. A sandbox that cannot say has none to show.
+    async fn learn_notes(&self) {
+        if !self.rows.lock().is_ok_and(|held| held.asks_notes()) {
+            return;
+        }
+        let read: Result<NotesList, SessionError> =
+            self.client.get(&self.sandbox, Way::Held, NOTES.path).await;
+        let folders = match read {
+            Ok(read) => read.folders.into_iter().map(|one| one.folder).collect(),
+            Err(error) => {
+                log::info!("where {} keeps its notes: {error}", self.sandbox);
+                return;
+            }
+        };
+        if let Ok(mut held) = self.rows.lock() {
+            for change in held.notes_in(folders) {
+                self.client.say_rows(&self.agent, &held, change);
+            }
         }
     }
 
@@ -329,7 +376,14 @@ impl Follower {
                 Some(&body),
                 |frame| {
                     ended = match self.rows.lock() {
-                        Ok(mut held) => self.taken(&mut held, frame),
+                        Ok(mut held) => {
+                            if let Ok(Frame::Message(frame)) = &frame {
+                                held.hears(frame);
+                            }
+                            let ended = self.taken(&mut held, frame);
+                            self.client.say_turn(&self.agent, &mut held, false);
+                            ended
+                        }
                         Err(_) => Some(Attached::Ended),
                     };
                     ended.is_none()
@@ -411,10 +465,11 @@ fn row_change(change: Change) -> RowChange {
 
 /// The rows as they stand, for a screen that starts from none. Nothing while there are none: those are on their way.
 pub(super) fn said_again(client: &'static Client, agent: &str, rows: &Mutex<Conversation>) {
-    if let Ok(held) = rows.lock()
+    if let Ok(mut held) = rows.lock()
         && !held.is_empty()
     {
         client.say_rows(agent, &held, Change::Reset);
+        client.say_turn(agent, &mut held, true);
     }
 }
 

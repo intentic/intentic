@@ -71,6 +71,7 @@ export const CI_REPORTED = {
     "app-buttons": "a button of the phone app drawn in another tier than the web's; the press works either way",
     "app-words": "a word the phone app kept after the web dropped it",
     "app-copies": "a copy the phone app carries is a step behind the web; the mobile workflow fails on it",
+    "app-wire": "something the daemon says that the phone app has no word for: the app works without it, and a new one is charged to the change that adds it",
     "agent-runs": "which button a press is drawn with; the agent starts either way",
     recipes: "kit recipe usage",
     tones: "colour token usage",

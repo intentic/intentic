@@ -61,8 +61,14 @@ test "acting" {
         for r in samples.checked<MessageReceipt>("MessageReceiptSchema")? { if r.1.duplicate is .Some(_) { twice = true } }
         assert twice
         let _ = samples.checked<QueueResume>("QueueResumeSchema")?
+        let _ = samples.checked<PickServing>("PickServingSchema")?
+        let _ = samples.checked<ServingPicked>("ServingPickedSchema")?
         let _ = samples.checked<QueueResumed>("QueueResumedSchema")?
-        let _ = samples.checked<Steer>("SteerSchema")?
+        let _ = samples.checked<QueueRemove>("QueuedMessageRefSchema")?
+        let _ = samples.checked<QueueTakenBack>("QueueTakenBackSchema")?
+        let _ = samples.checked<QueueSchedule>("QueueScheduleSchema")?
+        let _ = samples.checked<QueueContinue>("QueueContinueSchema")?
+        let _ = samples.checked<NextMessage>("NextMessageStartSchema")?
         let replies: Vec<(str, Reply)> = samples.checked<Reply>("AgentReplySchema")?
         assert replies.len() == 14
         // The owner's approval on the platform rides the yes; a yes without one is the same reply as before it.
@@ -90,7 +96,7 @@ test "acting" {
         for r in samples.checked<ChatRoute>("ChatRouteSchema")? { if r.1.model is .Some(model) && model.pick is .Some(_) { picked = true } }
         assert picked
         samples.finish()?
-        samples.contract.daemon_routes([SEND, QUEUE_RESUME, STEER, REPLY, STOP, ROUTE_CHAT, UPLOAD])?
+        samples.contract.daemon_routes([SEND, QUEUE_RESUME, QUEUE_REMOVE, QUEUE_SCHEDULE, QUEUE_CONTINUE, PICK, NEXT_MESSAGE, REPLY, STOP, ROUTE_CHAT, UPLOAD])?
     }
 }
 
@@ -117,4 +123,32 @@ test "notifications" {
         samples.finish()?
         samples.contract.daemon_routes([SUBSCRIBE, UNSUBSCRIBE, CONFIG, NOTIFICATION, DECLINE_CALL])?
     }
+}
+
+/// A card the contract gives a row is one the app draws and answers by its kind; whatever the contract adds next is a card too, kept
+/// under its own name, and a field that holds none is left unread.
+test "every card of a row is one the app knows, or at least a card" {
+    let shapes: str = provide { std.sys.Host } {
+        let contract = Contract.load()?
+        jsonx.encode(contract.schema("TranscriptRowSchema")?.get_view("properties"))
+    }
+    let fields = jsonx.decode<std.BTreeMap<str, std.json.Value>>(shapes)?
+    let asked = r#"{"requestId": "r", "status": "pending", "offer": {"name": "Notion"}}"#
+    let known: u64 = 0
+    for (field, shape) in fields.entries_cloned() {
+        let .Some(inner) = shape.get_view("properties") else { continue }
+        if inner.get_view("requestId") is .None || inner.get_view("status") is .None { continue }
+        known += 1
+        let row = jsonx.decode<TranscriptRow>("{\"role\": \"assistant\", \"text\": \"\", \"$field\": $asked}")?
+        assert row.card() is .Some(kind) && kind != .Other
+    }
+    assert known >= 10
+    let gift = jsonx.decode<TranscriptRow>("{\"giftOffer\": $asked, \"role\": \"assistant\", \"text\": \"\"}")?
+    assert gift.card() == .Some(.Other)
+    let kept: str = jsonx.encode(gift)
+    assert kept.contains("\"giftOffer\":{\"requestId\":\"r\"")
+    assert jsonx.decode<TranscriptRow>(kept)? == gift
+    let plain = jsonx.decode<TranscriptRow>(r#"{"role": "assistant", "text": "", "mood": {"status": "fine"}, "moods": [1, {"requestId": "r", "status": "s"}]}"#)?
+    assert plain.card() is .None
+    assert plain == jsonx.decode<TranscriptRow>(r#"{"role": "assistant", "text": ""}"#)?
 }

@@ -5,6 +5,21 @@
             "conversationId": "cnv_soft_deletes",
             "messageId": "msg_01J9ZM"
         },
+        "Continue on an ending that was read": {
+            "prompt": "Continue",
+            "conversationId": "cnv_soft_deletes",
+            "messageId": "msg_01J9ZR",
+            "continues": true,
+            "offer": "run_9f2c"
+        },
+        "booked for the reopening, in a fresh session": {
+            "prompt": "Then the export.",
+            "conversationId": "cnv_soft_deletes",
+            "messageId": "msg_01J9ZS",
+            "sendAt": 1760885060000,
+            "sendAtReopen": true,
+            "startFresh": true
+        },
         "a new conversation with every pick": {
             "prompt": "Profile the invoice export",
             "conversationId": "cnv_01J9ZN",
@@ -77,15 +92,51 @@
     },
     "QueueResumeSchema": {
         "one booked message": { "conversationId": "cnv_soft_deletes", "ids": ["msg_7"] },
-        "everything waiting": { "conversationId": "cnv_soft_deletes" }
+        "everything waiting": { "conversationId": "cnv_soft_deletes" },
+        "refused ones, on another account": {
+            "conversationId": "cnv_soft_deletes",
+            "ids": ["msg_7"],
+            "routing": { "agent": "codex", "harness": "codex", "model": "gpt-6.1", "effort": "high", "account": "codex-pro", "accountPicked": true }
+        }
+    },
+    "PickServingSchema": {
+        "another provider": { "conversationId": "cnv_soft_deletes", "agent": "codex", "harness": "codex", "model": "gpt-6.1", "effort": "high", "account": "codex-pro" },
+        "its own model": { "conversationId": "cnv_soft_deletes", "agent": "claude", "harness": "claude-code" }
+    },
+    "ServingPickedSchema": {
+        "held": { "picked": { "agent": "codex", "harness": "codex", "model": "gpt-6.1" } }
     },
     "QueueResumedSchema": {
         "sent": { "run": "run_c3", "queue": { "items": [], "revision": 3 } },
         "held all the same": { "reason": "Your Grok allowance is spent until Monday." }
     },
-    "SteerSchema": {
-        "words mid-turn": { "conversationId": "cnv_soft_deletes", "text": "Use a partial index.", "messageId": "msg_01J9ZP" },
-        "a screenshot alone": { "conversationId": "cnv_soft_deletes", "text": "", "attachments": ["uploads/bug.png"] }
+    "QueuedMessageRefSchema": {
+        "taken back": { "conversationId": "cnv_soft_deletes", "id": "msg_7", "revision": 2 }
+    },
+    "QueueTakenBackSchema": {
+        "others still wait": { "items": [{ "id": "msg_8", "text": "And the tests", "voice": "person", "queuedAt": 1760866500000, "revision": 1 }], "revision": 4 },
+        "its conversation went with it": { "items": [], "revision": 5, "unopened": true }
+    },
+    "QueueScheduleSchema": {
+        "another time": { "conversationId": "cnv_soft_deletes", "sendAt": 1760885060000, "ids": ["msg_7"] },
+        "as the allowance reopens": { "conversationId": "cnv_soft_deletes", "sendAt": 1760885060000, "sendAtReopen": true, "ids": ["msg_7"] },
+        "after another agent's turn": { "conversationId": "cnv_soft_deletes", "sendAfter": "cnv_checkout", "sendAfterTurn": true, "ids": ["msg_7"] }
+    },
+    "QueueContinueSchema": {
+        "as the allowance reopens": { "conversationId": "cnv_soft_deletes", "sendAt": 1760885060000, "sendAtReopen": true, "messageId": "msg_9" },
+        "after another agent": { "conversationId": "cnv_soft_deletes", "sendAfter": "cnv_checkout" }
+    },
+    "NextMessageStartSchema": {
+        "three ways on": {
+            "offer": {
+                "suggested": "trim",
+                "basis": "size",
+                "carry": { "tokens": 312000 },
+                "trim": { "tokens": 96000, "cleared": 41 },
+                "summary": { "tokens": 14000, "reads": 312000 }
+            }
+        },
+        "no choice": {}
     },
     "AgentReplySchema": {
         "plan approved": { "kind": "plan", "requestId": "req_plan_1", "approve": true },

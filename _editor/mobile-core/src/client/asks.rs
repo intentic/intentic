@@ -369,6 +369,7 @@ fn started_card(started: &Started) -> BoardCard {
         diff_insertions: None,
         diff_deletions: None,
         started_here: Some(started.at),
+        group: None,
         effort: None,
         provider: None,
         account: None,
@@ -376,6 +377,10 @@ fn started_card(started: &Started) -> BoardCard {
         continues: None,
         booked: None,
         kept_separate: None,
+        short: None,
+        relands: None,
+        cancels: None,
+        others: None,
     }
 }
 
@@ -815,6 +820,14 @@ impl Client {
         self.board_again(sandbox).await;
     }
 
+    /// Whether `agent`'s conversation is only a first message on its way here.
+    pub(super) fn never_started(&self, sandbox: &str, agent: &str) -> bool {
+        self.overlay.lock().is_ok_and(|overlay| {
+            (overlay.started.iter())
+                .any(|started| started.sandbox == sandbox && started.agent == agent)
+        })
+    }
+
     /// The send that was starting `agent`'s conversation was refused: its card goes.
     pub(super) async fn not_started(&self, sandbox: &str, agent: &str) {
         if let Ok(mut overlay) = self.overlay.lock() {
@@ -889,6 +902,7 @@ mod tests {
                 description: Some("Stripe hosts the form.".into()),
                 shown: Some("Hosted page".into()),
                 recommended: Some(true),
+                preview: None,
             }
         );
         assert_eq!(ask.options[1].recommended, Some(false));

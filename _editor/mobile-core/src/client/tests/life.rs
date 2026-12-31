@@ -3,6 +3,7 @@
 
 use super::fake::{Reply, json, page, refusal, streaming};
 use super::*;
+use crate::bridge::RowChange;
 use crate::client::SessionState;
 
 const PAGE: &str = r#"{"messages":[{"role":"user","text":"One","run":"r0"},{"role":"assistant","text":"Two","run":"r0"}],"from":0,"more":false}"#;
@@ -332,4 +333,34 @@ async fn a_daemon_that_refuses_every_session_is_not_asked_without_a_pause() {
     let minted = stage.fake.count(MINT) - minted;
     // The link and two conversations, each after one, two and four seconds.
     assert!(minted < 20, "{minted} sessions in four seconds");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_markdown_a_turn_wrote_is_a_note_where_the_sandbox_keeps_notes() {
+    let mut stage = Stage::new();
+    stage.live("sbx_1", &[agent("cnv_1", "idle")]).await;
+    stage.fake.on(
+        "GET",
+        TRANSCRIPT,
+        json(r#"{"messages":[{"role":"user","text":"One"},{"role":"assistant","text":"Two","tools":[{"id":"t","name":"Write","category":"edit","status":"completed","locations":[{"path":"README.md"},{"path":"docs/notes/a-b.md"}]}]}],"from":0,"more":false}"#),
+    );
+    stage.fake.on(
+        "GET",
+        "/sbx_1/notes",
+        json(r#"{"folders":[{"folder":"docs/notes","notes":[]}]}"#),
+    );
+    stage.done(open("cnv_1")).await;
+    let noted = |event: &Event| {
+        matches!(
+            event,
+            Event::Rows {
+                change: RowChange::Changed { at: 1, count: 1 },
+                ..
+            }
+        )
+    };
+    stage.until("the note", noted).await;
+    let answer = stage.text("cnv_1", 1).unwrap();
+    assert!(answer.contains("A b  Note"), "{answer}");
+    assert!(!answer.contains("README"), "{answer}");
 }

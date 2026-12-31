@@ -1,0 +1,37 @@
+namespace mobile.conversation
+
+@derive(jsonx.Json)
+priv struct FilesCase {
+    name: str
+    rows: Vec<mobile.wire.TranscriptRow>
+    documents: Vec<str>
+    markdown: Vec<str>
+    pictures: Vec<str>
+}
+
+@derive(jsonx.Json)
+priv struct FilesFixture {
+    notes: Vec<str>
+    cases: Vec<FilesCase>
+}
+
+test "a turn leaves what the web lists" {
+    provide { mobile.syntax.Onig, std.sys.Host } {
+        let fixture: FilesFixture = jsonx.from_value<FilesFixture>(mobile.wire.read_json("_editor/mobile-core/fixtures/turn-files.json")?)?
+        assert fixture.cases.len() > 5
+        for case in fixture.cases {
+            let read: Files = files_of(case.rows, 0, case.rows.len())
+            assert read.documents == case.documents
+            assert read.markdown == case.markdown
+            assert read.pictures == case.pictures
+        }
+        assert notes_among(["README.md", "docs/notes/a.md"], fixture.notes) == ["docs/notes/a.md"]
+        assert note_name("docs/notes/list_that-follows.md") == "List that follows"
+    }
+}
+
+test "a long list keeps what is read and folds what is taken" {
+    let paths: Vec<str> = ["${mobile.render.ARTIFACTS}x/$name" for name in ["a.csv", "b.pdf", "c.pdf", "d.zip", "e.md", "f.csv"]]
+    let shown: Vec<str> = ["${file_name(path)}" for path in headliners(paths)]
+    assert shown == ["b.pdf", "c.pdf", "e.md"]
+}

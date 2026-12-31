@@ -98,6 +98,12 @@ test "a failure is the kind the daemon names" {
         failed.failure_kind = .Some(unknown.clone())
         assert one(failed).failure_kind is .None
     }
+    // The provider's outage, but for a sandbox that had no internet itself.
+    failed.failure_kind = .Some("outage")
+    failed.press = .Some(jsonx.decode<mobile.wire.AgentPress>("{\"kind\": \"continue\", \"ending\": {\"reason\": \"outage\", \"offline\": false}}")?)
+    assert one(failed).failure_kind == .Some(.Outage)
+    failed.press = .Some(jsonx.decode<mobile.wire.AgentPress>("{\"kind\": \"continue\", \"ending\": {\"reason\": \"outage\", \"offline\": true}}")?)
+    assert one(failed).failure_kind == .Some(.Offline)
 }
 
 priv fn landed_badly(reason: str, code: Option<str>) -> (Option<mobile.bridge.LandFailed>, Option<str>) {
@@ -252,6 +258,98 @@ test "the menu offers what the web offers" {
     let by: Vec<mobile.wire.Reactor> = [mobile.wire.Reactor { email: "Ada@example.com", at: mobile.wire.Millis { at: 1 } }, mobile.wire.Reactor { email: "bo@example.com", at: mobile.wire.Millis { at: 2 } }]
     marked.reactions = .Some([mobile.wire.Reaction { emoji: "👍", by }])
     assert one(marked).reactions == [mobile.bridge.CardReaction { emoji: "👍", count: 2, mine: true }]
+}
+
+@derive(jsonx.Json)
+struct GoldenOrder {
+    attention: Vec<str>
+    working: Vec<str>
+    next: Vec<str>
+    finished: Vec<str>
+    routines: Vec<str>
+}
+
+@derive(jsonx.Json)
+struct GoldenBoard {
+    agents: Vec<mobile.wire.AgentSummary>
+    order: GoldenOrder
+    hosts: std.BTreeMap<str, str>
+}
+
+priv fn standing_in(drawn: [mobile.bridge.BoardCard], lane: mobile.bridge.BoardLane, group: Option<mobile.bridge.CardGroup>) -> Vec<str> {
+    [card.id.clone() for card in drawn if card.host is .None && card.lane == lane && card.group == group]
+}
+
+test "draws the order the golden file holds as the web does" {
+    provide { std.sys.Host } {
+        let read = std.sys.Fs.read_text("_shared/sandbox-contract/golden/board-order.json")?
+        let golden: GoldenBoard = jsonx.decode<GoldenBoard>(read)?
+        let drawn = cards(golden.agents, Reader {})
+        assert standing_in(drawn, .Attention, .None) == golden.order.attention
+        assert standing_in(drawn, .Active, .None) == golden.order.working
+        assert standing_in(drawn, .Active, .Some(.Next)) == golden.order.next
+        assert standing_in(drawn, .Finished, .None) == golden.order.finished
+        // In no order here: the app sorts them by the name each wears, which only the page knows of an extension's.
+        let routines = standing_in(drawn, .Finished, .Some(.Routines))
+        assert routines.len() == golden.order.routines.len()
+        for id in golden.order.routines { assert routines.contains(id) }
+        for card in drawn { assert card.host == golden.hosts.get_cloned(card.id) }
+    }
+}
+
+test "the archive keeps a family together" {
+    let parent = agent("p", "landed")
+    let child = agent("c", "landed")
+    child.started_by = .Some("agent:p")
+    parent.archived_at = at(3000)
+    child.archived_at = at(3000)
+    assert [card.host.clone() for card in archived([parent, child.clone()], Reader {})] == [.None, .Some("p")]
+    // One whose parent is not filed stands on its own.
+    assert archived([child], Reader {})[0].host == .None
+}
+
+test "a title is drawn in two pieces where the sandbox shortened it" {
+    let fixed = agent("a", "landed")
+    assert one(fixed).short == .None
+    fixed.title_action = .Some("fix")
+    fixed.title_short = .Some(mobile.wire.TitleShort { subject: "Board cards", detail: .Some("jump while they stream") })
+    assert one(fixed).short == .Some(mobile.bridge.CardTitle { subject: "Board cards", detail: .Some("jump while they stream"), mark: .Some(.Broken) })
+    fixed.title_action = .Some("remove")
+    assert one(fixed).short is .Some(short) && short.mark == .Some(.Gone)
+    // A mark is on the detail, and there is none.
+    fixed.title_short = .Some(mobile.wire.TitleShort { subject: "x" })
+    assert one(fixed).short is .Some(short) && short.mark == .None
+}
+
+test "says how many booked messages filing it away cancels" {
+    let booked = agent("a", "idle")
+    assert one(booked).cancels == .None
+    booked.queue = .Some(jsonx.decode<mobile.wire.ConversationQueue>("{\"items\":[{\"id\":\"1\",\"text\":\"go\",\"voice\":\"person\",\"queuedAt\":1,\"revision\":1,\"until\":9000},{\"id\":\"2\",\"text\":\"go\",\"voice\":\"person\",\"queuedAt\":1,\"revision\":1}],\"revision\":1}")?)
+    assert one(booked).cancels == .Some(1)
+    // A sandbox that books its queue whole books every one.
+    booked.queue = .Some(jsonx.decode<mobile.wire.ConversationQueue>("{\"items\":[{\"id\":\"1\",\"text\":\"go\",\"voice\":\"person\",\"queuedAt\":1,\"revision\":1},{\"id\":\"2\",\"text\":\"go\",\"voice\":\"person\",\"queuedAt\":1,\"revision\":1}],\"revision\":1,\"paused\":\"scheduled\",\"until\":9000}")?)
+    assert one(booked).cancels == .Some(2)
+}
+
+test "what waits on somebody else says so unless a child calls the reader" {
+    let theirs = agent("p", "awaiting")
+    theirs.attention.question = true
+    assert one(theirs).others == .None
+    theirs.hears = .Some(mobile.wire.CardHears { asks: false })
+    assert one(theirs).others == .Some(true)
+    let child = agent("c", "awaiting")
+    child.attention.question = true
+    child.started_by = .Some("agent:p")
+    child.hears = .Some(mobile.wire.CardHears { asks: true })
+    for card in cards([theirs, child], Reader {}) { if card.id == "p" { assert card.others == .None } }
+}
+
+test "landed work taken out again is offered whole unless an agent took it out" {
+    let gone = agent("a", "ready")
+    gone.landed_presence = .Some(mobile.wire.LandedPresence { landed: 3.0, present: 1.0, removed_by: .Some(mobile.wire.RemovedBy { kind: "user" }) })
+    assert one(gone).relands == .Some(true)
+    gone.landed_presence = .Some(mobile.wire.LandedPresence { landed: 3.0, present: 1.0, removed_by: .Some(mobile.wire.RemovedBy { kind: "agent" }) })
+    assert one(gone).relands == .None
 }
 
 test "the newest comes first, and the archive by when it was filed" {

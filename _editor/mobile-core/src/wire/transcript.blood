@@ -15,6 +15,8 @@ pub struct TranscriptRow {
     /// When a user row was sent; the agent's rows and notices carry `opened_at` instead.
     @jsonx.Json(omit: true) pub sent_at: Option<Millis> = .None
     @jsonx.Json(omit: true) pub opened_at: Option<Millis> = .None
+    /// When what an agent's row says began to come, where the row had already opened on a thought or a call.
+    @jsonx.Json(omit: true) pub said_at: Option<Millis> = .None
     /// A sent message's own id, which an outbox resend reuses so the daemon recognises it rather than delivering twice.
     @jsonx.Json(omit: true) pub message_id: Option<str> = .None
     /// Uploaded files, as workspace paths (user rows).
@@ -26,6 +28,10 @@ pub struct TranscriptRow {
     @jsonx.Json(omit: true) pub tools: Option<Vec<Tool>> = .None
     /// The agent's checklist as of this row.
     @jsonx.Json(omit: true) pub todos: Option<Vec<TodoItem>> = .None
+    /// The artifacts these words name, as they were found when the turn ended.
+    @jsonx.Json(omit: true) pub artifacts: Option<Vec<NamedArtifact>> = .None
+    /// What the turn left in the artifacts folder for a person to open, by workspace path: on its closing row.
+    @jsonx.Json(omit: true) pub made: Option<Vec<str>> = .None
     /// What the turn cost, on the row its answer ended in.
     @jsonx.Json(omit: true) pub usage: Option<TurnUsage> = .None
     /// What the sandbox added to this message before the model saw it.
@@ -53,8 +59,11 @@ pub struct TranscriptRow {
     @jsonx.Json(omit: true) pub terminal_help: Option<Card> = .None
     @jsonx.Json(omit: true) pub capability_offer: Option<Card> = .None
     @jsonx.Json(omit: true) pub payment_offer: Option<Card> = .None
+    @jsonx.Json(omit: true) pub card_offer: Option<Card> = .None
     @jsonx.Json(omit: true) pub credential_offer: Option<Card> = .None
     @jsonx.Json(omit: true) pub page_ask: Option<Card> = .None
+    /// A card of a kind this build does not know, so it is drawn plainly rather than as nothing.
+    @jsonx.Json(flatten: true, default: true) pub unread: Unread = Unread {}
     /// The prompts nobody typed: a condition watch firing, an answered need, another agent's words.
     @jsonx.Json(omit: true) pub watch_wake: Option<WatchWake> = .None
     @jsonx.Json(omit: true) pub need_wake: Option<NeedWake> = .None
@@ -62,6 +71,8 @@ pub struct TranscriptRow {
     /// What the sandbox told this conversation about one of its subagents (it moved, stopped, a message did not go).
     @jsonx.Json(omit: true) pub child_news: Option<ChildNews> = .None
     @jsonx.Json(omit: true) pub background_job: Option<BackgroundJob> = .None
+    /// How a background job of this turn was going, read off the prompt it was told in (`job_news.blood`).
+    @jsonx.Json(omit: true) pub job_news: Option<JobNews> = .None
     /// Something the agent asked a person for, as raised; its live state is read by its id.
     @jsonx.Json(omit: true) pub need: Option<std.json.Value> = .None
     /// A page the agent showed (`show_page`), drawn inline: `{ id, title, path, height?, … }`.
@@ -79,6 +90,13 @@ pub enum Role {
     Notice
     /// A value this build does not know, kept as it was sent.
     @jsonx.Json(untagged: true) Other(str)
+}
+
+/// An artifact a message names, and the name it uses for it.
+@derive(jsonx.Json, Eq)
+pub struct NamedArtifact {
+    pub name: str
+    pub path: str
 }
 
 /// One tool call. A delegated subagent's own calls nest under the call that started it.
@@ -134,6 +152,8 @@ pub enum ToolStatus {
     InProgress
     Completed
     Failed
+    /// Cut short by a stop: it never finished.
+    Interrupted
     /// A value this build does not know, kept as it was sent.
     @jsonx.Json(untagged: true) Other(str)
 }
@@ -363,6 +383,22 @@ pub struct BackgroundJob {
     pub started_at: Millis
 }
 
+/// How a background job was going, as the sandbox told the agent while its turn ran.
+@derive(jsonx.Json, Eq)
+pub struct JobNews {
+    pub job: str
+    pub label: str
+    /// Already worded (`3m`).
+    pub elapsed: str
+    /// What it printed since the last news.
+    @jsonx.Json(omit: true) pub output: Option<str> = .None
+    /// New lines before `output` that were left out.
+    @jsonx.Json(omit: true) pub skipped: Option<u64> = .None
+    /// The program blocked reading its terminal.
+    @jsonx.Json(omit: true) pub waiting: Option<str> = .None
+    pub sent: str
+}
+
 /// The kind of the card this row holds, if any: at most one, and a card closes its row. [[TranscriptRow.card_of]] lends it.
 pub fn TranscriptRow.card(r: TranscriptRow) -> Option<CardKind> {
     if r.plan is .Some(_) { return .Some(.Plan) }
@@ -372,8 +408,10 @@ pub fn TranscriptRow.card(r: TranscriptRow) -> Option<CardKind> {
     if r.terminal_help is .Some(_) { return .Some(.TerminalHelp) }
     if r.capability_offer is .Some(_) { return .Some(.CapabilityOffer) }
     if r.payment_offer is .Some(_) { return .Some(.PaymentOffer) }
+    if r.card_offer is .Some(_) { return .Some(.CardOffer) }
     if r.credential_offer is .Some(_) { return .Some(.CredentialOffer) }
     if r.page_ask is .Some(_) { return .Some(.PageAsk) }
+    if r.unread.card is .Some(_) { return .Some(.Other) }
     .None
 }
 
@@ -387,7 +425,9 @@ pub fn TranscriptRow.card_of(r: TranscriptRow, kind: CardKind) -> view Option<Ca
         .TerminalHelp => r.terminal_help,
         .CapabilityOffer => r.capability_offer,
         .PaymentOffer => r.payment_offer,
+        .CardOffer => r.card_offer,
         .CredentialOffer => r.credential_offer,
         .PageAsk => r.page_ask,
+        .Other => r.unread.card,
     }
 }

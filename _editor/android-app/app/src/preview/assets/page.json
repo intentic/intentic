@@ -1,0 +1,634 @@
+{
+    "cards": [
+     {
+      "id": "run:a3f19c22",
+      "lane": "active",
+      "at": "over",
+      "mark": {
+       "glyph": {
+        "outline": "M12 9v4 M5 17v-4h14v4 M9 5l3-3 3 3-3 3Z M2 19l3-3 3 3-3 3Z M16 19l3-3 3 3-3 3Z"
+       },
+       "tone": "primary"
+      },
+      "title": "Ship a reviewed change",
+      "says": "2 live · 2/4 steps · $2.84 · 21m",
+      "note": "Review for performance · Review for security",
+      "path": "/ext/workflows?run=a3f19c22",
+      "presses": [
+       {
+        "id": "stop",
+        "label": "Stop run",
+        "danger": true
+       }
+      ]
+     },
+     {
+      "id": "owed",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "M3 13 6 4h12l3 9v6l-2 2H5l-2-2Z M3 13h5l1 3h6l1-3h5"
+       }
+      },
+      "title": "16 findings",
+      "end": "Inbox",
+      "rest": 3,
+      "path": "/ext/inbox",
+      "rows": [
+       {
+        "id": "intentic.problems\nproblems\nops-checkout",
+        "title": "Checkout",
+        "mark": {
+         "glyph": {
+          "outline": "M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5",
+          "solid": "m7 5 1.5 1.5L7 8 5.5 6.5Z m0 11 1.5 1.5L7 19l-1.5-1.5Z"
+         },
+         "tone": "danger"
+        },
+        "says": "Answered HTTP 502 · 12m ago",
+        "path": "/cards/owed?row=intentic.problems%0Aproblems%0Aops-checkout",
+        "presses": [
+         {
+          "id": "fix",
+          "label": "Investigate",
+          "main": true
+         }
+        ]
+       },
+       {
+        "id": "intentic.pipelines\npipelines\napi\nagent/soft-deletes",
+        "title": "agent/soft-deletes fails",
+        "mark": {
+         "glyph": {
+          "outline": "M14 2 4 14h7l-1 8 10-12h-7Z"
+         },
+         "tone": "danger"
+        },
+        "says": "api · Soft-delete the users table · failed, nobody is on it · 26m ago",
+        "path": "/cards/owed?row=intentic.pipelines%0Apipelines%0Aapi%0Aagent%2Fsoft-deletes",
+        "presses": [
+         {
+          "id": "fix",
+          "label": "Fix with agent",
+          "main": true
+         }
+        ]
+       },
+       {
+        "id": "intentic.deployments\ndeployments\nacme-shop/shop-staging@1798672088655",
+        "title": "shop-staging is unhealthy",
+        "mark": {
+         "glyph": {
+          "outline": "M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5",
+          "solid": "m7 5 1.5 1.5L7 8 5.5 6.5Z m0 11 1.5 1.5L7 19l-1.5-1.5Z"
+         },
+         "tone": "danger"
+        },
+        "says": "build-box · 3h ago",
+        "path": "/cards/owed?row=intentic.deployments%0Adeployments%0Aacme-shop%2Fshop-staging%401798672088655",
+        "presses": [
+         {
+          "id": "fix",
+          "label": "Fix with agent",
+          "main": true
+         }
+        ]
+       },
+       {
+        "id": "intentic.forge-inbox\nforge-inbox\napi:issue:88",
+        "title": "Rate limit on /v2/orders answers 500 instead of 429",
+        "mark": {
+         "glyph": {
+          "outline": "M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3"
+         },
+         "tone": "warning"
+        },
+        "says": "api · #88 · Question for you · 40m ago",
+        "path": "/cards/owed?row=intentic.forge-inbox%0Aforge-inbox%0Aapi%3Aissue%3A88",
+        "presses": []
+       },
+       {
+        "id": "intentic.pipelines\npipelines\napi\nmain",
+        "title": "main fails",
+        "mark": {
+         "glyph": {
+          "outline": "M14 2 4 14h7l-1 8 10-12h-7Z"
+         },
+         "tone": "warning"
+        },
+        "says": "api · Bump the Stripe SDK to 17 · Your step · 51m ago",
+        "note": "test:integration gets 401 api_key_expired from Stripe: the test-mode key was rolled on Nov 18. In GitLab, open Settings › CI/CD › Variables for acme/shop-api and replace STRIPE_TEST_KEY with the new sk_test_… key from the Stripe dashboard (Developers › API keys, test mode). Keep it masked and protected, then re-run pipeline 90314.",
+        "path": "/cards/owed?row=intentic.pipelines%0Apipelines%0Aapi%0Amain",
+        "presses": []
+       }
+      ],
+      "beyond": 11
+     },
+     {
+      "id": "ask:access:jo@acme.dev",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-3l4-4h8l4 4v3"
+       },
+       "tone": "warning"
+      },
+      "title": "jo@acme.dev",
+      "end": "2h",
+      "says": "Asks to manage the sandbox · Secrets",
+      "path": "/sandbox/access?open=jo%40acme.dev",
+      "presses": [
+       {
+        "id": "dismiss",
+        "label": "Dismiss"
+       },
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:ext:intentic.approvals:approvals:appr-refund-1182",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "M14 2 4 14h7l-1 8 10-12h-7Z"
+       },
+       "tone": "warning"
+      },
+      "title": "Refund the duplicate charge on order 1182",
+      "end": "32m",
+      "says": "Action · as billing · Add Stripe checkout to the pricing page",
+      "path": "/cards/ask:ext:intentic.approvals:approvals:appr-refund-1182",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:ext:intentic.approvals:approvals:hooks:9f2c4e7a1b3d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "m12 3 8 3v7l-3 5-5 3-5-3-3-5V6Z M8 12l3 3 5-6"
+       },
+       "tone": "warning"
+      },
+      "title": "Let 2 Claude Code hooks run",
+      "end": "26m",
+      "says": "Hooks · Found by a turn",
+      "path": "/cards/ask:ext:intentic.approvals:approvals:hooks:9f2c4e7a1b3d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:ext:intentic.approvals:approvals:appr-launch-post",
+      "lane": "attention",
+      "at": "under",
+      "pile": "asks",
+      "mark": {
+       "glyph": {
+        "outline": "M2 10 22 2l-8 20-4-8Z M10 14l7-7"
+       },
+       "tone": "warning"
+      },
+      "title": "Checkout is live on the pricing page: pick a plan, pay with Stripe, and you're…",
+      "end": "14m",
+      "says": "Post · X · Add Stripe checkout to the pricing page",
+      "path": "/cards/ask:ext:intentic.approvals:approvals:appr-launch-post",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:ext:intentic.approvals:approvals:appr-beta-invite",
+      "lane": "attention",
+      "at": "under",
+      "pile": "asks",
+      "mark": {
+       "glyph": {
+        "outline": "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-3l4-4h8l4 4v3"
+       },
+       "tone": "warning"
+      },
+      "title": "Message @mirafields on X: her beta invite is ready",
+      "end": "6m",
+      "says": "Needs you · as social · Add Stripe checkout to the pricing page",
+      "path": "/cards/ask:ext:intentic.approvals:approvals:appr-beta-invite",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:install:acme.order-digest",
+      "lane": "attention",
+      "at": "under",
+      "pile": "asks",
+      "mark": {
+       "glyph": {
+        "outline": "M3 6h5V5a3 3 0 0 1 6 0v1h4v5h1a3 3 0 0 1 0 6h-1v4H3v-5h1a3 3 0 0 0 0-6H3Z"
+       },
+       "tone": "warning"
+      },
+      "title": "acme.order-digest",
+      "says": "Extension · Runs nothing until you say yes",
+      "path": "/sandbox/extensions?ext=acme.order-digest",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "ask:install:acme.refund-desk",
+      "lane": "attention",
+      "at": "under",
+      "pile": "asks",
+      "mark": {
+       "glyph": {
+        "outline": "M3 6h5V5a3 3 0 0 1 6 0v1h4v5h1a3 3 0 0 1 0 6h-1v4H3v-5h1a3 3 0 0 0 0-6H3Z"
+       },
+       "tone": "warning"
+      },
+      "title": "acme.refund-desk",
+      "says": "Extension · Runs nothing until you say yes",
+      "path": "/sandbox/extensions?ext=acme.refund-desk",
+      "presses": [
+       {
+        "id": "review",
+        "label": "Review",
+        "main": true,
+        "opens": true
+       }
+      ]
+     },
+     {
+      "id": "list-asks:other-shops",
+      "lane": "attention",
+      "at": "under",
+      "mark": {
+       "glyph": {
+        "outline": "M8 3h8l5 5v8l-5 5H8l-5-5V8Z M9 8c0-3 6-3 6 0 0 2-3 2-3 5",
+        "solid": "M11 16h2v2h-2Z"
+       },
+       "tone": "warning"
+      },
+      "title": "Changes in other shops",
+      "end": "2 questions",
+      "rest": 3,
+      "path": "/cards/list-asks:other-shops",
+      "rows": [
+       {
+        "id": "ask-0",
+        "title": "Charge the deposit when the order ships",
+        "mark": {},
+        "note": "Ours charges at checkout. Doing the same means every shop's payout moves by days, and the terms page says otherwise. Should it change?",
+        "presses": [
+         {
+          "id": "leave",
+          "label": "Leave"
+         },
+         {
+          "id": "do",
+          "label": "Do it",
+          "main": true
+         }
+        ]
+       },
+       {
+        "id": "ask-1",
+        "title": "Drop the guest checkout's e-mail check",
+        "mark": {},
+        "note": "They dropped it and lost a tenth of their receipts to typos. We still have it, and support asks for it to go every month.",
+        "presses": [
+         {
+          "id": "leave",
+          "label": "Leave"
+         },
+         {
+          "id": "do",
+          "label": "Do it",
+          "main": true
+         }
+        ]
+       }
+      ],
+      "presses": [
+       {
+        "id": "leave",
+        "label": "Leave all"
+       },
+       {
+        "id": "do",
+        "label": "Do all",
+        "main": true
+       }
+      ]
+     },
+     {
+      "id": "tonight",
+      "lane": "active",
+      "at": "next",
+      "mark": {
+       "glyph": {
+        "outline": "M21 14a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"
+       }
+      },
+      "title": "3 findings",
+      "end": "Fri 02:00",
+      "rest": 3,
+      "beyond": 1,
+      "path": "/cards/tonight",
+      "rows": [
+       {
+        "id": "finding-refund-twice",
+        "title": "Refund e-mail goes out twice when the webhook is retried",
+        "end": "3h"
+       },
+       {
+        "id": "finding-undici",
+        "title": "undici 7.2.0 has a moderate advisory",
+        "end": "7h"
+       },
+       {
+        "id": "finding-search-slow",
+        "title": "Search takes 4 s for one shop in twenty",
+        "end": "11h"
+       }
+      ]
+     },
+     {
+      "id": "list:other-shops",
+      "lane": "active",
+      "at": "next",
+      "mark": {
+       "glyph": {
+        "outline": "M3 6l2 2 4-4 M3 16l2 2 4-4 M13 7h8 M13 17h8"
+       }
+      },
+      "title": "Changes in other shops",
+      "end": "08:00",
+      "rest": 3,
+      "beyond": 483,
+      "path": "/cards/list:other-shops",
+      "rows": [
+       {
+        "id": "change-58",
+        "title": "Stream large exports in place of building them in memory",
+        "says": "medusajs/medusa"
+       },
+       {
+        "id": "change-59",
+        "title": "Read the locale from the account before the browser",
+        "says": "medusajs/medusa"
+       },
+       {
+        "id": "change-60",
+        "title": "Retry a webhook with the key it was first sent with",
+        "says": "vendure-ecommerce/vendure"
+       }
+      ]
+     },
+     {
+      "id": "list:talks",
+      "lane": "active",
+      "at": "next",
+      "mark": {
+       "glyph": {
+        "outline": "M3 6l2 2 4-4 M3 16l2 2 4-4 M13 7h8 M13 17h8"
+       }
+      },
+      "title": "Talks to watch",
+      "end": "Off",
+      "rest": 3,
+      "beyond": 31,
+      "path": "/cards/list:talks",
+      "rows": [
+       {
+        "id": "talk-33",
+        "title": "Talk 34"
+       },
+       {
+        "id": "talk-32",
+        "title": "Talk 33"
+       },
+       {
+        "id": "talk-31",
+        "title": "Talk 32"
+       }
+      ]
+     },
+     {
+      "id": "scheduled",
+      "lane": "active",
+      "at": "next",
+      "mark": {
+       "glyph": {
+        "outline": "M20 8 15 3H9L3 9v6l6 6h6l6-6 M20 3v5h-5 M12 7v5l3 2"
+       }
+      },
+      "title": "8 scheduled runs",
+      "end": "in 2m",
+      "rest": 3,
+      "path": "/cards/scheduled",
+      "rows": [
+       {
+        "id": "uptime-probe",
+        "title": "uptime-probe",
+        "end": "checks in 2m"
+       },
+       {
+        "id": "nightly-audit",
+        "title": "nightly-audit",
+        "end": "checks in 52m"
+       },
+       {
+        "id": "pg-17-ships",
+        "title": "pg-17-ships",
+        "says": "node-postgres 9 is published",
+        "end": "checks 05:08"
+       },
+       {
+        "id": "triage-issues",
+        "title": "triage-issues",
+        "end": "09:00"
+       },
+       {
+        "id": "post-changelog",
+        "title": "post-changelog",
+        "says": "Growth: one post on X when something customer-facing shipped",
+        "end": "checks 17:30"
+       }
+      ],
+      "beyond": 3
+     }
+    ],
+    "count": 9,
+    "stands": [],
+    "faces": [
+     {
+      "facts": "Sonnet 5 · Claude Max",
+      "agent": "q1"
+     },
+     {
+      "facts": "Sonnet 5 · Claude Max",
+      "agent": "p1"
+     },
+     {
+      "agent": "r1",
+      "facts": "GPT-5.2 Codex",
+      "marks": [
+       {
+        "glyph": {
+         "outline": "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7Z",
+         "solid": "m12 8 4 4-4 4-4-4Z"
+        },
+        "tone": "success",
+        "says": "Code review: no findings"
+       }
+      ]
+     },
+     {
+      "agent": "w1",
+      "facts": "Sonnet 5 · Claude Max",
+      "tray": [
+       {
+        "id": "child:toolu_01explore8k2m",
+        "title": "Find every caller of createCheckoutSession",
+        "mark": {
+         "glyph": {
+          "outline": "M12 3.25a8.75 8.75 0 0 1 5.624 15.453"
+         },
+         "tone": "primary",
+         "spin": true
+        },
+        "says": "Claude Sonnet 5 · Low"
+       },
+       {
+        "id": "child:sub-still-heron-6w1f",
+        "title": "Cover the declined-card path with a test",
+        "mark": {
+         "glyph": {
+          "outline": "M8 3h8l5 5v8l-5 5H8l-5-5V8Z M12 7v5l4 2"
+         }
+        },
+        "says": "Starts when an account has room"
+       }
+      ],
+      "marks": [
+       {
+        "glyph": {
+         "outline": "M4 7l6 5-6 5 M14 17h6"
+        },
+        "tone": "success",
+        "says": "Self-check: passed after last edit"
+       },
+       {
+        "glyph": {
+         "outline": "M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7Z",
+         "solid": "m12 8 4 4-4 4-4-4Z"
+        },
+        "tone": "warning",
+        "count": "3",
+        "says": "Code review: 3 findings open"
+       }
+      ]
+     },
+     {
+      "agent": "b1",
+      "facts": "Opus 5.5 · Claude Max",
+      "past": true,
+      "rows": [
+       {
+        "id": "moved",
+        "title": "Moved to Claude Max",
+        "mark": {
+         "glyph": {
+          "outline": "M4 12h16 M14 6l6 6-6 6"
+         }
+        }
+       }
+      ],
+      "marks": []
+     },
+     {
+      "agent": "f1",
+      "facts": "Grace · Opus 5.5",
+      "marks": [
+       {
+        "glyph": {
+         "outline": "M8 3h8 M10 3v6l-6 10v2h16v-2l-6-10V3",
+         "solid": "M6.4 15h11.2l2.4 4H4Z"
+        },
+        "says": "Test: done, see its chat"
+       }
+      ],
+      "rows": [
+       {
+        "id": "from",
+        "title": "Discord · #eng-alerts",
+        "mark": {
+         "glyph": {
+          "outline": "M5 4h14l2 2v10l-2 2h-8l-6 4v-4H3V6Z M7 9h10 M7 13h6"
+         }
+        }
+       },
+       {
+        "id": "reach",
+        "title": "Changed the installed copy of intentic.deployments: live now, not reviewed, lost on its next update",
+        "mark": {
+         "glyph": {
+          "outline": "",
+          "solid": "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z M10.5 6v6h3V6Z M10.5 15v3h3v-3Z"
+         },
+         "tone": "warning"
+        }
+       }
+      ]
+     },
+     {
+      "title": "nightly-audit",
+      "agent": "f3"
+     }
+    ],
+    "owners": [
+     {
+      "email": "grace@acme.dev",
+      "label": "Grace"
+     },
+     {
+      "email": "linus@acme.dev",
+      "label": "Linus"
+     }
+    ]
+}

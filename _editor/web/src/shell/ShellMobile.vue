@@ -3,7 +3,7 @@ import { useHomeCommand } from "./commands/useHomeCommand";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import { type PageBack, providePageBack, providePageBar, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import MobileRail from "./MobileRail.vue";
 import PhoneSandboxBar from "./rail/phone/PhoneSandboxBar.vue";
@@ -19,7 +19,7 @@ import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import { useEdgeBack } from "./edgeBack";
 import { useTerminalPresses } from "../features/terminal/touch/useTerminalPresses";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
-import { embedded } from "../app/environments/nativeApp";
+import { embedded, nativeDrawsCards, nativeSaysShell } from "../app/environments/nativeApp";
 import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
 import { callSeat } from "../models/calls/callSeat";
 
@@ -33,7 +33,9 @@ import { callSeat } from "../models/calls/callSeat";
 // Inside the Android app's WebView (app/environments/nativeApp.ts) the board, a conversation and the menu are the app's
 // own screens, and its toolbar and system back are the way between them: this shell draws no rail and no edge swipe there,
 // only the page, whose head leaves its name and its way back to the app's bar where one stands over it (nativeBar.ts),
-// and tells the app the places views add, which its More lists (rail/phone/nativeSections.ts).
+// and tells the app the places views add, which its More lists (rail/phone/nativeSections.ts), the board's cards that are
+// no agent's, which its board draws (features/agents/board/native/NativeBoardFeed.vue), and what this shell's own marks say
+// (rail/phone/NativeShellFeed.vue).
 
 const t = useT();
 useHomeCommand();
@@ -88,6 +90,10 @@ if (inApp) {
     providePageBar(nativePageBar);
     useNativeSections();
 }
+const tellsCards = inApp && nativeDrawsCards();
+const NativeBoardFeed = defineAsyncComponent(() => import(`../features/agents/board/native/NativeBoardFeed.vue`));
+const saysShell = inApp && nativeSaysShell();
+const NativeShellFeed = defineAsyncComponent(() => import(`./rail/phone/NativeShellFeed.vue`));
 
 // The same way back, from the page's left edge (edgeBack.ts) and on the card of a page that crashed: the shell's back where
 // it draws one, and on an agent's screen the board, where that screen's own arrow goes (AgentDetail's link to /agents,
@@ -133,6 +139,8 @@ useKeybindings();
         :class="{ 'pb-[env(safe-area-inset-bottom)]': !keyboardOpen }"
         style="overscroll-behavior: none"
     >
+        <NativeBoardFeed v-if="tellsCards" />
+        <NativeShellFeed v-if="saysShell" />
         <main id="main-content" ref="surface" tabindex="-1" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-area="main">
             <!-- What an edge swipe uncovers (edgeBack.ts): the place a release goes back to, darker while the page still
                  covers most of it, and the arrow that fills once letting go would go there. Hidden unless a swipe is on. -->

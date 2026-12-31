@@ -26,7 +26,17 @@ object OnCall {
     private var sound: CallSound? = null
 
     var call: Call? = null
-        private set
+        private set(value) {
+            field = value
+            watchers.toList().forEach { it() }
+        }
+    private val watchers = LinkedHashSet<() -> Unit>()
+
+    /** Calls [changed] as a call begins, changes or ends, until the answer is called. */
+    fun observe(changed: () -> Unit): () -> Unit {
+        watchers.add(changed)
+        return { watchers.remove(changed) }
+    }
 
     /** A call began, or the one going on is another kind now, or named. */
     fun began(context: Context, name: String, video: Boolean) {

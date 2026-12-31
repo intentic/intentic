@@ -48,6 +48,6 @@ pub struct HomeConversation {
     /// Its card, once a first message opened it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSummary>,
-    /// What becomes of the work it accepts: the schema's own, which nothing here reads.
+    /// What becomes of the work it accepts: `itself`, it lands as its turn ends; `asks`, it waits for a maintainer.
     pub lands: String,
 }

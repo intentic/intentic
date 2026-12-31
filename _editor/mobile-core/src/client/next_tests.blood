@@ -1,0 +1,50 @@
+namespace mobile.next
+
+priv const HOUR: i64 = 3_600_000
+priv const AT: i64 = 3_600_000_000
+
+priv fn large(pays: Option<mobile.wire.FreshPays>) -> mobile.wire.AgentSummary {
+    let summary = mobile.board.agent("cnv_1", "idle")
+    summary.updated_at = mobile.wire.Millis { at: AT }
+    summary.fresh_pays = pays.clone()
+    summary.prompt_cache = .Some(mobile.wire.PromptCache { at: mobile.wire.Millis { at: AT }, ttl_ms: 300_000 })
+    summary
+}
+
+test "a large chat is asked about at once, and a middling one only once it is cold" {
+    let cold = AT + 300_000 + COLD_GRACE_MS
+    assert due(large(.None), AT + HOUR) == (false, .None)
+    assert due(large(.Some(.Now)), AT) == (true, .Some(cold))
+    assert due(large(.Some(.Cold)), AT) == (false, .Some(cold))
+    assert due(large(.Some(.Cold)), cold) == (true, .None)
+    // Another account picked has no cache of it.
+    let moved = large(.Some(.Cold))
+    moved.prompt_cache = .Some(mobile.wire.PromptCache { at: mobile.wire.Millis { at: AT }, ttl_ms: 300_000, left: .Some(mobile.wire.True {}) })
+    assert due(moved, AT) == (true, .None)
+    // With no clock it is cold an hour after its last word.
+    let clockless = large(.Some(.Cold))
+    clockless.prompt_cache = .None
+    assert due(clockless, AT).1 == .Some(AT + HOUR + COLD_GRACE_MS)
+    // One on a runner is trimmed there, though its card says nothing of a fresh start.
+    let away = large(.None)
+    away.runner = .Some("rig")
+    away.context_tokens = .Some(120_000.0)
+    assert due(away, cold) == (true, .None)
+    away.status = .Running
+    assert due(away, cold) == (false, .None)
+}
+
+test "the ways stand in one order whatever is suggested" {
+    let offer = try jsonx.decode<mobile.wire.HandoffOffer>(r#"{"suggested":"trim","basis":"size","carry":{"tokens":312000},"trim":{"tokens":96000,"cleared":41},"summary":{"tokens":14000}}"#)
+    assert offer is .Ok(offer) && next(offer, false) == .Some(mobile.bridge.NextMessage {
+        suggested: .Trim
+        ways: [
+            mobile.bridge.NextStart { way: .Carry, tokens: .Some(312_000.0), summarized: false }
+            mobile.bridge.NextStart { way: .Trim, tokens: .Some(96_000.0), cleared: .Some(41), summarized: false }
+            mobile.bridge.NextStart { way: .Fresh, tokens: .Some(14_000.0), summarized: false }
+        ]
+        cold: true
+    })
+    let one = try jsonx.decode<mobile.wire.HandoffOffer>(r#"{"suggested":"carry","basis":"size","carry":{}}"#)
+    assert one is .Ok(one) && next(one, true) is .None
+}

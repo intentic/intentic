@@ -48,7 +48,7 @@ internal fun fitName(label: String, room: Float, base: Float, least: Float, wide
 
 /**
  * One tile: its glyph over its name, lit while picked (the ink from muted to the link's, the glyph's shapes filling,
- * the name a weight heavier), its count in a pill at the glyph's upper right, and for Run a turning mark at the glyph's foot. Glyph, name
+ * the name a weight heavier), its [badge] at the glyph's upper right, and a turning mark at the glyph's foot while something runs. Glyph, name
  * and count are drawn here, so a new count is one invalidate; the mark is its own view, shown or hidden without a layout
  * and turned by its rotation, which redraws nothing but the window. A press sinks the tile a little and lets it spring
  * back, under a round ripple about the glyph that leaves nothing behind.
@@ -71,7 +71,8 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
     private var shownName: CharSequence = label
     private var nameY = 0f
     private val badgeBox = RectF()
-    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ui.color(R.color.badge) }
+    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ui.color(R.color.badge) }
     private val badgeRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ColorUtils.compositeColors(ui.color(R.color.dock), ui.color(R.color.canvas))
         style = Paint.Style.STROKE
@@ -82,14 +83,11 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         textSize = dockType(ui.sp(BADGE_TYPE.sp), ui.px(BADGE_TYPE.sp), MOST_SCALE)
     }
     private var badgeText = ""
-    private val mark: ImageView? = if (tab == Tab.RUN) {
-        ImageView(context).apply {
-            setImageDrawable(context.getDrawable(R.drawable.spin_mark))
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = INVISIBLE
-        }
-    } else {
-        null
+    private var badgeMark: Drawable? = null
+    private val mark = ImageView(context).apply {
+        setImageDrawable(context.getDrawable(R.drawable.spin_mark))
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = INVISIBLE
     }
 
     var picked = false
@@ -128,13 +126,23 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         fade.start()
     }
 
-    var count = 0
+    var badge = TileBadge()
         set(value) {
             if (field == value) return
             field = value
-            badgeText = if (value <= 0) "" else badgeFigure(value)
+            badgeText = if (value.count <= 0) "" else badgeFigure(value.count)
+            badgeFill.color = ui.color(value.plate)
+            badgeInk.color = ui.color(value.ink)
+            badgeMark = value.glyph?.takeIf { value.count <= 0 }?.let { SectionGlyph(it, ui.color(if (value.bare) value.plate else value.ink), if (value.bare) 2f else BADGE_STROKE) }
             describe()
             invalidate()
+        }
+
+    /** A count alone, on the resting plate. */
+    var count: Int
+        get() = badge.count
+        set(value) {
+            badge = TileBadge(value)
         }
 
     /** Something waits behind another tab, which this one says with a dot while it stands for them all ([folded]). */
@@ -167,7 +175,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         set(value) {
             if (field == value) return
             field = value
-            mark?.visibility = if (value) VISIBLE else INVISIBLE
+            mark.visibility = if (value) VISIBLE else INVISIBLE
             turn()
             describe()
         }
@@ -189,7 +197,6 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
     // anything ran, which is most of a working day. The mark is 10 dp, where a step of 30 degrees reads as turning.
     private val step = object : Runnable {
         override fun run() {
-            val mark = mark ?: return
             mark.rotation = (mark.rotation + STEP_DEGREES) % 360f
             postDelayed(this, STEP_MS)
         }
@@ -204,7 +211,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         foreground = RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), null, null).apply {
             radius = ui.dp(RIPPLE)
         }
-        mark?.let { addView(it, LayoutParams(ui.dp(MARK), ui.dp(MARK))) }
+        addView(mark, LayoutParams(ui.dp(MARK), ui.dp(MARK)))
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -256,7 +263,6 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
 
     // The turning mark at the glyph's lower right, over its corner.
     private fun placeMark() {
-        val mark = mark ?: return
         val size = ui.dp(MARK)
         val glyph = outline.bounds
         val x = glyph.right - size / 2
@@ -269,6 +275,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         if (filled.alpha > 0) filled.draw(canvas)
         drawName(canvas)
         if (folded) return drawDot(canvas)
+        badgeMark?.let { return drawMark(canvas, it) }
         if (badgeText.isEmpty()) return
         // The count's pill over the glyph's upper right (`.badge`, a size smaller), ringed in the glass.
         val glyph = outline.bounds
@@ -282,6 +289,20 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         canvas.drawRoundRect(badgeBox, radius, radius, badgeFill)
         val baseline = badgeBox.centerY() - (badgeInk.descent() + badgeInk.ascent()) / 2
         canvas.drawText(badgeText, badgeBox.centerX(), baseline, badgeInk)
+    }
+
+    // What has no size, where a count's pill would stand and as tall: its drawing on a disc, or as the disc.
+    private fun drawMark(canvas: Canvas, mark: Drawable) {
+        val glyph = outline.bounds
+        val side = ui.px(BADGE_HEIGHT)
+        val left = glyph.exactCenterX() + ui.px(3f)
+        val top = glyph.top - ui.px(5f)
+        badgeBox.set(left, top, left + side, top + side)
+        canvas.drawOval(badgeBox, badgeRing)
+        if (!badge.bare) canvas.drawOval(badgeBox, badgeFill)
+        val inset = if (badge.bare) 0f else ui.px(BADGE_INSET)
+        mark.setBounds((left + inset).roundToInt(), (top + inset).roundToInt(), (left + side - inset).roundToInt(), (top + side - inset).roundToInt())
+        mark.draw(canvas)
     }
 
     // Smaller as the circle closes on it, where the name is wider than the circle is down there; whole in it, as a tile among
@@ -303,7 +324,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         val y = outline.bounds.top + ui.px(2f)
         val radius = ui.px(DOT / 2f)
         canvas.drawCircle(x, y, radius, badgeRing)
-        canvas.drawCircle(x, y, radius, badgeFill)
+        canvas.drawCircle(x, y, radius, dotFill)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -323,7 +344,6 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
 
     // The mark turns only while something runs and the tile is on screen.
     private fun turn() {
-        if (mark == null) return
         val on = running && seen
         if (on == turning) return
         turning = on
@@ -336,7 +356,7 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
             contentDescription = context.getString(R.string.shell_mobile_rail_show_tabs)
             return
         }
-        val parts = listOfNotNull(label, badgeText.takeIf { it.isNotEmpty() }, if (running) context.getString(R.string.shared_running) else null)
+        val parts = badge.says?.let { listOf(label, it) } ?: listOfNotNull(label, badgeText.takeIf { it.isNotEmpty() }, if (running) context.getString(R.string.shared_running) else null)
         contentDescription = parts.joinToString(", ")
     }
 
@@ -351,6 +371,9 @@ internal class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(
         /** The circle's width where the name stands in it, less a hair at either side. */
         const val CIRCLE_NAME = 46f
         const val BADGE_HEIGHT = 16f
+        /** Round a mark on its disc, and the mark's strokes there, as heavy as a count's digits. */
+        const val BADGE_INSET = 3f
+        const val BADGE_STROKE = 3f
         const val DOT = 9f
         const val MARK = 10
         /** A press's ripple, round about the tile's middle. */

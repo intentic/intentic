@@ -21,6 +21,7 @@ import dev.intentic.app.R
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.Standing
 import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import kotlin.math.ceil
@@ -56,11 +57,18 @@ interface CardActs {
 
     /** Sends what is booked in [card] now, ahead of its time (`BoardCard.booked`). */
     fun sendBooked(card: BoardCard)
+
+    /** Does what the page does for [press] on what it says of an agent, or on [row] of it. */
+    fun pressFace(face: PageFace, press: PagePress, row: PageRow? = null)
+
+    /** Opens the page [row] of an agent's card leads to. */
+    fun openFace(face: PageFace, row: PageRow)
 }
 
 /**
  * One agent's card, a line tall where its title is: its ring, its title, its standing's word, and how long its turn has
- * run or how long ago it answered. Under them, only where there is something to say: how the last turn failed; what the
+ * run or how long ago it answered. Under them, only where there is something to say: whose it is and what it runs on, and the
+ * lines and presses the web's card has beyond this one ([PageFace]); how the last turn failed; what the
  * filter found said in it; the reader's own words to it, kept and not sent; what it waits on the reader for, with its fastest answer ([CardAsk]); the press that lands its work beside what
  * there is to land, Send now beside when what is booked in it goes, or Continue on a turn that stopped short; its reactions; and the agents it started, in its tray. The
  * step a running turn is on is the web board's to show, which has the room. A word the card says again below it is left
@@ -96,6 +104,15 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         maxWidth = ui.dp(132)
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
     }
+    // What vouches for its work, as the page says it.
+    private val vouched = ui.row().apply { layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT) }
+    private var vouching = emptyList<PageFace.Mark>()
+    // Whose it is, what it runs on and where.
+    private val facts = ui.text("", Ui.Type.META, R.color.subtle).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, ui.dp(2), 0, 0)
+    }
     // How the last turn failed.
     private val failed = ui.text("", Ui.Type.META, R.color.muted).apply {
         maxLines = 2
@@ -119,7 +136,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     private val pad = ui.dp(Ui.CARD_PADDING)
     private val body = ui.column(
         // The age and the chip sit on the title's own line: the row's baselines, which its text views have and its marks do not.
-        ui.row(title, chip, mark, rests, age).apply { gravity = Gravity.TOP },
+        ui.row(title, vouched, chip, mark, rests, age).apply { gravity = Gravity.TOP },
+        facts,
         failed,
         evidence,
         unsent,
@@ -172,6 +190,10 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         clipChildren = false
         clipToPadding = false
     }
+    // The page's own lines of it, their presses under each, then its own.
+    private val lines = ui.column()
+    private val presses = PagedPresses(ui).apply { setPadding(pad, 0, pad, 0) }
+    private val refused = ui.refused()
     private val reactions = LinearLayout(context).apply {
         orientation = HORIZONTAL
         setPadding(pad - ui.dp(4), 0, pad, 0)
@@ -184,6 +206,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // A waiting card's answer, made the first time this view shows one (redesign area 5).
     private var ask: CardAsk? = null
     private var card: BoardCard? = null
+    private var faces = emptyMap<String, PageFace>()
     private var words = Vocabulary.DEVELOPER
     private val reached = Rect()
     private var opened = false
@@ -199,12 +222,15 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         // The card's face casts its drop outside the card: the list leaves its children unclipped (BoardView).
         background = ui.cardFace()
         addView(head)
+        addView(lines)
+        addView(refused, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(pad + ui.dp(INDENT), 0, pad, 0) })
+        addView(presses)
         addView(lands)
         addView(booked)
         addView(carryOn)
         addView(reactions)
         addView(tray)
-        for (piece in listOf(title, age, chip, failed, evidence, unsent, written, goes)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (piece in listOf(title, age, chip, facts, vouched, failed, evidence, unsent, written, goes)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     // The ring's press is taller than a title of one line: what stands under the title comes up beside the press's foot,
@@ -242,9 +268,14 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     fun bind(row: BoardRow.Card, now: Long) {
         val card = row.card
         this.card = card
+        faces = row.faces
         words = row.words
+        val face = faces[card.id]
         bindAsk(card, row.ask)
-        title.text = titleOf(card)
+        title.text = if (row.found) titleOf(card) else drawn(card)
+        facts.put(face?.facts.takeUnless { row.again })
+        bindMarks(face?.marks.orEmpty())
+        bindLines(face, row)
         mark.visibility = if (card.autoApprove == null) GONE else VISIBLE
         mark.setImageDrawable(ui.icon(R.drawable.ic_board_bolt, if (card.autoApprove == AutoApproveMark.Own) R.color.accent else R.color.subtle))
         val rest = if (card.status == "landed") R.drawable.ic_check else if (card.keptSeparate == true) R.drawable.ic_branch else null
@@ -264,7 +295,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         booked.visibility = if (card.booked != null && !card.archived && !row.settled) VISIBLE else GONE
         sendNow.contentDescription = "${sendNow.text}, ${title.text}"
         bindReactions(card)
-        bindTray(card, row.tray)
+        bindTray(card, row)
         bindRing(card, row.tray)
         // The head keeps the card's padding below it only when nothing follows; what follows stands in a 48dp target
         // whose own inset is the gap, and the card ends 13dp under the last plate.
@@ -272,12 +303,16 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         val lands = this.lands.visibility == VISIBLE
         val carries = carryOn.visibility == VISIBLE || booked.visibility == VISIBLE
         val hangs = reactions.visibility == VISIBLE || tray.visibility == VISIBLE
-        follows = asks || lands || carries || hangs
+        val says = lines.visibility == VISIBLE || refused.visibility == VISIBLE
+        val offers = presses.visibility == VISIBLE
+        follows = asks || lands || carries || hangs || says || offers
         body.setPadding(0, ui.dp(TITLE_TOP), pad, if (follows) 0 else pad)
         head.minimumHeight = if (follows) 0 else ui.dp(FINGER)
         // A 32dp plate last (an answer's, Continue, Send now) stands 8dp inside its target: 5 more, and the card ends 13 under it.
-        val plateLast = (asks || carries) && !lands && !hangs
-        setPadding(0, 0, 0, if (plateLast) ui.dp(5) else if (follows) ui.dp(3) else 0)
+        val plateLast = (asks || carries || offers) && !lands && !hangs
+        // A line that ends the card has no target's inset under it, so the card keeps its own padding there.
+        val lineLast = says && !asks && !lands && !carries && !hangs && !offers
+        setPadding(0, 0, 0, if (lineLast) ui.dp(9) else if (plateLast) ui.dp(5) else if (follows) ui.dp(3) else 0)
         head.background = ui.cardPress(bottom = !follows)
         tick(now)
         head.setOnClickListener { acts.open(card) }
@@ -304,6 +339,40 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         }
         view.visibility = VISIBLE
         view.bind(card, form)
+    }
+
+    // The page's lines, whose indent is the title's edge, and what it offers besides.
+    private fun bindLines(face: PageFace?, row: BoardRow.Card) {
+        val shown = face?.rows.orEmpty()
+        lines.visibility = if (shown.isEmpty()) GONE else VISIBLE
+        while (lines.childCount > shown.size) lines.removeViewAt(lines.childCount - 1)
+        while (lines.childCount < shown.size) lines.addView(PagedLine(ui))
+        if (face == null) {
+            presses.visibility = GONE
+            refused.visibility = GONE
+            return
+        }
+        shown.forEachIndexed { index, line -> bindLine(lines.getChildAt(index) as PagedLine, face, line, row) }
+        refused.put(face.failure)
+        presses.bind(face.presses, title.text.toString(), waits = face.busy || null in row.waiting) { acts.pressFace(face, it) }
+    }
+
+    private fun bindLine(view: PagedLine, face: PageFace, line: PageRow, row: BoardRow.Card) =
+        view.bind(line, waits = line.busy || face.busy || line.id in row.waiting, open = { acts.openFace(face, line) }) { acts.pressFace(face, it, line) }
+
+    private fun bindMarks(marks: List<PageFace.Mark>) {
+        if (marks == vouching) return
+        vouching = marks
+        vouched.removeAllViews()
+        for (one in marks) {
+            vouched.addView(PagedMark(ui, side = 13).apply {
+                show(PageMark(one.glyph, one.tone, one.spin))
+                layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { setMargins(ui.dp(8), ui.dp(2), 0, 0) }
+            })
+            if (one.count != null) {
+                vouched.addView(ui.text(one.count, Ui.Type.META, R.color.muted).apply { layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(3) } })
+            }
+        }
     }
 
     // The ring counts the agents the card started, and is the press that lists them: a finger's height where it is one,
@@ -335,12 +404,12 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // The standing's word and how the last turn failed, neither where the title and its age say everything; and the age,
     // a clock while a turn runs.
     private fun bindWords(card: BoardCard, row: BoardRow.Card) {
-        val chipped = CardWords.chip(context, card, words)?.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
+        val chipped = chipOf(card, row)
         chip.visibility = if (chipped == null) GONE else VISIBLE
         if (chipped != null) {
             ui.say(chip, chipped.text, chipped.tag, glyph = if (chipped.family) R.drawable.ic_board_subagents else chipped.tag.glyph)
         }
-        val line = if (row.settled) null else CardWords.failure(context, card)
+        val line = if (row.settled || faces[card.id]?.past == true) null else CardWords.failure(context, card)
         failed.visibility = if (line == null) GONE else VISIBLE
         failed.text = line?.text
         failed.setCompoundDrawablesRelative(line?.let { small(R.drawable.ic_board_alert, if (it.danger) R.color.danger else R.color.warning) }, null, null, null)
@@ -349,6 +418,14 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             ui.style(age, if (running) RUNNING else Ui.Type.META)
             age.setTextColor(ui.color(if (running) R.color.accent else R.color.subtle))
         }
+    }
+
+    // Its own word; else, with nothing of its own to say, that one it started has ended.
+    private fun chipOf(card: BoardCard, row: BoardRow.Card): Chip? {
+        val face = faces[card.id]
+        val own = CardWords.chip(context, card, words)?.takeIf { face?.past != true || it.family }
+        if (own == null) return face?.news?.let { Chip(it, lookOf(Standing.Updated).tag, family = true) }
+        return own.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
     }
 
     // "+64 −12 · 7 files", as the shade says it (Shade.readyBody): how much Land now would put in the reader's files.
@@ -368,12 +445,24 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         return text.append(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files, files))
     }
 
-    // What was said, in quotes, the words it was found by in the content's ink and heavier.
+    // What was said and who said it, the words it was found by in the content's ink and heavier, and how many more say them.
     private fun quoted(found: Evidence): CharSequence {
-        val text = SpannableStringBuilder("“").append(found.text).append('”')
+        val text = SpannableStringBuilder()
+        found.byUser?.let { mine ->
+            text.append(context.getString(if (mine) R.string.common_match_line_you else R.string.common_match_line_agent))
+            text.setSpan(ForegroundColorSpan(ui.color(if (mine) R.color.content else R.color.subtle)), 0, text.length, SPAN)
+            text.append(' ')
+        }
+        val from = text.length
+        text.append(found.text)
         for (mark in found.marks) {
-            text.setSpan(ForegroundColorSpan(ui.color(R.color.content)), mark.first + 1, mark.last + 2, SPAN)
-            text.setSpan(Ui.FaceSpan(foundFace), mark.first + 1, mark.last + 2, SPAN)
+            text.setSpan(ForegroundColorSpan(ui.color(R.color.content)), from + mark.first, from + mark.last + 1, SPAN)
+            text.setSpan(Ui.FaceSpan(foundFace), from + mark.first, from + mark.last + 1, SPAN)
+        }
+        if (found.more > 0) {
+            val at = text.length
+            text.append("  ").append(context.getString(R.string.common_match_line_more, found.more.toString()))
+            text.setSpan(ForegroundColorSpan(ui.color(R.color.subtle)), at, text.length, SPAN)
         }
         return text
     }
@@ -411,9 +500,13 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             null -> null
             else -> context.getString(R.string.agents_auto_approve_mark)
         }
+        val face = faces[card.id]
         return listOfNotNull(
-            title.text,
+            titleOf(card),
             chipped,
+            face?.news.takeIf { it != chipped },
+            face?.facts,
+            face?.marks?.joinToString(", ", transform = PageFace.Mark::says)?.ifEmpty { null },
             age.text.takeIf { it.toString() != chipped },
             approve,
             failed.text.takeIf { failed.visibility == VISIBLE && it.toString() != chipped },
@@ -427,7 +520,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     }
 
     // Not on work kept separate, which asks nothing of the reader: its menu takes it.
-    private fun offersLand(card: BoardCard) = acts.canShip && !card.archived && card.status == "ready" && card.keptSeparate != true
+    // Nor where part of it was taken out again: landing it as it is would leave that part missing, and Land again is the page's line.
+    private fun offersLand(card: BoardCard) = acts.canShip && !card.archived && card.status == "ready" && card.keptSeparate != true && card.relands != true
 
     private fun bindReactions(card: BoardCard) {
         reactions.removeAllViews()
@@ -460,7 +554,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         }
     }
 
-    private fun bindTray(card: BoardCard, shown: Tray?) {
+    private fun bindTray(card: BoardCard, row: BoardRow.Card) {
+        val shown = row.tray
         tray.removeAllViews()
         riderClocks.clear()
         val open = shown != null && shown.open && shown.opens
@@ -468,9 +563,12 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         if (shown == null) return
         for (child in shown.asks) tray.addView(rider(child))
         if (!open) return
+        faces[card.id]?.let { face ->
+            for (line in shown.beside) tray.addView(PagedLine(ui, pad = ui.dp(8)).also { bindLine(it, face, line, row) })
+        }
         for (child in shown.rest) tray.addView(rider(child))
         // With nothing standing over them, the finished ones are what the press asked for.
-        val folds = shown.finished.isNotEmpty() && shown.rest.isNotEmpty()
+        val folds = shown.finished.isNotEmpty() && (shown.rest.isNotEmpty() || shown.beside.isNotEmpty())
         if (folds) {
             tray.addView(fold(context.getString(R.string.agents_child_rows_finished, shown.finished.size), shown.finishedOpen) { acts.tray(card.id, finished = true) })
         }
@@ -480,25 +578,36 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // A row in the tray: the rider's small ring, its title and its corner; a press opens its chat, a long press its menu.
     private fun rider(child: BoardCard): View {
         val ring = RingView(context, sizeDp = 16f).apply { show(child.ring, quiet = child.archived, children = 0) }
-        val name = ui.text(titleOf(child), Ui.Type.ITEM).apply {
+        val rides = faces[child.id]?.rides
+        val name = ui.text("", Ui.Type.ITEM).apply {
+            text = drawn(child)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) }
         }
-        val chipped = CardWords.chip(context, child, words)
-        val corner = ui.tag().apply {
-            ui.say(this, chipped?.text ?: clockOf(child, System.currentTimeMillis()), chipped?.tag, ink = if (child.working) R.color.accent else R.color.muted)
-            if (chipped == null) riderClocks += child to this
+        // What it runs on, which a reader cannot tell from the card over it.
+        val runs = ui.text(rides?.says.orEmpty(), Ui.Type.META, R.color.subtle).apply {
+            maxLines = 1
+            maxWidth = ui.dp(RUNS_WIDTH)
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = if (rides?.says == null) GONE else VISIBLE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
         }
-        return ui.row(ring, name, corner).apply {
+        val chipped = CardWords.chip(context, child, words)
+        val goes = rides?.end.takeIf { chipped == null && !child.working }
+        val corner = ui.tag().apply {
+            ui.say(this, chipped?.text ?: goes ?: clockOf(child, System.currentTimeMillis()), chipped?.tag, ink = if (child.working) R.color.accent else R.color.muted)
+            if (chipped == null && goes == null) riderClocks += child to this
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
+        }
+        return ui.row(ring, name, runs, corner).apply {
             minimumHeight = ui.dp(48)
             setPadding(ui.dp(8), 0, ui.dp(8), 0)
             background = ui.ripple()
             isClickable = true
             isLongClickable = true
-            contentDescription = listOfNotNull(name.text, chipped?.text ?: CardWords.status(context, child, words), corner.text.takeIf { chipped == null }).joinToString(", ")
-            for (piece in listOf(name, corner)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            contentDescription = listOfNotNull(titleOf(child), rides?.says, chipped?.text ?: CardWords.status(context, child, words), corner.text.takeIf { chipped == null }).joinToString(", ")
+            for (piece in listOf(name, runs, corner)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener { acts.open(child) }
             setOnLongClickListener {
                 acts.menu(child)
@@ -529,7 +638,14 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     }
 
     private fun titleOf(card: BoardCard): String =
-        card.title?.takeIf { it.isNotBlank() } ?: context.getString(words.untitledAgent)
+        faces[card.id]?.title ?: card.title?.takeIf { it.isNotBlank() } ?: context.getString(words.untitledAgent)
+
+    // The name as a list draws it: what it is about strong, what about it quiet, under what that is to the work
+    // (`SessionTitle.vue`). The whole sentence is what TalkBack reads.
+    private fun drawn(card: BoardCard): CharSequence {
+        val short = card.short.takeIf { faces[card.id]?.title == null && !card.title.isNullOrBlank() } ?: return titleOf(card)
+        return ui.titled(short)
+    }
 
     // A press that opens and shuts rows, as TalkBack says a disclosure: expanded or collapsed.
     private class Discloses(private val open: () -> Boolean) : AccessibilityDelegate() {
@@ -550,6 +666,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         const val TITLE_TOP = 15
         /** Between the title and the line under it. */
         const val NOTE_GAP = 4
+        /** The most a rider's row gives to what it runs on. */
+        const val RUNS_WIDTH = 108
         val RUNNING = Ui.Type.META.weighted(500)
     }
 }

@@ -8,9 +8,9 @@ priv fn fact(row: mobile.wire.TranscriptRow, name: str) -> Option<view std.json.
     mobile.wire.held(row.notice_code)?.get_view("params")?.get_view(name)
 }
 
-priv fn fact_text(row: mobile.wire.TranscriptRow, name: str) -> Option<view str> { fact(row, name)?.as_str_view() }
+fn fact_text(row: mobile.wire.TranscriptRow, name: str) -> Option<view str> { fact(row, name)?.as_str_view() }
 
-priv fn fact_number(row: mobile.wire.TranscriptRow, name: str) -> i64 {
+fn fact_number(row: mobile.wire.TranscriptRow, name: str) -> i64 {
     let .Some(value) = fact(row, name) else { return 0 }
     if value.as_f64() is .Some(n) { n.to_i64() } else { 0 }
 }
@@ -74,13 +74,14 @@ priv fn moved_account(why: str) -> Option<mobile.words.Word> {
         "refused" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REFUSED),
         "spent" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_SPENT),
         "reach" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REACH),
+        "avoided" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_AVOIDED),
         "cold" => .Some(mobile.words.CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD),
         _ => .None,
     }
 }
 
 /// The notice's line in the reader's language, said from its code; `false`, with nothing written, where only its own text
-/// can say it (a code this build does not know, a failure in the provider's words, a switch named by the provider catalog).
+/// can say it (a code this build does not know, a provider it has no name for).
 fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) -> bool {
     let code: view str = notice_code(row)
     if fixed(code, plain) is .Some(word) {
@@ -139,9 +140,181 @@ fn said_from_code(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, 
             let .Some(word) = moved_account(fact_text(row, "why") ?? "") else { return false }
             say_facts(mut b, word, row)
         },
-        _ => return false,
+        "contextTrim" => return sent_thin(mut b, row),
+        "switched" => return switched(mut b, row),
+        "timeSpent" => time_spent(mut b, row),
+        _ => {
+            let .Some(failure) = failure(row, b.locale) else { return false }
+            failed(mut b, code, row, failure.line)
+        },
     }
     true
+}
+
+/// The failure a notice reports; none for every other notice. One from before failures were coded is known by the marks a
+/// provider's words carry.
+priv fn failure(row: mobile.wire.TranscriptRow, locale: mobile.words.Locale) -> Option<Failure> {
+    let code: view str = notice_code(row)
+    if code == "" { return legacy_failure(row.text, locale) }
+    if !is_failure_code(code) { return .None }
+    .Some(failure_of(fact_text(row, "message")?, fact_text(row, "error") ?? "", fact_flag(row, "own"), locale))
+}
+
+/// A failure's own line, then what the sandbox did or will do about it (sandboxNotice.ts `failureLine`).
+priv fn failed(mut b: mobile.render.Builder, code: str, row: mobile.wire.TranscriptRow, line: str) {
+    if trial_spent(fact_text(row, "error") ?? "") { return b.push(line) }
+    let clause: mobile.words.Word = match code {
+        "retrying" => mobile.words.CHAT_SANDBOX_NOTICE_RETRYING,
+        "retried" => mobile.words.CHAT_SANDBOX_NOTICE_RETRIED,
+        // Coded as its provider's outage, for what may be done about it; the line is the connection's.
+        "offlineWaiting" => {
+            let word: mobile.words.Word = if fact_flag(row, "press") { mobile.words.CHAT_SANDBOX_NOTICE_OUTAGE_WAITING } else { mobile.words.CHAT_SANDBOX_NOTICE_OFFLINE_WAITING }
+            return b.fill(word, .None) { b, _name => b.say(mobile.words.CHAT_FAILURE_OFFLINE) }
+        },
+        "outageWaiting" => mobile.words.CHAT_SANDBOX_NOTICE_OUTAGE_WAITING,
+        "renewing" => mobile.words.CHAT_SANDBOX_NOTICE_RENEWING,
+        "renewalWithdrawn" => mobile.words.CHAT_SANDBOX_NOTICE_RENEWAL_WITHDRAWN,
+        "reconnect" => mobile.words.CHAT_SANDBOX_NOTICE_RECONNECT,
+        "undelivered" => if fact_flag(row, "unattended") { mobile.words.CHAT_SANDBOX_NOTICE_UNDELIVERED_UNATTENDED } else { mobile.words.CHAT_SANDBOX_NOTICE_UNDELIVERED },
+        "stoppedPartway" => if fact_flag(row, "switchModel") { mobile.words.CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY_SWITCH } else { mobile.words.CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY },
+        "kept" => if fact_flag(row, "memory") { mobile.words.CHAT_SANDBOX_NOTICE_KEPT_MEMORY } else { mobile.words.CHAT_SANDBOX_NOTICE_KEPT },
+        "memoryHeld" => mobile.words.CHAT_SANDBOX_NOTICE_MEMORY_HELD,
+        _ => return b.push(line),
+    }
+    b.fill(clause, .None) { b, name => if name == "message" { b.push(line) } else { b.number(fact_number(row, name)) } }
+}
+
+/// What each thin harness profile's turns lack (the contract's `HARNESS_PROFILE_SETTINGS`).
+priv const LEAN_LACKS: [mobile.words.Word; 3] = [
+    mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_PIECES_ORCHESTRATION,
+    mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_PIECES_REACH,
+    mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOLS,
+]
+
+/// What a turn went without: on a thin harness profile, how it differs from a full one; else what its small window left out
+/// (sandboxNotice.ts `startingLine`, `harnessLine`).
+priv fn sent_thin(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+    let windowed: bool = fact_text(row, "window") is .Some(_)
+    let omitted: bool = fact_text(row, "omitted") is .Some(_)
+    let profile: view str = fact_text(row, "profile") ?? ""
+    let lean: bool = profile == "lean"
+    if !lean && profile != "standard" {
+        if !windowed { return false }
+        say_facts(mut b, if omitted { mobile.words.CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_OMITTED } else { mobile.words.CHAT_SANDBOX_NOTICE_CONTEXT_TRIM }, row)
+        if fact_flag(row, "base") { b.say(mobile.words.CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_BASE) }
+        b.say(mobile.words.CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_KEPT)
+        return true
+    }
+    say_facts(mut b, match (lean, windowed) {
+        (true, false) => mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_LEAN,
+        (true, true) => mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_LEAN_WINDOW,
+        (false, false) => mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_STANDARD,
+        (false, true) => mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_STANDARD_WINDOW,
+    }, row)
+    b.push(".")
+    if lean {
+        for piece in LEAN_LACKS {
+            b.push(" ")
+            b.say(piece)
+        }
+    } else {
+        b.push(" ")
+        b.say(mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOL_SEARCH)
+    }
+    if omitted {
+        b.push(" ")
+        say_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_NOT_SENT, row)
+    }
+    if fact_flag(row, "base") && !lean {
+        b.push(" ")
+        b.say(mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_BASE)
+    }
+    b.push(" ")
+    b.say(mobile.words.CHAT_SANDBOX_NOTICE_HARNESS_KEPT)
+    true
+}
+
+/// What a turn switched to since the one before it, and whether its session went with it (sandboxNotice.ts `switchedLine`).
+/// Nothing for a provider this build has no name for.
+priv fn switched(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) -> bool {
+    let provider: view str = fact_text(row, "provider") ?? ""
+    let named: str = ""
+    for (id, name) in mobile.wire.NATIVE_PROVIDERS { if id == provider { named = "$name" } }
+    match fact_text(row, "segment") ?? "" {
+        "provider" => {
+            if named == "" { return false }
+            b.fill(mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_PROVIDER, .None) { b, _name => b.push(named) }
+        },
+        "account" => if fact_text(row, "account") is .Some(_) {
+            say_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_ACCOUNT, row)
+        } else {
+            if named == "" { return false }
+            // What the provider's accounts are filed under (`provider-specs.ts` `accountLabel`).
+            if provider == "claude" { named = "Claude" }
+            if provider == "codex" { named = "ChatGPT" }
+            b.fill(mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_ACCOUNT, .None) { b, _name => b.push(named) }
+        },
+        "loop" => if fact_text(row, "loop") is .Some(_) {
+            say_facts(mut b, mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_LOOP, row)
+        } else {
+            b.say(mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_LOOP)
+        },
+        "model" => if fact_text(row, "model") is .Some(id) {
+            b.fill(mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_MODEL, .None) { b, _name => b.push(mobile.pickers.humanize_model_id(id)) }
+        } else {
+            b.say(mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_MODEL)
+        },
+        _ => return false,
+    }
+    b.say(if fact_flag(row, "fresh") { mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_FRESH } else { mobile.words.CHAT_SANDBOX_NOTICE_SWITCHED_SAME })
+    true
+}
+
+/// What can hold a turn (`turn-time.ts` `TURN_TIME_PARTS`), and the word for each.
+priv const TIME_PARTS: [(str, mobile.words.Word); 8] = [
+    ("model", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MODEL),
+    ("provider", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PROVIDER),
+    ("commands", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_COMMANDS),
+    ("memory", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MEMORY),
+    ("delegated", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_DELEGATED),
+    ("person", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PERSON),
+    ("tools", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_TOOLS),
+    ("sandbox", mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_SANDBOX),
+]
+
+/// How long a turn took, and each part that took a twentieth of it or more, the largest first (`turnTimeShares`).
+priv fn time_spent(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
+    let wall: i64 = fact_number(row, "wallMs")
+    // The parts to say, by their place among `TIME_PARTS`.
+    let shares: Vec<(u64, i64)> = []
+    for i in 0..TIME_PARTS.len() {
+        let ms: i64 = fact_number(row, TIME_PARTS[i].0)
+        if wall <= 0 || ms * 20 < wall { continue }
+        let at: u64 = shares.len()
+        while at > 0 && shares[at - 1].1 < ms { at -= 1 }
+        let _ = try shares.insert(at, (i, ms))
+    }
+    let word: mobile.words.Word = if shares.is_empty() { mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK } else { mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK_SPLIT }
+    b.fill(word, .None) { b, name =>
+        if name == "elapsed" { return b.push(spoken_duration(wall)) }
+        for at in 0..shares.len() {
+            if at > 0 { b.push(", ") }
+            let (part, ms) = shares[at]
+            b.fill(mobile.words.CHAT_SANDBOX_NOTICE_TIME_SPENT_SHARE, .None) { b, name =>
+                if name == "part" { b.say(TIME_PARTS[part].1) } else { b.number(rounded(ms * 100, wall)) }
+            }
+        }
+    }
+}
+
+/// `n` over `of`, to the nearest whole.
+priv fn rounded(n: i64, of: i64) -> i64 { (n + of / 2) / of }
+
+/// A turn's length in one unit, or hours and minutes (`turn-time.ts` `spokenDuration`).
+priv fn spoken_duration(ms: i64) -> str {
+    let seconds: i64 = rounded(ms, 1000)
+    let minutes: i64 = rounded(seconds, 60)
+    if seconds < 60 { "${seconds}s" } else if minutes < 60 { "${minutes}m" } else { "${minutes / 60}h ${minutes % 60}m" }
 }
 
 /// The conversation's copy brought up to the main line, and what of it could not be.
@@ -295,7 +468,7 @@ priv fn look(row: mobile.wire.TranscriptRow) -> (i32, i32) {
         }
     }
     let code: view str = notice_code(row)
-    if is_failure_code(code) {
+    if is_failure_code(code) || failure(row, .En) is .Some(_) {
         let working: bool = code == "retrying" || code == "renewing"
         return (glyph.EXCLAMATION_TRIANGLE, if working { mobile.render.TONE_LINK } else { mobile.render.TONE_WARNING })
     }
@@ -312,16 +485,94 @@ priv fn land_tone(code: str) -> Option<i32> {
     }
 }
 
-/// A notice: its glyph, then its line in the meta tier.
-fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) {
+/// The words a notice's line leaves out: a provider's or the harness's own, or why an account was turned down in theirs.
+priv fn details(row: mobile.wire.TranscriptRow, locale: mobile.words.Locale) -> Option<str> {
+    if notice_code(row) == "accountMoved" { return .Some("${fact_text(row, "said")?}") }
+    failure(row, locale)?.said
+}
+
+/// What a notice lets the reader do about it (noticeActions.ts), while it still stands.
+@derive(Eq)
+enum Offer {
+    /// The free trial is over: the way on is a model of the reader's own.
+    ConnectModel
+    SwitchModel
+    SendAgain
+    SendAnyway
+    WatchInstall
+    StopWatching(str)
+}
+
+/// What row `index` offers. The turn it ended is still the last thing that happened, or the watch it names is still armed;
+/// `live` while a run streams in.
+fn offered(rows: [mobile.wire.TranscriptRow], index: u64, live: bool, watches: Vec<str>) -> Option<Offer> {
+    let row: view mobile.wire.TranscriptRow = rows[index]
+    let .Some(action) = row.notice_action else { return .None }
+    if action is .WatchStop {
+        let .Some(id) = row.notice_wait_id else { return .None }
+        return if watches.contains(id) { .Some(.StopWatching(id.clone())) } else { .None }
+    }
+    if live { return .None }
+    for after in rows[index + 1..] { if !(after.role is .Notice) || after.notice_action is .Some(_) || after.card() is .Some(_) { return .None } }
+    // Only a turn the sandbox kept runs again on a press; what waits in the composer is sent from there.
+    let kept: bool = row.sandbox_held == .Some(true)
+    match action {
+        .SwitchModel => .Some(if trial_spent(fact_text(row, "error") ?? "") { .ConnectModel } else { .SwitchModel }),
+        .SendAgain => if kept { .Some(.SendAgain) } else { .None },
+        .SendAnyway | .SandboxMemory => if kept { .Some(.SendAnyway) } else { .None },
+        .DepsInstall => .Some(.WatchInstall),
+        _ => .None,
+    }
+}
+
+/// The press of what a notice offers, on a line of its own: `do:<what>`, which the app carries out.
+priv fn offer(mut b: mobile.render.Builder, offer: Offer) {
+    let (word, does): (mobile.words.Word, str) = match offer {
+        .ConnectModel => (mobile.words.CHAT_WORDS_CONNECT_A_MODEL, "do:models"),
+        .SwitchModel => (mobile.words.CHAT_CHAT_PANE_NOTICES_CONTINUE_OTHER_MODEL, "do:model"),
+        .SendAgain => (mobile.words.AGENTS_WORDS_SEND_AGAIN, "do:continue"),
+        .SendAnyway => (mobile.words.CHAT_CHAT_HELD_SEND_ANYWAY, "do:continue"),
+        .WatchInstall => (mobile.words.CHAT_CHAT_MESSAGE_VIEW_WATCH_INSTALL, "do:whole"),
+        .StopWatching(id) => (mobile.words.AGENTS_WORDS_STOP_WATCHING, "do:stop-watch:$id"),
+    }
+    b.push("\n")
+    let start: i32 = b.at()
+    b.say_toned(word, mobile.render.TONE_LINK)
+    b.span(start, b.at(), mobile.render.SPAN_BOLD, 0)
+    goes_to(mut b, start, does)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, HANG)
+}
+
+/// A notice in the column: its line, the words behind it once pressed, and what it offers to do about it.
+fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    let start: i32 = b.at()
+    notice_line(mut b, row, c.settings.plain)
+    if details(row, b.locale) is .Some(words) {
+        let open: bool = c.pressed.is_open(PART_DETAILS)
+        b.push(" ")
+        chevron(mut b, open)
+        folds(mut b, start, PART_DETAILS)
+        if open { told_whole(mut b, words) }
+    }
+    if c.offer is .Some(what) { offer(mut b, what) }
+}
+
+/// Words said somewhere else, whole, under the line they are behind.
+priv fn told_whole(mut b: mobile.render.Builder, words: str) {
+    b.push("\n")
+    let start: i32 = b.at()
+    b.toned(trimmed(words), mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, HANG)
+}
+
+/// A notice's glyph, then what it says in the meta tier.
+priv fn notice_line(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, plain: bool) {
     let (icon, tone) = look(row)
     let start: i32 = b.at()
     b.icon(icon, tone)
     let at: i32 = b.at()
-    if !said_from_code(mut b, row, plain) {
-        let said: view str = if is_failure_code(notice_code(row)) { without_stderr(row.text) } else { row.text[..] }
-        b.push(trimmed(said))
-    }
+    if !said_from_code(mut b, row, plain) { b.push(trimmed(row.text)) }
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     b.hung(start, 2)
@@ -382,11 +633,20 @@ fn receipt_line(mut b: mobile.render.Builder, r: Receipt, c: Context) {
         b.span(at, b.at(), mobile.render.SPAN_TONE, land_tone(notice_code(land)) ?? mobile.render.TONE_MUTED)
         b.span(at, b.at(), mobile.render.SPAN_BOLD, 0)
     }
+    if r.profile == "lean" || r.profile == "standard" {
+        let at: i32 = b.at()
+        if at > start { b.push(" · ") }
+        let name: mobile.words.Word = if r.profile == "lean" { mobile.words.SANDBOX_HARNESS_PROFILE_CHOICES_LEAN } else { mobile.words.SANDBOX_HARNESS_PROFILE_CHOICES_STANDARD }
+        b.fill(mobile.words.CHAT_NOTICE_RECEIPT_RAN_AS, .None) { b, _name => b.say(name) }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    }
     b.push("\t")
     let end: i32 = b.at()
     if r.warnings > 0 { b.icon(glyph.CIRCLE_FILL, mobile.render.TONE_WARNING) }
-    b.count(mobile.words.CHAT_NOTICE_RECEIPT_EVENTS, r.count)
-    b.push(" ")
+    if r.count > 0 {
+        b.count(mobile.words.CHAT_NOTICE_RECEIPT_EVENTS, r.count)
+        b.push(" ")
+    }
     chevron(mut b, open)
     far_edge(mut b, end, mobile.render.TONE_SUBTLE)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
@@ -394,7 +654,9 @@ fn receipt_line(mut b: mobile.render.Builder, r: Receipt, c: Context) {
     if open {
         for row in r.notices {
             b.push("\n")
-            notice(mut b, row, c.settings.plain)
+            notice_line(mut b, row, c.settings.plain)
+            // Opened already: what the line leaves out follows it.
+            if details(row, b.locale) is .Some(words) { told_whole(mut b, words) }
         }
     }
 }

@@ -21,6 +21,8 @@ pub const NOTIFY: Endpoint = Endpoint::post("/agents/{id}/notify");
 pub const TELL_WHEN_DONE: Endpoint = Endpoint::post("/agents/{id}/tell-when-done");
 /// [`AgentId`] in, `{ ok: true }` out. Refused while a turn runs, and for a conversation in the shared tree.
 pub const DISCARD: Endpoint = Endpoint::post("/agents/{id}/discard");
+/// [`AgentId`] in, the card out, marked with who asked: a reader who may not land asks one who may.
+pub const REQUEST_LAND: Endpoint = Endpoint::post("/agents/{id}/request-land");
 /// [`AgentStopJob`] in; the answer (whether anything stopped, and why not) is not read.
 pub const STOP_JOB: Endpoint = Endpoint::post("/agents/{id}/stop-job");
 /// [`AgentSetAsideLeftOpen`] in, the card out: what its last reply left open, less the items named.

@@ -29,18 +29,29 @@ object OwnWords {
         (listOf(text.trim()) + files.map { "@$it" }).filter(String::isNotEmpty).joinToString("\n").ifEmpty { null }
 
     /**
-     * What [text] and [files] answer [ask] with: a question's every ask, since the words are one reply to the card; a
-     * page's answer, as the JSON it takes; a plan's notes, which keep it planning and never approve it. Null with nothing
-     * said, or for a card words do not answer.
+     * What [text] and [files] answer [ask] with: a question's, beside what is [picked] on its card; a page's answer, as the
+     * JSON it takes; a plan's notes, which keep it planning and never approve it. Null with nothing said, or for a card words
+     * do not answer.
      */
-    fun answer(ask: AskCard, text: String, files: List<String>): CardAnswer? {
+    fun answer(ask: AskCard, text: String, files: List<String>, picked: CardAnswerQuestionInner? = null): CardAnswer? {
         val said = said(text, files) ?: return null
         val id = ask.card.requestId
         return when (ask.card.kind) {
-            CardRowKind.Question -> CardAnswer.Question(CardAnswerQuestionInner(id, HashMap(ask.card.questions.associate { it.question to listOf(said) }), false))
+            CardRowKind.Question -> CardAnswer.Question(beside(ask.card, picked ?: CardAnswerQuestionInner(id, HashMap(), false), said))
             CardRowKind.Plan -> CardAnswer.Plan(CardAnswerPlanInner(id, approve = false, feedback = said))
             CardRowKind.PageAsk -> CardAnswer.Page(CardAnswerPageInner(id, value = JsonPrimitive(said).toString(), cancelled = false))
             else -> null
         }
+    }
+
+    /**
+     * What is [picked] on a question's [card] with [said] beside it, the web's `questionReply`: the words answer every ask
+     * nothing was picked for, since they are one reply to the card; where each has its pick they stand beside the last one's.
+     */
+    fun beside(card: CardRow, picked: CardAnswerQuestionInner, said: String): CardAnswerQuestionInner {
+        val asks = card.questions.map { it.question }
+        val open = asks.filter { picked.answers[it].isNullOrEmpty() && it !in picked.secrets?.values.orEmpty() }
+        val takers = open.ifEmpty { asks.takeLast(1) }
+        return picked.copy(answers = HashMap(asks.associateWith { ask -> picked.answers[ask].orEmpty() + listOf(said).filter { ask in takers } }))
     }
 }

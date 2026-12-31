@@ -53,6 +53,18 @@ pub(super) fn elsewhere(
     asks
 }
 
+/// The cards of its own this conversation waits with that none of its rows held here has (`unloadedAskOf`): a gate's ask is
+/// kept as a need under its card's id, `carded` those the rows have, answered or not.
+pub(super) fn above(summary: &AgentSummary, carded: &[String]) -> Vec<AskElsewhere> {
+    let mine = summary.needs.iter().flatten();
+    mine.filter(|need| need.kind == GATE && is_open(need) && !carded.contains(&need.id))
+        .map(|need| AskElsewhere {
+            above: true,
+            ..need_of(&summary.id, need)
+        })
+        .collect()
+}
+
 /// The card another conversation waits with, or the way to that conversation where only it draws the card; none once it is
 /// answered, or where this reader is not shown it.
 fn pointed_at(
@@ -85,6 +97,7 @@ fn need_of(agent: &str, need: &NeedSummary) -> AskElsewhere {
         agent: agent.to_owned(),
         need: Some(need.id.clone()),
         title: Some(need.title.clone()),
+        above: false,
     }
 }
 
@@ -93,6 +106,7 @@ fn chat_of(there: &AgentSummary) -> AskElsewhere {
         agent: there.id.clone(),
         need: None,
         title: there.title.clone(),
+        above: false,
     }
 }
 
@@ -144,6 +158,18 @@ mod tests {
                 None => ask.agent.clone(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_card_asked_further_up_than_the_rows_held_is_listed_until_a_row_has_it() {
+        let me = agent(
+            "a",
+            json!({"needs": [need("n1", "asked", "open"), need("n2", "asked", "met"), need("n3", "secret", "open")]}),
+        );
+        let asks = above(&me, &[]);
+        assert_eq!(named(&asks), ["a/n1"]);
+        assert!(asks[0].above);
+        assert!(above(&me, &["n1".to_owned()]).is_empty());
     }
 
     #[test]

@@ -64,6 +64,7 @@ fn counts_hello(core: Core, mut s: State, sandbox: str, hello: mobile.wire.Hello
     s.tally.threads = .Some(serves(hello, "GET /s2s/threads"))
     s.tally.tasks = serves(hello, "GET /s2s/tasks")
     s.tally.judges = serves(hello, "GET /system/needs-you")
+    s.tally.alarms = serves(hello, "GET /alerts")
     s.tally.secrets = lists(hello.routes, "needs.keepSecret")
     s.tally.tells = lists(hello.routes, "agents.tellWhenDone")
     counts_stale(core, mut s, sandbox, mobile.counts.ALL)
@@ -82,6 +83,12 @@ fn tells_when_done(core: Core, sandbox: str) -> bool { Shared.with_mutex(core.st
 
 /// Whether this reader, a maintainer at least, may answer the needs of `sandbox`, the open one.
 fn maintains(core: Core, sandbox: str) -> bool { Shared.with_mutex(core.state) { mut s => s.tally.is_of(sandbox) && s.tally.at_least(.Maintainer) } }
+
+/// How many files `agent` landed in `sandbox`, the open one, that no commit holds yet, for a reader who may commit them.
+fn uncommitted(core: Core, sandbox: str, agent: str) -> Option<u32> {
+    if !maintains(core, sandbox) { return .None }
+    Shared.with_mutex(core.state) { mut s => s.tally.kept.uncommitted.get_cloned(agent) }
+}
 
 /// The reads in `stale` stand on something that moved: they go in the next round.
 fn counts_stale(core: Core, mut s: State, sandbox: str, stale: u32) needs { Tasks } {
@@ -115,7 +122,7 @@ fn count(core: Core, sandbox: str, turn: u64, errand: mobile.net.Errand) needs {
         Shared.with_mutex(core.state) { mut s =>
             if !errand.is_over() && s.tally_turn == turn {
                 let before = s.tally.kept.clone()
-                for one in found { put(mut s.tally.kept, one) }
+                for one in found { put(mut s.tally, one) }
                 recounted(core, mut s, before)
             }
         }
@@ -131,7 +138,7 @@ priv fn next_round(mut s: State, turn: u64, ready: bool) -> Option<Counted> {
     }
     let round = Counted {
         wanted: s.tally.pending, tier: s.tally.tier.clone(), threads: s.tally.serves_threads(), tasks: s.tally.tasks
-        judges: s.tally.judges
+        judges: s.tally.judges, alarms: s.tally.alarms
     }
     s.tally.pending = 0
     .Some(round)
@@ -144,11 +151,12 @@ priv struct Counted {
     threads: bool
     tasks: bool
     judges: bool
+    alarms: bool
 }
 
 /// What one read found; a read that failed finds nothing, and the count stays as it was.
 enum Found {
-    Workspace(u32)
+    Workspace { files: u32, by_agent: std.BTreeMap<str, u32> }
     Messages(u32)
     Panels { shown: bool, running: bool }
     Devices(bool)
@@ -157,6 +165,7 @@ enum Found {
     Hosts(u32)
     Held(u32)
     HandsOff(bool)
+    Alerts(Vec<mobile.bridge.AlertRow>)
 }
 
 priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
@@ -164,7 +173,7 @@ priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
     let guest = c.tier is .Some(.Guest)
     // Run is a maintainer's: it starts programs on the owner's computers.
     let maintains = rank >= mobile.wire.MemberTier.rank(.Maintainer)
-    let all: [(u32, bool, str); 9] = [
+    let all: [(u32, bool, str); 10] = [
         (mobile.counts.CHANGES, true, mobile.wire.CHANGES.path),
         (mobile.counts.MESSAGES, !guest && c.threads, mobile.wire.THREADS.path),
         (mobile.counts.PANELS, maintains, mobile.wire.PANELS.path),
@@ -174,6 +183,8 @@ priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
         (mobile.counts.HOSTS, !guest, mobile.wire.HOSTS.path),
         (mobile.counts.HELD, true, mobile.wire.AGENTS.path),
         (mobile.counts.AUDIENCE, true, mobile.wire.AUDIENCE.path),
+        // An alert is a maintainer's to answer.
+        (mobile.counts.ALERTS, maintains && c.alarms, mobile.wire.ALERTS.path),
     ]
     let wanted: Vec<(u32, str)> = []
     for i in 0..all.len() {
@@ -227,12 +238,13 @@ priv fn Counted.read(c: Counted, core: Core, sandbox: str, errand: mobile.net.Er
 
 priv fn from(sandbox: str, path: str) -> Want { .From { sandbox: sandbox.clone(), way: .Held, route: get(path) } }
 
-priv fn found_in(read: u32, answer: Result<mobile.net.Told, mobile.session.SessionError>) -> Found fails { mobile.session.SessionError } {
+priv fn found_in(read: u32, answer: Result<mobile.net.Told, mobile.session.SessionError>) -> Found needs { std.sys.Clock } fails { mobile.session.SessionError } {
     match read {
         // A reader the changes are not shown has none.
         r if r == mobile.counts.CHANGES => {
-            if answer is .Err(why) && is_status(why, 403) { return .Workspace(0) }
-            .Workspace(read_of<mobile.wire.GitChanges>(answer)?.recordable())
+            if answer is .Err(why) && is_status(why, 403) { return .Workspace { files: 0, by_agent: std.BTreeMap.new() } }
+            let changes = read_of<mobile.wire.GitChanges>(answer)?
+            .Workspace { files: changes.recordable(), by_agent: changes.by_agent() }
         }
         r if r == mobile.counts.PANELS => {
             let panels = read_of<mobile.wire.Panels>(answer)?
@@ -242,24 +254,29 @@ priv fn found_in(read: u32, answer: Result<mobile.net.Told, mobile.session.Sessi
         r if r == mobile.counts.SETTINGS => .Settings(mobile.counts.away_of(read_of<mobile.wire.SettingsRead>(answer)?))
         r if r == mobile.counts.HOSTS => .Hosts(read_of<mobile.wire.Hosts>(answer)?.live())
         r if r == mobile.counts.AUDIENCE => .HandsOff(read_of<mobile.wire.AudienceRead>(answer)?.hands_off())
+        r if r == mobile.counts.ALERTS => .Alerts(mobile.counts.alert_rows(read_of<mobile.wire.Alerts>(answer)?, now()))
         _ => .Held(read_of<mobile.wire.AgentsList>(answer)?.held.len().to_u32())
     }
 }
 
-priv fn put(mut kept: mobile.counts.Kept, found: Found) {
+priv fn put(mut tally: mobile.counts.Tally, found: Found) {
     match found {
-        .Workspace(files) => kept.workspace = .Some(files)
-        .Messages(waiting) => kept.messages = .Some(waiting)
-        .Panels { shown, running } => {
-            kept.run_shown = shown
-            kept.panels_running = running
+        .Workspace { files, by_agent } => {
+            tally.kept.workspace = .Some(files)
+            tally.kept.uncommitted = by_agent.clone()
         }
-        .Devices(up) => kept.devices_running = up
-        .Needs(rows) => kept.rows = rows.clone()
-        .Settings(when_away) => kept.when_away = when_away.clone()
-        .Hosts(live) => kept.live = .Some(live)
-        .Held(held) => kept.held = held
-        .HandsOff(hands_off) => kept.hands_off = .Some(hands_off)
+        .Messages(waiting) => tally.kept.messages = .Some(waiting)
+        .Panels { shown, running } => {
+            tally.kept.run_shown = shown
+            tally.kept.panels_running = running
+        }
+        .Devices(up) => tally.kept.devices_running = up
+        .Needs(rows) => tally.kept.rows = rows.clone()
+        .Settings(when_away) => tally.kept.when_away = when_away.clone()
+        .Hosts(live) => tally.kept.live = .Some(live)
+        .Held(held) => tally.kept.held = held
+        .HandsOff(hands_off) => tally.kept.hands_off = .Some(hands_off)
+        .Alerts(rows) => tally.alerts = rows.clone()
     }
 }
 

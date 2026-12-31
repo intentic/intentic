@@ -70,6 +70,8 @@ pub struct RepoChanges {
     @jsonx.Json(omit: true) pub truncated: Option<Truncated> = .None
     /// Untracked paths that look like scratch, which a save leaves out; absent when there are none.
     @jsonx.Json(omit: true) pub scratch: Option<Vec<ScratchPath>> = .None
+    /// Which conversations landed each path, newest first, a rename's old path among them.
+    @jsonx.Json(omit: true) pub origins: Option<std.BTreeMap<str, Vec<str>>> = .None
 }
 
 /// `{ staged, unstaged }`: the rows cut from each side.
@@ -96,6 +98,34 @@ pub fn GitChanges.recordable(g: GitChanges) -> u32 {
     let total: u64 = 0
     for repo in g.repos { total = plus(total, recordable_in(repo)) }
     if total > std.u32.MAX.to_u64() { std.u32.MAX } else { total.to_u32() }
+}
+
+/// How many files each conversation landed that no commit holds yet (the web's `sessionFiles`, shipStrip.ts).
+pub fn GitChanges.by_agent(g: GitChanges) -> std.BTreeMap<str, u32> {
+    let counts: std.BTreeMap<str, u32> = std.BTreeMap.new()
+    for repo in g.repos {
+        let .Some(origins) = repo.origins else { continue }
+        // A file staged and edited again is two rows over one file.
+        let seen: std.BTreeSet<str> = std.BTreeSet.new()
+        for change in changes_in(repo) {
+            let path = path_of(change)
+            if !seen.insert(path.to_owned()) { continue }
+            let landed_by: Vec<str> = []
+            for leg in [path, text_in(change, "from") ?? ""] {
+                for id in origins.get_cloned(leg.to_owned()) ?? [] { if !landed_by.contains(id) { landed_by.push(id.clone()) } }
+            }
+            for id in landed_by { counts.insert(id.clone(), (counts.get_cloned(id) ?? 0) + 1) }
+        }
+    }
+    counts
+}
+
+/// Its rows on every side.
+priv fn changes_in(repo: RepoChanges) -> Vec<std.json.Value> {
+    let rows = repo.conflicted.clone()
+    for change in repo.staged { rows.push(change.clone()) }
+    for change in repo.unstaged { rows.push(change.clone()) }
+    rows
 }
 
 /// Counts a peer sent, added without passing the largest number.

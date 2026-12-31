@@ -80,6 +80,7 @@ class AnswerFieldTest {
             }
 
             override fun writeAnswer() = Unit
+            override fun waitsUntil(): String? = null
         })
         val presses = { inSight(view.foot).filterIsInstance<TextView>().filter { it.isClickable }.map { it.text.toString() } }
         assertEquals(listOf("Skip", "Send answer"), presses())
@@ -101,6 +102,7 @@ class AnswerFieldTest {
             override fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit) = Unit.also { sent += answers }
 
             override fun writeAnswer() = Unit
+            override fun waitsUntil(): String? = null
         })
         assertTrue(inSight(view).none { it is EditText })
         view.foot.press(R.string.chat_answer_as_secret)

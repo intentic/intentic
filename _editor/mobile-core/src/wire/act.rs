@@ -1,26 +1,35 @@
-//! Acting in a conversation: sending a message, steering a running turn, answering a card, stopping a turn.
+//! Acting in a conversation: sending a message, answering a card, stopping a turn.
 //!
 //! A message carries the sender's own `message_id`. Sending again under an id the daemon already took is answered
 //! with what became of it the first time (`duplicate`), never a second delivery, which is what lets an offline outbox
 //! resend blindly.
 
-use super::agents::{AgentHarness, AgentSummary};
+use super::agents::{AgentHarness, AgentPick, AgentSummary};
 use super::endpoint::Endpoint;
 use super::lenient::{Seq, True};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Starts a turn, or queues the message behind the running one: [`SendMessage`] in, [`MessageReceipt`] out.
+/// Starts a turn, says the message into the running one between its tool calls, or queues it behind that one: [`SendMessage`] in, [`MessageReceipt`] out.
 pub const SEND: Endpoint = Endpoint::post("/agent");
-/// Says something into the running turn between its tool calls: [`Steer`] in, [`MessageReceipt`] out. Answers 404
-/// when nothing is running to steer; send it as a message then.
-pub const STEER: Endpoint = Endpoint::post("/agent/steer");
 /// Answers the card a turn is parked on: [`Reply`] in, [`Accepted`] out.
 pub const REPLY: Endpoint = Endpoint::post("/agent/reply");
 /// Cancels a running turn on the daemon: [`StopTurn`] in, [`StopResult`] out.
 pub const STOP: Endpoint = Endpoint::post("/agent/stop");
 /// Lets messages that wait in a conversation's queue go now: [`QueueResume`] in, [`QueueResumed`] out.
 pub const QUEUE_RESUME: Endpoint = Endpoint::post("/agent/queue/resume");
+/// Takes one waiting message out of the queue: [`QueueRemove`] in, [`QueueTakenBack`] out. 412 when it was changed since it
+/// was read, 404 when it waits no more.
+pub const QUEUE_REMOVE: Endpoint = Endpoint::post("/agent/queue/remove");
+/// Books waiting messages for another moment: [`QueueSchedule`] in, the queue out.
+pub const QUEUE_SCHEDULE: Endpoint = Endpoint::post("/agent/queue/schedule");
+/// Books a Continue: [`QueueContinue`] in, the queue out.
+pub const QUEUE_CONTINUE: Endpoint = Endpoint::post("/agent/queue/continue");
+/// What a person picked for a conversation's next turn, a waiting message's included: [`PickServing`] in, [`ServingPicked`]
+/// out. Taken while a turn runs, which finishes on what it started with.
+pub const PICK: Endpoint = Endpoint::post("/agent/pick");
+/// What a conversation's next message starts from, `?conversationId=`: [`NextMessage`].
+pub const NEXT_MESSAGE: Endpoint = Endpoint::get("/agent/next-message");
 /// Reads a new conversation's first message and picks its model (Auto): [`RouteChat`] in, [`ChatRoute`] out.
 pub const ROUTE_CHAT: Endpoint = Endpoint::post("/agent/route-chat");
 
@@ -102,6 +111,61 @@ pub struct SendMessage {
     /// With `send_after`: wait only for that conversation's turn to end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_after_turn: Option<True>,
+    /// `send_at` is a spent allowance's reopen rather than a time somebody chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at_reopen: Option<True>,
+    /// With `continues`: the press on the card this one is (`ChatOffer::id`), refused with 409 once the conversation moved
+    /// past it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<String>,
+    /// How the turn goes on from the conversation ([`NextMessage`]): in a fresh session opened with a summary, or in the
+    /// session whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_fresh: Option<True>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry_whole: Option<True>,
+}
+
+/// What a conversation's next message starts from (`NextMessageStartSchema`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NextMessage {
+    /// Absent where there is no choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<HandoffOffer>,
+}
+
+/// The ways it can go on, each with the tokens it reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffOffer {
+    /// `carry`, `trim` or `summary`: what happens unless the message says otherwise.
+    pub suggested: String,
+    pub basis: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry: Option<HandoffCarry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<HandoffTrim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<HandoffSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffCarry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffTrim {
+    pub tokens: f64,
+    pub cleared: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffSummary {
+    pub tokens: f64,
+    /// What a model reads once to write the summary; absent where none does, and it opens on the latest messages alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<f64>,
 }
 
 /// Where a new conversation runs.
@@ -187,20 +251,6 @@ pub enum ForkFiles {
     Now,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Steer {
-    pub conversation_id: String,
-    /// What to say, up to 20,000 characters; may be empty when attaching files.
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attachments: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mentions: Option<Vec<String>>,
-}
-
 /// What became of a message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MessageReceipt {
@@ -221,6 +271,49 @@ pub struct QueueResume {
     /// Left out, everything waiting goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ids: Option<Vec<String>>,
+    /// Who serves the turn they start, when it is not who they were sent to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing: Option<ResumeRouting>,
+}
+
+/// Who serves a turn sent again. A model, effort or account left out keeps what the turn had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeRouting {
+    /// The provider.
+    pub agent: String,
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// A person picked `account`: it goes there whatever the sandbox's records say of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_picked: Option<bool>,
+}
+
+/// A model, effort or account left out stays the conversation's own on the provider it already runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickServing {
+    pub conversation_id: String,
+    /// The provider.
+    pub agent: String,
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+}
+
+/// The pick as the sandbox now holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServingPicked {
+    pub picked: AgentPick,
 }
 
 /// What became of them: the turn they started, or why they wait all the same.
@@ -230,6 +323,61 @@ pub struct QueueResumed {
     pub run: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// One waiting message as it was read (`QueuedMessageRefSchema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueRemove {
+    pub conversation_id: String,
+    pub id: String,
+    pub revision: u64,
+}
+
+/// What taking it back left, of which this is the part a phone reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueTakenBack {
+    pub items: Vec<serde_json::Value>,
+    pub revision: u64,
+    /// The conversation had nothing but that message, and went with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unopened: Option<bool>,
+}
+
+/// Exactly one of `send_at` and `send_after`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueSchedule {
+    pub conversation_id: String,
+    /// Epoch milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at: Option<u64>,
+    /// The conversation whose work, or with `send_after_turn` whose turn, they wait for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_after: Option<String>,
+    /// `send_at` is a spent allowance's reopen rather than a time somebody chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at_reopen: Option<True>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_after_turn: Option<True>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<String>>,
+}
+
+/// Exactly one of `send_at` and `send_after`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueContinue {
+    pub conversation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_at_reopen: Option<True>,
+    /// Names the booking, so a press sent twice books it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +452,15 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         approval_id: Option<String>,
     },
+    /// Yes makes a card for exactly one purchase, against the owner's approval of it on the platform (`approval_id`),
+    /// without which none is made. The app sends the no; the yes is the web card's, which takes the approval.
+    #[serde(rename_all = "camelCase")]
+    CardOffer {
+        request_id: String,
+        approve: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval_id: Option<String>,
+    },
     /// What the page sent back, as JSON text.
     #[serde(rename_all = "camelCase")]
     PageAsk {
@@ -370,6 +527,8 @@ pub struct StopResult {
 pub const ARCHIVE: Endpoint = Endpoint::post("/agents/archive");
 /// Brings them back: [`AgentIds`] in, [`AgentsMoved`] out.
 pub const UNARCHIVE: Endpoint = Endpoint::post("/agents/unarchive");
+/// Deletes the archive for good: nothing in, [`AgentsRemoved`] out.
+pub const PURGE: Endpoint = Endpoint::post("/agents/purge");
 /// [`AgentRename`] in, the card out.
 pub const RENAME: Endpoint = Endpoint::post("/agents/{id}/rename");
 /// Merges a conversation's work into the workspace: [`AgentLand`] in, [`LandResult`] out.
@@ -413,6 +572,12 @@ pub struct ArchiveRefusal {
 pub struct AgentsMoved {
     pub moved: Vec<AgentSummary>,
     pub rev: Seq,
+}
+
+/// The ids of what a purge deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentsRemoved {
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,6 +700,9 @@ pub struct SearchSnippet {
     pub text: String,
     /// `user` or `agent`.
     pub speaker: String,
+    /// How many messages hold the words, this one among them; absent where nothing counted them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<u32>,
 }
 
 /// A stop's answer: the card, and whether anything was disarmed (and why not).

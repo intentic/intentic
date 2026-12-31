@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.GridLayout
 import android.widget.Toast
 import dev.intentic.app.R
+import dev.intentic.app.shell.SectionGlyph
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
@@ -42,9 +43,10 @@ interface MenuHost : CardActs {
 /**
  * A card's long press, by the web's phone menu's conditions (`cardMenu.ts`, `agentMenu.ts`) and in three groups: what is
  * done with the card (Land now, or a hands-off sandbox's Accept; Rename, Add reaction, Copy name), with the work under it
- * (Stop everything, Stop watching), and Archive or Restore. No Open chat, which is the card's own press, and nothing that
- * is set: auto-approve is in the conversation's own sheet (`SessionSheet`). Each acts through the core by the agent's id,
- * so that sheet sends the same requests.
+ * (Stop everything, Stop watching), and Archive or Restore. Each acts through the core by the agent's id, so the
+ * conversation's own sheet (`SessionSheet`) sends the same requests. Everything else that menu holds on the web comes from the
+ * page, row by row ([PageMenu]): a row added there is here with no word of it in the app. No Open chat, which is the
+ * card's own press.
  */
 class CardMenu(private val activity: Activity, private val host: MenuHost) {
     fun show(card: BoardCard) {
@@ -62,6 +64,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
         card.branch?.let { branch ->
             sheet.row(activity.getString(R.string.agents_agent_session_menu_copy_name), R.drawable.ic_board_code) { copy(CardWords.sessionName(branch)) }
         }
+        val more = sheet.part()
         val stopAll = card.familyGoing && !card.archived
         if (stopAll || card.watching) sheet.divider()
         if (stopAll) {
@@ -78,9 +81,19 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
         if (card.archived) {
             sheet.row(activity.getString(R.string.ui_action_restore), R.drawable.ic_board_restore) { host.restore(listOf(card.id)) }
         } else if (card.canArchive) {
-            sheet.row(activity.getString(R.string.agents_agents_view_archive), R.drawable.ic_board_archive) { host.archiveCard(card) }
+            // Everything is kept but what would go by itself: said before the press, as the one thing it loses.
+            val cancels = card.cancels?.toInt()?.let { activity.resources.getQuantityString(R.plurals.agents_agent_card_archive_cancels_scheduled, it, it) }
+            sheet.row(activity.getString(R.string.agents_agents_view_archive), R.drawable.ic_board_archive, cancels) { host.archiveCard(card) }
         }
-        sheet.show()
+        PageMenu.whole(card.id, draw = { rows -> sheet.fill(more) { for (one in rows) pageRow(card, title, one) } }, open = { sheet.show() })
+    }
+
+    private fun Sheet.pageRow(card: BoardCard, title: String, one: PageMenuRow) {
+        val glyph = one.mark?.glyph?.let { SectionGlyph(it, ui.color(R.color.muted)) }
+        val tick = if (one.checked) icon(R.drawable.ic_check, R.color.accent) else null
+        row(one.label, glyph, one.hint, R.color.content, tick, selected = false) {
+            if (one.id == PageMenuRow.LAND) confirmLand(card) else PageMenu.press(activity, card.id, title, one) { host.say(it) }
+        }
     }
 
     /** Land asks first on a phone (AgentsView's ConfirmDialog): it writes into the reader's files. */

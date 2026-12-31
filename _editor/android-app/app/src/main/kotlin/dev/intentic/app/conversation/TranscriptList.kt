@@ -12,6 +12,7 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import dev.intentic.app.core.Calls
@@ -23,10 +24,12 @@ import dev.intentic.app.core.RequestFoldInner
 import dev.intentic.app.core.RequestRowSettingsInner
 import dev.intentic.app.core.RowChange
 import dev.intentic.app.core.Spans
+import dev.intentic.app.core.WaitingWords
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
 import dev.intentic.app.web.sandboxPort
+import java.net.URLEncoder
 import java.util.TimeZone
 
 /**
@@ -35,7 +38,8 @@ import java.util.TimeZone
  * it (the keyboard, a rotation, the deck), asks for the page above ([older]) when the top comes into view, and says
  * once, from inside the frame that first draws rows, that it is drawing them ([drawn]). With [alone] set, a row's links
  * into the sandbox (its other conversations, its files) go nowhere: the access stops at this conversation, and the
- * screens behind them would only refuse.
+ * screens behind them would only refuse. A conversation that is [isolated] has its files in a copy of its own. What a
+ * notice offers to do about it, [act] does.
  */
 class TranscriptList(
     context: Context,
@@ -46,10 +50,15 @@ class TranscriptList(
     private val older: () -> Unit,
     private val drawn: (Int) -> Unit,
     private val alone: Boolean = false,
+    private val isolated: () -> Boolean = { false },
+    private val act: (String) -> Unit = {},
+    waiting: WaitingView? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val counter = RowCount()
     private val rows = TranscriptAdapter({ rowsFor() }, look, ui, actions, ::pressed, ::keep)
+    // What waits stands under the last row and scrolls with them; nothing here that counts rows counts it.
+    private val foot = waiting?.let(::WaitingAdapter)
     private val side = 2 * look.dp(TranscriptAdapter.SIDE)
     // Made now, at the screen's width, so the core's first rows can be laid out before the list is (early).
     @Volatile private var cache: RowCache? = RowCache(CoreRows(agent.orEmpty()), look, context.resources.displayMetrics.widthPixels - side)
@@ -95,6 +104,7 @@ class TranscriptList(
         back?.let { return it }
         if (follow.following) return null
         val index = layout.findFirstVisibleItemPosition()
+        if (index >= rows.count) return null
         val shown = layout.findViewByPosition(index) ?: return null
         val top = shown.top - view.paddingTop
         val line = (shown as? RowView)?.let { it.row?.lineAt(-top - it.top()) } ?: -1
@@ -141,7 +151,7 @@ class TranscriptList(
 
     val view: RecyclerView = RecyclerView(context).apply {
         layoutManager = layout
-        adapter = rows
+        adapter = if (foot == null) rows else ConcatAdapter(rows, foot)
         itemAnimator = null
         setItemViewCacheSize(VIEW_CACHE)
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -209,14 +219,13 @@ class TranscriptList(
         val context = view.context
         val port = sandboxPort(target)
         when {
+            target.startsWith(DO) -> act(target.removePrefix(DO))
             alone && (target.startsWith(AGENT) || target.startsWith(FILE) || port != null) -> return
             target.startsWith(AGENT) -> context.startActivity(ConversationActivity.intent(context, target.removePrefix(AGENT)))
             target.startsWith(FILE) -> {
                 val reference = target.removePrefix(FILE)
-                val line = LINE.find(reference)
-                val path = if (line == null) reference else reference.substring(0, line.range.first)
-                val address = "/workspace/" + path.trimStart('/').split('/').joinToString("/") { Uri.encode(it) }
-                WebActivity.open(context, WebActivity.onSandbox(address, AppState.snapshot.open) + (line?.let { "#L${it.groupValues[1]}" } ?: ""), path.trimEnd('/').substringAfterLast('/'))
+                val path = reference.replace(FILE_LINE, "")
+                WebActivity.open(context, WebActivity.onSandbox(fileAddress(reference, agent.takeIf { isolated() }), AppState.snapshot.open), path.trimEnd('/').substringAfterLast('/'))
             }
             port != null -> WebActivity.open(context, WebActivity.onSandbox(port, AppState.snapshot.open), Uri.parse(target).authority.orEmpty())
             else -> try {
@@ -331,7 +340,7 @@ class TranscriptList(
 
     // Row [last]'s foot on the list's. Laid out from its end, the list puts a row it scrolls to that is taller than
     // itself, or cut off below, with its foot on the list's foot; an offset would put the row's top at the top instead.
-    private fun toFoot(last: Int) = view.scrollToPosition(last)
+    private fun toFoot(last: Int) = view.scrollToPosition(if (waits) last + 1 else last)
 
     // The reader went somewhere in the conversation themselves: the list stops following until it is back at the bottom.
     private fun leave() {
@@ -349,7 +358,7 @@ class TranscriptList(
     /** Back to the newest row, following it again: the "↓ 3 new" pill's press. Far off, it jumps most of the way first. */
     fun toBottom() {
         back = null
-        val last = rows.count - 1
+        val last = rows.count - if (waits) 0 else 1
         if (last < 0) return
         val shown = (view.layoutManager as LinearLayoutManager).findLastVisibleItemPosition()
         if (last - shown > NEAR) view.scrollToPosition(last - NEAR)
@@ -443,6 +452,20 @@ class TranscriptList(
         if (was != null && !follow.following) layout.slide(index, was.moved(view.paddingTop - shown.top - shown.top(), now))
     }
 
+    /** How many rows there are. */
+    val count: Int get() = rows.count
+
+    /** Whether anything waits under them. */
+    val waits: Boolean get() = foot?.waits == true
+
+    /** What waits under the rows ([WaitingView.show]); a list at its bottom stays there. */
+    fun waiting(groups: List<WaitingWords>, reopens: Long?) {
+        if (foot == null || foot.shows(groups, reopens)) return
+        val pinned = follow.following
+        if (!pinned) layout.still()
+        if (foot.show(groups, reopens) && pinned && waits) toFoot(rows.count - 1)
+    }
+
     fun close() {
         main.removeCallbacks(layOut)
         Choreographer.getInstance().removeFrameCallback(frame)
@@ -495,8 +518,7 @@ class TranscriptList(
         const val SHOW_STEPS = "show_steps"
         const val AGENT = "agent:"
         const val FILE = "file:"
-        /** A file reference's line, as `path:12` or `path:12:3`. */
-        val LINE = Regex(""":(\d+)(?::\d+)?$""")
+        const val DO = "do:"
         /** What a row's icon stands on (the core's `GLYPH_PLACE`), and the run of spaces left where one was taken out. */
         const val GLYPH_PLACE = "\uFFFC"
         val SPACES = Regex("""\s+""")
@@ -520,4 +542,16 @@ private class CoreRows(private val agent: String) : RowSource {
     override fun card(index: Int): String? = Core.card(agent, index)
 
     override fun pageId(index: Int): String? = Core.pageId(agent, index)
+}
+
+/** A file reference's line, as `path:12` or `path:12:3`. */
+private val FILE_LINE = Regex(""":(\d+)(?::\d+)?$""")
+
+/** Where the web shows the file [reference] names, at its line: the workspace's own, or [agent]'s where its chat has a copy. */
+internal fun fileAddress(reference: String, agent: String?): String {
+    val line = FILE_LINE.find(reference)
+    val path = if (line == null) reference else reference.substring(0, line.range.first)
+    val encoded = { part: String -> URLEncoder.encode(part, "UTF-8").replace("+", "%20") }
+    val address = "/workspace/" + path.trimStart('/').split('/').joinToString("/", transform = encoded)
+    return address + (agent?.let { "?agent=${encoded(it)}" } ?: "") + (line?.let { "#L${it.groupValues[1]}" } ?: "")
 }

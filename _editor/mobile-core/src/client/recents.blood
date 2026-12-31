@@ -1,0 +1,76 @@
+/// Which sandbox opens when nothing names one (a sign-in, or the open one gone): the one this person used last, on whichever of their
+/// devices, as the web opens it (`client/sandbox/recentSandboxes.ts`). The account keeps the list among its preferences, and the app
+/// puts its own use there too.
+namespace mobile
+
+/// The account's preference with the ids last used, the latest first, a dot between them.
+priv const RECENT: str = "ui-recent-sandboxes"
+/// How many it keeps: the latest may have been removed since.
+priv const KEPT: u64 = 6
+
+/// An id as the platform makes them, which is what the dots stand between.
+priv fn is_id(id: str) -> bool {
+    for byte in std.bytes.of_str(id) { if !(std.text.is_ascii_alnum(byte) || byte == '_' || byte == '-') { return false } }
+    id.len() > 0
+}
+
+fn recents_in(preferences: mobile.wire.Preferences) -> Vec<str> {
+    let raw = preferences.values.get_cloned(RECENT) ?? ""
+    [id.clone() for id in raw.split(".") if is_id(id)]
+}
+
+/// The preference once `id` is in use; none where it says so already.
+fn recents_after(recent: [str], id: str) -> Option<str> {
+    if !is_id(id) || (recent.len() > 0 && recent[0] == id) { return .None }
+    let kept: Vec<str> = [id.clone()]
+    for other in recent { if other != id && kept.len() < KEPT { kept.push(other.clone()) } }
+    .Some(std.text.join(kept, "."))
+}
+
+/// The latest of `recent` that has an address, else the first that has one, or failing that the first that is no unfinished setup of
+/// this person's own: that one is theirs to finish, and does not open by itself.
+fn first_open(sandboxes: [mobile.wire.SandboxSummary], recent: [str]) -> Option<str> {
+    for id in recent { for summary in sandboxes { if summary.id == id && summary.daemon_url is .Some(_) { return .Some(id.clone()) } } }
+    for summary in sandboxes { if summary.daemon_url is .Some(_) { return .Some(summary.id.clone()) } }
+    for summary in sandboxes { if !unfinished(summary) { return .Some(summary.id.clone()) } }
+    .None
+}
+
+/// The sandbox to open where none is. The account is asked what was used last only where there is a choice.
+fn first_to_open(core: Core, errand: mobile.net.Errand) -> Option<str> needs { fetch.Http, Process } {
+    let (first, there): (Option<str>, u64) = Shared.with_mutex(core.state) { mut s =>
+        let there: u64 = 0
+        for summary in s.sandboxes { if summary.daemon_url is .Some(_) { there += 1 } }
+        (first_open(s.sandboxes, []), there)
+    }
+    if there < 2 { return first }
+    let recent: Vec<str> = match (try recents(core, errand)) {
+        .Ok((_, recent)) => recent.clone()
+        .Err(why) => {
+            note("last used: ${why.message()}")
+            []
+        }
+    }
+    Shared.with_mutex(core.state) { mut s => if errand.is_over() || s.has_open() { .None } else { first_open(s.sandboxes, recent) } }
+}
+
+/// The person is in `sandbox` now. Said again for the same one, it asks nothing.
+fn note_used(core: Core, sandbox: str, errand: mobile.net.Errand) needs { fetch.Http, Process } {
+    if (Shared.with_mutex(core.state) { mut s => s.noted == .Some(sandbox.clone()) }) { return }
+    if (try say_used(core, sandbox, errand)) is .Err(why) {
+        note("last used: ${why.message()}")
+        return
+    }
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { s.noted = .Some(sandbox.clone()) } }
+}
+
+priv fn say_used(core: Core, sandbox: str, errand: mobile.net.Errand) needs { fetch.Http } fails { mobile.session.SessionError } {
+    let (cookie, recent) = recents(core, errand)?
+    if recents_after(recent, sandbox) is .Some(value) { core.platform().set_preferences(cookie, mobile.wire.Preferences.of(RECENT, value), errand)? }
+}
+
+priv fn recents(core: Core, errand: mobile.net.Errand) -> (str, Vec<str>) needs { fetch.Http } fails { mobile.session.SessionError } {
+    let cookie = signed_cookie(core)?
+    let kept = core.platform().preferences(cookie, errand)?
+    (cookie, recents_in(kept))
+}

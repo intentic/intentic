@@ -17,6 +17,8 @@ pub const NOTIFY: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/notif
 pub const TELL_WHEN_DONE: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/tell-when-done" }
 /// `AgentId` in, `{ ok: true }` out. Refused while a turn runs, and for a conversation in the shared tree.
 pub const DISCARD: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/discard" }
+/// `AgentId` in, the card out, marked with who asked: a reader who may not land asks one who may.
+pub const REQUEST_LAND: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/request-land" }
 /// `AgentStopJob` in; the answer (whether anything stopped, and why not) is not read.
 pub const STOP_JOB: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/stop-job" }
 /// `AgentSetAsideLeftOpen` in, the card out: what its last reply left open, less the items named.

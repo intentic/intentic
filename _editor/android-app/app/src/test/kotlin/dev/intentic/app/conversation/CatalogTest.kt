@@ -48,4 +48,13 @@ class CatalogTest {
             assertEquals(it, Catalog.short(it))
         }
     }
+
+    @Test
+    fun aTypedIdIsAModelOnlyWhereItIsOneAndNotListed() {
+        val offer = modelProvider("claude", modelChoice("claude-opus", "5.6"))
+        assertEquals("claude-opus-5-7", Catalog.typed(offer, "claude-opus-5-7")?.id)
+        assertNull(Catalog.typed(offer, "claude-opus-5-6"))
+        assertNull(Catalog.typed(offer, "opus"))
+        assertNull(Catalog.typed(offer, "opus 5-7"))
+    }
 }

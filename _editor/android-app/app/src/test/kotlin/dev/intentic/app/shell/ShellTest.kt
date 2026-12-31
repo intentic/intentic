@@ -24,7 +24,7 @@ class ShellTest {
     @Test
     fun moreOffersOnlyThePlacesTheReadersTierCanOpen() {
         fun paths(role: String?) = boxPlaces(role).map(BoxPlace::path)
-        val all = listOf("/terminal", "/devices", "/browsers", "/capabilities", "/sandbox")
+        val all = listOf("/terminal", "/browsers", "/capabilities", "/sandbox")
         assertEquals(all, paths("owner"))
         assertEquals(all, paths("maintainer"))
         assertEquals(listOf("/browsers", "/sandbox"), paths("writer"))

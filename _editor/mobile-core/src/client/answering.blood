@@ -297,6 +297,9 @@ fn starting(core: Core, mut s: State, sandbox: str, agent: str, text: str) needs
     board_again(core, mut s, sandbox, roster(core, sandbox))
 }
 
+/// Whether `agent`'s conversation is only a first message on its way here.
+fn never_started(s: State, sandbox: str, agent: str) -> bool { s.overlay.started.any({ one => one.sandbox == sandbox && one.agent == agent }) }
+
 /// The send that was starting `agent`'s conversation was refused: its card goes.
 fn not_started(core: Core, mut s: State, sandbox: str, agent: str) needs { Events, Process, mobile.store.Sqlite } {
     s.overlay.started.retain { one => one.sandbox != sandbox || one.agent != agent }

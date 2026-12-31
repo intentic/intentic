@@ -7,11 +7,12 @@ import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
+import { here, page } from "../../../../lib/routes/links";
 import { answerBacklog, useBacklogAsks } from "../../../../models/fleet/batches/useBacklogs";
 import type { CardFit } from "../view/boardGrid";
 import BatchHead from "./BatchHead.vue";
 
-const { backlog, fit = `full` } = defineProps<{ backlog: BacklogSummary; fit?: CardFit }>();
+const { backlog, fit = `full`, alone = false } = defineProps<{ backlog: BacklogSummary; fit?: CardFit; alone?: boolean }>();
 const emit = defineEmits<{ open: [conversationId: string] }>();
 
 const t = useT();
@@ -19,10 +20,12 @@ const { can } = useAccess();
 const answers = computed(() => can(`backlogs.answer`));
 const { asks } = useBacklogAsks(() => backlog.id);
 const whole = computed(() => fit === `full` || fit === `compact`);
+// On a page of its own its chat is another page, so what leads there is a link; on the board the chat opens beside it.
+const chat = computed(() => (alone && backlog.conversationId !== undefined ? here(page.agent(backlog.conversationId)) : undefined));
 
 // A few at rest: the card is read among others that ask something too.
 const AT_REST = 3;
-const all = ref(false);
+const all = ref(alone);
 const shown = computed(() => (all.value ? asks.value : asks.value.slice(0, AT_REST)));
 // The questions read in full; at rest each keeps three lines.
 const read = ref<ReadonlySet<string>>(new Set());
@@ -58,6 +61,7 @@ const everything = (go: boolean): Promise<void> => answer(asks.value.map(({ id }
             :words="t(`agents.batches.ask`, { count: backlog.counts.ask }, backlog.counts.ask)"
             :fit="fit"
             :links="backlog.conversationId !== undefined"
+            :to="chat"
             @press="backlog.conversationId !== undefined && emit(`open`, backlog.conversationId)"
         />
         <template v-if="whole">

@@ -68,6 +68,7 @@ impl Client {
             Ok(SandboxAccess::Assistant {
                 conversation: home.conversation_id,
                 opened: home.agent.is_some(),
+                lands: Some(home.lands == "itself"),
             })
         }
         .await;
@@ -91,6 +92,7 @@ impl Client {
         let Some(SandboxAccess::Assistant {
             conversation,
             opened: false,
+            lands,
         }) = self.access(sandbox)
         else {
             return;
@@ -101,6 +103,7 @@ impl Client {
                 &SandboxAccess::Assistant {
                     conversation,
                     opened: true,
+                    lands,
                 },
             );
             self.spawn(async { self.say_sandboxes(&*self.state().await) });
@@ -114,14 +117,13 @@ impl Client {
             if self.refresh_sandboxes().await.is_err() {
                 return;
             }
-            let next = {
+            {
                 let state = self.state().await;
                 if state.open.as_ref() != Some(&sandbox) || state.has_open() {
                     return;
                 }
-                state.first_open()
-            };
-            if let Some(next) = next {
+            }
+            if let Some(next) = self.first_to_open().await {
                 self.open(next).await;
             }
         });

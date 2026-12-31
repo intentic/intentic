@@ -7,33 +7,32 @@ namespace mobile.chrome
 /// another model would fail the same way.
 priv const WORKSPACE_WALLS: [str; 1] = ["workspace-broken"]
 
+/// The failure code of a runner whose build cannot take the conversation's turns.
+priv const RUNNER_WALL: str = "runner-unfit"
+
 priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
 
-/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the agent
-/// something booked waits on; `plain` says its sandbox runs hands-off.
+/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the
+/// conversations it came from and is directed by; `plain` says its sandbox runs hands-off.
 pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], reader: Option<str>, plain: bool) -> mobile.bridge.SessionFacts {
     let waits = goes_booked(summary)
     let default: mobile.bridge.NotifyLevel = if reader is .Some(reader) && took_part(summary, reader) { .All } else { .Nothing }
     let jobs: Vec<mobile.bridge.SessionJob> = []
     for job in summary.jobs ?? [] {
         if job.ended_at is .Some(_) { continue }
-        jobs.push(mobile.bridge.SessionJob {
-            id: job.id.clone()
-            label: job.label.clone()
-            started_at: job.started_at.at.to_f64()
-            waiting_since: match job.input_wait { .Some(wait) => .Some(wait.since.at.to_f64()), .None => .None }
-            program: match job.input_wait { .Some(wait) => .Some(wait.program.clone()), .None => .None }
-        })
+        jobs.push(session_job(summary, job))
     }
     mobile.bridge.SessionFacts {
         title: summary.title.clone()
         status: mobile.board.status_word(summary.status)
         writing: summary.status is .Running | .Resuming | .Landing
         branch: summary.branch.clone()
+        came_from: came_from(summary, all)
         archived: summary.archived_at is .Some(_)
         reactions: mobile.board.reactions(summary, reader)
         auto_land: summary.auto_land
         kept_separate: mobile.board.kept_separate(summary, plain)
+        edits_in_way: edits_in_way(summary)
         proceed: summary.proceed_without_asking
         auto_approve: mobile.board.auto_approve(summary)
         notify: match reader { .Some(reader) => .Some(chosen(summary, reader) ?? default), .None => .None }
@@ -44,12 +43,91 @@ pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary],
         diff_deletions: match summary.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
         jobs
         press: if waits { .None } else { press(summary) }
-        booked: booked(summary, all)
         way_out: if waits { .None } else { way_out(summary) }
         elsewhere: []
         secrets: false
+        watches: watches_alone(summary)
+        parent: parent_of(summary, all)
+        sealed: if summary.seal is .Some(seal) { seal.sealed is .Some(_) } else { false }
+        asks_to_read: asks_to_read(summary)
+        land_requested: summary.land_requested is .Some(_)
+        harness: loop_word(match summary.picked { .Some(picked) => picked.harness.clone(), .None => summary.harness.clone() })
+        thinking: if stays(summary) { summary.thinking } else { .None }
+        fast: if stays(summary) { summary.fast } else { .None }
     }
 }
+
+/// A command it left running. What a server serves is opened in the web's preview; one on a runner is forwarded here first, which its
+/// conversation there does.
+priv fn session_job(summary: mobile.wire.AgentSummary, job: mobile.wire.AgentJob) -> mobile.bridge.SessionJob {
+    let stopping = job.stopped_by is .Some(_)
+    let handed = job.handed == .Some(true)
+    let ports = job.ports.clone() ?? []
+    let one = mobile.bridge.SessionJob { id: job.id.clone(), label: job.label.clone(), started_at: job.started_at.at.to_f64(), handed, stopping, ports: [] }
+    if !stopping && job.input_wait is .Some(wait) {
+        one.waiting_since = .Some(wait.since.at.to_f64())
+        one.program = .Some(wait.program.clone())
+    }
+    if handed && !stopping && !ports.is_empty() {
+        one.preview = .Some(if summary.runner is .Some(_) { "/agents/${summary.id}?view=whole" } else { "/browsers/preview:port:${ports[0]}" })
+    }
+    if job.watch is .Some(id) {
+        for watch in summary.watches ?? [] { if watch.id == id { one.wakes_until = .Some(watch.deadline_at.at.to_f64()) } }
+    }
+    one.ports = ports
+    one
+}
+
+/// The watches it armed itself: a running job's own is said on the job.
+priv fn watches_alone(summary: mobile.wire.AgentSummary) -> Vec<mobile.bridge.SessionWatch> {
+    let behind: Vec<str> = []
+    for job in summary.jobs ?? [] { if job.ended_at is .None && job.watch is .Some(id) { behind.push(id.clone()) } }
+    let alone: Vec<mobile.bridge.SessionWatch> = []
+    for watch in summary.watches ?? [] {
+        if behind.contains(watch.id) { continue }
+        alone.push(mobile.bridge.SessionWatch {
+            id: watch.id.clone()
+            note: watch.note.clone()
+            once: watch.once == .Some(true)
+            interval_seconds: if watch.interval_seconds > std.u32.MAX.to_u64() { std.u32.MAX } else { watch.interval_seconds.to_u32() }
+            deadline_at: watch.deadline_at.at.to_f64()
+        })
+    }
+    alone
+}
+
+/// Whose subagent it is (`parentCardOf`): one started on another's finished work is a session of its own.
+priv fn parent_of(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary]) -> Option<mobile.bridge.SessionParent> {
+    if summary.fresh is .Some(_) { return .None }
+    let id: str = summary.parent()?
+    for one in all { if one.id == id && one.archived_at is .None { return .Some(mobile.bridge.SessionParent { id: id.clone(), title: one.title.clone() }) } }
+    .None
+}
+
+/// Who asked to read it, for one of its readers, who alone answers them.
+priv fn asks_to_read(summary: mobile.wire.AgentSummary) -> Vec<str> {
+    let names: Vec<str> = []
+    let .Some(seal) = summary.seal else { return names }
+    if seal.via != Option<str>.Some("reader") { return names }
+    for ask in seal.asks ?? [] { names.push(ask.name.clone() ?? ask.email.clone()) }
+    names
+}
+
+/// The web's `heldYourEdits` (`HomeChat.vue`): a refused land with no cause but the workspace's own edits.
+priv fn edits_in_way(summary: mobile.wire.AgentSummary) -> bool {
+    let causes = summary.conflict_causes ?? []
+    for cause in causes { if cause != "workspace" { return false } }
+    summary.status is .Conflict && !causes.is_empty()
+}
+
+/// Whether its next turn goes on the model its last one ran on (`profile-settings.ts` settingsOf).
+priv fn stays(summary: mobile.wire.AgentSummary) -> bool {
+    let .Some(picked) = summary.picked else { return true }
+    picked.provider == summary.provider && (picked.model is .None || picked.model == summary.model)
+}
+
+/// The loop's name as the daemon says it.
+pub fn loop_word(harness: mobile.wire.AgentHarness) -> str { (try jsonx.decode<str>(jsonx.encode(harness))).ok() ?? "native" }
 
 /// A person who took part in a conversation hears everything of it unless they said otherwise.
 priv fn took_part(summary: mobile.wire.AgentSummary, reader: str) -> bool {
@@ -72,6 +150,28 @@ priv fn chosen(summary: mobile.wire.AgentSummary, reader: str) -> Option<mobile.
     .None
 }
 
+/// What `AgentSummary.fresh` says of the conversation it was opened on.
+@derive(jsonx.Json)
+struct FreshOn {
+    of: str
+    kind: str = ""
+}
+
+/// Where it started, as the line over a transcript says it (the web's `ChatForkLine` and `ChatFreshLine`).
+priv fn came_from(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary]) -> Option<mobile.bridge.CameFrom> {
+    let from: (str, mobile.bridge.CameFromKind) = if summary.forked_from is .Some(fork) {
+        (fork.conversation_id.clone(), .Fork)
+    } else {
+        let .Some(fresh) = summary.fresh else { return .None }
+        let on = (try jsonx.from_value<FreshOn>(fresh)).ok()?
+        (on.of.clone(), match on.kind { "review" => .Review, "test" => .Test, _ => .Ask })
+    }
+    for other in all {
+        if other.id == from.0 { return .Some(mobile.bridge.CameFrom { agent: from.0.clone(), kind: from.1, title: other.title.clone(), gone: false }) }
+    }
+    .Some(mobile.bridge.CameFrom { agent: from.0.clone(), kind: from.1, gone: true })
+}
+
 /// Whether `reader` asked to be told when it is next done, while there is an ending to come or they asked (the web's `tellRows`).
 priv fn tell_when_done(summary: mobile.wire.AgentSummary, reader: str) -> Option<bool> {
     let asked = false
@@ -83,6 +183,12 @@ priv fn tell_when_done(summary: mobile.wire.AgentSummary, reader: str) -> Option
 /// What Continue does now, when it does anything.
 priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.SessionPress> {
     let .Some(.Continue { ending }) = summary.press else { return .None }
+    let (goes, goes_at): (Option<mobile.bridge.PressGoes>, Option<f64>) = match summary.next {
+        .Some(.Rerun { onto: .Some(_), .. }) => (.Some(.Account), .None)
+        .Some(.Rerun { at, offline, .. }) => if offline is .Some(true) { (.Some(.Online), .None) } else { (.Some(.Time), .Some(at.at.to_f64())) }
+        .Some(.Room) => (.Some(.Room), .None)
+        _ => (.None, .None)
+    }
     let ran = true
     if ending.held is .Some(held) && held.get_view("ran") is .Some(.Bool(said)) { ran = said }
     .Some(mobile.bridge.SessionPress {
@@ -95,6 +201,8 @@ priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.Session
         held: ending.held is .Some(_)
         ran
         resets_at: match ending.resets_at { .Some(at) => .Some(at.millis().at.to_f64()), .None => .None }
+        goes
+        goes_at
     })
 }
 
@@ -146,6 +254,17 @@ pub fn booked_ids(summary: mobile.wire.AgentSummary) -> Option<Vec<str>> {
     if each { .Some([item.id.clone() for item in going_first(summary)]) } else { .None }
 }
 
+/// How many waiting messages have a time of their own to go, or wait on another agent's work: what filing the conversation away cancels
+/// (the web's `bookedGroups`). A sandbox that books its queue whole books every one. None for none.
+pub fn booked_messages(summary: mobile.wire.AgentSummary) -> Option<u32> {
+    let .Some(queue) = summary.queue else { return .None }
+    let own: u32 = 0
+    for item in queue.items { if item.until is .Some(_) || item.after is .Some(_) { own += 1 } }
+    let whole = queue.paused == .Some(.Scheduled) && (queue.until is .Some(_) || queue.after is .Some(_))
+    let booked = if own == 0 && whole { queue.items.len().to_u32() } else { own }
+    if booked > 0 { .Some(booked) } else { .None }
+}
+
 /// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that keeps failing the
 /// same way, or a spent allowance, is its conversation's to explain. One that goes by itself has Send now instead.
 pub fn continues(summary: mobile.wire.AgentSummary) -> bool {
@@ -158,8 +277,9 @@ priv fn way_out(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.WayOu
     if !(summary.status is .Error) { return .None }
     let workspace = false
     if summary.failure_code is .Some(code) { for wall in WORKSPACE_WALLS { workspace = workspace || wall == code } }
+    let runner: Option<str> = if summary.failure_code == Option<str>.Some(RUNNER_WALL) { summary.runner.clone() } else { .None }
     let repeats = summary.failure_repeats ?? 1
-    if workspace || repeats >= 2 { .Some(mobile.bridge.WayOut { workspace, repeats }) } else { .None }
+    if workspace || runner is .Some(_) || repeats >= 2 { .Some(mobile.bridge.WayOut { workspace, repeats, runner }) } else { .None }
 }
 
 /// What a long press on row `index` offers. A person's message is acted on above it; anything else at the end of its turn, above the
@@ -195,6 +315,7 @@ pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mo
         head: above == 0
         keep: above.to_u32()
         drops: count.saturating_sub(cut).to_u32()
+        forks: []
         speech
         words
         at: match mobile.conversation.row_time(pressed) { .Some(at) => .Some(at.to_f64()), .None => .None }
@@ -208,6 +329,16 @@ pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mo
         }
     }
     .Some(actions)
+}
+
+/// The conversations among `all` cut from `agent` where a fork keeps `keep` messages (the web's `forksAt`).
+pub fn forks_at(agent: str, keep: u32, all: [mobile.wire.AgentSummary]) -> Vec<mobile.bridge.MadeFork> {
+    let forks: Vec<mobile.bridge.MadeFork> = []
+    for other in all {
+        let .Some(from) = other.forked_from else { continue }
+        if from.conversation_id == agent && from.index == keep.to_f64() { forks.push(mobile.bridge.MadeFork { agent: other.id.clone(), title: other.title.clone() }) }
+    }
+    forks
 }
 
 /// Markdown as the words it reads as: a list's marks are followed by a space, for a row alone has the tab stop they stand at.
@@ -236,18 +367,15 @@ pub fn ask(index: u64, row: mobile.wire.TranscriptRow, locale: mobile.words.Loca
     let (label, body): (str, Option<str>) = match kind {
         .Question => (match drawn.questions.get_view(0) { .Some(first) => first.question.clone(), .None => "" }, .None)
         .Plan => plan_words(card, locale)
-        .Permission => permission_words(card)
+        .Permission => permission_words(kind, card, locale)
         _ => {
-            let title = first_said(card, ["title", "name"])
-            let words = first_said(card, ["text", "message", "reason", "why"])
-            if words == title { words = .None }
-            let body: Option<str> = match words { .Some(words) => .Some(plain(words, locale)), .None => .None }
-            (title ?? words ?? "", body)
+            let words = plain(mobile.conversation.case_of(kind, card, locale), locale)
+            (mobile.conversation.title_of(kind, card, locale), if words.len() > 0 { .Some(words) } else { .None })
         }
     }
     let program: Option<str> = .None
     if card.payload.get_view("program") is .Some(shown) && mobile.wire.text_in(shown, "text") is .Some(text) { program = .Some(text.to_owned()) }
-    .Some(mobile.bridge.AskCard {
+    let ask = mobile.bridge.AskCard {
         index: index.to_u32()
         label
         body
@@ -255,7 +383,9 @@ pub fn ask(index: u64, row: mobile.wire.TranscriptRow, locale: mobile.words.Loca
         keep_label: said(card, "keepLabel")
         always_asks: card.payload.get_view("alwaysAsks") is .Some(.Bool(true))
         card: drawn
-    })
+    }
+    mobile.conversation.fill_ask(mut ask, row, kind, card, locale)
+    .Some(ask)
 }
 
 priv fn plan_words(card: mobile.wire.Card, locale: mobile.words.Locale) -> (str, Option<str>) needs { mobile.syntax.Colours } {
@@ -269,7 +399,12 @@ priv fn plan_words(card: mobile.wire.Card, locale: mobile.words.Locale) -> (str,
     (title ?? "", if body.len() > 0 { .Some(body) } else { .None })
 }
 
-priv fn permission_words(card: mobile.wire.Card) -> (str, Option<str>) {
+priv fn permission_words(kind: mobile.wire.CardKind, card: mobile.wire.Card, locale: mobile.words.Locale) -> (str, Option<str>) {
+    // A subagent's start says why in its facts: what it runs on, and what it would be told.
+    if card.payload.get_view("child") is .Some(child) {
+        let task = mobile.conversation.trimmed(mobile.wire.text_in(child, "task") ?? "")
+        return (if task.len() > 0 { task.to_owned() } else { mobile.conversation.title_of(kind, card, locale) }, first_said(card, ["explain", "description"]))
+    }
     let parts: Vec<str> = []
     for part in [first_said(card, ["explain", "description"]), said(card, "path"), said(card, "reason")] { if part is .Some(text) { parts.push(text.clone()) } }
     let title = first_said(card, ["title", "displayName", "toolName"]) ?? ""

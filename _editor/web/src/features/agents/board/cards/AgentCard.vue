@@ -182,7 +182,8 @@ const resendable = computed(
 // the park it leads with ("Answer", "Review plan"). What was asked is the chat's to say, one press away: quoted here it cost
 // each waiting card a line, on the tightest surface there is. A card that asks nothing draws no press: "Open chat" and "View
 // error" only named where a click on the card goes, as links beside the other cards' buttons. Nor does one that takes the
-// answer itself (`answeredHere`), or whose seat Send again holds. The same on a phone, here and in the phone app (CardAsk.kt).
+// answer itself (`answeredHere`), or whose seat Send again holds. The same on a phone; the phone app alone answers a question or
+// a plan on the card itself (CardAsk.kt).
 const ask = computed(() => (lane.value !== `attention` || resendable.value || answeredHere.value ? undefined : parkVerb(props.agent)));
 
 // Asks laneDrop the same question the drag already answers, so a second reading can't disagree with it on the same

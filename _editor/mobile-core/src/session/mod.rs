@@ -12,9 +12,10 @@ use crate::wire::auth::{
 };
 use crate::wire::platform::{
     DESKTOP_REDEEM, Done, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MESSAGE_REPORT,
-    MessageReport, MintedProof, PlatformIdentity, Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId,
-    SandboxList, SandboxSummary, TrashList, TrashedSandbox, User, WAKE, WALLET_APPROVE,
-    WALLET_STATUS, WalletApproval, WalletApprove, WalletNetwork, WalletStatus, Woken,
+    MessageReport, MintedProof, PREFERENCES, PlatformIdentity, Preferences, Redeemed, SANDBOX_LIST,
+    SANDBOX_TRASH, SET_PREFERENCES, SandboxId, SandboxList, SandboxSummary, TrashList,
+    TrashedSandbox, User, WAKE, WALLET_APPROVE, WALLET_STATUS, WalletApproval, WalletApprove,
+    WalletNetwork, WalletStatus, Woken,
 };
 use crate::wire::session::{CONNECT_TOKEN_HEADER, DaemonSession, SESSION, SessionRefusal};
 use crate::wire::{Endpoint, Method, Millis};
@@ -280,6 +281,23 @@ impl Platform<'_> {
         let (list, _): (TrashList, _) =
             self.call(&SANDBOX_TRASH, Some(cookie), None::<&()>).await?;
         Ok(list.sandboxes)
+    }
+
+    /// The account's own preferences, which every device of theirs shares.
+    pub async fn preferences(&self, cookie: &str) -> Result<Preferences, SessionError> {
+        let (kept, _) = self.call(&PREFERENCES, Some(cookie), None::<&()>).await?;
+        Ok(kept)
+    }
+
+    /// Sets the ones `named` and leaves every other.
+    pub async fn set_preferences(
+        &self,
+        cookie: &str,
+        named: &Preferences,
+    ) -> Result<(), SessionError> {
+        self.call::<Preferences>(&SET_PREFERENCES, Some(cookie), Some(named))
+            .await?;
+        Ok(())
     }
 
     /// Reports a message to the platform's operators.

@@ -8,6 +8,7 @@ It keeps the sessions, reads the sandbox's streams, stores data in SQLite and re
 
 - It exists twice. Phones get the Blood. The Rust in the same folder is for x86-64 emulators only, which Blood cannot build for ([blood#335](https://github.com/anomalyco/blood/issues/335)). Change both together.
 - Its wire types declare only the fields the app reads. Tests check them against `_shared/sandbox-contract/contract.lock.json`.
+- What the daemon says and the app leaves out is listed with its reason in [wire-gaps.json](wire-gaps.json). The `app-wire` check in `_tools/checks` fails on anything else.
 - Sign out and forget only on the platform's clear word: `/rpc/me` answering `null`, or its own 401. A timeout, 5xx or proxy page must keep what is stored.
 - Spend a kept Google token before the platform's assertion when minting a sandbox session. A sandbox bound to Google refuses the assertion.
 - SQLite migrations are append-only.

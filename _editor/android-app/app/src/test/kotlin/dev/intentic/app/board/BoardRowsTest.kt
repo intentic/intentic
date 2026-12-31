@@ -3,6 +3,7 @@ package dev.intentic.app.board
 import dev.intentic.app.boardCard
 import dev.intentic.app.core.AccountStanding
 import dev.intentic.app.core.AccountUsage
+import dev.intentic.app.core.AgentHit
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.DraftCard
@@ -104,7 +105,7 @@ class BoardRowsTest {
     fun finishedWorkThatStillOwesSomethingKeepsItsPlaceInTheWindow() {
         val cards = finished(30).toMutableList()
         cards[20] = cards[20].copy(status = "ready")
-        val rows = boardRows(cards, unsent = setOf("f25"))
+        val rows = boardRows(cards, unsent = mapOf("f25" to "and the tests"))
         assertEquals(listOf("f0", "f1", "f2", "f3", "f4", "f20", "f25"), cardsOf(rows))
         assertEquals(23, foot(rows)!!.folded)
     }
@@ -157,7 +158,7 @@ class BoardRowsTest {
         val theirs = card("p", BoardLane.Active).copy(owner = "bob@example.com")
         val mine = card("c", BoardLane.Attention).copy(host = "p", owner = "Ada@Example.com")
         val unclaimed = card("u", BoardLane.Active)
-        val rows = boardRows(listOf(theirs, mine, unclaimed), BoardFilter(mine = "ada@example.com"))
+        val rows = boardRows(listOf(theirs, mine, unclaimed), BoardFilter(owner = "ada@example.com"))
         assertEquals(listOf("c"), cardsOf(rows))
         assertNull((rows[1] as BoardRow.Card).tray)
         assertEquals(listOf("p", "u"), cardsOf(boardRows(listOf(theirs, mine, unclaimed))))
@@ -176,9 +177,9 @@ class BoardRowsTest {
         assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = "4F1C-UUID"))))
         assertEquals(emptyList<String>(), cardsOf(boardRows(cards, BoardFilter(query = "sage"))))
         // What the chats said, from the daemon, with what it quotes.
-        val said = boardRows(cards, BoardFilter(query = "backoff", hits = mapOf("sage-ridge-k2p1" to "retry with backoff")))
+        val said = boardRows(cards, BoardFilter(query = "backoff", hits = mapOf("sage-ridge-k2p1" to AgentHit("sage-ridge-k2p1", "retry with backoff", by_user = false, more = 2u))))
         assertEquals(listOf("sage-ridge-k2p1"), cardsOf(said))
-        assertEquals(Evidence("retry with backoff", listOf(11..17)), (said[1] as BoardRow.Card).evidence)
+        assertEquals(Evidence("retry with backoff", listOf(11..17), byUser = false, more = 2), (said[1] as BoardRow.Card).evidence)
         // The space a keyboard leaves after a word is no part of it, nor of what the daemon is asked; one character
         // besides them filters nothing.
         assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "Stripe "))))
@@ -204,7 +205,7 @@ class BoardRowsTest {
     fun theArchiveIsItsHeadingAndItsCards() {
         val filed = listOf(card("x", BoardLane.Finished).copy(archived = true, title = "Old work"), card("y", BoardLane.Finished).copy(archived = true))
         assertEquals(listOf(BoardRow.Archive(2), BoardRow.Card(filed[0]), BoardRow.Card(filed[1])), archiveRows(filed))
-        assertEquals(listOf(BoardRow.Archive(1), BoardRow.Card(filed[0])), archiveRows(filed, BoardFilter(query = "old")))
+        assertEquals(listOf(BoardRow.Archive(1), BoardRow.Card(filed[0], found = true)), archiveRows(filed, BoardFilter(query = "old")))
         // A rider that matches brings its host there too, as on the board.
         val rider = card("z", BoardLane.Finished).copy(archived = true, title = "Old tests", host = "y")
         assertEquals(listOf("x", "y"), cardsOf(archiveRows(filed + rider, BoardFilter(query = "old"))))
@@ -213,7 +214,7 @@ class BoardRowsTest {
     @Test
     fun aFilterFindsArchivedCardsUnderTheBoards() {
         val filed = listOf(card("x", BoardLane.Finished).copy(archived = true, title = "Old work"), card("y", BoardLane.Finished).copy(archived = true))
-        assertEquals(listOf(BoardRow.Archive(1, open = false), BoardRow.Card(filed[0])), archiveHits(filed, BoardFilter(query = "old")))
+        assertEquals(listOf(BoardRow.Archive(1, open = false), BoardRow.Card(filed[0], found = true)), archiveHits(filed, BoardFilter(query = "old")))
         // Nothing found there says nothing, and the archive stays shut while nothing is looked for.
         assertEquals(emptyList<BoardRow>(), archiveHits(filed, BoardFilter(query = "new")))
         assertEquals(emptyList<BoardRow>(), archiveHits(filed, BoardFilter()))

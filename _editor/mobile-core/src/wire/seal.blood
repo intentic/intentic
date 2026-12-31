@@ -18,6 +18,25 @@ pub struct SealHouse {
     pub sealed: u64
 }
 
+/// A private conversation as this reader is shown it (`SealViewSchema`), of which the app reads whether they may read it and who asked
+/// to. How to let somebody read it, and how to ask, is the web's page.
+@derive(jsonx.Json, Eq)
+pub struct SealView {
+    /// The reader cannot read it: its card says only whose it is, where it stands and its diff.
+    @jsonx.Json(omit: true) pub sealed: Option<True> = .None
+    /// How they read it (`reader`, `grant`, `open`); only a reader answers who else may.
+    @jsonx.Json(omit: true) pub via: Option<str> = .None
+    /// Who asked to read it and has no answer yet, the first to ask first.
+    @jsonx.Json(omit: true) pub asks: Option<Vec<SealAsk>> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SealAsk {
+    pub email: str
+    @jsonx.Json(omit: true) pub name: Option<str> = .None
+    pub at: Millis
+}
+
 /// Everyone reads every conversation; each person chooses; or every conversation is private.
 @derive(jsonx.Json, Eq)
 @jsonx.Json(rename_all: "lowercase")

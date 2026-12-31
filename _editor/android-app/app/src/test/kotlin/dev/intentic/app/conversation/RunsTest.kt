@@ -5,6 +5,7 @@ import dev.intentic.app.core.AccountChoice
 import dev.intentic.app.core.AccountStanding
 import dev.intentic.app.core.AccountUsage
 import dev.intentic.app.core.CardPick
+import dev.intentic.app.core.LoopChoice
 import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.modelChoice
 import dev.intentic.app.modelProvider
@@ -63,6 +64,65 @@ class RunsTest {
         // Another provider is, and starts on its own model.
         assertEquals("codex" to gpt.id, Picks(provider = "codex").goesOn(runs))
         assertNull(Picks(provider = "codex").paidBy(runs))
+    }
+
+    // Before, a message already waiting went on the model the reader had just left.
+    @Test
+    fun aPickIsToldWholeAndNamesAnAccountOnlyWhereAPersonDid() {
+        val runs = Runs.of(running)
+        assertNull(Picks().told(runs))
+        // None to tell before its first message: the sandbox does not hold it yet.
+        assertNull(Picks(provider = "codex").told(Runs()))
+        val sonnetNow = Picks(provider = "claude", model = sonnet.id).told(runs)!!
+        assertEquals("claude" to sonnet.id, sonnetNow.provider to sonnetNow.model)
+        // The account it runs on was the sandbox's choice, so it stays one.
+        assertNull(sonnetNow.account)
+        val picked = Runs.of(running.copy(picked = CardPick("claude", model = opus.id, account = "studio")))
+        assertEquals("studio", Picks(provider = "claude", model = sonnet.id).told(picked)!!.account)
+        assertNull(Picks(provider = "codex").told(picked)!!.account)
+
+        val mine = Picks(provider = "codex", model = gpt.id, account = "lab", thinking = false).apply { given() }
+        assertEquals(Picks(thinking = false), mine)
+    }
+
+    // Run as the conversation is until something is picked, and named with the provider: without it the daemon takes the provider's own loop.
+    @Test
+    fun itRunsAsTheConversationDoesUntilPickedOtherwise() {
+        val own = LoopChoice("native", "Claude Code", fast = true)
+        val other = LoopChoice("opencode", "OpenCode", fast = false)
+        val haiku = modelChoice("haiku", "5", thinking = true, fast = true)
+        Catalog.providers = listOf(modelProvider("claude", opus, haiku, ladder = listOf("low", "high", "max"), loops = listOf(own, other)), modelProvider("codex", gpt, loops = listOf(LoopChoice("native", "Codex", fast = true))))
+        val runs = Runs(provider = "claude", model = haiku.id, loop = "opencode", thinking = false, fast = true)
+        fun sent(picks: Picks, on: Runs = runs, tier: String? = "low") = picks.knobs(picks.options(emptyList(), opening = false), on, tier).let { Triple(it.harness, it.thinking, it.fast) }
+
+        assertEquals(other, Picks().loopOn(runs))
+        // OpenCode cannot ask for speed.
+        assertNull(Picks().hurries(runs))
+        assertEquals(Triple(null, false, null), sent(Picks()))
+        assertEquals(Triple("opencode", false, null), sent(Picks(provider = "claude", model = haiku.id)))
+        assertEquals(Triple("native", false, true), sent(Picks(loop = "native")))
+        assertEquals(Triple("native", false, false), sent(Picks(loop = "native", fast = false)))
+        // A model that takes neither, and another provider, on its own loop.
+        assertEquals(Triple("opencode", null, null), sent(Picks(provider = "claude", model = opus.id)))
+        assertEquals(Triple(null, null, null), sent(Picks(provider = "codex", model = gpt.id)))
+        // Nothing said and nothing picked: nothing sent.
+        assertEquals(Triple(null, null, null), sent(Picks(), Runs(provider = "claude", model = haiku.id)))
+        assertEquals(true, Picks().thinks(Runs(provider = "claude", model = haiku.id), "low"))
+    }
+
+    // The top tier and thinking are one choice, made by the one pressed last.
+    @Test
+    fun theTopTierThinks() {
+        val haiku = modelChoice("haiku", "5", thinking = true)
+        Catalog.providers = listOf(modelProvider("claude", haiku))
+        val runs = Runs(provider = "claude", model = haiku.id)
+        val picks = Picks(thinking = false)
+        assertEquals(true, picks.thinks(runs, "max"))
+        picks.tier("max")
+        assertEquals(true, picks.thinking)
+        picks.think(false, "max")
+        assertEquals("high", picks.effort)
+        assertEquals(false, picks.thinks(runs, picks.effort))
     }
 
     // Picked in a browser while a turn runs: the next message goes there, and the turn finishes where it is.

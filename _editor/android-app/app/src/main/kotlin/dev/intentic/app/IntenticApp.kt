@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.intentic.app.auth.GoogleRefresh
 import dev.intentic.app.auth.PasskeyOrigin
+import dev.intentic.app.board.PageBoards
 import dev.intentic.app.call.CallService
 import dev.intentic.app.call.RingActivity
 import dev.intentic.app.call.Ringing
@@ -27,6 +28,8 @@ import dev.intentic.app.device.Distribution
 import dev.intentic.app.device.IntenticPhone
 import dev.intentic.app.push.Shade
 import dev.intentic.app.recovery.RecoveryKeyActivity
+import dev.intentic.app.shell.AlertDesk
+import dev.intentic.app.shell.PageShells
 import dev.intentic.app.shell.SignOut
 import dev.intentic.device.IntenticDevice
 import dev.intentic.app.shell.Sections
@@ -47,6 +50,9 @@ class IntenticApp : Application() {
         super.onCreate()
         Looks.load(this)
         Sections.load(this)
+        PageBoards.load(this)
+        PageShells.load(this)
+        AlertDesk.start(this)
         registerActivityLifecycleCallbacks(Visibility())
         forgetTheWebOnSignOut()
         // This phone as a sandbox's tool: hands the library the app and builds nothing until the phone is paired and used.

@@ -139,7 +139,7 @@ async fn a_call_that_comes_before_the_kept_state_was_read_finds_it() {
     client.boot();
     let outcome = asked.await.unwrap();
     assert!(
-        matches!(&outcome, Outcome::Draft { words } if words.text == "Half a thought"),
+        matches!(&outcome, Outcome::Draft { words, .. } if words.text == "Half a thought"),
         "{outcome:?}"
     );
 }

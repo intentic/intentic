@@ -150,7 +150,7 @@ watch(selected, (email) => {
     reviewed = undefined;
 });
 // A request's Review opens the person who asked. One for what only Advanced draws (editing by hand, AI accounts) lands
-// on that card, which opens the page Advanced for the visit, as Review in Asks does (sandboxNav.ts `accessReviewPath`).
+// on that card, which opens the page Advanced for the visit, as Review in Asks does (sandboxNav.ts `accessReviewLink`).
 const review = (request: AccessRequest): void => {
     const hash = accessWantHash(request.want);
     if (hash !== ``) {

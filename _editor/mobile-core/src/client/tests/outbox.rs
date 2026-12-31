@@ -2,7 +2,7 @@
 
 use super::fake::{Asked, Fake, Reply, json, page, refusal};
 use super::*;
-use crate::bridge::RowChange;
+use crate::bridge::{RowChange, WaitingWhy};
 
 const TAKEN: &str = r#"{"delivered":"started","run":"r1"}"#;
 const BEFORE: &str =
@@ -34,6 +34,22 @@ fn waiting(stage: &Stage) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// What reads as waiting to be sent, at the foot of `cnv_1`.
+async fn unsent(stage: &Stage) -> Vec<String> {
+    let ask = Request::Waiting {
+        agent: "cnv_1".into(),
+    };
+    let Outcome::Waiting { waiting } = stage.call(ask).await else {
+        panic!("the foot is always answered");
+    };
+    waiting
+        .into_iter()
+        .filter(|group| group.why == WaitingWhy::Unsent)
+        .flat_map(|group| group.messages)
+        .map(|message| message.text)
+        .collect()
+}
+
 /// The client of one start of the app: with the runtime all of its work ends, as when the app is closed.
 fn run(work: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -41,7 +57,8 @@ fn run(work: impl Future<Output = ()>) {
 }
 
 #[test]
-fn a_message_the_network_lost_goes_out_once_more_under_its_own_id_and_is_on_screen_until_then() {
+fn a_message_the_network_lost_goes_out_once_more_under_its_own_id_and_reads_as_waiting_until_then()
+{
     let store = std::env::temp_dir().join(format!("intentic-mobile-lost-{}", std::process::id()));
     let _ = std::fs::remove_file(&store);
     let mut lost = String::new();
@@ -57,8 +74,8 @@ fn a_message_the_network_lost_goes_out_once_more_under_its_own_id_and_is_on_scre
         assert!(taken(&first, true), "{first:?}");
         let second = stage.call(saying("cnv_1", "Second")).await;
         assert!(taken(&second, true), "{second:?}");
-        assert_eq!(stage.text("cnv_1", 1).as_deref(), Some("First"));
-        assert_eq!(stage.text("cnv_1", 2).as_deref(), Some("Second"));
+        assert_eq!(unsent(&stage).await, ["First", "Second"]);
+        assert_eq!(stage.text("cnv_1", 1), None);
         lost = said(&stage.fake.asked("/sbx_1/agent")[0], "messageId");
         // The page read again does not take them away.
         stage
@@ -67,7 +84,8 @@ fn a_message_the_network_lost_goes_out_once_more_under_its_own_id_and_is_on_scre
             })
             .await;
         stage.done(open("cnv_1")).await;
-        stage.reads("cnv_1", 2, "Second").await;
+        stage.reads("cnv_1", 0, "Before").await;
+        assert_eq!(unsent(&stage).await, ["First", "Second"]);
     });
     // The next start still has them, shows them, and sends them in the order they were written.
     run(async {
@@ -75,13 +93,16 @@ fn a_message_the_network_lost_goes_out_once_more_under_its_own_id_and_is_on_scre
         stage.platform(&["sbx_1"]);
         stage.down("sbx_1");
         stage.done(open("cnv_1")).await;
-        stage.reads("cnv_1", 2, "Second").await;
+        stage.reads("cnv_1", 0, "Before").await;
+        assert_eq!(unsent(&stage).await, ["First", "Second"]);
         let transcript = "/sbx_1/agents/cnv_1/transcript";
         stage.fake.on("GET", transcript, json(BEFORE));
         stage.fake.on("POST", "/sbx_1/agent", json(TAKEN));
         stage.up("sbx_1", &[agent("cnv_1", "idle")]);
         stage.fake.expect("/sbx_1/agent", 2).await;
         emptied(&stage).await;
+        stage.reads("cnv_1", 2, "Second").await;
+        assert_eq!(unsent(&stage).await, [""; 0]);
         let asked = stage.fake.asked("/sbx_1/agent");
         assert_eq!(prompts(&asked), ["First", "Second"]);
         assert_eq!(said(&asked[0], "messageId"), lost);

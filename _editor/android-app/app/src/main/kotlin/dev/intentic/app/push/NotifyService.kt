@@ -82,9 +82,9 @@ class NotifyService : FirebaseMessagingService() {
         val words = Waiting<Outcome>()
         val read = Waiting<Read>()
         val agent = sent.agent
-        // An assistant's message and the summary have no card to answer or land: nothing to read, so they are drawn whole,
-        // once, and ring once.
-        val whole = sent.assistant || sent.summary
+        // An assistant's message, the summary and an alert, whose card is the web's, have nothing here to answer or land:
+        // nothing to read, so they are drawn whole, once, and ring once.
+        val whole = sent.assistant || sent.summary || sent.alert
         if (whole) read.put(Read())
         CoreStart.then {
             Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag)), words::put)

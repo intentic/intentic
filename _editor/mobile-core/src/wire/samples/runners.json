@@ -23,5 +23,18 @@
             ]
         },
         "none yet": { "runners": [] }
+    },
+    "FleetAdviceSchema": {
+        "another machine has room": {
+            "mode": "suggest",
+            "here": { "standing": "busy", "strain": [], "cpus": 8, "load": 1.4, "agents": 3, "slots": 4, "headroom": 0.1 },
+            "machines": [{ "runner": "rog", "name": "Gaming PC", "online": true }],
+            "suggestion": { "runner": "rog", "name": "Gaming PC" }
+        },
+        "this one is calm": {
+            "mode": "auto",
+            "here": { "standing": "calm", "strain": [], "cpus": 8, "load": 0.2, "agents": 0, "slots": 4, "headroom": 0.9 },
+            "machines": []
+        }
     }
 }

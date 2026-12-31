@@ -1,0 +1,43 @@
+/// What a conversation's next message starts from (`composer/next/composerNext.ts`). A large chat gone cold reads its whole context
+/// again, so the sandbox clears old tool output from it by itself, and a person may ask for all of it or a fresh start instead. The
+/// sandbox judges the ways; it is asked only where the roster says there may be a choice, since it reads the whole session to answer
+/// (`sheet.blood` next_message).
+namespace mobile.next
+
+/// How long past its clock a cache is taken to be cold: an expiry edge stays whole.
+pub const COLD_GRACE_MS: i64 = 30_000
+/// The longest a cache the sandbox keeps a clock for lives: past it, a chat whose clock is gone is cold whatever it was.
+priv const LONGEST_CACHE_MS: i64 = 3_600_000
+/// The context over which a chat on a runner is trimmed once cold. Its card never says that a fresh start pays.
+priv const CARRY_UNDER: f64 = 100_000.0
+
+/// When the cache the next message would read is gone. At once, where a pick of another account or model leaves it behind.
+priv fn cold_at(summary: mobile.wire.AgentSummary) -> i64 {
+    let .Some(cache) = summary.prompt_cache else { return summary.updated_at.at + LONGEST_CACHE_MS + COLD_GRACE_MS }
+    if cache.left is .Some(_) { return 0 }
+    cache.at.at + cache.ttl_ms + COLD_GRACE_MS
+}
+
+/// Whether to ask the sandbox now, and when to look again where only the clock is missing.
+pub fn due(summary: mobile.wire.AgentSummary, now: i64) -> (bool, Option<i64>) {
+    if summary.turn_in_flight() { return (false, .None) }
+    let on_runner = summary.runner is .Some(_) && (summary.context_tokens ?? 0.0) > CARRY_UNDER
+    if summary.fresh_pays is .None && !on_runner { return (false, .None) }
+    let cold = cold_at(summary)
+    if cold <= now { return (true, .None) }
+    (summary.fresh_pays is .Some(.Now), .Some(cold))
+}
+
+/// The sandbox's answer as the composer says it, the ways in the web's one order. None where it names no other way on.
+pub fn next(offer: mobile.wire.HandoffOffer, cold: bool) -> Option<mobile.bridge.NextMessage> {
+    let ways: Vec<mobile.bridge.NextStart> = []
+    if offer.carry is .Some(carry) { ways.push(mobile.bridge.NextStart { way: .Carry, tokens: carry.tokens, summarized: false }) }
+    if offer.trim is .Some(trim) { ways.push(mobile.bridge.NextStart { way: .Trim, tokens: .Some(trim.tokens), cleared: .Some(trim.cleared), summarized: false }) }
+    if offer.summary is .Some(summary) { ways.push(mobile.bridge.NextStart { way: .Fresh, tokens: .Some(summary.tokens), summarized: summary.reads is .Some(_) }) }
+    if ways.len() < 2 { return .None }
+    .Some(mobile.bridge.NextMessage {
+        suggested: match offer.suggested { "trim" => .Trim, "summary" => .Fresh, _ => .Carry }
+        ways: ways
+        cold: cold || offer.trim is .Some(_)
+    })
+}

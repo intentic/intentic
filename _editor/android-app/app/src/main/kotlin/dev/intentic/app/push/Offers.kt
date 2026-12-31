@@ -11,6 +11,7 @@ import dev.intentic.app.core.CardAnswerQuestionInner
 import dev.intentic.app.core.CardOption
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.PermissionDecision
+import dev.intentic.app.shell.AlertDesk
 import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.web.PlaceLink
 import java.net.URI
@@ -49,8 +50,16 @@ data class Notice(
      */
     val withdrawn: Boolean get() = !waiting && (silent || onCard)
 
-    /** The page of its sandbox a press opens when it is about no conversation; null for the board. */
-    val page: String? get() = if (agent == null) PlaceLink.pathOf(url) else null
+    /** An agent's alert, which the web's card answers. */
+    val alert: Boolean get() = tag.startsWith(ALERT)
+
+    /** The page of its sandbox a press opens, where that is not the conversation as the app draws it; null for the board. */
+    val page: String?
+        get() = when {
+            alert -> AlertDesk.page(agent)
+            agent == null -> PlaceLink.pathOf(url)
+            else -> null
+        }
 
     val assistant: Boolean get() = tag.startsWith(TURN + HOME)
 
@@ -67,6 +76,7 @@ data class Notice(
         const val AWAITING = "awaiting-"
         const val NEED = "need-"
         const val TURN = "turn-"
+        const val ALERT = "alert-"
 
         /** The tag of a sandbox's summary (`notifications.ts` `FINISHED_TAG`). */
         const val FINISHED = "finished"

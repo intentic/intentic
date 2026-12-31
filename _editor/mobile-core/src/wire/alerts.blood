@@ -1,0 +1,64 @@
+/// What agents raised for a person to answer in time (the contract's `schemas/alerts.ts`), of which the app reads what its
+/// banner says; the web's own card draws and answers one.
+namespace mobile.wire
+
+/// The open alerts, soonest to run out first, and those that ended lately: `Alerts`. A maintainer's.
+pub const ALERTS: Endpoint = Endpoint { method: .Get, path: "/alerts" }
+
+/// `AlertsListSchema`.
+@derive(jsonx.Json, Eq)
+pub struct Alerts {
+    pub alerts: Vec<Alert>
+    /// The sandbox's clock as it answered, which the alerts' times are told on.
+    pub now: Millis
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Alert {
+    pub id: str
+    pub state: AlertState
+    pub title: str
+    pub raised_at: Millis
+    pub expires_at: Millis
+    /// The conversation that raised it, when one did.
+    @jsonx.Json(omit: true) pub conversation_id: Option<str> = .None
+    @jsonx.Json(omit: true) pub source: Option<AlertSource> = .None
+    @jsonx.Json(omit: true) pub outcome: Option<AlertOutcome> = .None
+    /// Its time ran out and this reader has not been shown that yet.
+    @jsonx.Json(omit: true) pub missed: Option<bool> = .None
+    // What only the web's card reads.
+    pub choices: Vec<std.json.Value>
+    pub action: str
+    pub otherwise: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum AlertState {
+    Open
+    Answered
+    Skipped
+    Lapsed
+    Withdrawn
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// What the alert is about: the words somebody wrote, and who.
+@derive(jsonx.Json, Eq)
+pub struct AlertSource {
+    @jsonx.Json(omit: true) pub quote: Option<str> = .None
+    @jsonx.Json(omit: true) pub author: Option<AlertAuthor> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AlertAuthor { pub name: str }
+
+@derive(jsonx.Json, Eq)
+pub struct AlertOutcome {
+    pub ok: bool
+    /// What came of it, in the past tense.
+    pub words: str
+    pub at: Millis
+}

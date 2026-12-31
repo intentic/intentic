@@ -68,6 +68,8 @@ pub enum PermissionDecision {
 pub enum OfferKind {
     Capability
     Payment
+    /// A card made for one purchase: only its no is answered here.
+    Card
     Credential
 }
 
@@ -86,6 +88,8 @@ pub struct CardRow {
     pub always_label: Option<str> = .None
     /// A page-ask card's page, which the app opens at the web's `/agents/<id>/pages/<page_id>` to be answered there.
     pub page_id: Option<str> = .None
+    /// The web's page where a connection said yes to is set up, while the agent waits for that.
+    pub setup: Option<str> = .None
 }
 
 @derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
@@ -97,8 +101,11 @@ pub enum CardRowKind {
     TerminalHelp
     CapabilityOffer
     PaymentOffer
+    CardOffer
     CredentialOffer
     PageAsk
+    /// A kind this build does not know: its words, and the way to the conversation on the web.
+    Other
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
@@ -123,6 +130,8 @@ pub struct CardOption {
     pub shown: Option<str> = .None
     /// The card recommends this one.
     pub recommended: Option<bool> = .None
+    /// What choosing it gives, as the card shows it before it is chosen: a layout, a setting, a piece of code.
+    pub preview: Option<str> = .None
 }
 
 /// A card waiting on a person, as the dock over the composer draws it whole.
@@ -142,4 +151,36 @@ pub struct AskCard {
     pub keep_label: Option<str> = .None
     /// A permission no standing yes answers (a hard rule): no "allow everything".
     pub always_asks: bool
+    // Optional or empty in an ask an older core kept.
+    /// Why it is asked, where that is a reason to be careful.
+    pub caution: Option<str> = .None
+    /// What a yes covers: where the money goes, who may release a secret, where a command runs, what a subagent runs on.
+    @jsonx.Json(default: true) pub facts: Vec<AskFact> = []
+    /// The change a held edit would make, a line of it to a line: `+ `, `- ` and two spaces before each.
+    pub change: Option<str> = .None
+    /// The write-up a plan or a question refers to.
+    pub document: Option<AskDocument> = .None
+    /// What its yes and its no are called, where they name what is said yes to.
+    pub accept: Option<str> = .None
+    pub refuse: Option<str> = .None
+    /// The web's page its bright press opens: where a connection is set up, the browser the agent waits at.
+    pub opens: Option<str> = .None
+    /// What it would run on is a proposal, which the web's card can change before the yes.
+    @jsonx.Json(default: true) pub repoints: bool = false
+}
+
+/// A line of what a card says of itself: a value under what it is, or by itself.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct AskFact {
+    pub label: Option<str> = .None
+    pub value: str
+    /// An address, a path or a command: in the code face, and never cut, for one that is could be another's.
+    pub code: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct AskDocument {
+    pub title: str
+    /// Its words, as plain text.
+    pub text: str
 }

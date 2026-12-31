@@ -3,8 +3,12 @@
 //! its own, the notices its turn's receipt counts, and the reports that arrived right after it. Worked out under the
 //! conversation's lock as a row is read, from the turn it sits in only, so a streamed frame costs one turn's scan.
 
+use super::files::Files;
+use super::jobs::{self, Told};
+use super::notices::{self, Offer};
 use super::stretch::{self, Steps};
 use crate::render::settled::Settled;
+use crate::wire::agents::AgentJob;
 use crate::wire::transcript::{Role, Speaker, TodoItem, TranscriptRow};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -36,11 +40,13 @@ pub struct Receipt {
     pub count: usize,
     pub problems: usize,
     pub warnings: usize,
-    /// Summed from the rows its runs ended in.
+    /// How long its runs took: as the sandbox counted them where it did, else summed from the rows they ended in.
     pub duration_ms: Option<f64>,
     pub stopped: bool,
     /// The latest notice saying where the work went.
     pub land: Option<TranscriptRow>,
+    /// The harness profile it ran on, where that was not the full one.
+    pub profile: Option<String>,
     /// Its turn is still being written: the receipt says its count alone.
     pub live: bool,
 }
@@ -59,8 +65,11 @@ pub struct Context {
     pub always_steps: bool,
     /// The steps drawn here, including those from later rows.
     pub steps: Steps,
-    /// The documents listed under the last answer of the turn.
-    pub documents: Vec<String>,
+    /// The job a row of news stands for, where the row it was started in is not held.
+    pub job: Option<Told>,
+    /// What the turn left to open, for the row it ends its words in, and which of it is a note.
+    pub files: Files,
+    pub notes: Vec<String>,
     pub clock_offset: i32,
     /// What an agent did and where its work went are said in the web's plain words rather than git's and the tools' own
     /// (`useAudience`'s maker).
@@ -78,6 +87,10 @@ pub struct Context {
     pub group: Vec<TranscriptRow>,
     /// The day it opens a turn on, where the row before it was on another ([`opens_day`]).
     pub day: Option<i32>,
+    /// What a notice lets the reader do about it.
+    pub offer: Option<Offer>,
+    /// A prompt says who wrote it: more than one person has here.
+    pub named: bool,
     /// What the row's words have settled, while its run streams them in.
     pub settled: Option<Arc<Settled>>,
 }
@@ -91,7 +104,8 @@ impl Context {
     /// again with every word. One that has just ended goes on from what it had a last time, read like any words that came
     /// since: they may say where a link in it goes.
     pub fn settle(&mut self, row: &TranscriptRow, had: Option<&Arc<Settled>>) {
-        if row.role == Role::Assistant && (self.live || had.is_some()) {
+        // Words that name artifacts are read again whole: their names became links as the turn ended.
+        if row.role == Role::Assistant && row.artifacts.is_none() && (self.live || had.is_some()) {
             self.settled = Settled::of(had, &row.text);
         }
     }
@@ -252,6 +266,7 @@ pub fn folds_into_receipt(row: &TranscriptRow) -> bool {
         && !row.text.trim().is_empty()
         && row.need.is_none()
         && row.background_job.is_none()
+        && row.job_news.is_none()
         && row.notice_action.is_none()
         && row.notice_wait.is_none()
         && row.card().is_none()
@@ -276,7 +291,9 @@ fn receipt_holder(rows: &[TranscriptRow], start: usize, end: usize) -> Option<us
     let last_folded = (start..end)
         .rev()
         .find(|&at| folds_into_receipt(&rows[at]))?;
-    let last = end.checked_sub(1)?;
+    let last = (start..end)
+        .rev()
+        .find(|&at| !jobs::told_elsewhere(rows, at))?;
     let row = &rows[last];
     let carries = row.role == Role::Assistant && row.card().is_none() && row.page.is_none()
         || stretch::only_steps(row);
@@ -302,6 +319,7 @@ pub fn context(
     open: u128,
     keys: &[u64],
     live_from: Option<usize>,
+    jobs: &[AgentJob],
 ) -> Context {
     let mut context = Context {
         open,
@@ -333,18 +351,31 @@ pub fn context(
     if row.todos.as_ref().is_some_and(|todos| !todos.is_empty()) {
         checklist(rows, index, start, end, &mut context);
     }
+    if row.job_news.is_some() {
+        context.hidden = jobs::told_elsewhere(rows, index);
+        context.job = jobs::told(rows, index, jobs, true);
+        return context;
+    }
     let holder = receipt_holder(rows, start, end);
     if folds_into_receipt(row) && holder != Some(index) {
         context.hidden = true;
         return context;
     }
     if holder == Some(index) {
-        context.receipt = Some(receipt(rows, start, end, &context, live_from));
+        let told = receipt(rows, start, end, &context, live_from);
+        // While the turn runs, an earlier run's time alone is nothing to say yet.
+        if !told.live || told.count > 0 {
+            context.receipt = Some(told);
+        } else if folds_into_receipt(row) {
+            context.hidden = true;
+            return context;
+        }
     }
     context.steps = stretch::steps_of(
         rows,
         index,
         live_from,
+        jobs,
         context.always_steps || context.is_open(super::row::PART_STEPS),
     );
     if matches!(context.steps, Steps::Elsewhere)
@@ -354,20 +385,46 @@ pub fn context(
         context.hidden = true;
     }
     if !context.live && closes(rows, index, end) {
-        context.documents = super::notices::documents_of(&rows[start..end], &row.text);
+        context.files = super::files::files_of(rows, start, end);
     }
     context
 }
 
-/// Only the last words of the turn carry the documents it made.
+/// Only the last words of the turn carry what it left.
 fn closes(rows: &[TranscriptRow], index: usize, end: usize) -> bool {
     let says = |row: &TranscriptRow| row.role == Role::Assistant && !row.text.trim().is_empty();
     says(&rows[index]) && !rows[index + 1..end].iter().any(says)
 }
 
-/// When a row was sent or opened, in epoch milliseconds.
+/// A call that opened its row is stamped in the same breath as the row; one after the row's words is not.
+const SAME_MOMENT_MS: i64 = 100;
+
+/// When a row said what it says, in epoch milliseconds (rowTimes.ts `saidAtOf`): a prompt was sent, the agent's words
+/// began, a card was raised. A row from before its words were stamped has them at the end of the steps that led to them.
 pub fn row_time(row: &TranscriptRow) -> Option<i64> {
-    row.sent_at.or(row.opened_at).map(|at| at.0)
+    if let Some(at) = row.sent_at.or(row.said_at) {
+        return Some(at.0);
+    }
+    let opened = row.opened_at.map(|at| at.0);
+    let tools = row.tools.as_deref().unwrap_or(&[]);
+    let on_steps = row
+        .thinking
+        .as_ref()
+        .is_some_and(|thought| !thought.is_empty())
+        || tools
+            .first()
+            .and_then(|tool| tool.started_at)
+            .is_some_and(|at| at.0 - opened.unwrap_or(0) < SAME_MOMENT_MS);
+    let steps_end = (row.role == Role::Assistant && on_steps)
+        .then(|| {
+            tools
+                .iter()
+                .filter_map(|tool| tool.ended_at.or(tool.started_at))
+                .map(|at| at.0)
+                .max()
+        })
+        .flatten();
+    steps_end.or(opened)
 }
 
 /// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that
@@ -444,6 +501,7 @@ fn receipt(
         ..Receipt::default()
     };
     let mut duration = None::<f64>;
+    let mut wall = None::<f64>;
     for row in &rows[start..end] {
         if let Some(ms) = row.usage.as_ref().and_then(|usage| usage.duration_ms)
             && row.role == Role::Assistant
@@ -451,6 +509,16 @@ fn receipt(
             *duration.get_or_insert(0.0) += ms;
         }
         if !folds_into_receipt(row) {
+            continue;
+        }
+        if open {
+            receipt.notices.push(row.clone());
+        }
+        let code = notice_code(row);
+        let params = notices::params(row);
+        // Where its time went is no event of it.
+        if code == Some("timeSpent") {
+            *wall.get_or_insert(0.0) += notices::number(params, "wallMs").unwrap_or(0) as f64;
             continue;
         }
         receipt.count += 1;
@@ -461,18 +529,19 @@ fn receipt(
         {
             receipt.warnings += 1;
         }
-        let code = notice_code(row);
         if code == Some("stopped") {
             receipt.stopped = true;
+        }
+        if code == Some("contextTrim")
+            && let Some(profile) = notices::text(params, "profile")
+        {
+            receipt.profile = Some(profile.to_owned());
         }
         if code.is_some_and(|code| LAND_CODES.contains(&code)) {
             receipt.land = Some(row.clone());
         }
-        if open {
-            receipt.notices.push(row.clone());
-        }
     }
-    receipt.duration_ms = duration;
+    receipt.duration_ms = wall.or(duration);
     receipt
 }
 
@@ -486,10 +555,22 @@ pub fn dependents(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
     let index = index.min(rows.len() - 1);
     let (start, end) = turn_of(rows, index);
     let mut found = stretch::beside(rows, index);
+    // News is drawn on its job's row, wherever in the turn that is.
+    if let Some(at) = jobs::drawn_at(rows, index) {
+        let at = stretch::drawn_in(rows, at);
+        if at != index && !found.contains(&at) {
+            found.push(at);
+        }
+    }
+    let last = (start..end)
+        .rev()
+        .filter(|&at| !jobs::told_elsewhere(rows, at))
+        .nth(1)
+        .unwrap_or(start);
     for (at, row) in rows.iter().enumerate().take(end).skip(start) {
         if at != index
             && !found.contains(&at)
-            && (at + 2 >= end
+            && (at >= last
                 || folds_into_receipt(row)
                 || family(row) != 0
                 || row.todos.as_ref().is_some_and(|todos| !todos.is_empty()))

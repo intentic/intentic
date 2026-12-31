@@ -8,24 +8,26 @@ use super::conversations::{page_key, page_path};
 use super::daemon::Way;
 use super::{Client, elsewhere, failed, left, secrets};
 use crate::bridge::{
-    AskCard, AutoApproveMark, Booked, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf,
-    LeftAnswer, MessageActions, NotifyLevel, Outcome, Request, SendOptions, SessionFacts,
-    SessionJob, SessionPress, WayOut,
+    AskCard, AutoApproveMark, Booked, CameFrom, CameFromKind, CardReaction, CardRowKind,
+    EndingKind, ForkFiles, ForkOf, LeftAnswer, MadeFork, MessageActions, NotifyLevel, Outcome,
+    PressGoes, Request, SendOptions, SessionFacts, SessionJob, SessionParent, SessionPress,
+    SessionWatch, WayOut,
 };
-use crate::conversation::{Conversation, layout};
+use crate::conversation::{Conversation, asked, layout};
 use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::act::{
     MessageReceipt, QUEUE_RESUME, QueueResume, QueueResumed, SEND, SendMessage,
 };
 use crate::wire::agents::{
-    self, AgentNext, AgentPress, AgentStatus, AgentSummary, EndingReason, QueuedMessage,
+    self, AgentJob, AgentNext, AgentPress, AgentStatus, AgentSummary, AgentWatch, EndingReason,
+    QueuePause, QueuedMessage,
 };
 use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
 use crate::wire::session_acts::{
     AUTO_LAND, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, CARD, DISCARD,
-    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn,
+    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REQUEST_LAND, REWIND, RewindResult, RewindTurn,
     SET_ASIDE_LEFT_OPEN, SETTINGS, STOP_JOB, SettingsRules, TELL_WHEN_DONE, TellWhenDone,
 };
 use crate::wire::transcript::{Role, TranscriptRow};
@@ -36,6 +38,9 @@ const CONTINUATION: &str = "Continue";
 /// The failure codes whose wall stands in the conversation's own copy of the workspace (the contract's
 /// `repeatsUntilRepaired`): another model would fail the same way.
 const WORKSPACE_WALLS: &[&str] = &["workspace-broken"];
+
+/// The failure code of a runner whose build cannot take the conversation's turns.
+const RUNNER_WALL: &str = "runner-unfit";
 
 impl Client {
     pub(super) async fn chrome(&'static self, request: Request) -> Outcome {
@@ -79,10 +84,44 @@ impl Client {
                     .await
             }
             Request::Discard { agent } => self.discard(agent).await,
+            Request::RequestLand { agent } => {
+                let input = AgentId { id: agent.clone() };
+                self.mark(&agent, &REQUEST_LAND.path_with(&[("id", &agent)]), &input)
+                    .await
+            }
             Request::StopJob { agent, job } => self.stop_job(agent, job).await,
             Request::Continue { agent } => self.carry_on(agent).await,
             Request::SendBooked { agent } => {
                 return self.send_booked(agent).await.unwrap_or_else(failed);
+            }
+            Request::Waiting { agent } => return self.waiting_words(&agent).await,
+            Request::WaitTargets { agent } => return self.wait_targets(agent.as_deref()).await,
+            Request::NextMessage { agent } => return self.next_message(&agent).await,
+            Request::Pick { agent, options } => {
+                return self.pick(agent, options).await.unwrap_or_else(failed);
+            }
+            Request::SendWaiting {
+                agent,
+                ids,
+                options,
+            } => {
+                let sent = self.send_waiting(agent, ids, options).await;
+                return sent.unwrap_or_else(failed);
+            }
+            Request::TakeBack { agent, id } => {
+                return self.take_back(agent, id).await.unwrap_or_else(failed);
+            }
+            Request::BookWaiting {
+                agent,
+                ids,
+                booking,
+            } => {
+                let booked = self.book_waiting(agent, ids, booking).await;
+                return booked.unwrap_or_else(failed);
+            }
+            Request::BookContinue { agent, booking } => {
+                let booked = self.book_continue(agent, booking).await;
+                return booked.unwrap_or_else(failed);
             }
             Request::Asks { agent } => {
                 let open = self.open_sandbox().await;
@@ -92,9 +131,11 @@ impl Client {
                 };
             }
             Request::MessageActions { agent, index } => {
-                return Outcome::MessageActions {
-                    actions: self.message_actions(&agent, index as usize),
-                };
+                let mut actions = self.message_actions(&agent, index as usize);
+                if let (Some(actions), Ok(sandbox)) = (&mut actions, self.open_sandbox().await) {
+                    actions.forks = forks_at(&agent, actions.keep, &self.roster(&sandbox));
+                }
+                return Outcome::MessageActions { actions };
             }
             Request::Rewind { agent, message_id } => self.rewind(agent, message_id).await,
             Request::FixtureAsks { agent } => {
@@ -141,8 +182,27 @@ impl Client {
             .filter(|_| self.tells_when_done(&sandbox));
         let carried = self.on_their_way(&sandbox, &summary);
         facts.left = left::left_over(&summary, &carried, facts.secrets);
-        facts.elsewhere = elsewhere::elsewhere(&summary, &all, self.maintains(&sandbox));
+        // First, for a turn may be parked on one; and only once there are rows to say which of them have a card.
+        if let Some(carded) = self.carded(agent) {
+            facts.elsewhere = elsewhere::above(&summary, &carded);
+        }
+        let maintains = self.maintains(&sandbox);
+        facts
+            .elsewhere
+            .extend(elsewhere::elsewhere(&summary, &all, maintains));
+        // A sandbox that runs hands-off commits each land by itself.
+        if !self.is_plain(&sandbox) && summary.archived_at.is_none() && !summary.turn_in_flight() {
+            facts.uncommitted = self.uncommitted(&sandbox, agent);
+        }
         Some(facts)
+    }
+
+    /// The requests `agent`'s open conversation has a card for, answered or not; `None` with no rows of it held.
+    fn carded(&self, agent: &str) -> Option<Vec<String>> {
+        let rows = self.conversation(agent)?;
+        let held = rows.lock().ok().filter(|held| held.len() > 0)?;
+        let rows = (0..held.len()).filter_map(|index| held.row(index)?.card());
+        Some(rows.map(|(_, card)| card.request_id.clone()).collect())
     }
 
     /// The words of the messages an agent has not been told yet: this phone's, and the daemon's queue for it.
@@ -161,6 +221,8 @@ impl Client {
         &'static self,
         agent: String,
         mut answers: Vec<LeftAnswer>,
+        note: Option<String>,
+        attachments: Vec<String>,
         options: SendOptions,
     ) -> Result<Outcome, SessionError> {
         // Read off the roster rather than taken from the app, whose list may be a reply behind.
@@ -169,7 +231,7 @@ impl Client {
             .await
             .and_then(|facts| facts.left);
         let Some(left) = left else {
-            return Ok(Outcome::Done);
+            return self.noted(agent, note, attachments, options).await;
         };
         let sandbox = self.open_sandbox().await?;
         let given = left::secrets_in(&left, &answers);
@@ -185,8 +247,8 @@ impl Client {
             }
             Err(error) => return Ok(secrets::not_kept(error)),
         }
-        let Some(said) = left::answered(&agent, &left, &answers) else {
-            return Ok(Outcome::Done);
+        let Some(said) = left::answered(&agent, &left, &answers, note.as_deref()) else {
+            return self.noted(agent, note, attachments, options).await;
         };
         if !said.set_aside.items.is_empty() {
             let path = SET_ASIDE_LEFT_OPEN.path_with(&[("id", &agent)]);
@@ -199,12 +261,29 @@ impl Client {
         match said.message {
             Some(message) => {
                 let sent = self
-                    .send(Some(agent.clone()), message, Vec::new(), options, None)
+                    .send(Some(agent.clone()), message, attachments, options, None)
                     .await?;
                 if !matches!(sent, Outcome::Failed { .. }) {
                     self.secrets_sent(&sandbox, &agent);
                 }
                 Ok(sent)
+            }
+            None => Ok(Outcome::Done),
+        }
+    }
+
+    /// The note as the message it is by itself, where nothing is left for its answers.
+    async fn noted(
+        &'static self,
+        agent: String,
+        note: Option<String>,
+        attachments: Vec<String>,
+        options: SendOptions,
+    ) -> Result<Outcome, SessionError> {
+        match note {
+            Some(note) => {
+                self.send(Some(agent), note, attachments, options, None)
+                    .await
             }
             None => Ok(Outcome::Done),
         }
@@ -272,11 +351,23 @@ impl Client {
     /// Continue: a turn with `continues`, which runs a held turn again as it was or tells the agent to carry on.
     async fn carry_on(&self, agent: String) -> Result<(), SessionError> {
         let sandbox = self.open_sandbox().await?;
+        // The ending it carries on is named: gone since, by another window's press or by itself, it starts nothing.
+        let offer = self
+            .roster(&sandbox)
+            .into_iter()
+            .find(|summary| summary.id == agent)
+            .and_then(|summary| summary.chat)
+            .and_then(|chat| {
+                chat.offers
+                    .into_iter()
+                    .find(|offer| offer.kind == "continue")
+            });
         let message = SendMessage {
             prompt: CONTINUATION.to_owned(),
             conversation_id: Some(agent.clone()),
             message_id: Some(super::act::uuid()?),
             continues: Some(True),
+            offer: offer.map(|offer| offer.id),
             ..SendMessage::default()
         };
         let receipt: MessageReceipt = self.call(&sandbox, SEND.path, &message).await?;
@@ -297,6 +388,7 @@ impl Client {
         let input = QueueResume {
             conversation_id: agent.clone(),
             ids,
+            routing: None,
         };
         let sent: QueueResumed = self.call(&sandbox, QUEUE_RESUME.path, &input).await?;
         if let Some(run) = sent.run {
@@ -439,14 +531,31 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
         head: from + cut == 0,
         keep: (from + cut) as u32,
         drops: count.saturating_sub(cut) as u32,
+        forks: Vec::new(),
         speech,
         words,
         at: layout::row_time(pressed).map(|at| at as f64),
     })
 }
 
+/// The conversations among `all` cut from `agent` where a fork keeps `keep` messages (the web's `forksAt`).
+fn forks_at(agent: &str, keep: u32, all: &[AgentSummary]) -> Vec<MadeFork> {
+    all.iter()
+        .filter(|other| {
+            other
+                .forked_from
+                .as_ref()
+                .is_some_and(|from| from.conversation_id == agent && from.index == f64::from(keep))
+        })
+        .map(|other| MadeFork {
+            agent: other.id.clone(),
+            title: other.title.clone(),
+        })
+        .collect()
+}
+
 /// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the
-/// agent something booked waits on; `plain` says its sandbox runs hands-off.
+/// conversations it came from and is directed by; `plain` says its sandbox runs hands-off.
 pub(crate) fn facts(
     summary: &AgentSummary,
     all: &[AgentSummary],
@@ -501,14 +610,10 @@ pub(crate) fn facts(
         .iter()
         .flatten()
         .filter(|job| job.ended_at.is_none())
-        .map(|job| SessionJob {
-            id: job.id.clone(),
-            label: job.label.clone(),
-            started_at: job.started_at.0 as f64,
-            waiting_since: job.input_wait.as_ref().map(|wait| wait.since.0 as f64),
-            program: job.input_wait.as_ref().map(|wait| wait.program.clone()),
-        })
+        .map(|job| session_job(summary, job))
         .collect();
+    let seal = summary.seal.as_ref();
+    let reads = seal.is_some_and(|seal| seal.via.as_deref() == Some("reader"));
     let diff = summary.diff.as_ref();
     SessionFacts {
         title: summary.title.clone(),
@@ -518,10 +623,12 @@ pub(crate) fn facts(
             AgentStatus::Running | AgentStatus::Resuming | AgentStatus::Landing
         ),
         branch: summary.branch.clone(),
+        came_from: came_from(summary, all),
         archived: summary.archived_at.is_some(),
         reactions,
         auto_land: summary.auto_land,
         kept_separate: super::board::kept_separate(summary, plain),
+        edits_in_way: edits_in_way(summary),
         proceed: summary.proceed_without_asking,
         auto_approve: summary.auto_approve.as_ref().and_then(|mark| match mark {
             agents::AutoApprove::Own => Some(AutoApproveMark::Own),
@@ -536,12 +643,133 @@ pub(crate) fn facts(
         diff_deletions: diff.map(|diff| diff.deletions as u32),
         jobs,
         press: press(summary).filter(|_| !waits),
-        booked: booked(summary, all),
         way_out: way_out(summary).filter(|_| !waits),
         left: None,
         elsewhere: Vec::new(),
         secrets: false,
+        watches: watches(summary),
+        parent: parent(summary, all),
+        sealed: seal.is_some_and(|seal| seal.sealed.is_some()),
+        asks_to_read: seal
+            .and_then(|seal| seal.asks.as_ref())
+            .filter(|_| reads)
+            .into_iter()
+            .flatten()
+            .map(|ask| ask.name.clone().unwrap_or_else(|| ask.email.clone()))
+            .collect(),
+        land_requested: summary.land_requested.is_some(),
+        uncommitted: None,
+        harness: summary
+            .picked
+            .as_ref()
+            .map_or(&summary.harness, |picked| &picked.harness)
+            .as_str()
+            .to_owned(),
+        thinking: summary.thinking.filter(|_| stays(summary)),
+        fast: summary.fast.filter(|_| stays(summary)),
     }
+}
+
+/// A command it left running. What a server serves is opened in the web's preview; one on a runner is forwarded here first,
+/// which its conversation there does.
+fn session_job(summary: &AgentSummary, job: &AgentJob) -> SessionJob {
+    let stopping = job.stopped_by.is_some();
+    let wait = job.input_wait.as_ref().filter(|_| !stopping);
+    let handed = job.handed == Some(true);
+    let ports = job.ports.clone().unwrap_or_default();
+    let watch = watches_of(summary).find(|watch| job.watch.as_ref() == Some(&watch.id));
+    SessionJob {
+        id: job.id.clone(),
+        label: job.label.clone(),
+        started_at: job.started_at.0 as f64,
+        waiting_since: wait.map(|wait| wait.since.0 as f64),
+        program: wait.map(|wait| wait.program.clone()),
+        preview: ports
+            .first()
+            .filter(|_| handed && !stopping)
+            .map(|port| match &summary.runner {
+                Some(_) => format!("/agents/{}?view=whole", summary.id),
+                None => format!("/browsers/preview:port:{port}"),
+            }),
+        handed,
+        ports,
+        stopping,
+        wakes_until: watch.map(|watch| watch.deadline_at.0 as f64),
+    }
+}
+
+fn watches_of(summary: &AgentSummary) -> impl Iterator<Item = &AgentWatch> {
+    summary.watches.iter().flatten()
+}
+
+/// The watches it armed itself: a running job's own is said on the job.
+fn watches(summary: &AgentSummary) -> Vec<SessionWatch> {
+    let jobs = summary.jobs.iter().flatten();
+    let behind: Vec<&String> = jobs
+        .filter(|job| job.ended_at.is_none())
+        .filter_map(|job| job.watch.as_ref())
+        .collect();
+    watches_of(summary)
+        .filter(|watch| !behind.contains(&&watch.id))
+        .map(|watch| SessionWatch {
+            id: watch.id.clone(),
+            note: watch.note.clone(),
+            once: watch.once == Some(true),
+            interval_seconds: u32::try_from(watch.interval_seconds).unwrap_or(u32::MAX),
+            deadline_at: watch.deadline_at.0 as f64,
+        })
+        .collect()
+}
+
+/// Whose subagent it is (`parentCardOf`): one started on another's finished work is a session of its own.
+fn parent(summary: &AgentSummary, all: &[AgentSummary]) -> Option<SessionParent> {
+    let id = summary.parent().filter(|_| summary.fresh.is_none())?;
+    let parent = all
+        .iter()
+        .find(|one| one.id == id && one.archived_at.is_none())?;
+    Some(SessionParent {
+        id: parent.id.clone(),
+        title: parent.title.clone(),
+    })
+}
+
+/// The web's `heldYourEdits` (`HomeChat.vue`): a refused land with no cause but the workspace's own edits.
+fn edits_in_way(summary: &AgentSummary) -> bool {
+    let causes = summary.conflict_causes.as_deref().unwrap_or_default();
+    summary.status == AgentStatus::Conflict
+        && !causes.is_empty()
+        && causes.iter().all(|cause| cause == "workspace")
+}
+
+/// Where it started, as the line over a transcript says it (the web's `ChatForkLine` and `ChatFreshLine`).
+fn came_from(summary: &AgentSummary, all: &[AgentSummary]) -> Option<CameFrom> {
+    let (agent, kind) = match (&summary.forked_from, &summary.fresh) {
+        (Some(fork), _) => (fork.conversation_id.clone(), CameFromKind::Fork),
+        (None, Some(fresh)) => {
+            let kind = match fresh.get("kind").and_then(|kind| kind.as_str()) {
+                Some("review") => CameFromKind::Review,
+                Some("test") => CameFromKind::Test,
+                _ => CameFromKind::Ask,
+            };
+            (fresh.get("of")?.as_str()?.to_owned(), kind)
+        }
+        (None, None) => return None,
+    };
+    let source = all.iter().find(|other| other.id == agent);
+    Some(CameFrom {
+        kind,
+        title: source.and_then(|source| source.title.clone()),
+        gone: source.is_none(),
+        agent,
+    })
+}
+
+/// Whether its next turn goes on the model its last one ran on (`profile-settings.ts` settingsOf).
+fn stays(summary: &AgentSummary) -> bool {
+    summary.picked.as_ref().is_none_or(|picked| {
+        picked.provider == summary.provider
+            && (picked.model.is_none() || picked.model == summary.model)
+    })
 }
 
 /// Whether `reader` asked to be told when it is next done, while there is an ending to come or they asked (the web's
@@ -561,6 +789,16 @@ fn tell_when_done(summary: &AgentSummary, reader: &str) -> Option<bool> {
 
 /// What Continue does now, when it does anything.
 fn press(summary: &AgentSummary) -> Option<SessionPress> {
+    let (goes, goes_at) = match &summary.next {
+        Some(AgentNext::Rerun { onto: Some(_), .. }) => (Some(PressGoes::Account), None),
+        Some(AgentNext::Rerun {
+            offline: Some(true),
+            ..
+        }) => (Some(PressGoes::Online), None),
+        Some(AgentNext::Rerun { at, .. }) => (Some(PressGoes::Time), Some(at.0 as f64)),
+        Some(AgentNext::Room) => (Some(PressGoes::Room), None),
+        _ => (None, None),
+    };
     match &summary.press {
         Some(AgentPress::Continue { ending }) => Some(SessionPress {
             reason: match ending.reason {
@@ -578,6 +816,8 @@ fn press(summary: &AgentSummary) -> Option<SessionPress> {
                 .and_then(|ran| ran.as_bool())
                 .unwrap_or(true),
             resets_at: ending.resets_at.map(|at| at.millis().0 as f64),
+            goes,
+            goes_at,
         }),
         _ => None,
     }
@@ -651,6 +891,25 @@ fn booked_ids(summary: &AgentSummary) -> Option<Vec<String>> {
     })
 }
 
+/// How many waiting messages have a time of their own to go, or wait on another agent's work: what filing the conversation away
+/// cancels (the web's `bookedGroups`). A sandbox that books its queue whole books every one. None for none.
+pub(super) fn booked_messages(summary: &AgentSummary) -> Option<u32> {
+    let queue = summary.queue.as_ref()?;
+    let own = queue
+        .items
+        .iter()
+        .filter(|item| item.until.is_some() || item.after.is_some())
+        .count();
+    let whole = queue.paused == Some(QueuePause::Scheduled)
+        && (queue.until.is_some() || queue.after.is_some());
+    let booked = if own == 0 && whole {
+        queue.items.len()
+    } else {
+        own
+    };
+    (booked > 0).then_some(booked as u32)
+}
+
 /// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that
 /// keeps failing the same way, or a spent allowance, is its conversation's to explain. One that goes by itself has Send
 /// now instead.
@@ -663,19 +922,22 @@ pub(super) fn continues(summary: &AgentSummary) -> bool {
 fn way_out(summary: &AgentSummary) -> Option<WayOut> {
     (summary.status == AgentStatus::Error)
         .then(|| {
-            let workspace = summary
-                .failure_code
-                .as_deref()
-                .is_some_and(|code| WORKSPACE_WALLS.contains(&code));
+            let code = summary.failure_code.as_deref();
+            let workspace = code.is_some_and(|code| WORKSPACE_WALLS.contains(&code));
+            let runner = summary.runner.clone().filter(|_| code == Some(RUNNER_WALL));
             let repeats = summary.failure_repeats.unwrap_or(1);
-            (workspace || repeats >= 2).then_some(WayOut { workspace, repeats })
+            (workspace || runner.is_some() || repeats >= 2).then_some(WayOut {
+                workspace,
+                repeats,
+                runner,
+            })
         })
         .flatten()
 }
 
 /// A pending card in row `index`, as the dock draws it whole; `None` for any other row.
 pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
-    let (_, card) = row.card()?;
+    let (kind, card) = row.card()?;
     if !card.status.is_pending() {
         return None;
     }
@@ -685,12 +947,6 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
             .map(str::trim)
             .filter(|text| !text.is_empty())
             .map(str::to_owned)
-    };
-    // A list's marks are followed by a space, for a row alone has the tab stop they stand at.
-    let plain = |text: String| {
-        let words = crate::render::markdown(&text).text;
-        let words = words.replace(".\t", ". ").replace('\t', "  ");
-        words.trim().to_owned()
     };
     let (label, body) = match card_row.kind {
         CardRowKind::Question => (
@@ -711,9 +967,23 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
                     (Some(first), Some(title)) if first == *title => after_first_line(&words),
                     _ => words,
                 })
-                .map(plain)
+                .map(|words| asked::plain(&words))
                 .filter(|body| !body.is_empty());
             (title.unwrap_or_default(), body)
+        }
+        // A subagent's start says why in its facts: what it runs on, and what it would be told.
+        CardRowKind::Permission if card.payload.contains_key("child") => {
+            let task = card
+                .payload
+                .get("child")
+                .and_then(|child| child.get("task"));
+            let task = task.and_then(|task| task.as_str()).unwrap_or("").trim();
+            let title = if task.is_empty() {
+                asked::title_of(kind, card)
+            } else {
+                task.to_owned()
+            };
+            (title, text("explain").or_else(|| text("description")))
         }
         CardRowKind::Permission => {
             let title = text("title")
@@ -732,18 +1002,14 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
             )
         }
         _ => {
-            let title = text("title").or_else(|| text("name"));
-            let words = ["text", "message", "reason", "why"]
-                .iter()
-                .find_map(|field| text(field))
-                .filter(|words| Some(words) != title.as_ref());
+            let words = asked::plain(&asked::case_of(kind, card));
             (
-                title.or_else(|| words.clone()).unwrap_or_default(),
-                words.map(plain),
+                asked::title_of(kind, card),
+                (!words.is_empty()).then_some(words),
             )
         }
     };
-    Some(AskCard {
+    let mut ask = AskCard {
         index: index as u32,
         label,
         body,
@@ -760,7 +1026,17 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
             .and_then(|always| always.as_bool())
             .unwrap_or(false),
         card: card_row,
-    })
+        caution: None,
+        facts: Vec::new(),
+        change: None,
+        document: None,
+        accept: None,
+        refuse: None,
+        opens: None,
+        repoints: false,
+    };
+    asked::fill_ask(&mut ask, row, kind, card);
+    Some(ask)
 }
 
 /// A plan's first written line as a title: its heading marks and edges trimmed.
@@ -811,6 +1087,49 @@ mod tests {
     }
 
     #[test]
+    fn says_the_workspaces_own_edits_are_in_the_way_only_where_nothing_else_is() {
+        let in_way = |status: &str, causes: serde_json::Value| {
+            let refused = summary(serde_json::json!({"status": status, "conflictCauses": causes}));
+            facts(&refused, &[], None, false).edits_in_way
+        };
+        assert!(in_way("conflict", serde_json::json!(["workspace"])));
+        assert!(!in_way(
+            "conflict",
+            serde_json::json!(["workspace", "diverged"])
+        ));
+        assert!(!in_way("conflict", serde_json::json!([])));
+        assert!(!in_way("ready", serde_json::json!(["workspace"])));
+    }
+
+    #[test]
+    fn says_how_the_next_turn_runs() {
+        let runs = |extra: serde_json::Value| {
+            let read = facts(&summary(extra), &[], None, false);
+            (read.harness, read.thinking, read.fast)
+        };
+        assert_eq!(runs(serde_json::json!({})), ("native".into(), None, None));
+        let ran = serde_json::json!({"harness": "opencode", "model": "m", "thinking": false, "fast": true});
+        let with = |picked: serde_json::Value| {
+            let mut ran = ran.clone();
+            ran["picked"] = picked;
+            runs(ran)
+        };
+        assert_eq!(
+            runs(ran.clone()),
+            ("opencode".into(), Some(false), Some(true))
+        );
+        // The same model picked again keeps both; another model has said neither.
+        assert_eq!(
+            with(serde_json::json!({"agent": "claude", "harness": "native", "model": "m"})),
+            ("native".into(), Some(false), Some(true))
+        );
+        assert_eq!(
+            with(serde_json::json!({"agent": "claude", "harness": "native", "model": "n"})),
+            ("native".into(), None, None)
+        );
+    }
+
+    #[test]
     fn offers_to_say_when_it_is_done_while_an_ending_is_to_come_or_was_asked_for() {
         let ada = Some("ada@example.com");
         let going = summary(serde_json::json!({"status": "running"}));
@@ -848,6 +1167,37 @@ mod tests {
     }
 
     #[test]
+    fn says_what_it_was_cut_from_or_opened_to_judge() {
+        let source = summary(serde_json::json!({"id": "src", "title": "Fix the header"}));
+        let from = |json, all: &[AgentSummary]| facts(&summary(json), all, None, false).came_from;
+        assert_eq!(from(serde_json::json!({}), &[source.clone()]), None);
+        let fork = serde_json::json!({"forkedFrom": {"conversationId": "src", "index": 4, "files": "now"}});
+        let of = |kind, title: Option<&str>| CameFrom {
+            agent: "src".into(),
+            kind,
+            title: title.map(str::to_owned),
+            gone: title.is_none(),
+        };
+        assert_eq!(
+            from(fork.clone(), &[source.clone()]),
+            Some(of(CameFromKind::Fork, Some("Fix the header")))
+        );
+        // Discarded since: the line stays, with nowhere to go.
+        assert_eq!(from(fork, &[]), Some(of(CameFromKind::Fork, None)));
+        for (kind, read) in [
+            ("review", CameFromKind::Review),
+            ("test", CameFromKind::Test),
+            ("ask", CameFromKind::Ask),
+        ] {
+            let fresh = serde_json::json!({"fresh": {"of": "src", "kind": kind, "at": 1}});
+            assert_eq!(
+                from(fresh, &[source.clone()]),
+                Some(of(read, Some("Fix the header")))
+            );
+        }
+    }
+
+    #[test]
     fn offers_a_way_out_only_of_a_wall_the_turn_keeps_hitting() {
         let once = summary(serde_json::json!({"status": "error", "failure": "boom"}));
         assert_eq!(facts(&once, &[], None, false).way_out, None);
@@ -856,12 +1206,106 @@ mod tests {
             facts(&twice, &[], None, false).way_out,
             Some(WayOut {
                 workspace: false,
-                repeats: 3
+                repeats: 3,
+                runner: None
             })
         );
         let broken =
             summary(serde_json::json!({"status": "error", "failureCode": "workspace-broken"}));
         assert!(facts(&broken, &[], None, false).way_out.unwrap().workspace);
+        // A runner whose build cannot take its turns is left by moving off it, from the first failure on.
+        let unfit = summary(
+            serde_json::json!({"status": "error", "failureCode": "runner-unfit", "runner": "attic"}),
+        );
+        assert_eq!(
+            facts(&unfit, &[], None, false).way_out,
+            Some(WayOut {
+                workspace: false,
+                repeats: 1,
+                runner: Some("attic".to_owned())
+            })
+        );
+    }
+
+    #[test]
+    fn says_what_a_turn_left_going_and_where_what_it_serves_is_seen() {
+        let mut left = summary(serde_json::json!({
+            "jobs": [
+                {"id": "j1", "label": "vite", "session": "s", "startedAt": 5, "handed": true, "ports": [5173]},
+                {"id": "j2", "label": "build", "session": "s", "startedAt": 6, "watch": "w1"},
+                {"id": "j3", "label": "npm login", "session": "s", "startedAt": 7, "stoppedBy": "person", "inputWait": {"since": 8, "program": "npm"}},
+            ],
+            "watches": [
+                {"id": "w1", "note": "build", "intervalSeconds": 5, "deadlineAt": 900},
+                {"id": "w2", "note": "CI on main", "intervalSeconds": 60, "deadlineAt": 1000},
+                {"id": "w3", "note": "Tomorrow", "intervalSeconds": 60, "deadlineAt": 2000, "once": true},
+            ],
+        }));
+        let read = facts(&left, &[], None, false);
+        let [served, built, stopped] = &read.jobs[..] else {
+            panic!("three jobs")
+        };
+        assert!(served.handed && served.ports == [5173]);
+        assert_eq!(
+            served.preview.as_deref(),
+            Some("/browsers/preview:port:5173")
+        );
+        assert_eq!((built.wakes_until, built.handed), (Some(900.0), false));
+        // One being stopped waits for nobody's input.
+        assert!(stopped.stopping && stopped.waiting_since.is_none());
+        // A job's own watch is said on the job.
+        let watches: Vec<_> = read.watches.iter().map(|w| (&w.id[..], w.once)).collect();
+        assert_eq!(watches, [("w2", false), ("w3", true)]);
+        // A runner's port is reached through its conversation.
+        left.runner = Some("attic".to_owned());
+        let away = facts(&left, &[], None, false);
+        assert_eq!(
+            away.jobs[0].preview.as_deref(),
+            Some("/agents/c1?view=whole")
+        );
+    }
+
+    #[test]
+    fn says_whose_subagent_it_is() {
+        let child = summary(serde_json::json!({"startedBy": "agent:c9"}));
+        let mut parent = summary(serde_json::json!({"id": "c9", "title": "Ship invoices"}));
+        let of = |one: &AgentSummary, parent: &AgentSummary| {
+            facts(one, &[one.clone(), parent.clone()], None, false).parent
+        };
+        assert_eq!(
+            of(&child, &parent),
+            Some(SessionParent {
+                id: "c9".to_owned(),
+                title: Some("Ship invoices".to_owned())
+            })
+        );
+        // A review of its work is a session of its own, and one filed away directs nothing.
+        let review = summary(
+            serde_json::json!({"startedBy": "agent:c9", "fresh": {"of": "c9", "kind": "review", "at": 1}}),
+        );
+        assert_eq!(of(&review, &parent), None);
+        parent.archived_at = Some(crate::wire::Millis(9));
+        assert_eq!(of(&child, &parent), None);
+    }
+
+    #[test]
+    fn says_who_may_read_a_private_one_and_who_asked_to() {
+        let read = |seal: serde_json::Value| {
+            facts(
+                &summary(serde_json::json!({"seal": seal})),
+                &[],
+                None,
+                false,
+            )
+        };
+        let asks = serde_json::json!([{"email": "bo@example.com", "name": "Bo", "at": 1}, {"email": "cy@example.com", "at": 2}]);
+        let mine = read(serde_json::json!({"via": "reader", "readers": [], "asks": asks}));
+        assert!(!mine.sealed);
+        assert_eq!(mine.asks_to_read, ["Bo", "cy@example.com"]);
+        assert!(read(serde_json::json!({"sealed": true, "asked": true})).sealed);
+        // Somebody let in for a day answers nobody.
+        let lent = read(serde_json::json!({"via": "grant", "until": 5, "asks": asks}));
+        assert!(lent.asks_to_read.is_empty());
     }
 
     /// 2026-12-27, summer-38wr: its card and its strip said a stopped turn and Continue, where the web said it goes by
@@ -879,7 +1323,7 @@ mod tests {
         }));
         let read = facts(&spent, &[], None, false);
         assert_eq!(
-            read.booked,
+            booked(&spent, &[]),
             Some(Booked {
                 at: Some(1_798_500_905_000.0),
                 after: None,
@@ -890,10 +1334,10 @@ mod tests {
         assert_eq!(booked_ids(&spent), Some(vec!["go".to_owned()]));
         // While a turn runs, and once it is filed away, nothing waits to be sent sooner.
         spent.status = AgentStatus::Running;
-        assert_eq!(facts(&spent, &[], None, false).booked, None);
+        assert_eq!(booked(&spent, &[]), None);
         spent.status = AgentStatus::Error;
         spent.archived_at = Some(crate::wire::Millis(9));
-        assert_eq!(facts(&spent, &[], None, false).booked, None);
+        assert_eq!(booked(&spent, &[]), None);
     }
 
     #[test]
@@ -933,6 +1377,7 @@ mod tests {
         let held = summary(serde_json::json!({
             "status": "stopped",
             "press": {"kind": "continue", "ending": {"reason": "limit", "resetsAt": 1760885000, "held": {"ran": false}}},
+            "next": {"kind": "rerun", "at": 1760885060000_i64},
             "reactions": [{"emoji": "👍", "by": [{"email": "ada@example.com", "at": 1}, {"email": "bo@example.com", "at": 2}]}],
             "autoApprove": "own",
             "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}],
@@ -944,7 +1389,9 @@ mod tests {
                 reason: EndingKind::Limit,
                 held: true,
                 ran: false,
-                resets_at: Some(1_760_885_000_000.0)
+                resets_at: Some(1_760_885_000_000.0),
+                goes: Some(PressGoes::Time),
+                goes_at: Some(1_760_885_060_000.0),
             })
         );
         assert_eq!(read.reactions[0].count, 2);
@@ -953,6 +1400,27 @@ mod tests {
         assert_eq!(read.jobs.len(), 1);
         let none = summary(serde_json::json!({"press": {"kind": "none"}}));
         assert_eq!(facts(&none, &[], None, false).press, None);
+        // What no clock answers is said as what it waits for.
+        let goes = |next: serde_json::Value| {
+            let held = summary(serde_json::json!({
+                "press": {"kind": "continue", "ending": {"reason": "outage"}},
+                "next": next,
+            }));
+            let press = facts(&held, &[], None, false).press.unwrap();
+            (press.goes, press.goes_at)
+        };
+        assert_eq!(
+            goes(serde_json::json!({"kind": "rerun", "at": 5, "offline": true})),
+            (Some(PressGoes::Online), None)
+        );
+        assert_eq!(
+            goes(serde_json::json!({"kind": "rerun", "at": 5, "onto": "work"})),
+            (Some(PressGoes::Account), None)
+        );
+        assert_eq!(
+            goes(serde_json::json!({"kind": "room"})),
+            (Some(PressGoes::Room), None)
+        );
     }
 
     #[test]
@@ -992,6 +1460,26 @@ mod tests {
         assert!(last.whole && !last.anchored && last.message_id.is_none());
         assert_eq!((last.keep, last.drops), (8, 0));
         assert!(actions_at(&held, 4).is_none());
+    }
+
+    #[test]
+    fn names_the_conversations_already_cut_at_a_place() {
+        let cut = |id: &str, from: &str, index: u32| {
+            let mut summary = summary(serde_json::json!({
+                "forkedFrom": {"conversationId": from, "index": index, "files": "then"}
+            }));
+            summary.id = id.into();
+            summary
+        };
+        let all = [cut("f1", "a", 6), cut("f2", "a", 4), cut("f3", "b", 6)];
+        let forks = forks_at("a", 6, &all);
+        assert_eq!(
+            forks
+                .iter()
+                .map(|fork| fork.agent.as_str())
+                .collect::<Vec<_>>(),
+            ["f1"]
+        );
     }
 
     #[test]
@@ -1079,5 +1567,175 @@ mod tests {
         let bare = plan(serde_json::json!({"text": "## Only a title"}));
         assert_eq!(bare.label, "Only a title");
         assert_eq!(bare.body, None);
+    }
+
+    fn held(card: serde_json::Value) -> Option<AskCard> {
+        let mut row = serde_json::json!({"role": "assistant", "text": ""});
+        row.as_object_mut()
+            .unwrap()
+            .extend(card.as_object().unwrap().clone());
+        ask(0, &serde_json::from_value(row).unwrap())
+    }
+
+    fn stated(ask: &AskCard) -> String {
+        let mut lines = vec![ask.label.clone(), ask.body.clone().unwrap_or_default()];
+        lines.extend(ask.facts.iter().map(|fact| match &fact.label {
+            Some(label) => format!("{label}: {}", fact.value),
+            None => fact.value.clone(),
+        }));
+        lines.extend(ask.refuse.iter().map(|no| format!("[{no}]")));
+        lines.extend(ask.accept.iter().map(|yes| format!("[{yes}]")));
+        lines.extend(ask.opens.clone());
+        lines.join("\n")
+    }
+
+    /// 2026-12-31: an offer's card over the composer said "Needs you", Not now and Accept, and nothing of what it was for.
+    #[test]
+    fn says_what_an_offer_is_for_and_calls_its_answers_what_the_webs_card_calls_them() {
+        let connect = held(
+            serde_json::json!({"capabilityOffer": {"requestId": "c", "status": "pending",
+            "offer": {"entry": "notion", "name": "Notion", "why": "The spec is a Notion page."}}}),
+        );
+        assert_eq!(
+            stated(&connect.unwrap()),
+            "Notion isn't connected yet\nThe spec is a Notion page.\n[Not now]\n[Connect Notion]\n/connections/notion"
+        );
+        let pay = held(
+            serde_json::json!({"paymentOffer": {"requestId": "p", "status": "pending", "offer": {
+            "url": "https://api.maps.dev/v1/route", "description": "One route.", "payTo": "0xabc",
+            "network": "eip155:8453", "asset": "0x1", "assetName": "USDC", "amountUsd": "0.02",
+            "spentTodayUsd": "0.10", "dailyCapUsd": "5", "why": "It has the road closures."}}}),
+        );
+        assert_eq!(
+            stated(&pay.unwrap()),
+            "Pay $0.02 USDC?\nOne route.\n\nIt has the road closures.\nEndpoint: https://api.maps.dev/v1/route\nPays to: 0xabc\nSpent today: $0.10 of $5\n[Skip: free]\n[Pay $0.02]"
+        );
+        let buy = held(serde_json::json!({"cardOffer": {"requestId": "b", "status": "pending", "offer": {
+            "merchantUrl": "https://shop.example/cart", "merchantHost": "shop.example", "rail": "link",
+            "amount": "23.40", "amountMinor": 2340, "currency": "eur", "limit": "24.57",
+            "why": "The domain renewal."}}}))
+        .unwrap();
+        assert_eq!(buy.card.kind, CardRowKind::CardOffer);
+        assert_eq!(
+            stated(&buy),
+            "Pay 23.40 EUR by card?\nThe domain renewal.\nMerchant: shop.example\nPage: https://shop.example/cart\nCard limit: 24.57 EUR, buffer included\nCard: From your Link wallet\nLink asks you again in its app before the card works.\n[Don't buy]\n[Approve 23.40 EUR]"
+        );
+        let release = held(serde_json::json!({"credentialOffer": {"requestId": "r", "status": "pending", "offer": {
+            "subject": "DATABASE_URL", "kind": "secret", "lane": "shell", "detail": "psql $DATABASE_URL",
+            "why": "The migration.", "approvers": ["ada@example.com", "bo@example.com"], "scope": "use"}}}))
+        .unwrap();
+        assert_eq!(release.label, "Release DATABASE_URL to the agent?");
+        assert!(release.body.unwrap().ends_with("The migration."));
+        assert!(release.facts[0].code && release.facts[0].value == "psql $DATABASE_URL");
+        assert_eq!(release.facts[1].value, "ada@example.com, bo@example.com");
+        assert_eq!(
+            release.facts[2].value,
+            "This one use: the next one asks again"
+        );
+        assert_eq!(release.accept.as_deref(), Some("Release"));
+        let help = held(
+            serde_json::json!({"browserHelp": {"requestId": "h", "status": "pending",
+            "account": "github.com", "message": "Solve the captcha.", "session": "web 2"}}),
+        );
+        assert_eq!(
+            stated(&help.unwrap()),
+            "The agent's browser needs you: github.com\nSolve the captcha.\n/browsers/web%202"
+        );
+        let terminal = held(
+            serde_json::json!({"terminalHelp": {"requestId": "t", "status": "pending",
+            "message": "Type your password."}}),
+        );
+        assert_eq!(
+            stated(&terminal.unwrap()),
+            "The agent's terminal needs you\nType your password."
+        );
+        let page = held(
+            serde_json::json!({"pageAsk": {"requestId": "q", "status": "pending",
+            "page": {"id": "p1", "title": "Pick a layout", "path": "x"}}}),
+        );
+        assert_eq!(page.unwrap().label, "Pick a layout");
+    }
+
+    #[test]
+    fn a_card_of_a_kind_the_contract_adds_later_is_asked_with_whatever_words_it_has() {
+        let gift = held(
+            serde_json::json!({"giftOffer": {"requestId": "g", "status": "pending",
+            "offer": {"title": "Send a mug to Ada?", "why": "She fixed the build."}}}),
+        )
+        .unwrap();
+        assert_eq!(gift.card.kind, CardRowKind::Other);
+        assert_eq!(gift.card.request_id, "g");
+        assert_eq!(stated(&gift), "Send a mug to Ada?\nShe fixed the build.");
+        let bare = held(
+            serde_json::json!({"giftOffer": {"requestId": "g", "status": "pending", "size": 3}}),
+        );
+        assert_eq!(bare.unwrap().label, "Needs you");
+        let settled =
+            held(serde_json::json!({"giftOffer": {"requestId": "g", "status": "skipped"}}));
+        assert!(settled.is_none());
+    }
+
+    #[test]
+    fn says_what_a_subagent_would_run_on_and_that_outside_content_is_why_it_asks() {
+        let start = held(serde_json::json!({"permission": {"requestId": "s", "status": "pending",
+            "toolName": "spawn", "title": "Use spawn?", "reason": "The gate asks.", "outside": "a page from `Docs`",
+            "child": {"move": "spawn", "provider": "claude", "model": "claude-opus-5-6", "effort": "high",
+                "fast": true, "account": "work", "on": "gpu-box", "task": "Port the parser",
+                "message": "## Goal\n\nPort it."}}}))
+        .unwrap();
+        assert_eq!(
+            stated(&start),
+            "Port the parser\n\nStart a subagent\nModel: claude-opus-5-6 · high · Fast · Account: work · On gpu-box\nPrompt: Goal\n\nPort it.\n[Start it]"
+        );
+        assert_eq!(
+            start.caution.as_deref(),
+            Some("Asked because outside content came into this turn: a page from `Docs`.")
+        );
+        assert!(start.repoints);
+        let answer = held(serde_json::json!({"permission": {"requestId": "s", "status": "pending",
+            "toolName": "answer", "child": {"move": "answer", "provider": "codex", "model": "gpt-6", "on": "here"}}}))
+        .unwrap();
+        assert_eq!(
+            stated(&answer),
+            "Answer a subagent?\n\nModel: gpt-6 · In this sandbox\n[Answer it]"
+        );
+        assert_eq!(answer.caution, None);
+        // Where one that is at work already runs is settled.
+        assert!(!answer.repoints);
+    }
+
+    #[test]
+    fn shows_the_edit_a_permission_holds_and_where_its_command_would_run() {
+        let edit = held(serde_json::json!({
+            "tools": [{"id": "t1", "name": "Edit", "category": "edit", "status": "pending",
+                "content": [{"type": "diff", "path": "a.ts", "oldText": "one\ntwo", "newText": "one\nthree"}]}],
+            "permission": {"requestId": "e", "status": "pending", "toolName": "Edit", "call": "t1", "path": "a.ts"}}))
+        .unwrap();
+        assert_eq!(edit.change.as_deref(), Some("  one\n- two\n+ three"));
+        let run = held(serde_json::json!({"permission": {"requestId": "e", "status": "pending", "toolName": "Bash",
+            "program": {"text": "ls", "language": "bash", "truncated": false, "spans": [], "cwd": "/srv/app", "in": "wsl:Ubuntu"}}}))
+        .unwrap();
+        assert_eq!(run.change, None);
+        assert_eq!(
+            stated(&run),
+            "Bash\n\nIn the WSL distro Ubuntu\nIn the folder: /srv/app"
+        );
+    }
+
+    #[test]
+    fn carries_the_write_up_a_question_refers_to_and_what_each_choice_gives() {
+        let asked = held(serde_json::json!({"question": {"requestId": "q", "status": "pending",
+            "document": {"path": "plan.md", "title": "Rollout", "markdown": "# Rollout\n\nFirst the index.", "truncated": true},
+            "questions": [{"question": "Which layout?", "header": "Layout", "multiSelect": false, "options": [
+                {"label": "Wide", "description": "", "preview": "[a][b]"}, {"label": "Tall", "description": ""}]}]}}))
+        .unwrap();
+        let document = asked.document.unwrap();
+        assert_eq!(
+            (document.title.as_str(), document.text.as_str()),
+            ("Rollout", "First the index.\n…")
+        );
+        let options = &asked.card.questions[0].options;
+        assert_eq!(options[0].preview.as_deref(), Some("[a][b]"));
+        assert_eq!(options[1].preview, None);
     }
 }

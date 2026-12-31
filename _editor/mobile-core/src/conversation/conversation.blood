@@ -45,10 +45,15 @@ struct Waits {
     id: str
     /// When it goes: 0 as soon as it can, else the moment it is booked for (`Outgoing.goes`).
     goes: u64
-    /// The daemon had it in its queue.
+    /// The daemon has it in its queue.
     queued: bool = false
-    /// It was in the queue and is there no more: a run took it, or somebody removed it.
+    /// A run took it out of the queue.
     left: bool = false
+    /// This phone has it still: the daemon has not taken it.
+    unsent: bool = false
+    /// Its row while it is queued or unsent. Among the rows it would read as delivered, so it is drawn under them with what else waits,
+    /// saying why (`client/foot.blood`), and comes back here as it goes.
+    aside: Option<mobile.wire.TranscriptRow> = .None
 }
 
 /// What one step did to the rows, in the terms a list adapter is told.
@@ -74,6 +79,15 @@ pub struct Conversation {
     /// The rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
     pending: Vec<Waits> = []
     settings: Settings = Settings {}
+    /// The agent's background jobs, as its card has them.
+    jobs: Vec<mobile.wire.AgentJob> = []
+    /// The watches it has armed, by their ids.
+    watches: Vec<str> = []
+    /// More than one person wrote in it, so each prompt says whose it is.
+    several: bool = false
+    /// Where the sandbox keeps its notes, once it was asked.
+    note_folders: Option<Vec<str>> = .None
+    turn: TurnHeard = TurnHeard {}
     /// The app let the conversation go: what follows its run stops.
     pub closed: bool = false
 }
@@ -158,7 +172,11 @@ priv fn Conversation.slot(mut c: Conversation) -> Slot {
 /// Row `index`'s context, read off the rows around it.
 fn Conversation.context(c: Conversation, index: u64) -> Context {
     let live_from: Option<u64> = if c.live && c.run is .Some(run) { .Some(run.start) } else { .None }
-    context_of(c.rows[..], index, c.slots[index].pressed, live_from, c.settings)
+    let context: Context = context_of(c.rows[..], index, c.slots[index].pressed, live_from, c.settings, c.jobs[..])
+    context.offer = offered(c.rows[..], index, c.live, c.watches)
+    context.named = c.several
+    context.notes = notes_among(context.files.markdown, c.note_folders ?? [])
+    context
 }
 
 /// Opens or folds part `part` of row `index` (a press on it): one of its `PART_*`, or past `PART_TOOLS` one of its calls, by
@@ -209,6 +227,7 @@ pub fn Conversation.reset(mut c: Conversation, move page: mobile.wire.AgentTrans
     c.more = page.more
     c.run = .None
     c.live = false
+    c.several = several_wrote(c.rows[..])
     .Reset
 }
 
@@ -257,6 +276,7 @@ pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTra
     let last: u64 = start + both - 1
     if end - start > both && holds_steps(c.rows[last]) && !drawn.contains(last) { drawn.push(last) }
     for at in drawn { if !moved.contains(at) && c.changed(at) is .Some(change) { changes.push(change) } }
+    c.names(mut changes)
     changes
 }
 
@@ -286,19 +306,107 @@ pub fn Conversation.awaits(c: Conversation, id: str) -> bool {
     false
 }
 
-/// The messages in the daemon's queue for this conversation, as the board now has them.
-pub fn Conversation.queue_holds(mut c: Conversation, ids: Vec<str>) {
+/// The messages in the daemon's queue for this conversation as the board now has them, and whether a run goes (`running`): one that left
+/// the queue is in it, and with none it was taken back.
+pub fn Conversation.queue_holds(mut c: Conversation, ids: Vec<str>, running: bool) -> Vec<Change> {
+    let changes: Vec<Change> = []
+    let back: Vec<str> = []
     for i in 0..c.pending.len() {
-        if ids.contains(c.pending[i].id) {
-            c.pending[i].queued = true
-        } else if c.pending[i].queued {
-            c.pending[i].left = true
+        let held: bool = ids.contains(c.pending[i].id)
+        if held == c.pending[i].queued { continue }
+        c.pending[i].queued = held
+        c.pending[i].left = !held
+        if held {
+            if c.set_aside(i) is .Some(change) { changes.push(change) }
+        } else if running {
+            if c.set_back(i) is .Some(change) { changes.push(change) }
+        } else {
+            back.push(c.pending[i].id.clone())
         }
     }
+    changes.append_move(c.settle(back))
+    changes
 }
 
-/// Message `id` was refused: its row goes.
+/// What the agent's card says that its rows draw, as the board now has it.
+pub fn Conversation.card_is(mut c: Conversation, card: mobile.wire.AgentSummary) -> Vec<Change> {
+    let changes: Vec<Change> = c.jobs_are(card.jobs.clone() ?? [])
+    changes.append_move(c.watches_are(card.watches.clone() ?? []))
+    c.turn_of_card(card)
+    changes
+}
+
+/// The watches the agent has armed, as the board now has them: a notice offers to stop the one it names while it is.
+pub fn Conversation.watches_are(mut c: Conversation, armed: Vec<mobile.wire.AgentWatch>) -> Vec<Change> {
+    let changes: Vec<Change> = []
+    let now: Vec<str> = []
+    for watch in armed { now.push(watch.id.clone()) }
+    if c.watches == now { return changes }
+    let before: Vec<str> = std.mem.replace(mut c.watches, now.clone())
+    for at in 0..c.rows.len() {
+        let moved: bool = if c.rows[at].notice_wait_id is .Some(id) { before.contains(id) != now.contains(id) } else { false }
+        if moved && c.changed(at) is .Some(change) { changes.push(change) }
+    }
+    changes
+}
+
+/// The agent's background jobs, as the board now has them: the rows that draw one that moved are drawn again.
+pub fn Conversation.jobs_are(mut c: Conversation, jobs: Vec<mobile.wire.AgentJob>) -> Vec<Change> {
+    let changes: Vec<Change> = []
+    if c.jobs == jobs { return changes }
+    let before: Vec<mobile.wire.AgentJob> = std.mem.replace(mut c.jobs, jobs.clone())
+    let moved: Vec<u64> = []
+    for at in 0..c.rows.len() {
+        let id: view str = if c.rows[at].background_job is .Some(job) { job.id } else if c.rows[at].job_news is .Some(news) { news.job } else { continue }
+        if job_named(before[..], id) == job_named(jobs[..], id) { continue }
+        let drawn: u64 = drawn_in(c.rows[..], told_at(c.rows[..], at) ?? at)
+        if !moved.contains(drawn) { moved.push(drawn) }
+    }
+    for at in moved { if c.changed(at) is .Some(change) { changes.push(change) } }
+    changes
+}
+
+priv fn job_named(jobs: [mobile.wire.AgentJob], id: str) -> Option<mobile.wire.AgentJob> {
+    for job in jobs { if job.id == id { return .Some(job.clone()) } }
+    .None
+}
+
+/// The daemon could not take message `id` yet.
+pub fn Conversation.waits(mut c: Conversation, id: str) -> Option<Change> {
+    for i in 0..c.pending.len() {
+        if c.pending[i].id != id { continue }
+        c.pending[i].unsent = true
+        return c.set_aside(i)
+    }
+    .None
+}
+
+/// The daemon took message `id`, which waited here.
+pub fn Conversation.went(mut c: Conversation, id: str) -> Option<Change> {
+    for i in 0..c.pending.len() {
+        if c.pending[i].id != id { continue }
+        c.pending[i].unsent = false
+        return if c.pending[i].queued { .None } else { c.set_back(i) }
+    }
+    .None
+}
+
+/// Message `id` was refused, or taken back: its row goes.
 pub fn Conversation.unsent(mut c: Conversation, id: str) -> Option<Change> { c.settle([id.clone()]).get_cloned(0) }
+
+/// Takes the row of pending message `at` out from among the rows, into its `Waits`.
+priv fn Conversation.set_aside(mut c: Conversation, at: u64) -> Option<Change> {
+    let index: u64 = c.row_sent(c.pending[at].id)?
+    c.pending[at].aside = .Some(c.rows[index].clone())
+    .Some(c.take_sent(index))
+}
+
+/// Puts it back.
+priv fn Conversation.set_back(mut c: Conversation, at: u64) -> Option<Change> {
+    let goes: u64 = c.pending[at].goes
+    let row: mobile.wire.TranscriptRow = std.mem.take(mut c.pending[at].aside)?
+    .Some(c.stand(row, goes))
+}
 
 /// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue together go into one
 /// turn, whose first row has the first one's id and all their words, in the order they were sent, which is `pending`'s and not always the
@@ -317,7 +425,7 @@ priv fn Conversation.come_with(c: Conversation, rows: [mobile.wire.TranscriptRow
         let read: u64 = 0
         for waits in c.pending {
             if waits.id == id { continue }
-            let .Some(mine) = c.row_sent(waits.id) else { continue }
+            let .Some(mine) = c.shown(waits) else { continue }
             if mine.text == "" {
                 if carries(row, mine) { come.push(waits.id.clone()) }
             } else if after_paragraph(row.text, mine.text, read) is .Some(end) {
@@ -329,9 +437,14 @@ priv fn Conversation.come_with(c: Conversation, rows: [mobile.wire.TranscriptRow
     come
 }
 
-/// The row this phone shows for its message `id`.
-priv fn Conversation.row_sent(c: Conversation, id: str) -> Option<mobile.wire.TranscriptRow> {
-    for row in c.rows { if row.run is .None && row.message_id is .Some(one) && one == id { return .Some(row.clone()) } }
+/// The row of a message that waits, among the rows or aside.
+priv fn Conversation.shown(c: Conversation, waits: Waits) -> Option<mobile.wire.TranscriptRow> {
+    if c.row_sent(waits.id) is .Some(index) { .Some(c.rows[index].clone()) } else { waits.aside.clone() }
+}
+
+/// Where the row this phone shows for its message `id` is.
+priv fn Conversation.row_sent(c: Conversation, id: str) -> Option<u64> {
+    for i in 0..c.rows.len() { if c.rows[i].run is .None && c.rows[i].message_id is .Some(one) && one == id { return .Some(i) } }
     .None
 }
 
@@ -371,12 +484,22 @@ pub fn Conversation.local(mut c: Conversation, move rows: Vec<mobile.wire.Transc
 /// in the order they go (`goes`, as `Waits` has it), as at the foot of the web's chat (chatFoot.ts): below one booked for later, a
 /// message sent now jumped above it as its turn began.
 pub fn Conversation.sent(mut c: Conversation, move row: mobile.wire.TranscriptRow, goes: u64 = 0) -> Change {
+    if row.message_id is .Some(id) { c.pending.push(Waits { id: id.clone(), goes }) }
+    c.stand(row, goes)
+}
+
+/// The same of one the daemon could not take, known from the outbox: it waits out of sight (`Waits.aside`).
+pub fn Conversation.waits_to_go(mut c: Conversation, move row: mobile.wire.TranscriptRow, goes: u64) {
+    if row.message_id.clone() is .Some(id) { c.pending.push(Waits { id, goes, unsent: true, aside: .Some(row) }) }
+}
+
+/// Puts a sent row where those that wait stand in the order they go.
+priv fn Conversation.stand(mut c: Conversation, move row: mobile.wire.TranscriptRow, goes: u64) -> Change {
     let at: u64 = c.rows.len()
     for _ in 0..c.waiting() {
         if c.goes_at(at - 1) <= goes { break }
         at -= 1
     }
-    if row.message_id is .Some(id) { c.pending.push(Waits { id: id.clone(), goes }) }
     c.put(at, row)
     .Inserted { at, count: 1 }
 }
@@ -392,16 +515,21 @@ priv fn Conversation.settle(mut c: Conversation, ids: [str]) -> Vec<Change> {
         index -= 1
         let here: bool = c.rows[index].run is .None && c.rows[index].message_id is .Some(id) && arrived.contains(id)
         if !here { continue }
-        c.take(index)
-        // The run's rows keep counting from its first.
-        if c.run is .Some(run) {
-            let (start, rows): (u64, u64) = (run.start, run.rows)
-            if index < start { c.move_run(start - 1, rows) } else if index < start + rows { c.move_run(start, rows - 1) }
-        }
-        changes.push(.Removed { at: index, count: 1 })
+        changes.push(c.take_sent(index))
     }
     c.pending.retain { one => !arrived.contains(one.id) }
     changes
+}
+
+/// Row `index`, one this phone sent, goes.
+priv fn Conversation.take_sent(mut c: Conversation, index: u64) -> Change {
+    c.take(index)
+    // The run's rows keep counting from its first.
+    if c.run is .Some(run) {
+        let (start, rows): (u64, u64) = (run.start, run.rows)
+        if index < start { c.move_run(start - 1, rows) } else if index < start + rows { c.move_run(start, rows - 1) }
+    }
+    .Removed { at: index, count: 1 }
 }
 
 priv fn Conversation.move_run(mut c: Conversation, start: u64, rows: u64) {
@@ -436,8 +564,12 @@ pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTrans
         c.move_run(start + count, held)
     }
     changes.push(.Inserted { at: 0, count })
+    c.names(mut changes)
     if count == 0 || count == c.rows.len() { return changes }
     if c.changed(count) is .Some(change) { changes.push(change) }
+    // News may now stand on the row above that started its job.
+    let (_, end) = turn_of(c.rows[..], count)
+    for at in count + 1..end { if c.rows[at].job_news is .Some(_) && c.changed(at) is .Some(change) { changes.push(change) } }
     // Steps that go on from the page above are drawn there now, opened as they were here.
     let joined: Vec<u64> = beside(c.rows[..], count)
     joined.push(count)
@@ -495,7 +627,35 @@ pub fn Conversation.attached(mut c: Conversation, move name: str, move rows: Vec
         changes.push(.Removed { at: start + after, count: before - after })
     }
     if c.above(start) is .Some(change) { changes.push(change) }
+    // The run goes on from what the last turn ended on: what that offered is done, or past.
+    let at: u64 = start
+    while at > 0 {
+        at -= 1
+        if c.rows[at].notice_action is .None { continue }
+        if c.changed(at) is .Some(change) { changes.push(change) }
+        break
+    }
+    c.names(mut changes)
     changes
+}
+
+/// Whether a turn here wrote markdown and nobody has asked yet which of it are notes.
+pub fn Conversation.asks_notes(c: Conversation) -> bool { c.note_folders is .None && wrote_markdown(c.rows[..]) }
+
+/// Where the sandbox keeps its notes: the rows whose turns wrote one are drawn again.
+pub fn Conversation.notes_in(mut c: Conversation, move folders: Vec<str>) -> Vec<Change> {
+    c.note_folders = .Some(folders)
+    let changes: Vec<Change> = []
+    for at in 0..c.rows.len() { if !c.context(at).notes.is_empty() && c.changed(at) is .Some(change) { changes.push(change) } }
+    changes
+}
+
+/// The prompts, drawn again where another person wrote among them for the first time, or no longer did.
+priv fn Conversation.names(mut c: Conversation, mut changes: Vec<Change>) {
+    let several: bool = several_wrote(c.rows[..])
+    if several == c.several { return }
+    c.several = several
+    for at in 0..c.rows.len() { if author_of(c.rows[at]) is .Some(_) && c.changed(at) is .Some(change) { changes.push(change) } }
 }
 
 /// The row above the run at `start` that draws the run's first steps with its own, where one does: drawn again.
@@ -544,6 +704,7 @@ pub fn Conversation.apply(mut c: Conversation, move patch: mobile.wire.Transcrip
     if change is .Removed { .. } && holds_steps(c.rows[at]) && c.changed(at) is .Some(moved) { changes.push(moved) }
     // What else the change moved: the rows of its turn that read it.
     for other in dependents(c.rows[..], at) { if c.changed(other) is .Some(moved) { changes.push(moved) } }
+    c.names(mut changes)
     changes
 }
 
@@ -580,9 +741,10 @@ priv fn Conversation.patched(mut c: Conversation, move patch: mobile.wire.Transc
             c.move_run(start, held - 1)
             .Some(.Removed { at, count: 1 })
         },
-        .Text { index, text } => {
+        .Text { index, text, at: said } => {
             let at: u64 = c.at(start, held, index)?
             c.rows[at].text.push(text)
+            if said is .Some(_) { c.rows[at].said_at = said }
             c.changed(at)
         },
         .Thinking { index, text } => {
@@ -642,6 +804,13 @@ pub fn Conversation.row(c: Conversation, index: u64) -> Option<view mobile.wire.
 pub fn Conversation.pending_cards(c: Conversation) -> Vec<(u64, mobile.wire.TranscriptRow)> {
     let found: Vec<(u64, mobile.wire.TranscriptRow)> = []
     for i in 0..c.rows.len() { if c.rows[i].card() is .Some(kind) && c.rows[i].card_of(kind) is .Some(card) && card.status.is_pending() { found.push((i, c.rows[i].clone())) } }
+    found
+}
+
+/// The requests its rows have a card for, whatever became of them.
+pub fn Conversation.carded(c: Conversation) -> Vec<str> {
+    let found: Vec<str> = []
+    for row in c.rows { if row.card() is .Some(kind) && row.card_of(kind) is .Some(card) { found.push(card.request_id.clone()) } }
     found
 }
 

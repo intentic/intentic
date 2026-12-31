@@ -17,6 +17,7 @@ import dev.intentic.app.board.BoardAsks
 import dev.intentic.app.board.SearchWords
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.conversation.Catalog
+import dev.intentic.app.conversation.Fresh
 import dev.intentic.app.core.AgentHit
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BarCounts
@@ -25,12 +26,14 @@ import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Booked
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardGroup
 import dev.intentic.app.core.CardOption
 import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CardReaction
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
+import dev.intentic.app.core.CheckKind
 import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
@@ -62,6 +65,7 @@ import dev.intentic.app.core.OutcomeModelsInner
 import dev.intentic.app.core.OutcomePlacedOnInner
 import dev.intentic.app.core.OutcomeRunnersInner
 import dev.intentic.app.core.OutcomeSealInner
+import dev.intentic.app.core.OutcomeStartElsewhereInner
 import dev.intentic.app.core.OutcomeSentInner
 import dev.intentic.app.core.OutcomeUploadedInner
 import dev.intentic.app.core.Placement
@@ -75,6 +79,7 @@ import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.core.Standing
+import dev.intentic.app.core.StartPlace
 import dev.intentic.app.core.WhenAway
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.shell.AccountPlaces
@@ -100,8 +105,13 @@ import java.util.UUID
  * What the accounts have left stands over the lanes ([PreviewModels]): `--es usage one` has a single provider's, `--es
  * usage none` nothing measured. A message waits as a draft, and Draft in the New agent sheet keeps another beside it.
  *
- * `--es cards none` is a sandbox where no agent works, with an archive; `--es cards odd` words that break layouts
- * ([PreviewOdd]); `--es cards many` a busy day's lanes, each past what it draws at once.
+ * `--es cards none` is a sandbox where no agent works, with an archive; `--es cards offline` one whose internet went;
+ * `--es cards odd` words that break layouts ([PreviewOdd]); `--es cards many` a busy day's lanes, each past what it
+ * draws at once.
+ *
+ * What stands around and over the screens is [PreviewFrame]'s: `--es alert open` (or `late`, `failed`, `missed`) an
+ * agent's alert, `--es page busy` (or `failed`, `calm`) what the page says of the dock, More and the sandboxes, `--es call
+ * voice` (or `video`) a call that is on.
  *
  * The board's own requests are answered here too ([FixtureAsks.board]): a card archived, restored or continued moves,
  * and a search finds what [FixtureAsks.said] quotes, the archive's one card included ("the invoices").
@@ -110,9 +120,13 @@ import java.util.UUID
  * a plan, work ready to land, a failure, a permission, a question that does not fit and an offer. The board's answers
  * read and answer them here ([FixtureAsks]), so the answer sheet walks them and an answer moves its card on.
  *
+ * What the web page says of the board stands among the cards as it would with a page behind the app ([PreviewPage]). `--es role
+ * viewer` (or any other) has the reader in the sandbox as that, for what it leaves off.
+ *
  * Redesign area 6: the fixture is said once the core has said its own first word (that nobody is signed in), so a cold
  * start shows it too. `--ez newagent true` opens the New agent sheet over it, `--ez dictate true` the sheet with
- * dictation, `--es fork p1` a fork of that card's conversation in it, and `--ez unconnected true` has no model connected;
+ * dictation, `--es fork p1` a fork of that card's conversation in it, `--es fresh p1` a review of its work, `--ez unconnected true` has no model connected
+ * and `--es room offered` (or `moved`) another computer with more room than this busy one;
  * a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be. `--es mode
  * hands-off` (or `unsaid`) is how the sandbox runs: how it lands finished work ([PreviewStage.defaults]) and the words it
  * says it in, with one card's work kept separate.
@@ -203,12 +217,12 @@ class PreviewBoard : Activity() {
                 .copy(working = true, startedAt = now - 14 * minute, activity = "cargo test --manifest-path _editor/mobile-core/Cargo.toml"),
             // Its turn died on a spent allowance, and a Continue is booked for when that is back; another waits on a land.
             card("b1", "Rewrite the compare pages' content", BoardLane.Active, 40 * minute, "error")
-                .copy(standing = Standing.Scheduled, booked = Booked(at = now + 2.0 * 24 * 60 * minute, turn = false)),
+                .copy(standing = Standing.Scheduled, booked = Booked(at = now + 2.0 * 24 * 60 * minute, turn = false), group = CardGroup.Next),
             card("b2", "Announce soft deletes", BoardLane.Active, 50 * minute)
-                .copy(standing = Standing.Scheduled, booked = Booked(after = "Soft deletes for users", turn = false)),
+                .copy(standing = Standing.Scheduled, booked = Booked(after = "Soft deletes for users", turn = false), group = CardGroup.Next),
             card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
-            card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
+            card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true, group = CardGroup.Routines),
         ) + listOf(
             card("f4", "Try the new checkout layout", BoardLane.Finished, 10 * 24 * 60 * minute, "ready")
                 .copy(keptSeparate = true, diffFiles = 4u, diffInsertions = 38u, diffDeletions = 9u),
@@ -216,7 +230,7 @@ class PreviewBoard : Activity() {
         // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, side-project's an
         // uploaded SVG, docs-site none. `--es logo svg` opens the board on that SVG.
         val sandboxes = listOf(
-            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = if (intent.getStringExtra("logo") == "svg") LOGO_DRAWING else SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
+            SandboxRow(id = "demo", name = "acme-shop", role = intent.getStringExtra("role") ?: "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = if (intent.getStringExtra("logo") == "svg") LOGO_DRAWING else SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
             SandboxRow(id = "sb2", name = "website", role = "maintainer", asleep = true, placement = Placement.Cloud, placementDetail = "fra", shared = true, hostedState = "asleep", unfinished = false, logo = SandboxLogo.Glyph(SandboxLogoGlyphInner(icon = "globe", color = "#2b8fd9"))),
             SandboxRow(id = "sb3", name = "side-project", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = true, logo = LOGO_DRAWING),
             SandboxRow(id = "sb4", name = "docs-site", role = "writer", asleep = false, placement = Placement.Cloud, shared = true, unfinished = false),
@@ -230,8 +244,12 @@ class PreviewBoard : Activity() {
         )
         val counts = BarCounts(
             agents = 0u, workspace = 6u, messages = 2u, running = running, more = 0u,
-            needs = listOf(NeedsRow(kind = NeedsKind.Unread, owed = true, count = 2u), NeedsRow(kind = NeedsKind.Contacts, owed = true, count = 1u)),
-            live = 3u, whenAway = away, handsOff = PreviewStage.handsOff(mode),
+            needs = listOf(
+                NeedsRow(kind = NeedsKind.BackupDamagedOutside, owed = true, count = 0u, subject = "nova", since = now - 60 * minute),
+                NeedsRow(kind = NeedsKind.Unread, owed = true, count = 2u),
+                NeedsRow(kind = NeedsKind.Contacts, owed = true, count = 1u),
+            ),
+            live = 3u, whenAway = away, handsOff = PreviewStage.handsOff(mode), alerts = PreviewFrame.alerts(intent.getStringExtra("alert")),
         )
         FixtureAsks.counts = counts
         // The account's deleted sandboxes that can still come back, as the platform would say them.
@@ -239,6 +257,7 @@ class PreviewBoard : Activity() {
         val waiting = listOf(SandboxWaiting(sandbox = "sb2", needsYou = 2u, working = 0u, asleep = true), SandboxWaiting(sandbox = "sb4", needsYou = 0u, asleep = false))
         val board = when (intent.getStringExtra("cards")) {
             "none" -> emptyList()
+            "offline" -> listOf(card("off", "Regenerate the OpenAPI client", BoardLane.Attention, 18 * minute, "error").copy(standing = Standing.Failure, failure = "Connection error.", failureKind = FailureKind.Offline, continues = true))
             "odd" -> PreviewOdd.TITLES.flatMapIndexed { at, words ->
                 listOf(
                     card("odd$at", words, BoardLane.Attention, at * minute, "error").copy(standing = Standing.Error, failure = words, continues = true),
@@ -269,8 +288,11 @@ class PreviewBoard : Activity() {
             Event.Waiting(EventWaitingInner(sandboxes = waiting)),
             PreviewModels.usageEvent("demo", intent.getStringExtra("usage")),
         ).plus(PreviewModels.said("demo")).forEach(AppState::apply)
+        PreviewFrame.page(intent.getStringExtra("page"), "demo", asleep = "sb2", away = "sb4")
+        PreviewFrame.call(this, intent.getStringExtra("call"))
         FixtureAsks.board = board
-        FixtureAsks.filed = listOf(card("x1", "Read the invoice exports", BoardLane.Finished, 20 * 24 * 60 * minute).copy(archived = true, archivedAt = now - 12 * 24 * 60 * minute))
+        PreviewPage.say(this, intent, "demo")
+        FixtureAsks.filed = if (intent.getStringExtra("page") == "first") emptyList() else listOf(card("x1", "Read the invoice exports", BoardLane.Finished, 20 * 24 * 60 * minute).copy(archived = true, archivedAt = now - 12 * 24 * 60 * minute))
         BoardAsks.source = FixtureAsks
         // The core's own first word on the watch of other sandboxes (signed out here: nothing waits) comes once the board
         // shows, after this fixture: what waits is said again past it.
@@ -318,6 +340,8 @@ class PreviewBoard : Activity() {
                 val fork = ForkOf(intent.getStringExtra("fork").orEmpty(), 4u, ForkFiles.Now)
                 return NewAgent.intent(this, intent.getStringExtra(Intent.EXTRA_TEXT), fork)
             }
+            intent.getStringExtra("fresh") != null -> return NewAgent.apart(this, "/code-review ",
+                Fresh(intent.getStringExtra("fresh").orEmpty(), CheckKind.Review, afterTurn = true))
             intent.getBooleanExtra("newagent", false) -> app.action = NewAgent.ACTION
         }
         return app
@@ -385,6 +409,7 @@ class PreviewBoard : Activity() {
             RunnerChoice(id = "z440", label = "z440", online = true, detail = "16 cores · idle"),
             RunnerChoice(id = "omen", label = "omen", online = false),
         )))
+        is Request.StartElsewhere -> Outcome.StartElsewhere(OutcomeStartElsewhereInner(intent.getStringExtra("room")?.let { StartPlace(runner = "z440", name = "z440", byItself = it == "moved") }))
         is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
         is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent] ?: DraftWords("", emptyList())))
         is Request.KeepDraft -> Outcome.Done.also {
@@ -409,9 +434,10 @@ class PreviewBoard : Activity() {
         }
         is Request.OpenConversation -> if (opened > 0) Outcome.Done.also { fixture(request.content.agent) } else null
         Request.ArchivedAgents -> Outcome.Cards(OutcomeCardsInner(FixtureAsks.filed))
+        Request.PurgeArchive -> Outcome.Done.also { FixtureAsks.filed = emptyList() }
         is Request.Archive -> Outcome.Done.also { FixtureAsks.file(request.content.agents) }
         is Request.Restore -> Outcome.Done.also { FixtureAsks.unfile(request.content.agents) }
-        is Request.SearchAgents -> Outcome.AgentHits(OutcomeAgentHitsInner(FixtureAsks.said(request.content.query), indexing = false))
+        is Request.SearchAgents -> Outcome.AgentHits(OutcomeAgentHitsInner(FixtureAsks.said(request.content.query, request.content.matchCase), indexing = false))
         is Request.Continue -> Outcome.Done.also { FixtureAsks.work(request.content.agent) }
         is Request.Send -> if (request.content.agent == null) started(request.content.text) else null
         else -> null
@@ -659,9 +685,9 @@ object FixtureAsks : AskSource {
     }
 
     /** What a chat said that the daemon would quote for [query], by agent. */
-    fun said(query: String): List<AgentHit> {
-        val words = SearchWords(query)
-        return SAID.filterValues(words::found).map { (agent, line) -> AgentHit(agent, line, by_user = false) }
+    fun said(query: String, matchCase: Boolean): List<AgentHit> {
+        val words = SearchWords(query, matchCase)
+        return SAID.filterValues(words::found).entries.mapIndexed { at, (agent, line) -> AgentHit(agent, line, by_user = at % 2 == 0, more = if (at == 0) 3u else null) }
     }
 
     private val SAID = mapOf(

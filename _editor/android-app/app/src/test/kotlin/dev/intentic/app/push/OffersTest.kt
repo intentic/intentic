@@ -33,6 +33,14 @@ class OffersTest {
     private fun moves(offer: Offer) = offer.acts.map { it.move }
 
     @Test
+    fun anAlertOpensThePageWhoseCardAnswersIt() {
+        assertEquals("/agents/cnv_1?view=whole", notice("alert-alr_1").page)
+        assertEquals("/workspace", notice("alert-alr_1", agent = null).page)
+        // What waits in a conversation the app draws opens there.
+        assertNull(notice("awaiting-req_1").page)
+    }
+
+    @Test
     fun aQuestionThatFitsOffersItsChoicesThenReplyAsItsOther() {
         val offer = Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(question("Hosted page (Recommended)", "Embedded form")))), null, canLand = true)
         assertEquals(listOf(Move.ANSWER, Move.ANSWER, Move.REPLY), moves(offer))
@@ -109,7 +117,7 @@ class OffersTest {
     fun aNoticeAboutNoConversationOpensItsPage() {
         assertEquals("/devices", notice("computer-away-rog").copy(url = "/s/acme-zi4n3i/devices").page)
         assertNull(notice("awaiting-req_1").page)
-        assertNull(notice("alert-a1").copy(url = "/").page)
+        assertNull(notice("computer-away-rog").copy(url = "/").page)
     }
 
     @Test

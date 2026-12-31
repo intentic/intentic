@@ -7,7 +7,8 @@ import { readAsNotice } from "./notice-row.js";
 // it was; a reader draws it on the job's own row (`asJobNews`). From 2026-12-03 to 2026-12-29 no reader knew these words,
 // so a long build drew "From the sandbox · [sandbox: background job a982c301-…" at every update.
 // Composing and recognising stay one piece of knowledge here: keep the opening line, up to its `;`, and the lines below it
-// unchanged across releases, or news already in a record reads as raw words again.
+// unchanged across releases, or news already in a record reads as raw words again. `golden/job-news.json` holds the phone's
+// reader (mobile-core) to the same answers.
 
 const OPENS = "[sandbox: background job ";
 const RUNNING = ") still running after ";

@@ -46,6 +46,11 @@ thread_local! {
     static TEST_LOCALE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
+/// What stands between a number's whole part and its decimals.
+pub fn decimal_point() -> &'static str {
+    if locale() == 0 { "." } else { "," }
+}
+
 /// Runs `body` with rows worded in `tag`, on this thread only.
 #[cfg(test)]
 pub fn in_locale<T>(tag: &str, body: impl FnOnce() -> T) -> T {

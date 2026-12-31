@@ -1,0 +1,658 @@
+{
+    "agents": [
+        {
+            "id": "asks-old",
+            "title": "asks-old",
+            "status": "awaiting",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 5000,
+            "attention": {
+                "plan": false,
+                "question": true,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "attention",
+                "why": "question"
+            }
+        },
+        {
+            "id": "failed-new",
+            "title": "failed-new",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "failure": "It broke.",
+            "board": {
+                "lane": "attention",
+                "why": "error"
+            }
+        },
+        {
+            "id": "called",
+            "title": "called",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 2000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "calls",
+            "title": "calls",
+            "status": "awaiting",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 8000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": true,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedBy": "agent:called",
+            "board": {
+                "lane": "attention",
+                "why": "permission",
+                "rides": {
+                    "under": "called",
+                    "asks": "attention"
+                }
+            }
+        },
+        {
+            "id": "runs-old",
+            "title": "runs-old",
+            "status": "running",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9900,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedAt": 3000,
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "runs-new",
+            "title": "runs-new",
+            "status": "running",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 7100,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedAt": 7000,
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "family-runs",
+            "title": "family-runs",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 1500,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "runs-under",
+            "title": "runs-under",
+            "status": "running",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9950,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedBy": "agent:family-runs",
+            "startedAt": 5000,
+            "board": {
+                "lane": "active",
+                "why": "none",
+                "rides": {
+                    "under": "family-runs",
+                    "asks": "active"
+                }
+            }
+        },
+        {
+            "id": "booked-late",
+            "title": "booked-late",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6100,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "next": {
+                "kind": "send",
+                "at": 90000,
+                "count": 1
+            },
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "booked-soon",
+            "title": "booked-soon",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6200,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "next": {
+                "kind": "send",
+                "at": 40000,
+                "count": 1
+            },
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "held-first",
+            "title": "held-first",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6300,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "failure": "Too little memory.",
+            "failureCode": "sandbox-memory-low",
+            "next": {
+                "kind": "room"
+            },
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "held-second",
+            "title": "held-second",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6400,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "failure": "Too little memory.",
+            "failureCode": "sandbox-memory-low",
+            "next": {
+                "kind": "room"
+            },
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "awaits-land",
+            "title": "awaits-land",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6500,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "next": {
+                "kind": "land",
+                "after": "runs-new",
+                "count": 1
+            },
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "watches",
+            "title": "watches",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6600,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "awaitingWake": true,
+            "watches": [
+                {
+                    "id": "w1",
+                    "note": "the build",
+                    "intervalSeconds": 60,
+                    "startedAt": 6000,
+                    "deadlineAt": 50000
+                }
+            ],
+            "board": {
+                "lane": "active",
+                "why": "none"
+            }
+        },
+        {
+            "id": "family-waits",
+            "title": "family-waits",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 1600,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "limited-under",
+            "title": "limited-under",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6700,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedBy": "agent:family-waits",
+            "failure": "The allowance is spent.",
+            "failureCode": "rate_limit",
+            "next": {
+                "kind": "rerun",
+                "at": 45000
+            },
+            "board": {
+                "lane": "active",
+                "why": "limit",
+                "rides": {
+                    "under": "family-waits",
+                    "asks": "active"
+                }
+            }
+        },
+        {
+            "id": "landed",
+            "title": "landed",
+            "status": "landed",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 4000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "ready",
+            "title": "ready",
+            "status": "ready",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 3000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "answered",
+            "title": "answered",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 6000,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "settled-under",
+            "title": "settled-under",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9990,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "startedBy": "agent:answered",
+            "board": {
+                "lane": "finished",
+                "why": "none",
+                "rides": {
+                    "under": "answered",
+                    "asks": "finished"
+                }
+            }
+        },
+        {
+            "id": "a-zebra-1",
+            "title": "a-zebra-1",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9100,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "origin": {
+                "automationId": "zebra",
+                "provider": "watch"
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "a-zebra-0",
+            "title": "a-zebra-0",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 1100,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "origin": {
+                "automationId": "zebra",
+                "provider": "watch"
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none",
+                "rides": {
+                    "under": "a-zebra-1",
+                    "asks": "finished"
+                }
+            }
+        },
+        {
+            "id": "a-apple-1",
+            "title": "a-apple-1",
+            "status": "landed",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 4100,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "origin": {
+                "automationId": "apple",
+                "provider": "watch"
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "a-ready-1",
+            "title": "a-ready-1",
+            "status": "ready",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 4200,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "origin": {
+                "automationId": "ready",
+                "provider": "watch"
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        },
+        {
+            "id": "a-broke-1",
+            "title": "a-broke-1",
+            "status": "error",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 4300,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "origin": {
+                "automationId": "broke",
+                "provider": "watch"
+            },
+            "failure": "It broke.",
+            "board": {
+                "lane": "attention",
+                "why": "error"
+            }
+        },
+        {
+            "id": "x-digest",
+            "title": "x-digest",
+            "status": "idle",
+            "provider": "claude",
+            "harness": "native",
+            "updatedAt": 9200,
+            "attention": {
+                "plan": false,
+                "question": false,
+                "permission": false,
+                "capability": false,
+                "credential": false,
+                "conflict": false
+            },
+            "extension": {
+                "id": "acme.digest",
+                "job": "daily"
+            },
+            "board": {
+                "lane": "finished",
+                "why": "none"
+            }
+        }
+    ],
+    "order": {
+        "attention": [
+            "failed-new",
+            "called",
+            "asks-old",
+            "a-broke-1"
+        ],
+        "working": [
+            "runs-new",
+            "family-runs",
+            "runs-old"
+        ],
+        "next": [
+            "held-first",
+            "held-second",
+            "booked-soon",
+            "family-waits",
+            "watches",
+            "booked-late",
+            "awaits-land"
+        ],
+        "finished": [
+            "answered",
+            "a-ready-1",
+            "landed",
+            "ready"
+        ],
+        "routines": [
+            "a-apple-1",
+            "x-digest",
+            "a-zebra-1"
+        ]
+    },
+    "hosts": {
+        "calls": "called",
+        "runs-under": "family-runs",
+        "limited-under": "family-waits",
+        "settled-under": "answered",
+        "a-zebra-0": "a-zebra-1"
+    }
+}

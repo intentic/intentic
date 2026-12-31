@@ -16,8 +16,11 @@ interface CardActions {
     /** Shows the agent's page [pageId] full screen, in the shared WebView. */
     fun openPage(pageId: String)
 
-    /** The agent on the web, for a card the app has no page for. */
+    /** The conversation whole, as the web draws it: for a card whose answer the app has no press for. */
     fun openOnWeb()
+
+    /** The web's page at [route], in the app. */
+    fun openWeb(route: String)
 
     /** The terminal the agent waits at with the ask [requestId]. */
     fun openTerminal(requestId: String)
@@ -31,7 +34,8 @@ interface CardActions {
 
 /**
  * What a card shows under its text in the transcript, as the web's: a waiting card's "Answer", which opens the dock over
- * the composer on it (its answers are there, once), and a page's Open. An answered card shows nothing.
+ * the composer on it (its answers are there, once), a page's Open, and the way back to a connection's setup while the
+ * agent waits for it. An answered card shows nothing.
  */
 class CardButtons(private val ui: Ui, private val actions: CardActions) {
     private val context = ui.context
@@ -43,8 +47,14 @@ class CardButtons(private val ui: Ui, private val actions: CardActions) {
         if (page || card?.kind == CardRowKind.PageAsk) {
             into.addView(
                 if (pageId != null) row(ui.button(context.getString(R.string.ui_action_open), Ui.Tier.ACCENT) { actions.openPage(pageId) })
-                else row(ui.button(context.getString(R.string.auth_desktop_auth_open_in_browser), Ui.Tier.ACCENT) { actions.openOnWeb() }),
+                else row(ui.button(context.getString(R.string.ui_action_open), Ui.Tier.ACCENT) { actions.openOnWeb() }),
             )
+            return
+        }
+        // Whatever a kind this build does not know waits for, the conversation on the web shows it.
+        if (card?.kind == CardRowKind.Other) return into.addView(row(ui.button(context.getString(R.string.ui_action_open), Ui.Tier.BORING) { actions.openOnWeb() }))
+        card?.setup?.let { route ->
+            into.addView(row(ui.button(context.getString(R.string.chat_chat_message_view_open_setup), Ui.Tier.BORING) { actions.openWeb(route) }))
             return
         }
         if (card == null || !card.pending) return

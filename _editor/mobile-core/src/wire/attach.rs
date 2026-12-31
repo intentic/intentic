@@ -39,6 +39,9 @@ pub enum AttachFrame {
         /// How many frames the run has produced: a fact at or below it is a replay.
         seq: Seq,
         rows: Vec<TranscriptRow>,
+        /// Nothing of it has left for its provider yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsent: Option<bool>,
     },
     Patch {
         seq: Seq,
@@ -67,8 +70,13 @@ pub enum TranscriptPatch {
     Replace { index: u64, row: Box<TranscriptRow> },
     /// The row at `index` opened and was never written into.
     Drop { index: u64 },
-    /// More prose onto that row's `text`.
-    Text { index: u64, text: String },
+    /// More prose onto that row's `text`; its first words say when they began (`said_at`).
+    Text {
+        index: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Millis>,
+    },
     /// More reasoning onto that row's `thinking`.
     Thinking { index: u64, text: String },
     /// More of a delegated subagent's reasoning, onto the `thinking` of the card `id`, wherever it nests.
@@ -141,6 +149,8 @@ pub enum TurnFact {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
     },
+    /// Its first request has left for its provider.
+    Sent,
     /// The provider refused a request and the runtime is trying again.
     #[serde(rename_all = "camelCase")]
     ProviderRetry {

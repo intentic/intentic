@@ -11,7 +11,7 @@ priv const TOOL_DEPTH: i32 = 2
 /// A run of this many calls of one tool on one target folds into one row (toolGrouping.ts).
 priv const GROUP: u64 = 3
 const TARGET_CHARS: u64 = 56
-priv const COMMAND_CHARS: u64 = 64
+const COMMAND_CHARS: u64 = 64
 /// What a phone's line holds of what a stretch does now.
 priv const NOW_CHARS: u64 = 48
 priv const THOUGHT_CHARS: u64 = 84
@@ -22,12 +22,12 @@ fn steps(mut b: mobile.render.Builder, c: Context) {
     let .Here(s) = c.steps else { return }
     b.block(false)
     let open: bool = c.settings.steps || c.pressed.is_open(PART_STEPS)
-    if !c.settings.steps { band(mut b, s, open, c.settings.plain) }
+    if !c.settings.steps { band(mut b, s, open, c) }
     if !open { return }
     let index: u32 = 0
     for row in s.rows {
         if row.thinking is .Some(thinking) && has_words(thinking) { thought(mut b, thinking, c.pressed.toggled(thought_key(thinking)), mut index) }
-        if row.background_job is .Some(started) { job(mut b, started, c, mut index) }
+        if row.background_job is .Some(started) { for told in s.jobs { if told.job.id == started.id { job(mut b, told, c, mut index) } } }
         calls(mut b, (row.tools ?? [])[..], c, 0, mut index)
     }
     b.line()
@@ -36,7 +36,7 @@ fn steps(mut b: mobile.render.Builder, c: Context) {
 
 /// The line the steps fold under: how many, how many failed, and at the far edge what they were. While they are still being taken,
 /// what is being done now is a second line, as a phone has no room for it beside the count.
-priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool, plain: bool) {
+priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool, c: Context) {
     let t: view Tally = s.tally
     let start: i32 = b.at()
     opener(mut b, open)
@@ -53,7 +53,12 @@ priv fn band(mut b: mobile.render.Builder, s: Stretch, open: bool, plain: bool) 
         b.span(at, b.at(), mobile.render.SPAN_TONE, if t.failing && !s.live && !s.led { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
     }
     if !thoughts { kinds(mut b, t) }
-    if s.live && !open { doing(mut b, t, plain) }
+    if !open {
+        // A job that still runs says so itself.
+        let job_says: bool = t.job && s.jobs.len() > 0 && s.jobs[s.jobs.len() - 1].is_running()
+        if s.live && !job_says { doing(mut b, t, c.settings.plain) }
+        still_running(mut b, s.jobs[..], c)
+    }
     folds(mut b, start, PART_STEPS)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
 }
@@ -130,40 +135,9 @@ priv fn thought(mut b: mobile.render.Builder, thinking: str, open: bool, mut ind
     }
 }
 
-/// A job started in the background as a step (ChatJobRow.vue): what it is for and when it started, opening to its command. Its
-/// live state is the dock's to say.
-priv fn job(mut b: mobile.render.Builder, started: mobile.wire.BackgroundJob, c: Context, mut index: u32) {
-    let part: u32 = PART_TOOLS + index
-    index += 1
-    b.line()
-    let start: i32 = b.at()
-    b.icon(glyph.TERMINAL, mobile.render.TONE_SUBTLE)
-    let at: i32 = b.at()
-    if is_named(started) {
-        b.push(cut(first_line(trimmed(started.label)), COMMAND_CHARS))
-    } else if c.settings.plain {
-        b.push(plain_words(c.settings.locale, "Bash", .Some(started.command.clone()), .None, false))
-    } else {
-        mono(mut b, cut(command_line(started.label), COMMAND_CHARS))
-    }
-    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
-    b.push("\t")
-    let end: i32 = b.at()
-    clock(mut b, started.started_at.at, c.settings.clock_offset)
-    far_edge(mut b, end, mobile.render.TONE_SUBTLE)
-    close_line(mut b, start, 0, .Some(part))
-    if !c.pressed.toggled(key_of(started.id, true)) { return }
-    let at: i32 = b.at()
-    b.toned("$$ ", mobile.render.TONE_SUBTLE)
-    b.push(trimmed(started.command))
-    b.span(at, b.at(), mobile.render.SPAN_OUTPUT, 0)
-    b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
-    b.push("\n")
-}
-
 /// A command as its line says it: its first line, without the folder it went to first, which most commands start with and none is
 /// told by.
-priv fn command_line(command: str) -> view str {
+fn command_line(command: str) -> view str {
     let whole: view str = trimmed(command)
     if !whole.starts_with("cd ") { return first_line(whole) }
     let end: u64 = 3
@@ -271,7 +245,7 @@ priv fn group(mut b: mobile.render.Builder, tools: [mobile.wire.Tool], c: Contex
 }
 
 /// Ends a step's line: the meta tier, its indent, and the press that opens it.
-priv fn close_line(mut b: mobile.render.Builder, start: i32, depth: i32, part: Option<u32>) {
+fn close_line(mut b: mobile.render.Builder, start: i32, depth: i32, part: Option<u32>) {
     b.hung(start, 2)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     b.span(start, b.at(), mobile.render.SPAN_INDENT, NEST * depth)
@@ -337,8 +311,13 @@ priv fn text_of(tool: mobile.wire.Tool) -> str {
 /// The phrase a call's row ends on (toolPresentation.ts `summaryOf`); whether it has one.
 priv fn summary(mut b: mobile.render.Builder, tool: mobile.wire.Tool, text: str, live: bool) -> bool {
     let works: bool = running(tool)
-    if works && !live {
+    if tool.status is .Interrupted || works && !live {
         b.say(mobile.words.CHAT_CHAT_TOOL_CARD_INTERRUPTED)
+        return true
+    }
+    // A state this build does not know is said in the daemon's word: a phrase about a result would read as finished.
+    if tool.status is .Other(state) {
+        b.push(state)
         return true
     }
     if tool.status is .Failed {
@@ -437,7 +416,7 @@ priv fn call(mut b: mobile.render.Builder, tool: mobile.wire.Tool, c: Context, d
         acted_on(mut b, tool)
     }
     // A subagent still working says what it does now and what it spent.
-    let at_work: bool = c.steps_live() && tool.subagent is .Some(s) && (s.status == "running" || s.status == "pending" || s.status == "blocked")
+    let at_work: bool = c.steps_live() && tool.subagent is .Some(s) && (s.status == "running" || s.status == "pending" || s.status == "blocked" || s.status == "paused")
     if at_work && tool.subagent is .Some(s) {
         if s.background == .Some(true) {
             b.push("  ")

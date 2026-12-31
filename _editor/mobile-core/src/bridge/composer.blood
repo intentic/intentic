@@ -36,12 +36,73 @@ pub struct SendOptions {
     pub from_branch: Option<StartBranch> = .None
     /// First message: start from another conversation's copy, by its id, as the person's own ask.
     pub from_copy: Option<str> = .None
+    /// With `from_copy`: a check of that work rather than the person's own ask.
+    pub check: Option<CheckKind> = .None
     /// Hold it until then (epoch milliseconds) instead of starting a turn now.
     pub send_at: Option<f64> = .None
     /// Hold it until this conversation has finished and its work has landed.
     pub send_after: Option<str> = .None
     /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
     pub send_after_turn: bool = false
+    /// `send_at` is when the spent allowance it would go on is back, not a time of the person's own.
+    pub send_at_reopen: bool = false
+    /// What it starts from ([`NextMessage`]), asked for over what the sandbox would do by itself.
+    pub next_way: Option<NextWay> = .None
+}
+
+/// An agent a message can wait for, and how its work reaches the workspace.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct WaitTarget {
+    pub agent: str
+    pub lands: WaitLands
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub enum WaitLands {
+    Itself
+    /// Once somebody lands it.
+    You
+    /// As the sandbox lands finished work (`SessionDefaults`).
+    AsSet
+    /// It works in the workspace itself.
+    Workspace
+}
+
+/// What a conversation's next message starts from, and the ways it can.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct NextMessage {
+    /// What happens unless the message asks otherwise.
+    pub suggested: NextWay
+    pub ways: Vec<NextStart>
+    /// It reads its whole context again, or a trimmed copy: said before a word is typed. Otherwise only over words.
+    pub cold: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub enum NextWay {
+    /// The session as it is.
+    Carry
+    /// A copy of it with older tool output cleared.
+    Trim
+    /// A new session, opened on a summary or the latest messages.
+    Fresh
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct NextStart {
+    pub way: NextWay
+    /// The context it starts from; absent where nobody measured it.
+    pub tokens: Option<f64> = .None
+    /// How many older tool outputs trimming clears.
+    pub cleared: Option<u32> = .None
+    /// A fresh start opens on a summary, not on the latest messages alone.
+    pub summarized: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum CheckKind {
+    Review
+    Test
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
@@ -105,6 +166,18 @@ pub struct ModelProvider {
     /// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
     /// another way, so a picker lists it as one more account of that sign-in.
     pub beside: Option<str> = .None
+    /// The loops that can run it, its own first; more than one is a choice.
+    pub loops: Vec<LoopChoice>
+}
+
+/// One loop a provider's models can be run on.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct LoopChoice {
+    /// What a message names ([`SendOptions::harness`]): `native` for the provider's own, which is listed first.
+    pub id: str
+    pub label: str
+    /// It can ask for fast speed, on a model marked [`ModelChoice::fast`].
+    pub fast: bool
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
@@ -125,6 +198,8 @@ pub struct ModelChoice {
     pub fast: bool
     /// The effort levels it takes; empty means the usual low, medium and high.
     pub efforts: Vec<str>
+    /// It can be told to answer without thinking first.
+    pub thinking: bool
 }
 
 /// A connected account and how full its plan is.
@@ -140,6 +215,17 @@ pub struct AccountChoice {
     pub resets_at: Option<f64> = .None
     /// Somebody has to sign in to it again before a turn can run on it.
     pub needs_sign_in: bool
+}
+
+/// The runner a new conversation had better start on.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct StartPlace {
+    pub runner: str
+    /// The computer it is on.
+    pub name: str
+    /// The sandbox starts one there without being asked.
+    pub by_itself: bool
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)

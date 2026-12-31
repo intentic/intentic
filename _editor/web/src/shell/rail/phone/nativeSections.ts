@@ -2,7 +2,7 @@ import type { ViewBadge } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import { ICONS, sectionIcon } from "@intentic/ui/icons";
 import { computed, watch } from "vue";
-import { type NativeSection, tellNative } from "../../../app/environments/nativeApp";
+import { nativeDrawsCards, type NativeSection, tellNative } from "../../../app/environments/nativeApp";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { askSources, asksOf } from "../../../features/asks/askSources";
 import { type InboxRow, owedBadgeOf } from "../../../features/inbox/inboxSources";
@@ -30,8 +30,9 @@ export const nativeSection = (tile: RailTile, badge?: ViewBadge): NativeSection 
 };
 
 /**
- * What waits at a place whose count the web's own board carries. The app draws its board itself, and only the agents on it:
- * what the web's holds beside them (a view's asks, the findings that wait on the reader) is counted here at its own page.
+ * What waits at a place whose count the board carries, for an app from before 2026-12-31, whose board drew its agents alone:
+ * what the web's holds beside them (a view's asks, the findings that wait on the reader) is counted there at its own page.
+ * Later ones draw those cards too (board/native/NativeBoardFeed.vue) and count them on their Agents tile, as the web does.
  */
 export const besideBadge = ({ owner, extension }: Pick<ActiveExtension, "owner"> & { readonly extension: Pick<ActiveExtension["extension"], "id"> }, findings: readonly InboxRow[]): ViewBadge | undefined => {
     const words = (count: number): string => t(`inbox.badge.owed`, { count }, count);
@@ -54,7 +55,7 @@ export function useNativeSections(): void {
         }
         const list = sections.value
             .filter(({ extension }) => extension.id !== RUN_VIEW_ID)
-            .map((active) => ({ tile: extensionTile(active), beside: besideBadge(active, findings.value) }))
+            .map((active) => ({ tile: extensionTile(active), beside: nativeDrawsCards() ? undefined : besideBadge(active, findings.value) }))
             .filter(({ tile }) => sectionReachable(tile.to))
             .map(({ tile, beside }) => nativeSection(tile, tile.badge ?? beside));
         return { sandbox, sections: list };

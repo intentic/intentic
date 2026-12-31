@@ -3,28 +3,42 @@ package dev.intentic.app.conversation
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
+import android.text.TextUtils
 import android.text.format.DateUtils
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import dev.intentic.app.R
+import dev.intentic.app.board.AgeText
 import dev.intentic.app.board.SandboxSheet
+import dev.intentic.app.core.AccountUsage
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BranchChoice
 import dev.intentic.app.core.Calls
+import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestPickInner
 import dev.intentic.app.core.RequestPlacedOnInner
+import dev.intentic.app.core.RequestStartElsewhereInner
+import dev.intentic.app.core.RequestWaitTargetsInner
 import dev.intentic.app.core.RoleChoice
 import dev.intentic.app.core.RunnerChoice
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.StartBranch
+import dev.intentic.app.core.WaitLands
+import dev.intentic.app.core.WaitTarget
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.showOverSandbox
+import dev.intentic.app.usage.AllowanceWords
+import dev.intentic.app.usage.Allowances
+import dev.intentic.app.usage.Reset
+import dev.intentic.app.usage.Resets
 import dev.intentic.app.web.WebActivity
 import java.util.Calendar
 
@@ -55,8 +69,14 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         private set
 
     private val memory = PickMemory(activity)
+    private val ages = AgeText(activity)
     private var modelsFailed: String? = null
+    // A pick is on its way to the sandbox.
+    private var telling = false
     private val runnerLabels = HashMap<String, String>()
+    /** Where a new agent starts while this computer is busy. */
+    val room = RoomElsewhere(picks)
+    private var roomFor: Pair<String, String?>? = null
     private var runnersRead: List<RunnerChoice>? = null
     private var runnersOf: String? = null
     private val roleLabels = HashMap<String, String>()
@@ -96,6 +116,34 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun forgetLanding() {
         landing = null
     }
+
+    /** Whether a new agent had better start on another computer, asked as one is about to be written: it measures them all. */
+    fun askRoom() {
+        val sandbox = AppState.snapshot.open
+        val on = going()
+        roomFor = on
+        Calls.send(Request.StartElsewhere(RequestStartElsewhereInner(on.first, on.second))) { outcome ->
+            if (outcome !is Outcome.StartElsewhere || AppState.snapshot.open != sandbox || roomFor != on) return@send
+            outcome.content.place?.let { runnerLabels.putIfAbsent(it.runner, it.name) }
+            room.heard(outcome.content.place)
+            changed()
+        }
+    }
+
+    /** That agent is sent or set aside. */
+    fun roomOver() {
+        roomFor = null
+        room.over()
+    }
+
+    /** Another sandbox is open under the agent being written, with computers of its own. */
+    fun roomAgain() {
+        val writing = roomFor != null
+        roomOver()
+        if (writing) askRoom()
+    }
+
+    private fun going() = current().first to picks.loop
 
     /** The provider and model the next message goes on: those picked, else what the conversation runs, else the default. */
     fun current(): Pair<String, String?> = picks.goesOn(runs)
@@ -140,13 +188,45 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
         override fun picked() = this@ComposerMenus.picked()
 
+        override val runs get() = this@ComposerMenus.runs
+
+        override fun tier() = effortInForce(opening)
+
         override fun connect() = this@ComposerMenus.connect()
     }
 
     /** What is picked now was picked by the reader's own hand: it is kept for the agents to come. */
     fun picked() {
         memory.keep(AppState.snapshot.open, picks)
+        // Another provider's sign-in may not go where this one's does.
+        if (roomFor != null && roomFor != going()) askRoom()
+        tell()
         changed()
+    }
+
+    /**
+     * What is picked is the conversation's at once, not its next message's (the web's `PickTeller`): what waits in it, and a
+     * turn it starts by itself, go there too. Taken, its card says it ([runs]), and so does every other window's; refused, it
+     * stays here and goes with the next message.
+     */
+    private fun tell() {
+        val agent = agent ?: return
+        val told = picks.told(runs)
+        if (telling || told == null) return
+        val asked = picks.copy()
+        telling = true
+        Calls.send(Request.Pick(RequestPickInner(agent, told))) { outcome ->
+            telling = false
+            when {
+                this.agent != agent -> Unit
+                // Picked again meanwhile: told once more, as it stands now.
+                picks != asked -> tell()
+                outcome !is Outcome.Failed -> {
+                    picks.given()
+                    changed()
+                }
+            }
+        }
     }
 
     /** What a new agent starts on in the open sandbox, before anything is picked for it ([StartingModel]). */
@@ -188,8 +268,13 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     }
                 }
                 sheet.row(effortLabel(level), checked = inForce == level, lead = rungs) {
-                    picks.effort = level
-                    if (opening) picked() else changed()
+                    picks.tier(level)
+                    if (opening) {
+                        picked()
+                    } else {
+                        tell()
+                        changed()
+                    }
                     sheet.dismiss()
                 }
             }
@@ -237,7 +322,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             later?.let { book ->
                 sheet.row(words(R.string.chat_send_later_title), icon = R.drawable.ic_clock) {
                     sheet.dismiss()
-                    this.later(book = book)
+                    this.later(opening, book = book)
                 }
             }
             waiting(opening, elsewhere).forEach { control ->
@@ -332,7 +417,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 sheet.section(words(R.string.sandbox_sandbox_overview_runs_on))
             }
             sheet.row(words(R.string.shared_this_sandbox), icon = R.drawable.ic_desktop, checked = picks.runner == null) {
-                picks.runner = null
+                room.put(null)
                 changed()
                 sheet.dismiss()
             }
@@ -344,7 +429,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 else -> listed.forEach { runner ->
                     val note = if (runner.online) runner.detail ?: words(R.string.chat_chat_placement_menu_runner_ready) else words(R.string.chat_chat_placement_menu_runner_offline)
                     sheet.row(runner.label, note, R.drawable.ic_desktop, checked = picks.runner == runner.id, enabled = runner.online) {
-                        picks.runner = runner.id
+                        room.put(runner.id)
                         changed()
                         sheet.dismiss()
                     }
@@ -493,11 +578,56 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // ---- Send later.
 
-    /** When a booked message goes: at [at] (epoch milliseconds), or once agent [after]'s work lands. */
-    data class Later(val at: Long? = null, val after: String? = null)
+    /**
+     * When a booked message goes: at [at] (epoch milliseconds), which with [reopen] is when the spent allowance it would go
+     * on is back, or once agent [after]'s work lands.
+     */
+    data class Later(val at: Long? = null, val after: String? = null, val reopen: Boolean = false)
 
-    fun later(draft: (() -> Unit)? = null, book: (Later) -> Unit) {
-        PickSheet(activity, ui, words(R.string.chat_send_later_title)).fill { sheet ->
+    /** The account the next message spends, as it was last read; null where nothing says which. */
+    private fun spends(opening: Boolean): AccountUsage? {
+        if (opening && picks.auto) return null
+        val provider = AppState.snapshot.usage.firstOrNull { it.id == current().first } ?: return null
+        val paidBy = picks.paidBy(runs)
+        return provider.accounts.firstOrNull { it.id == paidBy } ?: Allowances.serving(provider)
+    }
+
+    private fun spending(): ModelChoice? = current().let { (provider, model) -> Catalog.model(provider, model) }
+
+    /** When something goes, as its lines say it. */
+    fun clock(at: Long): String = ages.clock(at, System.currentTimeMillis())
+
+    /** What is in the way of the next message going now; null for nothing, or nothing known. */
+    fun standing(opening: Boolean): SendStanding? =
+        if (opening && picks.auto) null else SendStanding.of(Catalog.provider(current().first), spends(opening), spending(), System.currentTimeMillis())
+
+    /** The ways the next message can go on, each with how much it reads. */
+    fun starts(next: NextStarts, picked: () -> Unit) {
+        val says = next.says ?: return
+        PickSheet(activity, ui, words(R.string.chat_next_message_title)).fill { sheet ->
+            says.ways.forEach { start ->
+                sheet.row(
+                    words(NextStarts.label(start.way)),
+                    note = NextStarts.note(activity, start),
+                    icon = NextStarts.icon(start.way),
+                    // A maker's words have no tokens in them.
+                    value = start.tokens?.takeUnless { AppState.snapshot.words.plain }?.let { NextStarts.size(activity, it) },
+                    checked = start.way == (next.asked ?: says.suggested),
+                ) {
+                    sheet.dismiss()
+                    next.pick(start.way)
+                    picked()
+                }
+            }
+        }.show()
+    }
+
+    /**
+     * When a message goes; [change] for one that has a time already. [from] is when the allowance a held turn waits for is
+     * back: the hours start there, since it is refused before.
+     */
+    fun later(opening: Boolean, change: Boolean = false, from: Long? = null, draft: (() -> Unit)? = null, book: (Later) -> Unit) {
+        PickSheet(activity, ui, words(if (change) R.string.chat_send_later_reschedule else R.string.chat_send_later_title)).fill { sheet ->
             // Not at any time yet, before the times.
             draft?.let {
                 sheet.row(words(R.string.chat_drafts_keep), icon = R.drawable.ic_board_pencil) {
@@ -506,16 +636,14 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 }
             }
             val now = System.currentTimeMillis()
-            val (today, tomorrow) = ComposerTime.offered(now).partition { DateUtils.isToday(it) }
-            val pick: (Long) -> Unit = { at ->
+            val pick: (Later) -> Unit = { later ->
                 sheet.dismiss()
-                book(Later(at = at))
+                book(later)
             }
-            sheet.section(words(R.string.chat_send_later_send_at))
-            if (today.isNotEmpty()) sheet.custom(grid(today, pick))
-            if (tomorrow.isNotEmpty()) {
-                sheet.section(words(R.string.chat_send_later_tomorrow))
-                sheet.custom(grid(tomorrow, pick))
+            resets(sheet, spends(opening)?.let { Resets.of(it, spending(), now) }.orEmpty(), now, pick)
+            for ((day, hours) in ComposerTime.offered(maxOf(now, from ?: now)).groupBy(::day)) {
+                sheet.section(dayName(day, now))
+                sheet.custom(grid(hours) { pick(Later(at = it)) })
             }
             sheet.row(words(R.string.chat_send_later_pick_time), icon = R.drawable.ic_clock) {
                 sheet.dismiss()
@@ -528,7 +656,51 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.show()
     }
 
-    // The next whole hours, four to a line: a thumb's reach each, as the web's grid of hours.
+    // When the allowance the message spends is back (the web's `LaterTimes.vue`): a line for each, its times to either side
+    // of the reset under what each side is. Its day stands by its name, where it is not today.
+    private fun resets(sheet: PickSheet, resets: List<Reset>, now: Long, pick: (Later) -> Unit) {
+        if (resets.isEmpty()) return
+        val said = AllowanceWords(activity)
+        val format = DateFormat.getTimeFormat(activity)
+        val sided = resets.any { it.before != null }
+        val rows = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(16), 0) }
+        fun line(name: View, before: View?, after: View) = rows.addView(ui.row(name.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }).apply {
+            for (side in if (sided) listOf(before ?: View(activity), after) else listOf(after)) {
+                addView(side, LinearLayout.LayoutParams(ui.dp(SIDE), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
+            }
+        })
+        fun head(words: Int) = ui.text(words(words), Ui.Type.META, R.color.subtle).apply { gravity = Gravity.CENTER }
+        line(ui.text(words(R.string.chat_send_later_reset), Ui.Type.LABEL, R.color.muted), head(R.string.chat_send_later_before), head(R.string.chat_send_later_after))
+        for (reset in resets) {
+            val name = reset.limit?.let(said::long) ?: words(R.string.chat_send_later_allowance)
+            fun press(at: Long, side: Int, reopen: Boolean) = ui.button(format.format(at), Ui.Tier.BORING) { pick(Later(at = at, reopen = reopen)) }.apply {
+                contentDescription = "$name, ${words(side)}, ${ages.clock(at, now)}"
+            }
+            val day = dayName(day(reset.after), now).takeIf { !DateUtils.isToday(reset.after) } ?: ages.elapsed((reset.after - now) / 60_000 * 60)
+            line(
+                ui.column(ui.text(name, Ui.Type.ITEM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, ui.text(day, Ui.Type.META, R.color.subtle)),
+                reset.before?.let { press(it, R.string.chat_send_later_before, reopen = false) },
+                press(reset.after, R.string.chat_send_later_after, reopen = reset.awaited),
+            )
+        }
+        sheet.custom(rows)
+    }
+
+    private fun day(at: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = at
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun dayName(day: Long, now: Long): String = when {
+        DateUtils.isToday(day) -> words(R.string.chat_send_later_today)
+        day == day(day(now) + DateUtils.DAY_IN_MILLIS + DateUtils.DAY_IN_MILLIS / 2) -> words(R.string.chat_send_later_tomorrow)
+        else -> DateUtils.formatDateTime(activity, day, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR)
+    }
+
+    // The whole hours, four to a line: a thumb's reach each, as the web's grid of hours.
     private fun grid(times: List<Long>, pick: (Long) -> Unit): View {
         val format = DateFormat.getTimeFormat(activity)
         val column = ui.column().apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4)) }
@@ -572,18 +744,41 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.showOverSandbox(activity)
     }
 
+    // Each with how its work gets in, which is what the message waits for: by itself, or once somebody lands it.
     private fun afterAgent(book: (Later) -> Unit) {
-        PickSheet(activity, ui, words(R.string.chat_send_later_after_agent)).searchable(words(R.string.chat_send_later_filter)).fill { sheet ->
-            val targets = ComposerTime.waitTargets(AppState.snapshot.board.orEmpty(), agent)
-                .filter { sheet.query.isEmpty() || cardTitle(it.id).lowercase().contains(sheet.query) }
-            if (targets.isEmpty()) sheet.note(words(R.string.chat_send_later_no_agents))
-            targets.forEach { card ->
-                sheet.row(cardTitle(card.id), card.activity ?: card.model, R.drawable.ic_land) {
+        var targets: List<WaitTarget>? = null
+        var byDefault = landing?.byDefault
+        val menu = PickSheet(activity, ui, words(R.string.chat_send_later_after_agent)).searchable(words(R.string.chat_send_later_filter)).fill { sheet ->
+            val shown = targets?.filter { sheet.query.isEmpty() || cardTitle(it.agent).lowercase().contains(sheet.query) } ?: return@fill
+            if (shown.isEmpty()) sheet.note(words(R.string.chat_send_later_no_agents))
+            shown.forEach { target ->
+                val lands = when (target.lands) {
+                    WaitLands.Itself -> true
+                    WaitLands.You -> false
+                    WaitLands.AsSet -> byDefault
+                    WaitLands.Workspace -> null
+                }
+                val said = when {
+                    target.lands == WaitLands.Workspace -> R.string.chat_send_later_in_workspace
+                    lands == null -> null
+                    else -> if (lands) R.string.chat_send_later_lands_by_itself else R.string.chat_send_later_waits_for_you
+                }
+                sheet.row(cardTitle(target.agent), said?.let { words(it) }, R.drawable.ic_land) {
                     sheet.dismiss()
-                    book(Later(after = card.id))
+                    book(Later(after = target.agent))
                 }
             }
-        }.show()
+        }
+        menu.show()
+        Calls.send(Request.WaitTargets(RequestWaitTargetsInner(agent))) { outcome ->
+            targets = (outcome as? Outcome.WaitTargets)?.content?.targets.orEmpty()
+            menu.refill()
+            if (byDefault != null || targets.orEmpty().none { it.lands == WaitLands.AsSet }) return@send
+            Calls.send(Request.SessionDefaults) { said ->
+                byDefault = (said as? Outcome.SessionDefaults)?.content?.landsByDefault ?: return@send
+                menu.refill()
+            }
+        }
     }
 
     // ---- Shared.
@@ -603,6 +798,8 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     private companion object {
         const val ROOT = "root"
         const val PER_LINE = 4
+        /** The width of a time beside a reset's name. */
+        const val SIDE = 84
         /** A sandbox's logo in the list of where a new agent runs. */
         const val SANDBOX_LOGO = 28
     }
@@ -655,23 +852,5 @@ object ComposerTime {
             at <= now -> Check.PASSED
             at - now < SHORTEST || at - now > LONGEST -> Check.OUT_OF_RANGE
             else -> Check.OK
-        }
-
-    /**
-     * The agents a message can wait for (`waitTargets.ts`): not this one, not a subagent (its work lands into its
-     * parent), and with something still to land: a turn under way, or one stopped, waiting, refused or ready. Work
-     * under way first, then work waiting on a press, each newest first.
-     */
-    fun waitTargets(cards: List<BoardCard>, self: String?): List<BoardCard> =
-        cards.filter { it.id != self && it.parent == null && (it.working || it.status in PENDING) }
-            .sortedWith(compareBy<BoardCard> { rank(it) }.thenByDescending { it.updatedAt })
-
-    private val PENDING = setOf("awaiting", "ready", "conflict", "error", "interrupted", "stopped")
-
-    private fun rank(card: BoardCard): Int =
-        when {
-            card.working || card.status == "awaiting" -> 0
-            card.status == "ready" || card.status == "conflict" -> 1
-            else -> 2
         }
 }

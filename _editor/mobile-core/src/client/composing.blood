@@ -58,6 +58,16 @@ fn runners(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs
     .Runners { runners: all }
 }
 
+/// The runners are read first: with none awake there is nowhere else to start, and nothing is measured for it.
+fn start_elsewhere(core: Core, provider: str, harness: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let listed = open_read<mobile.wire.RunnersList>(core, mobile.wire.RUNNERS.path, errand)?
+    let awake = false
+    for runner in listed.runners { if runner.online { awake = true } }
+    if !awake { return .StartElsewhere {} }
+    let advice = open_read<mobile.wire.FleetAdvice>(core, "${mobile.wire.FLEET.path}${mobile.wire.fleet_query(provider, harness)}", errand)?
+    .StartElsewhere { place: mobile.pickers.start_place(advice) }
+}
+
 fn roles(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     let sandbox = open_sandbox(core)?
     let answers = read_all(core, [of_open(sandbox, mobile.wire.ROLES.path), of_open(sandbox, mobile.wire.ACCESS_PROFILES.path)], errand)

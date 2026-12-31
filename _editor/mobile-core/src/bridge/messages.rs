@@ -95,17 +95,6 @@ pub enum Request {
         #[serde(default)]
         options: SendOptions,
     },
-    /// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.
-    Steer {
-        agent: String,
-        text: String,
-        /// Files already uploaded, as workspace paths.
-        #[serde(default)]
-        attachments: Vec<String>,
-        /// Workspace paths the words `@`-mention.
-        #[serde(default)]
-        mentions: Vec<String>,
-    },
     /// Stops `agent`'s running turn.
     Stop {
         agent: String,
@@ -173,6 +162,8 @@ pub enum Request {
     },
     /// The open sandbox's archive, newest first: [`Outcome::Cards`].
     ArchivedAgents,
+    /// Deletes every archived conversation for good, everybody's: branch, words and history.
+    PurgeArchive,
     /// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
     RegisterPush {
         token: String,
@@ -242,6 +233,10 @@ pub enum Request {
     Discard {
         agent: String,
     },
+    /// Asks somebody who may land `agent`'s work to, for a reader who may not.
+    RequestLand {
+        agent: String,
+    },
     /// Ends `job`, a command `agent` left running past its own call.
     StopJob {
         agent: String,
@@ -254,6 +249,13 @@ pub enum Request {
         agent: String,
         /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
         answers: Vec<LeftAnswer>,
+        /// The composer's words, which go after the answers in the one message, so of the questions only the answered are in it;
+        /// with a note a message always goes.
+        #[serde(default)]
+        note: Option<String>,
+        /// The files staged with the note.
+        #[serde(default)]
+        attachments: Vec<String>,
         /// The composer's choices for the message, where there is one.
         #[serde(default)]
         options: SendOptions,
@@ -266,6 +268,52 @@ pub enum Request {
     /// Sends what is booked in `agent` now, ahead of its time (`Booked`): that booking alone, every other keeping its own.
     SendBooked {
         agent: String,
+    },
+    /// The messages of `agent` no turn has taken yet, in the order they go: answered with [`Outcome::Waiting`]. Read from
+    /// what is held here, so it answers with no connection.
+    Waiting {
+        agent: String,
+    },
+    /// The agents a message to `agent` can be booked to wait for: answered with [`Outcome::WaitTargets`], from the roster as
+    /// it last came. No `agent` for a new conversation's first.
+    WaitTargets {
+        agent: Option<String>,
+    },
+    /// What the next message to `agent` starts from: answered with [`Outcome::NextMessage`].
+    NextMessage {
+        agent: String,
+    },
+    /// Tells the sandbox what `agent`'s next turn goes on, whoever starts it, and moves its waiting messages there: `options`'
+    /// provider, loop, model, effort and account. Taken, the board says it ([`BoardCard::picked`]); refused, it goes with the
+    /// next message, which names it.
+    Pick {
+        agent: String,
+        options: SendOptions,
+    },
+    /// Sends the waiting messages `ids` of `agent` now, whatever they wait for ([`WaitingWhy`]). What the sandbox holds
+    /// goes to `options`' provider, model, effort and account where it names a provider, else as it was sent.
+    SendWaiting {
+        agent: String,
+        ids: Vec<String>,
+        #[serde(default)]
+        options: SendOptions,
+    },
+    /// Takes waiting message `id` back. A person's words go into `agent`'s composer ([`Event::Draft`]), ahead of what it
+    /// holds; anything else is gone. Answered with [`Outcome::TakenBack`].
+    TakeBack {
+        agent: String,
+        id: String,
+    },
+    /// Books the waiting messages `ids` of `agent` for another moment.
+    BookWaiting {
+        agent: String,
+        ids: Vec<String>,
+        booking: Booking,
+    },
+    /// Books a [`Request::Continue`] of `agent`.
+    BookContinue {
+        agent: String,
+        booking: Booking,
     },
     /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
     Asks {
@@ -308,6 +356,12 @@ pub enum Request {
     },
     /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
     Runners,
+    /// Whether a new conversation on `provider` and its loop had better start on another computer now, this one being
+    /// busy. Answered with [`Outcome::StartElsewhere`].
+    StartElsewhere {
+        provider: String,
+        harness: Option<String>,
+    },
     /// The roles a turn can act as. Answered with [`Outcome::Roles`].
     Roles,
     /// Every repository's branches, newest first, for a new conversation's "Start from". Answered with
@@ -477,12 +531,25 @@ pub struct SendOptions {
     pub from_branch: Option<StartBranch>,
     /// First message: start from another conversation's copy, by its id, as the person's own ask.
     pub from_copy: Option<String>,
+    /// With `from_copy`: a check of that work rather than the person's own ask.
+    pub check: Option<CheckKind>,
     /// Hold it until then (epoch milliseconds) instead of starting a turn now.
     pub send_at: Option<f64>,
     /// Hold it until this conversation has finished and its work has landed.
     pub send_after: Option<String>,
     /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
     pub send_after_turn: bool,
+    /// `send_at` is when the spent allowance it would go on is back, not a time of the person's own.
+    pub send_at_reopen: bool,
+    /// What it starts from ([`NextMessage`]), asked for over what the sandbox would do by itself.
+    pub next_way: Option<NextWay>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CheckKind {
+    Review,
+    Test,
 }
 
 #[typeshare]
@@ -523,6 +590,19 @@ pub struct ModelProvider {
     /// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
     /// another way, so a picker lists it as one more account of that sign-in.
     pub beside: Option<String>,
+    /// The loops that can run it, its own first; more than one is a choice.
+    pub loops: Vec<LoopChoice>,
+}
+
+/// One loop a provider's models can be run on.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopChoice {
+    /// What a message names ([`SendOptions::harness`]): `native` for the provider's own, which is listed first.
+    pub id: String,
+    pub label: String,
+    /// It can ask for fast speed, on a model marked [`ModelChoice::fast`].
+    pub fast: bool,
 }
 
 #[typeshare]
@@ -544,6 +624,8 @@ pub struct ModelChoice {
     pub fast: bool,
     /// The effort levels it takes; empty means the usual low, medium and high.
     pub efforts: Vec<String>,
+    /// It can be told to answer without thinking first.
+    pub thinking: bool,
 }
 
 /// A connected account and how full its plan is.
@@ -560,6 +642,18 @@ pub struct AccountChoice {
     pub resets_at: Option<f64>,
     /// Somebody has to sign in to it again before a turn can run on it.
     pub needs_sign_in: bool,
+}
+
+/// The runner a new conversation had better start on.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartPlace {
+    pub runner: String,
+    /// The computer it is on.
+    pub name: String,
+    /// The sandbox starts one there without being asked.
+    pub by_itself: bool,
 }
 
 #[typeshare]
@@ -673,6 +767,9 @@ pub struct CardRow {
     pub always_label: Option<String>,
     /// A page-ask card's page, which the app opens at the web's `/agents/<id>/pages/<page_id>` to be answered there.
     pub page_id: Option<String>,
+    /// The web's page where a connection said yes to is set up, while the agent waits for that.
+    #[serde(default)]
+    pub setup: Option<String>,
 }
 
 #[typeshare]
@@ -685,8 +782,11 @@ pub enum CardRowKind {
     TerminalHelp,
     CapabilityOffer,
     PaymentOffer,
+    CardOffer,
     CredentialOffer,
     PageAsk,
+    /// A kind this build does not know: its words, and the way to the conversation on the web.
+    Other,
 }
 
 #[typeshare]
@@ -716,6 +816,9 @@ pub struct CardOption {
     /// The card recommends this one.
     #[serde(default)]
     pub recommended: Option<bool>,
+    /// What choosing it gives, as the card shows it before it is chosen: a layout, a setting, a piece of code.
+    #[serde(default)]
+    pub preview: Option<String>,
 }
 
 /// Values given as secrets to a question card: each is kept in the sandbox's store first, and answered as its reference.
@@ -745,6 +848,8 @@ pub enum PermissionDecision {
 pub enum OfferKind {
     Capability,
     Payment,
+    /// A card made for one purchase: only its no is answered here.
+    Card,
     Credential,
 }
 
@@ -790,16 +895,21 @@ pub enum Event {
         /// come in above it, and from one start of the app to the next.
         first: u32,
     },
+    /// What `agent`'s run is at, for the line under its rows: said whenever that changes, and absent once none goes on or
+    /// it waits on a person.
+    Turn { agent: String, now: Option<TurnNow> },
     // Redesign area 2 (core).
     /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
     /// of the counts changes.
     Counts { sandbox: String, counts: BarCounts },
     /// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
-    /// sent or cleared them, or they were kept beside what this one typed.
+    /// sent or cleared them, they were kept beside what this one typed, or a message of theirs came back.
     Draft {
         sandbox: String,
         agent: Option<String>,
         words: DraftWords,
+        /// Why the sandbox would not take the message that came back, until the words change.
+        refused: Option<String>,
     },
     /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
     /// sight: every sandbox read so far, said again after each round of reads that changed one.
@@ -978,6 +1088,24 @@ pub enum Outcome {
         /// Reads false when the sandbox would not say (a reader below maintainer).
         proceeds_by_default: bool,
     },
+    Waiting {
+        waiting: Vec<WaitingWords>,
+    },
+    /// Work under way first, then work waiting on a press, then the rest, each newest first.
+    WaitTargets {
+        targets: Vec<WaitTarget>,
+    },
+    /// `next` is absent where there is no choice. `again_at` is when its cache goes cold, epoch milliseconds, which changes
+    /// the answer with nothing said.
+    #[serde(rename_all = "camelCase")]
+    NextMessage {
+        next: Option<NextMessage>,
+        again_at: Option<f64>,
+    },
+    /// `unopened`: the message was all its conversation had, and that is gone with it. Words sent there open it again.
+    TakenBack {
+        unopened: bool,
+    },
     Asks {
         asks: Vec<AskCard>,
         /// Whether this reader's answers there may carry secrets, as in `SessionFacts`.
@@ -996,6 +1124,10 @@ pub enum Outcome {
     },
     Runners {
         runners: Vec<RunnerChoice>,
+    },
+    /// Absent while this computer has room, or no other does.
+    StartElsewhere {
+        place: Option<StartPlace>,
     },
     Roles {
         roles: Vec<RoleChoice>,
@@ -1018,6 +1150,8 @@ pub enum Outcome {
     },
     Draft {
         words: DraftWords,
+        /// As [`Event::Draft`]'s.
+        refused: Option<String>,
     },
     /// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
     /// its first message; `starts_private`: which one it starts on.
@@ -1142,6 +1276,10 @@ pub enum SandboxAccess {
         conversation: String,
         /// Something has been said in it. The first message opens it, under this id.
         opened: bool,
+        /// The work it accepts lands by itself, as its person may land here; otherwise it waits on a maintainer. Absent
+        /// until the sandbox has said which since this app reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lands: Option<bool>,
     },
 }
 
@@ -1273,6 +1411,45 @@ pub struct BoardCard {
     /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
     /// menu alone offers to take the work. Absent otherwise.
     pub kept_separate: Option<bool>,
+    /// The group under its lane's own order it is drawn in; absent for the lane's own.
+    pub group: Option<CardGroup>,
+    /// Its title as a list draws it; absent for one a person wrote, which is drawn whole.
+    pub short: Option<CardTitle>,
+    /// The workspace no longer holds all it landed, and it can be landed again.
+    pub relands: Option<bool>,
+    /// How many messages booked in it for later filing it away would cancel; absent for none.
+    pub cancels: Option<u32>,
+    /// What it asks waits on somebody else in this sandbox, so the reader's own count leaves it out.
+    pub others: Option<bool>,
+}
+
+/// A title in two pieces: what it is about, drawn strong, and what about it, drawn quiet.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardTitle {
+    pub subject: String,
+    pub detail: Option<String>,
+    pub mark: Option<TitleMark>,
+}
+
+/// What a title's detail is to the work.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TitleMark {
+    /// What a fix found broken.
+    Broken,
+    /// What a removal takes out.
+    Gone,
+}
+
+/// What a lane sets apart from its own order, under a heading that folds it (the web's `laneGroups.ts`).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardGroup {
+    /// In Active: nothing runs, and it goes by itself later.
+    Next,
+    /// In Finished: the last run of an automation or of an extension's job, which asks nothing of anyone.
+    Routines,
 }
 
 /// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
@@ -1344,6 +1521,39 @@ pub struct BarCounts {
     /// column); git's own until it has said so.
     #[serde(default)]
     pub hands_off: bool,
+    /// What agents raised for a person to answer in time (`GET /alerts`), the soonest to run out first, then what did not
+    /// go out and what was missed. Empty below a maintainer.
+    #[serde(default)]
+    pub alerts: Vec<AlertRow>,
+}
+
+/// An alert an agent raised, as the app's banner says it; the web's own card answers it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertRow {
+    pub id: String,
+    pub stands: AlertStands,
+    /// Who wrote the words it is about, else its title.
+    pub title: String,
+    /// Those words; for one that did not go out, what came of it.
+    pub says: Option<String>,
+    /// The conversation that raised it.
+    pub agent: Option<String>,
+    /// When it was raised and when its time runs out, epoch milliseconds on the phone's clock.
+    pub raised_at: f64,
+    pub expires_at: f64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AlertStands {
+    /// Waits for an answer.
+    Open,
+    /// Answered, and the answer did not go out.
+    Failed,
+    /// Its time ran out and this reader has not been shown that yet.
+    Missed,
 }
 
 /// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
@@ -1374,7 +1584,7 @@ pub struct NeedsRow {
     pub count: u32,
     /// What the sentence names: a computer, the computers whose sync stopped (joined), a repository not backed up.
     pub subject: Option<String>,
-    /// Since when a computer is gone, or its CI disk not kept, epoch milliseconds.
+    /// Since when a computer is gone, its CI disk not kept or a backup of it is not right, epoch milliseconds.
     pub since: Option<f64>,
     /// The free bytes of the disk the row is about.
     pub bytes: Option<f64>,
@@ -1406,6 +1616,24 @@ pub enum NeedsKind {
     CiDiskShort,
     /// A computer's CI runners are held down for its full disk.
     CiDiskHeld,
+    /// A part of this sandbox's backups on a computer did not read back.
+    BackupDamaged,
+    /// The copy of this sandbox outside its computer did not read back.
+    BackupDamagedOutside,
+    /// A sample of the newest backup did not restore when tried.
+    BackupUntrusted,
+    /// The newest backup has no workspace in it.
+    BackupNoWorkspace,
+    /// The newest backup is missing files it could not read.
+    BackupPartial,
+    /// The newest backup is far smaller than the one before it.
+    BackupSmaller,
+    /// The newest backup is over a week old.
+    BackupOld,
+    /// The newest copy outside the computer is over a week old, or none ever arrived.
+    BackupOutsideOld,
+    /// Nobody has said where a copy outside the computer goes.
+    BackupOutsideNone,
     /// A repository's work did not reach its remote.
     Backup,
     /// Nothing here can run a turn: no AI account is connected.
@@ -1531,6 +1759,8 @@ pub enum FailureKind {
     CutShort,
     Command,
     Advisory,
+    /// The provider did not answer because the sandbox had lost its own internet connection.
+    Offline,
 }
 
 /// The ring around a card's tile (`agentStatus-lanes.ts` `tileRim`): one segment per checklist item (one for a
@@ -1583,6 +1813,9 @@ pub struct AgentHit {
     pub snippet: Option<String>,
     /// The person said the snippet (else the agent did).
     pub by_user: bool,
+    /// How many more messages of the conversation hold the words; absent where nothing counted them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u32>,
 }
 
 /// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
@@ -1674,12 +1907,16 @@ pub struct SessionFacts {
     pub writing: bool,
     /// Its branch, the session's pasteable name; absent for one working in the shared tree.
     pub branch: Option<String>,
+    /// The conversation it was cut from, or was opened to judge.
+    pub came_from: Option<CameFrom>,
     pub archived: bool,
     pub reactions: Vec<CardReaction>,
     /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
     pub auto_land: Option<bool>,
     /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
     pub kept_separate: bool,
+    /// All that keeps its work out is the workspace's own uncommitted edits, which no rebase of it reaches.
+    pub edits_in_way: bool,
     /// Its own answer to going ahead without asking; absent follows the sandbox.
     pub proceed: Option<bool>,
     pub auto_approve: Option<AutoApproveMark>,
@@ -1696,10 +1933,8 @@ pub struct SessionFacts {
     pub diff_deletions: Option<u32>,
     /// Commands it left running past their own call.
     pub jobs: Vec<SessionJob>,
-    /// What Continue does now, when it does anything. Absent where something is `booked`, which carries it on.
+    /// What Continue does now, when it does anything. Absent where something is booked, which carries it on.
     pub press: Option<SessionPress>,
-    /// What is booked in it for later, sent now with [`Request::SendBooked`]. Absent while a turn runs.
-    pub booked: Option<Booked>,
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut>,
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
@@ -1709,6 +1944,114 @@ pub struct SessionFacts {
     pub elsewhere: Vec<AskElsewhere>,
     /// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
     pub secrets: bool,
+    /// Outside conditions and times it set itself, each of which wakes it; one that stands behind a job is said on that
+    /// job.
+    #[serde(default)]
+    pub watches: Vec<SessionWatch>,
+    /// The conversation it is a subagent of, which directs it.
+    pub parent: Option<SessionParent>,
+    /// This reader may not read it: the web's page says whose it is and asks to.
+    #[serde(default)]
+    pub sealed: bool,
+    /// Who asked to read it, for a reader who can let them.
+    #[serde(default)]
+    pub asks_to_read: Vec<String>,
+    /// Somebody who may not land it asked for it to be.
+    #[serde(default)]
+    pub land_requested: bool,
+    /// How many files it landed that no commit holds yet, where this reader commits them.
+    pub uncommitted: Option<u32>,
+    /// The loop its next turn runs on ([`LoopChoice::id`]).
+    pub harness: String,
+    /// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or
+    /// another model was picked since.
+    pub thinking: Option<bool>,
+    pub fast: Option<bool>,
+}
+
+/// One outside condition it waits on, or a time it set itself.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionWatch {
+    pub id: String,
+    pub note: String,
+    /// A time rather than something checked.
+    pub once: bool,
+    pub interval_seconds: u32,
+    /// When it gives up, or that time, in epoch milliseconds.
+    pub deadline_at: f64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionParent {
+    pub id: String,
+    pub title: Option<String>,
+}
+
+/// What a run is at while it goes on (the web's `ChatTurnStatus`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnNow {
+    pub phase: TurnPhase,
+    /// When it started, in epoch milliseconds.
+    pub started_at: Option<f64>,
+    /// The subagents it waits on.
+    pub children: u32,
+    /// The HTTP status its provider refused it with, and the try under way or next, which is due at `retry_at`.
+    pub refused: Option<u32>,
+    pub attempt: u32,
+    pub retry_at: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TurnPhase {
+    /// Nothing of it has left for its provider yet.
+    Preparing,
+    Thinking,
+    /// Its last row says the step it is on.
+    Working,
+    /// It waits on its subagents.
+    Children,
+    /// Its provider refused it, and it is tried again.
+    Retrying,
+    /// A person ended it.
+    Stopping,
+}
+
+/// A conversation cut from another.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MadeFork {
+    pub agent: String,
+    /// Its title, where it has one.
+    pub title: Option<String>,
+}
+
+/// The conversation another one started from.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CameFrom {
+    pub agent: String,
+    pub kind: CameFromKind,
+    /// Its title, where it has one.
+    pub title: Option<String>,
+    /// It is no longer here to open.
+    pub gone: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CameFromKind {
+    /// Cut from its messages.
+    Fork,
+    /// Opened on its work, without its messages: to review it, to test it, or for the person's own ask.
+    Review,
+    Test,
+    Ask,
 }
 
 /// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
@@ -1718,10 +2061,13 @@ pub struct SessionFacts {
 pub struct AskElsewhere {
     /// The conversation it stands in.
     pub agent: String,
-    /// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+    /// The need, which the web answers at `/needs/<id>`; absent where the conversation itself is opened.
     pub need: Option<String>,
     /// What the need asks, or that conversation's title, where it has one.
     pub title: Option<String>,
+    /// A card of this conversation's own, asked further up than the rows held here go: its conversation on the web draws it.
+    #[serde(default)]
+    pub above: bool,
 }
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
@@ -1801,6 +2147,18 @@ pub struct SessionJob {
     /// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
     pub waiting_since: Option<f64>,
     pub program: Option<String>,
+    /// Left running for the person: it wakes nothing.
+    #[serde(default)]
+    pub handed: bool,
+    #[serde(default)]
+    pub ports: Vec<u32>,
+    /// The web page that shows what it serves.
+    pub preview: Option<String>,
+    /// A stop was asked for, and it has not ended yet.
+    #[serde(default)]
+    pub stopping: bool,
+    /// Its end wakes the conversation, which waits no longer than this (epoch milliseconds).
+    pub wakes_until: Option<f64>,
 }
 
 #[typeshare]
@@ -1828,6 +2186,22 @@ pub struct SessionPress {
     pub ran: bool,
     /// When a spent allowance reopens, epoch milliseconds.
     pub resets_at: Option<f64>,
+    /// What carries it on with nobody pressing, where something does.
+    pub goes: Option<PressGoes>,
+    /// When that is, epoch milliseconds, for one that goes at a time.
+    pub goes_at: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PressGoes {
+    Time,
+    /// Once the sandbox's internet connection is back.
+    Online,
+    /// Once the sandbox's memory has stayed free a while.
+    Room,
+    /// At once, on another account.
+    Account,
 }
 
 /// Messages, or a Continue, booked for later: the soonest of them, which is what a conversation at rest waits for.
@@ -1842,12 +2216,151 @@ pub struct Booked {
     pub turn: bool,
 }
 
+/// A moment to book something for: `at`, or the end of another agent's work.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Booking {
+    /// Epoch milliseconds.
+    pub at: Option<f64>,
+    /// `at` is when the spent allowance it would go on is back, not a time of the person's own.
+    pub reopen: bool,
+    pub after: Option<String>,
+    /// With `after`: once its turn ends, not once its work lands.
+    pub turn: bool,
+}
+
+/// Why messages wait: what the line under them says, and which presses it has.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WaitingWhy {
+    /// The sandbox has not taken them: this phone sends them once it answers.
+    Unsent,
+    /// They go by themselves as soon as the agent can take them.
+    Free,
+    /// Once the turn that runs ends.
+    Turn,
+    /// Once the card over the box is answered.
+    Answer,
+    /// With the turn a spent allowance holds, `at` its reopening.
+    Held,
+    /// Booked for later.
+    Booked,
+    /// Held until a person sends them: the turn was stopped.
+    Stopped,
+    /// Held: the turn they started was refused before it ran.
+    Refused,
+    /// The same, for want of memory, or of disk.
+    Memory,
+    Disk,
+    /// The same, for the free trial, which has ended.
+    Trial,
+}
+
+/// Messages that wait for one thing together, at the foot of their conversation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWords {
+    pub why: WaitingWhy,
+    pub messages: Vec<WaitingMessage>,
+    /// When they go, epoch milliseconds, where that is known.
+    pub at: Option<f64>,
+    /// The agent they wait for, by id, and its title; none where that agent is gone.
+    pub after: Option<String>,
+    pub after_title: Option<String>,
+    /// They wait for its turn to end, not for its work to land.
+    pub turn: bool,
+    /// The spent allowance `at` waits out, where that is what they were booked for: its provider, and the account named.
+    pub reopen_provider: Option<String>,
+    pub reopen_account: Option<String>,
+    /// A Continue booked as the moment the turn a spent allowance holds goes again: said where that turn is (the strip over
+    /// the box) and not at the foot.
+    pub appointed: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingMessage {
+    pub id: String,
+    pub text: String,
+    /// Workspace paths.
+    pub files: Vec<String>,
+    pub from: WaitingFrom,
+    /// It carries the agent on from where its last turn stopped, rather than saying anything.
+    pub continues: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WaitingFrom {
+    Person,
+    Sandbox,
+    Agent,
+}
+
+/// An agent a message can wait for, and how its work reaches the workspace.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitTarget {
+    pub agent: String,
+    pub lands: WaitLands,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WaitLands {
+    Itself,
+    /// Once somebody lands it.
+    You,
+    /// As the sandbox lands finished work (`SessionDefaults`).
+    AsSet,
+    /// It works in the workspace itself.
+    Workspace,
+}
+
+/// What a conversation's next message starts from, and the ways it can.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NextMessage {
+    /// What happens unless the message asks otherwise.
+    pub suggested: NextWay,
+    pub ways: Vec<NextStart>,
+    /// It reads its whole context again, or a trimmed copy: said before a word is typed. Otherwise only over words.
+    pub cold: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NextWay {
+    /// The session as it is.
+    Carry,
+    /// A copy of it with older tool output cleared.
+    Trim,
+    /// A new session, opened on a summary or the latest messages.
+    Fresh,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NextStart {
+    pub way: NextWay,
+    /// The context it starts from; absent where nobody measured it.
+    pub tokens: Option<f64>,
+    /// How many older tool outputs trimming clears.
+    pub cleared: Option<u32>,
+    /// A fresh start opens on a summary, not on the latest messages alone.
+    pub summarized: bool,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WayOut {
     /// The conversation's own copy of the workspace will not come up: another model would fail the same way.
     pub workspace: bool,
     pub repeats: u32,
+    /// The runner it is on, which cannot take its turns: moved here with its work, it goes on.
+    pub runner: Option<String>,
 }
 
 /// A card waiting on a person, as the dock over the composer draws it whole.
@@ -1868,6 +2381,48 @@ pub struct AskCard {
     pub keep_label: Option<String>,
     /// A permission no standing yes answers (a hard rule): no "allow everything".
     pub always_asks: bool,
+    // Optional or empty in an ask an older core kept.
+    /// Why it is asked, where that is a reason to be careful.
+    #[serde(default)]
+    pub caution: Option<String>,
+    /// What a yes covers: where the money goes, who may release a secret, where a command runs, what a subagent runs on.
+    #[serde(default)]
+    pub facts: Vec<AskFact>,
+    /// The change a held edit would make, a line of it to a line: `+ `, `- ` and two spaces before each.
+    #[serde(default)]
+    pub change: Option<String>,
+    /// The write-up a plan or a question refers to.
+    #[serde(default)]
+    pub document: Option<AskDocument>,
+    /// What its yes and its no are called, where they name what is said yes to.
+    #[serde(default)]
+    pub accept: Option<String>,
+    #[serde(default)]
+    pub refuse: Option<String>,
+    /// The web's page its bright press opens: where a connection is set up, the browser the agent waits at.
+    #[serde(default)]
+    pub opens: Option<String>,
+    /// What it would run on is a proposal, which the web's card can change before the yes.
+    #[serde(default)]
+    pub repoints: bool,
+}
+
+/// A line of what a card says of itself: a value under what it is, or by itself.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskFact {
+    pub label: Option<String>,
+    pub value: String,
+    /// An address, a path or a command: in the code face, and never cut, for one that is could be another's.
+    pub code: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskDocument {
+    pub title: String,
+    /// Its words, as plain text.
+    pub text: String,
 }
 
 /// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
@@ -1892,6 +2447,8 @@ pub struct MessageActions {
     pub keep: u32,
     /// How many messages a rewind to the cut drops.
     pub drops: u32,
+    /// The conversations cut here already.
+    pub forks: Vec<MadeFork>,
     /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
     pub speech: Option<String>,
     /// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.

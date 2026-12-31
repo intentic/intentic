@@ -20,12 +20,40 @@ fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mo
     if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
     let summary: mobile.wire.AgentSummary = summary?
     let plain: bool = Shared.with_mutex(core.state) { mut s => s.tally.is_plain(sandbox) }
-    let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox), plain)
+    let facts = mobile.chrome.facts(summary, all, reader(core, sandbox), plain)
     facts.secrets = takes_secrets(core, sandbox)
     if !tells_when_done(core, sandbox) { facts.tell_when_done = .None }
     facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..], facts.secrets)
-    facts.elsewhere = mobile.elsewhere.elsewhere(summary, all[..], maintains(core, sandbox))
+    // First, for a turn may be parked on one; and only once there are rows to say which of them have a card.
+    if carded(core, agent) is .Some(carded) { facts.elsewhere = mobile.elsewhere.above(summary, carded) }
+    for ask in mobile.elsewhere.elsewhere(summary, all[..], maintains(core, sandbox)) { facts.elsewhere.push(ask.clone()) }
+    // A sandbox that runs hands-off commits each land by itself.
+    if !plain && summary.archived_at is .None && !summary.turn_in_flight() { facts.uncommitted = uncommitted(core, sandbox, agent) }
     .Some(facts)
+}
+
+/// The requests `agent`'s open conversation has a card for, answered or not; `None` with no rows of it held.
+priv fn carded(core: Core, agent: str) -> Option<Vec<str>> {
+    let rows = core.rows(agent)?
+    let found: Option<Vec<str>> = Shared.with_mutex(rows) { mut held => if held.len() == 0 { .None } else { .Some(held.carded()) } }
+    Shared.release_mutex(move rows)
+    found
+}
+
+/// A sandbox older than the question, or out of reach, offers no choice.
+fn next_message(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
+    let none: mobile.bridge.Outcome = .NextMessage { next: .None, again_at: .None }
+    let .Ok(sandbox) = try open_sandbox(core) else { return none }
+    let summary: Option<mobile.wire.AgentSummary> = .None
+    for one in roster(core, sandbox) { if one.id == agent { summary = .Some(one.clone()) } }
+    let .Some(summary) = summary else { return none }
+    let (ask, again) = mobile.next.due(summary, now().at)
+    let again_at: Option<f64> = match again { .Some(at) => .Some(at.to_f64()), .None => .None }
+    if !ask { return .NextMessage { next: .None, again_at } }
+    let path = "${mobile.wire.NEXT_MESSAGE.path}${mobile.wire.query([("conversationId", .Some(agent.clone()))])}"
+    let .Ok(measured) = try asked<mobile.wire.NextMessage>(core, sandbox, .Held, get(path), errand) else { return .NextMessage { next: .None, again_at } }
+    let next: Option<mobile.bridge.NextMessage> = if measured.offer is .Some(offer) { mobile.next.next(offer, again is .None) } else { .None }
+    .NextMessage { next, again_at }
 }
 
 /// The words of the messages an agent has not been told yet: this phone's, and the daemon's queue for it.
@@ -38,10 +66,10 @@ priv fn on_their_way(core: Core, sandbox: str, summary: mobile.wire.AgentSummary
 
 /// Answers what `agent`'s last reply left: secrets into the store first, since without them nothing goes; then off the record, for from
 /// the message on its next reply says it anew.
-fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, note: Option<str>, attachments: Vec<str>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     // Read off the roster rather than taken from the app, whose list may be a reply behind.
     let left: Option<mobile.bridge.LeftOver> = if session_facts(core, agent, errand) is .Some(facts) { facts.left.clone() } else { .None }
-    let .Some(left) = left else { return .Done }
+    let .Some(left) = left else { return noted(core, agent, note, attachments, options, errand)? }
     let sandbox = open_sandbox(core)?
     let secrets = mobile.left.secrets_in(left, answers[..])
     let kept = try keep_secrets(core, sandbox, agent, [(one.asked.clone(), one.value.clone()) for one in secrets], errand)
@@ -50,16 +78,22 @@ fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, o
         .Ok(references) => for i in 0..references.len() { answers[secrets[i].at] = mobile.left.with_reference(answers[secrets[i].at], references[i]) }
         .Err(why) => return not_kept(why)
     }
-    let .Some(said) = mobile.left.answered(agent, left, answers[..], core.locale()) else { return .Done }
+    let .Some(said) = mobile.left.answered(agent, left, answers[..], note, core.locale()) else { return noted(core, agent, note, attachments, options, errand)? }
     if said.set_aside.items.len() > 0 {
         let aside = try mark(core, agent, mobile.wire.SET_ASIDE_LEFT_OPEN, jsonx.encode(said.set_aside), errand)
         // The message says it too, so it goes either way; with none, what was turned down has to be heard.
         if said.message is .None { aside? }
     }
     let .Some(message) = said.message else { return .Done }
-    let sent = send(core, .Some(agent.clone()), message, [], options, .None, errand)?
+    let sent = send(core, .Some(agent.clone()), message, attachments, options, .None, errand)?
     if !(sent is .Failed { .. }) { secrets_sent(core, sandbox, agent) }
     sent
+}
+
+/// The note as the message it is by itself, where nothing is left for its answers.
+priv fn noted(core: Core, agent: str, note: Option<str>, attachments: Vec<str>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let .Some(note) = note else { return .Done }
+    send(core, .Some(agent.clone()), note, attachments, options, .None, errand)?
 }
 
 fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
@@ -115,6 +149,10 @@ fn set_tell_when_done(core: Core, agent: str, on: bool, errand: mobile.net.Erran
     mark(core, agent, mobile.wire.TELL_WHEN_DONE, jsonx.encode(mobile.wire.TellWhenDone { id: agent.clone(), on }), errand)?
 }
 
+fn request_land(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    mark(core, agent, mobile.wire.REQUEST_LAND, jsonx.encode(mobile.wire.AgentId { id: agent.clone() }), errand)?
+}
+
 fn discard(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
     let sandbox = open_sandbox(core)?
     let _ = to_agent<std.json.Value>(core, sandbox, mobile.wire.DISCARD, agent, jsonx.encode(mobile.wire.AgentId { id: agent.clone() }), errand)?
@@ -141,6 +179,10 @@ fn carry_on(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } f
     message.conversation_id = .Some(agent.clone())
     message.message_id = .Some(fresh_id()?)
     message.continues = .Some(mobile.wire.True {})
+    // The ending it carries on is named: gone since, by another window's press or by itself, it starts nothing.
+    for one in roster(core, sandbox) {
+        if one.id == agent && one.chat is .Some(chat) { for offer in chat.offers { if offer.kind == "continue" { message.offer = .Some(offer.id.clone()) } } }
+    }
     let receipt = asked<mobile.wire.MessageReceipt>(core, sandbox, .Held, post(mobile.wire.SEND.path, jsonx.encode(message)), errand)?
     if receipt.run is .Some(run) { Shared.with_mutex(core.rooms) { mut rooms => rooms.started(agent, run) } }
 }
@@ -172,14 +214,16 @@ fn asks_open(core: Core, agent: str) -> Option<Vec<mobile.bridge.AskCard>> needs
     .Some(asks)
 }
 
-fn message_actions(core: Core, agent: str, index: u32) -> Option<mobile.bridge.MessageActions> needs { mobile.syntax.Onig } {
+fn message_actions(core: Core, agent: str, index: u32) -> Option<mobile.bridge.MessageActions> needs { Means } {
     let rows = core.rows(agent)?
     let locale = core.locale()
     let actions: Option<mobile.bridge.MessageActions> = provide { mobile.syntax.Colours.Of(core.grammars) } {
         Shared.with_mutex(rows) { mut held => mobile.chrome.actions_at(held, index.to_u64(), locale) }
     }
     Shared.release_mutex(move rows)
-    actions
+    let found: mobile.bridge.MessageActions = actions?
+    if (try open_sandbox(core)) is .Ok(sandbox) { found.forks = mobile.chrome.forks_at(agent, found.keep, roster(core, sandbox)[..]) }
+    .Some(found)
 }
 
 /// Takes the conversation back to before `message_id`, and reads its newest page again: the record lost its tail.

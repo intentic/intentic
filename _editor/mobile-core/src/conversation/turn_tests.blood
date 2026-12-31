@@ -1,0 +1,51 @@
+namespace mobile.conversation
+
+priv fn heard(mut c: Conversation, json: str) -> Option<Option<mobile.bridge.TurnNow>> fails { jsonx.Bad } {
+    let frame: mobile.wire.AttachFrame = jsonx.decode<mobile.wire.AttachFrame>(json)?
+    c.hears(frame)
+    match frame {
+        .Attached { run, rows, .. } => { let _ = c.attached(run.clone(), rows.clone()) }
+        .Patch { patch, .. } => { let _ = c.apply(patch.clone()) }
+        _ => {}
+    }
+    c.turn_moved()
+}
+
+priv fn now_of(now: Option<Option<mobile.bridge.TurnNow>>) -> mobile.bridge.TurnNow {
+    if now is .Some(.Some(now)) { now.clone() } else { mobile.bridge.TurnNow { phase: .Stopping, children: 99, attempt: 99 } }
+}
+
+priv fn on_card(status: str, running: u32) -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    let base = r#""id": "c1", "provider": "claude", "harness": "native", "updatedAt": 1, "attention": {"plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false}"#
+    jsonx.decode<mobile.wire.AgentSummary>("{\"status\": \"$status\", \"subagents\": {\"running\": $running, \"total\": 3}, $base}")?
+}
+
+test "a run says what it is at besides its rows" {
+    let c: Conversation = Conversation.new(Settings {})
+    assert c.turn_moved() is .None
+    let now = now_of(heard(mut c, r#"{"kind":"attached","run":"r","startedAt":1000,"seq":1,"unsent":true,"rows":[{"role":"user","text":"Go","run":"r"}]}"#)?)
+    assert now.phase == .Preparing && now.started_at == .Some(1000.0)
+    // It is thinking once its request left, and refused until anything else comes.
+    assert now_of(heard(mut c, r#"{"kind":"fact","seq":2,"fact":{"kind":"sent"}}"#)?).phase == .Thinking
+    let now = now_of(heard(mut c, r#"{"kind":"fact","seq":3,"fact":{"kind":"provider_retry","attempt":2,"nextAttemptAt":9000,"status":529}}"#)?)
+    assert now.phase == .Retrying && now.refused == .Some(529) && now.attempt == 2 && now.retry_at == .Some(9000.0)
+    // Its row says the step itself, then its words are news to nobody.
+    let step = r#"{"kind":"patch","seq":4,"patch":{"op":"append","row":{"role":"assistant","text":"","run":"r","tools":[{"id":"t","name":"Bash","category":"execute","status":"in_progress","target":"pnpm test"}]}}}"#
+    assert now_of(heard(mut c, step)?).phase == .Working
+    assert now_of(heard(mut c, r#"{"kind":"patch","seq":5,"patch":{"op":"text","index":1,"text":"Done"}}"#)?).phase == .Thinking
+    assert heard(mut c, r#"{"kind":"patch","seq":6,"patch":{"op":"text","index":1,"text":"."}}"#)? is .None
+    // A screen made again is told whatever was said before.
+    assert c.turn_moved(true) is .Some(_)
+    // Its card says whom it waits on, and that a person ended it.
+    let _ = c.card_is(on_card("running", 2)?)
+    let now = now_of(c.turn_moved())
+    assert now.phase == .Children && now.children == 2
+    let _ = c.card_is(on_card("stopping", 2)?)
+    assert c.turn_moved() is .Some(.Some(now)) && now.phase == .Stopping && now.children == 2
+    let _ = c.card_is(on_card("awaiting", 0)?)
+    // A card waits on the person, and is the prompt itself.
+    let asks = r#"{"kind":"patch","seq":7,"patch":{"op":"append","row":{"role":"assistant","text":"","run":"r","question":{"requestId":"q","status":"pending","questions":[]}}}}"#
+    assert heard(mut c, asks)? is .Some(.None)
+    let _ = c.ended()
+    assert c.turn_moved(true) is .None
+}

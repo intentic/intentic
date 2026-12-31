@@ -17,7 +17,7 @@ fn shown(rendered: &Rendered) -> String {
 
 /// Row `index` drawn among `rows`, with `open` pressed open.
 fn drawn(rows: &[TranscriptRow], index: usize, open: u128) -> (i32, Rendered) {
-    let context = layout::context(rows, index, open, &[], None);
+    let context = layout::context(rows, index, open, &[], None, &[]);
     render(&rows[index], &context)
 }
 
@@ -28,7 +28,7 @@ fn alone(row: TranscriptRow) -> (i32, Rendered) {
 fn call_open(answer: &TranscriptRow, index: u32) -> Context {
     let rows = std::slice::from_ref(answer);
     let key = stretch::key_in(rows, 0, index).unwrap();
-    layout::context(rows, 0, 1 << PART_STEPS, &[key], None)
+    layout::context(rows, 0, 1 << PART_STEPS, &[key], None, &[])
 }
 
 fn spans_of(rendered: &Rendered, kind: i32) -> Vec<(String, i32)> {
@@ -131,7 +131,7 @@ fn marks_the_day_where_a_turn_opens_on_another_than_the_row_before_it() {
         timed("user", "sentAt", late + DAY + 3_600_000),
     ];
     let days: Vec<Option<i32>> = (0..rows.len())
-        .map(|index| layout::context(&rows, index, 0, &[], None).day)
+        .map(|index| layout::context(&rows, index, 0, &[], None, &[]).day)
         .collect();
     // The answer that ran past midnight is in the turn it answers; the prompt after it is on its day.
     assert_eq!(days, [Some(20_380), None, None, None, Some(20_382)]);
@@ -214,7 +214,7 @@ fn shows_every_step_when_always_show_is_on() {
     }));
     let context = layout::Context {
         always_steps: true,
-        steps: stretch::steps_of(std::slice::from_ref(&answer), 0, None, true),
+        steps: stretch::steps_of(std::slice::from_ref(&answer), 0, None, &[], true),
         ..layout::Context::default()
     };
     let rendered = render(&answer, &context).1;
@@ -297,6 +297,7 @@ fn a_calls_numbers_may_be_as_large_as_they_like() {
         1 << PART_STEPS,
         &keys,
         None,
+        &[],
     );
     assert!(shown(&render(&answer, &context).1).contains("Read"));
 }
@@ -367,14 +368,127 @@ fn notice(code: serde_json::Value, text: &str) -> TranscriptRow {
 fn says_how_a_turn_failed_without_what_its_process_printed() {
     let words =
         "Internal error. stderr: 08:03:47 ERROR error=Internal error: {\n  \"http_status\": 402\n}";
-    for code in ["failed", "retrying"] {
-        let failed = notice(
-            serde_json::json!({"code": code, "params": {"message": words}}),
-            words,
-        );
-        let (_, drawn) = render(&failed, &Context::default());
-        assert!(drawn.text.ends_with("Internal error"), "{}", drawn.text);
+    let failed = notice(
+        serde_json::json!({"code": "retrying", "params": {"message": words, "attempt": 2, "of": 5}}),
+        words,
+    );
+    let line = "◇ Internal error. Retrying: attempt 2 of 5. ◇";
+    assert_eq!(shown(&render(&failed, &Context::default()).1), line);
+    // The log itself is a press away.
+    let opened = Context {
+        open: 1 << PART_DETAILS,
+        ..Context::default()
+    };
+    assert_eq!(
+        shown(&render(&failed, &opened).1),
+        format!("{line}\n{words}")
+    );
+}
+
+/// What the web says for every notice code, in two languages (`fixtures/notices.json`, held to the web by its own
+/// `sandboxNotice.phone.test.ts`).
+#[test]
+fn says_every_notice_as_the_web_does() {
+    let held: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/notices.json")).unwrap();
+    for case in held["cases"].as_array().unwrap() {
+        let notice = row({
+            let mut said = case["row"].clone();
+            said["role"] = "notice".into();
+            said
+        });
+        let context = Context {
+            plain: case["plain"] == true,
+            open: 1 << PART_DETAILS,
+            ..Context::default()
+        };
+        for locale in ["en", "pl"] {
+            let drawn = in_locale(locale, || shown(&render(&notice, &context).1));
+            let mut wanted = format!("◇ {}", case["said"][locale].as_str().unwrap());
+            if let Some(details) = case["details"].as_str() {
+                wanted.push_str(&format!(" ◇\n{details}"));
+            }
+            assert_eq!(drawn, wanted, "{}", case["row"]["noticeCode"]);
+        }
     }
+}
+
+/// A newer sandbox's row and a call in a state nobody here has heard of: said in the words they came with.
+#[test]
+fn draws_what_it_does_not_know_in_the_words_it_holds() {
+    let unknown = row(serde_json::json!({
+        "role": "hologram", "text": "A new kind of row.", "hologram": {"depth": 3},
+    }));
+    assert_eq!(shown(&alone(unknown).1), "A new kind of row.");
+    let calls = row(
+        serde_json::json!({"role": "assistant", "text": "", "tools": [
+            {"id": "a", "name": "Levitate", "category": "levitation", "status": "quantum", "target": "desk"},
+            {"id": "b", "name": "Bash", "category": "execute", "status": "interrupted", "target": "pnpm test"},
+        ]}),
+    );
+    let drawn = shown(&drawn(&[calls], 0, 1 << PART_STEPS).1);
+    for words in ["desk", "quantum", "interrupted"] {
+        assert!(drawn.contains(words), "{drawn}");
+    }
+}
+
+#[test]
+fn offers_what_a_notice_can_be_answered_with_while_it_stands() {
+    let refused = |action: &str, held: bool| {
+        row(serde_json::json!({
+            "role": "notice", "text": "x", "noticeAction": action, "sandboxHeld": held, "noticeWaitId": "w1",
+            "noticeCode": {"code": "stoppedPartway", "params": {"message": "Gone.", "own": true}},
+        }))
+    };
+    let ask = || row(serde_json::json!({"role": "user", "text": "go"}));
+    let offers = |rows: &[TranscriptRow], live: bool, watches: &[String]| {
+        let context = Context {
+            offer: crate::conversation::notices::offered(rows, 1, live, watches),
+            ..Context::default()
+        };
+        let (_, drawn) = render(&rows[1], &context);
+        (
+            shown(&drawn)
+                .split_once('\n')
+                .map(|(_, press)| press.to_owned()),
+            drawn.targets.first().cloned(),
+        )
+    };
+    for (action, held, word, does) in [
+        (
+            "switchModel",
+            false,
+            "Continue with another model",
+            "do:model",
+        ),
+        ("sendAgain", true, "Send again", "do:continue"),
+        ("sendAnyway", true, "Send anyway", "do:continue"),
+        ("sandboxMemory", true, "Send anyway", "do:continue"),
+        ("depsInstall", false, "Watch the install", "do:whole"),
+    ] {
+        let rows = [ask(), refused(action, held)];
+        let offered = (Some(word.to_owned()), Some(does.to_owned()));
+        assert_eq!(offers(&rows, false, &[]), offered, "{action}");
+        // Not while a run goes on, nor once the conversation did.
+        assert_eq!(offers(&rows, true, &[]), (None, None), "{action}");
+        let went_on = [ask(), refused(action, held), ask()];
+        assert_eq!(offers(&went_on, false, &[]), (None, None), "{action}");
+    }
+    // What waits in the composer is sent from there.
+    assert_eq!(
+        offers(&[ask(), refused("sendAgain", false)], false, &[]),
+        (None, None)
+    );
+    // A watch, for as long as it is armed.
+    let watching = [ask(), refused("watchStop", false), ask()];
+    assert_eq!(
+        offers(&watching, true, &["w1".to_owned()]),
+        (
+            Some("Stop watching".to_owned()),
+            Some("do:stop-watch:w1".to_owned())
+        )
+    );
+    assert_eq!(offers(&watching, false, &["w2".to_owned()]), (None, None));
 }
 
 #[test]
@@ -405,6 +519,72 @@ fn counts_a_turns_machinery_on_its_receipt() {
     );
     // The answer keeps its words alone.
     assert_eq!(shown(&drawn(&rows, 2, 0).1), "Done.");
+}
+
+#[test]
+fn times_a_turn_by_the_sandboxs_clock_and_names_the_profile_it_ran_on() {
+    let took = notice(
+        serde_json::json!({"code": "timeSpent", "params": {"wallMs": 600_000, "model": 450_000, "commands": 150_000}}),
+        "Took 10m: model 75%, commands 25%",
+    );
+    let rows = vec![
+        row(serde_json::json!({"role": "user", "text": "go"})),
+        row(
+            serde_json::json!({"role": "assistant", "text": "Done.", "usage": {"durationMs": 90_000}}),
+        ),
+        took.clone(),
+    ];
+    // Where its time went is no event: only what opens it is left at the edge.
+    assert_eq!(shown(&drawn(&rows, 2, 0).1), "◇ Done in 10m\t◇");
+    assert!(
+        shown(&drawn(&rows, 2, 1 << PART_RECEIPT).1)
+            .ends_with("\n◇ Took 10m: model 75%, commands 25%")
+    );
+    let thin = notice(
+        serde_json::json!({"code": "contextTrim", "params": {"profile": "lean"}}),
+        "Ran on the lean profile.",
+    );
+    let mut again = rows.clone();
+    again.insert(1, thin);
+    again.push(took);
+    assert_eq!(
+        shown(&drawn(&again, 4, 0).1),
+        "◇ Done in 20m · Ran as Lean\t1 event ◇"
+    );
+    // A run going on has nothing to say of an earlier one's time.
+    let live = layout::context(&rows, 2, 0, &[], Some(0), &[]);
+    assert!(live.hidden && live.receipt.is_none());
+}
+
+#[test]
+fn times_a_reply_by_when_its_words_began() {
+    let at = |value| layout::row_time(&row(value));
+    let reply = |more: serde_json::Value| {
+        let mut reply = serde_json::json!({
+            "role": "assistant", "text": "words", "openedAt": 1_000,
+            "tools": [{"id": "t", "name": "Bash", "category": "execute", "status": "completed", "startedAt": 1_010, "endedAt": 9_000}],
+        });
+        reply
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        reply
+    };
+    assert_eq!(
+        at(reply(serde_json::json!({"saidAt": 12_000}))),
+        Some(12_000)
+    );
+    // From before words were stamped: the end of the steps that led to them.
+    assert_eq!(at(reply(serde_json::json!({}))), Some(9_000));
+    assert_eq!(at(reply(serde_json::json!({"openedAt": 500}))), Some(500));
+    assert_eq!(
+        at(serde_json::json!({"role": "user", "text": "go", "sentAt": 7})),
+        Some(7)
+    );
+    assert_eq!(
+        at(serde_json::json!({"role": "assistant", "text": "words"})),
+        None
+    );
 }
 
 #[test]
@@ -470,7 +650,7 @@ fn plainly(row: &TranscriptRow, parts: u128, keys: &[u64]) -> String {
     let rows = std::slice::from_ref(row);
     let context = Context {
         plain: true,
-        ..layout::context(rows, 0, parts, keys, None)
+        ..layout::context(rows, 0, parts, keys, None, &[])
     };
     shown(&render(row, &context).1)
 }
@@ -578,7 +758,7 @@ fn a_receipt_and_a_report_speak_the_sandboxs_words() {
         .map(|index| {
             let context = Context {
                 plain: true,
-                ..layout::context(&rows, index, 0, &[], None)
+                ..layout::context(&rows, index, 0, &[], None, &[])
             };
             shown(&render(&rows[index], &context).1)
         })
@@ -809,6 +989,26 @@ fn names_an_errand_and_an_answered_need_in_one_line() {
         shown(&rendered),
         "◇ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
     );
+    let failed = |text: &str| {
+        shown(
+            &alone(row(
+                serde_json::json!({"role": "user", "text": text, "errand": "ci-fix-nudge"}),
+            ))
+            .1,
+        )
+    };
+    assert_eq!(
+        failed(
+            "More of main's CI failed: run 46 failed 4 jobs: \"core / verify\", \"lint\", \"build\", \"e2e\", on main of \"web\". It is a later run."
+        ),
+        "◇ Main's CI failed again · core / verify, lint, build and 1 more ◇"
+    );
+    assert_eq!(
+        failed(
+            "The CI pipeline for the workspace repo \"web\" failed on branch main. Fix it.\n\nFailed jobs: verify-core, lint."
+        ),
+        "◇ Fixing a failed CI run · verify-core, lint ◇"
+    );
     let unknown =
         row(serde_json::json!({"role": "user", "text": "Hello", "errand": "future-kind"}));
     assert_eq!(alone(unknown).0, KIND_USER);
@@ -867,7 +1067,7 @@ fn says_paid_only_for_a_payment_its_endpoint_confirmed() {
             ))
             .1
         ),
-        "◇ Pay $2.00 USDC?\tApproved\n\nPaid $2.00"
+        "◇ Pay $2.00 USDC?\tApproved ◇\n\nPaid $2.00"
     );
     // The signature left and the endpoint never confirmed (2026-12-21): it may have gone through, so the card claims
     // neither that it was paid nor that nothing was spent.
@@ -878,7 +1078,51 @@ fn says_paid_only_for_a_payment_its_endpoint_confirmed() {
             ))
             .1
         ),
-        "◇ Pay $2.00 USDC?\tApproved"
+        "◇ Pay $2.00 USDC?\tApproved ◇\n\nMay have gone through: the endpoint never confirmed it."
+    );
+}
+
+#[test]
+fn says_whether_a_card_purchases_card_was_made_and_draws_a_kind_it_does_not_know() {
+    let purchase = |status: &str, receipt: serde_json::Value| {
+        let mut card = serde_json::json!({"requestId": "buy", "status": status, "offer": {
+            "merchantUrl": "https://shop.example/cart", "merchantHost": "shop.example", "rail": "issuing",
+            "amount": "23.40", "amountMinor": 2340, "currency": "eur", "limit": "24.57"}});
+        if !receipt.is_null() {
+            card["receipt"] = receipt;
+        }
+        shown(
+            &alone(row(
+                serde_json::json!({"role": "assistant", "text": "", "cardOffer": card}),
+            ))
+            .1,
+        )
+    };
+    assert_eq!(
+        purchase("pending", serde_json::Value::Null),
+        "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this purchase"
+    );
+    assert_eq!(
+        purchase(
+            "approved",
+            serde_json::json!({"outcome": "issued", "last4": "4242"})
+        ),
+        "◇ Pay 23.40 EUR by card?\tApproved ◇\n\nCard •••• 4242 made"
+    );
+    assert_eq!(
+        purchase(
+            "approved",
+            serde_json::json!({"outcome": "failed", "reason": "declined"})
+        ),
+        "◇ Pay 23.40 EUR by card?\tNo card ◇\n\nNo card made: declined"
+    );
+    let gift = row(
+        serde_json::json!({"role": "assistant", "text": "", "giftOffer": {"requestId": "g", "status": "pending",
+            "offer": {"title": "Send a mug to Ada?", "why": "She fixed the build."}}}),
+    );
+    assert_eq!(
+        shown(&alone(gift).1),
+        "◇ Send a mug to Ada?\n\nShe fixed the build."
     );
 }
 
@@ -1029,6 +1273,7 @@ fn golden(kind: i32, rendered: &Rendered) -> String {
 fn draws_the_specimen_as_its_golden_file_says() {
     let rows: Vec<TranscriptRow> =
         serde_json::from_str(include_str!("../../../fixtures/specimen.json")).unwrap();
+    let rows: Vec<TranscriptRow> = rows.into_iter().map(crate::conversation::as_read).collect();
     let mut drawing = String::new();
     for index in 0..rows.len() {
         let (kind, shut) = drawn(&rows, index, 0);
@@ -1104,7 +1349,11 @@ fn opening_the_documents_shows_the_remaining_files_and_only_the_pages_delivered(
     }));
     let rows = [answer];
     let shut = drawn(&rows, 0, 0).1;
-    assert_eq!(shut.targets, ["file:a.pdf", "file:b.pdf", "file:c.pdf"]);
+    // The last written, as the web's `headliners`.
+    assert_eq!(
+        shut.targets,
+        ["file:c.pdf", "file:d.pdf", "file:out/results.html"]
+    );
     assert!(
         presses(&shut)
             .iter()
@@ -1156,4 +1405,139 @@ fn a_commands_line_starts_at_what_it_runs() {
     assert_eq!(command_line("  ls -la\npwd"), "ls -la");
     assert_eq!(command_line("cd /work/app"), "cd /work/app");
     assert_eq!(command_line("cd \"my app\" && ls"), "cd \"my app\" && ls");
+}
+
+fn job_row(id: &str) -> TranscriptRow {
+    row(
+        serde_json::json!({"role":"notice","text":"Background job \"Tests\" started","run":"r1",
+        "backgroundJob":{"id":id,"label":"Tests","command":"pnpm test","startedAt":1_760_956_500_000_i64}}),
+    )
+}
+
+fn news_row(id: &str, elapsed: &str, said: &str) -> TranscriptRow {
+    crate::wire::job_news::read(row(
+        serde_json::json!({"role":"user","speaker":{"kind":"sandbox","source":"jobs"},"run":"r1","sentAt":1_760_956_800_000_i64,
+        "text":format!("[sandbox: background job {id} (\"Tests\") still running after {elapsed}; automatic progress]\n{said}")}),
+    ))
+}
+
+fn work_row(id: &str, text: &str) -> TranscriptRow {
+    row(
+        serde_json::json!({"role":"assistant","text":text,"run":"r1","tools":[tool(serde_json::json!({"id":id,"target":"a.ts"}))]}),
+    )
+}
+
+/// Row `index` with its steps open and `keys` pressed, its agent's jobs as `jobs`.
+fn with_jobs(
+    rows: &[TranscriptRow],
+    index: usize,
+    parts: u128,
+    keys: &[u64],
+    jobs: serde_json::Value,
+) -> Rendered {
+    let jobs: Vec<crate::wire::agents::AgentJob> = serde_json::from_value(jobs).unwrap();
+    let context = layout::context(rows, index, parts, keys, None, &jobs);
+    render(&rows[index], &context).1
+}
+
+fn ended(more: serde_json::Value) -> serde_json::Value {
+    let mut job = serde_json::json!({"id":"j","label":"Tests","session":"s","startedAt":1_760_956_500_000_i64,
+        "endedAt":1_760_956_692_000_i64});
+    for (key, value) in more.as_object().unwrap() {
+        job[key] = value.clone();
+    }
+    serde_json::json!([job])
+}
+
+// (2026-12-31) Each word of a job's progress stood as a prompt "From the sandbox" and cut its turn in pieces.
+#[test]
+fn tells_a_job_on_the_row_that_started_it() {
+    let rows = [
+        row(serde_json::json!({"role":"user","text":"go","run":"r1"})),
+        work_row("a", ""),
+        job_row("j"),
+        news_row("j", "3m", "1 passed\n2 passed"),
+        work_row("b", ""),
+        news_row("j", "6m", "… 40 earlier new lines in /tmp/x.log\n3 passed"),
+        work_row("c", "Done."),
+    ];
+    // One stretch over the news, which stands nowhere of its own.
+    for hidden in [2, 3, 4, 5] {
+        assert_eq!(drawn(&rows, hidden, 0).0, KIND_HIDDEN, "{hidden}");
+    }
+    assert!(shown(&drawn(&rows, 1, 0).1).starts_with("◇ 4 steps\t"));
+    let steps = 1 << PART_STEPS;
+    let job = stretch::key_in(&rows, 1, 1).unwrap();
+    let open = with_jobs(
+        &rows,
+        1,
+        steps,
+        &[job],
+        ended(serde_json::json!({"exitCode": 1})),
+    );
+    let said = shown(&open);
+    assert!(
+        said.contains(
+            "\n◇ Tests\texit 1 · 3m 12s ◇\nFailed (exit 1) after 3m 12s\n$ pnpm test\n◇ After 3m\t2 lines\n◇ After 6m\t41 lines\n… 40 earlier lines\n3 passed\n◇ Read"
+        ),
+        "{said}"
+    );
+    // A press on the older news opens it, and the call after it keeps a place of its own.
+    let older = stretch::key_in(&rows, 1, 2).unwrap();
+    let open = with_jobs(&rows, 1, steps, &[job, older], ended(serde_json::json!({})));
+    assert!(shown(&open).contains("◇ After 3m\t2 lines\n1 passed\n2 passed\n◇ After 6m"));
+    assert_eq!(
+        stretch::key_in(&rows, 1, 4),
+        stretch::key_in(&[work_row("b", "")], 0, 0)
+    );
+}
+
+#[test]
+fn says_how_a_job_is_going_without_opening_the_steps() {
+    let rows = [work_row("a", ""), job_row("j"), work_row("b", "Done.")];
+    let line = |jobs| shown(&with_jobs(&rows, 0, 0, &[], jobs));
+    let running = |more: serde_json::Value| {
+        let mut jobs = ended(more);
+        jobs[0].as_object_mut().unwrap().remove("endedAt");
+        jobs
+    };
+    assert!(
+        line(running(serde_json::json!({}))).ends_with("\n◇ Tests\t10:35"),
+        "{}",
+        line(running(serde_json::json!({})))
+    );
+    assert!(
+        line(running(serde_json::json!({"stoppedBy":"person"}))).ends_with("\n◇ Tests\tStopping…")
+    );
+    let left = running(serde_json::json!({"handed":true,"ports":[5173]}));
+    assert!(line(left).ends_with("\n◇ Tests\t:5173 · 10:35"));
+    // One that failed is among the failures the line counts; one that is over is a step.
+    let failed = line(ended(serde_json::json!({"exitCode": 2})));
+    assert!(
+        failed.contains("1 failed") && !failed.contains('\n'),
+        "{failed}"
+    );
+    assert!(!line(ended(serde_json::json!({"exitCode": 0}))).contains("failed"));
+}
+
+#[test]
+fn news_of_a_job_whose_start_is_not_held_stands_for_it() {
+    let rows = [
+        news_row("j", "3m", "1 passed"),
+        work_row("a", ""),
+        news_row(
+            "j",
+            "6m",
+            "(no new output)\n(waiting for input: npm is blocked reading its terminal)",
+        ),
+        work_row("b", "Done."),
+    ];
+    assert_eq!(shown(&drawn(&rows, 0, 0).1), "◇ Tests\t10:37 ◇");
+    assert_eq!(drawn(&rows, 2, 0).0, KIND_HIDDEN);
+    let key = stretch::key_in(&rows, 0, 0).unwrap();
+    let open = shown(&with_jobs(&rows, 0, 0, &[key], serde_json::json!([])));
+    assert_eq!(
+        open,
+        "◇ Tests\t10:37 ◇\n◇ After 3m\t1 line\n1 passed\nWaiting for input: npm is reading its terminal"
+    );
 }

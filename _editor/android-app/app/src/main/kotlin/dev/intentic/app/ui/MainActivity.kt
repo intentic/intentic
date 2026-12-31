@@ -46,6 +46,7 @@ import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
 import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.shell.AssistantShell
+import dev.intentic.app.shell.Overhead
 import dev.intentic.app.shell.PinLaunch
 import dev.intentic.app.shell.SandboxPin
 import dev.intentic.app.shell.Seed
@@ -74,6 +75,7 @@ import java.io.File
 class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, ConversationScreen.Host {
     private lateinit var frame: FrameLayout
     private lateinit var root: FrameLayout
+    private lateinit var over: Overhead
     private lateinit var browser: BrowserSignIn
     private var watching: AutoCloseable? = null
     private var signIn: SignInView? = null
@@ -128,6 +130,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         saved = savedInstanceState
         browser = BrowserSignIn(File(noBackupFilesDir, "browser-sign-in"), BuildConfig.WEB_URL)
         frame = FrameLayout(this)
+        over = Overhead(this, Ui(this))
+        frame.addView(over, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // The keyboard shrinks the screen, except while the New agent sheet is up: the sheet rides the keyboard itself,
         // and the board under it is not laid out again.
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
@@ -383,10 +387,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     override fun home(): Boolean = shell?.home() ?: false
 
-    private fun show(view: View) {
-        frame.removeAllViews()
-        frame.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    }
+    private fun show(view: View) = over.show(view)
 
     /**
      * `intentic://auth?handoff=…&state=…`: the browser's sign-in coming back; a web link to an agent; or the New agent

@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.R
 import dev.intentic.app.board.AwaySheet
 import dev.intentic.app.board.BoardView
+import dev.intentic.app.board.PageBoards
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
@@ -129,8 +130,10 @@ class Shell(
     private var canGoBack = false
     private var started = false
     private var watching = false
+    private var ran: Boolean? = null
     private var restored: Bundle? = null
     private var preparing = false
+    private var stopTold: List<() -> Unit> = emptyList()
     // Redesign area 6: while the New agent sheet is up the shared WebView is not made (its engine would stall the
     // typing); it is made once the sheet is down.
     private var sheetUp = false
@@ -218,12 +221,12 @@ class Shell(
             // The first one just made on Home, or another: it is what the place was for.
             if (place?.path?.startsWith(HOME) == true) closePlace(Tab.AGENTS)
             if (place == null && tab.web) showSpot(rootOf(tab))
-            tellMore()
+            standHere()
         }
         tabs = tabsFor(next)
         dock.shown(tabs)
         dock.speaks(next.words)
-        dock.counts(next.barCounts)
+        count()
         board.render(next)
         more?.render(next)
         awaySheet?.refresh(next.barCounts?.whenAway)
@@ -253,7 +256,7 @@ class Shell(
     }
 
     // A new agent can be asked for from every screen the dock stands under, past what the board itself is busy with.
-    private fun asks() = dock.asks(snapshot.open != null && (place != null || tab != Tab.AGENTS || board.asks))
+    private fun asks() = dock.asks(snapshot.open != null && SandboxSheet.drives(snapshot.openSandbox?.role) && (place != null || tab != Tab.AGENTS || board.asks))
 
     private fun backOn() {
         back.isEnabled = place != null || tab != Tab.AGENTS || dock.opened
@@ -268,6 +271,7 @@ class Shell(
     /** The activity came into sight, or left it: the watch of other sandboxes runs only while the board shows. */
     fun started(on: Boolean) {
         started = on
+        if (on) WebHost.tellShell()
         watch()
     }
 
@@ -414,6 +418,8 @@ class Shell(
         super.onAttachedToWindow()
         // Added before the board's own (its archive and search), which is added as the board attaches and so goes first.
         activity.onBackPressedDispatcher.addCallback(back)
+        stopTold = listOf(PageBoards.observe(::told), Sections.observe(::count), PageShells.observe(::toldShell))
+        told()
         if (preparing) return
         preparing = true
         // After the first frame is handed to the screen: work on the main thread while that frame is still being
@@ -423,6 +429,8 @@ class Shell(
 
     override fun onDetachedFromWindow() {
         back.remove()
+        stopTold.forEach { it() }
+        stopTold = emptyList()
         super.onDetachedFromWindow()
     }
 
@@ -447,7 +455,7 @@ class Shell(
         if (!web && (WebHost.screen === screen || WebHost.screen == null)) WebHost.shown(false)
         val moreShown = place == null && tab == Tab.MORE
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
-        tellMore()
+        standHere()
         if (place == null && tab.web) showSpot(spots[tab] ?: rootOf(tab))
         dock.picked(tileFor(tab, over = place != null), board = place == null && tab == Tab.AGENTS)
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
@@ -472,11 +480,34 @@ class Shell(
         stepAside()
     }
 
-    // More lists the places views add to the open sandbox, which only the page can say, and it says them for the sandbox it
-    // stands on: one left on another is moved to this one, out of sight.
-    private fun tellMore() {
+    // More lists the places views add to the open sandbox, and the board the cards that are no agent's: only the page can say
+    // either, and it says them for the sandbox it stands on. One left on another is moved to this one, out of sight.
+    private fun standHere() {
         val open = snapshot.open ?: return
-        if (place == null && tab == Tab.MORE && Sections.spoken != null && Sections.spoken != open) WebHost.show(root(Tab.WORKSPACE))
+        val stands = Sections.spoken ?: PageBoards.spoken ?: return
+        if (place == null && !tab.web && stands != open) WebHost.show(root(Tab.WORKSPACE))
+    }
+
+    private fun count() {
+        val open = snapshot.open
+        val counts = snapshot.barCounts
+        dock.counts(counts, open?.let { PageBoards.of(it).count } ?: 0, PageShells.now, open?.let(Sections::of).orEmpty())
+        // Out of sight the page does not ask the computers what runs, which the core, asking, saw change.
+        if (counts?.running == ran) return
+        ran = counts?.running
+        WebHost.tellShell()
+    }
+
+    // What the page says of its own frame moved: the dock's tiles and the sandbox sheet's say it.
+    private fun toldShell() {
+        count()
+        more?.told()
+    }
+
+    // The page said what the board holds beside its agents, or that it stands on another sandbox than the open one.
+    private fun told() {
+        count()
+        standHere()
     }
 
     private fun showSpot(spot: Spot) {

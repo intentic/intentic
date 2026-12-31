@@ -90,6 +90,7 @@ fn session_changes_and_reads() {
         session_acts::NOTIFY,
         session_acts::TELL_WHEN_DONE,
         session_acts::DISCARD,
+        session_acts::REQUEST_LAND,
         session_acts::STOP_JOB,
         session_acts::REWIND,
         session_acts::SETTINGS,

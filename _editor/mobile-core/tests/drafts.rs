@@ -272,7 +272,7 @@ async fn words_typed_with_no_connection_reach_the_sandbox_beside_what_is_there()
             agent: agent.map(str::to_owned),
         });
         match reply(&events, read) {
-            Outcome::Draft { words } => words.text,
+            Outcome::Draft { words, .. } => words.text,
             other => panic!("{other:?}"),
         }
     };
@@ -361,7 +361,8 @@ async fn words_typed_with_no_connection_reach_the_sandbox_beside_what_is_there()
     assert_eq!(
         reply(&events, taken),
         Outcome::Draft {
-            words: said("Ask the board about it")
+            words: said("Ask the board about it"),
+            refused: None
         }
     );
     assert_eq!(sandbox.0.lock().unwrap().over, Vec::<String>::new());

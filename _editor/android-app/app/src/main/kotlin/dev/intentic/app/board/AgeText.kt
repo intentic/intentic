@@ -66,17 +66,25 @@ class AgeText(private val context: Context) {
     fun booked(booked: Booked, now: Long): String {
         val at = booked.at?.toLong()
         if (at == null) {
-            val title = booked.after?.let { if (it.length > OTHER_TITLE) "${it.take(OTHER_TITLE - 1).trimEnd()}…" else it }
+            val title = booked.after?.let(::other)
             val said = if (booked.turn) R.string.chat_chat_held_sends_after_turn else R.string.chat_chat_held_sends_after
             return context.getString(said, title ?: context.getString(R.string.chat_send_later_another_agent))
         }
         if (at <= now) return context.getString(R.string.chat_chat_held_sends_shortly)
+        return context.getString(R.string.agents_agent_card_sends, clock(at, now))
+    }
+
+    /** Another agent's title in a line about this one, cut to what it has room for. */
+    fun other(title: String): String = if (title.length > OTHER_TITLE) "${title.take(OTHER_TITLE - 1).trimEnd()}…" else title
+
+    /** A moment ahead: "14:05" today, "Mon 23:56" within the week, "12 Jan 09:00" past it. */
+    fun clock(at: Long, now: Long): String {
         val day = when {
             DateUtils.isToday(at) -> 0
             at - now < WEEKDAY_HORIZON -> DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
             else -> DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR
         }
-        return context.getString(R.string.agents_agent_card_sends, DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME or day))
+        return DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME or day)
     }
 
     private fun yearOf(at: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = at }.get(java.util.Calendar.YEAR)

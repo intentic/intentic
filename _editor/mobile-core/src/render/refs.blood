@@ -1,0 +1,283 @@
+/// What a message's words name: where a link goes, and the file paths in its prose, by the grammar the web links by
+/// (sandbox-contract `text/files/file-mentions.ts`, `lib/markdown/markdownFileLinks.ts`). The web looks a path up in the
+/// workspace's tree as it draws it; here it goes as it was written, and the file's page finds what it means.
+namespace mobile.render
+
+/// Where every sandbox keeps its workspace.
+priv const ROOT: str = "/work/"
+/// The folder agents leave what they made in (`text/files/artifacts-dir.ts`).
+const ARTIFACTS: str = ".intentic/records/artifacts/"
+
+/// A reference's path and its line, empty for none.
+struct Written {
+    path: str
+    line: str
+}
+
+/// Where a link to `dest` goes: a web address, or `file:<path>[:<line>]`. `None` for one that leads nowhere from here: a place
+/// on the same page, a path outside the workspace.
+fn goes(dest: str, names: [mobile.wire.NamedArtifact]) -> Option<str> {
+    let to: str = without_local_scheme(dest)
+    if to.is_empty() || to.starts_with("#") { return .None }
+    if to.starts_with("//") { return .Some("https:$to") }
+    if has_scheme(to) { return .Some(move to) }
+    file(decoded(to), names)
+}
+
+/// `written` as a target: its workspace path and its line.
+priv fn file(written: str, names: [mobile.wire.NamedArtifact]) -> Option<str> {
+    let w: Written = parsed(written)
+    let path: str = (if named(w.path, names) is .Some(known) { known } else { workspace_path(w.path)? })
+    .Some(if w.line.is_empty() { "file:$path" } else { "file:$path:${w.line}" })
+}
+
+/// The artifact a message is known to name so.
+priv fn named(path: str, names: [mobile.wire.NamedArtifact]) -> Option<str> {
+    let end: u64 = path.len()
+    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+    for one in names { if one.name == path[..end] { return .Some(one.path.clone()) } }
+    .None
+}
+
+/// What a path spells out in the artifacts folder, whichever copy of the workspace it was written from.
+fn artifact_path(path: str) -> Option<str> {
+    if (try path.find(ARTIFACTS)) is .Ok(at) && (at == 0 || path.starts_with("/") && path.byte(at - 1) == '/') { .Some(path[at..].clone()) } else { .None }
+}
+
+/// A path as the workspace has it; `None` outside of it.
+priv fn workspace_path(path: str) -> Option<str> {
+    if artifact_path(path) is .Some(kept) { return .Some(kept) }
+    if path.starts_with("/") { return if path.starts_with(ROOT) && path.len() > ROOT.len() { .Some(path[ROOT.len()..].clone()) } else { .None } }
+    if path.is_empty() || path.starts_with("~") || path == "./" { return .None }
+    if path.starts_with("./") { return .Some(path[2..].clone()) }
+    // A side of a git diff (`a/src/x.ts`).
+    let side: bool = path.len() > 2 && path.byte(1) == '/' && match path.byte(0) {
+        'a' | 'b' | 'i' | 'w' | 'c' | 'o' | '1' | '2' => true,
+        _ => false,
+    }
+    .Some(if side { path[2..].clone() } else { path.clone() })
+}
+
+/// The schemes agents put before a path of this container (`file:`, `sandbox:`), taken off.
+priv fn without_local_scheme(dest: str) -> str {
+    for scheme in ["file://localhost", "file://", "file:", "sandbox:"] {
+        if dest.len() <= scheme.len() || !std.text.eq_ignore_ascii_case(dest[..scheme.len()], scheme) { continue }
+        let path: view str = dest[scheme.len()..]
+        if path.starts_with("/") && (scheme != "file:" || !path.starts_with("//")) { return path.to_owned() }
+    }
+    dest.clone()
+}
+
+/// Whether `dest` starts with a scheme (`mailto:`). A bare file's name and its line (`notes.md:12`) does not.
+priv fn has_scheme(dest: str) -> bool {
+    let end: u64 = std.text.find_byte_in(dest, 0, dest.len(), ':')
+    if end == 0 || end == dest.len() || !letter(dest.byte(0)) { return false }
+    let dotted: bool = false
+    for i in 0..end {
+        let c: u8 = dest.byte(i)
+        if c == '.' { dotted = true }
+        if !alnum(c) && c != '+' && c != '.' && c != '-' { return false }
+    }
+    if !dotted || end + 1 == dest.len() || !digit(dest.byte(end + 1)) { return true }
+    for i in end + 1..dest.len() { if !digit(dest.byte(i)) && dest.byte(i) != ':' { return true } }
+    false
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+priv fn alnum(c: u8) -> bool { digit(c) || letter(c) }
+
+/// What a hexadecimal digit stands for.
+priv fn hex(c: u8) -> Option<u8> {
+    if digit(c) { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) } else { .None }
+}
+
+/// `text` with its percent escapes read back; as it was written where one of them is none.
+priv fn decoded(text: str) -> str {
+    if !text.contains("%") { return text.clone() }
+    let read: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) != '%' {
+            read.push_byte(text.byte(at))
+            at += 1
+            continue
+        }
+        if at + 2 >= text.len() { return text.clone() }
+        let .Some(high) = hex(text.byte(at + 1)) else { return text.clone() }
+        let .Some(low) = hex(text.byte(at + 2)) else { return text.clone() }
+        read.push_byte(high * 16 + low)
+        at += 3
+    }
+    let said: str = read.into_str_lossy()
+    if said.contains("\u{FFFD}") { text.clone() } else { said }
+}
+
+/// Where the digits `text[..end]` finishes on start; `end` where it finishes on none.
+priv fn digits_before(text: str, end: u64) -> u64 {
+    let at: u64 = end
+    while at > 0 && digit(text.byte(at - 1)) { at -= 1 }
+    at
+}
+
+/// A reference's path and its line: `a.ts:12:3`, `a.ts(12,3)`, `a.ts#L12-L20`.
+priv fn parsed(written: str) -> Written {
+    if (try written.rfind("#L")) is .Ok(at) {
+        let line: u64 = digits_after(written, at + 2)
+        let end: u64 = at + 2 + line
+        if line > 0 && end < written.len() && written.byte(end) == '-' {
+            end += 1
+            if end < written.len() && written.byte(end) == 'L' { end += 1 }
+            let last: u64 = digits_after(written, end)
+            end = if last > 0 { end + last } else { 0 }
+        }
+        if line > 0 && end == written.len() { return Written { path: written[..at].clone(), line: written[at + 2..at + 2 + line].clone() } }
+    }
+    let n: u64 = written.len()
+    let from: u64 = digits_before(written, n)
+    if from < n && from > 0 && written.byte(from - 1) == ':' {
+        let before: u64 = digits_before(written, from - 1)
+        if before < from - 1 && before > 0 && written.byte(before - 1) == ':' { return Written { path: written[..before - 1].clone(), line: written[before..from - 1].clone() } }
+        return Written { path: written[..from - 1].clone(), line: written[from..].clone() }
+    }
+    if written.ends_with(")") {
+        let column: u64 = digits_before(written, n - 1)
+        if column < n - 1 && column > 0 && written.byte(column - 1) == ',' {
+            let line: u64 = digits_before(written, column - 1)
+            if line < column - 1 && line > 0 && written.byte(line - 1) == '(' { return Written { path: written[..line - 1].clone(), line: written[line..column - 1].clone() } }
+        }
+    }
+    Written { path: written.clone(), line: "" }
+}
+
+/// How many digits stand from `from` on.
+priv fn digits_after(text: [u8], from: u64) -> u64 {
+    let at: u64 = from
+    while at < text.len() && digit(text[at]) { at += 1 }
+    if at > from { at - from } else { 0 }
+}
+
+/// A character of a path's part.
+priv fn part(c: u8) -> bool { alnum(c) || c == '_' || c == '.' || c == '@' || c == '+' || c == '-' }
+
+/// The next path in `text` from `from` on, as its bytes: a folder, a name with an extension, and a line it may end on
+/// (`FILE_REF`). Never one inside an address or a longer word.
+priv fn next_path(text: [u8], from: u64) -> Option<(u64, u64)> {
+    let at: u64 = from
+    loop {
+        // Every one has a folder in it.
+        let slash: u64 = std.bytes.find_byte(text, at, text.len(), '/')
+        if slash >= text.len() { return .None }
+        let start: u64 = slash
+        while start > at && part(text[start - 1]) { start -= 1 }
+        let end: u64 = slash
+        while end < text.len() && (part(text[end]) || text[end] == '/') { end += 1 }
+        let apart: bool = start == 0 || !(part(text[start - 1]) || text[start - 1] == '/' || text[start - 1] == ':' || text[start - 1] == '~')
+        if apart && !text[start..].starts_with(b"www.") {
+            let stop: u64 = path_end(text, start, end)
+            if stop > 0 { return .Some((start, stop + (if stop == end { line_after(text, end) } else { 0 }))) }
+        }
+        at = end
+    }
+}
+
+/// Where the path at the start of `start..end`, a run of parts and slashes, ends; 0 where none does.
+priv fn path_end(text: [u8], start: u64, end: u64) -> u64 {
+    let found: u64 = 0
+    let at: u64 = if text[start] == '/' { start + 1 } else { start }
+    let first: bool = true
+    while at < end && text[at] != '/' {
+        let to: u64 = std.bytes.find_byte(text, at, end, '/')
+        let stop: u64 = if first { 0 } else { name_end(text, at, to) }
+        if stop > 0 { found = stop }
+        first = false
+        at = to + 1
+    }
+    found
+}
+
+/// Where the name at the start of `from..to` ends, its extension holding a letter; 0 where it has none.
+priv fn name_end(text: [u8], from: u64, to: u64) -> u64 {
+    let dot: u64 = to
+    while dot > from + 1 {
+        dot -= 1
+        if text[dot] != '.' { continue }
+        let stop: u64 = dot + 1
+        let named: bool = false
+        while stop < to && alnum(text[stop]) {
+            if letter(text[stop]) { named = true }
+            stop += 1
+        }
+        if named { return stop }
+    }
+    0
+}
+
+/// How long the line a path ends on is: `:12`, `:12:3` or `(12,3)`.
+priv fn line_after(text: [u8], from: u64) -> u64 {
+    let line: u64 = digits_after(text, from + 1)
+    if line == 0 { return 0 }
+    let end: u64 = from + 1 + line
+    if text[from] == ':' {
+        let column: u64 = if end < text.len() && text[end] == ':' { digits_after(text, end + 1) } else { 0 }
+        return line + 1 + (if column > 0 { column + 1 } else { 0 })
+    }
+    if text[from] != '(' || end >= text.len() || text[end] != ',' { return 0 }
+    let column: u64 = digits_after(text, end + 1)
+    let close: u64 = end + 1 + column
+    if column > 0 && close < text.len() && text[close] == ')' { close + 1 - from } else { 0 }
+}
+
+/// Names the artifacts the words to come are known to name.
+pub fn Builder.name(mut b: Builder, names: Vec<mobile.wire.NamedArtifact>) { b.names = names.clone() }
+
+/// `text`, each path in it a link to its file, said by the file's name alone.
+fn Builder.referenced(mut b: Builder, text: [u8]) {
+    let done: u64 = 0
+    let at: u64 = 0
+    while next_path(text, at) is .Some((from, to)) {
+        at = to
+        let written: str = std.text.from_utf8_lossy(text[from..to])
+        if file(written, b.names[..]) is .Some(target) {
+            b.push_bytes(text[done..from])
+            linked(mut b, written, target)
+            done = to
+        }
+    }
+    b.push_bytes(text[done..])
+}
+
+/// Inline code, which as a whole may name an artifact however it is written.
+fn Builder.code(mut b: Builder, text: str) {
+    let start: i32 = b.at()
+    let from: u64 = 0
+    while from < text.len() && white(text.byte(from).to_u32()) { from += 1 }
+    let to: u64 = text.len()
+    while to > from && white(text.byte(to - 1).to_u32()) { to -= 1 }
+    let written: str = text[from..to].clone()
+    let path: str = parsed(written).path
+    let whole: bool = named(path, b.names[..]) is .Some(_) || path.contains(ARTIFACTS)
+    if whole && file(written, b.names[..]) is .Some(target) { linked(mut b, written, target) } else { b.referenced(text) }
+    b.span(start, b.at(), SPAN_CODE, 0)
+}
+
+/// The file `written` names, as its name and its line.
+priv fn linked(mut b: Builder, written: str, goes: str) {
+    let w: Written = parsed(written)
+    let end: u64 = w.path.len()
+    while end > 0 && w.path.byte(end - 1) == '/' { end -= 1 }
+    let folder: u64 = if (try w.path[..end].rfind("/")) is .Ok(at) { at + 1 } else { 0 }
+    let start: i32 = b.at()
+    b.push(w.path[folder..])
+    if !w.line.is_empty() {
+        b.push(":")
+        b.push(w.line)
+    }
+    let target: i32 = b.target(goes.clone())
+    b.span(start, b.at(), SPAN_LINK, target)
+    b.span(start, b.at(), SPAN_PRESS, press(ACT_TARGET, target))
+}

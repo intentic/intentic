@@ -122,6 +122,7 @@ test "acting on agents" {
         let partly: bool = false
         for a in samples.checked<AgentsArchived>("AgentsArchivedSchema")? { if a.1.moved.is_empty() && !a.1.failed.is_empty() { partly = true } }
         assert partly
+        let _ = samples.checked<AgentsRemoved>("AgentsRemovedSchema")?
         assert samples.checked<AgentsMoved>("AgentsMovedSchema")?[0].1.moved.len() == 1
         let _ = samples.checked<AgentRename>("AgentRenameSchema")?
         let _ = samples.checked<AgentLand>("AgentLandSchema")?
@@ -143,6 +144,7 @@ test "acting on agents" {
         samples.contract.daemon_routes([
             ARCHIVE,
             UNARCHIVE,
+            PURGE,
             RENAME,
             LAND,
             REACT,

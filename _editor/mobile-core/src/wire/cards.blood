@@ -14,8 +14,11 @@ pub enum CardKind {
     TerminalHelp
     CapabilityOffer
     PaymentOffer
+    CardOffer
     CredentialOffer
     PageAsk
+    /// A kind the contract added after this build (`Unread`).
+    Other
 }
 
 @derive(jsonx.Json, Eq)
@@ -64,3 +67,45 @@ pub fn Card.text(c: Card, field: str) -> Option<view str> { c.payload.get_view(f
 
 /// Still holding its turn open on a person.
 pub fn CardStatus.is_pending(s: CardStatus) -> bool { s is .Pending }
+
+/// The card of a kind this build does not know, under the field its row carries it in: whatever the contract adds next to a row that
+/// has a request to answer (`requestId`) and a `status`. Every other field this build does not know is left unread.
+@derive(Eq, Default)
+pub struct Unread {
+    pub field: str = ""
+    pub card: Option<Card> = .None
+}
+
+impl jsonx.Json for Unread {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Self fails { jsonx.Bad } {
+        let found = Unread {}
+        let row = r.open_object(src)?
+        while r.next(src, mut row)? {
+            let opens = r.place()
+            while opens < src.len() && std.text.is_ascii_space(src[opens]) { opens += 1 }
+            if found.card is .Some(_) || opens == src.len() || src[opens] != '{' {
+                r.skip(src)?
+                continue
+            }
+            let field: str = r.key(src)
+            let at = r.mark()
+            if (try jsonx.Json.read<Card>(mut r, src)) is .Ok(card) {
+                found.field = field
+                found.card = .Some(card)
+                continue
+            }
+            r.back(at)
+            r.skip(src)?
+        }
+        found
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("{")
+        if x.card is .Some(card) {
+            jsonx.Json.write(x.field, mut out)
+            out.push_str(":")
+            jsonx.Json.write(card, mut out)
+        }
+        out.push_str("}")
+    }
+}

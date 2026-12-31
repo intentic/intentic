@@ -255,6 +255,11 @@ pub enum NeedsYouWhat {
         device: String,
         trouble: CiDiskTrouble,
     },
+    /// This sandbox's own backups on the computer that runs it.
+    HostBackup {
+        device: String,
+        trouble: BackupTrouble,
+    },
     Backup {
         repo: RepoBackup,
     },
@@ -356,6 +361,39 @@ open_enum! {
         Short = "short",
         /// The runners are held down for the disk.
         Held = "held",
+    }
+}
+
+/// `BackupTroubleSchema`: what is wrong with the backups a computer keeps of this sandbox, the worst alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BackupTrouble {
+    pub kind: BackupTroubleKind,
+    pub since: Millis,
+    /// The copy outside the computer is the damaged one, rather than the one on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<bool>,
+    /// Why the newest is doubted: `smaller`, `no-workspace`, `partial`, or a word this build does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<String>,
+    /// In the computer's own words: what the check or the test found, or why the last copy did not go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+}
+
+open_enum! {
+    pub enum BackupTroubleKind {
+        /// Nobody has said where a copy outside the computer goes.
+        OutsideNone = "outsideNone",
+        /// The newest copy outside is over a week old, or none ever arrived.
+        OutsideOld = "outsideOld",
+        /// The newest backup is over a week old.
+        Old = "old",
+        /// The newest holds far less than the one before it.
+        Doubted = "doubted",
+        /// A sample of the newest did not restore.
+        RestoreFailed = "restoreFailed",
+        /// A part of the backups did not read back.
+        Damaged = "damaged",
     }
 }
 

@@ -130,6 +130,8 @@ pub struct State {
     visible: Option<bool> = .None
     /// When it left sight, by the clock on the wall: the other one stands still while the phone sleeps.
     left: Option<mobile.wire.Millis> = .None
+    /// The sandbox last noted as the one in use ([[note_used]]).
+    noted: Option<str> = .None
     link: Post = Post {}
     /// The open sandbox has been live since it was opened: when it is again, runs may have come and gone unseen.
     was_live: bool = false

@@ -110,6 +110,61 @@ test "a key is named by its vendor only while it is the one beside its sign in" 
     }
 }
 
+fn endpoint(id: str, label: str, beside: Option<str>, produces: Option<Vec<str>>) -> mobile.wire.EndpointProvider {
+    mobile.wire.EndpointProvider { id: id.clone(), label: label.clone(), kind: .Endpoint, beside: beside.clone(), produces: produces.clone() }
+}
+
+fn looped(variant: Option<str>, loops: str) -> Vec<mobile.bridge.ModelProvider> fails { jsonx.Bad } {
+    let listing = jsonx.decode<mobile.wire.RunnableProviders>("{\"native\": [\"claude\", \"codex\", \"grok\"], \"agents\": [{\"id\": \"goose\", \"label\": \"Goose\"}], \"endpoints\": [], \"loops\": $loops}")?
+    let models = mobile.wire.Models {
+        models: [mobile.wire.Model { always_thinks: .Some(true), ..model("claude-opus-5-6", "Opus") }, model("claude-haiku-4-5", "Haiku")]
+        default: ""
+    }
+    let account = mobile.wire.Account { id: "a", label: "A", connected_at: mobile.wire.Millis { at: 1 }, variant: variant.clone() }
+    let catalogs: std.BTreeMap<str, Catalog> = std.BTreeMap.new()
+    catalogs.insert("claude", Catalog { models: .Some(models.clone()) })
+    catalogs.insert("codex", Catalog { models: .Some(models) })
+    catalogs.insert("grok", Catalog { accounts: .Some(mobile.wire.AccountList { accounts: [account] }) })
+    model_providers(listing, catalogs)
+}
+
+fn said(provider: mobile.bridge.ModelProvider) -> Vec<str> { provider.loops.map({ one => "${one.id}|${one.label}|${one.fast}" }) }
+
+test "says which loops run a provider and which switches its models have" {
+    let all = r#"{"claude": ["claude-code"], "codex": ["codex", "claude-code", "from-later"], "grok": ["opencode", "claude-code", "vendor"], "goose": ["vendor"]}"#
+    let providers = looped(.Some("grok-build"), all)?
+    assert said(providers[0]) == ["native|Claude Code|true"]
+    assert said(providers[1]) == ["native|Codex|true", "claude-code|Claude Code|false"]
+    assert said(providers[2]) == ["native|OpenCode|false", "claude-code|Claude Code|false", "vendor|Grok Build|false"]
+    assert said(providers[providers.len() - 1]) == ["native|Goose|false"]
+    // Nobody signed in to Grok's own program: picking it would only come back to the other.
+    assert looped(.None, all)?[2].loops.len() == 2
+    // A daemon that lists none runs each on its own.
+    assert said(looped(.None, "{}")?[1]) == ["native|Codex|true"]
+    // Thinking is Claude's switch, and none on a model that always thinks.
+    assert providers[0].models.map({ model => model.thinking }) == [false, true]
+    assert providers[1].models.map({ model => model.thinking }) == [false, false]
+}
+
+test "a vendor's own key wears its mark, and an endpoint that writes no text is not listed" {
+    let listing = mobile.wire.RunnableProviders {
+        native: []
+        agents: []
+        loops: std.BTreeMap.new()
+        endpoints: [
+            endpoint("endpoint/deepseek", "deepseek", .Some("deepseek"), .None)
+            endpoint("endpoint/judge", "judge", .None, .Some(["decisions"]))
+            endpoint("endpoint/both", "both", .None, .Some(["decisions", "text"]))
+        ]
+    }
+    let providers = model_providers(listing, std.BTreeMap.new())
+    let keyed = providers.filter({ one => one.id.starts_with("endpoint/") })
+    assert keyed.map({ one => "${one.id}|${one.label}|${one.mark.clone() ?? "none"}|${one.ladder is .Some(_)}|${one.beside is .Some(_)}" }) == [
+        "endpoint/deepseek|DeepSeek API key|deepseek|false|false"
+        "endpoint/both|both|server|false|false"
+    ]
+}
+
 test "models that share a label are told apart" {
     let models: Vec<mobile.wire.Model> = [
         model("auto", "Auto")
@@ -177,6 +232,19 @@ test "an older sandbox's flat allowances read" {
     assert choice.resets_at == .Some(1_765_710_000_000.0)
 }
 
+test "a new conversation starts elsewhere as the owner set it" {
+    provide { std.sys.Host } {
+        let busy = mobile.wire.sample<mobile.wire.FleetAdvice>("runners.json", "FleetAdviceSchema", "another machine has room")?
+        assert start_place(busy) == .Some(mobile.bridge.StartPlace { runner: "rog", name: "Gaming PC", by_itself: false })
+        busy.mode = .Auto
+        assert start_place(busy) is .Some(place) && place.by_itself
+        busy.mode = .Off
+        assert start_place(busy) is .None
+        let calm = mobile.wire.sample<mobile.wire.FleetAdvice>("runners.json", "FleetAdviceSchema", "this one is calm")?
+        assert start_place(calm) is .None
+    }
+}
+
 test "a runner is named, with how it stands" {
     provide { std.sys.Host } {
         let list = mobile.wire.sample<mobile.wire.RunnersList>("runners.json", "RunnersListSchema", "one ready, one outdated, one asleep")?
@@ -237,5 +305,9 @@ test "the commands offered are the web's" {
         assert offered.map({ command => command.name.clone() }) == ["review", "focus", "deploy"]
         assert offered[2].hint == .Some("<env>")
         assert offered[2].description == .Some("Deploy the preview")
+        // The web's own `/plan` is gone, so an agent's stays the agent's.
+        let plan = mobile.wire.AgentCommand { builtin: .Some(true), ..published.commands[0].clone() }
+        plan.name = "plan"
+        assert command_choices([plan]).len() == 1
     }
 }

@@ -35,7 +35,10 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .SignOut => sign_out(core, errand)
 
         .RefreshSandboxes => sandboxes_again(core, errand)?
-        .OpenSandbox { sandbox } => open(core, sandbox, errand)
+        .OpenSandbox { sandbox } => {
+            open(core, sandbox, errand)
+            Tasks.start(core, .Used { errand: errand.share(), sandbox: sandbox.clone() })
+        }
         .DeletedSandboxes => return deleted_sandboxes(core, errand)?
         .WatchSandboxes { on } => watch_others(core, on)
         .Visible { visible: on } => visible(core, on, errand)
@@ -44,7 +47,6 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .CloseConversation { agent } => close_conversation(core, agent, id)
         .OlderRows { agent } => older_rows(core, agent, errand)?
         .Send { agent, text, attachments, fork_of, options } => return send(core, agent, text, attachments, options, fork_of, errand)?
-        .Steer { agent, text, attachments, mentions } => return steer(core, agent, text, attachments, mentions, errand)?
         .Stop { agent } => return stop(core, agent, errand)?
         .Answer { answer: said, sandbox } => return answer(core, said, sandbox, errand)?
         .PendingAsks { sandbox, agent } => return pending_asks(core, sandbox, agent, errand)?
@@ -59,6 +61,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .StopWatching { agent, watch } => return stop_watching(core, agent, watch, errand)?
         .SearchAgents { query, match_case } => return search_agents(core, query, match_case, errand)?
         .ArchivedAgents => return archived_agents(core, errand)?
+        .PurgeArchive => return purge_archive(core, errand)?
         .Leave { leaving } => return leave(core, leaving, errand)?
 
         .RegisterPush { token } => register_push(core, token, errand)?
@@ -73,6 +76,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Models => return models(core, errand)?
         .PlacedOn { provider, model } => return placed_on(core, provider, model, errand)?
         .Runners => return runners(core, errand)?
+        .StartElsewhere { provider, harness } => return start_elsewhere(core, provider, harness, errand)?
         .Roles => return roles(core, errand)?
         .Branches => return branches(core, errand)?
         .FindFiles { query } => return find_files(core, query, errand)?
@@ -91,10 +95,19 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Notify { agent, level } => set_notify(core, agent, level, errand)?
         .TellWhenDone { agent, on } => set_tell_when_done(core, agent, on, errand)?
         .Discard { agent } => discard(core, agent, errand)?
+        .RequestLand { agent } => request_land(core, agent, errand)?
         .StopJob { agent, job } => stop_job(core, agent, job, errand)?
-        .AnswerLeft { agent, answers, options } => return answer_left(core, agent, answers, options, errand)?
+        .AnswerLeft { agent, answers, note, attachments, options } => return answer_left(core, agent, answers, note, attachments, options, errand)?
         .Continue { agent } => carry_on(core, agent, errand)?
         .SendBooked { agent } => return send_booked(core, agent, errand)?
+        .Waiting { agent } => return waiting_words(core, agent)
+        .WaitTargets { agent } => return wait_targets(core, agent)
+        .NextMessage { agent } => return next_message(core, agent, errand)
+        .Pick { agent, options } => pick(core, agent, options, errand)?
+        .SendWaiting { agent, ids, options } => return send_waiting(core, agent, ids, options, errand)?
+        .TakeBack { agent, id } => return take_back(core, agent, id, errand)?
+        .BookWaiting { agent, ids, booking } => book_waiting(core, agent, ids, booking, errand)?
+        .BookContinue { agent, booking } => book_continue(core, agent, booking, errand)?
         .Asks { agent } => return .Asks { asks: asks_open(core, agent) ?? [], secrets: if (try open_sandbox(core)) is .Ok(sandbox) { takes_secrets(core, sandbox) } else { false } }
         .MessageActions { agent, index } => return .MessageActions { actions: message_actions(core, agent, index) }
         .Rewind { agent, message_id } => rewind(core, agent, message_id, errand)?

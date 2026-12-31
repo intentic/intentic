@@ -10,6 +10,7 @@ import dev.intentic.app.core.LeftOver
 import dev.intentic.app.state.Vocabulary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What waits on the person in one conversation, from wherever it came: one order and one count. */
@@ -31,6 +32,16 @@ class DeckItemTest {
         assertEquals(listOf(card, asked, need, chat, land), DeckItem.inOrder(listOf(card), asked, listOf(need, chat), land))
         val offers = left(LeftKind.Offer)
         assertEquals(listOf(need, land, offers), DeckItem.inOrder(emptyList(), offers, listOf(need), land))
+    }
+
+    @Test
+    fun aCardAskedAboveTheLoadedRowsWaitsAsOneInThem() {
+        val above = DeckItem.Elsewhere(AskElsewhere(agent = "a1", need = "r0", title = "Delete the old bucket", above = true))
+        assertTrue(above.waits)
+        assertEquals(listOf(above, card, need), DeckItem.inOrder(listOf(card), null, listOf(above, need), null))
+        // Its rows came meanwhile, and it is drawn as itself.
+        val came = DeckItem.Elsewhere(AskElsewhere(agent = "a1", need = "r1", above = true))
+        assertEquals(listOf(card), DeckItem.inOrder(listOf(card), null, listOf(came), null))
     }
 
     @Test

@@ -11,7 +11,9 @@ use intentic_mobile::wire::providers::{
     RunnableProviders, WindowGates,
 };
 use intentic_mobile::wire::roles::{self, AccessProfiles, FilesCeiling, RolesList};
-use intentic_mobile::wire::runners::{self, RunnerParity, RunnersList};
+use intentic_mobile::wire::runners::{
+    self, FleetAdvice, RunnerParity, RunnersList, SessionsPlacement,
+};
 use intentic_mobile::wire::search::{self, FileSearch, SearchResult};
 
 #[test]
@@ -96,8 +98,12 @@ fn runners() {
     assert_eq!(runners[1].parity, RunnerParity::Outdated);
     assert_eq!(runners[0].facts.as_ref().unwrap().cpus, 16);
     assert!(!runners[2].online);
+    let advice = samples.checked::<FleetAdvice>("FleetAdviceSchema");
+    assert_eq!(advice[0].1.suggestion.as_ref().unwrap().runner, "rog");
+    assert_eq!(advice[1].1.mode, SessionsPlacement::Auto);
     samples.finish();
     assert_daemon_route(runners::RUNNERS);
+    assert_daemon_route(runners::FLEET);
 }
 
 #[test]

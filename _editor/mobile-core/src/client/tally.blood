@@ -18,7 +18,9 @@ pub const HOSTS: u32 = 1 << 6
 pub const HELD: u32 = 1 << 7
 /// How the sandbox runs, which picks the words for everyone on it.
 pub const AUDIENCE: u32 = 1 << 8
-pub const ALL: u32 = (1 << 9) - 1
+/// What agents raised for a person to answer in time.
+pub const ALERTS: u32 = 1 << 9
+pub const ALL: u32 = (1 << 10) - 1
 
 /// The counts' parts as last read, kept for each sandbox.
 @derive(jsonx.Json, Eq, Default)
@@ -39,6 +41,8 @@ pub struct Kept {
     pub when_away: Option<mobile.bridge.WhenAway> = .None
     /// The sandbox runs hands-off; absent until it said how it runs.
     pub hands_off: Option<bool> = .None
+    /// How many files each conversation landed that no commit holds yet.
+    @jsonx.Json(default: true) pub uncommitted: std.BTreeMap<str, u32> = std.BTreeMap.new()
 }
 
 /// The open sandbox's counts and the reads that keep them.
@@ -47,12 +51,16 @@ pub struct Tally {
     pub sandbox: Option<str> = .None
     pub tier: Option<mobile.wire.MemberTier> = .None
     pub kept: Kept
+    /// The alerts as last read. Never kept: one from before says nothing of now.
+    pub alerts: Vec<mobile.bridge.AlertRow> = []
     pub said: Option<mobile.bridge.BarCounts> = .None
     /// The daemon serves threads (its hello lists `GET /s2s/threads`); absent until it said hello.
     pub threads: Option<bool> = .None
     pub tasks: bool
     /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
     pub judges: bool
+    /// The daemon keeps alerts (its hello lists `GET /alerts`).
+    pub alarms: bool
     /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
     pub secrets: bool
     /// The daemon tells of one chat's next ending on asking (its hello lists `agents.tellWhenDone`).
@@ -90,6 +98,7 @@ pub fn Tally.counts(t: Tally) -> mobile.bridge.BarCounts {
         live: if maintains { kept.live } else { .None }
         when_away: if maintains { kept.when_away.clone() } else { .None }
         hands_off: kept.hands_off == .Some(true)
+        alerts: t.alerts.clone()
     }
 }
 
@@ -136,6 +145,18 @@ priv fn needs_row(row: mobile.wire.NeedsYouRow) -> Option<mobile.bridge.NeedsRow
                 detail: .Some(trouble.drive.clone()), ..bare
             })
         }
+        .HostBackup { device, trouble } => {
+            let kind: mobile.bridge.NeedsKind = match trouble.kind {
+                .Damaged => if trouble.outside == .Some(true) { .BackupDamagedOutside } else { .BackupDamaged }
+                .RestoreFailed => .BackupUntrusted
+                .Doubted => if trouble.doubt == .Some("no-workspace") { .BackupNoWorkspace } else if trouble.doubt == .Some("partial") { .BackupPartial } else { .BackupSmaller }
+                .Old => .BackupOld
+                .OutsideOld => .BackupOutsideOld
+                .OutsideNone => .BackupOutsideNone
+                .Other(_) => return .None
+            }
+            .Some(mobile.bridge.NeedsRow { kind, subject: .Some(device.clone()), since: .Some(trouble.since.at.to_f64()), ..bare })
+        }
         .Backup { repo } => .Some(mobile.bridge.NeedsRow { kind: .Backup, subject: .Some(repo.repo.clone()), ..bare })
         .NoAccount => .Some(mobile.bridge.NeedsRow { kind: .NoAccount, ..bare })
         .Rebuild => .Some(mobile.bridge.NeedsRow { kind: .Rebuild, ..bare })
@@ -153,6 +174,39 @@ priv fn needs_row(row: mobile.wire.NeedsYouRow) -> Option<mobile.bridge.NeedsRow
         .Contacts { count } => .Some(mobile.bridge.NeedsRow { kind: .Contacts, count, ..bare })
         .NoCopy | .Other => .None
     }
+}
+
+/// The alerts the reader still has something to do with: those that wait, in the daemon's order (the soonest to run out first), then those
+/// whose answer did not go out, then those missed, as the web's desk fronts them (`alertDesk.ts`). `now` is the phone's clock, which their
+/// times are moved onto.
+pub fn alert_rows(read: mobile.wire.Alerts, now: mobile.wire.Millis) -> Vec<mobile.bridge.AlertRow> {
+    let ahead: i64 = now.at - read.now.at
+    let waits: Vec<mobile.bridge.AlertRow> = []
+    let failed: Vec<mobile.bridge.AlertRow> = []
+    let missed: Vec<mobile.bridge.AlertRow> = []
+    for alert in read.alerts {
+        let row = mobile.bridge.AlertRow {
+            id: alert.id.clone(), stands: .Open, title: alert.title.clone(), agent: alert.conversation_id.clone()
+            raised_at: (alert.raised_at.at + ahead).to_f64(), expires_at: (alert.expires_at.at + ahead).to_f64()
+        }
+        if alert.source is .Some(source) {
+            if source.author is .Some(author) { row.title = author.name.clone() }
+            row.says = source.quote.clone()
+        }
+        if alert.state is .Open {
+            waits.push(row)
+        } else if alert.state is .Answered && alert.outcome is .Some(outcome) && !outcome.ok {
+            row.stands = .Failed
+            row.says = .Some(outcome.words.clone())
+            failed.push(row)
+        } else if alert.missed == .Some(true) {
+            row.stands = .Missed
+            missed.push(row)
+        }
+    }
+    for row in failed { waits.push(row.clone()) }
+    for row in missed { waits.push(row.clone()) }
+    waits
 }
 
 /// compat(daemon<1.470.0): the list of a daemon that does not judge it. The phone keeps no rules of its own for it, so the one thing it
@@ -182,6 +236,7 @@ pub fn for_domains(domains: [str]) -> u32 {
             "needs-you" => NEEDS
             "hosts" => HOSTS
             "approvals" => HELD
+            "alerts" => ALERTS
             _ => 0
         }
     }
@@ -191,7 +246,7 @@ pub fn for_domains(domains: [str]) -> u32 {
 /// The board's Attention cards, a child's call counted once with the card it lifts.
 pub fn attention(cards: [mobile.bridge.BoardCard]) -> u32 {
     let count: u32 = 0
-    for card in cards { if card.lane == .Attention && !card.archived && card.host is .None && card.started_here is .None { count += 1 } }
+    for card in cards { if card.lane == .Attention && !card.archived && card.host is .None && card.started_here is .None && card.others != .Some(true) { count += 1 } }
     count
 }
 

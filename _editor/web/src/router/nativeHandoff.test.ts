@@ -76,6 +76,7 @@ const stage = (start = 3) => {
             history.forward();
         },
         activeConversation: async () => `cnv_open`,
+        draftedHere: async (id) => id === `cnv_drafted`,
         adoptSession: (sandboxId, session) => void adopted.push([sandboxId, session]),
         position: history.position,
         stepBack: history.stepBack,
@@ -128,6 +129,7 @@ it.each<[string, string | undefined]>([
     [inside(page.agent(`cnv_1`, { query: { view: `changes` } })), undefined],
     [inside(page.agentPage(`cnv_1`, `a1b2c3d4e5`)), undefined],
     [`/agents/cnv_1?view=changes`, undefined],
+    [inside(page.agent(`cnv_1`, { query: { view: `whole` } })), undefined],
     [`/agents/cnv_1/pages/a1b2c3d4e5`, undefined],
     // One need alone, which the app opens here for a kind its own screens cannot draw.
     [inside(page.need(`n1`)), undefined],
@@ -163,7 +165,7 @@ describe(`the app's address keys`, () => {
         expect(
             withoutEmbedQuery({
                 path: `/settings`,
-                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, back: `app`, bar: `1`, calls: `app`, tab: `x` },
+                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, back: `app`, bar: `1`, calls: `app`, shell: `app`, tab: `x` },
                 hash: `#voice`,
             }),
         ).toEqual({
@@ -214,6 +216,14 @@ describe(`a navigation to one of the app's screens`, () => {
         await router.push(inside(page.account()));
         await router.push(inside(page.chat()));
         expect(app.opened()).toEqual([`/agents/cnv_open?sandbox=sbx_1`]);
+    });
+
+    it(`stays in the page for a chat not sent yet that carries more than its words`, async () => {
+        const { router } = stage();
+        const app = appHearing();
+        await router.push(inside(page.agent(`cnv_drafted`)));
+        expect(router.currentRoute.value.fullPath).toBe(`${inside(page.agent(`cnv_drafted`))}?view=whole`);
+        expect(app.opened()).toEqual([]);
     });
 
     it(`stays in the page for a page an agent showed, which the app opens here in either form`, async () => {

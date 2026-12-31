@@ -178,6 +178,8 @@ pub enum NeedsYouWhat {
     /// A computer of the owner's is gone, since when, and what it said as it went.
     Away { device: str, since: Millis, @jsonx.Json(omit: true) left: Option<HostLeft> = .None }
     CiDisk { device: str, trouble: CiDiskTrouble }
+    /// This sandbox's own backups on the computer that runs it.
+    HostBackup { device: str, trouble: BackupTrouble }
     Backup { repo: RepoBackup }
     NoAccount
     Rebuild
@@ -252,6 +254,38 @@ pub enum CiDiskKind {
     Short
     /// The runners are held down for the disk.
     Held
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `BackupTroubleSchema`: what is wrong with the backups a computer keeps of this sandbox, the worst alone.
+@derive(jsonx.Json, Eq)
+pub struct BackupTrouble {
+    pub kind: BackupTroubleKind
+    pub since: Millis
+    /// The copy outside the computer is the damaged one, rather than the one on it.
+    @jsonx.Json(omit: true) pub outside: Option<bool> = .None
+    /// Why the newest is doubted: `smaller`, `no-workspace`, `partial`, or a word this build does not know.
+    @jsonx.Json(omit: true) pub doubt: Option<str> = .None
+    /// In the computer's own words: what the check or the test found, or why the last copy did not go.
+    @jsonx.Json(omit: true) pub said: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub enum BackupTroubleKind {
+    /// Nobody has said where a copy outside the computer goes.
+    OutsideNone
+    /// The newest copy outside is over a week old, or none ever arrived.
+    OutsideOld
+    /// The newest backup is over a week old.
+    Old
+    /// The newest holds far less than the one before it.
+    Doubted
+    /// A sample of the newest did not restore.
+    RestoreFailed
+    /// A part of the backups did not read back.
+    Damaged
     /// A value this build does not know, kept as it was sent.
     @jsonx.Json(untagged: true) Other(str)
 }

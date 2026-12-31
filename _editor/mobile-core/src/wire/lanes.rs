@@ -2,7 +2,7 @@
 //! rides under, and what it asks of that card. The rules behind it are the daemon's (sandbox-contract's
 //! `models/board/places.ts`); the ones here answer only for a sandbox that sends none, and follow no change of theirs.
 
-use super::agents::{AgentStatus, AgentSummary};
+use super::agents::{AgentNext, AgentStatus, AgentSummary};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -207,9 +207,60 @@ pub struct Fold {
     pub lane: HashMap<String, Lane>,
     /// For a card lifted into Attention: its children's newest call, which orders it there.
     pub called_at: HashMap<String, i64>,
+    /// How each host's family reads in Active: the most urgent work in it.
+    pub reading: HashMap<String, Reading>,
 }
 
-fn urgency(lane: Lane) -> u8 {
+/// How a card reads in Active (the web's `activePhase.ts`), which orders it there: the turns under way first, the newest
+/// started on top, then what goes by itself, the soonest on top.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reading {
+    /// No turn runs, and it goes by itself later.
+    pub waits: bool,
+    /// The earliest turn under way it stands for; the latest instant there is where none is.
+    pub started_at: i64,
+    /// The soonest instant it goes by itself: 0 for any moment now, the latest there is where no clock says.
+    pub goes_at: i64,
+}
+
+impl Reading {
+    /// A card by its own facts alone.
+    pub fn of(agent: &AgentSummary) -> Self {
+        let waits =
+            !agent.turn_in_flight() && (agent.next.is_some() || agent.awaiting_wake == Some(true));
+        if !waits {
+            let started = agent.started_at.unwrap_or(agent.updated_at);
+            return Self {
+                waits,
+                started_at: started.0,
+                goes_at: i64::MAX,
+            };
+        }
+        let own = match &agent.next {
+            Some(AgentNext::Room) => 0,
+            Some(AgentNext::Rerun { at, offline, .. }) if *offline != Some(true) => at.0,
+            Some(AgentNext::Send { at, .. }) => at.0,
+            _ => i64::MAX,
+        };
+        let watches = agent.watches.iter().flatten();
+        Self {
+            waits,
+            started_at: i64::MAX,
+            goes_at: watches.map(|watch| watch.deadline_at.0).fold(own, i64::min),
+        }
+    }
+
+    /// A family's, once one more of it is read in: a turn under way anywhere in it leads.
+    fn with(self, member: Self) -> Self {
+        Self {
+            waits: self.waits && member.waits,
+            started_at: self.started_at.min(member.started_at),
+            goes_at: self.goes_at.min(member.goes_at),
+        }
+    }
+}
+
+pub fn urgency(lane: Lane) -> u8 {
     match lane {
         Lane::Attention => 0,
         Lane::Active => 1,
@@ -257,6 +308,16 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
             let at = fold.called_at.entry(card.id.clone()).or_default();
             *at = (*at).max(agent.updated_at.0);
         }
+        if asks == Lane::Active {
+            let member = Reading::of(agent);
+            // A card lifted into Active stands for its riders' work alone; one there by its own standing counts its own in.
+            let family = match fold.reading.get(&card.id) {
+                Some(family) => family.with(member),
+                None if card.lane() == Lane::Active => Reading::of(card).with(member),
+                None => member,
+            };
+            fold.reading.insert(card.id.clone(), family);
+        }
         let lifted = fold.lane.entry(card.id.clone()).or_insert(card.lane());
         if urgency(asks) < urgency(*lifted) {
             *lifted = asks;
@@ -277,7 +338,7 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::agents::{AgentAttention, AgentHarness, AgentNext};
+    use crate::wire::agents::{AgentAttention, AgentHarness};
     use crate::wire::lenient::Millis;
 
     fn agent(id: &str, status: AgentStatus) -> AgentSummary {
@@ -308,6 +369,7 @@ mod tests {
         limited.next = Some(AgentNext::Rerun {
             at: Millis(5_000),
             onto: None,
+            offline: None,
         });
         assert_eq!(limited.lane(), Lane::Active);
         let mut held = agent("b", AgentStatus::Error);

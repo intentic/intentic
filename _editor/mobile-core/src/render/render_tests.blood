@@ -35,6 +35,65 @@ test "styles inline markdown by utf16 offset" {
     } }
 }
 
+test "a link to a file opens it and one that leads nowhere is words" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        for (dest, target) in [
+            ("docs/report.md", "file:docs/report.md"),
+            ("./docs/a%20b.md#L12-L20", "file:docs/a b.md:12"),
+            ("/work/src/a.ts:12:3", "file:src/a.ts:12"),
+            ("file:///work/a.md", "file:a.md"),
+            ("sandbox:/work/a.md", "file:a.md"),
+            ("notes.md:12", "file:notes.md:12"),
+            ("b/src/a.ts", "file:src/a.ts"),
+            ("100%.md", "file:100%.md"),
+            ("//x.dev/a", "https://x.dev/a"),
+            ("mailto:a@x.dev", "mailto:a@x.dev"),
+            ("/history/worktrees/1/.intentic/records/artifacts/r/", "file:.intentic/records/artifacts/r/"),
+        ] { assert drawn("[x]($dest)").targets == [target.clone()] }
+        for nowhere in ["#part", "/etc/hosts", "~/notes.md"] { assert drawn("[x]($nowhere)").targets == [] }
+    } }
+}
+
+test "a path in the words is a link said by its file's name" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let r: Rendered = drawn("Fixed `src/app/main.ts:12`, see docs/guide.md. And lib/x.rs(3,4)?")
+        assert r.text == "Fixed main.ts:12, see guide.md. And x.rs:3?"
+        assert r.targets == ["file:src/app/main.ts:12", "file:docs/guide.md", "file:lib/x.rs:3"]
+        let code: Rendered = drawn("run `cat a/b/c.md | head`")
+        assert code.text == "run cat c.md | head"
+        assert spans_of(code, SPAN_CODE, .None) == ["cat c.md | head"]
+        assert spans_of(code, SPAN_LINK, .None) == ["c.md"]
+        for words in ["3/4.5 and/or README.md", "https://x.dev/a/b.html", "/tmp/x/a.log ~/a/b.md", "www.x.dev/a/b.html"] {
+            let r: Rendered = drawn(words)
+            assert r.text == words
+            for to in r.targets { assert to.starts_with("http") }
+        }
+        assert drawn("[the a/b.md file](https://x.dev)").text == "the a/b.md file"
+    } }
+}
+
+test "a name the message is known to mean links to that file" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let b: Builder = Builder.new(.En)
+        b.name([mobile.wire.NamedArtifact { name: "shot.png", path: "artifacts/shot.png" }])
+        b.markdown("Took `shot.png`, not `other.png`.")
+        let r: Rendered = b.finish()
+        assert r.text == "Took shot.png, not other.png."
+        assert r.targets == ["file:artifacts/shot.png"]
+    } }
+}
+
+test "a picture is its description and opens" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let r: Rendered = drawn("![The board](shots/board.png) ![](https://x.dev/a.png)")
+        assert r.text == "The board a.png"
+        assert r.targets == ["file:shots/board.png", "https://x.dev/a.png"]
+        let linked: Rendered = drawn("[![Build](b.svg)](https://ci.dev)")
+        assert linked.text == "Build"
+        assert linked.targets.len() == 1
+    } }
+}
+
 test "highlights a fenced block and aligns a table" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let r: Rendered = drawn("| file | change |\n| --- | --- |\n| schema.ts | +3 |\n\n```ts\nconst a = 1;\n```\n")

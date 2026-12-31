@@ -6,9 +6,9 @@ import dev.intentic.app.core.LinkState
 
 /**
  * What a shell says of the link to the open sandbox when it is not simply live. [wait]: nothing to do but wait, which the
- * board says in its bar instead ([LinkLine]).
+ * board says in its bar instead ([LinkLine]). [silent]: it has not answered for a while, and its page says why and what to do.
  */
-data class Banner(val text: String, val trouble: Boolean, val signInAgain: Boolean = false, val passkey: Passkey? = null, val wait: Boolean = false)
+data class Banner(val text: String, val trouble: Boolean, val signInAgain: Boolean = false, val passkey: Passkey? = null, val wait: Boolean = false, val silent: Boolean = false)
 
 /** A sandbox that opens only with a passkey: sign in with this person's, or add one when they have none yet. */
 data class Passkey(val register: Boolean)

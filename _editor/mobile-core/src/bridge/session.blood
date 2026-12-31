@@ -12,12 +12,16 @@ pub struct SessionFacts {
     pub writing: bool
     /// Its branch, the session's pasteable name; absent for one working in the shared tree.
     pub branch: Option<str> = .None
+    /// The conversation it was cut from, or was opened to judge.
+    pub came_from: Option<CameFrom> = .None
     pub archived: bool
     pub reactions: Vec<CardReaction>
     /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
     pub auto_land: Option<bool> = .None
     /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
     pub kept_separate: bool
+    /// All that keeps its work out is the workspace's own uncommitted edits, which no rebase of it reaches.
+    pub edits_in_way: bool
     /// Its own answer to going ahead without asking; absent follows the sandbox.
     pub proceed: Option<bool> = .None
     pub auto_approve: Option<AutoApproveMark> = .None
@@ -34,10 +38,8 @@ pub struct SessionFacts {
     pub diff_deletions: Option<u32> = .None
     /// Commands it left running past their own call.
     pub jobs: Vec<SessionJob>
-    /// What Continue does now, when it does anything. Absent where something is `booked`, which carries it on.
+    /// What Continue does now, when it does anything. Absent where something is booked, which carries it on.
     pub press: Option<SessionPress> = .None
-    /// What is booked in it for later, sent now with [`Request::SendBooked`]. Absent while a turn runs.
-    pub booked: Option<Booked> = .None
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut> = .None
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
@@ -47,6 +49,103 @@ pub struct SessionFacts {
     pub elsewhere: Vec<AskElsewhere>
     /// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
     pub secrets: bool
+    /// Outside conditions and times it set itself, each of which wakes it; one that stands behind a job is said on that
+    /// job.
+    @jsonx.Json(default: true) pub watches: Vec<SessionWatch>
+    /// The conversation it is a subagent of, which directs it.
+    pub parent: Option<SessionParent> = .None
+    /// This reader may not read it: the web's page says whose it is and asks to.
+    @jsonx.Json(default: true) pub sealed: bool = false
+    /// Who asked to read it, for a reader who can let them.
+    @jsonx.Json(default: true) pub asks_to_read: Vec<str>
+    /// Somebody who may not land it asked for it to be.
+    @jsonx.Json(default: true) pub land_requested: bool = false
+    /// How many files it landed that no commit holds yet, where this reader commits them.
+    pub uncommitted: Option<u32> = .None
+    /// The loop its next turn runs on ([`LoopChoice::id`]).
+    pub harness: str
+    /// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or
+    /// another model was picked since.
+    pub thinking: Option<bool> = .None
+    pub fast: Option<bool> = .None
+}
+
+/// One outside condition it waits on, or a time it set itself.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SessionWatch {
+    pub id: str
+    pub note: str
+    /// A time rather than something checked.
+    pub once: bool
+    pub interval_seconds: u32
+    /// When it gives up, or that time, in epoch milliseconds.
+    pub deadline_at: f64
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct SessionParent {
+    pub id: str
+    pub title: Option<str> = .None
+}
+
+/// What a run is at while it goes on (the web's `ChatTurnStatus`).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TurnNow {
+    pub phase: TurnPhase
+    /// When it started, in epoch milliseconds.
+    pub started_at: Option<f64> = .None
+    /// The subagents it waits on.
+    pub children: u32
+    /// The HTTP status its provider refused it with, and the try under way or next, which is due at `retry_at`.
+    pub refused: Option<u32> = .None
+    pub attempt: u32
+    pub retry_at: Option<f64> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum TurnPhase {
+    /// Nothing of it has left for its provider yet.
+    Preparing
+    Thinking
+    /// Its last row says the step it is on.
+    Working
+    /// It waits on its subagents.
+    Children
+    /// Its provider refused it, and it is tried again.
+    Retrying
+    /// A person ended it.
+    Stopping
+}
+
+/// A conversation cut from another.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct MadeFork {
+    pub agent: str
+    /// Its title, where it has one.
+    pub title: Option<str> = .None
+}
+
+/// The conversation another one started from.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CameFrom {
+    pub agent: str
+    pub kind: CameFromKind
+    /// Its title, where it has one.
+    pub title: Option<str> = .None
+    /// It is no longer here to open.
+    pub gone: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum CameFromKind {
+    /// Cut from its messages.
+    Fork
+    /// Opened on its work, without its messages: to review it, to test it, or for the person's own ask.
+    Review
+    Test
+    Ask
 }
 
 /// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
@@ -55,10 +154,12 @@ pub struct SessionFacts {
 pub struct AskElsewhere {
     /// The conversation it stands in.
     pub agent: str
-    /// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+    /// The need, which the web answers at `/needs/<id>`; absent where the conversation itself is opened.
     pub need: Option<str> = .None
     /// What the need asks, or that conversation's title, where it has one.
     pub title: Option<str> = .None
+    /// A card of this conversation's own, asked further up than the rows held here go: its conversation on the web draws it.
+    @jsonx.Json(default: true) pub above: bool = false
 }
 
 /// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
@@ -140,6 +241,15 @@ pub struct SessionJob {
     /// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
     pub waiting_since: Option<f64> = .None
     pub program: Option<str> = .None
+    /// Left running for the person: it wakes nothing.
+    @jsonx.Json(default: true) pub handed: bool = false
+    @jsonx.Json(default: true) pub ports: Vec<u32>
+    /// The web page that shows what it serves.
+    pub preview: Option<str> = .None
+    /// A stop was asked for, and it has not ended yet.
+    @jsonx.Json(default: true) pub stopping: bool = false
+    /// Its end wakes the conversation, which waits no longer than this (epoch milliseconds).
+    pub wakes_until: Option<f64> = .None
 }
 
 @derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
@@ -165,6 +275,21 @@ pub struct SessionPress {
     pub ran: bool
     /// When a spent allowance reopens, epoch milliseconds.
     pub resets_at: Option<f64> = .None
+    /// What carries it on with nobody pressing, where something does.
+    pub goes: Option<PressGoes> = .None
+    /// When that is, epoch milliseconds, for one that goes at a time.
+    pub goes_at: Option<f64> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub enum PressGoes {
+    Time
+    /// Once the sandbox's internet connection is back.
+    Online
+    /// Once the sandbox's memory has stayed free a while.
+    Room
+    /// At once, on another account.
+    Account
 }
 
 /// Messages, or a Continue, booked for later: the soonest of them, which is what a conversation at rest waits for.
@@ -178,11 +303,91 @@ pub struct Booked {
     pub turn: bool
 }
 
+/// A moment to book something for: `at`, or the end of another agent's work.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, std.Default)
+@jsonx.Json(default: true)
+pub struct Booking {
+    /// Epoch milliseconds.
+    pub at: Option<f64> = .None
+    /// `at` is when the spent allowance it would go on is back, not a time of the person's own.
+    pub reopen: bool = false
+    pub after: Option<str> = .None
+    /// With `after`: once its turn ends, not once its work lands.
+    pub turn: bool = false
+}
+
+/// Why messages wait: what the line under them says, and which presses it has.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum WaitingWhy {
+    /// The sandbox has not taken them: this phone sends them once it answers.
+    Unsent
+    /// They go by themselves as soon as the agent can take them.
+    Free
+    /// Once the turn that runs ends.
+    Turn
+    /// Once the card over the box is answered.
+    Answer
+    /// With the turn a spent allowance holds, `at` its reopening.
+    Held
+    /// Booked for later.
+    Booked
+    /// Held until a person sends them: the turn was stopped.
+    Stopped
+    /// Held: the turn they started was refused before it ran.
+    Refused
+    /// The same, for want of memory, or of disk.
+    Memory
+    Disk
+    /// The same, for the free trial, which has ended.
+    Trial
+}
+
+/// Messages that wait for one thing together, at the foot of their conversation.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WaitingWords {
+    pub why: WaitingWhy
+    pub messages: Vec<WaitingMessage>
+    /// When they go, epoch milliseconds, where that is known.
+    pub at: Option<f64> = .None
+    /// The agent they wait for, by id, and its title; none where that agent is gone.
+    pub after: Option<str> = .None
+    pub after_title: Option<str> = .None
+    /// They wait for its turn to end, not for its work to land.
+    pub turn: bool
+    /// The spent allowance `at` waits out, where that is what they were booked for: its provider, and the account named.
+    pub reopen_provider: Option<str> = .None
+    pub reopen_account: Option<str> = .None
+    /// A Continue booked as the moment the turn a spent allowance holds goes again: said where that turn is (the strip over
+    /// the box) and not at the foot.
+    pub appointed: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct WaitingMessage {
+    pub id: str
+    pub text: str
+    /// Workspace paths.
+    pub files: Vec<str>
+    pub from: WaitingFrom
+    /// It carries the agent on from where its last turn stopped, rather than saying anything.
+    pub continues: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum WaitingFrom {
+    Person
+    Sandbox
+    Agent
+}
+
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
 pub struct WayOut {
     /// The conversation's own copy of the workspace will not come up: another model would fail the same way.
     pub workspace: bool
     pub repeats: u32
+    /// The runner it is on, which cannot take its turns: moved here with its work, it goes on.
+    pub runner: Option<str> = .None
 }
 
 /// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
@@ -206,6 +411,8 @@ pub struct MessageActions {
     pub keep: u32
     /// How many messages a rewind to the cut drops.
     pub drops: u32
+    /// The conversations cut here already.
+    pub forks: Vec<MadeFork>
     /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
     pub speech: Option<str> = .None
     /// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.

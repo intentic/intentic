@@ -6,9 +6,11 @@ import { here, linkOf, page, type RouteRead } from "./links";
 /** The phone's chat surface for a conversation: the agent's page, since a conversation is its own screen there. */
 export const mobileChatPath = (conversationId: string, route?: RouteRead): string => here(page.agent(conversationId), route);
 
-/** The query key naming which of an agent's two phone pages its route opens on, and the one value it reads. */
+/** The query key naming which of an agent's two phone pages its route opens on, and the values it reads: its changes, or
+ *  in the Android app the chat as this page draws it, for what the app's own conversation cannot (`WHOLE_VIEW`). */
 export const AGENT_VIEW = `view`;
 export const CHANGES_VIEW = `changes`;
+export const WHOLE_VIEW = `whole`;
 
 /** One page an agent showed in its conversation, full screen (ChatPageScreen), by the page's own id. */
 export const agentPagePath = (conversationId: string, pageId: string): string => here(page.agentPage(conversationId, pageId));

@@ -99,9 +99,14 @@ class AskDeckTest {
         override fun clearNotes() = Unit
         override fun showInChat(index: Int) = Unit
         override fun land() = Unit
+        override fun requestLand() = Unit
         override fun review() = Unit
         override fun onTop(ask: AskCard?) = Unit
         override fun writeAnswer() = Unit
+        override fun sendBox() = false
+        override fun openWeb(route: String) = Unit
+        override val owns = true
+        override fun waitsUntil(): String? = null
         override val agent = "a1"
         override fun openAsk(ask: AskElsewhere) = Unit
     }

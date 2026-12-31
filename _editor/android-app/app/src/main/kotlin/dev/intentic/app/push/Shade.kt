@@ -266,7 +266,7 @@ class Shade(private val context: Context) {
     private fun opening(notice: Notice, review: Boolean, code: Int = notice.key.hashCode()): PendingIntent {
         val agent = notice.agent
         val link = when {
-            agent == null -> null
+            agent == null || notice.page != null -> null
             review -> "${BuildConfig.WEB_URL}/agents/${Uri.encode(agent)}?view=changes&sandbox=${Uri.encode(notice.sandbox)}"
             else -> "${BuildConfig.WEB_URL}/agents/${Uri.encode(agent)}?sandbox=${Uri.encode(notice.sandbox)}"
         }

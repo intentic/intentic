@@ -146,8 +146,14 @@ pub(super) struct Answered {
     pub set_aside: AgentSetAsideLeftOpen,
 }
 
-/// `None` where none of `answers` is to anything still left.
-pub(super) fn answered(agent: &str, left: &LeftOver, answers: &[LeftAnswer]) -> Option<Answered> {
+/// `None` where none of `answers` is to anything still left. `note`: words of the reader's own sent along, which the
+/// answers go before.
+pub(super) fn answered(
+    agent: &str,
+    left: &LeftOver,
+    answers: &[LeftAnswer],
+    note: Option<&str>,
+) -> Option<Answered> {
     let given: Vec<Given> = left
         .items
         .iter()
@@ -181,23 +187,27 @@ pub(super) fn answered(agent: &str, left: &LeftOver, answers: &[LeftAnswer]) -> 
         set_aside.answers.insert(one.item.id.clone(), answer);
     }
     Some(Answered {
-        message: message(&given),
+        message: message(&given, note),
         set_aside,
     })
 }
 
 /// Each question with its answer under it, one still unanswered said to be, so the agent can ask again; then the offers
 /// to take up and the ones not to. An offer left alone is not named. `None` where every answer settles by itself.
-fn message(given: &[Given]) -> Option<String> {
-    if !given
-        .iter()
-        .any(|one| one.is_answered() && !one.is_settled())
-    {
-        return None;
+///
+/// Before a `note` a no or a done is what the note is about, so only skips are left unsaid; and a question with no answer
+/// goes unnamed, since the note may well be its answer.
+fn message(given: &[Given], note: Option<&str>) -> Option<String> {
+    let unsaid = |one: &Given| match note {
+        Some(_) => one.is_skipped(),
+        None => one.is_settled(),
+    };
+    if !given.iter().any(|one| one.is_answered() && !unsaid(one)) {
+        return note.map(str::to_owned);
     }
     let mut parts: Vec<String> = given
         .iter()
-        .filter(|one| !one.is_offer())
+        .filter(|one| !one.is_offer() && (one.is_answered() || note.is_none()))
         .map(|one| format!("{}\n→ {}", one.item.text, said(one)))
         .collect();
     for (skipped, whole) in [
@@ -216,6 +226,7 @@ fn message(given: &[Given]) -> Option<String> {
             parts.push(word(whole, None, &[("items", Arg::S(&lines.join("\n")))]));
         }
     }
+    parts.extend(note.filter(|note| !note.is_empty()).map(str::to_owned));
     Some(parts.join("\n\n"))
 }
 
@@ -344,7 +355,7 @@ mod tests {
             answer("docs", Some(LeftPick::Do), ""),
             answer("tests", Some(LeftPick::Skip), ""),
         ];
-        let said = answered("a", &left, &answers).unwrap();
+        let said = answered("a", &left, &answers, None).unwrap();
         assert_eq!(
             said.message.as_deref(),
             Some(
@@ -367,12 +378,39 @@ mod tests {
             answer("merge", Some(LeftPick::Skip), ""),
             answer("tests", Some(LeftPick::Skip), ""),
         ];
-        let said = answered("a", &left, &answers).unwrap();
+        let said = answered("a", &left, &answers, None).unwrap();
         assert_eq!(said.message, None);
         assert_eq!(said.set_aside.items, ["merge", "tests"]);
         // An answer to nothing that is left is none.
-        assert!(answered("a", &left, &[answer("gone", Some(LeftPick::Yes), "")]).is_none());
-        assert!(answered("a", &left, &[answer("merge", None, "  ")]).is_none());
+        assert!(answered("a", &left, &[answer("gone", Some(LeftPick::Yes), "")], None).is_none());
+        assert!(answered("a", &left, &[answer("merge", None, "  ")], None).is_none());
+    }
+
+    #[test]
+    fn words_of_the_readers_own_go_after_the_answers_already_given() {
+        let left = left_over(&asked(), &[], true).unwrap();
+        let sent = |answers: &[LeftAnswer], note: &str| {
+            answered("a", &left, answers, Some(note)).unwrap().message
+        };
+        // What has no answer yet goes unnamed: the words may be it.
+        let answers = [
+            answer("merge", Some(LeftPick::Yes), ""),
+            answer("docs", Some(LeftPick::Do), ""),
+        ];
+        assert_eq!(
+            sent(&answers, "But keep the old logo.").as_deref(),
+            Some(
+                "Merge it now?\n→ Yes.\n\nDo this too:\n- Write the docs\n\nBut keep the old logo."
+            )
+        );
+        // Files alone go under the answers with no words.
+        assert_eq!(
+            sent(&answers[..1], "").as_deref(),
+            Some("Merge it now?\n→ Yes.")
+        );
+        // What is only turned down is still left unsaid.
+        let skipped = [answer("merge", Some(LeftPick::Skip), "")];
+        assert_eq!(sent(&skipped, "Later.").as_deref(), Some("Later."));
     }
 
     #[test]
@@ -383,7 +421,7 @@ mod tests {
         );
         let left = left_over(&asked, &[], true).unwrap();
         in_locale("pl", || {
-            let said = answered("a", &left, &[answer("m", Some(LeftPick::Yes), "")]).unwrap();
+            let said = answered("a", &left, &[answer("m", Some(LeftPick::Yes), "")], None).unwrap();
             assert_eq!(said.message.as_deref(), Some("Scalić teraz?\n→ Tak."));
         });
     }
@@ -465,7 +503,10 @@ mod tests {
             with_reference(&answers[1], "<B>"),
         ];
         assert_eq!(
-            answered("a", &left, &sent).unwrap().message.as_deref(),
+            answered("a", &left, &sent, None)
+                .unwrap()
+                .message
+                .as_deref(),
             Some(
                 "Give the database password\n→ <A>\n\nDo this too:\n- Rotate the key → In staging: <B>"
             )

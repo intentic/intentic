@@ -1,10 +1,23 @@
-import type { TranscriptRow } from "../transcript.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { packageRoot } from "@intentic/constants/node";
+import type { TranscriptJobNews, TranscriptRow } from "../transcript.js";
 import { asJobNews, jobNewsOf, jobNewsPrompt } from "./job-news.js";
 
 const job = { job: "a982c301-e2a1-4c52", label: "Start building the kernel", elapsed: "3m" };
 const printed = (lines: readonly string[], skipped = 0) => ({ lines, skipped, file: "/tmp/run/out" });
 
+const GOLDEN = JSON.parse(readFileSync(join(packageRoot(import.meta.url), "golden", "job-news.json"), "utf8")) as {
+    cases: { prompt: string; news: TranscriptJobNews | null }[];
+};
+
 describe("a background job's news", () => {
+    it("reads what the phone's reader is held to", () => {
+        for (const { prompt, news } of GOLDEN.cases) {
+            expect(jobNewsOf(prompt) ?? null).toEqual(news);
+        }
+    });
+
     // Composer and parser must stay one piece of knowledge.
     it("reads back the job, how long it had run and what it printed", () => {
         const prompt = jobNewsPrompt({ ...job, printed: printed(["app", "", "  linux-7.3.11"], 57), waiting: "npx create-thing" });

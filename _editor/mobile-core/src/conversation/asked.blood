@@ -1,0 +1,257 @@
+/// What a card says of itself past its title, as the web's card of its kind composes it (`transcript/cards/*.vue`): what a yes covers, why
+/// to be careful, what it would change, and what its answers are called. The transcript's card (`cards.blood`) draws the same facts.
+namespace mobile.conversation
+
+/// The card's title as the transcript draws it, as plain text.
+pub fn title_of(kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) -> str {
+    let b: mobile.render.Builder = mobile.render.Builder.new(locale)
+    title(mut b, kind, held)
+    trimmed(b.finish().text).to_owned()
+}
+
+/// Fills in what `ask`, made of the card `held` in `row`, says past its title and its words.
+pub fn fill_ask(mut ask: mobile.bridge.AskCard, row: mobile.wire.TranscriptRow, kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) needs { mobile.syntax.Colours } {
+    ask.facts = facts_of(kind, held, locale)
+    ask.caution = caution_of(kind, held, locale)
+    if kind == .CardOffer && within(held, "offer", "rail") == "link" { ask.facts.push(line_of(worded(mobile.words.WALLET_PURCHASE_LINK_ASKS, locale))) }
+    if kind == .Permission {
+        ask.change = change_of(row, held)
+        ask.repoints = within(held, "child", "move") == "spawn"
+    }
+    if held.payload.get_view("document") is .Some(shown) { ask.document = document_of(shown, locale) }
+    match kind {
+        .Permission => if child_move(held) is .Some(move_) { ask.accept = .Some(worded(move_.allow, locale)) }
+        .CapabilityOffer => {
+            ask.accept = .Some(mobile.render.said(locale, mobile.words.CHAT_CHAT_MESSAGE_VIEW_CONNECT, .None) { b, name => b.push(within(held, "offer", name)) })
+            ask.refuse = .Some(worded(mobile.words.CHAT_CHAT_MESSAGE_VIEW_NOT_NOW, locale))
+            ask.opens = .Some(setup_at(held))
+        }
+        .PaymentOffer => {
+            ask.accept = .Some(mobile.render.said(locale, mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAY2, .None) { b, name => b.push(within(held, "offer", name)) })
+            ask.refuse = .Some(worded(mobile.words.CHAT_CHAT_MESSAGE_VIEW_SKIP_FREE, locale))
+        }
+        .CardOffer => {
+            let amount: str = money(held)
+            ask.accept = .Some(mobile.render.said(locale, mobile.words.CHAT_CARD_OFFER_APPROVE, .None) { b, _name => b.push(amount) })
+            ask.refuse = .Some(worded(mobile.words.CHAT_CARD_OFFER_SKIP, locale))
+        }
+        .CredentialOffer => {
+            ask.accept = .Some(worded(mobile.words.CHAT_CHAT_MESSAGE_VIEW_RELEASE, locale))
+            ask.refuse = .Some(worded(mobile.words.UI_ACTION_SKIP, locale))
+        }
+        .BrowserHelp => ask.opens = .Some("/browsers/${mobile.wire.encode(held.text("session") ?? "")}")
+        _ => {}
+    }
+}
+
+/// The web's page where the connection an offer names is set up.
+fn setup_at(held: mobile.wire.Card) -> str { "/connections/${mobile.wire.encode(within(held, "offer", "entry"))}" }
+
+/// What a card's own words say under its title: what it buys and the agent's case for it, where a secret goes, what the agent needs a
+/// person to do. Markdown, and nothing for a card whose facts are all it says.
+pub fn case_of(kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) -> str {
+    let parts: Vec<str> = []
+    match kind {
+        .CredentialOffer => parts.push(worded(lane(within(held, "offer", "lane"), within(held, "offer", "kind")), locale))
+        .BrowserHelp | .TerminalHelp => parts.push((held.text("message") ?? "").to_owned())
+        .Other => if other_words(held) is .Some(text) { parts.push(text.clone()) }
+        _ => {}
+    }
+    if kind == .CapabilityOffer || kind == .PaymentOffer || kind == .CardOffer || kind == .CredentialOffer {
+        for name in ["description", "why"] { parts.push(within(held, "offer", name).to_owned()) }
+    }
+    parts.retain { part => has_words(part) }
+    std.text.join(parts, "\n\n")
+}
+
+/// The fields a card of a kind this build does not know may be titled by, and say itself in: its own, else those of what it holds.
+priv const TITLES: [str; 5] = ["title", "name", "subject", "question", "displayName"]
+priv const WORDS: [str; 7] = ["text", "message", "description", "explain", "detail", "why", "reason"]
+
+/// The title of a card of a kind this build does not know; empty for one that has none.
+fn other_title(held: mobile.wire.Card) -> str { first_words(held, TITLES) }
+
+/// What it says besides its title.
+fn other_words(held: mobile.wire.Card) -> Option<str> {
+    let words: str = first_words(held, WORDS)
+    if words.len() > 0 && words != other_title(held) { .Some(words) } else { .None }
+}
+
+priv fn first_words(held: mobile.wire.Card, fields: [str]) -> str {
+    for field in fields { if held.text(field) is .Some(text) && has_words(text) { return trimmed(text).to_owned() } }
+    for (_, value) in held.payload.entries_cloned() {
+        for field in fields { if mobile.wire.text_in(value, field) is .Some(text) && has_words(text) { return trimmed(text).to_owned() } }
+    }
+    ""
+}
+
+/// What a yes to the card covers, or what it is asked about: where the money goes, who may release a secret, where a command runs, what
+/// a subagent runs on.
+fn facts_of(kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) -> Vec<mobile.bridge.AskFact> needs { mobile.syntax.Colours } {
+    let facts: Vec<mobile.bridge.AskFact> = []
+    match kind {
+        .Permission => {
+            if held.payload.get_view("child") is .Some(child) { run_facts(mut facts, child, locale) }
+            if held.payload.get_view("program") is .Some(program) { place_facts(mut facts, program, locale) }
+        }
+        .PaymentOffer => {
+            code_fact(mut facts, .Some(mobile.words.CHAT_CARD_FACTS_ENDPOINT), within(held, "offer", "url"), locale)
+            code_fact(mut facts, .Some(mobile.words.CHAT_CARD_FACTS_PAYS_TO), within(held, "offer", "payTo"), locale)
+            ask_fact(mut facts, mobile.words.CHAT_CARD_FACTS_SPENT_TODAY, mobile.render.said(locale, mobile.words.CHAT_CARD_FACTS_SPENT_OF, .None) { b, name =>
+                b.push(within(held, "offer", if name == "cap" { "dailyCapUsd" } else { "spentTodayUsd" }))
+            }, locale)
+        }
+        .CardOffer => {
+            code_fact(mut facts, .Some(mobile.words.WALLET_PURCHASE_MERCHANT), within(held, "offer", "merchantHost"), locale)
+            code_fact(mut facts, .Some(mobile.words.WALLET_PURCHASE_PAGE), within(held, "offer", "merchantUrl"), locale)
+            let limit: str = "${within(held, "offer", "limit")} ${std.text.upper(within(held, "offer", "currency"))}"
+            ask_fact(mut facts, mobile.words.WALLET_PURCHASE_LIMIT, mobile.render.said(locale, mobile.words.WALLET_PURCHASE_LIMIT_VALUE, .None) { b, _name => b.push(limit) }, locale)
+            ask_fact(mut facts, mobile.words.WALLET_PURCHASE_CARD, worded(if within(held, "offer", "rail") == "link" {
+                mobile.words.WALLET_PURCHASE_RAIL_LINK
+            } else {
+                mobile.words.WALLET_PURCHASE_RAIL_ISSUING
+            }, locale), locale)
+        }
+        .CredentialOffer => {
+            code_fact(mut facts, .None, within(held, "offer", "detail"), locale)
+            let named: Vec<str> = []
+            let approvers: Option<view std.json.Value> = if held.payload.get_view("offer") is .Some(offer) { items_in(offer, "approvers") } else { .None }
+            for i in 0..count_of(approvers) { if item_of(approvers, i) is .Some(.Str { value }) { named.push(value.clone()) } }
+            ask_fact(mut facts, mobile.words.CHAT_CARD_FACTS_APPROVERS, std.text.join(named, ", "), locale)
+            ask_fact(mut facts, mobile.words.CHAT_CARD_FACTS_COVERS, worded(if within(held, "offer", "scope") == "conversation" {
+                mobile.words.CHAT_CARD_FACTS_COVERS_CONVERSATION
+            } else {
+                mobile.words.CHAT_CARD_FACTS_COVERS_ONE_USE
+            }, locale), locale)
+        }
+        _ => {}
+    }
+    facts
+}
+
+/// A subagent the request would start, message or answer: its model, how hard it thinks, whose allowance pays and which machine it
+/// runs on, and the words it would be told.
+priv fn run_facts(mut facts: Vec<mobile.bridge.AskFact>, child: std.json.Value, locale: mobile.words.Locale) needs { mobile.syntax.Colours } {
+    let run: Vec<str> = [field_text(child, "model"), field_text(child, "effort")]
+    if mobile.wire.flag_in(child, "fast") { run.push(worded(mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_FAST, locale)) }
+    let account: str = field_text(child, "account")
+    if account.len() > 0 { run.push(mobile.render.said(locale, mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ACCOUNT, .None) { b, _name => b.push(account) }) }
+    let on: str = field_text(child, "on")
+    if on == "here" {
+        run.push(worded(mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ON_HERE, locale))
+    } else if on.len() > 0 {
+        run.push(mobile.render.said(locale, mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ON_RUNNER, .None) { b, _name => b.push(on) })
+    }
+    run.retain { part => part.len() > 0 }
+    let move_: Move = Move.of(field_text(child, "move"))
+    // Titled by its task, what is asked about it is said here.
+    if has_words(field_text(child, "task")) { facts.push(line_of(worded(move_.kind, locale))) }
+    ask_fact(mut facts, mobile.words.SHARED_MODEL, std.text.join(run, " · "), locale)
+    ask_fact(mut facts, move_.words, mobile.render.markdown(field_text(child, "message"), locale).text.replace(".\t", ". ").replace("\t", "  "), locale)
+}
+
+priv fn field_text(value: std.json.Value, name: str) -> str { (mobile.wire.text_in(value, name) ?? "").to_owned() }
+
+/// What a held call would do with a subagent, as the web's card words it (`ChatPermissionCard.vue` MOVES).
+struct Move {
+    title: mobile.words.Word
+    kind: mobile.words.Word
+    allow: mobile.words.Word
+    /// What the words it would be told are called.
+    words: mobile.words.Word
+}
+
+priv fn Move.of(move_: str) -> Move {
+    match move_ {
+        "send" => Move {
+            title: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SEND_TITLE
+            kind: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SEND_KIND
+            allow: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SEND
+            words: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_MESSAGE
+        },
+        "answer" => Move {
+            title: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ANSWER_TITLE
+            kind: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ANSWER_KIND
+            allow: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ANSWER
+            words: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_ANSWERS
+        },
+        _ => Move {
+            title: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SPAWN_TITLE
+            kind: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SPAWN_KIND
+            allow: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_SPAWN
+            words: mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_PROMPT
+        },
+    }
+}
+
+/// The move a permission is about; `None` for one about anything but a subagent.
+fn child_move(held: mobile.wire.Card) -> Option<Move> {
+    if held.payload.get_view("child") is .None { return .None }
+    .Some(Move.of(within(held, "child", "move")))
+}
+
+/// Where a held command would run, where its call named that (`CommandPlace.vue`).
+priv fn place_facts(mut facts: Vec<mobile.bridge.AskFact>, program: std.json.Value, locale: mobile.words.Locale) {
+    let named: view str = mobile.wire.text_in(program, "in") ?? ""
+    if named == "wsl" {
+        facts.push(line_of(worded(mobile.words.NEEDS_QUEUED_IN_WSL_DEFAULT, locale)))
+    } else if named == "windows" {
+        facts.push(line_of(worded(mobile.words.NEEDS_QUEUED_IN_WINDOWS, locale)))
+    } else if named.len() > 4 && named.starts_with("wsl:") {
+        facts.push(line_of(mobile.render.said(locale, mobile.words.NEEDS_QUEUED_IN_WSL, .None) { b, _name => b.push(named[4..]) }))
+    } else if named.len() > 0 {
+        facts.push(line_of(mobile.render.said(locale, mobile.words.NEEDS_QUEUED_IN_NAMED, .None) { b, _name => b.push(named) }))
+    }
+    code_fact(mut facts, .Some(mobile.words.NEEDS_QUEUED_IN_FOLDER), field_text(program, "cwd"), locale)
+}
+
+/// Outside content in the turn, where that is why a subagent's start is asked about; the rest of why is worded for the agent.
+fn caution_of(kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) -> Option<str> {
+    if kind != .Permission || held.payload.get_view("child") is .None { return .None }
+    let outside: view str = trimmed(held.text("outside") ?? "")
+    if outside.len() == 0 { return .None }
+    .Some("${worded(mobile.words.CHAT_CHAT_CHILD_AGENT_ASK_OUTSIDE, locale)} $outside.")
+}
+
+/// What the edit a permission holds would change, off the step it is about: asked before it is made, so a yes is to the change rather
+/// than to a file's name.
+priv fn change_of(row: mobile.wire.TranscriptRow, held: mobile.wire.Card) -> Option<str> {
+    let .Some(call) = held.text("call") else { return .None }
+    let b: mobile.render.Builder = mobile.render.Builder.new(.En)
+    for tool in row.tools ?? [] {
+        if tool.id != call { continue }
+        for piece in tool.content ?? [] {
+            if piece is .Diff { old_text, new_text, .. } { changes(mut b, diff_lines(old_text ?? "", new_text)) }
+        }
+    }
+    let text: str = b.finish().text
+    if has_words(text) { .Some(text) } else { .None }
+}
+
+priv fn document_of(shown: std.json.Value, locale: mobile.words.Locale) -> Option<mobile.bridge.AskDocument> needs { mobile.syntax.Colours } {
+    let written: view str = mobile.wire.text_in(shown, "markdown") ?? ""
+    if !has_words(written) { return .None }
+    let (_, body) = plan_parts(written)
+    let text: str = mobile.render.markdown(body, locale).text.replace(".\t", ". ").replace("\t", "  ")
+    .Some(mobile.bridge.AskDocument {
+        title: (mobile.wire.text_in(shown, "title") ?? "").to_owned()
+        text: if mobile.wire.flag_in(shown, "truncated") { "${trimmed_end(text)}\n…" } else { trimmed(text).to_owned() }
+    })
+}
+
+/// The amount a card purchase is for: "23.40 EUR".
+fn money(held: mobile.wire.Card) -> str { "${within(held, "offer", "amount")} ${std.text.upper(within(held, "offer", "currency"))}" }
+
+priv fn ask_fact(mut facts: Vec<mobile.bridge.AskFact>, label: mobile.words.Word, value: str, locale: mobile.words.Locale) {
+    if has_words(value) { facts.push(mobile.bridge.AskFact { label: .Some(worded(label, locale)), value: trimmed(value).to_owned(), code: false }) }
+}
+
+priv fn code_fact(mut facts: Vec<mobile.bridge.AskFact>, label: Option<mobile.words.Word>, value: str, locale: mobile.words.Locale) {
+    if !has_words(value) { return }
+    facts.push(mobile.bridge.AskFact { label: match label { .Some(label) => .Some(worded(label, locale)), .None => .None }, value: trimmed(value).to_owned(), code: true })
+}
+
+/// A fact that is a sentence by itself.
+priv fn line_of(value: str) -> mobile.bridge.AskFact { mobile.bridge.AskFact { value: value.clone(), code: false } }
+
+fn worded(word: mobile.words.Word, locale: mobile.words.Locale) -> str { mobile.render.said(locale, word, .None) { _b, _name => () } }

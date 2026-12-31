@@ -1,0 +1,175 @@
+{
+    "about": "What a turn hands a person to open, as the web reads it (deliverables.ts, shots.ts, useNotes.ts). Each case's rows are one turn; the web's deliverables.phone.test.ts and both cores' tests hold themselves to the lists.",
+    "notes": ["docs/notes"],
+    "cases": [
+        {
+            "name": "what edits and commands wrote, a delegation's own included, where each was last written",
+            "rows": [
+                { "role": "user", "text": "make the board pack" },
+                {
+                    "role": "assistant",
+                    "text": "On it.",
+                    "tools": [
+                        { "id": "a", "name": "Bash", "category": "execute", "status": "completed", "target": "python build.py", "locations": [{ "path": "deck.pptx" }] },
+                        { "id": "b", "name": "Write", "category": "edit", "status": "completed", "content": [{ "type": "diff", "path": "./site/index.html", "newText": "<p>" }] },
+                        {
+                            "id": "c",
+                            "name": "Agent",
+                            "category": "other",
+                            "status": "completed",
+                            "children": [{ "id": "d", "name": "Bash", "category": "execute", "status": "failed", "target": "x", "locations": [{ "path": "out/figures.xlsx" }] }]
+                        }
+                    ]
+                },
+                {
+                    "role": "assistant",
+                    "text": "Done.",
+                    "tools": [{ "id": "e", "name": "Bash", "category": "execute", "status": "completed", "target": "python build.py", "locations": [{ "path": "deck.pptx" }] }]
+                }
+            ],
+            "documents": ["site/index.html", "out/figures.xlsx", "deck.pptx"],
+            "markdown": [],
+            "pictures": []
+        },
+        {
+            "name": "not what failed, was read, was deleted since, lies outside, or is source",
+            "rows": [
+                { "role": "user", "text": "tidy up" },
+                {
+                    "role": "assistant",
+                    "text": "Tidied.",
+                    "tools": [
+                        { "id": "a", "name": "Write", "category": "edit", "status": "failed", "locations": [{ "path": "draft.docx" }] },
+                        { "id": "b", "name": "Read", "category": "read", "status": "completed", "locations": [{ "path": "brief.pdf" }] },
+                        { "id": "c", "name": "Bash", "category": "execute", "status": "completed", "target": "x", "locations": [{ "path": "old.pdf" }, { "path": "build.py" }, { "path": "/tmp/scratch.pdf" }, { "path": "data.csv" }] },
+                        { "id": "d", "name": "Bash", "category": "execute", "status": "in_progress", "target": "x", "locations": [{ "path": "later.pdf" }] },
+                        { "id": "e", "name": "Write", "category": "edit", "status": "completed", "locations": [{ "path": "docs/notes/gone.md" }] },
+                        { "id": "f", "name": "Delete", "category": "delete", "status": "completed", "locations": [{ "path": "old.pdf" }, { "path": "docs/notes/gone.md" }] }
+                    ]
+                }
+            ],
+            "documents": [],
+            "markdown": [],
+            "pictures": []
+        },
+        {
+            "name": "what a turn left in the artifacts folder, whichever call wrote it, and none the sandbox filed there",
+            "rows": [
+                { "role": "user", "text": "measure it" },
+                {
+                    "role": "assistant",
+                    "text": "Measured.",
+                    "tools": [
+                        { "id": "a", "name": "Write", "category": "edit", "status": "completed", "locations": [{ "path": "/work/.intentic/records/artifacts/speed/report.md" }] }
+                    ],
+                    "made": [
+                        ".intentic/records/artifacts/speed/report.md",
+                        ".intentic/records/artifacts/speed/runs.csv",
+                        ".intentic/records/artifacts/speed/walk.webm",
+                        ".intentic/records/artifacts/speed/run.log",
+                        ".intentic/records/artifacts/speed/chart.png",
+                        ".intentic/records/artifacts/browser/trace.zip",
+                        ".intentic/records/artifacts/speed/index.html"
+                    ]
+                }
+            ],
+            "documents": [
+                ".intentic/records/artifacts/speed/report.md",
+                ".intentic/records/artifacts/speed/runs.csv",
+                ".intentic/records/artifacts/speed/walk.webm",
+                ".intentic/records/artifacts/speed/index.html"
+            ],
+            "markdown": [".intentic/records/artifacts/speed/report.md"],
+            "pictures": [".intentic/records/artifacts/speed/chart.png"]
+        },
+        {
+            "name": "no page the answer shows drawn, until it is written again",
+            "rows": [
+                { "role": "user", "text": "show me" },
+                {
+                    "role": "assistant",
+                    "text": "",
+                    "tools": [{ "id": "a", "name": "Write", "category": "edit", "status": "completed", "content": [{ "type": "diff", "path": "a.html", "newText": "a" }, { "type": "diff", "path": "b.html", "newText": "b" }] }]
+                },
+                { "role": "assistant", "text": "", "page": { "id": "p1", "title": "A", "source": "./a.html" } },
+                { "role": "assistant", "text": "", "page": { "id": "p2", "title": "B", "source": "b.html" }, "made": ["b.html"] },
+                {
+                    "role": "assistant",
+                    "text": "And b.html again.",
+                    "tools": [{ "id": "b", "name": "Edit", "category": "edit", "status": "completed", "content": [{ "type": "diff", "path": "b.html", "oldText": "b", "newText": "c" }] }]
+                }
+            ],
+            "documents": ["b.html"],
+            "markdown": [],
+            "pictures": []
+        },
+        {
+            "name": "the project's own pages only where the turn made them or its last words name them",
+            "rows": [
+                { "role": "user", "text": "build it" },
+                {
+                    "role": "assistant",
+                    "text": "The build is in web/index.html and results.html.",
+                    "tools": [
+                        {
+                            "id": "a",
+                            "name": "Bash",
+                            "category": "execute",
+                            "status": "completed",
+                            "target": "pnpm build",
+                            "locations": [{ "path": "web/index.html" }, { "path": "docs/index.html" }, { "path": "out/results.html" }]
+                        },
+                        { "id": "b", "name": "Write", "category": "edit", "status": "completed", "content": [{ "type": "diff", "path": "new/page.html", "newText": "<p>" }] }
+                    ]
+                }
+            ],
+            "documents": ["web/index.html", "out/results.html", "new/page.html"],
+            "markdown": [],
+            "pictures": []
+        },
+        {
+            "name": "the pictures its calls showed, each once where it was last shown, and no attachment read back",
+            "rows": [
+                { "role": "user", "text": "like this", "attachments": [".intentic/records/artifacts/attachments/u1/wanted.png"] },
+                {
+                    "role": "assistant",
+                    "text": "Looks right.",
+                    "tools": [
+                        { "id": "a", "name": "Read", "category": "read", "status": "completed", "content": [{ "type": "image", "path": ".intentic/records/artifacts/attachments/u1/wanted.png" }] },
+                        {
+                            "id": "b",
+                            "name": "Read",
+                            "category": "read",
+                            "status": "completed",
+                            "locations": [{ "path": ".intentic/records/artifacts/look/light.png" }],
+                            "content": [{ "type": "image", "path": ".intentic/records/artifacts/shown/c/1/light.png" }]
+                        },
+                        { "id": "c", "name": "Read", "category": "read", "status": "completed", "content": [{ "type": "image", "path": "shots/dark.png" }] },
+                        { "id": "d", "name": "Read", "category": "read", "status": "completed", "content": [{ "type": "image", "path": ".intentic/records/artifacts/shown/c/1/light.png" }] }
+                    ],
+                    "made": [".intentic/records/artifacts/look/light.png", ".intentic/records/artifacts/look/wide.png"]
+                }
+            ],
+            "documents": [],
+            "markdown": [],
+            "pictures": ["shots/dark.png", ".intentic/records/artifacts/shown/c/1/light.png", ".intentic/records/artifacts/look/wide.png"]
+        },
+        {
+            "name": "the notes it wrote",
+            "rows": [
+                { "role": "user", "text": "write that down" },
+                {
+                    "role": "assistant",
+                    "text": "Noted.",
+                    "tools": [
+                        { "id": "a", "name": "Write", "category": "edit", "status": "completed", "locations": [{ "path": "README.md" }] },
+                        { "id": "b", "name": "Write", "category": "edit", "status": "completed", "locations": [{ "path": "docs/notes/list_that-follows.md" }] }
+                    ]
+                }
+            ],
+            "documents": [],
+            "markdown": ["README.md", "docs/notes/list_that-follows.md"],
+            "pictures": []
+        }
+    ]
+}

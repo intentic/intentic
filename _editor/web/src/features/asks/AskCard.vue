@@ -10,13 +10,12 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAccessRequests } from "../../client/sandbox/access/accessRequest";
 import MarkedText from "../../components/match/MarkedText.vue";
-import { here, page } from "../../lib/routes/links";
-import { accessReviewPath } from "../../models/sandbox/sandboxNav";
+import { here } from "../../lib/routes/links";
 import CardAsk from "../../parts/fleet/CardAsk.vue";
 import { navigation } from "../../workbench/navigation/navigation";
 import { useOperation } from "../../workbench/operations/operations";
 import type { CardFit } from "../agents/board/view/boardGrid";
-import type { BoardAsk } from "./boardAsks";
+import { askLink, type BoardAsk } from "./boardAsks";
 
 const props = withDefaults(
     defineProps<{
@@ -26,8 +25,10 @@ const props = withDefaults(
         // The board's search, while there is one: marked in what the card shows.
         query?: string;
         matchCase?: boolean;
+        // Alone on a page of its own (BoardCardScreen.vue), where it stands open.
+        alone?: boolean;
     }>(),
-    { fit: `full`, query: ``, matchCase: false },
+    { fit: `full`, query: ``, matchCase: false, alone: false },
 );
 
 const t = useT();
@@ -43,15 +44,16 @@ const goThere = (): void => {
         ask.entry.source.open(ask.ask.id);
         return;
     }
-    void navigation().push(
-        ask.source === `access` ? accessReviewPath(ask.request.email, ask.request.want) : here(page.sandboxSettings(`extensions`, { query: { ext: ask.extension.id } })),
-    );
+    const link = askLink(ask);
+    if (link !== undefined) {
+        void navigation().push(here(link));
+    }
 };
-const opened = ref(false);
+const opened = ref(props.alone);
 const reading = computed(() => opened.value && own.value !== undefined && whole.value);
 const open = (): void => {
     // A slim card has no room to read one in.
-    if (own.value === undefined || !whole.value) {
+    if (own.value === undefined || !whole.value || props.alone) {
         goThere();
         return;
     }

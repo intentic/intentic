@@ -3,6 +3,9 @@ package dev.intentic.app.web
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import dev.intentic.app.board.PageBoard
+import dev.intentic.app.board.PageBoards
+import dev.intentic.app.board.PageCard
 import dev.intentic.app.call.OnCall
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
@@ -10,6 +13,8 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.shell.PageShell
+import dev.intentic.app.shell.PageShells
 import dev.intentic.app.shell.Section
 import dev.intentic.app.shell.Sections
 import dev.intentic.app.shell.SignOut
@@ -73,6 +78,14 @@ sealed interface PageMessage {
     /** The places views add to [sandbox], the whole list each time, with what waits in each now. */
     data class Places(val sandbox: String, val sections: List<Section>) : PageMessage
 
+    /** What the board on [sandbox] holds beside its agents, the whole of it each time (`NativeBoardFeed.vue`). */
+    data class Board(val sandbox: String, val board: PageBoard) : PageMessage
+
+    /** The earlier chats on [sandbox] that hold the words the board's search asked for, as one card; null for none (`nativeEarlier.ts`). */
+    data class Earlier(val sandbox: String, val query: String, val card: PageCard?) : PageMessage
+    /** What the page's own frame says around [sandbox], the whole of it each time (`NativeShellFeed.vue`). */
+    data class Shell(val sandbox: String, val shell: PageShell) : PageMessage
+
     /** The page is in a call with [name], or it became a video one, or stopped being it (`nativeCall.ts`). */
     data class Call(val name: String, val video: Boolean) : PageMessage
 
@@ -105,6 +118,9 @@ sealed interface PageMessage {
                 "setLanguage" -> text("language")?.let(::SetLanguage)
                 "head" -> Head(text("title").orEmpty(), message.flag("own"))
                 "sections" -> text("sandbox")?.let { Places(it, Sections.read(message["sections"].toString())) }
+                "board" -> text("sandbox")?.let { Board(it, PageBoards.of(message)) }
+                "earlier" -> text("sandbox")?.let { Earlier(it, text("query").orEmpty(), PageBoards.card(message["card"])) }
+                "shell" -> text("sandbox")?.let { on -> message["shell"]?.let { Shell(on, PageShells.of(it)) } }
                 "call" -> Call(text("name").orEmpty(), message.flag("video"))
                 "callEnded" -> CallEnded
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
@@ -186,6 +202,12 @@ internal object Bridge {
             is PageMessage.SetLanguage -> WebHost.screen?.activity?.let { PhoneSettings.language(it, message.language) }
             is PageMessage.Head -> WebHost.headed(message.title, message.own)
             is PageMessage.Places -> Sections.heard(message.sandbox, message.sections)
+            is PageMessage.Board -> {
+                PageBoards.heard(message.sandbox, message.board)
+                PageBoards.go()
+            }
+            is PageMessage.Earlier -> PageBoards.found(message.sandbox, message.query, message.card)
+            is PageMessage.Shell -> PageShells.heard(message.sandbox, message.shell)
             is PageMessage.Call -> WebHost.app?.let { OnCall.began(it, message.name, message.video) }
             PageMessage.CallEnded -> OnCall.over()
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }

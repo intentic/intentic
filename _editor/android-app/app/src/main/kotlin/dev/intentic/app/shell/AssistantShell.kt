@@ -1,6 +1,7 @@
 package dev.intentic.app.shell
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -32,8 +33,9 @@ import dev.intentic.app.web.WebActivity
 /**
  * The app on a sandbox where the user's access is assistant only: one place, the conversation with their assistant, and
  * no board, tabs or sandbox tools, which the sandbox would refuse. It is the conversation every other agent has
- * ([ConversationScreen]) under a bar of its own ([AssistantBar]), whose menu leads to what else is theirs: their phone's
- * rules, their agent on this phone ([PhoneDoor]), the recovery keys it keeps, their account, and signing out. Back leaves the app.
+ * ([ConversationScreen]) under a bar of its own ([AssistantBar]), whose menu leads to what else is theirs: their Home,
+ * their phone's rules, their agent on this phone ([PhoneDoor]), the recovery keys it keeps, their account, and signing
+ * out. Back leaves the app.
  *
  * It also stands in, with nothing in it, for a guest whose sandbox has not yet said which access they have
  * (`Face.UNKNOWN`): a board that turns into a conversation, or the other way round, would be a screen of refusals first.
@@ -104,6 +106,11 @@ class AssistantShell(
                 SandboxPin.ask(activity, sandbox)
             }
         }
+        // Their Home as the web draws it, with what it asks for and its voice: not drawn here a second time.
+        snapshot.openSandbox?.takeIf { snapshot.assistant != null }?.let { sandbox ->
+            val home = activity.getString(R.string.home_title)
+            menu.row(home, R.drawable.glyph_comments) { WebActivity.open(activity, "$HOME/${Uri.encode(sandbox.id)}", home) }
+        }
         if (snapshot.assistant != null) {
             val yours = activity.getString(R.string.phone_rules_page_yours)
             menu.row(yours, R.drawable.glyph_mobile) { WebActivity.open(activity, WebActivity.onSandbox(PHONES, snapshot.open), yours) }
@@ -156,6 +163,7 @@ class AssistantShell(
     private companion object {
         const val CONVERSATION = "assistant"
         // The web's pages, by the addresses the app opens them at (`app-routes.ts` `page.phones()`, `page.account()`).
+        const val HOME = "/home"
         const val PHONES = "/phones"
         const val ACCOUNT = "/settings"
     }

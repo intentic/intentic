@@ -24,6 +24,9 @@ const NAMED = {
     need: `NeedsYou`,
     conflict: `LandConflict`,
 };
+// Coded as its provider's outage, and worded apart by the web's cards (agentStatus-failure.ts `endedOffline`), which the core
+// tells by a kind of its own.
+const OFFLINE = [`        FailureKind.Offline -> FailureLook(R.string.${resourceName(`agents.agentStatus.noInternet`)}, R.string.${resourceName(`chat.failure.offline`)})`];
 const pascal = (name) => `${name[0].toUpperCase()}${name.slice(1)}`;
 const string = (say) => (say === undefined ? `null` : `R.string.${resourceName(say())}`);
 const glyph = (name) => (name === undefined ? `null` : `R.drawable.glyph_${name.replaceAll(`-`, `_`)}`);
@@ -60,6 +63,7 @@ const kotlin = [
     `internal fun lookOf(kind: FailureKind): FailureLook =`,
     `    when (kind) {`,
     ...Object.entries(FAILURES).map(([kind, { word, line }]) => `        FailureKind.${pascal(kind)} -> FailureLook(${string(word)}, ${string(line)})`),
+    ...OFFLINE,
     `    }`,
     ``,
 ].join(`\n`);

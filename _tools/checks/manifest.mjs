@@ -386,6 +386,14 @@ export const CHECKS = [
         gate: "tidy",
         about: "the words, colours, glyphs and card looks the Android app carries are the web's, as its generators write them",
     },
+    {
+        id: "app-wire",
+        reads: /^_shared\/sandbox-contract\/contract\.lock\.json$|^_editor\/mobile-core\/(?:src\/wire\/|tests\/wire\/|wire-gaps\.json$)|^_editor\/android-app\/app\/src\/main\/kotlin\/|^_editor\/web\/src\/router\/nativeHandoff\.ts$/u,
+        file: "app-wire.mjs",
+        needs: "checkout",
+        gate: "tidy",
+        about: "every word, card and field the daemon says of an agent is read by the Android app too, or left out with a reason, and every call the app makes into the page is answered",
+    },
     { id: "agent-runs", file: "agent-runs.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a press that starts an agent says which model it runs on and lets it be another" },
     { id: "recipes", file: "recipe-tiers.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a kit recipe's variant is chosen by name, never by overriding its classes, and a selection is marked one way" },
     {

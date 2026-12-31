@@ -8,8 +8,8 @@
 
 use super::{Client, lines};
 use crate::bridge::{
-    AccountChoice, BranchChoice, CommandChoice, ModelChoice, ModelProvider, Outcome, RoleChoice,
-    RunnerChoice,
+    AccountChoice, BranchChoice, CommandChoice, LoopChoice, ModelChoice, ModelProvider, Outcome,
+    RoleChoice, RunnerChoice, StartPlace,
 };
 use crate::net::HttpError;
 use crate::session::SessionError;
@@ -18,11 +18,13 @@ use crate::wire::commands::{AgentCommand, AgentCommands, COMMANDS, commands_quer
 use crate::wire::git::{BRANCHES, CHANGES, GitBranches, GitChanges, GitRepos, REPOS, ROOT};
 use crate::wire::providers::{
     ACCOUNTS, Account, AccountList, AccountUsage, ENDPOINT_MODELS, ENDPOINT_PREFIX, EndpointKind,
-    Model, ModelBadge, Models, NATIVE_PROVIDERS, PROVIDER_MODELS, PROVIDERS, ReasoningMode,
-    RunnableProviders, WindowReading,
+    EndpointProvider, Model, ModelBadge, Models, NATIVE_PROVIDERS, PROVIDER_MODELS, PROVIDERS,
+    ReasoningMode, RunnableProviders, WindowReading,
 };
 use crate::wire::roles::{ACCESS_PROFILES, AccessProfiles, FilesCeiling, ROLES, Role, RolesList};
-use crate::wire::runners::{RUNNERS, Runner, RunnerParity, RunnersList};
+use crate::wire::runners::{
+    FLEET, FleetAdvice, RUNNERS, Runner, RunnerParity, RunnersList, SessionsPlacement, fleet_query,
+};
 use crate::wire::search::{FileSearch, QUERY_MAX, QUERY_MIN, SEARCH, SearchResult};
 use futures_util::future::join_all;
 use std::collections::{HashMap, HashSet};
@@ -118,6 +120,25 @@ impl Client {
         })
     }
 
+    /// The runners are read first: with none awake there is nowhere else to start, and nothing is measured for it.
+    pub(super) async fn start_elsewhere(
+        &self,
+        provider: &str,
+        harness: Option<&str>,
+    ) -> Result<Outcome, SessionError> {
+        let daemon = self.open_daemon().await?;
+        let listed = daemon.get::<RunnersList>(RUNNERS.path).await?;
+        if !listed.runners.iter().any(|runner| runner.online) {
+            return Ok(Outcome::StartElsewhere { place: None });
+        }
+        let advice = daemon
+            .get::<FleetAdvice>(&format!("{}{}", FLEET.path, fleet_query(provider, harness)))
+            .await?;
+        Ok(Outcome::StartElsewhere {
+            place: start_place(advice),
+        })
+    }
+
     pub(super) async fn roles(&self) -> Result<Outcome, SessionError> {
         let daemon = self.open_daemon().await?;
         let (roles, profiles) = tokio::join!(
@@ -198,14 +219,32 @@ struct Catalog {
     accounts: Option<AccountList>,
 }
 
-/// The vendor whose API key an endpoint `beside` a native sign-in is, by that sign-in (`key-providers.ts`):
-/// `(beside, vendor id, vendor name)`.
-const KEY_VENDORS: [(&str, &str, &str); 5] = [
+/// The vendor whose API key an endpoint is, by the card it is `beside` (`key-providers.ts`), a native sign-in's or, for a
+/// vendor with none, its own: `(beside, vendor id, vendor name)`.
+const KEY_VENDORS: [(&str, &str, &str); 7] = [
     ("claude", "anthropic", "Anthropic"),
     ("codex", "openai", "OpenAI"),
     ("gemini", "gemini", "Gemini"),
     ("grok", "xai", "xAI"),
     ("kimi", "moonshot", "Moonshot"),
+    ("deepseek", "deepseek", "DeepSeek"),
+    ("mistral", "mistral", "Mistral"),
+];
+
+/// The loops by name (`HARNESSES`); `vendor`, the provider's own program, goes by the provider's, or by the one here.
+const LOOPS: [(&str, &str); 5] = [
+    ("claude-code", "Claude Code"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+    ("pi", "Pi"),
+    ("muse", "Muse Code"),
+];
+
+/// The providers whose own program is one loop of several (`provider-specs.ts` `door`): the sign-in that serves it, and its
+/// name.
+const OWN_DOORS: [(&str, &str, &str); 2] = [
+    ("grok", "grok-build", "Grok Build"),
+    ("kimi", "kimi-cli", "Kimi CLI"),
 ];
 
 /// The effort tiers in their order, weakest first (`EFFORT_TIER_VALUES`).
@@ -232,21 +271,30 @@ fn model_providers(
         native.ladder = Some(ladder(id));
         native
     });
-    let endpoints = listing.endpoints.iter().map(|endpoint| {
+    // One whose model writes no text runs no chat.
+    let writes = |endpoint: &&EndpointProvider| {
+        endpoint
+            .produces
+            .as_ref()
+            .is_none_or(|kinds| kinds.iter().any(|kind| kind == "text"))
+    };
+    let endpoints = listing.endpoints.iter().filter(writes).map(|endpoint| {
         let mut keyed = provider(
             &endpoint.id,
             endpoint_label(listing, &endpoint.id),
             true,
             catalog(&endpoint.id),
         );
-        // A vendor's key wears and climbs as the sign-in it sits beside; any other endpoint is what it is.
-        let owner = endpoint
+        // A vendor's key wears that vendor's mark, and climbs as the sign-in it sits beside; any other endpoint is what it is.
+        let vendor = endpoint
             .beside
             .as_deref()
-            .filter(|beside| NATIVE_PROVIDERS.iter().any(|(native, _)| native == beside));
+            .filter(|beside| KEY_VENDORS.iter().any(|(card, ..)| card == beside));
+        let owner =
+            vendor.filter(|beside| NATIVE_PROVIDERS.iter().any(|(native, _)| native == beside));
         keyed.mark = Some(
-            match owner {
-                Some(native) => native,
+            match vendor {
+                Some(vendor) => vendor,
                 None if endpoint.kind == EndpointKind::LocalModel => "cpu",
                 None => "server",
             }
@@ -264,7 +312,65 @@ fn model_providers(
         installed.mark = Some("sparkles".to_owned());
         installed
     });
-    natives.chain(endpoints).chain(agents).collect()
+    let mut all: Vec<ModelProvider> = natives.chain(endpoints).chain(agents).collect();
+    for provider in &mut all {
+        let listed = listing.loops.get(&provider.id);
+        provider.loops = loops(provider, listed, catalog(&provider.id).accounts.as_ref());
+        // The switch is Claude's alone (`thinkingToggle`).
+        if provider.id != "claude" {
+            for model in &mut provider.models {
+                model.thinking = false;
+            }
+        }
+    }
+    all
+}
+
+/// The loops a provider runs on (`offeredLoops.ts`, `agent-catalog.ts` loopLabel): its default first, under the id every
+/// daemon takes for it, then the others this build can name. One with a sign-in of its own is a choice once somebody made it.
+fn loops(
+    provider: &ModelProvider,
+    listed: Option<&Vec<String>>,
+    accounts: Option<&AccountList>,
+) -> Vec<LoopChoice> {
+    let listed = listed.map(Vec::as_slice).unwrap_or_default();
+    let own = listed.first().map_or_else(
+        || match provider.id.as_str() {
+            "codex" => "codex",
+            "claude" => "claude-code",
+            _ => "vendor",
+        },
+        String::as_str,
+    );
+    let own_door = OWN_DOORS.iter().find(|(id, ..)| *id == provider.id);
+    let signed_in = |door: &str| {
+        accounts.is_none_or(|list| {
+            list.accounts
+                .iter()
+                .any(|account| account.variant.as_deref() == Some(door))
+        })
+    };
+    let choice = |id: &str, name: &str| LoopChoice {
+        id: id.to_owned(),
+        label: LOOPS
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, label)| (*label).to_owned())
+            .or_else(|| own_door.map(|(_, _, label)| (*label).to_owned()))
+            .unwrap_or_else(|| provider.label.clone()),
+        // Codex speaks to its own vendor; Claude Code serves others' models too, which refuse it.
+        fast: name == "codex" || (name == "claude-code" && provider.id == "claude"),
+    };
+    let others = listed.iter().skip(1).filter(|name| {
+        if name.as_str() == "vendor" {
+            own_door.is_none_or(|(_, door, _)| signed_in(door))
+        } else {
+            name.as_str() != own && LOOPS.iter().any(|(known, _)| known == name)
+        }
+    });
+    std::iter::once(choice("native", own))
+        .chain(others.map(|name| choice(name, name)))
+        .collect()
 }
 
 /// The tiers a sign-in's models climb where their row names none (`effortScale.ts` floorFor): every native one's to Extra
@@ -308,6 +414,7 @@ fn provider(id: &str, label: String, runnable: bool, read: &Catalog) -> ModelPro
         mark: None,
         ladder: None,
         beside: None,
+        loops: Vec::new(),
     }
 }
 
@@ -394,6 +501,7 @@ fn model_choices(models: &[Model]) -> Vec<ModelChoice> {
                 reasoning: badged(ModelBadge::Reasoning),
                 fast: badged(ModelBadge::Fast),
                 efforts: efforts(model),
+                thinking: model.always_thinks != Some(true),
             }
         })
         .collect()
@@ -487,7 +595,7 @@ fn label_covers_id(label: &str, id: &str) -> bool {
 
 /// A model id as it reads where no catalog names it (`model-label.ts`): `claude-opus-5-5` → "Claude Opus 5.5",
 /// `gpt-5-codex` → "GPT 5 Codex", a release stamp dropped.
-fn humanize_model_id(id: &str) -> String {
+pub(crate) fn humanize_model_id(id: &str) -> String {
     let id = strip_date_stamp(id);
     let mut words: Vec<String> = Vec::new();
     let mut previous_version = false;
@@ -576,6 +684,20 @@ fn binding_window(usage: &AccountUsage) -> Option<&WindowReading> {
 // Runners (web: features/chat/panel/ChatPlacementMenu.vue).
 
 /// A runner as the placement menu lists it: its name (`runnerTitle`) and its line under that.
+/// Where the sandbox would start a new conversation instead of here, unless its owner turned that off.
+fn start_place(advice: FleetAdvice) -> Option<StartPlace> {
+    let by_itself = match advice.mode {
+        SessionsPlacement::Suggest => false,
+        SessionsPlacement::Auto => true,
+        _ => return None,
+    };
+    advice.suggestion.map(|place| StartPlace {
+        runner: place.runner,
+        name: place.name,
+        by_itself,
+    })
+}
+
 fn runner_choice(runner: &Runner) -> RunnerChoice {
     let label = runner
         .label
@@ -746,9 +868,9 @@ const TERMINAL_ONLY: [&str; 4] = ["color", "focus", "heapdump", "workflow-launch
 
 /// The commands the editor answers itself, aliases included (`LOCAL_COMMANDS`): the agent's own of these names give
 /// way to them, since a chat's model, title and usage are the editor's to show and change.
-const LOCAL_NAMES: [&str; 18] = [
-    "help", "usage", "cost", "stats", "context", "model", "effort", "plan", "status", "todos",
-    "clear", "new", "reset", "rename", "copy", "stop", "config", "settings",
+const LOCAL_NAMES: [&str; 17] = [
+    "help", "usage", "cost", "stats", "context", "model", "effort", "status", "todos", "clear",
+    "new", "reset", "rename", "copy", "stop", "config", "settings",
 ];
 
 /// The agent's commands the web offers (`slashRows`): one somebody wrote (`builtin: false`) whatever it is called;
@@ -797,6 +919,84 @@ mod tests {
 
     fn model(id: &str, label: &str) -> Model {
         serde_json::from_value(json!({ "id": id, "label": label })).unwrap()
+    }
+
+    #[test]
+    fn says_which_loops_run_a_provider_and_which_switches_its_models_have() {
+        let looped = |loops: serde_json::Value, account: Option<&str>| {
+            let listing: RunnableProviders = serde_json::from_value(json!({
+                "native": ["claude", "codex", "grok"], "agents": [{ "id": "goose", "label": "Goose" }],
+                "endpoints": [], "loops": loops,
+            }))
+            .unwrap();
+            let models = Models {
+                models: vec![
+                    serde_json::from_value(
+                        json!({ "id": "claude-opus-5-6", "label": "Opus", "alwaysThinks": true }),
+                    )
+                    .unwrap(),
+                    model("claude-haiku-4-5", "Haiku"),
+                ],
+                default: String::new(),
+            };
+            let accounts = AccountList {
+                accounts: vec![
+                    serde_json::from_value(
+                        json!({ "id": "a", "label": "A", "connectedAt": 1, "variant": account }),
+                    )
+                    .unwrap(),
+                ],
+            };
+            let read = |accounts| Catalog {
+                models: Some(models.clone()),
+                accounts,
+            };
+            let catalogs = HashMap::from([
+                ("claude".to_owned(), read(None)),
+                ("codex".to_owned(), read(None)),
+                ("grok".to_owned(), read(Some(accounts))),
+            ]);
+            model_providers(&listing, &catalogs)
+        };
+        let said = |provider: &ModelProvider| {
+            let loops = provider.loops.iter();
+            loops
+                .map(|one| format!("{}|{}|{}", one.id, one.label, one.fast))
+                .collect::<Vec<_>>()
+        };
+        let all = json!({
+            "claude": ["claude-code"], "codex": ["codex", "claude-code", "from-later"],
+            "grok": ["opencode", "claude-code", "vendor"], "goose": ["vendor"],
+        });
+        let providers = looped(all.clone(), Some("grok-build"));
+        assert_eq!(said(&providers[0]), ["native|Claude Code|true"]);
+        assert_eq!(
+            said(&providers[1]),
+            ["native|Codex|true", "claude-code|Claude Code|false"]
+        );
+        assert_eq!(
+            said(&providers[2]),
+            [
+                "native|OpenCode|false",
+                "claude-code|Claude Code|false",
+                "vendor|Grok Build|false"
+            ]
+        );
+        assert_eq!(said(providers.last().unwrap()), ["native|Goose|false"]);
+        // Nobody signed in to Grok's own program: picking it would only come back to the other.
+        assert_eq!(looped(all, None)[2].loops.len(), 2);
+        // A daemon that lists none runs each on its own.
+        assert_eq!(said(&looped(json!({}), None)[1]), ["native|Codex|true"]);
+        // Thinking is Claude's switch, and none on a model that always thinks.
+        let thinks = |at: usize| {
+            providers[at]
+                .models
+                .iter()
+                .map(|model| model.thinking)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(thinks(0), [false, true]);
+        assert_eq!(thinks(1), [false, false]);
     }
 
     #[test]
@@ -1000,6 +1200,51 @@ mod tests {
     }
 
     #[test]
+    fn lists_a_vendors_own_key_under_its_mark_and_no_endpoint_that_writes_no_text() {
+        let endpoint = |id: &str, more: serde_json::Value| {
+            let mut one = json!({ "id": id, "label": id.trim_start_matches("endpoint/"), "kind": "endpoint" });
+            one.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            one
+        };
+        let listing: RunnableProviders = serde_json::from_value(json!({
+            "native": [], "agents": [], "loops": {},
+            "endpoints": [
+                endpoint("endpoint/deepseek", json!({ "beside": "deepseek" })),
+                endpoint("endpoint/judge", json!({ "produces": ["decisions"] })),
+                endpoint("endpoint/both", json!({ "produces": ["decisions", "text"] })),
+            ],
+        }))
+        .unwrap();
+        let keyed: Vec<_> = model_providers(&listing, &HashMap::new())
+            .into_iter()
+            .skip(NATIVE_PROVIDERS.len())
+            .map(|one| (one.id, one.label, one.mark, one.ladder, one.beside))
+            .collect();
+        let mark = |mark: &str| Some(mark.to_owned());
+        assert_eq!(
+            keyed,
+            [
+                (
+                    "endpoint/deepseek".to_owned(),
+                    "DeepSeek API key".to_owned(),
+                    mark("deepseek"),
+                    None,
+                    None
+                ),
+                (
+                    "endpoint/both".to_owned(),
+                    "both".to_owned(),
+                    mark("server"),
+                    None,
+                    None
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn tells_apart_models_that_share_a_label() {
         let models = [
             model("auto", "Auto"),
@@ -1089,6 +1334,34 @@ mod tests {
         let choice = account_choice(&account);
         assert_eq!(choice.used, Some(0.42));
         assert_eq!(choice.resets_at, Some(1_765_710_000_000.0));
+    }
+
+    #[test]
+    fn a_new_conversation_starts_elsewhere_as_the_owner_set_it() {
+        let busy: FleetAdvice = sample(
+            include_str!("../wire/samples/runners.json"),
+            "FleetAdviceSchema",
+            "another machine has room",
+        );
+        let with = |mode: SessionsPlacement| {
+            start_place(FleetAdvice {
+                mode,
+                ..busy.clone()
+            })
+        };
+        let place = with(SessionsPlacement::Suggest).unwrap();
+        assert_eq!(
+            (place.runner.as_str(), place.name.as_str()),
+            ("rog", "Gaming PC")
+        );
+        assert!(!place.by_itself);
+        assert!(with(SessionsPlacement::Auto).unwrap().by_itself);
+        assert_eq!(with(SessionsPlacement::Off), None);
+        let calm = FleetAdvice {
+            suggestion: None,
+            ..busy.clone()
+        };
+        assert_eq!(start_place(calm), None);
     }
 
     #[test]
@@ -1230,5 +1503,11 @@ mod tests {
             offered[2].description.as_deref(),
             Some("Deploy the preview")
         );
+        // The web's own `/plan` is gone, so an agent's stays the agent's.
+        let plan = AgentCommand {
+            name: "plan".to_owned(),
+            ..published.commands[0].clone()
+        };
+        assert_eq!(command_choices(&[plan]).len(), 1);
     }
 }

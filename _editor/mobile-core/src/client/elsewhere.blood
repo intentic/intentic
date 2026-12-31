@@ -23,6 +23,19 @@ pub fn elsewhere(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSumma
     asks
 }
 
+/// The cards of its own this conversation waits with that none of its rows held here has (`unloadedAskOf`): a gate's ask is kept as a
+/// need under its card's id, `carded` those the rows have, answered or not.
+pub fn above(summary: mobile.wire.AgentSummary, carded: Vec<str>) -> Vec<mobile.bridge.AskElsewhere> {
+    let asks: Vec<mobile.bridge.AskElsewhere> = []
+    for need in summary.r#needs ?? [] {
+        if need.kind != GATE || !is_open(need) || carded.contains(need.id) { continue }
+        let ask = need_of(summary.id, need)
+        ask.above = true
+        put(mut asks, ask)
+    }
+    asks
+}
+
 /// The card another conversation waits with, or the way to that conversation where only it draws the card; none once it is answered, or
 /// where this reader is not shown it.
 priv fn pointed_at(card: mobile.wire.LeftOpenCard, all: [mobile.wire.AgentSummary], from: str, maintains: bool) -> Option<mobile.bridge.AskElsewhere> {

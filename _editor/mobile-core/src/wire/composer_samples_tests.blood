@@ -51,8 +51,11 @@ test "runners" {
         assert runners[1].parity == .Outdated
         assert runners[0].facts is .Some(facts) && facts.cpus == 16
         assert !runners[2].online
+        let advice: Vec<(str, FleetAdvice)> = samples.checked<FleetAdvice>("FleetAdviceSchema")?
+        assert advice[0].1.suggestion is .Some(place) && place.runner == "rog"
+        assert advice[1].1.mode == .Auto
         samples.finish()?
-        samples.contract.daemon_routes([RUNNERS])?
+        samples.contract.daemon_routes([RUNNERS, FLEET])?
     }
 }
 

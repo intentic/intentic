@@ -272,3 +272,21 @@ test "a daemon that refuses every session is not asked without a pause, however 
         s.close()
     }
 }
+
+test "the markdown a turn wrote is a note where the sandbox keeps notes" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[{"role":"user","text":"One"},{"role":"assistant","text":"Two","tools":[{"id":"t","name":"Write","category":"edit","status":"completed","locations":[{"path":"README.md"},{"path":"docs/notes/a-b.md"}]}]}],"from":0,"more":false}"#))
+            s.fake.on("GET", "/sbx_1/notes", json(r#"{"folders":[{"folder":"docs/notes","notes":[]}]}"#))
+            assert s.call(.OpenConversation { agent: "cnv_1" }) == .Done
+            let _ = s.until("the note") { event => event is .Rows { change: .Changed { at: 1, count: 1 }, .. } }
+            let answer = s.text("cnv_1", 1)
+            assert answer.contains("A b  Note") && !answer.contains("README")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

@@ -175,15 +175,18 @@ priv fn item(mut b: Builder, mut flow: Flow) {
 /// something else comes.
 struct Run {
     text: std.bytes.Bytes = std.bytes.Bytes.new()
-    /// How many links these words are in.
-    links: u64 = 0
+    /// The links and pictures around these words, and whether each leads anywhere.
+    links: Vec<bool> = []
+    /// Where the picture described now started, and its file's name.
+    picture: i32 = 0
+    name: str = ""
     /// Up to where addresses were looked for in the source.
     seen: u64 = 0
 }
 
 priv fn flush(mut b: Builder, mut run: Run) {
     if run.text.is_empty() { return }
-    if run.links > 0 { b.push_bytes(run.text) } else { b.linkified_bytes(run.text) }
+    if run.links.len() > 0 { b.push_bytes(run.text) } else { b.linkified_bytes(run.text, true) }
     run.text.clear()
 }
 
@@ -223,27 +226,43 @@ priv fn bracketed(mut run: Run, source: [u8], address: [u8]) -> bool {
 priv fn mark(mut b: Builder, mut run: Run, e: md.Inline) {
     match e {
         .Code { text } => {
-            let start: i32 = b.at()
-            b.push_bytes(text)
-            b.span(start, b.at(), SPAN_CODE, 0)
+            let words: str = std.text.from_utf8_lossy(text)
+            if run.links.len() > 0 { b.styled(words, SPAN_CODE, 0) } else { b.code(words) }
         },
         .Html { text } => b.push_bytes(text),
         .Open { tag } => b.begin(style(tag), 0),
         .Close { tag } => b.end(style(tag)),
-        .Link { dest, .. } => {
-            run.links += 1
-            let target: i32 = b.target(std.text.from_utf8_lossy(dest))
-            b.begin(SPAN_LINK, target)
-            b.begin(SPAN_PRESS, press(ACT_TARGET, target))
+        .Link { dest, .. } => begin_link(mut b, mut run, goes(std.text.from_utf8_lossy(dest), b.names[..])),
+        // A picture is its description, or its file's name, and opens.
+        .Image { dest, .. } => {
+            let source: str = std.text.from_utf8_lossy(dest)
+            run.picture = b.at()
+            run.name = if (try source.rfind("/")) is .Ok(at) { source[at + 1..].clone() } else { source.clone() }
+            begin_link(mut b, mut run, if run.links.is_empty() { goes(source, b.names[..]) } else { .None })
         },
-        .EndLink => {
-            run.links -= 1
-            b.end(SPAN_PRESS)
-            b.end(SPAN_LINK)
+        .EndImage => {
+            if b.at() == run.picture { b.push(run.name) }
+            end_link(mut b, mut run)
         },
+        .EndLink => end_link(mut b, mut run),
         .Break { kind } => b.push(if kind == .Hard { "\n" } else { " " }),
-        // An image is its description.
-        .Image { .. } | .EndImage | .Text { .. } | .Autolink { .. } => (),
+        .Text { .. } | .Autolink { .. } => (),
+    }
+}
+
+/// Starts a link to where it goes, which may be nowhere.
+priv fn begin_link(mut b: Builder, mut run: Run, to: Option<str>) {
+    run.links.push(to is .Some(_))
+    let .Some(goes) = to else { return }
+    let target: i32 = b.target(goes.clone())
+    b.begin(SPAN_LINK, target)
+    b.begin(SPAN_PRESS, press(ACT_TARGET, target))
+}
+
+priv fn end_link(mut b: Builder, mut run: Run) {
+    if run.links.try_pop() == .Some(true) {
+        b.end(SPAN_PRESS)
+        b.end(SPAN_LINK)
     }
 }
 

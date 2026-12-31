@@ -205,6 +205,42 @@ test "counts a turn's machinery on its receipt" {
     }
 }
 
+test "times a turn by the sandbox's clock and names the profile it ran on" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
+            let done: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"Done.\",\"usage\":{\"durationMs\":90000}}")?
+            let took: mobile.wire.TranscriptRow = read_row("""
+                {"role":"notice","text":"Took 10m: model 75%, commands 25%",
+                 "noticeCode":{"code":"timeSpent","params":{"wallMs":600000,"model":450000,"commands":150000}}}
+                """)?
+            let thin: mobile.wire.TranscriptRow = read_row("""
+                {"role":"notice","text":"Ran on the lean profile.","noticeCode":{"code":"contextTrim","params":{"profile":"lean"}}}
+                """)?
+            let rows: Vec<mobile.wire.TranscriptRow> = [go.clone(), done.clone(), took.clone()]
+            // Where its time went is no event: only what opens it is left at the edge.
+            assert shown(drawn_among(rows[..], 2, [])) == "◇ Done in 10m\t◇"
+            assert shown(drawn_among(rows[..], 2, [PART_RECEIPT])).ends_with("\n◇ Took 10m: model 75%, commands 25%")
+            let again: Vec<mobile.wire.TranscriptRow> = [go, thin, done, took.clone(), took]
+            assert shown(drawn_among(again[..], 4, [])) == "◇ Done in 20m · Ran as Lean\t1 event ◇"
+            // A run going on has nothing to say of an earlier one's time.
+            let live: Context = context_of(rows[..], 2, Pressed {}, .Some(0), Settings {})
+            assert live.hidden && live.receipt is .None
+        }
+    }
+}
+
+test "times a reply by when its words began" {
+    let tools: str = "\"tools\":[{\"id\":\"t\",\"name\":\"Bash\",\"category\":\"execute\",\"status\":\"completed\",\"startedAt\":1010,\"endedAt\":9000}]"
+    let reply: str = "{\"role\":\"assistant\",\"text\":\"words\",$tools"
+    assert row_time(read_row("$reply,\"openedAt\":1000,\"saidAt\":12000}")?) == .Some(12000)
+    // From before words were stamped: the end of the steps that led to them.
+    assert row_time(read_row("$reply,\"openedAt\":1000}")?) == .Some(9000)
+    assert row_time(read_row("$reply,\"openedAt\":500}")?) == .Some(500)
+    assert row_time(read_row("{\"role\":\"user\",\"text\":\"go\",\"sentAt\":7}")?) == .Some(7)
+    assert row_time(read_row("{\"role\":\"assistant\",\"text\":\"words\"}")?) is .None
+}
+
 test "opens what a fresh session was told from the line saying it started" {
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {
@@ -228,10 +264,108 @@ test "says how a turn failed without what its process printed" {
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {
             let words: str = "Internal error. stderr: 08:03:47 ERROR error=Internal error: {\\n  \\\"http_status\\\": 402\\n}"
-            for code in ["failed", "retrying"] {
-                let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"$words\",\"noticeCode\":{\"code\":\"$code\",\"params\":{\"message\":\"$words\"}}}")?
-                assert shown(render(row, Context {})) == "◇ Internal error"
+            let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"$words\",\"noticeCode\":{\"code\":\"retrying\",\"params\":{\"message\":\"$words\",\"attempt\":2,\"of\":5}}}")?
+            let line: str = "◇ Internal error. Retrying: attempt 2 of 5. ◇"
+            assert shown(render(row, Context {})) == line
+            // The log itself is a press away.
+            assert shown(render(row, Context { pressed: pressing([PART_DETAILS]) })) == "$line\n${row.text}"
+        }
+    }
+}
+
+@derive(jsonx.Json)
+priv struct NoticeCases { cases: Vec<NoticeCase> }
+
+@derive(jsonx.Json)
+priv struct NoticeCase {
+    row: std.json.Value
+    said: NoticeSaid
+    @jsonx.Json(omit: true) plain: Option<bool> = .None
+    @jsonx.Json(omit: true) details: Option<str> = .None
+}
+
+@derive(jsonx.Json)
+priv struct NoticeSaid { en: str, pl: str }
+
+// What the web says for every notice code, in two languages, held to the web by its own `sandboxNotice.phone.test.ts`.
+test "says every notice as the web does" {
+    provide { mobile.syntax.Onig, std.sys.Host } {
+        provide { mobile.syntax.Colours.Own } {
+            let held: NoticeCases = jsonx.from_value<NoticeCases>(mobile.wire.read_json("_editor/mobile-core/fixtures/notices.json")?)?
+            assert held.cases.len() > 100
+            let wrong: Vec<str> = []
+            for case in held.cases {
+                let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",${jsonx.encode(case.row)[1..]}")?
+                for (locale, said) in [(mobile.words.Locale.En, case.said.en.clone()), (.Pl, case.said.pl.clone())] {
+                    let c: Context = Context { settings: Settings { locale, plain: case.plain == .Some(true) }, pressed: pressing([PART_DETAILS]) }
+                    let wanted: str = "◇ $said"
+                    if case.details is .Some(words) { wanted = "$wanted ◇\n$words" }
+                    let drawn: str = shown(render(row, c))
+                    if drawn != wanted { wrong.push("$drawn | $wanted") }
+                }
             }
+            assert std.text.join(wrong, "\n") == ""
+        }
+    }
+}
+
+/// A notice that offers `action`, of a turn the sandbox kept or not.
+priv fn refused(action: str, held: bool) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    read_row("{\"role\":\"notice\",\"text\":\"x\",\"noticeAction\":\"$action\",\"sandboxHeld\":$held,\"noticeWaitId\":\"w1\",\"noticeCode\":{\"code\":\"stoppedPartway\",\"params\":{\"message\":\"Gone.\",\"own\":true}}}")?
+}
+
+/// The second of `rows` drawn: the press under its line and where it goes, empty where it offers none.
+priv fn offer_of(rows: Vec<mobile.wire.TranscriptRow>, live: bool, watches: Vec<str>) -> (str, str) needs { mobile.syntax.Colours } {
+    let drawn: Drawn = render(rows[1], Context { offer: offered(rows[..], 1, live, watches) })
+    let text: str = shown(drawn)
+    let press: str = if text.contains("\n") { "${text[(text.find("\n") ?? 0) + 1..]}" } else { "" }
+    (press, drawn.rendered.targets.get_cloned(0) ?? "")
+}
+
+test "offers what a notice can be answered with while it stands" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let ask: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
+            let none: (str, str) = ("", "")
+            for (action, held, word, does) in [
+                ("switchModel", false, "Continue with another model", "do:model"),
+                ("sendAgain", true, "Send again", "do:continue"),
+                ("sendAnyway", true, "Send anyway", "do:continue"),
+                ("sandboxMemory", true, "Send anyway", "do:continue"),
+                ("depsInstall", false, "Watch the install", "do:whole"),
+            ] {
+                let row: mobile.wire.TranscriptRow = refused(action, held)?
+                assert offer_of([ask.clone(), row.clone()], false, []) == ("$word", "$does")
+                // Not while a run goes on, nor once the conversation did.
+                assert offer_of([ask.clone(), row.clone()], true, []) == none
+                assert offer_of([ask.clone(), row.clone(), ask.clone()], false, []) == none
+            }
+            // What waits in the composer is sent from there.
+            assert offer_of([ask.clone(), refused("sendAgain", false)?], false, []) == none
+            // A watch, for as long as it is armed.
+            let watching: Vec<mobile.wire.TranscriptRow> = [ask.clone(), refused("watchStop", false)?, ask.clone()]
+            assert offer_of(watching.clone(), true, ["w1"]) == ("Stop watching", "do:stop-watch:w1")
+            assert offer_of(watching, false, ["w2"]) == none
+        }
+    }
+}
+
+// A newer sandbox's row and a call in a state nobody here has heard of: said in the words they came with.
+test "draws what it does not know in the words it holds" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"hologram\",\"text\":\"A new kind of row.\",\"hologram\":{\"depth\":3}}")?
+            assert shown(alone(row)) == "A new kind of row."
+            let calls: mobile.wire.TranscriptRow = read_row("""
+                {"role":"assistant","text":"","tools":[
+                    {"id":"a","name":"Levitate","category":"levitation","status":"quantum","target":"desk"},
+                    {"id":"b","name":"Bash","category":"execute","status":"interrupted","target":"pnpm test"}
+                ]}
+            """)?
+            let drawn: str = shown(drawn_among([calls], 0, [PART_STEPS]))
+            assert drawn.contains("desk")
+            assert drawn.contains("quantum")
+            assert drawn.contains("interrupted")
         }
     }
 }
@@ -454,6 +588,16 @@ test "names an errand and an answered need in one line" {
             let drawn: Drawn = alone(errand)
             assert drawn.kind == KIND_NOTICE
             assert shown(drawn) == "◇ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
+            let again: mobile.wire.TranscriptRow = read_row("""
+                {"role":"user","errand":"ci-fix-nudge",
+                 "text":"More of main's CI failed: run 46 failed 4 jobs: \\"core / verify\\", \\"lint\\", \\"build\\", \\"e2e\\", on main of \\"web\\". It is a later run."}
+                """)?
+            assert shown(alone(again)) == "◇ Main's CI failed again · core / verify, lint, build and 1 more ◇"
+            let brief: mobile.wire.TranscriptRow = read_row("""
+                {"role":"user","errand":"ci-fix",
+                 "text":"The CI pipeline for the workspace repo \\"web\\" failed on branch main. Fix it.\\n\\nFailed jobs: verify-core, lint."}
+                """)?
+            assert shown(alone(brief)) == "◇ Fixing a failed CI run · verify-core, lint ◇"
             let unknown: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Hello\",\"errand\":\"future-kind\"}")?
             assert alone(unknown).kind == KIND_USER
             let need: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"\",\"needWake\":{\"outcome\":\"declined\",\"title\":\"GitHub token\",\"id\":\"n1\",\"sent\":\"…\"}}")?
@@ -489,10 +633,29 @@ test "says paid only for a payment its endpoint confirmed" {
         provide { mobile.syntax.Colours.Own } {
             let paid: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"paymentOffer\":{\"requestId\":\"pay\",\"status\":\"approved\",\"receipt\":{\"outcome\":\"paid\",\"amountUsd\":\"2.00\"},\"offer\":{\"url\":\"https://api.example.com/report\",\"payTo\":\"0xabc\",\"network\":\"eip155:8453\",\"asset\":\"0x83\",\"assetName\":\"USDC\",\"amountUsd\":\"2.00\",\"spentTodayUsd\":\"0\",\"dailyCapUsd\":\"5\",\"host\":\"api.example.com\"}}}")?
             let unsure: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"paymentOffer\":{\"requestId\":\"pay\",\"status\":\"approved\",\"receipt\":{\"outcome\":\"uncertain\",\"amountUsd\":\"2.00\"},\"offer\":{\"url\":\"https://api.example.com/report\",\"payTo\":\"0xabc\",\"network\":\"eip155:8453\",\"asset\":\"0x83\",\"assetName\":\"USDC\",\"amountUsd\":\"2.00\",\"spentTodayUsd\":\"0\",\"dailyCapUsd\":\"5\",\"host\":\"api.example.com\"}}}")?
-            assert shown(alone(paid)) == "◇ Pay $$2.00 USDC?\tApproved\n\nPaid $$2.00"
+            assert shown(alone(paid)) == "◇ Pay $$2.00 USDC?\tApproved ◇\n\nPaid $$2.00"
             // The signature left and the endpoint never confirmed (2026-12-21): it may have gone through, so the card claims neither
             // that it was paid nor that nothing was spent.
-            assert shown(alone(unsure)) == "◇ Pay $$2.00 USDC?\tApproved"
+            assert shown(alone(unsure)) == "◇ Pay $$2.00 USDC?\tApproved ◇\n\nMay have gone through: the endpoint never confirmed it."
+        }
+    }
+}
+
+priv fn purchase(status: str) -> str needs { mobile.syntax.Colours } fails { jsonx.Bad } {
+    let card: str = r#""requestId": "buy", "offer": {"merchantUrl": "https://shop.example/cart", "merchantHost": "shop.example", "rail": "issuing",
+        "amount": "23.40", "amountMinor": 2340, "currency": "eur", "limit": "24.57"}"#
+    shown(alone(read_row("{\"role\": \"assistant\", \"text\": \"\", \"cardOffer\": {$card, \"status\": $status}}")?))
+}
+
+test "says whether a card purchase's card was made, and draws a kind it does not know" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert purchase("\"pending\"")? ==
+                "◇ Pay 23.40 EUR by card?\n\nMerchant  shop.example\nPage  https://shop.example/cart\nCard limit  24.57 EUR, buffer included\nCard  Virtual card for this purchase"
+            assert purchase(r#""approved", "receipt": {"outcome": "issued", "last4": "4242"}"#)? == "◇ Pay 23.40 EUR by card?\tApproved ◇\n\nCard •••• 4242 made"
+            assert purchase(r#""approved", "receipt": {"outcome": "failed", "reason": "declined"}"#)? == "◇ Pay 23.40 EUR by card?\tNo card ◇\n\nNo card made: declined"
+            let gift: mobile.wire.TranscriptRow = read_row(r#"{"role": "assistant", "text": "", "giftOffer": {"requestId": "g", "status": "pending", "offer": {"title": "Send a mug to Ada?", "why": "She fixed the build."}}}"#)?
+            assert shown(alone(gift)) == "◇ Send a mug to Ada?\n\nShe fixed the build."
         }
     }
 }
@@ -608,6 +771,7 @@ test "draws the specimen as its golden file says" {
         provide { mobile.syntax.Colours.Own } {
             // A test runs in the workspace's root, where its paths start.
             let rows: Vec<mobile.wire.TranscriptRow> = jsonx.decode<Vec<mobile.wire.TranscriptRow>>(std.sys.Fs.read_text("_editor/mobile-core/fixtures/specimen.json")?)?
+            for i in 0..rows.len() { mobile.wire.put_as_read(mut rows[i]) }
             let every: Vec<u32> = []
             for part in 0u32..128 { every.push(part) }
             let said: str = ""

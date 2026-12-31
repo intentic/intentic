@@ -3,6 +3,7 @@ import type { BackupStatus } from "@intentic/sandbox-contract/schemas/git/backup
 import { isScratch, type GitChange, type OriginAgent, type RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { useNow } from "@intentic/ui/async";
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue, watch } from "vue";
+import { nativeSaysShell } from "../../app/environments/nativeApp";
 import { useAudience } from "../../app/useAudience";
 import { isShared, SHARED_SCOPE, type ViewScope } from "../../app/workspaceScope";
 import { truncatedRecordable } from "../workspace/changes/scratchFolders";
@@ -129,6 +130,7 @@ export function useNeedsLook(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE): 
         },
         { immediate: true },
     );
-    const now = useNow(() => entries.value.length > 0, TICK_MS);
+    // The app draws the count on its own dock with this page out of sight.
+    const now = useNow(() => entries.value.length > 0, TICK_MS, { whileHidden: nativeSaysShell() });
     return computed(() => !automatic.value || entries.value.some((entry) => outlasted(entry, firstSeen.value, now.value)));
 }

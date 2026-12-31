@@ -1,0 +1,329 @@
+/// What a turn hands a person to open, under its last words: the documents it made or changed, the notes it wrote down and the
+/// pictures it took (the web's `deliverables.ts`, `ChatTurnNotes.vue` and `shots.ts`; `fixtures/turn-files.json` holds what all
+/// three read of the same rows).
+namespace mobile.conversation
+
+/// A turn's files by their workspace paths, each list in the order they were last written or shown.
+@derive(Eq)
+struct Files {
+    documents: Vec<str> = []
+    /// The markdown it wrote, notes or not: nothing about a file says it is one ([[notes_among]]).
+    markdown: Vec<str> = []
+    pictures: Vec<str> = []
+}
+
+/// How many of a list stand before the rest fold.
+priv const SHOWN: u64 = 3
+
+priv struct Document {
+    path: str
+    /// It counts for where it lies rather than for what kind it is.
+    left: bool
+    /// The turn wrote it from nothing.
+    whole: bool
+}
+
+priv struct Write {
+    path: str
+    deleted: bool
+    whole: bool
+}
+
+/// What the turn `rows[start..end]` left.
+fn files_of(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) -> Files {
+    let documents: Vec<Document> = []
+    let drawn: Vec<str> = []
+    let markdown: Vec<str> = []
+    let words: str = ""
+    for at in start..end {
+        let row: view mobile.wire.TranscriptRow = rows[at]
+        let writes: Vec<Write> = []
+        if row.role is .Assistant {
+            writes_of(row.tools ?? [], mut writes)
+            if has_words(row.text) { words = row.text.clone() }
+        }
+        for write in writes {
+            without(mut markdown, write.path)
+            if !write.deleted && extension_of(write.path) == "md" { markdown.push(write.path.clone()) }
+            let whole: bool = write.whole
+            if document_at(documents, write.path) is .Some(held) {
+                whole = whole || documents[held].whole
+                let _ = try documents.remove(held)
+            }
+            let .Some(kind) = file_kind(write.path) else { continue }
+            if write.deleted { continue }
+            without(mut drawn, write.path)
+            documents.push(Document { path: write.path.clone(), left: kind.left, whole })
+        }
+        // A page the answer shows drawn already.
+        if page_source(row) is .Some(shown) {
+            if document_at(documents, shown) is .Some(held) { let _ = try documents.remove(held) }
+            drawn.push(shown)
+        }
+        for path in row.made ?? [] {
+            if file_kind(path) is .None || document_at(documents, path) is .Some(_) || drawn.contains(path) { continue }
+            documents.push(Document { path: path.clone(), left: true, whole: false })
+        }
+    }
+    let pages: Vec<str> = []
+    for one in documents { if is_page(one.path) { pages.push(one.path.clone()) } }
+    let listed: Vec<str> = []
+    for one in documents {
+        // Else the project's own source, which the turn touched on its way.
+        if !is_page(one.path) || one.left || one.whole || one.path.starts_with(mobile.render.ARTIFACTS) || names_page(words, one.path, pages) { listed.push(one.path.clone()) }
+    }
+    Files { documents: listed, markdown, pictures: pictures_of(rows, start, end) }
+}
+
+/// The pictures the turn's calls showed, then those it left with no call showing them. None a person attached: the agent reading one
+/// back is no picture of its own work.
+priv fn pictures_of(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) -> Vec<str> {
+    let shown: Vec<(str, str)> = []
+    let left: Vec<str> = []
+    for at in start..end {
+        if rows[at].role is .Assistant { shown_by(rows[at].tools ?? [], mut shown) }
+        for path in rows[at].made ?? [] { if is_left(path) && is_picture_kind(path) { left.push(path.clone()) } }
+    }
+    let found: Vec<str> = []
+    if shown.is_empty() && left.is_empty() { return found }
+    let attached: Vec<str> = []
+    for row in rows { for path in row.attachments ?? [] { attached.push(path.clone()) } }
+    let files: Vec<str> = []
+    for (path, file) in shown {
+        if attached.contains(path) { continue }
+        files.push(file.clone())
+        without(mut found, path)
+        found.push(path.clone())
+    }
+    for path in left { if !files.contains(path) && !attached.contains(path) && !found.contains(path) { found.push(path.clone()) } }
+    found
+}
+
+/// Each picture a call showed, with the file it is of: the picture may be the sandbox's copy of it.
+priv fn shown_by(tools: [mobile.wire.Tool], mut into: Vec<(str, str)>) {
+    for tool in tools {
+        for content in tool.content ?? [] {
+            let .Image { path } = content else { continue }
+            let places = tool.locations ?? []
+            into.push((path.clone(), if places.len() > 0 { places[0].path.clone() } else { path.clone() }))
+        }
+        shown_by(tool.children ?? [], mut into)
+    }
+}
+
+/// What the settled calls wrote, a delegation's own right after the call that started them. An edit that failed wrote nothing; a
+/// command's places are what the daemon found it wrote, so a failed one's count.
+priv fn writes_of(tools: [mobile.wire.Tool], mut into: Vec<Write>) {
+    for tool in tools {
+        let settled: bool = tool.status is .Completed || (tool.category is .Execute && tool.status is .Failed)
+        if settled && tool.category is .Edit | .Execute | .Delete {
+            let paths: Vec<str> = [tidied(place.path) for place in tool.locations ?? []]
+            let made: Vec<str> = []
+            if tool.category is .Edit {
+                for content in tool.content ?? [] {
+                    let .Diff { path, old_text, .. } = content else { continue }
+                    paths.push(tidied(path))
+                    if old_text is .None { made.push(tidied(path)) }
+                }
+            }
+            for path in paths { if !leads_outside(path) { into.push(Write { path: path.clone(), deleted: tool.category is .Delete, whole: made.contains(path) }) } }
+        }
+        writes_of(tool.children ?? [], mut into)
+    }
+}
+
+priv fn document_at(documents: [Document], path: str) -> Option<u64> {
+    for i in 0..documents.len() { if documents[i].path == path { return .Some(i) } }
+    .None
+}
+
+priv fn without(mut paths: Vec<str>, path: str) {
+    for i in 0..paths.len() {
+        if paths[i] != path { continue }
+        let _ = try paths.remove(i)
+        return
+    }
+}
+
+@derive(jsonx.Json)
+priv struct Sourced { source: Option<str> = .None }
+
+/// The workspace file the page a row draws was built from.
+priv fn page_source(row: mobile.wire.TranscriptRow) -> Option<str> {
+    if row.page is .Some(page) && (try jsonx.from_value<Sourced>(page)) is .Ok(drawn) && drawn.source is .Some(source) { return .Some(tidied(source)) }
+    let .Some(ask) = row.page_ask else { return .None }
+    let asked = (try jsonx.from_value<Sourced>(ask.payload.get_cloned("page")?)).ok()?
+    if asked.source is .Some(source) { .Some(tidied(source)) } else { .None }
+}
+
+/// Whether the closing words name a page: by its path, or by its file's name where no other page goes by it.
+priv fn names_page(words: str, path: str, pages: [str]) -> bool {
+    if words.contains(path) { return true }
+    let file: view str = file_name(path)
+    let so_named: u64 = 0
+    for one in pages { if file_name(one) == file { so_named += 1 } }
+    so_named == 1 && words.contains(file)
+}
+
+/// A path as the workspace has it: `./` folded away, one in the artifacts folder read from whichever copy it was spelled.
+priv fn tidied(path: str) -> str {
+    if mobile.render.artifact_path(path) is .Some(kept) { return kept }
+    if path.starts_with("./") { path[2..].clone() } else { path.clone() }
+}
+
+/// A path that leads out of the workspace, which nothing here opens.
+priv fn leads_outside(path: str) -> bool {
+    if path.starts_with("/") || path.starts_with("\\") || path.starts_with("~") || path == ".." || path.starts_with("../") || path.starts_with("..\\") { return true }
+    path.len() > 2 && path.byte(1) == ':' && (path.byte(2) == '/' || path.byte(2) == '\\')
+}
+
+/// The folders of the artifacts folder the sandbox files things in by itself (`isLeftArtifact`).
+priv const FILED: [str; 8] = ["shown/", "browser/", "attachments/", "pages/", "subagents/", "runner/", "loops/", "acceptance/"]
+
+priv fn is_left(path: str) -> bool {
+    if !path.starts_with(mobile.render.ARTIFACTS) || path.len() == mobile.render.ARTIFACTS.len() { return false }
+    let rest: view str = path[mobile.render.ARTIFACTS.len()..]
+    for folder in FILED { if rest.starts_with(folder) { return false } }
+    true
+}
+
+/// Which of a turn's markdown are notes: those in the `folders` the sandbox keeps them in.
+fn notes_among(markdown: [str], folders: [str]) -> Vec<str> {
+    let notes: Vec<str> = []
+    for path in markdown { for folder in folders { if path.starts_with("$folder/") && !notes.contains(path) { notes.push(path.clone()) } } }
+    notes
+}
+
+/// Whether some call in `rows` wrote markdown, so that where notes are kept is worth asking.
+fn wrote_markdown(rows: [mobile.wire.TranscriptRow]) -> bool {
+    for row in rows {
+        let writes: Vec<Write> = []
+        writes_of(row.tools ?? [], mut writes)
+        for write in writes { if extension_of(write.path) == "md" { return true } }
+    }
+    false
+}
+
+priv fn is_page(path: str) -> bool {
+    let extension: str = extension_of(path)
+    extension == "html" || extension == "htm"
+}
+
+/// In lower case; empty for a dotfile or a name without one.
+priv fn extension_of(path: str) -> str {
+    let file: view str = file_name(path)
+    let .Ok(dot) = try file.rfind(".") else { return "" }
+    if dot == 0 { "" } else { std.text.ascii_lower_str("${file[dot + 1..]}") }
+}
+
+/// What a listed file is.
+priv struct FileKind {
+    word: mobile.words.Word
+    /// Only where it lies makes it one: a table or a video in the code is a source like any other.
+    left: bool = false
+    /// Handed over for use rather than reading: what a long list gives up first.
+    material: bool = false
+}
+
+priv fn is_picture_kind(path: str) -> bool { extension_of(path) is "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif" | "svg" }
+
+/// The contract's `deliverableKindOf` and `leftKindOf`, without pictures, which have a list of their own.
+priv fn file_kind(path: str) -> Option<FileKind> {
+    let extension: str = extension_of(path)
+    let kind: FileKind = match extension {
+        "docx" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_WORD },
+        "pptx" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SLIDES },
+        "xlsx" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SHEET },
+        "pdf" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PDF },
+        "html" | "htm" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PAGE },
+        "odt" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODT },
+        "ods" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODS },
+        "odp" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODP },
+        "rtf" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_RTF },
+        "md" | "markdown" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_MARKDOWN, left: true },
+        "csv" | "tsv" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_TABLE, left: true, material: true },
+        "mp4" | "webm" | "mov" | "mkv" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_VIDEO, left: true },
+        "mp3" | "wav" | "m4a" | "ogg" | "flac" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_AUDIO, left: true, material: true },
+        "zip" | "tgz" | "gz" | "xz" | "7z" | "tar" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ARCHIVE, left: true, material: true },
+        "exe" | "msi" | "dmg" | "deb" | "rpm" | "appimage" | "apk" => FileKind { word: mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PROGRAM, left: true, material: true },
+        _ => return .None,
+    }
+    if kind.left && !is_left(path) { .None } else { .Some(kind) }
+}
+
+/// The documents, the notes, then the pictures: a line each that opens it, those past the first few behind one that says how many.
+fn left_files(mut b: mobile.render.Builder, c: Context) {
+    file_list(mut b, c, c.files.documents, PART_DOCUMENTS)
+    file_list(mut b, c, c.notes, PART_NOTED)
+    file_list(mut b, c, c.files.pictures, PART_PICTURES)
+}
+
+priv fn file_list(mut b: mobile.render.Builder, c: Context, paths: Vec<str>, part: u32) {
+    if paths.len() == 0 { return }
+    b.block(false)
+    let all: bool = c.pressed.is_open(part) || paths.len() <= SHOWN + 1
+    let shown: Vec<str> = if all { paths.clone() } else { headliners(paths) }
+    for path in shown {
+        b.line()
+        let start: i32 = b.at()
+        if part == PART_NOTED {
+            b.icon(glyph.BOOK, mobile.render.TONE_LINK)
+            b.styled(note_name(path), mobile.render.SPAN_BOLD, 0)
+            b.push("  ")
+            b.say_toned(mobile.words.CHAT_CHAT_TURN_NOTES_NOTE, mobile.render.TONE_SUBTLE)
+        } else if part == PART_PICTURES {
+            b.icon(glyph.IMAGE, mobile.render.TONE_LINK)
+            b.styled(stem_of(path), mobile.render.SPAN_BOLD, 0)
+        } else {
+            b.icon(if extension_of(path) == "pdf" { glyph.FILE_PDF } else { glyph.FILE }, mobile.render.TONE_LINK)
+            b.styled(file_name(path), mobile.render.SPAN_BOLD, 0)
+            if file_kind(path) is .Some(kind) {
+                b.push("  ")
+                b.say_toned(kind.word, mobile.render.TONE_SUBTLE)
+            }
+        }
+        goes_to(mut b, start, "file:$path")
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.hung(start, 2)
+    }
+    if all { return }
+    b.push("\n")
+    let start: i32 = b.at()
+    b.push("+")
+    b.number((paths.len() - shown.len()).to_i64())
+    b.push(" ")
+    chevron(mut b, false)
+    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, part)
+}
+
+/// The few most worth seeing, in the turn's order: what is read before what is only taken, the last before the rest.
+priv fn headliners(paths: [str]) -> Vec<str> {
+    let best: Vec<u64> = []
+    for material in [false, true] {
+        let at: u64 = paths.len()
+        while at > 0 && best.len() < SHOWN {
+            at -= 1
+            let of_these: bool = if file_kind(paths[at]) is .Some(kind) { kind.material == material } else { !material }
+            if of_these { best.push(at) }
+        }
+    }
+    let shown: Vec<str> = []
+    for at in 0..paths.len() { if best.contains(at) { shown.push(paths[at].clone()) } }
+    shown
+}
+
+/// A file's name without its extension.
+priv fn stem_of(path: str) -> str {
+    let file: view str = file_name(path)
+    if (try file.rfind(".")) is .Ok(dot) && dot > 0 { "${file[..dot]}" } else { "$file" }
+}
+
+/// A note's file name in words (`noteNameOf`).
+priv fn note_name(path: str) -> str {
+    let words: Vec<str> = []
+    let spaced: str = stem_of(path).replace("_", " ").replace("-", " ")
+    for word in spaced.split_views(" ") { if word.len() > 0 { words.push("$word") } }
+    capital(std.text.join(words, " "))
+}

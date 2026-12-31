@@ -1,5 +1,5 @@
-/// The board's cards from the daemon's agent roster: the web board's lanes, unread rule and family fold (`wire/lanes.blood`), newest
-/// activity first, archived agents left off; and each card's face as the web's phone card draws it: the word in its corner
+/// The board's cards from the daemon's agent roster: the web board's lanes, unread rule and family fold (`wire/lanes.blood`), each
+/// lane in the web's order, archived agents left off; and each card's face as the web's phone card draws it: the word in its corner
 /// (the daemon's `board.why`, or `agentStatus-chips.ts`'s for news), its ring (`agentStatus-lanes.ts` `tileRim`), its failure, and
 /// what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
 namespace mobile.board
@@ -11,25 +11,91 @@ pub struct Reader {
     pub locale: mobile.words.Locale = .En
 }
 
-/// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card its children
-/// lifted into Attention by their newest call).
+/// The live board: archived agents left off, children folded into their host's tray, the lanes one after another, each in its own
+/// order: Active by `mobile.wire.Reading`, the others newest activity first (a card its children lifted into Attention by their
+/// newest call). The order holds still while turns run, so a card moves only when something became of it.
 pub fn cards(agents: [mobile.wire.AgentSummary], reader: Reader) -> Vec<mobile.bridge.BoardCard> {
     let live = [agent.clone() for agent in agents if agent.archived_at is .None]
     let folded = mobile.wire.fold(live)
-    let ordered: Vec<(i64, mobile.bridge.BoardCard)> = []
-    for agent in live {
-        let called = folded.called_at.get_cloned(agent.id) ?? agent.updated_at.at
-        ordered.push((std.num.max(called, agent.updated_at.at), card(agent, live, folded, reader)))
-    }
-    ordered.sort_by { a, b => b.0.cmp(a.0) }
+    let ordered: Vec<(Order, mobile.bridge.BoardCard)> = []
+    for agent in live { ordered.push((order(agent, folded), card(agent, live, folded, reader))) }
+    ordered.sort_by { a, b => before(a.0, b.0).then(a.1.id.cmp(b.1.id)) }
     let found: Vec<mobile.bridge.BoardCard> = []
     for (_, one) in move ordered { found.push(one) }
     found
 }
 
-/// The archive's cards: no family lifts, nothing calls, every press but Restore withheld.
+/// Where a card comes among the rest, the smallest first: its lane, Active's turns under way before what goes by itself, then the
+/// clock each is read by, and its last move where two share one.
+priv struct Order {
+    lane: u8
+    waits: bool
+    at: i64
+    tie: i64
+}
+
+priv fn before(a: Order, b: Order) -> std.Ordering { a.lane.cmp(b.lane).then(a.waits.cmp(b.waits)).then(a.at.cmp(b.at)).then(a.tie.cmp(b.tie)) }
+
+priv fn order(agent: mobile.wire.AgentSummary, folded: mobile.wire.Fold) -> Order {
+    let stands = lane_of(agent, folded)
+    let lane = mobile.wire.urgency(stands)
+    let moved = agent.updated_at.at
+    if !(stands is .Active) { return Order { lane, waits: false, at: 0 - std.num.max(folded.called_at.get_cloned(agent.id) ?? moved, moved), tie: 0 } }
+    let read = reading_of(agent, folded)
+    if !read.waits { return Order { lane, waits: false, at: 0 - read.started_at, tie: 0 } }
+    // What goes any moment goes in the order it was held; anything else that shares an instant reads newest first.
+    Order { lane, waits: true, at: read.goes_at, tie: if read.goes_at == 0 { moved } else { 0 - moved } }
+}
+
+priv fn lane_of(agent: mobile.wire.AgentSummary, folded: mobile.wire.Fold) -> mobile.wire.Lane { folded.lane.get_cloned(agent.id) ?? agent.lane() }
+
+priv fn reading_of(agent: mobile.wire.AgentSummary, folded: mobile.wire.Fold) -> mobile.wire.Reading { folded.reading.get_cloned(agent.id) ?? agent.reading() }
+
+/// What its lane sets it apart in (`laneGroups.ts`); nothing in the archive, which is one pile.
+priv fn group(agent: mobile.wire.AgentSummary, lane: mobile.wire.Lane, folded: mobile.wire.Fold) -> Option<mobile.bridge.CardGroup> {
+    if agent.archived_at is .Some(_) { return .None }
+    match lane {
+        .Attention => .None
+        .Active => if reading_of(agent, folded).waits { .Some(.Next) } else { .None }
+        .Finished => if routine(agent) { .Some(.Routines) } else { .None }
+    }
+}
+
+/// The last run of an automation or of an extension's job, once it asks nothing of anyone (the web's `isRoutine`): no press owed, no
+/// words at risk, nothing that failed.
+priv fn routine(agent: mobile.wire.AgentSummary) -> bool {
+    agent.parent() is .None && (agent.extension is .Some(_) || of_automation(agent)) && !agent.attention.conflict &&
+        !(agent.status is .Ready | .Landing) && agent.unsent_at is .None && agent.unfinished is .None && !needs_reland(agent) &&
+        land_failure(agent) is .None && (agent.failure is .None || limited(agent) || memory_held(agent))
+}
+
+/// An automation's run: it says so, or it is one a schedule opened before the sandbox recorded that, whose id is `a-`, the automation's
+/// own and a stamp.
+priv fn of_automation(agent: mobile.wire.AgentSummary) -> bool {
+    if agent.origin is .Some(_) { return true }
+    let .Some(rest) = (try agent.id.strip_prefix("a-")).ok() else { return false }
+    let parts = rest.split("-")
+    if parts.len() < 2 { return false }
+    let stamp = parts[parts.len() - 1]
+    if stamp.is_empty() || rest.len() == stamp.len() + 1 { return false }
+    for at in 0..stamp.len() {
+        let one = stamp.byte(at)
+        if !((one >= 97 && one <= 122) || (one >= 48 && one <= 57)) { return false }
+    }
+    true
+}
+
+/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose.
+pub fn needs_reland(agent: mobile.wire.AgentSummary) -> bool {
+    let .Some(held) = agent.landed_presence else { return false }
+    let by_agent = if held.removed_by is .Some(by) { by.kind == "agent" } else { false }
+    held.present < held.landed && !by_agent
+}
+
+/// The archive's cards, each under the one it was filed with: no family lifts, nothing calls, every press but Restore withheld.
 pub fn archived(agents: [mobile.wire.AgentSummary], reader: Reader) -> Vec<mobile.bridge.BoardCard> {
     let folded: mobile.wire.Fold = std.Default.default<mobile.wire.Fold>()
+    folded.host = mobile.wire.fold(agents).host
     let found = [card(agent, agents, folded, reader) for agent in agents]
     // Whole milliseconds, which is what they came as.
     found.sort_by { a, b => filed_at(b).cmp(filed_at(a)) }
@@ -50,9 +116,13 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
     let calls: u32 = 0
     let newest: Option<i64> = .None
     let their_word: mobile.bridge.Standing = .NeedsYou
+    // Whether what it asks, its own or that of a child calling through it, is the reader's: it is, unless their sandbox says it is
+    // somebody else's.
+    let reader_asked = own_lane is .Attention && asks_reader(agent)
     for child in all {
         if !folded.calls.contains(child.id) || folded.host.get_cloned(child.id) != .Some(agent.id.clone()) { continue }
         calls += 1
+        reader_asked = reader_asked || asks_reader(child)
         if newest is .Some(at) && at >= child.updated_at.at { continue }
         newest = .Some(child.updated_at.at)
         their_word = reason(child) ?? .NeedsYou
@@ -64,7 +134,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
     mobile.bridge.BoardCard {
         id: agent.id.clone()
         title: agent.title.clone()
-        lane: board_lane(folded.lane.get_cloned(agent.id) ?? own_lane)
+        lane: board_lane(lane_of(agent, folded))
         status: status_word(agent.status)
         working: agent.turn_working()
         unread: agent.unread()
@@ -119,7 +189,23 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         continues: if mobile.chrome.continues(agent) { .Some(true) } else { .None }
         booked: mobile.chrome.booked(agent, all)
         kept_separate: if kept_separate(agent, reader.plain) { .Some(true) } else { .None }
+        group: group(agent, lane_of(agent, folded), folded)
+        short: short_title(agent)
+        relands: if agent.archived_at is .None && needs_reland(agent) { .Some(true) } else { .None }
+        cancels: mobile.chrome.booked_messages(agent)
+        others: if lane_of(agent, folded) is .Attention && !reader_asked { .Some(true) } else { .None }
     }
+}
+
+priv fn asks_reader(agent: mobile.wire.AgentSummary) -> bool { if agent.hears is .Some(hears) { hears.asks } else { true } }
+
+priv fn short_title(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.CardTitle> {
+    let .Some(short) = agent.title_short else { return .None }
+    let mark: Option<mobile.bridge.TitleMark> = if short.detail is .None { .None }
+        else if agent.title_action == .Some("fix") { .Some(.Broken) }
+        else if agent.title_action == .Some("remove") { .Some(.Gone) }
+        else { .None }
+    .Some(mobile.bridge.CardTitle { subject: short.subject.clone(), detail: short.detail.clone(), mark })
 }
 
 pub fn instant(at: Option<mobile.wire.Millis>) -> Option<f64> { match at { .Some(at) => .Some(at.at.to_f64()), .None => .None } }
@@ -343,6 +429,8 @@ priv fn can_archive(agent: mobile.wire.AgentSummary) -> bool {
 /// The kind a coded `error` failed with, as the daemon names it; none for any other status, or a kind this build does not know.
 priv fn failure_kind(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.FailureKind> {
     if !(agent.status is .Error) { return .None }
+    // Coded as its provider's outage, it was the sandbox's own connection (the web's `endedOffline`).
+    if agent.press is .Some(.Continue { ending }) && ending.offline == .Some(true) { return .Some(.Offline) }
     if agent.failure_kind is .Some(kind) { return kind_named(kind) }
     let .Some(code) = agent.failure_code else { return .None }
     kind_of_code(code)
@@ -356,7 +444,7 @@ priv fn kind_named(kind: str) -> Option<mobile.bridge.FailureKind> {
 }
 
 /// compat(daemon<1.470.0): AgentSummary.failureKind. The contract's table (`policy/failure-codes.ts`) as it stood then.
-priv fn kind_of_code(code: str) -> Option<mobile.bridge.FailureKind> {
+fn kind_of_code(code: str) -> Option<mobile.bridge.FailureKind> {
     match code {
         "session-not-found" | "turn-cap" | "harness-incomplete" => .Some(.CutShort)
         "rate_limit" | "trial-exhausted" => .Some(.Limit)

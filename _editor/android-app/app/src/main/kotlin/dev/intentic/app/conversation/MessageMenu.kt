@@ -36,7 +36,7 @@ interface MessageHost {
 /**
  * What a long press on a row offers, under when the message was sent: copy it as it was written, select some of it in
  * place, share it, have a reply read aloud; then what changes the conversation, as the web's "Fork here" menu: edit the
- * message, fork, rewind (pressed twice); and report it. A row that can never work here is left out, one that waits for
+ * message, fork, rewind (pressed twice), open a fork cut there before; and report it. A row that can never work here is left out, one that waits for
  * the turn says so. On the last turn the only fork is the whole conversation's; without [forks], where the access has
  * no other conversation to cut one into, there is none.
  */
@@ -105,14 +105,25 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
             sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_whole_conversation),
                 activity.getString(R.string.chat_chat_fork_cut_new_chat_everything_far), onClick = press { host.fork(actions, ForkFiles.Now, null) })
         } else if (offersFork) {
-            // One fork, which takes the files with it as they were here wherever they can be had: from a conversation
-            // with a copy of its own, once its turn is over. Otherwise the files as they are now, and the line says so.
+            // The files go with it as they were here wherever they can be had: from a conversation with a copy of its own,
+            // once its turn is over, which can fork the chat alone too. Otherwise the files as they are now.
             val then = isolated && actions.anchored && !live
             sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork),
                 activity.getString(if (then) R.string.chat_chat_fork_cut_new_chat_own_copy else R.string.chat_chat_fork_cut_new_chat_files_they),
                 onClick = press { host.fork(actions, if (then) ForkFiles.Then else ForkFiles.Now, actions.messageText) })
+            if (then) sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_chat_only),
+                activity.getString(R.string.chat_chat_fork_cut_new_chat_files_they), onClick = press { host.fork(actions, ForkFiles.Now, actions.messageText) })
         }
-        if (!back) return
+        if (back) rewind(sheet, actions, live, wait)
+        if (!forks || actions.forks.isEmpty()) return
+        sheet.divider()
+        for (fork in actions.forks) {
+            sheet.row(R.drawable.glyph_arrow_up_right, fork.title ?: activity.getString(R.string.chat_chat_fork_cut_untitled_fork),
+                activity.getString(R.string.chat_chat_fork_cut_open_fork), onClick = press { activity.startActivity(ConversationActivity.intent(activity, fork.agent)) })
+        }
+    }
+
+    private fun rewind(sheet: Sheet, actions: MessageActions, live: Boolean, wait: String?) {
         var armed = false
         sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.chat_chat_fork_cut_rewind_chat),
             wait ?: activity.getString(R.string.chat_chat_fork_cut_go_back_here), enabled = !live) { row ->

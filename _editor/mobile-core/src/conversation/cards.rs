@@ -3,13 +3,14 @@
 //! them what it asks. A live card wears its tone; a settled one drops to the ink of the words around it. The answers
 //! themselves are the app's (`CardButtons`), drawn under the row or in the dock over the composer.
 
+use super::asked::{caution_of, child_move, facts_of, money, other_title, other_words};
 use super::layout::Context;
 use super::row::{HANG, PART_CARD, chevron, cut, folds, glyph, mono};
 use crate::render::catalog as w;
 use crate::render::words::{Arg, Word};
 use crate::render::{
     Builder, META, ROOM_UNDER, SPAN_END, SPAN_SIZE, SPAN_TITLE, SPAN_TONE, TONE_ACCENT,
-    TONE_CONTENT, TONE_LINK, TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS,
+    TONE_CONTENT, TONE_LINK, TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS, TONE_WARNING,
 };
 use crate::wire::cards::{Card, CardKind, CardStatus};
 use crate::wire::transcript::TranscriptRow;
@@ -69,6 +70,9 @@ fn status(kind: CardKind, card: &Card) -> Option<(&'static Word, bool)> {
             }
         }
         (CardKind::CapabilityOffer, CardStatus::Connecting) => return None,
+        (CardKind::CardOffer, _) if inner(card, "receipt", "outcome") == "failed" => {
+            (&w::CHAT_CARD_STATUS_NO_CARD, false)
+        }
         (_, CardStatus::Approved) => (&w::CHAT_CARD_STATUS_APPROVED, true),
         (_, CardStatus::Skipped) => (&w::CHAT_CARD_STATUS_SKIPPED, false),
         (_, CardStatus::Cancelled) => (&w::CHAT_CARD_STATUS_NOT_ANSWERED, false),
@@ -77,7 +81,7 @@ fn status(kind: CardKind, card: &Card) -> Option<(&'static Word, bool)> {
 }
 
 /// A plan's own heading as its title, and the rest as its body (title.ts `planParts`).
-fn plan_parts(text: &str) -> (Option<&str>, &str) {
+pub fn plan_parts(text: &str) -> (Option<&str>, &str) {
     let trimmed = text.trim_start();
     let hashes = trimmed.chars().take_while(|c| *c == '#').count();
     if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with([' ', '\t']) {
@@ -90,57 +94,53 @@ fn plan_parts(text: &str) -> (Option<&str>, &str) {
     (None, text)
 }
 
-pub fn card(
-    builder: &mut Builder,
-    _row: &TranscriptRow,
-    kind: CardKind,
-    card: &Card,
-    context: &Context,
-) {
-    let payload = Value::Object(card.payload.clone());
-    let offer = payload.get("offer").unwrap_or(&Value::Null);
-    let settled = status(kind, card);
-    let live = card.status.is_pending();
-    let icon = match kind {
-        CardKind::Plan => glyph::LIST_CHECK,
-        CardKind::Question => glyph::COMMENTS,
-        CardKind::Permission => glyph::SHIELD,
-        CardKind::BrowserHelp => glyph::DESKTOP,
-        CardKind::TerminalHelp => glyph::TERMINAL,
-        CardKind::CapabilityOffer => glyph::BOLT,
-        CardKind::PaymentOffer => glyph::CREDIT_CARD,
-        CardKind::CredentialOffer => glyph::KEY,
-        CardKind::PageAsk => glyph::GLOBE,
-    };
-    let tone = match (live, kind) {
-        (false, _) => TONE_SUBTLE,
-        (true, CardKind::Plan) => TONE_LINK,
-        (true, _) => TONE_ACCENT,
-    };
-    let start = builder.utf16();
-    builder.icon(icon, tone);
-    let at = builder.utf16();
-    let questions = payload
+/// Text field `name` of what an offer offers.
+pub fn offer_text<'a>(card: &'a Card, name: &str) -> &'a str {
+    inner(card, "offer", name)
+}
+
+pub fn inner<'a>(card: &'a Card, of: &str, name: &str) -> &'a str {
+    card.payload
+        .get(of)
+        .and_then(|value| field(value, name))
+        .unwrap_or("")
+}
+
+fn questions_of(card: &Card) -> &[Value] {
+    card.payload
         .get("questions")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
-        .unwrap_or_default();
-    let plan = card.text("text").map(plan_parts);
+        .unwrap_or_default()
+}
+
+pub fn title(builder: &mut Builder, kind: CardKind, card: &Card) {
+    let offer = |name| Arg::S(offer_text(card, name));
     match kind {
-        CardKind::Plan => match plan.and_then(|(title, _)| title) {
+        CardKind::Plan => match card.text("text").and_then(|text| plan_parts(text).0) {
             Some(title) => builder.coded(title),
             None => builder.say(&w::CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN, &[]),
         },
-        CardKind::Question => match questions {
+        CardKind::Question => match questions_of(card) {
             [one] => builder.coded(field(one, "question").unwrap_or("").trim()),
             _ => builder.say(&w::CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS, &[]),
         },
-        CardKind::Permission => builder.coded(
-            ["title", "displayName", "toolName"]
-                .iter()
-                .find_map(|name| card.text(name).filter(|text| !text.is_empty()))
-                .unwrap_or(""),
-        ),
+        CardKind::Permission => {
+            // A subagent's start is titled by what it is for, the line one such card is told from the next by.
+            if let Some(move_) = child_move(card) {
+                match inner(card, "child", "task").trim() {
+                    "" => builder.say(move_.title, &[]),
+                    task => builder.coded(task),
+                }
+                return;
+            }
+            builder.coded(
+                ["title", "displayName", "toolName"]
+                    .iter()
+                    .find_map(|name| card.text(name).filter(|text| !text.is_empty()))
+                    .unwrap_or(""),
+            );
+        }
         CardKind::BrowserHelp => builder.say(
             &w::CHAT_CHAT_MESSAGE_VIEW_AGENTS_BROWSER_NEEDS,
             &[("account", Arg::S(card.text("account").unwrap_or("")))],
@@ -150,26 +150,130 @@ pub fn card(
         }
         CardKind::CapabilityOffer => builder.say(
             &w::CHAT_CHAT_MESSAGE_VIEW_ISNT_CONNECTED_YET,
-            &[("name", Arg::S(field(offer, "name").unwrap_or("")))],
+            &[("name", offer("name"))],
         ),
         CardKind::PaymentOffer => builder.say(
             &w::CHAT_CHAT_MESSAGE_VIEW_PAY,
             &[
-                ("amountUsd", Arg::S(field(offer, "amountUsd").unwrap_or(""))),
-                ("assetName", Arg::S(field(offer, "assetName").unwrap_or(""))),
+                ("amountUsd", offer("amountUsd")),
+                ("assetName", offer("assetName")),
             ],
+        ),
+        CardKind::CardOffer => builder.say(
+            &w::CHAT_CARD_OFFER_TITLE,
+            &[("amount", Arg::S(&money(card)))],
         ),
         CardKind::CredentialOffer => builder.say(
             &w::CHAT_CHAT_MESSAGE_VIEW_RELEASE_TO_AGENT,
-            &[("subject", Arg::S(field(offer, "subject").unwrap_or("")))],
+            &[("subject", offer("subject"))],
         ),
         CardKind::PageAsk => builder.push(
-            payload
+            card.payload
                 .get("page")
                 .and_then(|page| field(page, "title"))
                 .unwrap_or("Page"),
         ),
+        CardKind::Other => match other_title(card) {
+            "" => builder.say(&w::CHAT_ASK_DOCK_KIND_OTHER, &[]),
+            named => builder.coded(named),
+        },
     }
+}
+
+/// Writes what became of a payment or a card purchase said yes to; false while nothing has.
+fn became(builder: &mut Builder, kind: CardKind, card: &Card) -> bool {
+    let receipt = |name| inner(card, "receipt", name);
+    match (receipt("outcome"), kind) {
+        ("paid", _) if !receipt("amountUsd").is_empty() => builder.say(
+            &w::CHAT_CHAT_MESSAGE_VIEW_PAID,
+            &[("amount", Arg::S(receipt("amountUsd")))],
+        ),
+        // The signature left and nobody confirmed it: never "nothing was spent".
+        ("uncertain", _) => builder.say(&w::CHAT_CHAT_MESSAGE_VIEW_PAYMENT_UNCERTAIN, &[]),
+        ("failed", CardKind::PaymentOffer) => {
+            builder.say(&w::CHAT_CHAT_MESSAGE_VIEW_PAYMENT_DIDNT_GO_THROUGH, &[]);
+        }
+        ("issued", _) => match receipt("last4") {
+            "" => builder.say(&w::CHAT_CARD_OFFER_ISSUED_BARE, &[]),
+            last4 => builder.say(&w::CHAT_CARD_OFFER_ISSUED, &[("last4", Arg::S(last4))]),
+        },
+        ("failed", CardKind::CardOffer) => match receipt("reason") {
+            "" => builder.say(&w::CHAT_CARD_OFFER_FAILED_BARE, &[]),
+            reason => builder.say(&w::CHAT_CARD_OFFER_FAILED, &[("reason", Arg::S(reason))]),
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// What a yes covers, a line each: what it is in the quiet ink, then its value.
+fn fact_lines(body: &mut Builder, kind: CardKind, card: &Card) {
+    for fact in facts_of(kind, card) {
+        body.line();
+        let at = body.utf16();
+        if let Some(label) = &fact.label {
+            body.toned(label, TONE_SUBTLE);
+            body.push("  ");
+        }
+        if fact.code {
+            mono(body, &fact.value);
+        } else {
+            body.toned(&cut(&fact.value, FACT_CHARS), TONE_MUTED);
+        }
+        body.span(at, body.utf16(), SPAN_SIZE, META);
+    }
+}
+
+/// How much of a fact's words the transcript's card gives; the card over the composer has them whole.
+const FACT_CHARS: usize = 160;
+
+/// Where a released credential goes, in words.
+pub fn lane(lane: &str, kind: &str) -> &'static Word {
+    match lane {
+        "shell" => &w::CHAT_CARD_STATUS_LANE_SHELL,
+        "code" => &w::CHAT_CARD_STATUS_LANE_CODE,
+        "browser" => &w::CHAT_CARD_STATUS_LANE_BROWSER,
+        "otp" => &w::CHAT_CARD_STATUS_LANE_OTP,
+        "gateway" => &w::CHAT_CARD_STATUS_LANE_GATEWAY,
+        "ssh" => &w::CHAT_CARD_STATUS_LANE_SSH,
+        "mcp" => &w::CHAT_CARD_STATUS_LANE_MCP,
+        _ if kind == "capability" => &w::CHAT_CARD_STATUS_LANE_CAPABILITY,
+        _ => &w::CHAT_CARD_STATUS_LANE_CREDENTIAL,
+    }
+}
+
+pub fn card(
+    builder: &mut Builder,
+    _row: &TranscriptRow,
+    kind: CardKind,
+    card: &Card,
+    context: &Context,
+) {
+    let payload = Value::Object(card.payload.clone());
+    let questions = questions_of(card);
+    let settled = status(kind, card);
+    let live = card.status.is_pending();
+    let icon = match kind {
+        CardKind::Plan => glyph::LIST_CHECK,
+        CardKind::Question => glyph::COMMENTS,
+        CardKind::Permission => glyph::SHIELD,
+        CardKind::BrowserHelp => glyph::DESKTOP,
+        CardKind::TerminalHelp => glyph::TERMINAL,
+        CardKind::CapabilityOffer => glyph::BOLT,
+        CardKind::PaymentOffer | CardKind::CardOffer => glyph::CREDIT_CARD,
+        CardKind::CredentialOffer => glyph::KEY,
+        CardKind::PageAsk => glyph::GLOBE,
+        CardKind::Other => glyph::COMMENTS,
+    };
+    let tone = match (live, kind) {
+        (false, _) => TONE_SUBTLE,
+        (true, CardKind::Plan) => TONE_LINK,
+        (true, _) => TONE_ACCENT,
+    };
+    let start = builder.utf16();
+    builder.icon(icon, tone);
+    let at = builder.utf16();
+    title(builder, kind, card);
     builder.span(at, builder.utf16(), SPAN_TITLE, 0);
     if let Some((word, done)) = settled {
         builder.push("\t");
@@ -185,25 +289,33 @@ pub fn card(
         builder.span(end, builder.utf16(), SPAN_SIZE, META);
     }
     // A settled card opens only if its question differs from its outcome.
-    let paid = payload
-        .get("receipt")
-        .filter(|receipt| field(receipt, "outcome") == Some("paid"))
-        .and_then(|receipt| field(receipt, "amountUsd"));
     let mut body = Builder::default();
     match kind {
         CardKind::Plan => {
-            if let Some((_, text)) = plan.filter(|(_, text)| !text.trim().is_empty()) {
+            let text = card.text("text").map_or("", |text| plan_parts(text).1);
+            if !text.trim().is_empty() {
                 body.markdown(text);
             }
         }
         CardKind::Question => question_body(&mut body, &payload, questions),
         CardKind::Permission => {
-            for name in ["description", "explain", "reason"] {
+            if let Some(why) = caution_of(kind, card) {
+                body.line();
+                body.toned(&why, TONE_WARNING);
+            }
+            // A subagent's reason is worded for the agent.
+            let said: &[&str] = if child_move(card).is_some() {
+                &["description", "explain"]
+            } else {
+                &["description", "explain", "reason"]
+            };
+            for name in said {
                 if let Some(text) = card.text(name).filter(|text| !text.trim().is_empty()) {
                     body.line();
                     body.toned(text.trim(), TONE_MUTED);
                 }
             }
+            fact_lines(&mut body, kind, card);
             if let Some(path) = card.text("path") {
                 body.line();
                 let at = body.utf16();
@@ -216,56 +328,36 @@ pub fn card(
                 body.markdown(message);
             }
         }
-        CardKind::CapabilityOffer | CardKind::PaymentOffer => {
+        CardKind::CapabilityOffer | CardKind::PaymentOffer | CardKind::CardOffer => {
             for name in ["description", "why"] {
-                if let Some(text) = field(offer, name).filter(|text| !text.trim().is_empty()) {
-                    body.line();
-                    body.toned(text.trim(), TONE_MUTED);
-                }
+                muted_line(&mut body, offer_text(card, name));
             }
-            if let Some(amount) = paid {
+            fact_lines(&mut body, kind, card);
+            let mut came = Builder::default();
+            if became(&mut came, kind, card) {
                 body.line();
-                let at = body.utf16();
-                body.say(
-                    &w::CHAT_CHAT_MESSAGE_VIEW_PAID,
-                    &[("amount", Arg::S(amount))],
-                );
-                body.span(at, body.utf16(), SPAN_TONE, TONE_CONTENT);
+                body.toned(&came.finish().text, TONE_CONTENT);
             }
         }
         CardKind::CredentialOffer => {
-            let lane = match field(offer, "lane") {
-                Some("shell") => &w::CHAT_CARD_STATUS_LANE_SHELL,
-                Some("code") => &w::CHAT_CARD_STATUS_LANE_CODE,
-                Some("browser") => &w::CHAT_CARD_STATUS_LANE_BROWSER,
-                Some("otp") => &w::CHAT_CARD_STATUS_LANE_OTP,
-                Some("gateway") => &w::CHAT_CARD_STATUS_LANE_GATEWAY,
-                Some("ssh") => &w::CHAT_CARD_STATUS_LANE_SSH,
-                Some("mcp") => &w::CHAT_CARD_STATUS_LANE_MCP,
-                _ if field(offer, "kind") == Some("capability") => {
-                    &w::CHAT_CARD_STATUS_LANE_CAPABILITY
-                }
-                _ => &w::CHAT_CARD_STATUS_LANE_CREDENTIAL,
-            };
-            let at = body.utf16();
-            body.say(lane, &[]);
-            body.span(at, body.utf16(), SPAN_TONE, TONE_MUTED);
-            if let Some(why) = field(offer, "why").filter(|text| !text.trim().is_empty()) {
-                body.line();
-                body.toned(why.trim(), TONE_MUTED);
-            }
+            body.styled_say(
+                lane(offer_text(card, "lane"), offer_text(card, "kind")),
+                TONE_MUTED,
+            );
+            muted_line(&mut body, offer_text(card, "why"));
+            fact_lines(&mut body, kind, card);
         }
         CardKind::PageAsk => {}
+        CardKind::Other => {
+            if let Some(words) = other_words(card) {
+                body.markdown(&words);
+            }
+        }
     }
     let mut body = body.finish();
     if !live {
         let mut out = Builder::default();
-        if let Some(amount) = paid {
-            out.say(
-                &w::CHAT_CHAT_MESSAGE_VIEW_PAID,
-                &[("amount", Arg::S(amount))],
-            );
-        } else if kind == CardKind::Question {
+        if !became(&mut out, kind, card) && kind == CardKind::Question {
             answers(&mut out, &payload, questions);
         }
         let out = out.finish();
@@ -287,6 +379,14 @@ pub fn card(
     }
     builder.room(ROOM_UNDER);
     builder.append(body, HANG);
+}
+
+/// A line of a card's own words, muted; nothing for words that are not there.
+fn muted_line(body: &mut Builder, text: &str) {
+    if !text.trim().is_empty() {
+        body.line();
+        body.toned(text.trim(), TONE_MUTED);
+    }
 }
 
 fn picks<'a>(payload: &'a Value, question: &str) -> Vec<&'a str> {

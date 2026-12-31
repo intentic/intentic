@@ -18,12 +18,17 @@ import dev.intentic.app.ui.Ui
  * The strip ([bannerOf]) a shell shows while the link to the open sandbox is not simply live: under the board's bar, and
  * over the composer in the assistant-only shell. Where the sandbox asks for something the whole strip is the press, its
  * chevron saying so: it signs in again or runs the passkey. On any other it only says how things stand. The board's
- * ([asksOnly]) leaves out what is only a wait, which its bar says without moving the cards.
+ * ([asksOnly]) leaves out what is only a wait, which its bar says without moving the cards. A sandbox that has not
+ * answered for as long as the web gives a reconnect ([QUIET]) is no wait any more: [mends] opens its page, where the web
+ * says what is wrong and offers what mends it; null in a shell whose reader can do nothing about it.
  */
 @SuppressLint("ViewConstructor")
-class LinkBanner(private val activity: Activity, private val ui: Ui, private val asksOnly: Boolean = false) : FrameLayout(activity) {
+class LinkBanner(private val activity: Activity, private val ui: Ui, private val asksOnly: Boolean = false, private val mends: ((sandbox: String) -> Unit)? = null) : FrameLayout(activity) {
     private val ages = AgeText(activity)
     private var sandbox: String? = null
+    private val line = LinkLine { offline(activity) }
+    private var last: Snapshot? = null
+    private val later = Runnable { last?.let(::render) }
 
     // The core reconnects by itself once the ceremony went through; a closed sheet leaves the banner as it was.
     private var ceremony = false
@@ -50,7 +55,8 @@ class LinkBanner(private val activity: Activity, private val ui: Ui, private val
 
     fun render(snapshot: Snapshot) {
         sandbox = snapshot.open
-        val next = bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)?.takeUnless { asksOnly && it.wait }
+        last = snapshot
+        val next = (silent(snapshot) ?: bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages))?.takeUnless { asksOnly && it.wait }
         if (next == shown) return
         shown = next
         visibility = if (next == null) View.GONE else View.VISIBLE
@@ -71,6 +77,7 @@ class LinkBanner(private val activity: Activity, private val ui: Ui, private val
         val action: (() -> Unit)? = when {
             next.signInAgain -> { -> Calls.send(Request.SignOut) }
             next.passkey != null -> { -> passkey(next.passkey) }
+            next.silent -> { -> sandbox?.let { mends?.invoke(it) } }
             else -> null
         }
         chevron.visibility = if (action == null) View.GONE else View.VISIBLE
@@ -81,6 +88,26 @@ class LinkBanner(private val activity: Activity, private val ui: Ui, private val
         strip.isClickable = action != null
         strip.isFocusable = action != null
         strip.minimumHeight = if (action != null) ui.dp(48) else 0
+    }
+
+    // That it does not answer, once it has not for [QUIET]; until then, asked again when it will have been that long.
+    private fun silent(snapshot: Snapshot): Banner? {
+        removeCallbacks(later)
+        line.next(snapshot.open, snapshot.link)
+        val left = QUIET - (line.silence ?: return null)
+        if (mends == null) return null
+        if (left > 0) {
+            postDelayed(later, left)
+            return null
+        }
+        return Banner(activity.getString(R.string.sandbox_diagnosis_stuck_title, snapshot.openSandbox?.name.orEmpty()), trouble = true, silent = true)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) return
+        line.seen()
+        last?.let(::render)
     }
 
     private fun passkey(asked: Passkey) {
@@ -100,5 +127,8 @@ class LinkBanner(private val activity: Activity, private val ui: Ui, private val
 
     private companion object {
         const val CORNER = 14
+
+        /** The web's `SANDBOX_QUIET_AFTER_MS`. */
+        const val QUIET = 30_000L
     }
 }

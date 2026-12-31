@@ -37,7 +37,8 @@ priv fn Stage.access(s: Stage, access: mobile.bridge.SandboxAccess) -> mobile.br
     }
 }
 
-priv fn their_assistant(opened: bool) -> mobile.bridge.SandboxAccess { .Assistant { conversation: HOME, opened } }
+/// As the samples say it: what it does lands by itself, and once opened waits for a maintainer.
+priv fn their_assistant(opened: bool) -> mobile.bridge.SandboxAccess { .Assistant { conversation: HOME, opened, lands: .Some(!opened) } }
 
 test "an assistant is all they have and the app is told" {
     provide { Props.Real } {

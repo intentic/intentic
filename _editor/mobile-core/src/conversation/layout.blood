@@ -50,11 +50,13 @@ struct Receipt {
     notices: Vec<mobile.wire.TranscriptRow> = []
     count: i64 = 0
     warnings: u64 = 0
-    /// Summed from the rows its runs ended in.
+    /// How long its runs took: as the sandbox counted them where it did, else summed from the rows they ended in.
     duration_ms: Option<f64> = .None
     stopped: bool = false
     /// The latest notice saying where the work went.
     land: Option<mobile.wire.TranscriptRow> = .None
+    /// The harness profile it ran on, where that was not the full one.
+    profile: str = ""
     /// Its turn is still being written: the receipt says its count alone.
     live: bool = false
 }
@@ -73,14 +75,21 @@ struct Context {
     unmoved: bool = false
     /// The steps it draws, those of the rows after it among them.
     steps: Steps = .None
-    /// The documents its turn made, for the row the turn ends its words in.
-    documents: Vec<str> = []
+    /// The job a row of news stands for, where the row it was started in is not held.
+    job: Option<Told> = .None
+    /// What its turn left to open, for the row the turn ends its words in, and which of it is a note.
+    files: Files = Files {}
+    notes: Vec<str> = []
     /// The receipt this row carries at its foot.
     receipt: Option<Receipt> = .None
     /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
     group: Vec<mobile.wire.TranscriptRow> = []
     /// The day it opens a turn on, where the row before it was on another ([[opens_day]]).
     day: Option<i32> = .None
+    /// What a notice lets the reader do about it.
+    offer: Option<Offer> = .None
+    /// A prompt says who wrote it: more than one person has here.
+    named: bool = false
     /// What the row's words have settled, while its run streams them in.
     settled: Option<mobile.render.Settled> = .None
 }
@@ -92,7 +101,8 @@ fn Context.steps_live(c: Context) -> bool { if c.steps is .Here(s) { s.live } el
 /// with every word. One that has just ended goes on from what it had a last time, read like any words that came since: they
 /// may say where a link in it goes.
 fn Context.settle(mut c: Context, row: mobile.wire.TranscriptRow, move had: Option<mobile.render.Settled>) needs { mobile.syntax.Colours } {
-    if row.role != .Assistant || !c.live && had is .None { return }
+    // Words that name artifacts are read again whole: their names became links as the turn ended.
+    if row.role != .Assistant || row.artifacts is .Some(_) || !c.live && had is .None { return }
     c.settled = mobile.render.settled(move had, row.text, c.settings.locale)
 }
 
@@ -167,7 +177,7 @@ fn notice_code(row: mobile.wire.TranscriptRow) -> view str {
 /// stays in the column.
 fn folds_into_receipt(row: mobile.wire.TranscriptRow) -> bool {
     if !(row.role is .Notice) || !has_words(row.text) { return false }
-    if row.need is .Some(_) || row.background_job is .Some(_) || row.notice_action is .Some(_) || row.notice_wait is .Some(_) { return false }
+    if row.need is .Some(_) || row.background_job is .Some(_) || row.job_news is .Some(_) || row.notice_action is .Some(_) || row.notice_wait is .Some(_) { return false }
     if row.card() is .Some(_) || is_arrival(row) || row.child_news is .Some(_) || row.need_wake is .Some(_) { return false }
     if row.agent_notice is .Some(notice) && notice.level == "error" { return false }
     let code: view str = notice_code(row)
@@ -185,9 +195,24 @@ priv fn receipt_holder(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) 
     let at: u64 = end
     while at > start {
         at -= 1
-        if folds_into_receipt(rows[at]) { return .Some(if carries_receipt(rows[end - 1]) { end - 1 } else { at }) }
+        if !folds_into_receipt(rows[at]) { continue }
+        let last: u64 = last_told(rows, start, end, 0)
+        return .Some(if carries_receipt(rows[last]) { last } else { at })
     }
     .None
+}
+
+/// The last row from `start` to `end` that is not news drawn on another, or the one `before` of those above it.
+priv fn last_told(rows: [mobile.wire.TranscriptRow], start: u64, end: u64, before: u64) -> u64 {
+    let left: u64 = before
+    let at: u64 = end
+    while at > start {
+        at -= 1
+        if is_told_elsewhere(rows, at) { continue }
+        if left == 0 { return at }
+        left -= 1
+    }
+    start
 }
 
 priv fn carries_receipt(row: mobile.wire.TranscriptRow) -> bool {
@@ -210,6 +235,7 @@ fn context_of(
     pressed: Pressed,
     live_from: Option<u64>,
     settings: Settings,
+    jobs: [mobile.wire.AgentJob] = [],
 ) -> Context {
     let day: Option<i32> = opens_day(rows, index, settings.clock_offset)
     let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from, day }
@@ -229,17 +255,25 @@ fn context_of(
         }
     }
     if has_todos(row) { against_the_one_before(rows, index, start, end, mut c) }
+    if row.job_news is .Some(_) {
+        c.hidden = is_told_elsewhere(rows, index)
+        c.job = job_told(rows, index, jobs, true)
+        return c
+    }
     let holder: Option<u64> = receipt_holder(rows, start, end)
     if holder == .Some(index) {
-        c.receipt = .Some(receipt(rows, start, end, c.pressed.is_open(PART_RECEIPT), live_from))
-    } else if folds_into_receipt(row) {
+        let told: Receipt = receipt(rows, start, end, c.pressed.is_open(PART_RECEIPT), live_from)
+        // While the turn runs, an earlier run's time alone is nothing to say yet.
+        if !told.live || told.count > 0 { c.receipt = .Some(told) }
+    }
+    if c.receipt is .None && folds_into_receipt(row) {
         c.hidden = true
         return c
     }
-    c.steps = steps_of(rows, index, live_from, settings.steps || c.pressed.is_open(PART_STEPS))
+    c.steps = steps_of(rows, index, live_from, jobs, settings.steps || c.pressed.is_open(PART_STEPS))
     // Drawn by the first row of its stretch, and nothing of its own beside them.
     if c.steps is .Elsewhere && only_steps(row) && c.receipt is .None { c.hidden = true }
-    if !c.live && closes(rows, index, end) { c.documents = documents_of(rows, start, end) }
+    if !c.live && closes(rows, index, end) { c.files = files_of(rows, start, end) }
     c
 }
 
@@ -250,10 +284,27 @@ priv fn closes(rows: [mobile.wire.TranscriptRow], index: u64, end: u64) -> bool 
     true
 }
 
-/// When a row was sent or opened, in epoch milliseconds.
+/// A call that opened its row is stamped in the same breath as the row; one after the row's words is not.
+priv const SAME_MOMENT_MS: i64 = 100
+
+/// When a row said what it says, in epoch milliseconds (rowTimes.ts `saidAtOf`): a prompt was sent, the agent's words
+/// began, a card was raised. A row from before its words were stamped has them at the end of the steps that led to them.
 pub fn row_time(row: mobile.wire.TranscriptRow) -> Option<i64> {
     if row.sent_at is .Some(sent) { return .Some(sent.at) }
-    if row.opened_at is .Some(opened) { .Some(opened.at) } else { .None }
+    if row.said_at is .Some(said) { return .Some(said.at) }
+    let opened: Option<i64> = if row.opened_at is .Some(at) { .Some(at.at) } else { .None }
+    if !(row.role is .Assistant) { return opened }
+    let tools: [mobile.wire.Tool] = row.tools ?? []
+    let on_steps: bool = (row.thinking ?? "") != ""
+    if tools.len() > 0 && tools[0].started_at is .Some(first) && first.at - (opened ?? 0) < SAME_MOMENT_MS { on_steps = true }
+    if !on_steps { return opened }
+    let end: Option<i64> = .None
+    for tool in tools {
+        let at: i64 = if tool.ended_at is .Some(ended) { ended.at } else if tool.started_at is .Some(started) { started.at } else { continue }
+        if end is .Some(latest) && latest >= at { continue }
+        end = .Some(at)
+    }
+    if end is .Some(_) { end } else { opened }
 }
 
 /// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that says
@@ -296,19 +347,27 @@ priv fn against_the_one_before(rows: [mobile.wire.TranscriptRow], index: u64, st
 
 priv fn receipt(rows: [mobile.wire.TranscriptRow], start: u64, end: u64, open: bool, live_from: Option<u64>) -> Receipt {
     let r: Receipt = Receipt { live: live_from is .Some(from) && end > from }
+    let wall: Option<f64> = .None
     for at in start..end {
         let row: view mobile.wire.TranscriptRow = rows[at]
         if row.role is .Assistant && row.usage is .Some(usage) && usage.duration_ms is .Some(ms) {
             r.duration_ms = .Some((r.duration_ms ?? 0.0) + ms)
         }
         if !folds_into_receipt(row) { continue }
+        if open { r.notices.push(row.to_owned()) }
+        let code: view str = notice_code(row)
+        // Where its time went is no event of it.
+        if code == "timeSpent" {
+            wall = .Some((wall ?? 0.0) + fact_number(row, "wallMs").to_f64())
+            continue
+        }
         r.count += 1
         if row.agent_notice is .Some(notice) && notice.level != "info" { r.warnings += 1 }
-        let code: view str = notice_code(row)
+        if code == "contextTrim" && fact_text(row, "profile") is .Some(profile) { r.profile = "$profile" }
         if code == "stopped" { r.stopped = true }
         if is_land_code(code) { r.land = .Some(row.to_owned()) }
-        if open { r.notices.push(row.to_owned()) }
     }
+    if wall is .Some(_) { r.duration_ms = wall }
     r
 }
 
@@ -321,10 +380,16 @@ fn dependents(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
     let index: u64 = std.num.min(index, rows.len() - 1)
     let (start, end) = turn_of(rows, index)
     found = beside(rows, index)
+    // News is drawn on its job's row, wherever in the turn that is.
+    if told_at(rows, index) is .Some(told) {
+        let at: u64 = drawn_in(rows, told)
+        if at != index && !found.contains(at) { found.push(at) }
+    }
+    let last: u64 = last_told(rows, start, end, 1)
     for at in start..end {
         if at == index || found.contains(at) { continue }
         let row: view mobile.wire.TranscriptRow = rows[at]
-        if at + 2 >= end || folds_into_receipt(row) || family(row) != .Alone || has_todos(row) { found.push(at) }
+        if at >= last || folds_into_receipt(row) || family(row) != .Alone || has_todos(row) { found.push(at) }
     }
     found
 }

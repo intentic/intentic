@@ -26,6 +26,46 @@ pub struct Fold {
     pub lane: std.BTreeMap<str, Lane>
     /// For a card lifted into Attention: its children's newest call, which orders it there.
     pub called_at: std.BTreeMap<str, i64>
+    /// How each host's family reads in Active: the most urgent work in it.
+    pub reading: std.BTreeMap<str, Reading>
+}
+
+/// Where no clock says when.
+const NEVER: i64 = 9223372036854775807
+
+/// How a card reads in Active (the web's `activePhase.ts`), which orders it there: the turns under way first, the newest
+/// started on top, then what goes by itself, the soonest on top.
+@derive(Eq, Copy)
+pub struct Reading {
+    /// No turn runs, and it goes by itself later.
+    pub waits: bool
+    /// The earliest turn under way it stands for; `NEVER` where none is.
+    pub started_at: i64
+    /// The soonest instant it goes by itself: 0 for any moment now, `NEVER` where no clock says.
+    pub goes_at: i64
+}
+
+/// A card's by its own facts alone.
+pub fn AgentSummary.reading(a: AgentSummary) -> Reading {
+    let waits = !a.turn_in_flight() && (a.next is .Some(_) || a.awaiting_wake == .Some(true))
+    if !waits { return Reading { waits, started_at: (a.started_at ?? a.updated_at).at, goes_at: NEVER } }
+    let goes_at: i64 = match a.next {
+        .Some(.Room) => 0
+        .Some(.Rerun { at, offline, .. }) => if offline == .Some(true) { NEVER } else { at.at }
+        .Some(.Send { at, .. }) => at.at
+        _ => NEVER
+    }
+    if a.watches is .Some(watches) { for watch in watches { goes_at = std.num.min(goes_at, watch.deadline_at.at) } }
+    Reading { waits, started_at: NEVER, goes_at }
+}
+
+/// A family's, once one more of it is read in: a turn under way anywhere in it leads.
+priv fn joined(family: Reading, member: Reading) -> Reading {
+    Reading {
+        waits: family.waits && member.waits
+        started_at: std.num.min(family.started_at, member.started_at)
+        goes_at: std.num.min(family.goes_at, member.goes_at)
+    }
 }
 
 /// The lane its own standing files it in.
@@ -128,7 +168,7 @@ priv fn asks_by_rule(a: AgentSummary, parent: AgentSummary) -> Option<Lane> {
     if lane is .Finished || heard { .Some(.Finished) } else { .Some(.Active) }
 }
 
-priv fn urgency(lane: Lane) -> u8 {
+pub fn urgency(lane: Lane) -> u8 {
     match lane {
         .Attention => 0,
         .Active => 1,
@@ -175,6 +215,14 @@ pub fn fold(agents: [AgentSummary]) -> Fold {
             }
             let called: i64 = all.called_at.get_cloned(card.id) ?? 0
             all.called_at.insert(card.id.clone(), if a.updated_at.at > called { a.updated_at.at } else { called })
+        }
+        if asks is .Active {
+            let member = a.reading()
+            // A card lifted into Active stands for its riders' work alone; one there by its own standing counts its own in.
+            let family: Reading = if all.reading.get_cloned(card.id) is .Some(family) { joined(family, member) }
+                else if card.lane() is .Active { joined(card.reading(), member) }
+                else { member }
+            all.reading.insert(card.id.clone(), family)
         }
         let lifted: Lane = all.lane.get_cloned(card.id) ?? card.lane()
         all.lane.insert(card.id.clone(), if urgency(asks) < urgency(lifted) { asks } else { lifted })

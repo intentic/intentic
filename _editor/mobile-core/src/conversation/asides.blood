@@ -80,6 +80,47 @@ priv fn errand_of(name: str) -> Option<Errand> {
     }
 }
 
+/// The jobs a failed CI run's prompt names, and whether it is a later failure said to the agent already on it (the
+/// contract's `ciFailureNamed`).
+priv fn ci_failure(text: str) -> Option<(Vec<str>, bool)> {
+    let again: bool = text.starts_with("More of main's CI failed: run ")
+    let jobs: Vec<str> = []
+    if again || text.starts_with("Main's CI is failing: run ") {
+        // `More of main's CI failed: run 41 failed 2 jobs: "verify-core", "lint", on main of "web".`
+        let line: view str = first_line(text)
+        let .Ok(named) = try line.find(": \"") else { return .None }
+        let at: u64 = named + 2
+        while at < line.len() && line.byte(at) == '"' {
+            let .Ok(end) = try line.find_from("\"", at + 1) else { return .None }
+            jobs.push("${line[at + 1..end]}")
+            at = end + 1
+            if line[at..].starts_with(", ") { at += 2 }
+        }
+        return .Some((jobs, again))
+    }
+    for line in std.text.lines_views(text) {
+        if !line.starts_with("Failed jobs: ") || !line.ends_with(".") { continue }
+        let listed: str = line[13..line.len() - 1].clone()
+        for job in listed.split_views(", ") { jobs.push("$job") }
+        return .Some((jobs, false))
+    }
+    .None
+}
+
+/// How many of the failed jobs a line names, the rest counted.
+priv const JOBS_NAMED: u64 = 3
+
+priv fn jobs_line(mut b: mobile.render.Builder, jobs: [str]) {
+    let named: str = ""
+    for i in 0..std.num.min(jobs.len(), JOBS_NAMED) {
+        if i > 0 { named.push(", ") }
+        named.push(jobs[i])
+    }
+    if jobs.len() <= JOBS_NAMED { return b.push(named) }
+    let more: i64 = (jobs.len() - JOBS_NAMED).to_i64()
+    b.fill(mobile.words.CHAT_ERRANDS_JOBS_AND_MORE, .Some(more)) { b, name => if name == "jobs" { b.push(named) } else { b.number(more) } }
+}
+
 /// A prompt the sandbox or the app composed (errands.ts): one quiet line naming what it is for and who sent it, the prompt
 /// itself a press away. Any other words the sandbox spoke say its opening sentence instead (errands.ts `sandboxWords`),
 /// never the owner's bubble. `false` for an errand this build does not know, drawn as the prompt it is.
@@ -92,7 +133,12 @@ fn errand(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Conte
     let start: i32 = b.at()
     b.icon(if known is .Some(e) { e.icon } else { glyph.SERVER }, mobile.render.TONE_SUBTLE)
     let at: i32 = b.at()
-    if known is .Some(e) {
+    let failed: Option<(Vec<str>, bool)> = if row.errand == .Some("ci-fix") || row.errand == .Some("ci-fix-nudge") { ci_failure(trimmed(row.text)) } else { .None }
+    if failed is .Some((jobs, again)) {
+        b.say(if again { mobile.words.CHAT_ERRANDS_CI_FAILED_AGAIN } else { mobile.words.CHAT_ERRANDS_FIXING_FAILED_CI })
+        b.push(" · ")
+        jobs_line(mut b, jobs[..])
+    } else if known is .Some(e) {
         b.say(e.label)
         b.push(" · ")
         b.say(e.from)
@@ -198,92 +244,4 @@ fn need(mut b: mobile.render.Builder, asked: std.json.Value) -> bool {
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     b.hung(start, 2)
     true
-}
-
-/// How many documents a turn lists before the rest fold.
-priv const DOCUMENTS: u64 = 3
-
-/// The documents a turn made (deliverables.ts): what a person opens rather than reads as code. A web page counts once the turn made
-/// it or its last words name it, for one it only changed is code.
-fn documents_of(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) -> Vec<str> {
-    let paths: Vec<str> = []
-    let last: str = ""
-    for at in start..end { if rows[at].role is .Assistant && has_words(rows[at].text) { last = rows[at].text.clone() } }
-    for at in start..end {
-        for tool in rows[at].tools ?? [] {
-            if !(tool.status is .Completed) || !(tool.category is .Edit | .Execute) { continue }
-            let made: Vec<str> = []
-            if tool.category is .Edit {
-                for content in tool.content ?? [] { if content is .Diff { path, old_text, .. } && old_text is .None { made.push(path.clone()) } }
-            }
-            for place in tool.locations ?? [] {
-                if !is_page(place.path) || made.contains(place.path) || last.contains(file_name(place.path)) { add_document(mut paths, place.path) }
-            }
-            if !(tool.category is .Edit) { continue }
-            for content in tool.content ?? [] {
-                if content is .Diff { path, .. } && (!is_page(path) || made.contains(path) || last.contains(file_name(path))) { add_document(mut paths, path) }
-            }
-        }
-    }
-    paths
-}
-
-priv fn is_page(path: str) -> bool {
-    let lower: str = std.text.ascii_lower_str(path)
-    lower.ends_with(".html") || lower.ends_with(".htm")
-}
-
-/// The documents under a turn's last words (ChatTurnDeliverables.vue): a line each that opens it, named by its kind, those past
-/// the first few behind one that says how many.
-fn documents(mut b: mobile.render.Builder, c: Context) {
-    let paths: view Vec<str> = c.documents
-    if paths.len() == 0 { return }
-    b.block(false)
-    let open: bool = c.pressed.is_open(PART_DOCUMENTS)
-    let shown: u64 = if open || paths.len() <= DOCUMENTS + 1 { paths.len() } else { DOCUMENTS }
-    for i in 0..shown {
-        let path: view str = paths[i]
-        let .Some(kind) = document_kind(path) else { continue }
-        b.line()
-        let start: i32 = b.at()
-        b.icon(if std.text.ascii_lower_str("$path").ends_with(".pdf") { glyph.FILE_PDF } else { glyph.FILE }, mobile.render.TONE_LINK)
-        b.styled(file_name(path), mobile.render.SPAN_BOLD, 0)
-        b.push("  ")
-        b.say_toned(kind, mobile.render.TONE_SUBTLE)
-        goes_to(mut b, start, "file:$path")
-        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-        b.hung(start, 2)
-    }
-    if shown == paths.len() { return }
-    b.push("\n")
-    let start: i32 = b.at()
-    b.push("+")
-    b.number((paths.len() - shown).to_i64())
-    b.push(" ")
-    chevron(mut b, false)
-    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
-    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-    folds(mut b, start, PART_DOCUMENTS)
-}
-
-priv fn add_document(mut paths: Vec<str>, path: str) {
-    if document_kind(path) is .Some(_) && !paths.contains(path) { paths.push(path.clone()) }
-}
-
-/// The kind a document's extension names, for the extensions a turn's deliverables are (deliverables.ts).
-priv fn document_kind(path: str) -> Option<mobile.words.Word> {
-    let .Ok(dot) = try path.rfind(".") else { return .None }
-    let extension: str = std.text.ascii_lower_str("${path[dot + 1..]}")
-    match extension {
-        "docx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_WORD),
-        "pptx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SLIDES),
-        "xlsx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SHEET),
-        "pdf" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PDF),
-        "html" | "htm" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PAGE),
-        "odt" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODT),
-        "ods" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODS),
-        "odp" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODP),
-        "rtf" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_RTF),
-        _ => .None,
-    }
 }

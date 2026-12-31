@@ -307,6 +307,7 @@ impl Client {
         if away {
             self.http.forget();
             self.follow_afresh();
+            self.state().await.noted = None;
         }
         // Redesign area 2: other sandboxes are asked only in sight, and the counts asked for out of it go now.
         self.follow_watch().await;
@@ -314,13 +315,16 @@ impl Client {
             return;
         }
         self.counts_in_sight();
-        let (next, none) = {
+        let (open, linked, none) = {
             let state = self.state().await;
             let none = state.open.is_none() && state.platform.is_some();
-            (state.open.clone().filter(|_| !state.linked()), none)
+            (state.open.clone(), state.linked(), none)
         };
-        if let Some(next) = next {
-            self.open(next).await;
+        if let Some(open) = open {
+            if !linked {
+                self.open(open.clone()).await;
+            }
+            self.note_used(open);
         }
         // Nothing to open when it was last asked: a sandbox made meanwhile, in the browser or on a computer, is one now.
         if none {

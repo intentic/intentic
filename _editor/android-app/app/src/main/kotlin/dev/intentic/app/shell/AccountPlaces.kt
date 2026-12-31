@@ -10,8 +10,9 @@ import dev.intentic.app.core.Request
 
 /**
  * The account's own places (redesign area 3; 3b put them in More too), as the web's account panel (`AccountPanel.vue`)
- * lists them: Account (its page's own name) with whose it is, Recently deleted while a deleted sandbox can still come
- * back, the community, and Sign out. The avatar's sheet and More's Account group draw the same [rows], each in its own
+ * lists them: Account (its page's own name) with whose it is, a first run's checklist once put away and the phone the
+ * reader carries for somebody else while the page tells of them ([PageShells]), Recently deleted while a deleted sandbox
+ * can still come back, the community, and Sign out. The avatar's sheet and More's Account group draw the same [rows], each in its own
  * face. How many sandboxes can come back is asked of the platform once for both, each time either comes up, as the web's
  * panel asks; a new count redraws both.
  */
@@ -31,6 +32,17 @@ class AccountPlaces(private val activity: Activity, private val place: (path: St
     fun rows(email: String?): List<Row> {
         val account = activity.getString(R.string.shell_words_account)
         val rows = arrayListOf(Row(account, R.drawable.glyph_user, Goes.IN, email) { place(ACCOUNT, account) })
+        val (start, phones) = told
+        if (start?.press != null) {
+            rows += Row(start.label, R.drawable.glyph_list_check, Goes.IN) {
+                PageShells.press(start.press)
+                place(start.path, start.label)
+            }
+        }
+        if (phones != null) {
+            val title = activity.getString(R.string.phone_rules_door_yours)
+            rows += Row(title, R.drawable.glyph_mobile, Goes.IN) { place(phones, title) }
+        }
         if (deleted > 0) {
             val title = activity.getString(R.string.sandbox_words_recently_deleted)
             val described = activity.resources.getQuantityString(R.plurals.sandbox_recently_deleted_to_restore, deleted, deleted)
@@ -42,6 +54,9 @@ class AccountPlaces(private val activity: Activity, private val place: (path: St
         rows += Row(activity.getString(R.string.shell_words_sign_out), R.drawable.glyph_sign_out, Goes.ACTS, open = signOut)
         return rows
     }
+
+    /** What the page tells that is a row here: another is another list. */
+    val told: Pair<PageShell.Start?, String?> get() = PageShells.now?.start?.takeIf { it.press != null } to PageShells.phones
 
     /** [listener] runs when the rows change: a new count. */
     fun observe(listener: () -> Unit) {

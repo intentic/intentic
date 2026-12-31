@@ -33,6 +33,8 @@ pub enum AttachFrame {
         /// How many frames the run has produced: a fact at or below it is a replay.
         seq: Seq
         rows: Vec<TranscriptRow>
+        /// Nothing of it has left for its provider yet.
+        @jsonx.Json(omit: true) unsent: Option<bool> = .None
     }
     Patch {
         seq: Seq
@@ -60,8 +62,12 @@ pub enum TranscriptPatch {
     Replace { index: u64, row: Box<TranscriptRow> }
     /// The row at `index` opened and was never written into.
     Drop { index: u64 }
-    /// More prose onto that row's `text`.
-    Text { index: u64, text: str }
+    /// More prose onto that row's `text`; its first words say when they began (`said_at`).
+    Text {
+        index: u64
+        text: str
+        @jsonx.Json(omit: true) at: Option<Millis> = .None
+    }
     /// More reasoning onto that row's `thinking`.
     Thinking { index: u64, text: str }
     /// More of a delegated subagent's reasoning, onto the `thinking` of the card `id`, wherever it nests.
@@ -119,6 +125,8 @@ pub enum TurnFact {
         text: Option<str> = .None
         @jsonx.Json(omit: true) source: Option<str> = .None
     }
+    /// Its first request has left for its provider.
+    Sent
     /// The provider refused a request and the runtime is trying again.
     @jsonx.Json(rename_all: "camelCase") ProviderRetry {
         attempt: f64

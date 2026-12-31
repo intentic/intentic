@@ -47,27 +47,37 @@ sealed class DeckItem(val key: String, val waits: Boolean, val asks: Int) {
     data class Ask(val ask: AskCard, val secrets: Boolean) : DeckItem(ask.card.requestId, waits = true, asks = 1)
 
     data class Left(val left: LeftOver, val secrets: Boolean) :
-        DeckItem("\u0000left/${left.run}", waits = left.items.any { it.kind != LeftKind.Offer }, asks = left.items.count { it.kind != LeftKind.Offer })
+        DeckItem(leftOf(left.run), waits = left.items.any { it.kind != LeftKind.Offer }, asks = left.items.count { it.kind != LeftKind.Offer })
 
-    /** The turn goes on without its answer, so it is asked for and holds nothing up. */
-    data class Elsewhere(val ask: AskElsewhere) : DeckItem("\u0000at/${ask.agent}/${ask.need.orEmpty()}", waits = false, asks = 1)
+    /** The turn goes on without its answer, so it is asked for and holds nothing up; one asked further up this chat waits as any card. */
+    data class Elsewhere(val ask: AskElsewhere) : DeckItem("\u0000at/${ask.agent}/${ask.need.orEmpty()}", waits = ask.above == true, asks = 1)
 
     /** [separate]: a person told the work to stay in its own copy, so the row says that and lights no press ([words]: the sandbox's). */
-    data class Land(val files: Int?, val added: Int, val removed: Int, val separate: Boolean, val words: Vocabulary) : DeckItem(LAND, waits = false, asks = 0) {
+    data class Land(val files: Int?, val added: Int, val removed: Int, val separate: Boolean, val words: Vocabulary, val by: Lands = Lands.HERE) :
+        DeckItem(LAND, waits = false, asks = 0) {
         val title: Int get() = if (separate) R.string.agents_agent_status_kept_separate else words.readyToLand
         val ink: Int get() = if (separate) R.color.muted else R.color.success
     }
 
+    /** Who lands it: the reader; or somebody who may, whom the reader can ask, or has asked. */
+    enum class Lands { HERE, ASKS, ASKED }
+
     companion object {
         const val LAND = "\u0000land"
 
+        /** The key of what the reply of [run] left. */
+        fun leftOf(run: String) = "\u0000left/$run"
+
         /**
-         * What the deck holds, in its order: what the turn is parked on, since nothing goes on without it; what the last reply
-         * asked, which the next message answers; what the agent went on without; then the work to land, and offers nobody has to
-         * answer.
+         * What the deck holds, in its order: what the turn is parked on, since nothing goes on without it, that asked above the
+         * rows held here among it; what the last reply asked, which the next message answers; what the agent went on without;
+         * then the work to land, and offers nobody has to answer.
          */
-        fun inOrder(cards: List<Ask>, left: Left?, elsewhere: List<Elsewhere>, land: Land?): List<DeckItem> =
-            cards + listOfNotNull(left?.takeIf { it.waits }) + elsewhere + listOfNotNull(land, left?.takeIf { !it.waits })
+        fun inOrder(cards: List<Ask>, left: Left?, elsewhere: List<Elsewhere>, land: Land?): List<DeckItem> {
+            // Its rows may have come since the facts were read.
+            val (above, others) = elsewhere.filter { it.ask.above != true || cards.none { card -> card.key == it.ask.need } }.partition { it.waits }
+            return above + cards + listOfNotNull(left?.takeIf { it.waits }) + others + listOfNotNull(land, left?.takeIf { !it.waits })
+        }
 
         /**
          * The place of the item at [index] among everything asked of the person, and how many that is: "2/3", a reply's two
@@ -85,6 +95,9 @@ interface DeckHost : CardActions {
     /** Answers what the last reply left; [done] gets the core's message when it refused, else whether a message went. */
     fun answerLeft(answers: List<LeftAnswer>, done: (failed: String?, sent: Boolean) -> Unit)
 
+    /** When a message sent now goes instead, its allowance spent until then; null where it goes now. */
+    fun waitsUntil(): String?
+
     fun notes(): String
 
     fun clearNotes()
@@ -94,6 +107,9 @@ interface DeckHost : CardActions {
 
     fun land()
 
+    /** Asks somebody who may land the work to. */
+    fun requestLand()
+
     /** The conversation's Changes, where its work is reviewed. */
     fun review()
 
@@ -102,6 +118,12 @@ interface DeckHost : CardActions {
 
     /** Puts the caret in the composer, for an answer in the reader's own words. */
     fun writeAnswer()
+
+    /** Sends what is written in the composer with the answers held for it ([LeftDrafts]); false with nothing there to send. */
+    fun sendBox(): Boolean
+
+    /** Whether the reader is the sandbox's owner, whose money a payment takes. */
+    val owns: Boolean
 
     /** The conversation the deck is over, for which an answer given as a secret is stored. */
     val agent: String
@@ -237,6 +259,9 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     /** The card [requestId] was answered in the composer's words: it goes as one answered here does. */
     fun took(requestId: String) = answered(requestId)
 
+    /** What is picked so far on the card [requestId], a question's. */
+    fun picked(requestId: String) = built[requestId]?.card?.picked?.invoke()
+
     /** The composer's words changed: a plan's Approve says whether they go with it. */
     fun noted() = built.values.forEach { it.card?.noted() }
 
@@ -272,7 +297,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     }
 
     // Work whose land is the next step, as that of work kept separate is not.
-    private val DeckItem.toLand: Boolean get() = this is DeckItem.Land && !separate
+    private val DeckItem.toLand: Boolean get() = this is DeckItem.Land && !separate && by != DeckItem.Lands.ASKED
 
     // Words an answer typed in the composer belongs under.
     private fun DeckItem.answered(): Boolean = this is DeckItem.Ask || this is DeckItem.Left && waits && left.items.size == 1
@@ -441,6 +466,10 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
             override fun openOnWeb() = host.openOnWeb()
 
+            override fun openWeb(route: String) = host.openWeb(route)
+
+            override val owns: Boolean get() = host.owns
+
             override fun openTerminal(requestId: String) = host.openTerminal(requestId)
 
             override fun notes(): String = host.notes()
@@ -466,6 +495,10 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
                 }
 
             override fun writeAnswer() = host.writeAnswer()
+
+            override fun sendBox(): Boolean = host.sendBox()
+
+            override fun waitsUntil() = host.waitsUntil()
         }
 
     // The card answered leaves sideways and the next one comes in behind it (the one before, from the other side, when
@@ -542,23 +575,29 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     }
 
     // The mock's land row: the branch glyph, "Ready to land" over what it changed (`+64 −12 · 7 files`), Review and Land now;
-    // or "Kept separate", both its presses alike (`ChatLandStrip.vue`).
+    // or "Kept separate", both its presses alike (`ChatLandStrip.vue`). A reader who may not land it asks for that instead.
     private fun land(item: DeckItem.Land): LineRow {
         val review = ui.button(context.getString(item.words.review), Ui.Tier.BORING) { host.review() }
+        if (item.by != DeckItem.Lands.HERE) {
+            val request = ui.button(context.getString(item.words.requestLand), Ui.Tier.BORING) { host.requestLand() }
+            return landRow(item, listOfNotNull(review, request.takeIf { item.by == DeckItem.Lands.ASKS }))
+        }
         val lit = if (item.separate) Ui.Tier.BORING else Ui.Tier.ACCENT
         val land = ui.button(context.getString(item.words.land), lit) { host.land() }.apply {
             val ink = if (item.separate) R.color.button_boring_content else R.color.button_accent_content
             setCompoundDrawablesRelative(ui.icon(R.drawable.ic_check, ink).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
             compoundDrawablePadding = ui.dp(6)
         }
-        return LineRow(
-            R.drawable.glyph_git_branch,
-            item.ink,
-            ui.text(context.getString(item.title), Ui.Type.ITEM),
-            ui.text(stats(item), Ui.Type.META, R.color.muted).apply { fontFeatureSettings = "'tnum' 1" },
-            listOf(review, land),
-        )
+        return landRow(item, listOf(review, land))
     }
+
+    private fun landRow(item: DeckItem.Land, presses: List<View>) = LineRow(
+        R.drawable.glyph_git_branch,
+        item.ink,
+        ui.text(context.getString(item.title), Ui.Type.ITEM),
+        ui.text(stats(item), Ui.Type.META, R.color.muted).apply { fontFeatureSettings = "'tnum' 1" },
+        presses,
+    )
 
     // What it asks, and the way to where it is answered: a need on its own card, another chat's in that chat.
     private fun elsewhere(ask: AskElsewhere): LineRow {
@@ -582,6 +621,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         line.append(" ")
         tone("−${item.removed}", R.color.danger)
         item.files?.let { files -> line.append(" · ").append(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files, files.toString())) }
+        if (item.by == DeckItem.Lands.ASKED) line.append(" · ").append(context.getString(item.words.landRequested))
         return line
     }
 

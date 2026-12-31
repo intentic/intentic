@@ -407,19 +407,44 @@ test "a booked message that came due goes in one turn with the one sent since" {
     assert texts(c) == ["go", "at nine\n\nnow"]
 }
 
-test "a message somebody took out of the queue goes with the next word from the daemon" {
+test "a message in the queue is no row of the conversation's until a run takes it" {
     let c: Conversation = Conversation.new(Settings {})
     let _ = c.attached("r", [of_run(.User, "go")])
     let _ = c.sent(sent_row("m1", "never mind"))
     let _ = c.sent(sent_row("m2", "on its way"))
-    c.queue_holds([])
+    // Neither is in the queue yet: the daemon has not said what it did with them.
+    assert c.queue_holds([], true) == []
+    assert c.queue_holds(["m1", "m2"], true) == [.Removed { at: 1, count: 1 }, .Removed { at: 1, count: 1 }]
+    assert c.queue_holds(["m1", "m2"], true) == []
+    assert texts(c) == ["go"]
+    // The turn over, somebody takes the first back, and a run the second.
+    assert c.queue_holds(["m2"], false) == []
+    assert !c.awaits("m1")
+    assert c.queue_holds([], true) == [.Inserted { at: 1, count: 1 }]
+    assert texts(c) == ["go", "on its way"]
+    // Its row goes with the next head, whatever that calls it.
+    let _ = c.attached("r2", [taken_by("r2", sent_row("other", "on its way"))])
+    assert texts(c) == ["go", "on its way"]
+    assert !c.awaits("m2")
+}
+
+test "a message the daemon could not take is a row again as it goes" {
+    let c: Conversation = Conversation.new(Settings {})
     let _ = c.attached("r", [of_run(.User, "go")])
-    assert c.len() == 3
-    c.queue_holds(["m1"])
-    c.queue_holds([])
-    assert c.len() == 3
-    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "Done")])
-    assert texts(c) == ["go", "Done", "on its way"]
+    let _ = c.sent(sent_row("m1", "one"))
+    c.waits_to_go(sent_row("m2", "kept from before"), 0)
+    assert c.waits("m1") == .Some(.Removed { at: 1, count: 1 })
+    assert c.waits("m2") is .None
+    assert texts(c) == ["go"]
+    assert c.went("m1") == .Some(.Inserted { at: 1, count: 1 })
+    // The daemon said it queued this one before it answered that it took it.
+    let _ = c.queue_holds(["m2"], true)
+    assert c.went("m2") is .None
+    assert texts(c) == ["go", "one"]
+    // Words that wait together come as one row, whether they are shown here or not.
+    let _ = c.attached("r2", [taken_by("r2", sent_row("m1", "one\n\nkept from before"))])
+    assert !c.awaits("m2")
+    assert texts(c) == ["go", "one\n\nkept from before"]
 }
 
 test "a refused message's row goes alone, and the run's rows keep their places" {
@@ -481,4 +506,31 @@ test "an answer that ends with where its links go has them all" {
         assert drawn is .Some(row) && row.rendered.targets == ["https://docs.dev"]
         assert drawn == whole.rendered(0)
     } }
+}
+
+/// A prompt as the daemon records it: `person` wrote it.
+priv fn written(person: str, name: Option<str>, text: str, run: Option<str>) -> mobile.wire.TranscriptRow {
+    let row: mobile.wire.TranscriptRow = row(.User, text, run)
+    row.sent_at = .Some(mobile.wire.Millis { at: 1_798_500_905_000 })
+    row.speaker = .Some(.Person { email: person.clone(), name: name.clone() })
+    row
+}
+
+test "prompts say whose they are once a second person writes" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let ada: Option<str> = .Some("Ada")
+            let _ = c.reset(page([written("ada@example.com", ada, "Fix the header", .None), row(.Assistant, "Done.", .None), written("Ada@example.com", ada, "And the footer", .None)], 0, true))
+            // One person, however the address is written.
+            assert !drawn_text(mut c, 0).contains("Ada")
+            let changes: Vec<Change> = c.attached("r", [written("bo@example.com", .None, "And the menu", .Some("r"))])
+            assert changes == [.Inserted { at: 3, count: 1 }, .Changed { at: 0, count: 1 }, .Changed { at: 2, count: 1 }, .Changed { at: 3, count: 1 }]
+            assert drawn_text(mut c, 0).starts_with("Fix the header\nAda   ")
+            assert drawn_text(mut c, 3).starts_with("And the menu\nbo@example.com   ")
+            // Taken back, one person is left.
+            let _ = c.apply(.Drop { index: 0 })
+            assert !drawn_text(mut c, 0).contains("Ada")
+        }
+    }
 }

@@ -65,10 +65,12 @@ fn access_said(events: &Receiver<Event>, sandbox: &str, access: &SandboxAccess) 
     row(&until(events, |event| row(event).is_some())).unwrap()
 }
 
+/// As the samples say it: what it does lands by itself, and once opened waits for a maintainer.
 fn assistant(opened: bool) -> SandboxAccess {
     SandboxAccess::Assistant {
         conversation: HOME.into(),
         opened,
+        lands: Some(!opened),
     }
 }
 
@@ -211,7 +213,10 @@ async fn an_assistant_is_all_they_have_and_the_app_is_told() {
     let person = &members["MemberSelfSchema"]["their assistant and nothing else"];
     let unopened = &members["HomeConversationSchema"]["nobody has spoken yet"];
     let opened = &members["HomeConversationSchema"]["opened, its turn running"];
-    serve(&server, &[SHARED, OWN], person, unopened, &json!([])).await;
+    // Their own comes first in the list, and is not the one they used last.
+    serve(&server, &[OWN, SHARED], person, unopened, &json!([])).await;
+    let used = json!({"values": {"ui-recent-sandboxes": format!("sbx_gone.{SHARED}.{OWN}")}});
+    get(&server, "/rpc/me/preferences", &used).await;
     let (core, events) = start(&dir, server.uri());
     until(&events, |event| {
         matches!(

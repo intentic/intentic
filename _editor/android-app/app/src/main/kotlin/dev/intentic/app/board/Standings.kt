@@ -53,4 +53,5 @@ internal fun lookOf(kind: FailureKind): FailureLook =
         FailureKind.CutShort -> FailureLook(R.string.agents_agent_status_cut_short, R.string.chat_failure_cut_short)
         FailureKind.Command -> FailureLook(R.string.agents_agent_status_unknown_command, R.string.chat_failure_command)
         FailureKind.Advisory -> FailureLook(R.string.agents_agent_status_warned, null)
+        FailureKind.Offline -> FailureLook(R.string.agents_agent_status_no_internet, R.string.chat_failure_offline)
     }

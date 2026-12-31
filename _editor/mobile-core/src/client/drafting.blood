@@ -18,7 +18,7 @@ priv fn keep_drafts(core: Core, mut s: State, sandbox: str, before: mobile.draft
 priv fn hear_drafts(core: Core, mut s: State, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Events, Process, mobile.store.Sqlite } {
     keep_drafts(core, mut s, sandbox, before, after)
     for one in mobile.drafts.moved(before.boxes(), after.boxes()) {
-        Events.say(.Draft { sandbox: sandbox.clone(), agent: one.agent.clone(), words: one.words.clone() })
+        Events.say(.Draft { sandbox: sandbox.clone(), agent: one.agent.clone(), words: one.words.clone(), refused: one.refused.clone() })
     }
 }
 
@@ -44,10 +44,19 @@ fn keep_draft(core: Core, agent: Option<str>, was: mobile.bridge.DraftWords, wor
             let before = kept.clone()
             let held = kept.edit(agent, was, words, now())
             keep_drafts(core, mut s, sandbox, before, kept)
-            if held != words { Events.say(.Draft { sandbox: sandbox.clone(), agent: agent.clone(), words: held }) }
+            if held != words { Events.say(.Draft { sandbox: sandbox.clone(), agent: agent.clone(), words: held, refused: kept.refused(agent) }) }
             write_drafts(core, mut s, sandbox, kept, false)
         }
     }
+}
+
+/// Words of `agent`'s that did not go are its composer's again (`Kept.come_back`).
+fn words_back(core: Core, mut s: State, sandbox: str, agent: str, back: mobile.bridge.DraftWords, refused: Option<str>, fresh: bool) needs { Means } {
+    let kept = kept_drafts(core, sandbox)
+    let before = kept.clone()
+    kept.come_back(agent, back, refused, fresh, now())
+    hear_drafts(core, mut s, sandbox, before, kept)
+    write_drafts(core, mut s, sandbox, kept, false)
 }
 
 /// Sets the New agent box's words aside as a draft of their own.
@@ -78,8 +87,9 @@ fn take_draft(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridg
 
 fn draft(core: Core, agent: Option<str>) -> mobile.bridge.Outcome needs { Process, mobile.store.Sqlite } {
     let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
-    let words: Option<mobile.bridge.DraftWords> = if open is .Some(open) { kept_drafts(core, open).words(agent) } else { .None }
-    .Draft { words: words ?? std.Default.default<mobile.bridge.DraftWords>() }
+    let .Some(open) = open else { return .Draft { words: std.Default.default<mobile.bridge.DraftWords>() } }
+    let kept = kept_drafts(core, open)
+    .Draft { words: kept.words(agent) ?? std.Default.default<mobile.bridge.DraftWords>(), refused: kept.refused(agent) }
 }
 
 /// The conversation a first message opens: the one its words were a draft for, so the draft another device shows becomes it. One that

@@ -21,11 +21,13 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import dev.intentic.app.R
 import dev.intentic.app.conversation.whyUnanswered
+import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardGroup
 import dev.intentic.app.core.CardQuestion
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
@@ -52,6 +54,7 @@ import dev.intentic.app.usage.Allowances
 import dev.intentic.app.usage.Gauge
 import dev.intentic.app.usage.UsageSheet
 import dev.intentic.app.web.WebActivity
+import dev.intentic.app.web.WebHost
 
 /**
  * The Agents tab, the signed-in home: the top bar (the open sandbox and how its link stands, which opens the sandbox
@@ -73,12 +76,15 @@ class BoardView(
     account: () -> Unit,
     moonPressed: (dev.intentic.app.core.WhenAway) -> Unit,
     private val writeOn: (DraftCard) -> Unit,
-) : LinearLayout(activity), MenuHost, LaneActs {
+) : LinearLayout(activity), MenuHost, LaneActs, PagedActs {
     private val ui = Ui(activity)
-    private val cards = BoardAdapter(ui, this, this)
+    private val cards = BoardAdapter(ui, this, this, this)
     private val menuOf = CardMenu(activity, this)
     private val main = Handler(Looper.getMainLooper())
     private var snapshot = Snapshot()
+
+    // Whose cards each sandbox's board was last narrowed to.
+    private val scopes = HashMap<String, String?>()
 
     // What narrows the board, and the cards its own presses moved before the core's word: filed away (hidden here at
     // once, back if the daemon refused), and the archive while its door is open.
@@ -86,6 +92,12 @@ class BoardView(
     private var trays = TrayState()
     // How many pages of its folded cards each lane's foot has been pressed for.
     private var pages = emptyMap<BoardLane, Int>()
+    // What the page said this sandbox's board holds beside its agents, and what of it the reader opened.
+    private var told = PageBoard()
+    private var lines = emptyMap<String, Int>()
+    private var piles = emptySet<String>()
+    private val folds = Folds(activity)
+    private var stopTold: (() -> Unit)? = null
     private var hidden = emptySet<String>()
     private var archive: List<BoardCard>? = null
     private var archiveOf: String? = null
@@ -97,8 +109,9 @@ class BoardView(
     // Discarded here, gone from the list before the core says so.
     private var discarded = emptySet<String>()
     private var drawnOnce = false
-    // The term the daemon has answered for: before it has, a filter that found nothing here has not found nothing.
-    private var heard: String? = null
+    // What the daemon has answered for whole: before it has, a filter that found nothing here has not found nothing.
+    private var heard: Asked? = null
+    private var asked = 0
     private var toStart = false
 
     // How the link stands while it is not up, said once it has taken [LINK_GRACE]: most opens and most blinks are over
@@ -131,13 +144,18 @@ class BoardView(
         choicePaint.measureText("${activity.getString(R.string.chat_chat_question_card_other)}…") + 2 * ui.dp(8)
     }
 
-    private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, mine -> filtered(query, mine) }
-    private val banner = LinkBanner(activity, ui, asksOnly = true).apply { padForBars(top = false, bottom = false) }
+    private val header = BoardHeader(ui, sandboxes, account, moonPressed, ::filtered)
+    private val banner = LinkBanner(activity, ui, asksOnly = true, mends = { WebActivity.openSilent(activity, it) }).apply { padForBars(top = false, bottom = false) }
     private val emptyText = ui.body("").apply {
         gravity = Gravity.CENTER
         ui.onGround(this)
     }
-    private val empty = ui.column(emptyText).apply {
+    private val anyCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tier.QUIET) { header.matchCase(false) }.apply {
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+        visibility = View.GONE
+    }
+    private val first = FirstAgent(ui) { words -> activity.startActivity(NewAgent.intent(activity, words)) }
+    private val empty = ui.column(emptyText, anyCase, first).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(ui.dp(32), ui.dp(32), ui.dp(32), ui.dp(32))
     }
@@ -197,7 +215,7 @@ class BoardView(
     var scrolled: (dy: Int) -> Unit = {}
 
     /** A new agent can be asked for over the board: a sandbox is open, and nothing else is being done here (a search, the archive). */
-    val asks: Boolean get() = snapshot.open != null && !header.searching && !archiveOpen
+    val asks: Boolean get() = snapshot.open != null && !header.searching && !archiveOpen && !first.isShown
 
     /** Told as [asks] may have changed: the dock's too, whose line asks. */
     var asksChanged: () -> Unit = {}
@@ -315,7 +333,10 @@ class BoardView(
             draftsBefore = null
             trays = TrayState()
             pages = emptyMap()
+            lines = emptyMap()
+            piles = emptySet()
             header.closeSearch()
+            header.picked(next.open?.let(scopes::get))
         }
         header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), next.openSandbox?.logo)
         header.picture(dev.intentic.app.shell.pictureOf(next.session))
@@ -335,40 +356,56 @@ class BoardView(
         boardIds = ids
         hidden = hidden.filterTo(HashSet()) { it in ids }
         if (next.open != null && (next.open != archiveOf || left)) loadArchive()
-        header.shared(shared(next))
         draw()
         banner.render(next)
         readAhead()
         if (answersReady) answers.refresh()
     }
 
-    // Anyone but the reader can hold work here (the web's `sharedAccess`): a sandbox shared with them, or one where
-    // somebody else owns a card.
-    private fun shared(next: Snapshot): Boolean {
-        val me = email()
-        val role = next.openSandbox?.role
-        return (role != null && role != "owner") || next.board.orEmpty().any { it.owner != null && !it.owner.equals(me, ignoreCase = true) }
+    // Whose cards may be picked, while anyone but the reader can hold work here (the web's `sharedAccess`): a sandbox shared
+    // with them, or one where somebody else owns a card. The page names the others; one it has not said yet goes by address.
+    private fun people(): List<PageOwner> {
+        val me = email() ?: return emptyList()
+        val role = snapshot.openSandbox?.role
+        val named = told.owners.filterNot { it.email.equals(me, ignoreCase = true) }
+        val known = (named.map { it.email } + me).mapTo(HashSet(), String::lowercase)
+        val others = named + snapshot.board.orEmpty().mapNotNull { it.owner }.distinctBy(String::lowercase)
+            .filter { it.lowercase() !in known }.sorted().map { PageOwner(it, it.substringBefore('@')) }
+        if (others.isEmpty() && (role == null || role == "owner")) return emptyList()
+        return listOf(PageOwner(me, activity.getString(R.string.agents_agents_view_mine))) + others
     }
 
     private fun email(): String? = (snapshot.session as? SessionState.SignedIn)?.content?.email
 
     private fun draw() {
-        val board = snapshot.board?.filter { it.id !in hidden }
+        told = snapshot.open?.let(PageBoards::of) ?: PageBoard()
+        header.shared(people())
+        val role = snapshot.openSandbox?.role
+        val drives = SandboxSheet.drives(role)
+        val answersHere = SandboxSheet.atLeast(role, "collaborator")
+        // An agent the page's card stands for (a list's, a run's step) is read there, and has none of its own.
+        val board = snapshot.board?.filter { it.id !in hidden && it.id !in told.stands }
+        val beside = if (archiveOpen) emptyList() else told.cards
         val drafts = if (archiveOpen) emptyList() else snapshot.fresh.filter { it.agent !in discarded }
         val unsent = snapshot.unsent.associate { it.agent to it.said() }
         val said = snapshot.words
+        val paged = Beside(beside, told.faces, lines, piles) { card, row -> snapshot.open?.let { PageBoards.waits(it, card, row) } == true }
         val rows = if (archiveOpen) {
-            archiveRows(archive.orEmpty(), filter, trays)
+            archiveRows(archive.orEmpty(), filter, trays, purges = canShip)
         } else {
-            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere, drafts, usage, pages, unsent.keys).map { row ->
+            boardRows(board.orEmpty(), filter, trays, filedAway(), elsewhere, drafts, usage, pages, unsent, paged, folds.shut, folds.drafts).map { row ->
+                if (row is BoardRow.Lane && !drives) return@map row.copy(clearable = 0)
                 if (row !is BoardRow.Card) return@map row
                 val settled = answered[row.card.id]
+                val form = askForm(row.card, settled, reads.words(row.card), ::fits)
                 row.copy(
-                    ask = askForm(row.card, settled, reads.words(row.card), ::fits),
-                    settled = settled != null || row.card.id in carried,
+                    // Who may only look reads what is asked where it is asked.
+                    ask = if (answersHere || form == null || form is AskForm.Report) form else AskForm.Other(reads.words(row.card)),
+                    // Nor may they carry a turn on.
+                    settled = settled != null || row.card.id in carried || !drives,
                     unsent = unsent[row.card.id],
                 )
-            } + archiveHits(archive.orEmpty(), filter, trays)
+            } + archiveHits(archive.orEmpty(), filter, trays) + earlierRows(earlier(), filter, paged)
         }.map { if (it is BoardRow.Card) it.copy(words = said) else it }
         this.rows = rows
         shown = if (archiveOpen) archive.orEmpty() else board.orEmpty()
@@ -381,17 +418,22 @@ class BoardView(
             }
             revealOwed()
         }
-        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || drafts.isNotEmpty() || archiveOpen || header.searching))
+        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || beside.isNotEmpty() || drafts.isNotEmpty() || archiveOpen || header.searching))
         backOn()
-        val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter, drafts) else 0
-        val asking = filter.searching && heard != filter.term
+        val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter, drafts, paged, unsent) else 0
+        val asking = filter.searching && heard != wanted()
         header.matches(found.takeIf { filter.searching && !(asking && it == 0) })
         // What waits in other sandboxes is not this one's work: without a card of its own the board still says so.
         // (2026-12-25) One line of theirs left it saying only "Finished", over an empty screen.
-        val drawn = rows.any { it is BoardRow.Card || it is BoardRow.Draft }
+        val drawn = rows.any { it is BoardRow.Card || it is BoardRow.Drafts || it is BoardRow.Paged }
         val words = if (drawn) null else emptyWords(asking)
+        // Nothing here yet, and nothing filed away: the first agent's place, with the ways to start it (`FirstAgentSlot.vue`).
+        val starts = words != null && !filter.searching && !archiveOpen && drives && snapshot.board?.isEmpty() == true && archive?.isEmpty() == true
+        first.show(if (starts) told.starters else emptyList())
         empty.visibility = if (words == null) View.GONE else View.VISIBLE
         emptyText.text = words.orEmpty()
+        emptyText.visibility = if (first.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        anyCase.visibility = if (words != null && filter.searching && filter.matchCase) View.VISIBLE else View.GONE
         asksChanged()
         scheduleTick()
     }
@@ -401,7 +443,11 @@ class BoardView(
     private fun emptyWords(asking: Boolean): String? = when {
         snapshot.open == null -> activity.getString(R.string.sandbox_use_sandbox_liveness_no_sandbox_selected)
         snapshot.board == null -> linkWord?.takeIf { linkSaid }?.say(activity, snapshot.openSandbox?.name.orEmpty())
-        filter.searching -> activity.getString(R.string.agents_agents_view_no_agent_yours_mentions, filter.term).takeUnless { asking }
+        filter.searching -> when {
+            asking -> null
+            filter.matchCase -> activity.getString(R.string.agents_agents_view_no_agent_mentions) + filter.term + activity.getString(R.string.agents_agents_view_those_exact_capitals)
+            else -> activity.getString(R.string.agents_agents_view_no_agent_yours_mentions, filter.term)
+        }
         archiveOpen -> null
         else -> activity.getString(snapshot.words.laneActiveEmpty)
     }
@@ -421,12 +467,20 @@ class BoardView(
         }
     }
 
-    private fun filtered(query: String, mine: Boolean) {
-        val before = filter
-        filter = filter.copy(query = query, mine = if (mine) email() else null)
-        if (before.term != filter.term) {
+    // What the daemon is asked: the words, and whether their capitals count.
+    private data class Asked(val term: String, val matchCase: Boolean)
+
+    private fun wanted() = Asked(filter.term, filter.matchCase)
+
+    private fun filtered(query: String, owner: String?, matchCase: Boolean) {
+        val before = wanted()
+        snapshot.open?.let { scopes[it] = owner }
+        if (filter.owner != owner) toStart = true
+        filter = filter.copy(query = query, owner = owner, matchCase = matchCase)
+        if (before != wanted()) {
             filter = filter.copy(hits = emptyMap())
             heard = null
+            asked = 0
             toStart = true
             main.removeCallbacks(search)
             if (filter.searching) main.postDelayed(search, SEARCH_PAUSE)
@@ -434,25 +488,39 @@ class BoardView(
         draw()
     }
 
-    // The daemon's tier of the filter: what either side said in the chats, the archive's too (`useAgentFilter.ts`).
+    // The daemon's tier of the filter: what either side said in the chats, the archive's too (`useAgentFilter.ts`), and with
+    // it the page's, the earlier chats no card stands for. A sandbox still reading its chats in, or one that did not answer,
+    // has not said there is nothing: it is asked again, less often each time, while its words are the ones looked for.
     private fun searchDaemon() {
-        val asked = filter.term
+        val asked = wanted()
         if (!filter.searching) return
-        Calls.send(Request.SearchAgents(RequestSearchAgentsInner(query = asked, matchCase = false))) { outcome ->
-            if (filter.term != asked) return@send
-            heard = asked
-            if (outcome is Outcome.AgentHits) filter = filter.copy(hits = outcome.content.hits.associate { it.id to it.snippet })
+        if (this.asked == 0) WebHost.search(asked.term, asked.matchCase)
+        this.asked += 1
+        Calls.send(Request.SearchAgents(RequestSearchAgentsInner(query = asked.term, matchCase = asked.matchCase))) { outcome ->
+            if (wanted() != asked) return@send
+            val hits = (outcome as? Outcome.AgentHits)?.content
+            if (hits != null) filter = filter.copy(hits = hits.hits.associateBy { it.id })
+            if (hits != null && !hits.indexing) {
+                heard = asked
+            } else {
+                main.removeCallbacks(search)
+                main.postDelayed(search, SEARCH_AGAIN * this.asked.coerceAtMost(SEARCH_SLOWEST))
+            }
             draw()
         }
     }
 
-    private fun loadArchive() {
+    // The earlier chats the page found for the words looked for now.
+    private fun earlier(): PageCard? = PageBoards.earlier?.takeIf { it.sandbox == snapshot.open && it.query == filter.term }?.card
+
+    private fun loadArchive(read: (List<BoardCard>) -> Unit = {}) {
         val sandbox = snapshot.open ?: return
         archiveOf = sandbox
         Calls.send(Request.ArchivedAgents) { outcome ->
             if (outcome is Outcome.Cards && snapshot.open == sandbox) {
                 archive = outcome.content.cards
                 draw()
+                read(outcome.content.cards)
             }
         }
     }
@@ -464,8 +532,17 @@ class BoardView(
     override fun open(card: BoardCard) {
         // The conversation reads the card's asks itself: an answer still held goes first.
         hold.release()?.let(::send)
-        openCard(card)
+        // One the app's own conversation cannot show (somebody's private one) opens on the page's.
+        val page = told.faces[card.id]?.path
+        if (page == null) openCard(card) else WebActivity.open(activity, WebActivity.onSandbox(page, snapshot.open), named(card))
     }
+
+    // What a card goes by, as it draws it: the name the page gives it, else its title.
+    private fun named(card: BoardCard): String =
+        told.faces[card.id]?.title ?: card.title?.takeIf(String::isNotBlank) ?: activity.getString(snapshot.words.untitledAgent)
+
+    // How many cards the archive holds, each with what was filed under it as one.
+    private fun filedAway(): Int? = archive?.let { filed -> archiveRows(filed).count { it is BoardRow.Card } }
 
     override fun menu(card: BoardCard) = menuOf.show(card)
 
@@ -489,12 +566,14 @@ class BoardView(
     /** Files cards away at once, back on the board if the daemon refused; the receipt's Undo brings them back. */
     override fun archive(ids: List<String>) {
         if (ids.isEmpty()) return
+        val cancels = snapshot.board.orEmpty().filter { it.id in ids }.sumOf { it.cancels?.toInt() ?: 0 }
         hidden = hidden + ids
         draw()
         Calls.send(Request.Archive(RequestArchiveInner(agents = ids))) { outcome ->
+            // What went is off the board by now, and what the sandbox would not let go is back on it.
+            hidden = hidden - ids.toSet()
+            draw()
             if (outcome is Outcome.Failed) {
-                hidden = hidden - ids.toSet()
-                draw()
                 say(
                     when (outcome.content.code) {
                         "ARCHIVE_REFUSED" -> activity.getString(R.string.agents_use_agents_archive_refused_one, outcome.content.message)
@@ -505,17 +584,20 @@ class BoardView(
                 return@send
             }
             loadArchive()
-            say(activity.resources.getQuantityString(R.plurals.agents_use_agents_archive_archived_count, ids.size, ids.size)) { restore(ids) }
+            val filed = activity.resources.getQuantityString(R.plurals.agents_use_agents_archive_archived_count, ids.size, ids.size)
+            // Bringing them back does not book again what filing them away cancelled.
+            val lost = if (cancels == 0) null else activity.resources.getQuantityString(R.plurals.agents_agent_card_archive_cancels_scheduled, cancels, cancels)
+            say(listOfNotNull(filed, lost).joinToString(" ")) { restore(ids) }
         }
     }
 
     override fun archiveCard(card: BoardCard, cancelled: () -> Unit) {
-        val riders = snapshot.board.orEmpty().filter { it.host == card.id }.map { it.id }
+        val riders = familyOf(card, snapshot.board.orEmpty())
         if (riders.isEmpty()) {
             archive(listOf(card.id))
             return
         }
-        val title = card.title?.takeIf { it.isNotBlank() } ?: activity.getString(snapshot.words.untitledAgent)
+        val title = named(card)
         val all = listOf(card.id) + riders
         android.app.AlertDialog.Builder(activity)
             .setTitle(activity.resources.getQuantityString(R.plurals.agents_agents_view_archive_family, riders.size, title, riders.size))
@@ -528,9 +610,11 @@ class BoardView(
 
     override fun restore(ids: List<String>) {
         if (ids.isEmpty()) return
-        archive = archive?.filter { it.id !in ids }
+        val filed = archive.orEmpty()
+        val family = (ids + filed.filter { it.id in ids }.flatMap { familyOf(it, filed) }).distinct()
+        archive = filed.filter { it.id !in family }
         draw()
-        Calls.send(Request.Restore(RequestRestoreInner(agents = ids))) { outcome ->
+        Calls.send(Request.Restore(RequestRestoreInner(agents = family))) { outcome ->
             (outcome as? Outcome.Failed)?.let { say(it.content.message) }
             loadArchive()
         }
@@ -736,6 +820,41 @@ class BoardView(
         draw()
     }
 
+    /** What goes is said before it does, and whose else it is: this is everybody's archive, and there is no bringing it back. */
+    override fun purgeArchive() {
+        val filed = archive.orEmpty()
+        val me = email()
+        val others = filed.filter { it.owner != null && !it.owner.equals(me, ignoreCase = true) }
+        val names = others.mapNotNull { it.owner }.distinctBy(String::lowercase).map { email ->
+            told.owners.firstOrNull { it.email.equals(email, ignoreCase = true) }?.label ?: email.substringBefore('@')
+        }.sorted()
+        fun counted(plural: Int, count: Int, vararg more: String) = activity.resources.getQuantityString(plural, count, count.toString(), *more)
+        val words = listOfNotNull(
+            counted(R.plurals.agents_agents_view_archived_will_be_deleted, filed.size),
+            others.size.takeIf { it > 0 }?.let { counted(R.plurals.agents_agents_view_archived_others, it, names.joinToString(", ")) },
+            activity.getString(R.string.agents_agents_view_work_they_already_landed),
+        )
+        android.app.AlertDialog.Builder(activity)
+            .setTitle(R.string.agents_agents_view_delete_every_archived_agent)
+            .setMessage(words.joinToString("\n\n"))
+            .setNegativeButton(R.string.ui_action_cancel, null)
+            .setPositiveButton(counted(R.plurals.agents_agents_view_delete_agents, filed.size)) { _, _ ->
+                Calls.send(Request.PurgeArchive) { outcome ->
+                    if (outcome is Outcome.Failed) {
+                        say(outcome.content.message.ifBlank { activity.getString(R.string.agents_use_agents_archive_couldnt_delete_archive) })
+                        return@send
+                    }
+                    loadArchive { left -> say(counted(R.plurals.agents_use_agents_archive_deleted_count, filed.size - left.count { it in filed })) }
+                }
+            }
+            .create().showOverSandbox(activity)
+    }
+
+    override fun foldDrafts() {
+        folds.toggleDrafts()
+        draw()
+    }
+
     override fun more(lane: BoardLane) {
         pages = pages + (lane to (pages[lane] ?: 0) + 1)
         draw()
@@ -743,6 +862,70 @@ class BoardView(
 
     override fun fewer(lane: BoardLane) {
         pages = pages - lane
+        draw()
+    }
+
+    // --- The page's cards (PagedActs) --------------------------------------------------------------------------------
+
+    override fun openPaged(card: PageCard, row: PageRow?) {
+        val path = row?.path ?: card.path ?: return
+        WebActivity.open(activity, WebActivity.onSandbox(path, snapshot.open), row?.title ?: card.title)
+    }
+
+    override fun pressPaged(card: PageCard, press: PagePress, row: PageRow?) = pressPage(card.id, card.title, press, row) { openPaged(card, row) }
+
+    override fun openFace(face: PageFace, row: PageRow) {
+        row.path?.let { WebActivity.open(activity, WebActivity.onSandbox(it, snapshot.open), row.title) }
+    }
+
+    override fun pressFace(face: PageFace, press: PagePress, row: PageRow?) {
+        val card = shown.firstOrNull { it.id == face.agent } ?: return
+        pressPage(face.card, named(card), press, row) { open(card) }
+    }
+
+    // One of the page's presses, on [card] or on [row] of it: to where it leads, once asked where it asks, or done by the page.
+    private fun pressPage(card: String, name: String, press: PagePress, row: PageRow?, opens: () -> Unit) {
+        press.path?.let { return WebActivity.open(activity, WebActivity.onSandbox(it, snapshot.open), name) }
+        if (press.opens) return opens()
+        val sandbox = snapshot.open ?: return
+        val asks = press.asks ?: return pressNow(sandbox, card, press, row)
+        android.app.AlertDialog.Builder(activity)
+            .setTitle(asks.title)
+            .setMessage(asks.words)
+            .setNegativeButton(R.string.ui_action_cancel, null)
+            .setPositiveButton(press.label) { _, _ -> pressNow(sandbox, card, press, row) }
+            .create().showOverSandbox(activity)
+    }
+
+    private fun pressNow(sandbox: String, card: String, press: PagePress, row: PageRow?) {
+        PageBoards.press(sandbox, card, press.id, row?.id)
+        // The page may be a while in coming, or not come: the press is given back, and says it did not go.
+        main.postDelayed({
+            if (PageBoards.waits(sandbox, card, row?.id)) {
+                PageBoards.lost()
+                say(activity.getString(R.string.agents_asks_press_failed))
+            }
+        }, PRESS_PATIENCE)
+    }
+
+    override fun morePaged(row: BoardRow.Paged) {
+        if (row.folded == 0) return openPaged(row.card)
+        lines = lines + (row.card.id to (lines[row.card.id] ?: 0) + 1)
+        draw()
+    }
+
+    override fun fewerPaged(card: PageCard) {
+        lines = lines - card.id
+        draw()
+    }
+
+    override fun pile(pile: String) {
+        piles = if (pile in piles) piles - pile else piles + pile
+        draw()
+    }
+
+    override fun fold(group: CardGroup) {
+        folds.toggle(group)
         draw()
     }
 
@@ -789,6 +972,8 @@ class BoardView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(back)
+        stopTold = PageBoards.observe { if (drawnOnce) draw() }
+        if (drawnOnce && snapshot.open?.let(PageBoards::of) != told) draw()
         scheduleTick()
         if (!answersReady) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) viewTreeObserver.registerFrameCommitCallback(::prepareAnswers) else prepareAnswers()
@@ -816,7 +1001,10 @@ class BoardView(
         super.onVisibilityAggregated(isVisible)
         if (!isVisible) hold.release()?.let(::send)
         main.removeCallbacks(ticking)
-        if (isVisible && isAttachedToWindow && windowVisibility == VISIBLE) tick()
+        if (isVisible && isAttachedToWindow && windowVisibility == VISIBLE) {
+            tick()
+            WebHost.tellCards()
+        }
         backOn()
     }
 
@@ -826,6 +1014,8 @@ class BoardView(
 
     override fun onDetachedFromWindow() {
         hold.release()?.let(::send)
+        stopTold?.invoke()
+        stopTold = null
         main.removeCallbacks(sendHeld)
         if (answersReady) answers.dismiss()
         main.removeCallbacks(ticking)
@@ -906,6 +1096,7 @@ class BoardView(
     fun revealDrafts() {
         if (archiveOpen) closeArchive()
         if (filter.searching) header.closeSearch()
+        if (folds.drafts) foldDrafts()
         val before = snapshot.fresh.mapTo(HashSet()) { it.agent }
         draftsBefore = before
         revealOwed()
@@ -957,6 +1148,9 @@ class BoardView(
         /** How far from the top a press on Agents jumps before it scrolls the rest. */
         const val NEAR_TOP = 12
         const val SEARCH_PAUSE = 150L
+        /** How long before a search the sandbox could not finish is asked again, and by how many of those at most. */
+        const val SEARCH_AGAIN = 1_500L
+        const val SEARCH_SLOWEST = 6
         /** Cards arrive, fold and slide for a moment before they stand where they will: the light waits that long. */
         const val LIGHT_SETTLE_MS = 600L
         /** How far over the middle of the board, of its height, an empty one's words stand on Sunset's picture. */
@@ -965,6 +1159,8 @@ class BoardView(
         const val RECEIPT_WITH_UNDO = 8_000L
         /** How long a card's answer waits, its Undo along the foot, before it goes. */
         const val ANSWER_UNDO = 5_000L
+        /** How long a press on one of the page's cards waits for the page: past a slow phone's load of it. */
+        const val PRESS_PATIENCE = 30_000L
         /** How many waiting cards' asks are read ahead of the sheet. */
         const val READ_AHEAD = 4
     }

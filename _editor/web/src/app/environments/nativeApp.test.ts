@@ -53,6 +53,8 @@ describe(`whether this page is the app's`, () => {
         [`nativeSetsNotifications`, `settings=notifications,language`],
         [`nativeSetsLanguage`, `settings=notifications,language`],
         [`nativeKeepsCalls`, `calls=app`],
+        [`nativeDrawsCards`, `board=cards`],
+        [`nativeSaysShell`, `shell=app`],
     ] as const)(`%s only where the app said %s, a reload included`, async (can, said) => {
         expect((await load())[can]()).toBe(false);
         readEmbed(`?embed=native`);

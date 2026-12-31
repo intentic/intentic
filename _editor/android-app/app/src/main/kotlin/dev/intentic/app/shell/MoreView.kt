@@ -6,15 +6,19 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.text.TextUtils
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.annotation.ColorRes
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -39,10 +43,11 @@ import dev.intentic.device.IntenticDevice
 
 /**
  * More, the bar's last tab (redesign area 3): the web phone's Menu page (`MobileMenu.vue`) drawn natively, in its
- * labelled groups of rows (the mock's `.group`, `.mrow`). Needs you first, the rows behind the tile's badge in the web's
- * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no
- * tile for, each opening its web screen: first those its views add ([Sections]: Asks, the Inbox, Automations), each
- * saying how much waits there, then its own, Devices saying how many computers are live; then This phone, whose
+ * labelled groups of rows (the mock's `.group`, `.mrow`). A first run's checklist while it lasts, then Needs you, the rows
+ * behind the tile's badge in the web's own sentences (`sandboxAttention.ts`), each with the press that answers it from
+ * here while the page says so ([PageShells]), and what is only worth knowing; then the open sandbox's places the bar has
+ * no tile for, each opening its web screen: first those its views add ([Sections]: Asks, the Inbox, Automations), each
+ * saying how much waits there, then its own, Connections saying how many computers are live; who else is there now; then This phone, whose
  * Notifications row says whether this phone is told, whose Agent on this phone row where the phone stands as a
  * sandbox's tool (device/IntenticPhone.kt), and, while it keeps any, the recovery keys of PCs (recovery/); then the Account, every row of the board's avatar's sheet ([AccountPlaces],
  * redesign area 3b), so there is no avatar here to open a sheet that repeats the page under it. Sandboxes are the
@@ -59,6 +64,11 @@ class MoreView(
     private val needsLabel = label(activity.getString(R.string.shared_needs))
     private val notesGroup = group()
     private val notesLabel = label(activity.getString(R.string.shared_worth_knowing))
+    private val startGroup = group()
+    private val hereLabel = label(activity.getString(R.string.shared_here_now))
+    private val hereGroup = group()
+    // What the page says of its own frame, as the groups above stand.
+    private var page: PageShell? = null
     private val sandboxLabel = label("")
     private val sandboxGroup = group()
     private val phoneGroup = group()
@@ -73,16 +83,17 @@ class MoreView(
     private var needs: List<NeedsRow> = emptyList()
     private var sandbox: SandboxRow? = null
     private var canPin = false
-    // Redesign area 3b: the Account group, and the Devices row's count of live computers.
+    // Redesign area 3b: the Account group, and the Connections row's count of live computers.
     private val accountGroup = group()
     private var email: String? = null
+    private var accountTold: Pair<PageShell.Start?, String?>? = null
     private val scroller = ScrollView(activity)
 
     /** Told each scroll, by how far (positive toward the end) and whether it stands at either end: the dock's. */
     var scrolled: (dy: Int, atStart: Boolean, atEnd: Boolean) -> Unit = { _, _, _ -> }
     private var live: UInt? = null
-    private var devicesRow: View? = null
-    private var devicesValue: TextView? = null
+    private var linksRow: View? = null
+    private var linksValue: TextView? = null
     // The places views add, as the rows stand: each one's row and its count, by path.
     private var doors: List<Section> = emptyList()
     private val doorRows = HashMap<String, Pair<View, TextView>>()
@@ -126,17 +137,22 @@ class MoreView(
         phoneGroup.addView(phoneRow)
         divide(phoneGroup)
         sayKeys()
-        fillNeeds(needs)
+        fillStart()
+        fillNeeds()
+        fillHere()
         fillPlaces(sandbox)
         fillAccount()
         places.observe(::fillAccount)
         val column = ui.column(
+            startGroup,
             needsLabel,
             needsGroup,
             notesLabel,
             notesGroup,
             sandboxLabel,
             sandboxGroup,
+            hereLabel,
+            hereGroup,
             label(activity.getString(R.string.shell_mobile_menu_phone)),
             phoneGroup,
             label(activity.getString(R.string.shell_words_account)),
@@ -178,7 +194,7 @@ class MoreView(
         val nextNeeds = snapshot.barCounts?.needs.orEmpty()
         if (nextNeeds != needs) {
             needs = nextNeeds
-            fillNeeds(nextNeeds)
+            if (page?.needs == null) fillNeeds()
         }
         val open = snapshot.openSandbox
         if (open != sandbox) {
@@ -190,6 +206,20 @@ class MoreView(
             live = nextLive
             sayLive()
         }
+        told()
+    }
+
+    /** What the page says of its own frame, as it stands now: only the groups whose words moved are drawn again. */
+    fun told() {
+        val next = PageShells.now
+        val before = page
+        if (next == before) return
+        page = next
+        if (next?.start != before?.start) fillStart()
+        if (next?.needs != before?.needs) fillNeeds()
+        if (next?.here.orEmpty() != before?.here.orEmpty()) fillHere()
+        if (next?.connections != before?.connections) sayLive()
+        if (places.told != accountTold) fillAccount()
     }
 
     // The app's notifications can be turned off in Android's settings while it is away: said again each time More shows,
@@ -273,23 +303,98 @@ class MoreView(
         phoneGroup.getChildAt(0)?.contentDescription = "${activity.getString(R.string.settings_section_notifications)}, $word"
     }
 
-    // What somebody owes and what is only worth knowing, apart, as the web's Menu lists them.
-    private fun fillNeeds(rows: List<NeedsRow>) {
-        val (owed, notes) = rows.partition { it.owed }
+    // What somebody owes and what is only worth knowing, apart, as the web's Menu lists them: in the page's own sentences
+    // while it stands on the sandbox, with the press it offers under one, and before that in the core's shorter ones.
+    private fun fillNeeds() {
+        val told = page?.needs
+        val (owed, notes) = if (told != null) {
+            told.partition { it.owed }.map { rows -> rows.flatMap(::needRows) }
+        } else {
+            needs.partition { it.owed }.map { rows -> rows.map(::needRow) }
+        }
         fillRows(needsLabel, needsGroup, owed)
         fillRows(notesLabel, notesGroup, notes)
     }
 
-    private fun fillRows(label: View, group: LinearLayout, rows: List<NeedsRow>) {
+    private fun <T, R> Pair<List<T>, List<T>>.map(each: (List<T>) -> List<R>): Pair<List<R>, List<R>> = each(first) to each(second)
+
+    private fun needRow(row: NeedsRow): View {
+        val answered = whereNeeds(row)
+        return menuRow(answered.icon, sentence(row), null, wrap = true) { place(answered.path, activity.getString(answered.label(AppState.snapshot.words))) }
+    }
+
+    private fun needRows(need: PageShell.Need): List<View> {
+        val glyph = SectionGlyph(need.glyph, ui.color(if (need.tone == TileBadge.WARNING) R.color.warning else R.color.accent))
+        // The bar goes by the page's own name.
+        val row = menuRow(glyph, need.says, null, wrap = true) { place(need.path, "") }
+        val press = need.press ?: return listOf(row)
+        row.tag = JOINED
+        return listOf(row, pressRow(press.label, need.failure ?: need.pressSays, need.failure != null, need.busy) { PageShells.press(press.id) })
+    }
+
+    // The press that answers the row over it without leaving here: its words in the link's ink under that row's, what it
+    // costs or why it was refused, and a turning mark in the glyph's place while it is under way.
+    private fun pressRow(title: String, says: String?, failed: Boolean, busy: Boolean, onClick: () -> Unit): View {
+        val slot = LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(12) }
+        val lead = if (busy) {
+            ProgressBar(activity, null, android.R.attr.progressBarStyleSmall).apply {
+                isIndeterminate = true
+                indeterminateTintList = ColorStateList.valueOf(ui.color(R.color.link))
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        } else {
+            View(activity)
+        }
+        val words = ui.column(ui.text(title, Ui.Type.ITEM, R.color.link)).apply {
+            says?.let { addView(ui.text(it, Ui.Type.META, if (failed) R.color.danger else R.color.muted)) }
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        }
+        return ui.row(lead.apply { layoutParams = slot }, words).apply {
+            minimumHeight = ui.dp(50)
+            setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(8))
+            isEnabled = !busy
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun fillRows(label: View?, group: LinearLayout, rows: List<View>) {
         group.removeAllViews()
         val shown = if (rows.isEmpty()) GONE else VISIBLE
-        label.visibility = shown
+        label?.visibility = shown
         group.visibility = shown
-        for (row in rows) {
-            val answered = whereNeeds(row.kind)
-            group.addView(menuRow(answered.icon, sentence(row), null, wrap = true) { place(answered.path, activity.getString(answered.label(AppState.snapshot.words))) })
-        }
+        rows.forEach(group::addView)
         divide(group)
+    }
+
+    // A first run's checklist, first while it lasts; put away, the account's rows bring it back.
+    private fun fillStart() {
+        val start = page?.start?.takeIf { it.press == null }
+        fillRows(null, startGroup, listOfNotNull(start?.let { menuRow(R.drawable.glyph_list_check, it.label, value(it.says.orEmpty())) { place(it.path, it.label) } }))
+        start?.says?.let { startGroup.getChildAt(0).contentDescription = "${start.label}, $it" }
+    }
+
+    // Who else is on the sandbox now, and what each is doing.
+    private fun fillHere() = fillRows(hereLabel, hereGroup, page?.here.orEmpty().map(::personRow))
+
+    private fun personRow(person: PageShell.Person): View {
+        val face = PersonFace(ui, person).apply { layoutParams = LayoutParams(ui.dp(FACE), ui.dp(FACE)).apply { marginEnd = ui.dp(12) } }
+        val words = ui.column(
+            ui.text(person.name, Ui.Type.ITEM).apply {
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+            },
+            ui.text(person.says, Ui.Type.META, R.color.muted).apply {
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        ).apply { layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f) }
+        return ui.row(face, words).apply {
+            minimumHeight = ui.dp(50)
+            setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8))
+            ViewCompat.setScreenReaderFocusable(this, true)
+        }
     }
 
     private fun refreshPin() {
@@ -305,8 +410,8 @@ class MoreView(
         if (open == null) return
         sandboxLabel.text = open.name
         sandboxLabel.contentDescription = "${open.name}, ${SandboxSheet.placement(activity, open)}"
-        devicesRow = null
-        devicesValue = null
+        linksRow = null
+        linksValue = null
         doorRows.clear()
         doors = Sections.of(open.id).map(Section::door)
         for (door in doors) {
@@ -320,11 +425,11 @@ class MoreView(
             val title = activity.getString(screen.label)
             // A guest's one business in the sandbox's settings is its own card in Access.
             val path = if (screen.path == SETTINGS && open.role == "guest") "$SETTINGS/access" else screen.path
-            val count = if (screen.path == DEVICES) value("") else null
+            val count = if (screen.path == CAPABILITIES) value("") else null
             val row = menuRow(screen.icon, title, count) { place(path, title) }
             if (count != null) {
-                devicesRow = row
-                devicesValue = count
+                linksRow = row
+                linksValue = count
             }
             sandboxGroup.addView(row)
         }
@@ -348,25 +453,36 @@ class MoreView(
             val (row, value) = doorRows[section.path] ?: continue
             val words = if (section.count > 0) badgeFigure(section.count) else ""
             if (value.text.toString() != words) value.text = words
-            value.setTextColor(ui.color(if (section.tone == "danger") R.color.danger else if (section.tone == "warning") R.color.warning else R.color.muted))
+            value.setTextColor(ui.color(countInk(section.tone)))
             val said = section.says ?: words
             row.contentDescription = if (said.isEmpty()) null else "${section.label}, $said"
         }
     }
 
-    // "3 live" on Devices (redesign area 3b): the computers that answer, as the core last read them; nothing until then.
+    // "3 live" on Connections (redesign area 3b), whose Devices the computers are: those that answer, as the core last read
+    // them; nothing until then. What waits there instead, while something does.
     private fun sayLive() {
-        val value = devicesValue ?: return
+        val value = linksValue ?: return
+        val held = page?.connections?.takeIf { it.count > 0 }
         val count = live?.toInt()
-        val words = count?.let { activity.resources.getQuantityString(R.plurals.sandbox_device_board_live_count, it, it) }.orEmpty()
-        if (value.text.toString() == words) return
+        val words = held?.let { badgeFigure(it.count) } ?: count?.let { activity.resources.getQuantityString(R.plurals.sandbox_device_board_live_count, it, it) }.orEmpty()
         value.text = words
-        val title = activity.getString(R.string.sandbox_words_devices_section)
-        devicesRow?.contentDescription = if (words.isEmpty()) null else "$title, $words"
+        value.setTextColor(ui.color(countInk(held?.tone)))
+        val title = activity.getString(R.string.shared_capabilities)
+        linksRow?.contentDescription = if (words.isEmpty()) null else "$title, ${held?.says ?: words}"
     }
+
+    @ColorRes
+    private fun countInk(tone: String?): Int =
+        when (tone) {
+            TileBadge.DANGER -> R.color.danger
+            TileBadge.WARNING -> R.color.warning
+            else -> R.color.muted
+        }
 
     // The account's places, from the sheet's own list: drawn again only when its rows change (a new count, another account).
     private fun fillAccount() {
+        accountTold = places.told
         accountGroup.removeAllViews()
         for (row in places.rows(email)) {
             val value = row.value?.let { value(it).apply { fontFeatureSettings = "tnum" } }
@@ -387,6 +503,7 @@ class MoreView(
         val detail = row.detail.orEmpty()
         val free = Formatter.formatShortFileSize(activity, row.bytes?.toLong() ?: 0L)
         val ago = row.since?.let { DateUtils.getRelativeTimeSpanString(it.toLong(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }.orEmpty()
+        val day = row.since?.let { DateUtils.formatDateTime(activity, it.toLong(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR) }.orEmpty()
         return when (row.kind) {
             NeedsKind.Disk -> activity.getString(R.string.sandbox_sandbox_attention_disk_low, free, count.toString())
             NeedsKind.Gpu -> activity.getString(R.string.sandbox_sandbox_attention_gpu_paused)
@@ -398,6 +515,15 @@ class MoreView(
             NeedsKind.CiDiskFailing -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_failing, name, free, detail)
             NeedsKind.CiDiskShort -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_short, name, free, detail)
             NeedsKind.CiDiskHeld -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_held, name, free, detail)
+            NeedsKind.BackupDamaged -> activity.getString(R.string.sandbox_device_backups_trouble_damaged, name)
+            NeedsKind.BackupDamagedOutside -> activity.getString(R.string.sandbox_device_backups_trouble_damaged_outside, name)
+            NeedsKind.BackupUntrusted -> activity.getString(R.string.sandbox_device_backups_trouble_restore_failed, name)
+            NeedsKind.BackupNoWorkspace -> activity.getString(R.string.sandbox_device_backups_trouble_no_workspace, name)
+            NeedsKind.BackupPartial -> activity.getString(R.string.sandbox_device_backups_trouble_partial, name)
+            NeedsKind.BackupSmaller -> activity.getString(R.string.sandbox_device_backups_trouble_smaller, name)
+            NeedsKind.BackupOld -> activity.getString(R.string.sandbox_device_backups_trouble_old, name, day)
+            NeedsKind.BackupOutsideOld -> activity.getString(R.string.sandbox_device_backups_trouble_outside_old, name, day)
+            NeedsKind.BackupOutsideNone -> activity.getString(R.string.sandbox_device_backups_trouble_outside_none, name)
             NeedsKind.Backup -> listOfNotNull(activity.getString(R.string.workspace_backup_not_backed_up), row.subject).joinToString(" · ")
             NeedsKind.NoAccount -> activity.getString(R.string.sandbox_sandbox_attention_no_ai_account_connected)
             NeedsKind.Rebuild -> activity.getString(R.string.sandbox_sandbox_attention_rebuild_needed_to_finish)
@@ -437,7 +563,7 @@ class MoreView(
             layoutParams = LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(12) }
         }
         val words = ui.text(title, Ui.Type.ITEM).apply {
-            maxLines = if (wrap) 3 else 1
+            maxLines = if (wrap) 6 else 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -494,7 +620,7 @@ class MoreView(
         for (index in 0..last) {
             val row = group.getChildAt(index)
             row.background = press(top = index == 0, bottom = index == last)
-            if (index < last) row.foreground = Hairline(ui.color(R.color.line_subtle), ui.px(1f))
+            if (index < last && row.tag != JOINED) row.foreground = Hairline(ui.color(R.color.line_subtle), ui.px(1f))
         }
     }
 
@@ -511,19 +637,27 @@ class MoreView(
     private companion object {
         const val GROUP_RADIUS = 18f
         const val VALUE_WIDTH = 200
+        const val FACE = 28
+
+        /** The tag of a row the next one belongs to: no rule stands between them. */
+        const val JOINED = "joined"
 
         /** Where a row is answered, under the name its page goes by, and the row's glyph. */
         private class Answered(val icon: Int, val path: String, val label: (Vocabulary) -> Int)
 
         // As `sandboxAttention.ts` points them.
-        private fun whereNeeds(kind: NeedsKind): Answered =
-            when (kind) {
+        private fun whereNeeds(row: NeedsRow): Answered =
+            when (row.kind) {
                 NeedsKind.Disk -> Answered(R.drawable.glyph_database, "/sandbox#sandbox-storage") { R.string.sandbox_access_profiles_sandbox }
                 NeedsKind.Gpu -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox") { R.string.sandbox_access_profiles_sandbox }
                 NeedsKind.Away, NeedsKind.Uninstalled, NeedsKind.Unlinked, NeedsKind.Sync, NeedsKind.Ports ->
                     Answered(R.drawable.glyph_desktop, DEVICES) { R.string.sandbox_words_devices_section }
                 NeedsKind.CiDiskUnkept, NeedsKind.CiDiskStopped, NeedsKind.CiDiskFailing, NeedsKind.CiDiskShort, NeedsKind.CiDiskHeld ->
                     Answered(R.drawable.glyph_database, DEVICES) { R.string.sandbox_words_devices_section }
+                NeedsKind.BackupDamaged, NeedsKind.BackupDamagedOutside, NeedsKind.BackupUntrusted, NeedsKind.BackupNoWorkspace, NeedsKind.BackupPartial,
+                NeedsKind.BackupSmaller, NeedsKind.BackupOld, NeedsKind.BackupOutsideOld, NeedsKind.BackupOutsideNone ->
+                    // The computer's own page; one of its systems (`rig::wsl:arch`) is on that computer's.
+                    Answered(R.drawable.glyph_history, "$DEVICES?device=${Uri.encode(row.subject.orEmpty().substringBefore("::"))}#backups") { R.string.sandbox_words_devices_section }
                 NeedsKind.Backup -> Answered(R.drawable.glyph_cloud_upload, "/workspace?panel=changes", Vocabulary::changes)
                 NeedsKind.NoAccount -> Answered(R.drawable.glyph_sparkles, "/sandbox/models") { R.string.shared_models }
                 NeedsKind.Rebuild, NeedsKind.Apply ->
@@ -539,6 +673,25 @@ class MoreView(
                 NeedsKind.Unread -> Answered(R.drawable.glyph_envelope, "/messages") { R.string.sandbox_contacts_view_title }
                 NeedsKind.Contacts -> Answered(R.drawable.glyph_users, "/messages") { R.string.sandbox_contacts_view_title }
             }
+    }
+}
+
+/** Somebody's face where there is no picture of them, as the web's Avatar draws it: their initials on their own colour, grey while they are away. */
+@SuppressLint("ViewConstructor")
+private class PersonFace(ui: Ui, private val person: PageShell.Person) : View(ui.context) {
+    private val disc = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = ColorUtils.HSLToColor(floatArrayOf(person.hue, if (person.idle) 0f else 0.55f, 0.28f))
+    }
+    private val ink = ui.paint(Ui.Type.LABEL, Color.WHITE).apply { textAlign = android.graphics.Paint.Align.CENTER }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        ink.textSize = height * 0.4f
+        canvas.drawCircle(width / 2f, height / 2f, height / 2f, disc)
+        canvas.drawText(person.initials, width / 2f, height / 2f - (ink.descent() + ink.ascent()) / 2, ink)
     }
 }
 
@@ -570,7 +723,6 @@ internal data class BoxPlace(val label: Int, val icon: Int, val path: String, va
 // is the whole sandbox, so its page turns away anyone below a maintainer, as the web's own More leaves it out for them.
 private val BOX_PLACES = listOf(
     BoxPlace(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal", floor = "maintainer"),
-    BoxPlace(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
     BoxPlace(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers", floor = "viewer"),
     BoxPlace(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES, floor = "maintainer"),
     BoxPlace(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),

@@ -1,0 +1,97 @@
+{
+    "cases": [
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n… 57 earlier new lines in /tmp/run/out\napp\n\n  linux-7.3.11\n(waiting for input: npx create-thing is blocked reading its terminal, and nothing in your turn can type into it)",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n… 57 earlier new lines in /tmp/run/out\napp\n\n  linux-7.3.11\n(waiting for input: npx create-thing is blocked reading its terminal, and nothing in your turn can type into it)",
+                "waiting": "npx create-thing",
+                "skipped": 57,
+                "output": "app\n\n  linux-7.3.11"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\napp",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\napp",
+                "output": "app"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n(no new output)",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n(no new output)"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n(waiting for input: ssh host is blocked reading its terminal, and nothing in your turn can type into it)",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n(waiting for input: ssh host is blocked reading its terminal, and nothing in your turn can type into it)",
+                "waiting": "ssh host"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n… 4 earlier new lines in /tmp/run/out\n(waiting for input: npm init is blocked reading its terminal, and nothing in your turn can type into it)",
+            "news": {
+                "job": "a982c301-e2a1-4c52",
+                "label": "Start building the kernel",
+                "elapsed": "3m",
+                "sent": "[sandbox: background job a982c301-e2a1-4c52 (\"Start building the kernel\") still running after 3m; automatic progress, not the user's words]\n… 4 earlier new lines in /tmp/run/out\n(waiting for input: npm init is blocked reading its terminal, and nothing in your turn can type into it)",
+                "waiting": "npm init",
+                "skipped": 4
+            }
+        },
+        {
+            "prompt": "[sandbox: background job j1 (\"sleep 5) & (cd \"a b\"; echo (\"x\") still running after 2m; done\") still running after 47s; automatic progress, not the user's words]\n… 3 earlier new lines in /tmp/intentic-run-x/out\n… not a count\n37 pass",
+            "news": {
+                "job": "j1",
+                "label": "sleep 5) & (cd \"a b\"; echo (\"x\") still running after 2m; done",
+                "elapsed": "47s",
+                "sent": "[sandbox: background job j1 (\"sleep 5) & (cd \"a b\"; echo (\"x\") still running after 2m; done\") still running after 47s; automatic progress, not the user's words]\n… 3 earlier new lines in /tmp/intentic-run-x/out\n… not a count\n37 pass",
+                "skipped": 3,
+                "output": "… not a count\n37 pass"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job j2 (\"Zażółć 🎉\") still running after 12m; waiting for it]",
+            "news": {
+                "job": "j2",
+                "label": "Zażółć 🎉",
+                "elapsed": "12m",
+                "sent": "[sandbox: background job j2 (\"Zażółć 🎉\") still running after 12m; waiting for it]"
+            }
+        },
+        {
+            "prompt": "[sandbox: background job ended]",
+            "news": null
+        },
+        {
+            "prompt": "[sandbox: background job j3 (\"Build\") still running after 12m]",
+            "news": null
+        },
+        {
+            "prompt": "Build it again",
+            "news": null
+        }
+    ]
+}

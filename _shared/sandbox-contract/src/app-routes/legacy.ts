@@ -36,6 +36,8 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `agents`, to: (_p, q, h) => inside(page.agents(extras(q, h))) },
     // The Needs you inbox until 2026-10-12, when each of its rows went back to the board's tile that already badged it.
     { pattern: `needs/:need`, to: (p, q, h) => inside(page.need(p[`need`] ?? ``, extras(q, h))) },
+    // Newer than frames: named in the old form by the app's bridge, as a phone's page below is.
+    { pattern: `cards/:card`, to: (p, q, h) => inside(page.boardCard(p[`card`] ?? ``, extras(q, h))) },
     { pattern: `needs`, to: (_p, q, h) => inside(page.agents(extras(q, h))) },
     { pattern: `agents/:id`, to: (p, q, h) => inside(page.agent(p[`id`] ?? ``, extras(q, h))) },
     { pattern: `agents/:id/pages/:page`, to: (p, q, h) => inside(page.agentPage(p[`id`] ?? ``, p[`page`] ?? ``, extras(q, h))) },
@@ -160,6 +162,7 @@ const OLD_PATTERNS = {
     agent: `agents/:id`,
     agentPage: `agents/:id/pages/:page`,
     need: `needs/:need`,
+    boardCard: `cards/:card`,
     workspace: `workspace/:path(.*)*`,
     browsers: `browsers/:tab(.*)?`,
     devices: `devices`,

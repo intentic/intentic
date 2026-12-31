@@ -18,7 +18,7 @@ priv fn Stage.sends_all(s: Stage, sandbox: str) -> bool needs { mobile.Process, 
     outbox(s.core, sandbox).is_empty()
 }
 
-test "a message the network lost goes out by itself, once more under its own id, and is on screen until then" {
+test "a message the network lost goes out by itself, once more under its own id, and reads as waiting until then" {
     provide { Props.Real } {
         let store = "/tmp/intentic-mobile-outbox-${std.sys.Clock.wall().ns}"
         let page_now = r#"{"messages":[{"role":"user","text":"Before","run":"r0"}],"from":0,"more":false}"#
@@ -33,13 +33,14 @@ test "a message the network lost goes out by itself, once more under its own id,
             s.fake.on("POST", "/sbx_1/agent", .Gone)
             assert s.call(saying(.Some("cnv_1"), "First")) == .Sent { agent: "cnv_1", queued: true }
             assert s.call(saying(.Some("cnv_1"), "Second")) == .Sent { agent: "cnv_1", queued: true }
-            assert s.text("cnv_1", 1) == "First"
-            assert s.text("cnv_1", 2) == "Second"
+            assert s.unsent("cnv_1") == ["First", "Second"]
+            assert s.text("cnv_1", 1) == "there is no row 1"
             lost = message_id(s.fake.asked("/sbx_1/agent")[0])
             // The page read again does not take them away.
             assert s.call(.CloseConversation { agent: "cnv_1" }) == .Done
             assert s.call(.OpenConversation { agent: "cnv_1" }) == .Done
-            assert s.reads("cnv_1", 2, "Second")
+            assert s.reads("cnv_1", 0, "Before")
+            assert s.unsent("cnv_1") == ["First", "Second"]
             s.finish(move hands)
         }
         s.close()
@@ -51,12 +52,15 @@ test "a message the network lost goes out by itself, once more under its own id,
         scope {
             let hands = fork { s.run() }
             let _ = s.begin(.OpenConversation { agent: "cnv_1" })
-            assert s.reads("cnv_1", 2, "Second")
+            assert s.reads("cnv_1", 0, "Before")
+            assert s.unsent("cnv_1") == ["First", "Second"]
             s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(page_now))
             s.fake.on("POST", "/sbx_1/agent", json(TAKEN))
             s.up("sbx_1", [mobile.board.agent("cnv_1", "idle")])
             let _ = s.fake.expect("/sbx_1/agent", 2)
-            let _ = s.during(50 * MILLI)
+            assert s.reads("cnv_1", 2, "Second")
+            assert s.sends_all("sbx_1")
+            assert s.unsent("cnv_1") == []
             let asked = s.fake.asked("/sbx_1/agent")
             assert prompts(asked) == ["First", "Second"]
             assert message_id(asked[0]) == lost

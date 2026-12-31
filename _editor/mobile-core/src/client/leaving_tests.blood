@@ -45,6 +45,9 @@ test "what a reply left is answered with one message" {
             // Nothing is left to answer.
             assert s.call(.AnswerLeft { agent: "cnv_left", answers: [mobile.bridge.LeftAnswer { id: "merge", pick: .Some(.Yes) }], options: mobile.bridge.SendOptions {} }) == .Done
             assert s.fake.count("/sbx_1/agent") == 1
+            // The reader's own words sent with it still go.
+            assert s.call(.AnswerLeft { agent: "cnv_left", answers: [mobile.bridge.LeftAnswer { id: "merge", pick: .Some(.Yes) }], note: .Some("And the logo."), options: mobile.bridge.SendOptions {} }) is .Sent { .. }
+            assert s.fake.asked("/sbx_1/agent")[1].body.contains("\"prompt\":\"And the logo.\"")
             s.finish(move hands)
         }
         s.close()

@@ -35,11 +35,37 @@ fn say_all(agent: str, c: mobile.conversation.Conversation, changes: [mobile.con
     for change in changes { say_rows(agent, c, change) }
 }
 
+/// Tells the app what `agent`'s run is at, where that is news; `again` for a screen that was told nothing.
+fn say_turn(agent: str, mut c: mobile.conversation.Conversation, again: bool = false) needs { Events } {
+    if c.closed { return }
+    if c.turn_moved(again) is .Some(now) { Events.say(.Turn { agent: agent.clone(), now: now.clone() }) }
+}
+
+/// Says what the rows of each open conversation draw off its card, as the board now has it.
+fn say_cards(core: Core, agents: [mobile.wire.AgentSummary]) needs { Events } {
+    let open = Shared.with_mutex(core.rooms) { mut rooms => rooms.all() }
+    open.drain_with { move room =>
+        for agent in agents {
+            if agent.id != room.agent { continue }
+            Shared.with_mutex(room.rows) { mut c =>
+                say_all(room.agent, c, c.card_is(agent))
+                say_turn(room.agent, mut c)
+            }
+        }
+        mobile.conversation.Room.release(move room)
+    }
+}
+
 fn open_conversation(core: Core, agent: str, call: i32) needs { Events, Tasks } {
     if core.rows(agent) is .Some(rows) {
         // A screen made again (a new look, a rotation) goes on with the conversation it had, from the rows it has. Nothing is said while there
         // are none: those are on their way.
-        Shared.with_mutex(rows) { mut held => if held.len() > 0 { say_rows(agent, held, .Reset) } }
+        Shared.with_mutex(rows) { mut held =>
+            if held.len() > 0 {
+                say_rows(agent, held, .Reset)
+                say_turn(agent, mut held, true)
+            }
+        }
         Shared.release_mutex(move rows)
         return
     }
@@ -154,7 +180,10 @@ priv fn Follower.step(mut f: Follower, core: Core, room: mobile.conversation.Roo
                 }
             }
         }
-        if !f.dropped && (run is .None || f.acted == .Some(version)) { return .None }
+        if !f.dropped && (run is .None || f.acted == .Some(version)) {
+            f.learn_notes(core, room)
+            return .None
+        }
         match f.attach(core, room) {
             .Dropped(why) => {
                 f.dropped = true
@@ -184,19 +213,25 @@ priv fn Follower.failed(mut f: Follower, core: Core, why: str) -> Option<u64> ne
     .Some(pause)
 }
 
-/// The conversation as it was last here, before anything answers: its kept page, and the messages that have not gone out yet.
+/// The conversation as it was last here, before anything answers: its kept page, and the messages that have not gone out yet. One on its
+/// way has its row, and the others wait at the foot.
 priv fn show_kept(core: Core, room: mobile.conversation.Room, sandbox: str) needs { Events, Process, mobile.store.Sqlite } {
     let page = kept_json<mobile.wire.AgentTranscript>(core, page_key(sandbox, room.agent))
-    let waiting: Vec<mobile.outgoing.Outgoing> = outbox(core, sandbox)
+    let waiting: Vec<(mobile.outgoing.Outgoing, bool)> = Shared.with_mutex(core.state) { mut s => [(one.clone(), s.is_sending(one.message_id)) for one in outbox(core, sandbox)] }
+    let board: Vec<mobile.wire.AgentSummary> = roster(core, sandbox)
     Shared.with_mutex(room.rows) { mut held =>
+        for agent in board { if agent.id == room.agent { let _ = held.card_is(agent) } }
         if page is .Some(page) {
             let change = held.reset(page.clone())
             say_rows(room.agent, held, change)
         }
-        for one in waiting {
-            if one.agent == room.agent && !held.awaits(one.message_id) {
+        for (one, on_its_way) in waiting {
+            if one.agent != room.agent || held.awaits(one.message_id) { continue }
+            if on_its_way {
                 let change = held.sent(one.row(), one.goes())
                 say_rows(room.agent, held, change)
+            } else {
+                held.waits_to_go(one.row(), one.goes())
             }
         }
     }
@@ -208,6 +243,26 @@ priv fn Follower.show(f: Follower, core: Core, room: mobile.conversation.Room, p
     Shared.with_mutex(core.state) { mut _s => if !room.errand.is_over() { keep_json(core, page_key(f.sandbox, f.agent), page) } }
     Shared.with_mutex(room.rows) { mut held =>
         let changes: Vec<mobile.conversation.Change> = if f.paged { held.renewed(page.clone()) } else { [held.reset(page.clone())] }
+        say_all(f.agent, held, changes)
+        say_turn(f.agent, mut held)
+    }
+}
+
+/// Where the sandbox keeps its notes, once a turn here wrote markdown: only that says which of those files are notes. A sandbox that
+/// cannot say has none to show.
+priv fn Follower.learn_notes(f: Follower, core: Core, room: mobile.conversation.Room) needs { Means } {
+    let asks: bool = Shared.with_mutex(room.rows) { mut held => held.asks_notes() }
+    if !asks { return }
+    let folders: Vec<str> = []
+    match (try asked<mobile.wire.NotesList>(core, f.sandbox, .Held, get(mobile.wire.NOTES.path), room.errand)) {
+        .Ok(read) => { for one in read.folders { folders.push(one.folder.clone()) } }
+        .Err(why) => {
+            note("where ${f.sandbox} keeps its notes: ${why.message()}")
+            return
+        }
+    }
+    Shared.with_mutex(room.rows) { mut held =>
+        let changes = held.notes_in(folders.clone())
         say_all(f.agent, held, changes)
     }
 }
@@ -246,7 +301,12 @@ priv fn Follower.attach_as(f: Follower, core: Core, room: mobile.conversation.Ro
 }
 
 priv fn taken_in(agent: str, room: mobile.conversation.Room, frame: mobile.net.Frame<mobile.wire.AttachFrame>) -> Option<Attached> needs { Events, Process } {
-    Shared.with_mutex(room.rows) { mut held => taken(agent, mut held, frame) }
+    Shared.with_mutex(room.rows) { mut held =>
+        if frame is .Message(message) { held.hears(message) }
+        let ended = taken(agent, mut held, frame)
+        say_turn(agent, mut held)
+        ended
+    }
 }
 
 /// Takes one frame into the rows; how the attach ended, where the frame ends it.

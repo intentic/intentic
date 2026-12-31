@@ -87,15 +87,6 @@ pub enum Request {
         /// Every choice the composer made for this message: model, where it runs, when it goes.
         @jsonx.Json(default: true) options: SendOptions
     }
-    /// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.
-    Steer {
-        agent: str
-        text: str
-        /// Files already uploaded, as workspace paths.
-        @jsonx.Json(default: true) attachments: Vec<str> = []
-        /// Workspace paths the words `@`-mention.
-        @jsonx.Json(default: true) mentions: Vec<str> = []
-    }
     /// Stops `agent`'s running turn.
     Stop {
         agent: str
@@ -160,6 +151,8 @@ pub enum Request {
     }
     /// The open sandbox's archive, newest first: [`Outcome::Cards`].
     ArchivedAgents
+    /// Deletes every archived conversation for good, everybody's: branch, words and history.
+    PurgeArchive
     /// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
     RegisterPush {
         token: str
@@ -229,6 +222,10 @@ pub enum Request {
     Discard {
         agent: str
     }
+    /// Asks somebody who may land `agent`'s work to, for a reader who may not.
+    RequestLand {
+        agent: str
+    }
     /// Ends `job`, a command `agent` left running past its own call.
     StopJob {
         agent: str
@@ -241,6 +238,11 @@ pub enum Request {
         agent: str
         /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
         answers: Vec<LeftAnswer>
+        /// The composer's words, which go after the answers in the one message, so of the questions only the answered are in it;
+        /// with a note a message always goes.
+        @jsonx.Json(default: true) note: Option<str> = .None
+        /// The files staged with the note.
+        @jsonx.Json(default: true) attachments: Vec<str> = []
         /// The composer's choices for the message, where there is one.
         @jsonx.Json(default: true) options: SendOptions
     }
@@ -252,6 +254,51 @@ pub enum Request {
     /// Sends what is booked in `agent` now, ahead of its time (`Booked`): that booking alone, every other keeping its own.
     SendBooked {
         agent: str
+    }
+    /// The messages of `agent` no turn has taken yet, in the order they go: answered with [`Outcome::Waiting`]. Read from
+    /// what is held here, so it answers with no connection.
+    Waiting {
+        agent: str
+    }
+    /// The agents a message to `agent` can be booked to wait for: answered with [`Outcome::WaitTargets`], from the roster as
+    /// it last came. No `agent` for a new conversation's first.
+    WaitTargets {
+        agent: Option<str> = .None
+    }
+    /// What the next message to `agent` starts from: answered with [`Outcome::NextMessage`].
+    NextMessage {
+        agent: str
+    }
+    /// Tells the sandbox what `agent`'s next turn goes on, whoever starts it, and moves its waiting messages there: `options`'
+    /// provider, loop, model, effort and account. Taken, the board says it ([`BoardCard::picked`]); refused, it goes with the
+    /// next message, which names it.
+    Pick {
+        agent: str
+        options: SendOptions
+    }
+    /// Sends the waiting messages `ids` of `agent` now, whatever they wait for ([`WaitingWhy`]). What the sandbox holds
+    /// goes to `options`' provider, model, effort and account where it names a provider, else as it was sent.
+    SendWaiting {
+        agent: str
+        ids: Vec<str>
+        @jsonx.Json(default: true) options: SendOptions
+    }
+    /// Takes waiting message `id` back. A person's words go into `agent`'s composer ([`Event::Draft`]), ahead of what it
+    /// holds; anything else is gone. Answered with [`Outcome::TakenBack`].
+    TakeBack {
+        agent: str
+        id: str
+    }
+    /// Books the waiting messages `ids` of `agent` for another moment.
+    BookWaiting {
+        agent: str
+        ids: Vec<str>
+        booking: Booking
+    }
+    /// Books a [`Request::Continue`] of `agent`.
+    BookContinue {
+        agent: str
+        booking: Booking
     }
     /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
     Asks {
@@ -293,6 +340,12 @@ pub enum Request {
     }
     /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
     Runners
+    /// Whether a new conversation on `provider` and its loop had better start on another computer now, this one being
+    /// busy. Answered with [`Outcome::StartElsewhere`].
+    StartElsewhere {
+        provider: str
+        harness: Option<str> = .None
+    }
     /// The roles a turn can act as. Answered with [`Outcome::Roles`].
     Roles
     /// Every repository's branches, newest first, for a new conversation's "Start from". Answered with
@@ -459,15 +512,20 @@ pub enum Event {
         /// come in above it, and from one start of the app to the next.
         first: u32
     }
+    /// What `agent`'s run is at, for the line under its rows: said whenever that changes, and absent once none goes on or
+    /// it waits on a person.
+    Turn { agent: str, now: Option<TurnNow> = .None }
     /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
     /// of the counts changes.
     Counts { sandbox: str, counts: BarCounts }
     /// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
-    /// sent or cleared them, or they were kept beside what this one typed.
+    /// sent or cleared them, they were kept beside what this one typed, or a message of theirs came back.
     Draft {
         sandbox: str
         agent: Option<str> = .None
         words: DraftWords
+        /// Why the sandbox would not take the message that came back, until the words change.
+        refused: Option<str> = .None
     }
     /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
     /// sight: every sandbox read so far, said again after each round of reads that changed one.
@@ -559,6 +617,23 @@ pub enum Outcome {
         /// Reads false when the sandbox would not say (a reader below maintainer).
         proceeds_by_default: bool
     }
+    Waiting {
+        waiting: Vec<WaitingWords>
+    }
+    /// Work under way first, then work waiting on a press, then the rest, each newest first.
+    WaitTargets {
+        targets: Vec<WaitTarget>
+    }
+    /// `next` is absent where there is no choice. `again_at` is when its cache goes cold, epoch milliseconds, which changes
+    /// the answer with nothing said.
+    @jsonx.Json(rename_all: "camelCase") NextMessage {
+        next: Option<NextMessage> = .None
+        again_at: Option<f64> = .None
+    }
+    /// `unopened`: the message was all its conversation had, and that is gone with it. Words sent there open it again.
+    TakenBack {
+        unopened: bool
+    }
     Asks {
         asks: Vec<AskCard>
         /// Whether this reader's answers there may carry secrets, as in `SessionFacts`.
@@ -576,6 +651,10 @@ pub enum Outcome {
     }
     Runners {
         runners: Vec<RunnerChoice>
+    }
+    /// Absent while this computer has room, or no other does.
+    StartElsewhere {
+        place: Option<StartPlace> = .None
     }
     Roles {
         roles: Vec<RoleChoice>
@@ -597,6 +676,8 @@ pub enum Outcome {
     }
     Draft {
         words: DraftWords
+        /// As [`Event::Draft`]'s.
+        refused: Option<str> = .None
     }
     /// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
     /// its first message; `starts_private`: which one it starts on.

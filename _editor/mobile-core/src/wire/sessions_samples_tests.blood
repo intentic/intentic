@@ -74,7 +74,7 @@ test "session changes and reads" {
         assert lands == [false, true]
         shared_acts(mut samples)?
         samples.finish()?
-        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, TELL_WHEN_DONE, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?
+        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, TELL_WHEN_DONE, DISCARD, REQUEST_LAND, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD, SET_ASIDE_LEFT_OPEN, KEEP_SECRET])?
     }
 }
 

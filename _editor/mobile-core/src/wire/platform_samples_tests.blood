@@ -42,6 +42,10 @@ test "platform calls" {
         let _ = samples.checked<Done>("me.reportMessage:output")?
         let long = MessageReport.of(.Other, " a${"🦀".repeat(MESSAGE_REPORT_TEXT_MAX)}")
         assert long.text == "a${"🦀".repeat(MESSAGE_REPORT_TEXT_MAX / 2 - 1)}"
+        // What a sign-in opens is the account's own preference: the sandbox this person used last.
+        assert samples.checked<Preferences>("me.preferences:output")?[0].1.values.get_cloned("ui-recent-sandboxes") == .Some("sbx_2.sbx_1")
+        let _ = samples.checked<Preferences>("me.setPreferences:input")?
+        let _ = samples.checked<Preferences>("me.setPreferences:output")?
         // The refusal that signs the app out names its case, which a page in front of the api never does.
         let named: bool = false
         for refusal in samples.decoded<RpcError>("RpcError")? { if refusal.1.status == 401 && !refusal.1.code.is_empty() { named = true } }
@@ -53,6 +57,8 @@ test "platform calls" {
             ("me.get", ME),
             ("me.signInOptions", SIGN_IN_OPTIONS),
             ("me.reportMessage", MESSAGE_REPORT),
+            ("me.preferences", PREFERENCES),
+            ("me.setPreferences", SET_PREFERENCES),
             ("sandbox.list", SANDBOX_LIST),
             ("sandbox.identityAssertion", IDENTITY_ASSERTION),
             ("sandbox.ownerTicket", OWNER_TICKET),

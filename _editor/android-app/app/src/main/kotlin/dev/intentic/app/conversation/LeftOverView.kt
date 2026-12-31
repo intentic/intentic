@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.graphics.Paint
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -17,6 +16,7 @@ import dev.intentic.app.core.LeftItem
 import dev.intentic.app.core.LeftKind
 import dev.intentic.app.core.LeftOver
 import dev.intentic.app.core.LeftPick
+import dev.intentic.app.ui.Flow
 import dev.intentic.app.ui.Ui
 
 /**
@@ -39,6 +39,10 @@ object LeftDrafts {
         if (draft == Draft()) held.remove("$run/${item.id}") else held["$run/${item.id}"] = draft
     }
 
+    /** Every answer begun to what [over] left. */
+    fun given(over: LeftOver): List<LeftAnswer> =
+        over.items.mapNotNull { item -> this[over.run, item].takeIf { it.answered }?.answer(item) }
+
     fun forget(run: String) {
         held.keys.removeAll { it.startsWith("$run/") }
     }
@@ -51,6 +55,12 @@ interface LeftCallbacks {
 
     /** Puts the caret in the composer, for an answer in the reader's own words where none can be a secret. */
     fun writeAnswer()
+
+    /** Sends what is written in the composer with the answers held in [LeftDrafts]; false with nothing there to send. */
+    fun sendBox(): Boolean = false
+
+    /** When a message sent now goes instead, its allowance spent until then; null where it goes now. */
+    fun waitsUntil(): String?
 }
 
 /**
@@ -99,7 +109,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
         val skip = press(word(LeftPick.Skip), Ui.Tier.QUIET) { send(listOf(LeftAnswer(item.id, LeftPick.Skip, ""))) }
         val picks = PICKS.getValue(item.kind).reversed().filter { it != LeftPick.Skip }.map { pick ->
             val bright = item.kind != LeftKind.Offer && item.kind != LeftKind.Open && pick == PICKS.getValue(item.kind).first()
-            press(if (pick == LeftPick.Done && !item.ends) context.getString(R.string.chat_chat_left_open_done_go_on) else word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftDrafts[over.run, item].copy(pick = pick).answer(item))) }
+            press(alone(pick, item), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftDrafts[over.run, item].copy(pick = pick).answer(item))) }
         }
         val go = press(context.resources.getQuantityString(R.plurals.chat_chat_left_open_send, 1, "1"), Ui.Tier.ACCENT) {
             send(listOf(LeftDrafts[over.run, item].answer(item)))
@@ -170,8 +180,7 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
         answer.pick == LeftPick.Skip ||
             (answer.pick == LeftPick.Done || answer.pick == LeftPick.No) && answer.words.isNullOrEmpty() && answer.secret == null && over.items.any { it.id == answer.id && it.ends }
 
-    private fun given(): List<LeftAnswer> =
-        over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.answer(item) }
+    private fun given(): List<LeftAnswer> = LeftDrafts.given(over)
 
     // A question or an errand: its words, and under them the answers one press gives, a pencil for the reader's own. What
     // asks for a secret has its field up.
@@ -313,6 +322,13 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
 
     private fun word(pick: LeftPick): String = context.getString(WORDS.getValue(pick))
 
+    // What a press that answers alone says: Done goes on, and work taken up while the allowance is spent is done once it is back.
+    private fun alone(pick: LeftPick, item: LeftItem): String {
+        if (pick == LeftPick.Done && !item.ends) return context.getString(R.string.chat_chat_left_open_done_go_on)
+        val until = if (pick == LeftPick.Do) callbacks.waitsUntil() else null
+        return until?.let { context.getString(R.string.chat_chat_left_open_do_at, it) } ?: word(pick)
+    }
+
     private fun press(label: String, tier: Ui.Tier, onClick: () -> Unit): TextView = ui.button(label, tier, onClick = onClick).also(presses::add)
 
     // The answers along the foot, in place of those it had.
@@ -327,6 +343,14 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
     }
 
     private fun send(answers: List<LeftAnswer>) {
+        // "Yes" over "but keep the old logo" is one reply, whichever of the two was given last. What is only turned down sends
+        // nothing, so it leaves the box as it is.
+        if (answers.any { it.pick != LeftPick.Skip }) {
+            val begun = over.items.associateWith { LeftDrafts[over.run, it] }
+            for (item in over.items) answers.find { it.id == item.id }?.let { LeftDrafts[over.run, item] = begun.getValue(item).copy(pick = it.pick) }
+            if (callbacks.sendBox()) return
+            begun.forEach { (item, draft) -> LeftDrafts[over.run, item] = draft }
+        }
         val secret = answers.filter { it.secret != null }
         presses.forEach { it.isEnabled = false }
         // A secret is stored before its answer goes, which takes longer than a press.
@@ -380,50 +404,6 @@ class LeftOverView(private val ui: Ui, private val over: LeftOver, private val s
             }
 
         fun press(onClick: () -> Unit) = view.setOnClickListener { onClick() }
-    }
-
-    /** Its children one after another, on as many lines as their words need. */
-    @SuppressLint("ViewConstructor")
-    private class Flow(ui: Ui, views: List<View>) : ViewGroup(ui.context) {
-        private val gap = ui.dp(6)
-
-        init {
-            views.forEach(::addView)
-        }
-
-        // Where each child stands in [room], and how tall they all are.
-        private fun stand(room: Int, put: (View, Int, Int) -> Unit): Int {
-            var x = 0
-            var y = 0
-            var tall = 0
-            for (index in 0 until childCount) {
-                val child = getChildAt(index)
-                if (x > 0 && x + child.measuredWidth > room) {
-                    x = 0
-                    y += tall
-                    tall = 0
-                }
-                put(child, x, y)
-                x += child.measuredWidth + gap
-                tall = maxOf(tall, child.measuredHeight)
-            }
-            return y + tall
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val room = MeasureSpec.getSize(widthMeasureSpec)
-            val most = MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST)
-            for (index in 0 until childCount) getChildAt(index).measure(most, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-            setMeasuredDimension(room, stand(room) { _, _, _ -> })
-        }
-
-        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
-            stand(width) { child, x, y ->
-                val from = if (rtl) width - x - child.measuredWidth else x
-                child.layout(from, y, from + child.measuredWidth, y + child.measuredHeight)
-            }
-        }
     }
 
     companion object {

@@ -22,6 +22,8 @@ struct Stretch {
     live: bool = false
     /// It led to words, so whatever failed in it was got over.
     led: bool = false
+    /// The background jobs its steps started, oldest first.
+    jobs: Vec<Told> = []
 }
 
 /// What the steps of a stretch come to.
@@ -37,6 +39,8 @@ struct Tally {
     name: str = ""
     target: str = ""
     kind: Option<mobile.wire.ToolKind> = .None
+    /// It is a job.
+    job: bool = false
     /// It is said by its command.
     command: bool = false
     /// The agent's own words for it, where it gave some.
@@ -67,13 +71,17 @@ priv fn kind_of_call(tool: mobile.wire.Tool) -> u64 {
 fn Tally.add(mut t: Tally, row: mobile.wire.TranscriptRow, live: bool) {
     if row.thinking is .Some(thinking) && has_words(thinking) {
         t.steps += 1
-        if live { t.thought = latest(thinking) }
+        if live {
+            t.job = false
+            t.thought = latest(thinking)
+        }
     }
     if row.background_job is .Some(job) {
         t.steps += 1
         t.kinds[2] += 1
         t.failing = false
         if live {
+            t.job = true
             let named: bool = is_named(job)
             t.name = if named { job.label.clone() } else { "Bash" }
             t.target = if named { "" } else { job.command.clone() }
@@ -90,6 +98,7 @@ fn Tally.add(mut t: Tally, row: mobile.wire.TranscriptRow, live: bool) {
         t.failing = tool.status is .Failed
         if t.failing { t.failed += 1 }
         if live {
+            t.job = false
             t.name = tool.name.clone()
             t.target = tool.target.clone() ?? ""
             t.kind = .Some(tool.category.clone())
@@ -134,6 +143,9 @@ fn only_steps(row: mobile.wire.TranscriptRow) -> bool {
     row.role is .Assistant && !has_words(row.text)
 }
 
+/// A row that is not drawn where it stands: counted on its turn's receipt, or told on its job's row.
+priv fn is_aside(rows: [mobile.wire.TranscriptRow], index: u64) -> bool { folds_into_receipt(rows[index]) || is_told_elsewhere(rows, index) }
+
 /// The row that draws the steps of row `index`: the first of its stretch, in its turn. Itself, where it has none. Steps go on over
 /// what the receipt counts, which is not drawn where it stands.
 fn drawn_in(rows: [mobile.wire.TranscriptRow], index: u64) -> u64 {
@@ -142,7 +154,7 @@ fn drawn_in(rows: [mobile.wire.TranscriptRow], index: u64) -> u64 {
     let at: u64 = index
     while at > 0 && !starts_turn(rows[at]) {
         at -= 1
-        if only_steps(rows[at]) { first = at } else if !folds_into_receipt(rows[at]) { break }
+        if only_steps(rows[at]) { first = at } else if !is_aside(rows, at) { break }
     }
     first
 }
@@ -154,7 +166,7 @@ priv fn stretch_from(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> 
     found.push(index)
     if !only_steps(rows[index]) { return found }
     for at in index + 1..rows.len() {
-        if folds_into_receipt(rows[at]) { continue }
+        if is_aside(rows, at) { continue }
         if only_steps(rows[at]) {
             found.push(at)
             continue
@@ -167,7 +179,13 @@ priv fn stretch_from(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> 
 }
 
 /// The steps of row `index` as [[Context]] has them. `open` keeps the rows, to be drawn one by one.
-fn steps_of(rows: [mobile.wire.TranscriptRow], index: u64, live_from: Option<u64>, open: bool) -> Steps {
+fn steps_of(
+    rows: [mobile.wire.TranscriptRow],
+    index: u64,
+    live_from: Option<u64>,
+    jobs: [mobile.wire.AgentJob],
+    open: bool,
+) -> Steps {
     if !holds_steps(rows[index]) { return .None }
     let members: Vec<u64> = stretch_from(rows, index)
     if members.len() == 0 { return .Elsewhere }
@@ -175,6 +193,11 @@ fn steps_of(rows: [mobile.wire.TranscriptRow], index: u64, live_from: Option<u64
     let s: Stretch = Stretch { live: live_from is .Some(from) && last >= from && is_last(rows, last), led: has_words(rows[last].text) && rows[last].role is .Assistant }
     for at in members {
         s.tally.add(rows[at], s.live)
+        if job_told(rows, at, jobs, open) is .Some(one) {
+            s.tally.failing = one.has_failed()
+            if one.has_failed() { s.tally.failed += 1 }
+            s.jobs.push(one)
+        }
         if open { s.rows.push(rows[at].clone()) }
     }
     .Here(s)
@@ -185,7 +208,7 @@ fn steps_of(rows: [mobile.wire.TranscriptRow], index: u64, live_from: Option<u64
 priv fn is_last(rows: [mobile.wire.TranscriptRow], index: u64) -> bool {
     for at in index + 1..rows.len() {
         if starts_turn(rows[at]) && rows[at].run is .None { return true }
-        if !folds_into_receipt(rows[at]) { return false }
+        if !is_aside(rows, at) { return false }
     }
     true
 }
@@ -197,9 +220,9 @@ fn beside(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
     if rows.len() == 0 { return found }
     let index: u64 = std.num.min(index, rows.len() - 1)
     let from: u64 = index.saturating_sub(1)
-    while from > 0 && folds_into_receipt(rows[from]) { from -= 1 }
+    while from > 0 && is_aside(rows, from) { from -= 1 }
     let to: u64 = std.num.min(index + 1, rows.len() - 1)
-    while to + 1 < rows.len() && folds_into_receipt(rows[to]) { to += 1 }
+    while to + 1 < rows.len() && is_aside(rows, to) { to += 1 }
     for at in from..to + 1 {
         if !holds_steps(rows[at]) { continue }
         for one in [drawn_in(rows, at), at] { if one != index && !found.contains(one) { found.push(one) } }
@@ -210,16 +233,14 @@ fn beside(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
 /// The key of what a press on place `n` of row `index`'s steps turns over: the walk [[steps]] numbers them by.
 fn key_in(rows: [mobile.wire.TranscriptRow], index: u64, n: u32) -> Option<u64> {
     let at: u32 = 0
+    if rows[index].job_news is .Some(_) { return job_key_at(rows, index, n, mut at) }
     for member in stretch_from(rows, index) {
         let row: view mobile.wire.TranscriptRow = rows[member]
         if row.thinking is .Some(thinking) && has_words(thinking) {
             if at == n { return .Some(thought_key(thinking)) }
             at += 1
         }
-        if row.background_job is .Some(job) {
-            if at == n { return .Some(key_of(job.id, true)) }
-            at += 1
-        }
+        if job_key_at(rows, member, n, mut at) is .Some(found) { return .Some(found) }
         if walk((row.tools ?? [])[..], n, mut at) is .Some(found) { return .Some(found) }
     }
     .None

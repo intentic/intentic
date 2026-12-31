@@ -1,3 +1,4 @@
+import type { FreshKind } from "@intentic/sandbox-contract/schemas/agent";
 import { lookName, type ThemeRow } from "../../skins/themeRow";
 import { removeStoredValue, storedValue, storeValue } from "../storage/browserStorage";
 
@@ -24,8 +25,14 @@ export const SHARE_QUERY = `share`;
 // `&settings=notifications,language`: what an app build changes on the phone when a page asks: its notifications (the
 // `notifications` message), and the language it wears (`setLanguage`), where Android keeps one for each app.
 export const SETTINGS_QUERY = `settings`;
+// `&board=cards`: an app build whose board draws the cards this page tells it of (the `board` message): what the web's board
+// holds beside its agents.
+export const BOARD_QUERY = `board`;
 // `&calls=app`: an app build that keeps a live call going with its screen off or another app in front (the `call` message).
 export const CALLS_QUERY = `calls`;
+// `&shell=app`: an app build whose own frame says what this page tells of the web's (the `shell` message), and which rings
+// for an agent's alert itself.
+export const SHELL_QUERY = `shell`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
 const ASK_SHEET = `sheet`;
@@ -33,6 +40,8 @@ const BACK_APP = `app`;
 const PASTE_APP = `app`;
 const SHARE_APP = `app`;
 const CALLS_APP = `app`;
+const BOARD_CARDS = `cards`;
+const SHELL_APP = `app`;
 const BAR_UP = `1`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
@@ -46,6 +55,8 @@ const PASTE_KEY = `intentic.embed.paste`;
 const SHARE_KEY = `intentic.embed.share`;
 const SETTINGS_KEY = `intentic.embed.settings`;
 const CALLS_KEY = `intentic.embed.calls`;
+const BOARD_KEY = `intentic.embed.board`;
+const SHELL_KEY = `intentic.embed.shell`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
 export const EMBED_TAB_KEYS: readonly string[] = [
     EMBED_KEY,
@@ -58,6 +69,8 @@ export const EMBED_TAB_KEYS: readonly string[] = [
     SHARE_KEY,
     SETTINGS_KEY,
     CALLS_KEY,
+    BOARD_KEY,
+    SHELL_KEY,
 ];
 
 export type NativeLook = ThemeRow;
@@ -74,6 +87,207 @@ export interface NativeSection {
     readonly tone?: `warning` | `danger`;
     /** What the count is of, or what runs there now, for a screen reader. */
     readonly says?: string;
+}
+
+/** A drawing at a card's or a row's head: an icon's paths on a 24-unit box, or a brand's, filled. */
+export interface NativeMark {
+    readonly glyph?: { readonly outline: string; readonly solid?: string };
+    readonly tone?: `primary` | `success` | `warning` | `danger`;
+    readonly spin?: true;
+}
+
+/** A press on a card or one of its rows; the app answers with its id (`intenticEmbed.pressCard`). */
+export interface NativePress {
+    readonly id: string;
+    readonly label: string;
+    /** The one press a card is for; the rest stand quiet beside it. */
+    readonly main?: true;
+    readonly danger?: true;
+    /** It leads to the card's own page rather than doing something here. */
+    readonly opens?: true;
+    /** The page it leads to instead, where that is not the card's own. */
+    readonly path?: string;
+    /** What the app asks before it presses, for one a thumb scrolling the board should not set off by itself. */
+    readonly asks?: { readonly title: string; readonly words: string };
+}
+
+/** One of the things a card lists. */
+export interface NativeCardRow {
+    readonly id: string;
+    readonly title: string;
+    readonly mark?: NativeMark;
+    /** The line under its title, or after it on a draft's. */
+    readonly says?: string;
+    /** Words of its own under that: a step left, a question's note. */
+    readonly note?: string;
+    /** At the line's end: when it goes, or how old it is. */
+    readonly end?: string;
+    /** Its page, as `NativeCard.path` is the card's. */
+    readonly path?: string;
+    readonly presses?: readonly NativePress[];
+    readonly busy?: true;
+    readonly failure?: string;
+}
+
+/** A card of the board that is no agent's, as the app draws it (features/agents/board/native/nativeCards.ts). */
+export interface NativeCard {
+    readonly id: string;
+    readonly lane: `attention` | `active` | `finished`;
+    /** Over the lane's agents, under them, or in Up next with the agents whose hour is set. */
+    readonly at: `over` | `under` | `next`;
+    /** It stands behind one press, with the rest of its pile. */
+    readonly pile?: string;
+    readonly mark: NativeMark;
+    readonly title: string;
+    readonly end?: string;
+    readonly says?: string;
+    readonly note?: string;
+    readonly rows?: readonly NativeCardRow[];
+    /** How many of the rows stand at rest; every one when absent. */
+    readonly rest?: number;
+    /** How many there are beyond the rows told. */
+    readonly beyond?: number;
+    readonly presses?: readonly NativePress[];
+    /** Its page below the frame, as a section's: the app adds the sandbox. None for a card with nothing to open. */
+    readonly path?: string;
+    readonly busy?: true;
+    readonly failure?: string;
+}
+
+/**
+ * What the web's card of an agent says that the app does not read of an agent itself (native/agentFace.ts). The app draws it
+ * on its own card of that agent, its presses answered as a card's are, under the card id `agent:<id>` (`faceOf`).
+ */
+export interface NativeFace {
+    readonly agent: string;
+    /** What it goes by where that is not its own title: its extension's job, or that it is private to somebody else. */
+    readonly title?: string;
+    /** Whose it is, what it runs on and where, in one line. */
+    readonly facts?: string;
+    /** What vouches for its work, in its corner; `says` is what each means in words. */
+    readonly marks?: readonly (NativeMark & { readonly count?: string; readonly says: string })[];
+    readonly rows?: readonly NativeCardRow[];
+    readonly presses?: readonly NativePress[];
+    /** An agent it started has ended since the reader last opened this card: the word for its corner, where it has none of its own. */
+    readonly news?: string;
+    /** What rides under it that is no agent with a card: a workflow run, an agent yet to start, one its own runtime runs. */
+    readonly tray?: readonly NativeCardRow[];
+    /** What its own row under another card says beside its title: what it runs on, when it goes again, that its ending is news. */
+    readonly rides?: { readonly says?: string; readonly end?: string; readonly news?: true };
+    /** How its last turn ended is behind it (`cardMoved`): the app's own word for that goes. */
+    readonly past?: true;
+    /** The page it opens on where the app's own conversation cannot show it. */
+    readonly path?: string;
+    readonly busy?: true;
+    readonly failure?: string;
+}
+
+/** How a place of the app's dock stands, as the web's tile for it wears its badge (shell/rail/phone/nativeShell.ts). */
+export interface NativeTile {
+    readonly count?: number;
+    /** In place of a number, for what has no size: an icon's drawing. */
+    readonly glyph?: { readonly outline: string; readonly solid?: string };
+    /** That drawing is a plate of its own. */
+    readonly bare?: true;
+    readonly tone?: `neutral` | `warning` | `danger`;
+    /** Work goes on behind it. */
+    readonly turns?: true;
+    /** What the badge is of, for a screen reader. */
+    readonly says?: string;
+}
+
+/** One thing the sandbox needs from its reader, or that is only worth knowing. */
+export interface NativeNeed {
+    readonly glyph: { readonly outline: string; readonly solid?: string };
+    readonly tone?: `warning`;
+    readonly says: string;
+    /** The page that resolves it, as `NativeCard.path`. */
+    readonly path: string;
+    readonly owed?: true;
+    /** The press that answers it from here, what it costs, and how the last one went. */
+    readonly press?: NativePress;
+    readonly pressSays?: string;
+    readonly busy?: true;
+    readonly failure?: string;
+}
+
+/**
+ * A row of an agent's menu that the app does not draw itself (native/nativeMenu.ts), told as the app opens that menu
+ * (`intenticEmbed.menu`) and pressed as a card's press is, under the card id `menu:<id>`.
+ */
+export interface NativeMenuRow {
+    readonly id: string;
+    readonly label: string;
+    readonly hint?: string;
+    readonly mark?: NativeMark;
+    /** It is on, and pressing takes it back. */
+    readonly checked?: true;
+    /** The page it leads to, where the press is finished there. */
+    readonly path?: string;
+    /** Words for a new agent: the app's own sheet opens with them in its box. */
+    readonly ask?: string;
+    /** That new agent begins on this one's work as it stands (`FreshOfSchema`), a check of it once its turn ends where that still goes. */
+    readonly fresh?: { readonly kind: FreshKind; readonly afterTurn?: true; readonly actsAs?: string };
+    /** What the app says once it is pressed. */
+    readonly done?: string;
+}
+
+/** Somebody whose cards the board can be narrowed to, by the name its choice wears (`ownerSegments`, boardScope.ts). */
+export interface NativeOwner {
+    readonly email: string;
+    readonly label: string;
+}
+
+/** A task a first run can press (models/starters/starters.ts): its words go in a new agent's box, never sent. */
+export interface NativeStarter {
+    readonly label: string;
+    readonly prompt: string;
+}
+
+/** Somebody else on the sandbox now, their face drawn from their initials. */
+export interface NativePerson {
+    readonly name: string;
+    readonly initials: string;
+    readonly hue: number;
+    readonly says: string;
+    readonly idle?: true;
+}
+
+/** The sandbox hears or sees one of the reader's computers now. */
+export interface NativeSensing {
+    readonly title: string;
+    readonly what: string;
+    /** Stop, where this page can end it. */
+    readonly press?: NativePress;
+    readonly busy?: true;
+    readonly failure?: string;
+}
+
+/** A first run's checklist: its page, how far it is, and the press that brings it back first where it was put away. */
+export interface NativeStart {
+    readonly label: string;
+    readonly says?: string;
+    readonly path: string;
+    readonly press?: string;
+}
+
+/** What this page's own frame says around a sandbox, for the app's to say alike (shell/rail/phone/NativeShellFeed.vue). */
+export interface NativeShell {
+    readonly workspace?: NativeTile | undefined;
+    readonly run?: NativeTile | undefined;
+    readonly connections?: NativeTile | undefined;
+    /** Absent until read. */
+    readonly needs?: readonly NativeNeed[] | undefined;
+    readonly here: readonly NativePerson[];
+    readonly sensing?: NativeSensing | undefined;
+    /** The page of the phone the reader carries for somebody else. */
+    readonly phones?: string | undefined;
+    readonly start?: NativeStart | undefined;
+    /** The other sandboxes that sleep, and of those the ones nothing can start now, their computer being off. */
+    readonly asleep: readonly string[];
+    readonly away: readonly string[];
+    /** The reader lets an agent's alert ring. */
+    readonly rings: boolean;
 }
 
 /** What this page tells the app. Through `postMessage` it is this object as JSON; through methods, `kind` is the method. */
@@ -115,7 +329,27 @@ export type NativeMessage =
     | { readonly kind: `call`; readonly name: string; readonly video: boolean }
     | { readonly kind: `callEnded` }
     // The places views add to this sandbox, the rail's own list, said when it is known and again as it or a count moves.
-    | { readonly kind: `sections`; readonly sandbox: string; readonly sections: readonly NativeSection[] };
+    | { readonly kind: `sections`; readonly sandbox: string; readonly sections: readonly NativeSection[] }
+    // What the board holds beside its agents, the whole of it each time: its cards in the order they are drawn, how many the
+    // Agents tile counts for them, and the conversations a card stands for, which take none of their own; and what the web's
+    // cards of the agents say beyond the app's; on a first run the tasks to start with, and who else holds a card. Only to an app that draws them
+    // (`nativeDrawsCards`).
+    | {
+          readonly kind: `board`;
+          readonly sandbox: string;
+          readonly cards: readonly NativeCard[];
+          readonly count: number;
+          readonly stands: readonly string[];
+          readonly faces: readonly NativeFace[];
+          readonly starters?: readonly NativeStarter[];
+          readonly owners?: readonly NativeOwner[];
+      }
+    // The earlier chats no card stands for that hold the words the app's search asked for (`intenticEmbed.search`), as one
+    // card under what it found itself; none where there are none.
+    | { readonly kind: `earlier`; readonly sandbox: string; readonly query: string; readonly card?: NativeCard }
+    // What the web's own frame says around this sandbox, the whole of it each time. Only to an app that says it
+    // (`nativeSaysShell`).
+    | { readonly kind: `shell`; readonly sandbox: string; readonly shell: NativeShell };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -136,6 +370,9 @@ export interface IntenticNative {
     call?(name: string, video: boolean): void;
     callEnded?(): void;
     sections?(sandbox: string, sections: readonly NativeSection[]): void;
+    board?(sandbox: string, cards: readonly NativeCard[], count: number, stands: readonly string[], faces: readonly NativeFace[], starters?: readonly NativeStarter[], owners?: readonly NativeOwner[]): void;
+    earlier?(sandbox: string, query: string, card?: NativeCard): void;
+    shell?(sandbox: string, shell: NativeShell): void;
     postMessage?(message: string): void;
 }
 
@@ -161,8 +398,8 @@ const write = (key: string, value: string | undefined): void => {
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
  * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
  * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`), share a link for it (`&share=app`),
- * change the phone's settings for it (`&settings=`), keep its live calls going (`&calls=app`) and whether it draws a bar
- * over it (`&bar=1`).
+ * change the phone's settings for it (`&settings=`), keep its live calls going (`&calls=app`), draw the board's other cards
+ * (`&board=cards`), say in its own frame what the web's says (`&shell=app`) and whether it draws a bar over it (`&bar=1`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -199,6 +436,8 @@ export const readEmbed = (search: string): boolean => {
         write(SHARE_KEY, query.get(SHARE_QUERY) === SHARE_APP ? SHARE_APP : undefined);
         write(SETTINGS_KEY, query.get(SETTINGS_QUERY) ?? undefined);
         write(CALLS_KEY, query.get(CALLS_QUERY) === CALLS_APP ? CALLS_APP : undefined);
+        write(BOARD_KEY, query.get(BOARD_QUERY) === BOARD_CARDS ? BOARD_CARDS : undefined);
+        write(SHELL_KEY, query.get(SHELL_QUERY) === SHELL_APP ? SHELL_APP : undefined);
         rememberBar(query.get(BAR_QUERY) === BAR_UP);
     }
     return on;
@@ -248,6 +487,12 @@ export const nativeSetsLanguage = (): boolean => changes(`language`);
 
 /** Whether the app this page is in keeps a live call going out of sight (the `call` message). */
 export const nativeKeepsCalls = (): boolean => embedded() && read(CALLS_KEY) === CALLS_APP;
+
+/** Whether the board of the app this page is in draws the cards that are no agent's (the `board` message). */
+export const nativeDrawsCards = (): boolean => embedded() && read(BOARD_KEY) === BOARD_CARDS;
+
+/** Whether the app this page is in says in its own frame what the web's says (the `shell` message), and rings for alerts itself. */
+export const nativeSaysShell = (): boolean => embedded() && read(SHELL_KEY) === SHELL_APP;
 
 /** Whether the app drew a bar over this page when it last said (nativeBar.ts keeps what it says from then on). */
 export const nativeBarKept = (): boolean => embedded() && read(BAR_KEY) === BAR_UP;
@@ -332,6 +577,15 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `sections`:
             native.sections?.(message.sandbox, message.sections);
             return native.sections !== undefined;
+        case `board`:
+            native.board?.(message.sandbox, message.cards, message.count, message.stands, message.faces, message.starters, message.owners);
+            return native.board !== undefined;
+        case `earlier`:
+            native.earlier?.(message.sandbox, message.query, message.card);
+            return native.earlier !== undefined;
+        case `shell`:
+            native.shell?.(message.sandbox, message.shell);
+            return native.shell !== undefined;
     }
 };
 

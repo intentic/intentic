@@ -16,6 +16,17 @@ priv fn page(messages: str, from: u64, more: bool) -> mobile.conversation.Conver
     held
 }
 
+test "says how the next turn runs" {
+    let plain = facts(summary("")?, [], .None, false)
+    assert plain.harness == "native" && plain.thinking is .None && plain.fast is .None
+    let ran = r#""model": "m", "thinking": false, "fast": true"#
+    let same = facts(summary("$ran, \"picked\": {\"agent\": \"claude\", \"harness\": \"claude-code\", \"model\": \"m\"}")?, [], .None, false)
+    assert same.harness == "claude-code" && same.thinking == .Some(false) && same.fast == .Some(true)
+    // Another model has said neither.
+    let other = facts(summary("$ran, \"picked\": {\"agent\": \"claude\", \"harness\": \"native\", \"model\": \"n\"}")?, [], .None, false)
+    assert other.harness == "native" && other.thinking is .None && other.fast is .None
+}
+
 test "offers to say when it is done while an ending is to come or was asked for" {
     let ada: Option<str> = .Some("ada@example.com")
     let going = summary(r#""status": "running""#)?
@@ -40,10 +51,77 @@ test "hears everything of a conversation it took part in unless it said otherwis
     assert facts(summary(r#""startedBy": "agent:ada@example.com""#)?, [], .Some("agent:ada@example.com"), false).notify == .Some(.Nothing)
 }
 
+test "says the workspace's own edits are in the way only where nothing else is" {
+    for (causes, in_way) in [(r#"["workspace"]"#, true), (r#"["workspace", "diverged"]"#, false), ("[]", false)] {
+        assert facts(summary("\"status\": \"conflict\", \"conflictCauses\": $causes")?, [], .None, false).edits_in_way == in_way
+    }
+    assert !facts(summary(r#""status": "ready", "conflictCauses": ["workspace"]"#)?, [], .None, false).edits_in_way
+}
+
+test "says what it was cut from or opened to judge" {
+    let origin = summary(r#""title": "Fix the header""#)?
+    origin.id = "src"
+    let source = [origin]
+    assert facts(summary("")?, source, .None, false).came_from is .None
+    let fork = summary(r#""forkedFrom": {"conversationId": "src", "index": 4, "files": "now"}"#)?
+    assert facts(fork, source, .None, false).came_from == .Some(mobile.bridge.CameFrom { agent: "src", kind: .Fork, title: .Some("Fix the header"), gone: false })
+    // Discarded since: the line stays, with nowhere to go.
+    assert facts(fork, [], .None, false).came_from == .Some(mobile.bridge.CameFrom { agent: "src", kind: .Fork, gone: true })
+    let kinds: [(str, mobile.bridge.CameFromKind); 3] = [("review", .Review), ("test", .Test), ("ask", .Ask)]
+    for kind in kinds {
+        let fresh = summary(r#""fresh": {"of": "src", "kind": "KIND", "at": 1}"#.replace("KIND", kind.0))?
+        assert facts(fresh, source, .None, false).came_from is .Some(from) && from.kind == kind.1 && !from.gone
+    }
+}
+
 test "offers a way out only of a wall the turn keeps hitting" {
     assert facts(summary(r#""status": "error", "failure": "boom""#)?, [], .None, false).way_out is .None
     assert facts(summary(r#""status": "error", "failureRepeats": 3"#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 3 })
     assert facts(summary(r#""status": "error", "failureCode": "workspace-broken""#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: true, repeats: 1 })
+    // A runner whose build cannot take its turns is left by moving off it, from the first failure on.
+    assert facts(summary(r#""status": "error", "failureCode": "runner-unfit", "runner": "attic""#)?, [], .None, false).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 1, runner: .Some("attic") })
+}
+
+test "says what a turn left going, and where what it serves is seen" {
+    let left = summary(r#""jobs": [
+            {"id": "j1", "label": "vite", "session": "s", "startedAt": 5, "handed": true, "ports": [5173]},
+            {"id": "j2", "label": "build", "session": "s", "startedAt": 6, "watch": "w1"},
+            {"id": "j3", "label": "npm login", "session": "s", "startedAt": 7, "stoppedBy": "person", "inputWait": {"since": 8, "program": "npm"}}],
+        "watches": [
+            {"id": "w1", "note": "build", "intervalSeconds": 5, "deadlineAt": 900},
+            {"id": "w2", "note": "CI on main", "intervalSeconds": 60, "deadlineAt": 1000},
+            {"id": "w3", "note": "Tomorrow", "intervalSeconds": 60, "deadlineAt": 2000, "once": true}]"#)?
+    let read = facts(left, [], .None, false)
+    assert read.jobs[0].handed && read.jobs[0].ports == [5173] && read.jobs[0].preview == .Some("/browsers/preview:port:5173")
+    assert read.jobs[1].wakes_until == .Some(900.0) && !read.jobs[1].handed && read.jobs[1].preview is .None
+    // One being stopped waits for nobody's input.
+    assert read.jobs[2].stopping && read.jobs[2].waiting_since is .None
+    // A job's own watch is said on the job.
+    assert [watch.id.clone() for watch in read.watches] == ["w2", "w3"]
+    assert !read.watches[0].once && read.watches[1].once && read.watches[0].interval_seconds == 60
+    // A runner's port is reached through its conversation.
+    left.runner = .Some("attic")
+    assert facts(left, [], .None, false).jobs[0].preview == .Some("/agents/c1?view=whole")
+}
+
+test "says whose subagent it is" {
+    let child = summary(r#""startedBy": "agent:c9""#)?
+    let parent = summary(r#""title": "Ship invoices""#)?
+    parent.id = "c9"
+    assert facts(child, [child.clone(), parent.clone()], .None, false).parent == .Some(mobile.bridge.SessionParent { id: "c9", title: .Some("Ship invoices") })
+    // A review of its work is a session of its own, and one filed away directs nothing.
+    let review = summary(r#""startedBy": "agent:c9", "fresh": {"of": "c9", "kind": "review", "at": 1}"#)?
+    assert facts(review, [parent.clone()], .None, false).parent is .None
+    parent.archived_at = .Some(mobile.wire.Millis { at: 9 })
+    assert facts(child, [parent], .None, false).parent is .None
+}
+
+test "says who may read a private one and who asked to" {
+    let mine = facts(summary(r#""seal": {"via": "reader", "readers": [{"email": "ada@example.com"}], "asks": [{"email": "bo@example.com", "name": "Bo", "at": 1}, {"email": "cy@example.com", "at": 2}]}"#)?, [], .None, false)
+    assert !mine.sealed && mine.asks_to_read == ["Bo", "cy@example.com"]
+    assert facts(summary(r#""seal": {"sealed": true, "asked": true}"#)?, [], .None, false).sealed
+    // Somebody let in for a day answers nobody.
+    assert facts(summary(r#""seal": {"via": "grant", "until": 5, "asks": [{"email": "bo@example.com", "at": 1}]}"#)?, [], .None, false).asks_to_read.is_empty()
 }
 
 /// 2026-12-27, summer-38wr: its card and its strip said a stopped turn and Continue, where the web said it goes by itself on Monday.
@@ -55,15 +133,15 @@ test "says what is booked in place of how its last turn ended" {
             {"id": "go", "text": "", "voice": "person", "queuedAt": 1, "revision": 1, "until": 1798500905000, "continues": true},
             {"id": "later", "text": "And the tests", "voice": "person", "queuedAt": 2, "revision": 1, "until": 1798600000000}]}"#)?
     let read = facts(spent, [], .None, false)
-    assert read.booked == .Some(mobile.bridge.Booked { at: .Some(1_798_500_905_000.0), turn: false })
+    assert booked(spent, []) == .Some(mobile.bridge.Booked { at: .Some(1_798_500_905_000.0), turn: false })
     assert read.press is .None && read.way_out is .None
     assert booked_ids(spent) == .Some(["go"])
     // While a turn runs, and once it is filed away, nothing waits to be sent sooner.
     spent.status = .Running
-    assert facts(spent, [], .None, false).booked is .None
+    assert booked(spent, []) is .None
     spent.status = .Error
     spent.archived_at = .Some(mobile.wire.Millis { at: 9 })
-    assert facts(spent, [], .None, false).booked is .None
+    assert booked(spent, []) is .None
 }
 
 test "names the agent a message waits on, and the messages that go with it" {
@@ -84,15 +162,21 @@ test "names the agent a message waits on, and the messages that go with it" {
 test "says what continue does and the marks on it" {
     let held = summary(r#""status": "stopped",
         "press": {"kind": "continue", "ending": {"reason": "limit", "resetsAt": 1760885000, "held": {"ran": false}}},
+        "next": {"kind": "rerun", "at": 1760885060000},
         "reactions": [{"emoji": "👍", "by": [{"email": "ada@example.com", "at": 1}, {"email": "bo@example.com", "at": 2}]}],
         "autoApprove": "own",
         "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}]"#)?
     let read = facts(held, [], .Some("bo@example.com"), false)
-    assert read.press == .Some(mobile.bridge.SessionPress { reason: .Limit, held: true, ran: false, resets_at: .Some(1_760_885_000_000.0) })
+    assert read.press == .Some(mobile.bridge.SessionPress { reason: .Limit, held: true, ran: false, resets_at: .Some(1_760_885_000_000.0), goes: .Some(.Time), goes_at: .Some(1_760_885_060_000.0) })
     assert read.reactions == [mobile.bridge.CardReaction { emoji: "👍", count: 2, mine: true }]
     assert read.auto_approve == .Some(.Own)
     assert read.jobs.len() == 1
     assert facts(summary(r#""press": {"kind": "none"}"#)?, [], .None, false).press is .None
+    // What no clock answers is said as what it waits for.
+    for (next, goes) in [(r#"{"kind": "rerun", "at": 5, "offline": true}"#, mobile.bridge.PressGoes.Online), (r#"{"kind": "rerun", "at": 5, "onto": "work"}"#, .Account), (r#"{"kind": "room"}"#, .Room)] {
+        let read = facts(summary("\"press\": {\"kind\": \"continue\", \"ending\": {\"reason\": \"outage\"}}, \"next\": $next")?, [], .None, false)
+        assert read.press == .Some(mobile.bridge.SessionPress { reason: .Outage, held: false, ran: true, goes: .Some(goes) })
+    }
 }
 
 test "cuts above a person's message or at the end of the turn pressed" {
@@ -104,20 +188,32 @@ test "cuts above a person's message or at the end of the turn pressed" {
             {"role": "assistant", "text": "Running them"}]"#, 4, true)?
         // A person's message: Edit and Rewind name it, a fork keeps what came before it.
         assert actions_at(held, 0, .En) == .Some(mobile.bridge.MessageActions {
-            message_id: .Some("m1"), message_text: .Some("Add soft deletes"), anchored: true, editable: true, whole: false, head: false, keep: 4, drops: 4,
+            message_id: .Some("m1"), message_text: .Some("Add soft deletes"), anchored: true, editable: true, whole: false, head: false, keep: 4, drops: 4, forks: [],
             words: .Some("Add soft deletes"), at: .Some(1_760_870_700_000.0),
         })
         // A reply: the cut is below its turn, above the next message, it reads aloud as plain words, and is copied as it was written.
         assert actions_at(held, 1, .En) == .Some(mobile.bridge.MessageActions {
-            message_id: .Some("m2"), message_text: .Some("Now the tests"), anchored: true, editable: true, whole: false, head: false, keep: 6, drops: 2,
+            message_id: .Some("m2"), message_text: .Some("Now the tests"), anchored: true, editable: true, whole: false, head: false, keep: 6, drops: 2, forks: [],
             speech: .Some("Done, all of it."), words: .Some("Done, **all** of it."), at: .Some(1_760_870_940_000.0),
         })
         // The last turn: only the whole conversation forks.
         assert actions_at(held, 3, .En) == .Some(mobile.bridge.MessageActions {
-            anchored: false, editable: false, whole: true, head: false, keep: 8, drops: 0, speech: .Some("Running them"), words: .Some("Running them"),
+            anchored: false, editable: false, whole: true, head: false, keep: 8, drops: 0, forks: [], speech: .Some("Running them"), words: .Some("Running them"),
         })
         assert actions_at(held, 4, .En) is .None
     } }
+}
+
+test "names the conversations already cut at a place" {
+    let all: Vec<mobile.wire.AgentSummary> = []
+    let cuts: Vec<(str, str, i64)> = [("f1", "a", 6), ("f2", "a", 4), ("f3", "b", 6)]
+    for (id, from, index) in cuts {
+        let cut = summary("\"forkedFrom\": {\"conversationId\": \"$from\", \"index\": $index, \"files\": \"then\"}")?
+        cut.id = "$id"
+        all.push(cut)
+    }
+    let forks = forks_at("a", 6, all[..])
+    assert forks.len() == 1 && forks[0].agent == "f1"
 }
 
 test "cuts above another sandbox's words with nothing of them to edit" {
@@ -179,4 +275,96 @@ test "a plan's body never repeats its title" {
         assert bare.label == "Only a title"
         assert bare.body is .None
     } }
+}
+
+priv fn held(card: str) -> mobile.bridge.AskCard needs { mobile.syntax.Colours } fails { jsonx.Bad } {
+    ask(0, row("{\"role\": \"assistant\", \"text\": \"\", $card}")?, .En) ?? mobile.bridge.AskCard {
+        index: 0, label: "", always_asks: false, card: mobile.bridge.CardRow { kind: .Other, request_id: "", pending: false, questions: [] }
+    }
+}
+
+priv fn stated(ask: mobile.bridge.AskCard) -> str {
+    let lines: Vec<str> = [ask.label.clone(), ask.body.clone() ?? ""]
+    for one in ask.facts { lines.push(if one.label is .Some(label) { "$label: ${one.value}" } else { one.value.clone() }) }
+    if ask.refuse is .Some(no) { lines.push("[$no]") }
+    if ask.accept is .Some(yes) { lines.push("[$yes]") }
+    if ask.opens is .Some(route) { lines.push(route.clone()) }
+    std.text.join(lines, "\n")
+}
+
+/// 2026-12-31: an offer's card over the composer said "Needs you", Not now and Accept, and nothing of what it was for.
+test "says what an offer is for and calls its answers what the web's card calls them" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let connect = held(r#""capabilityOffer": {"requestId": "c", "status": "pending", "offer": {"entry": "notion", "name": "Notion", "why": "The spec is a Notion page."}}"#)?
+        assert stated(connect) == "Notion isn't connected yet\nThe spec is a Notion page.\n[Not now]\n[Connect Notion]\n/connections/notion"
+        let pay = held(r#""paymentOffer": {"requestId": "p", "status": "pending", "offer": {"url": "https://api.maps.dev/v1/route", "description": "One route.", "payTo": "0xabc", "network": "eip155:8453", "asset": "0x1", "assetName": "USDC", "amountUsd": "0.02", "spentTodayUsd": "0.10", "dailyCapUsd": "5", "why": "It has the road closures."}}"#)?
+        assert stated(pay) == "Pay $$0.02 USDC?\nOne route.\n\nIt has the road closures.\nEndpoint: https://api.maps.dev/v1/route\nPays to: 0xabc\nSpent today: $$0.10 of $$5\n[Skip: free]\n[Pay $$0.02]"
+        let buy = held(r#""cardOffer": {"requestId": "b", "status": "pending", "offer": {"merchantUrl": "https://shop.example/cart", "merchantHost": "shop.example", "rail": "link", "amount": "23.40", "amountMinor": 2340, "currency": "eur", "limit": "24.57", "why": "The domain renewal."}}"#)?
+        assert buy.card.kind is .CardOffer
+        assert stated(buy) == "Pay 23.40 EUR by card?\nThe domain renewal.\nMerchant: shop.example\nPage: https://shop.example/cart\nCard limit: 24.57 EUR, buffer included\nCard: From your Link wallet\nLink asks you again in its app before the card works.\n[Don't buy]\n[Approve 23.40 EUR]"
+        let release = held(r#""credentialOffer": {"requestId": "r", "status": "pending", "offer": {"subject": "DATABASE_URL", "kind": "secret", "lane": "shell", "detail": "psql $DATABASE_URL", "why": "The migration.", "approvers": ["ada@example.com", "bo@example.com"], "scope": "use"}}"#)?
+        assert release.label == "Release DATABASE_URL to the agent?"
+        assert (release.body.clone() ?? "").ends_with("The migration.")
+        assert release.facts[0] == mobile.bridge.AskFact { value: "psql $$DATABASE_URL", code: true }
+        assert release.facts[1].value == "ada@example.com, bo@example.com"
+        assert release.facts[2].value == "This one use: the next one asks again"
+        assert release.accept == .Some("Release")
+        let help = held(r#""browserHelp": {"requestId": "h", "status": "pending", "account": "github.com", "message": "Solve the captcha.", "session": "web 2"}"#)?
+        assert stated(help) == "The agent's browser needs you: github.com\nSolve the captcha.\n/browsers/web%202"
+        let terminal = held(r#""terminalHelp": {"requestId": "t", "status": "pending", "message": "Type your password."}"#)?
+        assert stated(terminal) == "The agent's terminal needs you\nType your password."
+        let page = held(r#""pageAsk": {"requestId": "q", "status": "pending", "page": {"id": "p1", "title": "Pick a layout", "path": "x"}}"#)?
+        assert page.label == "Pick a layout"
+    } }
+}
+
+test "a card of a kind the contract adds later is asked with whatever words it has" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let gift = held(r#""giftOffer": {"requestId": "g", "status": "pending", "offer": {"title": "Send a mug to Ada?", "why": "She fixed the build."}}"#)?
+        assert gift.card.kind is .Other && gift.card.request_id == "g"
+        assert stated(gift) == "Send a mug to Ada?\nShe fixed the build."
+        assert held(r#""giftOffer": {"requestId": "g", "status": "pending", "size": 3}"#)?.label == "Needs you"
+        assert ask(0, row(r#"{"role": "assistant", "text": "", "giftOffer": {"requestId": "g", "status": "skipped"}}"#)?, .En) is .None
+    } }
+}
+
+test "says what a subagent would run on, and that outside content is why it asks" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let start = held(r###""permission": {"requestId": "s", "status": "pending", "toolName": "spawn", "title": "Use spawn?", "reason": "The gate asks.", "outside": "a page from `Docs`",
+            "child": {"move": "spawn", "provider": "claude", "model": "claude-opus-5-6", "effort": "high", "fast": true, "account": "work", "on": "gpu-box", "task": "Port the parser", "message": "## Goal\n\nPort it."}}"###)?
+        assert stated(start) == "Port the parser\n\nStart a subagent\nModel: claude-opus-5-6 · high · Fast · Account: work · On gpu-box\nPrompt: Goal\n\nPort it.\n[Start it]"
+        assert start.caution == .Some("Asked because outside content came into this turn: a page from `Docs`.")
+        assert start.repoints
+        let answer = held(r#""permission": {"requestId": "s", "status": "pending", "toolName": "answer", "child": {"move": "answer", "provider": "codex", "model": "gpt-6", "on": "here"}}"#)?
+        assert stated(answer) == "Answer a subagent?\n\nModel: gpt-6 · In this sandbox\n[Answer it]"
+        assert answer.caution is .None
+        // Where one that is at work already runs is settled.
+        assert !answer.repoints
+    } }
+}
+
+test "shows the edit a permission holds and where its command would run" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let edit = held(r#""tools": [{"id": "t1", "name": "Edit", "category": "edit", "status": "pending", "content": [{"type": "diff", "path": "a.ts", "oldText": "one\ntwo", "newText": "one\nthree"}]}],
+            "permission": {"requestId": "e", "status": "pending", "toolName": "Edit", "call": "t1", "path": "a.ts"}"#)?
+        assert edit.change == .Some("  one\n- two\n+ three")
+        let run = held(r#""permission": {"requestId": "e", "status": "pending", "toolName": "Bash", "program": {"text": "ls", "language": "bash", "truncated": false, "spans": [], "cwd": "/srv/app", "in": "wsl:Ubuntu"}}"#)?
+        assert run.change is .None
+        assert run.facts == [mobile.bridge.AskFact { value: "In the WSL distro Ubuntu", code: false }, mobile.bridge.AskFact { label: .Some("In the folder"), value: "/srv/app", code: true }]
+    } }
+}
+
+test "carries the write-up a question refers to and what each choice gives" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let asked = held(r##""question": {"requestId": "q", "status": "pending", "document": {"path": "plan.md", "title": "Rollout", "markdown": "# Rollout\n\nFirst the index.", "truncated": true},
+            "questions": [{"question": "Which layout?", "header": "Layout", "multiSelect": false, "options": [{"label": "Wide", "description": "", "preview": "[a][b]"}, {"label": "Tall", "description": ""}]}]}"##)?
+        assert asked.document == .Some(mobile.bridge.AskDocument { title: "Rollout", text: "First the index.\n…" })
+        assert asked.card.questions[0].options[0].preview == .Some("[a][b]")
+        assert asked.card.questions[0].options[1].preview is .None
+    } }
+}
+
+test "an ask an older core kept still reads" {
+    let kept = jsonx.decode<mobile.bridge.AskCard>(r#"{"index": 1, "card": {"kind": "Plan", "requestId": "p", "pending": true, "questions": []}, "label": "Ship it", "alwaysAsks": false}"#)?
+    assert kept.facts.is_empty() && kept.accept is .None
 }

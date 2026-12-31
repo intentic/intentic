@@ -1,0 +1,274 @@
+/// A background job as the row that started it draws it: how it is going, off its agent's card (`jobPhase.ts` on the web), and what
+/// it printed while the agent worked on, which opens under it (`ChatJobBody.vue`).
+namespace mobile.conversation
+
+/// A job a row draws, with how it goes and what was said of it.
+struct Told {
+    job: mobile.wire.BackgroundJob
+    /// Absent once the card no longer carries it (a daemon restart forgets them): nothing is claimed about how it went.
+    live: Option<mobile.wire.AgentJob> = .None
+    /// Kept only while the row's steps are open, which draw it.
+    news: Vec<mobile.wire.JobNews> = []
+}
+
+fn Told.is_running(t: Told) -> bool { if t.live is .Some(job) { job.ended_at is .None } else { false } }
+
+fn Told.has_failed(t: Told) -> bool {
+    let .Some(job) = t.live else { return false }
+    job.ended_at is .Some(_) && job.stopped_by is .None && (job.exit_code ?? 0) != 0
+}
+
+/// How long it ran, in seconds.
+priv fn Told.took(t: Told) -> f64 {
+    let .Some(job) = t.live else { return 0.0 }
+    if job.ended_at is .Some(ended) { (ended.at - job.started_at.at).to_f64() / 1000.0 } else { 0.0 }
+}
+
+/// News that said something: a wake with nothing new printed is only the clock.
+priv fn says(news: mobile.wire.JobNews) -> bool { news.output is .Some(_) || news.skipped is .Some(_) }
+
+/// Whether a row is news of job `id`.
+priv fn is_news_of(row: mobile.wire.TranscriptRow, id: str) -> bool { if row.job_news is .Some(news) { news.job == id } else { false } }
+
+/// The row that draws the news in row `index`: the one its job was started in, else the first of its news in the turn, which
+/// stands for it (noticeLayout.ts `jobGroupsOf`).
+fn told_at(rows: [mobile.wire.TranscriptRow], index: u64) -> Option<u64> {
+    let .Some(news) = rows[index].job_news else { return .None }
+    let first: u64 = index
+    let at: u64 = index
+    while at > 0 && !starts_turn(rows[at]) {
+        at -= 1
+        if rows[at].background_job is .Some(job) && job.id == news.job { return .Some(at) }
+        if is_news_of(rows[at], news.job) { first = at }
+    }
+    .Some(first)
+}
+
+/// Whether row `index` is news another row draws.
+fn is_told_elsewhere(rows: [mobile.wire.TranscriptRow], index: u64) -> bool { if told_at(rows, index) is .Some(at) { at != index } else { false } }
+
+/// The job row `index` draws: the one it marks the start of, or the one its news stands for, whose command nobody can say.
+priv fn job_of(rows: [mobile.wire.TranscriptRow], index: u64) -> Option<mobile.wire.BackgroundJob> {
+    let row: view mobile.wire.TranscriptRow = rows[index]
+    if row.background_job is .Some(job) { return .Some(job.clone()) }
+    let .Some(news) = row.job_news else { return .None }
+    if is_told_elsewhere(rows, index) { return .None }
+    let told: i64 = if row.opened_at is .Some(opened) { opened.at } else { 0 }
+    let started_at: mobile.wire.Millis = mobile.wire.Millis { at: told - elapsed_ms(news.elapsed) }
+    .Some(mobile.wire.BackgroundJob { id: news.job.clone(), label: news.label.clone(), command: "", started_at })
+}
+
+/// `51s` or `3m`, as the news words it.
+priv fn elapsed_ms(said: str) -> i64 {
+    let n: i64 = 0
+    for i in 0..said.len() {
+        let c: u8 = said.byte(i)
+        if !std.text.is_ascii_digit(c) { break }
+        n = n * 10 + (c - '0').to_i64()
+    }
+    n * (if said.ends_with("m") { 60_000 } else { 1000 })
+}
+
+priv fn news_from(rows: [mobile.wire.TranscriptRow], index: u64, id: str) -> Vec<mobile.wire.JobNews> {
+    let found: Vec<mobile.wire.JobNews> = []
+    for at in index..rows.len() {
+        if at > index && starts_turn(rows[at]) { break }
+        if rows[at].job_news is .Some(news) && news.job == id { found.push(news.clone()) }
+    }
+    found
+}
+
+/// The job row `index` draws, as `jobs` (its agent's) have it.
+fn job_told(rows: [mobile.wire.TranscriptRow], index: u64, jobs: [mobile.wire.AgentJob], open: bool) -> Option<Told> {
+    let .Some(job) = job_of(rows, index) else { return .None }
+    let t: Told = Told { job }
+    for one in jobs { if one.id == t.job.id { t.live = .Some(one.clone()) } }
+    if open { t.news = news_from(rows, index, t.job.id) }
+    .Some(t)
+}
+
+/// What a press on place `n` of row `index`'s job turns over, in the order [[job]] numbers them by; `at` moves past them.
+fn job_key_at(rows: [mobile.wire.TranscriptRow], index: u64, n: u32, mut at: u32) -> Option<u64> {
+    let .Some(job) = job_of(rows, index) else { return .None }
+    if at == n { return .Some(key_of(job.id, true)) }
+    at += 1
+    let said: u32 = 0
+    for news in news_from(rows, index, job.id) {
+        if !says(news) { continue }
+        if at + said == n { return .Some(news_key(job.id, said)) }
+        said += 1
+    }
+    at += said
+    .None
+}
+
+priv fn news_key(id: str, at: u32) -> u64 { key_of("$id#$at", true) }
+
+/// A job as a step: what it is, and at the far edge when it started, or once it is over how long it took or how it failed. It opens
+/// to the words for that, its command, and what it printed.
+fn job(mut b: mobile.render.Builder, told: Told, c: Context, mut index: u32) {
+    let part: u32 = PART_TOOLS + index
+    index += 1
+    b.line()
+    let start: i32 = b.at()
+    head(mut b, told, c)
+    let open: bool = c.pressed.toggled(key_of(told.job.id, true))
+    let said: Vec<mobile.wire.JobNews> = [news.clone() for news in told.news if says(news)]
+    if said.len() > 0 {
+        b.push(" ")
+        chevron(mut b, open)
+    }
+    close_line(mut b, start, 0, .Some(part))
+    let first: u32 = PART_TOOLS + index
+    index += said.len().to_u32()
+    if !open { return }
+    if job_ending(told, c.settings.plain) is .Some((word, tone)) {
+        let at: i32 = b.at()
+        b.fill(word, .None) { b, name => if name == "code" { b.number(if told.live is .Some(job) { job.exit_code ?? 0 } else { 0 }) } else { elapsed(mut b, told.took()) } }
+        hung_words(mut b, at, tone)
+    }
+    if has_words(told.job.command) {
+        let at: i32 = b.at()
+        b.toned("$$ ", mobile.render.TONE_SUBTLE)
+        b.push(trimmed(told.job.command))
+        block(mut b, at, HANG)
+    }
+    for n in 0..said.len() {
+        // The newest stands open: how far it got is what a reader comes for.
+        let pressed: bool = c.pressed.toggled(news_key(told.job.id, n.to_u32()))
+        printed(mut b, said[n], (n + 1 == said.len()) != pressed, first + n.to_u32())
+    }
+    if told.news.len() == 0 { return }
+    let at: i32 = b.at()
+    if told.news[told.news.len() - 1].waiting is .Some(program) {
+        b.fill(mobile.words.CHAT_CHAT_JOB_ROW_WAITS_FOR_INPUT, .None) { b, _name => b.push(program) }
+        hung_words(mut b, at, mobile.render.TONE_WARNING)
+    } else if said.len() == 0 {
+        b.say(mobile.words.CHAT_CHAT_JOB_ROW_NOTHING_PRINTED)
+        hung_words(mut b, at, mobile.render.TONE_SUBTLE)
+    }
+}
+
+/// The jobs of a folded stretch that still run, a line each under its band: what they do is still news.
+fn still_running(mut b: mobile.render.Builder, jobs: [Told], c: Context) {
+    for told in jobs {
+        if !told.is_running() { continue }
+        b.push("\n")
+        let start: i32 = b.at()
+        head(mut b, told, c)
+        b.span(start, b.at(), mobile.render.SPAN_INDENT, HANG)
+    }
+}
+
+/// The glyph a job wears for how it goes, and its tone.
+priv fn job_look(told: Told) -> (i32, i32) {
+    let .Some(job) = told.live else { return (glyph.TERMINAL, mobile.render.TONE_SUBTLE) }
+    if job.stopped_by is .Some(_) { return (glyph.STOP, mobile.render.TONE_SUBTLE) }
+    if job.ended_at is .None { return (glyph.SPINNER, mobile.render.TONE_ACCENT) }
+    if told.has_failed() { return (glyph.TIMES, mobile.render.TONE_DANGER) }
+    if job.exit_code is .Some(_) { (glyph.CHECK, mobile.render.TONE_SUCCESS) } else { (glyph.TERMINAL, mobile.render.TONE_SUBTLE) }
+}
+
+/// A job's glyph, its name, and at the far edge where it stands.
+priv fn head(mut b: mobile.render.Builder, told: Told, c: Context) {
+    let (icon, tone) = job_look(told)
+    b.icon(icon, tone)
+    let at: i32 = b.at()
+    let job: view mobile.wire.BackgroundJob = told.job
+    if is_named(job) {
+        b.push(cut(first_line(trimmed(job.label)), COMMAND_CHARS))
+    } else if c.settings.plain {
+        b.push(plain_words(c.settings.locale, "Bash", .Some(job.command.clone()), .None, false))
+    } else {
+        mono(mut b, cut(command_line(job.label), COMMAND_CHARS))
+    }
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+    b.push("\t")
+    let end: i32 = b.at()
+    stands(mut b, told, c)
+    far_edge(mut b, end, if told.has_failed() { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
+}
+
+/// When a job started, or once it is over how long it took, and with what code it failed.
+priv fn stands(mut b: mobile.render.Builder, told: Told, c: Context) {
+    if told.live is .Some(live) {
+        if live.ended_at is .Some(_) {
+            if told.has_failed() && !c.settings.plain {
+                b.fill(mobile.words.CHAT_TOOL_PRESENTATION_EXIT, .None) { b, _name => b.number(live.exit_code ?? 0) }
+                b.push(" · ")
+            }
+            elapsed(mut b, told.took())
+            return
+        }
+        if live.stopped_by is .Some(_) {
+            b.say(mobile.words.CHAT_CHAT_JOB_ROW_STOPPING)
+            return
+        }
+        // A server left for the reader says where it listens.
+        if live.handed == .Some(true) {
+            for port in live.ports ?? [] {
+                b.push(":")
+                b.number(port.to_i64())
+                b.push(" · ")
+            }
+        }
+    }
+    clock(mut b, told.job.started_at.at, c.settings.clock_offset)
+}
+
+/// How a job that is over ended, in the web's words.
+priv fn job_ending(told: Told, plain: bool) -> Option<(mobile.words.Word, i32)> {
+    let .Some(job) = told.live else { return .None }
+    if job.ended_at is .None { return .None }
+    if job.stopped_by is .Some(by) {
+        return .Some((match by {
+            "turn" => mobile.words.CHAT_CHAT_JOB_ROW_STOPPED_BY_TURN,
+            "person" => mobile.words.CHAT_CHAT_JOB_ROW_STOPPED_BY_YOU,
+            _ => mobile.words.CHAT_CHAT_JOB_ROW_STOPPED_BY_AGENT,
+        }, mobile.render.TONE_SUBTLE))
+    }
+    if told.has_failed() {
+        return .Some((if plain { mobile.words.CHAT_CHAT_JOB_ROW_FAILED_PLAIN } else { mobile.words.CHAT_CHAT_JOB_ROW_FAILED }, mobile.render.TONE_DANGER))
+    }
+    .Some((if job.exit_code is .Some(_) { mobile.words.CHAT_CHAT_JOB_ROW_FINISHED } else { mobile.words.CHAT_CHAT_JOB_ROW_ENDED }, mobile.render.TONE_SUBTLE))
+}
+
+/// What a job printed between two times the agent was told of it, under a line saying when.
+priv fn printed(mut b: mobile.render.Builder, news: mobile.wire.JobNews, open: bool, part: u32) {
+    let output: str = "${trimmed_end(news.output ?? "")}"
+    let skipped: i64 = (news.skipped ?? 0).to_i64()
+    b.line()
+    let start: i32 = b.at()
+    opener(mut b, open)
+    let at: i32 = b.at()
+    b.fill(mobile.words.CHAT_CHAT_JOB_ROW_AFTER, .None) { b, _name => b.push(news.elapsed) }
+    b.push("\t")
+    let end: i32 = b.at()
+    b.count(mobile.words.CHAT_TOOL_PRESENTATION_LINES, lines_with_words(output) + skipped)
+    b.span(end, b.at(), mobile.render.SPAN_END, 0)
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    close_line(mut b, start, 1, .Some(part))
+    if !open { return }
+    let lines: Vec<view str> = if output.len() > 0 { std.text.lines_views(output) } else { [] }
+    let from: u64 = lines.len().saturating_sub(OUTPUT_LINES)
+    let start: i32 = b.at()
+    let earlier: i64 = skipped + from.to_i64()
+    if earlier > 0 {
+        b.count(mobile.words.CHAT_CHAT_JOB_ROW_EARLIER_LINES, earlier)
+        b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        b.push("\n")
+    }
+    for at in from..lines.len() {
+        if at > from { b.push("\n") }
+        b.push(lines[at])
+    }
+    block(mut b, start, 2 * HANG)
+}
+
+/// Ends a line of words hung under the job.
+priv fn hung_words(mut b: mobile.render.Builder, start: i32, tone: i32) {
+    b.span(start, b.at(), mobile.render.SPAN_TONE, tone)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, HANG)
+    b.push("\n")
+}

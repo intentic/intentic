@@ -28,6 +28,8 @@ pub struct Builder {
     spans: Vec<i32> = []
     open: Vec<Open> = []
     targets: Vec<str> = []
+    /// What the words are known to name, by the name they use for it ([[Builder.name]]).
+    names: Vec<mobile.wire.NamedArtifact> = []
 }
 
 /// How many UTF-16 units UTF-8 text takes: one a scalar, two for one past the basic plane.
@@ -306,9 +308,10 @@ fn white(c: u32) -> bool {
 }
 
 /// `text`, with each bare web address in it a link, as the web's markdown makes one.
-pub fn Builder.linkified(mut b: Builder, text: str) { b.linkified_bytes(text) }
+pub fn Builder.linkified(mut b: Builder, text: str) { b.linkified_bytes(text, false) }
 
-fn Builder.linkified_bytes(mut b: Builder, text: [u8]) {
+/// [[Builder.linkified]], the `paths` between them links too where the words are an agent's.
+fn Builder.linkified_bytes(mut b: Builder, text: [u8], paths: bool) {
     let done: u64 = 0
     let at: u64 = 0
     loop {
@@ -325,7 +328,7 @@ fn Builder.linkified_bytes(mut b: Builder, text: [u8]) {
             at = host
             continue
         }
-        b.push_bytes(text[done..at])
+        if paths { b.referenced(text[done..at]) } else { b.push_bytes(text[done..at]) }
         let start: i32 = b.utf16
         b.push_bytes(text[at..end])
         let target: i32 = b.target(std.text.from_utf8_lossy(text[at..end]))
@@ -334,7 +337,7 @@ fn Builder.linkified_bytes(mut b: Builder, text: [u8]) {
         done = end
         at = done
     }
-    b.push_bytes(text[done..])
+    if paths { b.referenced(text[done..]) } else { b.push_bytes(text[done..]) }
 }
 
 /// `word` in the reader's language, for `count` where it has a plural's forms; `fill` writes each placeholder, which it

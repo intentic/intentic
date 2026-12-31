@@ -64,7 +64,7 @@ pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mob
     message.model = options.model.clone()
     message.effort = options.effort.clone()
     message.thinking = options.thinking
-    message.fast = if options.fast == .Some(true) { .Some(true) } else { .None }
+    message.fast = options.fast
     if options.harness is .Some(harness) { message.harness = (try jsonx.decode<mobile.wire.AgentHarness>(jsonx.encode(harness))).ok() }
     message.account = options.account.clone()
     message.account_picked = if options.account is .Some(_) { .Some(true) } else { .None }
@@ -77,11 +77,14 @@ pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mob
     if options.from_branch is .Some(start) {
         message.from_branch = .Some(mobile.wire.FromBranch { repo: start.repo.clone(), branch: start.branch.clone() })
     } else if options.from_copy is .Some(agent) {
-        message.fresh_of = .Some(mobile.wire.FreshOf { conversation_id: agent.clone(), kind: .Ask })
+        message.fresh_of = .Some(mobile.wire.FreshOf { conversation_id: agent.clone(), kind: match options.check { .Some(.Review) => .Review, .Some(.Test) => .Test, .None => .Ask } })
     }
     message.send_at = booked_for(options)
+    if options.send_at_reopen && message.send_at is .Some(_) { message.send_at_reopen = yes(true) }
     message.send_after = options.send_after.clone()
     if options.send_after is .Some(_) && options.send_after_turn { message.send_after_turn = .Some(mobile.wire.True {}) }
+    if options.next_way is .Some(.Fresh) { message.start_fresh = yes(true) }
+    if options.next_way is .Some(.Carry) { message.carry_whole = yes(true) }
     message.fork_of = o.fork_of.clone()
     if pick is .Some(pick) {
         message.provider = .Some(pick.provider.clone())
@@ -153,6 +156,7 @@ pub fn reply(answer: mobile.bridge.CardAnswer, approval: Option<str>) -> mobile.
         .Offer { request_id, offer, accept } => match offer {
             .Capability => .CapabilityOffer { request_id: request_id.clone(), connect: accept }
             .Payment => .PaymentOffer { request_id: request_id.clone(), approve: accept, approval_id: if accept { approval.clone() } else { .None } }
+            .Card => .CardOffer { request_id: request_id.clone(), approve: accept, approval_id: if accept { approval.clone() } else { .None } }
             .Credential => .CredentialOffer { request_id: request_id.clone(), approve: accept }
         }
         .Page { request_id, value, cancelled } => .PageAsk { request_id: request_id.clone(), value: value.clone(), cancelled: if cancelled { .Some(true) } else { .None } }

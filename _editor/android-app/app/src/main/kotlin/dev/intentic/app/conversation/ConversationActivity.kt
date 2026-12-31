@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import dev.intentic.app.R
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.push.InFront
+import dev.intentic.app.shell.Overhead
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.Ui
@@ -48,7 +49,7 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
         ui.ground(this, R.color.chat_ground)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
-            addView(shown.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(Overhead(this@ConversationActivity, ui).apply { show(shown.view) }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         })
         // Their access came down to their assistant only while this was open: the shell under it has the one
         // conversation left to them, so this one goes. Only on a change: a link into another sandbox opens this screen a

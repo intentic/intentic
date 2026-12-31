@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import androidx.core.content.IntentCompat
 import dev.intentic.app.conversation.Composer
+import dev.intentic.app.conversation.Fresh
+import dev.intentic.app.core.CheckKind
 import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.ForkOf
 import dev.intentic.app.ui.MainActivity
@@ -16,14 +18,16 @@ import dev.intentic.app.web.AgentLink
 
 /**
  * What the New agent sheet is opened with (redesign area 6): words for its box, files to stage, the app they were
- * shared from, the conversation a fork is cut from, and whether dictation starts at once. One [shared] from another app
- * may name the conversation it is for ([to]), picked in Android's own share sheet: then it opens that one's box instead.
+ * shared from, the conversation a fork is cut from, the work a [fresh] session looks at, and whether dictation starts at
+ * once. Asked [apart], what the box held stays a draft of its own. One [shared] from another app may name the conversation it is for ([to]), picked in Android's own share sheet: then it opens that one's box instead.
  */
 data class Ask(
     val words: String? = null,
     val files: List<Uri> = emptyList(),
     val from: String? = null,
     val fork: ForkOf? = null,
+    val fresh: Fresh? = null,
+    val apart: Boolean = false,
     val dictate: Boolean = false,
     val shared: Boolean = false,
     val to: AgentLink? = null,
@@ -67,6 +71,11 @@ object NewAgent {
     private const val FORK_OF = "forkOf"
     private const val FORK_KEEP = "forkKeep"
     private const val FORK_FILES = "forkFiles"
+    private const val FRESH_OF = "freshOf"
+    private const val FRESH_CHECK = "freshCheck"
+    private const val FRESH_AFTER_TURN = "freshAfterTurn"
+    private const val FRESH_ACTS_AS = "freshActsAs"
+    private const val APART = "apart"
 
     /** The sheet over the board, its box holding [words] after what was kept, a fork's first message when [fork]. */
     fun intent(context: Context, words: String? = null, fork: ForkOf? = null): Intent =
@@ -75,10 +84,20 @@ object NewAgent {
             fork?.let { putExtras(forkOut(it)) }
         }
 
+    /** The sheet with [words] alone in its box: the next request after another conversation's, or a [fresh] session on its work. */
+    fun apart(context: Context, words: String, fresh: Fresh? = null): Intent =
+        intent(context, words).putExtra(APART, true).apply {
+            if (fresh == null) return@apply
+            putExtra(FRESH_OF, fresh.of)
+            putExtra(FRESH_CHECK, fresh.check?.name)
+            putExtra(FRESH_AFTER_TURN, fresh.afterTurn)
+            putExtra(FRESH_ACTS_AS, fresh.actsAs)
+        }
+
     /** What [intent] asks of the sheet, or null when it is for something else (a link, the launcher's own start). */
     fun ask(intent: Intent, activity: Activity): Ask? =
         when (intent.action) {
-            ACTION -> Ask(words = intent.getStringExtra(WORDS), fork = forkIn(intent.extras))
+            ACTION -> Ask(words = intent.getStringExtra(WORDS), fork = forkIn(intent.extras), fresh = freshIn(intent), apart = intent.getBooleanExtra(APART, false))
             ACTION_DICTATE -> Ask(dictate = true)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> Ask(
                 words = sharedWords(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), intent.getStringExtra(Intent.EXTRA_SUBJECT)),
@@ -119,6 +138,12 @@ object NewAgent {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
+    }
+
+    private fun freshIn(intent: Intent): Fresh? {
+        val of = intent.getStringExtra(FRESH_OF) ?: return null
+        val check = CheckKind.entries.firstOrNull { it.name == intent.getStringExtra(FRESH_CHECK) }
+        return Fresh(of, check, intent.getBooleanExtra(FRESH_AFTER_TURN, false), intent.getStringExtra(FRESH_ACTS_AS))
     }
 
     internal fun forkOut(fork: ForkOf): Bundle = Bundle().apply {

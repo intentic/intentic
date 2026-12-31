@@ -85,8 +85,8 @@ pub struct Answered {
     pub set_aside: mobile.wire.AgentSetAsideLeftOpen
 }
 
-/// `None` where none of `answers` is to anything still left.
-pub fn answered(agent: str, left: mobile.bridge.LeftOver, answers: [mobile.bridge.LeftAnswer], locale: mobile.words.Locale) -> Option<Answered> {
+/// `None` where none of `answers` is to anything still left. `note`: words of the reader's own sent along, which the answers go before.
+pub fn answered(agent: str, left: mobile.bridge.LeftOver, answers: [mobile.bridge.LeftAnswer], note: Option<str>, locale: mobile.words.Locale) -> Option<Answered> {
     let given: Vec<Given> = []
     let any: bool = false
     for item in left.items {
@@ -110,19 +110,22 @@ pub fn answered(agent: str, left: mobile.bridge.LeftOver, answers: [mobile.bridg
             words: if one.words.len() > 0 { .Some(one.words.clone()) } else { .None }
         })
     }
-    .Some(Answered { message: message(given[..], locale), set_aside: aside })
+    .Some(Answered { message: message(given[..], note, locale), set_aside: aside })
 }
 
 /// Each question with its answer under it, one still unanswered said to be, so the agent can ask again; then the offers to take up
 /// and the ones not to. An offer left alone is not named. `None` where every answer settles by itself.
-priv fn message(given: [Given], locale: mobile.words.Locale) -> Option<str> {
+///
+/// Before a `note` a no or a done is what the note is about, so only skips are left unsaid; and a question with no answer goes
+/// unnamed, since the note may well be its answer.
+priv fn message(given: [Given], note: Option<str>, locale: mobile.words.Locale) -> Option<str> {
     let parts: Vec<str> = []
     let tells: bool = false
     for one in given {
-        tells = tells || one.is_answered() && !one.is_settled()
-        if one.item.kind != .Offer { parts.push("${one.item.text}\n→ ${said(one, locale)}") }
+        tells = tells || one.is_answered() && !(if note is .Some(_) { one.is_skipped() } else { one.is_settled() })
+        if one.item.kind != .Offer && (one.is_answered() || note is .None) { parts.push("${one.item.text}\n→ ${said(one, locale)}") }
     }
-    if !tells { return .None }
+    if !tells { return if note is .Some(note) { .Some(note.clone()) } else { .None } }
     for (skipped, word) in [(false, mobile.words.CHAT_CHAT_LEFT_OPEN_DO_WITH), (true, mobile.words.CHAT_CHAT_LEFT_OPEN_LEAVE_OUT)] {
         let lines: Vec<str> = []
         for one in given {
@@ -133,6 +136,7 @@ priv fn message(given: [Given], locale: mobile.words.Locale) -> Option<str> {
         let listed: str = std.text.join(lines, "\n")
         parts.push(mobile.render.said(locale, word, .None) { b, _name => b.push(listed) })
     }
+    if note is .Some(note) && note.len() > 0 { parts.push(note.clone()) }
     .Some(std.text.join(parts, "\n\n"))
 }
 

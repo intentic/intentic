@@ -3,7 +3,7 @@ namespace mobile
 
 test "counts the bar and the other sandboxes only in sight" {
     provide { Props.Real } {
-        let hello = jsonx.encode(with_member(jsonx.decode<std.json.Value>(sample_of("events", "SystemEventSchema", "hello"))?, "rawRoutes", .Some(jsonx.decode<std.json.Value>(r#"["GET /s2s/threads","GET /s2s/tasks","GET /system/needs-you","POST /agent/attach"]"#)?)))
+        let hello = jsonx.encode(with_member(jsonx.decode<std.json.Value>(sample_of("events", "SystemEventSchema", "hello"))?, "rawRoutes", .Some(jsonx.decode<std.json.Value>(r#"["GET /s2s/threads","GET /s2s/tasks","GET /system/needs-you","GET /alerts","POST /agent/attach"]"#)?)))
         let settings = sample_of("counts", "ServedSettingsSchema", "the owner at the editor")
         let answers: Vec<(str, str)> = [
             ("/git/changes", sample_of("git", "GitChangesSchema", "with scratch folders")),
@@ -14,6 +14,7 @@ test "counts the bar and the other sandboxes only in sight" {
             ("/runs/active", sample_of("counts", "DeviceRunsSchema", "a program running")),
             ("/system/needs-you", sample_of("counts", "NeedsYouSchema", "every row there is")),
             ("/settings", settings.clone()),
+            ("/alerts", sample_of("counts", "AlertsListSchema", "one of each")),
             ("/system/hosts", sample_of("counts", "HostsListSchema", "two computers")),
         ]
         let attention = sample_of("counts", "AgentsAttentionSchema", "three need you")
@@ -42,7 +43,7 @@ test "counts the bar and the other sandboxes only in sight" {
             let timer = std.time.Timer.start()
             while (counted is .None || waits is .None) && timer.elapsed_ms() < PATIENCE_MS {
                 match s.next("the counts") {
-                    .Counts { sandbox, counts } => if sandbox == "sbx_1" && counts.more == 16 && counts.running && counts.messages == .Some(4) && counts.workspace is .Some(_) { counted = .Some(counts.clone()) }
+                    .Counts { sandbox, counts } => if sandbox == "sbx_1" && !counts.alerts.is_empty() && counts.more == 17 && counts.running && counts.messages == .Some(4) && counts.workspace is .Some(_) { counted = .Some(counts.clone()) }
                     .Waiting { sandboxes } => if !sandboxes.is_empty() { waits = .Some(sandboxes.clone()) }
                     _ => {}
                 }
@@ -53,16 +54,18 @@ test "counts the bar and the other sandboxes only in sight" {
             assert bar.workspace == .Some(26)
             // Two unread threads, a contact request and a contact's task held for an Allow.
             assert bar.messages == .Some(4)
+            // What an agent raised, for its banner.
+            assert bar.alerts.map({ row => row.id.clone() }) == ["alr_reply", "alr_deploy", "alr_failed", "alr_missed"]
             // Nothing of the repository's runs, but a program on one of the owner's computers does.
             assert bar.running
             // Every row somebody owes that the phone has words for, the messages aside: they are the Contacts tile's.
-            assert bar.more == 16
+            assert bar.more == 17
             // The computer seen through its two sides answers; the one away does not.
             assert bar.live == .Some(1)
             assert bar.when_away == .Some(mobile.bridge.WhenAway { carry_on: false, after_minutes: 30, defer: false, left_at: .None })
             // More's "Needs you" is the daemon's list in its order, less the row only an app on a computer can mend.
             assert bar.needs.map({ row => row.kind }) == [
-                .Disk, .Gpu, .Away, .Uninstalled, .Unlinked, .CiDiskStopped, .Backup, .NoAccount, .Rebuild, .Apply, .Building, .Proposal, .MovedExtension, .Extensions, .Sync,
+                .Disk, .Gpu, .Away, .Uninstalled, .Unlinked, .CiDiskStopped, .BackupDamagedOutside, .Backup, .NoAccount, .Rebuild, .Apply, .Building, .Proposal, .MovedExtension, .Extensions, .Sync,
                 .NoRemote, .Ports, .UpdateReady, .Access, .Unread, .Contacts,
             ]
             let noted: Vec<mobile.bridge.NeedsKind> = [row.kind for row in bar.needs if !row.owed]

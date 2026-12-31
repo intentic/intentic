@@ -28,6 +28,9 @@ pub const PART_ARRIVAL: u32 = 5
 pub const PART_DETAILS: u32 = 6
 pub const PART_CARD: u32 = 7
 pub const PART_NOTES: u32 = 8
+/// The notes and the pictures a turn left, as `PART_DOCUMENTS` its documents.
+pub const PART_NOTED: u32 = 9
+pub const PART_PICTURES: u32 = 10
 /// A grouped block's members: `PART_MEMBERS + k` opens member k's words.
 pub const PART_MEMBERS: u32 = 16
 pub const PART_TOOLS: u32 = 32
@@ -90,12 +93,18 @@ priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
         },
         .Notice => {
             if row.need is .Some(asked) && need(mut b, asked) { return KIND_NOTICE }
+            if row.job_news is .Some(_) {
+                let index: u32 = 0
+                if c.job is .Some(told) { job(mut b, told, c, mut index) }
+                b.trim_newlines()
+                return KIND_ASSISTANT
+            }
             if c.steps is .Here(_) | .Elsewhere {
                 steps(mut b, c)
                 return KIND_ASSISTANT
             }
             if c.receipt is .None {
-                notice(mut b, row, c.settings.plain)
+                notice(mut b, row, c)
                 // A conversation that started fresh holds here what its fresh session was told, summary and all.
                 if has_notes(row) {
                     b.push("\n")
@@ -153,9 +162,14 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     }
     b.span(said, b.at(), mobile.render.SPAN_SAID, 0)
     // Under them, one quiet line: when it was sent, what the sandbox told the model with it, and what opens the rest.
-    if row.sent_at is .None && !has_notes(row) && !long { return }
+    let author: Option<str> = if c.named { author_of(row) } else { .None }
+    if author is .None && row.sent_at is .None && !has_notes(row) && !long { return }
     b.line()
     let start: i32 = b.at()
+    if author is .Some(author) {
+        b.push(cut(author, NOTE_CHARS))
+        if row.sent_at is .Some(_) { b.push("   ") }
+    }
     if row.sent_at is .Some(sent) { clock(mut b, sent.at, c.settings.clock_offset) }
     if long {
         b.push(" ")
@@ -169,6 +183,26 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, CLOCK)
     told_before(mut b, row, c)
+}
+
+/// The name of the person who wrote a prompt, else their address; none for a program's, an agent's or the sandbox's words.
+fn author_of(row: mobile.wire.TranscriptRow) -> Option<str> {
+    if row.role == .User && row.speaker is .Some(.Person { email, name }) { .Some(name.clone() ?? email.clone()) } else { .None }
+}
+
+/// Whether two or more people wrote in `rows`: in a chat of one a name says nothing (the web's `severalPeopleIn`).
+fn several_wrote(rows: [mobile.wire.TranscriptRow]) -> bool {
+    let first: Option<str> = .None
+    for row in rows {
+        if row.role != .User { continue }
+        let .Some(.Person { email, .. }) = row.speaker else { continue }
+        if first is .Some(first) {
+            if !std.text.eq_ignore_ascii_case(first, email) { return true }
+        } else {
+            first = .Some(email.clone())
+        }
+    }
+    false
 }
 
 /// The size of the line under a prompt's words.
@@ -225,6 +259,7 @@ priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     }
     if has_words(row.text) {
         under(mut b, steps)
+        b.name(row.artifacts ?? [])
         if c.settled is .Some(settled) { b.markdown_after(settled, row.text) } else { b.markdown(row.text) }
     }
     if row.placed == .Some(true) {
@@ -243,7 +278,7 @@ priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
         under(mut b, steps)
         let _ = need(mut b, asked)
     }
-    documents(mut b, c)
+    left_files(mut b, c)
 }
 
 /// Starts the next part of an answer. Under its steps, which end at `steps`, it stands as far as the words of the next row do.

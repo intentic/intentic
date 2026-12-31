@@ -8,11 +8,13 @@ import {
     ASK_QUERY,
     BACK_QUERY,
     BAR_QUERY,
+    BOARD_QUERY,
     CALLS_QUERY,
     EMBED_QUERY,
     embedded,
     LOOK_QUERY,
     type NativeLook,
+    type NativeMenuRow,
     nativeLook,
     nativeLookOf,
     nativeTakesBack,
@@ -21,16 +23,19 @@ import {
     rememberLook,
     SETTINGS_QUERY,
     SHARE_QUERY,
+    SHELL_QUERY,
     tellNative,
 } from "../app/environments/nativeApp";
 import { PHONE_KEYS } from "../app/accountPreferenceKeys";
 import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
 import { nativeHungUp } from "../app/environments/nativeCall";
+import { askEarlier, nativeCardPressed, nativeMenu, tellCardsAgain } from "../app/environments/nativeCardPresses";
+import { nativeShellPressed, tellShellAgain } from "../app/environments/nativeShellPresses";
 import { returnPath } from "../lib/routes/signIn";
 import { tellWhenDrawn } from "../lib/windows/nativeDrawn";
 import { legacyPathOf, legacySandbox, page, type PageLink, parseAppPath, topPath } from "@intentic/sandbox-contract/app-routes";
 import { linkOf, sandboxOfAddress } from "../lib/routes/links";
-import { AGENT_VIEW, CHANGES_VIEW } from "../lib/routes/phoneScreens";
+import { AGENT_VIEW, CHANGES_VIEW, WHOLE_VIEW } from "../lib/routes/phoneScreens";
 import { useSkin } from "../skins/useSkin";
 import { linkedConversation } from "./conversationLink";
 
@@ -84,9 +89,10 @@ export type NativeScreen = { readonly kind: `open`; readonly path: string } | { 
 /**
  * The screen the app draws for a route, undefined for a route this page shows. A conversation is always its own screen,
  * however the route named it: `?conversation=`, the board's or the chat's `?focus=`. The chat alone is the conversation
- * it has open. The board and the menu keep their query, and the sign-in pages their whole address. Two pages under an
- * agent stay here, since the app shows them in this page: its Changes alone (`view=changes`, AgentDetail) and one page
- * it showed, full screen (the agent's pages, ChatPageScreen).
+ * it has open. The board and the menu keep their query, and the sign-in pages their whole address. Three pages under an
+ * agent stay here, since the app shows them in this page: its Changes alone (`view=changes`, AgentDetail), its chat as
+ * this page draws it (`view=whole`), which the app opens for what it cannot draw itself (a private conversation's gate, an
+ * ask of a kind it has never heard of), and one page it showed, full screen (the agent's pages, ChatPageScreen).
  */
 export const nativeScreen = (to: NativeRoute): NativeScreen | undefined => {
     const shown = shownBy(to);
@@ -104,7 +110,7 @@ export const nativeScreen = (to: NativeRoute): NativeScreen | undefined => {
     if (name === `chat`) {
         return { kind: `chat`, sandbox: shown.sandbox };
     }
-    const drawn = name === `agents` || name === `menu` || (name === `agent` && to.query[AGENT_VIEW] !== CHANGES_VIEW);
+    const drawn = name === `agents` || name === `menu` || (name === `agent` && to.query[AGENT_VIEW] !== CHANGES_VIEW && to.query[AGENT_VIEW] !== WHOLE_VIEW);
     return drawn ? { kind: `open`, path: legacyPathOf(shown.link, shown.sandbox) } : undefined;
 };
 
@@ -134,6 +140,8 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
         [SHARE_QUERY]: _share,
         [SETTINGS_QUERY]: _settings,
         [CALLS_QUERY]: _calls,
+        [BOARD_QUERY]: _board,
+        [SHELL_QUERY]: _shell,
         ...query
     } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
@@ -153,6 +161,18 @@ export interface IntenticEmbed {
     adoptSession(sandboxId: string, session: DaemonSession): boolean;
     /** Hangs up the live call this page holds; false when it holds none. */
     hangUp(): boolean;
+    /** Runs a press on one of the board's cards told of (nativeCards.ts), on a row of it when one is named; false for one gone since. */
+    pressCard(card: string, press: string, row?: string): boolean;
+    /** The rows of an agent's menu the app does not draw itself (native/nativeMenu.ts), pressed as a card's are. */
+    menu(agent: string): readonly NativeMenuRow[];
+    /** Looks for the earlier chats no card stands for; the answer comes as the `earlier` message. */
+    search(query: string, matchCase: boolean): void;
+    /** The app's board came into sight: its cards are told again as of now, whose times this page stopped keeping out of sight. */
+    tellCards(): void;
+    /** Runs a press on what the app's own frame was told of (NativeShellFeed.vue); false for one gone since. */
+    pressShell(id: string): boolean;
+    /** The app's own frame came into sight: what this page stopped asking for out of sight is asked again. */
+    tellShell(): void;
 }
 
 declare global {
@@ -166,6 +186,8 @@ export interface NativeAppHost {
     readonly show: (path: string) => Promise<void>;
     /** The conversation the chat has open, which `/chat` means. */
     readonly activeConversation: () => Promise<string>;
+    /** Whether this page holds a chat not sent yet that is more than its words (a look at another's work), which the app cannot draw. */
+    readonly draftedHere?: (conversationId: string) => Promise<boolean>;
     /** Stores a daemon session for a sandbox (sandboxSession.ts `adoptSession`). */
     readonly adoptSession: (sandboxId: string, session: DaemonSession) => void;
     /** Where this page stands in the tab's history: vue-router's `position`, which a sheet's own entry carries too. */
@@ -241,6 +263,10 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
         if (screen === undefined) {
             return true;
         }
+        const drafted = linkOf(to.fullPath)?.page === `agent` ? to.params[`id`] : undefined;
+        if (typeof drafted === `string` && (await host.draftedHere?.(drafted)) === true) {
+            return { path: to.path, query: { ...to.query, [AGENT_VIEW]: WHOLE_VIEW }, hash: to.hash, replace: true };
+        }
         const path = screen.kind === `chat` ? nativeChatPath(await host.activeConversation(), screen.sandbox) : screen.path;
         // An app that cannot hear it leaves the page to go there itself, as a browser would.
         return !tellNative({ kind: `open`, path });
@@ -313,5 +339,11 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
             return true;
         },
         hangUp: nativeHungUp,
+        pressCard: (card, press, row) => nativeCardPressed(card, press, row),
+        menu: (agent) => nativeMenu(String(agent)),
+        search: (query, matchCase) => askEarlier(String(query), matchCase === true),
+        tellCards: tellCardsAgain,
+        pressShell: nativeShellPressed,
+        tellShell: tellShellAgain,
     };
 };

@@ -1,0 +1,307 @@
+/// What a failure's notice says of it, as the web says it (`models/agent-status/failureView.ts`): the sandbox's own sentence, or
+/// the line of the failure's kind with the provider's words kept for the row's details. Words nothing coded are read for the
+/// claim in them, past the wrappers the SDK and the CLI put in front.
+namespace mobile.conversation
+
+/// A failure's own line, and the words its details hold where the line does not already say them.
+struct Failure {
+    line: str
+    said: Option<str> = .None
+}
+
+/// Words this short, on one line, are already their own line.
+priv const SHORT: u64 = 120
+/// A first sentence past this is a paragraph without a full stop, and is cut at a word.
+priv const LONGEST: u64 = 200
+/// A parenthetical longer than this is an aside, not part of the claim.
+priv const ASIDE: u64 = 30
+
+/// Whether what ended the turn is the free trial's end, whose one sentence is all its notice says.
+fn trial_spent(error: str) -> bool { error == "trial-unavailable" || error == "trial-exhausted" }
+
+/// `error` is empty for a failure nothing coded.
+fn failure_of(message: str, error: str, own: bool, locale: mobile.words.Locale) -> Failure {
+    if trial_spent(error) { return Failure { line: "${mobile.words.CHAT_FAILURE_TRIAL_SPENT.said(locale)}" } }
+    match error {
+        "agent-busy" => return Failure { line: "${mobile.words.CHAT_SANDBOX_NOTICE_AGENT_BUSY.said(locale)}" },
+        "sandbox-memory-low" => {
+            let .Some(share) = memory_share(message, locale) else { return Failure { line: "${mobile.words.CHAT_SANDBOX_NOTICE_MEMORY_LOW.said(locale)}" } }
+            return Failure { line: mobile.render.said(locale, mobile.words.CHAT_SANDBOX_NOTICE_MEMORY_LOW_SHARE, .None) { b, _name => b.push(share) } }
+        },
+        "workspace-broken" => return behind(mobile.words.CHAT_FAILURE_WORKSPACE_BROKEN, message, locale),
+        "runner-unfit" => return behind(mobile.words.CHAT_FAILURE_RUNNER_UNFIT, message, locale),
+        _ => {},
+    }
+    let kind: Option<mobile.bridge.FailureKind> = if error == "" { .None } else { mobile.board.kind_of_code(error) }
+    let line: Option<mobile.words.Word> = if kind is .Some(one) { kind_line(one) } else { .None }
+    if own { return own_line(message, line, locale) }
+    if line is .Some(word) { return behind(word, message, locale) }
+    // A warning the runtime went on past keeps its own words.
+    if kind is .Some(_) { return claimed(message) ?? Failure { line: "$message" } }
+    // A code this build does not know: the sandbox that coded it had something to say beyond the words.
+    if error == "" { uncoded(message, locale) } else { behind(mobile.words.CHAT_FAILURE_UNCLASSIFIED, message, locale) }
+}
+
+/// The failure a row from before failures were coded says, by the marks only a provider's or a harness's words carry.
+fn legacy_failure(text: str, locale: mobile.words.Locale) -> Option<Failure> { if marked(text) { .Some(uncoded(text, locale)) } else { .None } }
+
+/// `line`, with everything that was said kept for the details.
+priv fn behind(line: mobile.words.Word, message: str, locale: mobile.words.Locale) -> Failure {
+    Failure { line: "${line.said(locale)}", said: .Some("$message") }
+}
+
+/// The line of a failure's kind; none for a warning, which has only its own words.
+priv fn kind_line(kind: mobile.bridge.FailureKind) -> Option<mobile.words.Word> {
+    match kind {
+        .Access => .Some(mobile.words.CHAT_FAILURE_ACCESS),
+        .SignedOut => .Some(mobile.words.CHAT_FAILURE_SIGNED_OUT),
+        .Key => .Some(mobile.words.CHAT_FAILURE_KEY),
+        .Outage => .Some(mobile.words.CHAT_FAILURE_OUTAGE),
+        .Offline => .Some(mobile.words.CHAT_FAILURE_OFFLINE),
+        .Model => .Some(mobile.words.CHAT_FAILURE_MODEL),
+        .Settings => .Some(mobile.words.CHAT_FAILURE_SETTINGS),
+        .ContextFull => .Some(mobile.words.CHAT_FAILURE_CONTEXT_FULL),
+        .Update => .Some(mobile.words.CHAT_FAILURE_UPDATE),
+        .Flagged => .Some(mobile.words.CHAT_FAILURE_FLAGGED),
+        .Limit => .Some(mobile.words.CHAT_FAILURE_LIMIT),
+        .Privacy => .Some(mobile.words.CHAT_FAILURE_PRIVACY),
+        .Held => .Some(mobile.words.CHAT_FAILURE_HELD),
+        .CutShort => .Some(mobile.words.CHAT_FAILURE_CUT_SHORT),
+        .Command => .Some(mobile.words.CHAT_FAILURE_COMMAND),
+        .Advisory => .None,
+    }
+}
+
+/// The sandbox's own sentence: whole while it fits a row or two, else led by its first claim and kept whole for the details.
+/// Never the kind's line in its place, since one code covers causes the sandbox tells apart in its words.
+priv fn own_line(message: str, kind: Option<mobile.words.Word>, locale: mobile.words.Locale) -> Failure {
+    let whole: view str = trimmed(message)
+    if short(whole) { return Failure { line: "$whole" } }
+    let claim: str = first_claim(whole)
+    if !has_letters(claim) && kind is .Some(word) { return behind(word, message, locale) }
+    Failure { line: claim, said: .Some("$message") }
+}
+
+priv fn uncoded(message: str, locale: mobile.words.Locale) -> Failure {
+    let low: str = std.text.ascii_lower_str(message)
+    for mark in ["safeguards flagged this message", "safeguards flagged this session", "safeguards stopped the response"] {
+        if holds_words(low, mark, true) { return behind(mobile.words.CHAT_FAILURE_FLAGGED, message, locale) }
+    }
+    if message.starts_with("Command failed: ") { return behind(mobile.words.CHAT_FAILURE_UNCLASSIFIED, message, locale) }
+    claimed(message) ?? behind(mobile.words.CHAT_FAILURE_UNCLASSIFIED, message, locale)
+}
+
+/// What words say as a line: the whole of a short sentence that is no provider's dump, else the first thing said past the
+/// wrappers in front of it. None for words that say nothing.
+priv fn claimed(message: str) -> Option<Failure> {
+    let whole: view str = trimmed(message)
+    if !has_letters(whole) { return .None }
+    if short(whole) && !marked(whole) { return .Some(Failure { line: "$whole" }) }
+    let words: str = without_wrappers(whole)
+    if words.starts_with("{") || words.starts_with("[") { return .None }
+    let line: str = first_claim(words)
+    if !has_letters(line) { return .None }
+    // Words that differ from it only by the stop they were given fold nothing away.
+    let stops: [str; 4] = [".", "!", "?", "…"]
+    if without_end(line, stops[..]) == without_end(whole, stops[..]) { return .Some(Failure { line: "$whole" }) }
+    .Some(Failure { line, said: .Some("$message") })
+}
+
+/// `text` without the white space and whatever of `loose` it ends on.
+priv fn without_end(text: str, loose: [str]) -> view str {
+    let kept: view str = trimmed_end(text)
+    loop {
+        let shorter: view str = kept
+        for end in loose { if kept.ends_with(end) { shorter = kept[..kept.len() - end.len()] } }
+        shorter = trimmed_end(shorter)
+        if shorter.len() == kept.len() { return kept }
+        kept = shorter
+    }
+}
+
+priv fn short(whole: str) -> bool { chars_to(whole, SHORT + 1) <= SHORT && !whole.contains("\n") }
+
+/// Whether anything in `text` says something: a bare status or punctuation does not.
+priv fn has_letters(text: str) -> bool {
+    for c in text.chars() { if std.text.is_alphabetic(c) { return true } }
+    false
+}
+
+/// Whether `text` carries a mark only a provider's or a harness's failure does.
+priv fn marked(text: str) -> bool {
+    if holds_words(text, "API Error", true) || holds_words(text, "Request ID:", false) || holds_words(text, "stderr:", false) { return true }
+    let low: str = std.text.ascii_lower_str(text)
+    if holds_words(low, "error result:", false) || holds_words(low, "safeguards flagged this", true) { return true }
+    let status: str = "unexpected status "
+    if found_at(low, status) is .Some(at) && digits_at(low, at + status.len()) >= 3 { return true }
+    // A stack's frame.
+    let first: bool = true
+    for line in std.text.lines_views(text) {
+        if !first && line.len() > 0 && std.text.is_ascii_space(line.byte(0)) && trimmed_start(line).starts_with("at ") { return true }
+        first = false
+    }
+    false
+}
+
+/// Where `part` starts in `text` first.
+priv fn found_at(text: str, part: str) -> Option<u64> { (try text.find(part)).ok() }
+
+/// How many digits stand in `text` from `at` on.
+priv fn digits_at(text: str, at: u64) -> u64 {
+    let end: u64 = at
+    while end < text.len() && std.text.is_ascii_digit(text.byte(end)) { end += 1 }
+    end - at
+}
+
+priv fn in_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+/// Whether `text` holds `mark` as words of its own, `closed` where nothing may follow its last one either.
+priv fn holds_words(text: str, mark: str, closed: bool) -> bool {
+    let at: u64 = 0
+    loop {
+        let found: u64 = std.text.find_from(text, mark, at) catch { std.NotFound => return false }
+        let end: u64 = found + mark.len()
+        let apart: bool = found == 0 || !in_word(text.byte(found - 1))
+        if apart && !(closed && end < text.len() && in_word(text.byte(end))) { return true }
+        at = found + 1
+    }
+}
+
+/// The provider's own words, without the wrappers in front of them: the SDK's result prefix, everything up to the CLI's
+/// "API Error:" and the status after it, and the JSON body a routed provider answered with.
+priv fn without_wrappers(whole: str) -> str {
+    let result: str = "claude code returned an error result:"
+    let api: str = "API Error:"
+    let wrapped: bool = whole.len() >= result.len() && std.text.ascii_lower_str(whole).starts_with(result)
+    let bare: view str = if wrapped { trimmed_start(whole[result.len()..]) } else { whole[..] }
+    let words: view str = bare
+    if found_at(bare, api) is .Some(at) {
+        words = trimmed_start(bare[at + api.len()..])
+        if digits_at(words, 0) == 3 { words = words[3..] }
+    }
+    words = trimmed(words)
+    if words.starts_with("{") && body_message(words) is .Some(message) { return message }
+    if words.is_empty() { "$bare" } else { "$words" }
+}
+
+/// The first `"message"` a JSON body carries, read out of its text since a body cut off midway parses as nothing.
+priv fn body_message(body: str) -> Option<str> {
+    let name: str = "\"message\""
+    let after: view str = trimmed_start(body[found_at(body, name)? + name.len()..])
+    if !after.starts_with(":") { return .None }
+    let quoted: view str = trimmed_start(after[1..])
+    if !quoted.starts_with("\"") { return .None }
+    let at: u64 = 1
+    while at < quoted.len() && quoted.byte(at) != '"' { at += if quoted.byte(at) == '\\' { 2 } else { 1 } }
+    if at >= quoted.len() { return .None }
+    (try jsonx.decode<str>(quoted[..at + 1])).ok()
+}
+
+/// The line without a parenthetical that is long or holds a link; one never closed ends the line where it opened.
+priv fn without_asides(line: str) -> str {
+    let kept: str = ""
+    let from: u64 = 0
+    let opened: Vec<u64> = []
+    for at in 0..line.len() {
+        if line.byte(at) == '(' {
+            opened.push(at)
+        } else if line.byte(at) == ')' && opened.len() > 0 {
+            let start: u64 = opened[opened.len() - 1]
+            opened.truncate(opened.len() - 1)
+            let inside: view str = line[start + 1..at]
+            let aside: bool = chars_to(inside, ASIDE + 1) > ASIDE || inside.contains("http://") || inside.contains("https://")
+            if opened.is_empty() && aside {
+                kept.push(trimmed_end(line[from..start]))
+                from = at + 1
+            }
+        }
+    }
+    kept.push(line[from..if opened.is_empty() { line.len() } else { opened[0] }])
+    "${trimmed(kept)}"
+}
+
+/// Up to the first full stop outside any parentheses that ends a word, not one inside a version ("Opus 5.5's").
+priv fn up_to_stop(line: str) -> view str {
+    let depth: u64 = 0
+    for at in 0..line.len() {
+        let c: u8 = line.byte(at)
+        if c == '(' { depth += 1 }
+        if c == ')' && depth > 0 { depth -= 1 }
+        if depth > 0 || c != '.' && c != '!' && c != '?' { continue }
+        if at + 1 == line.len() || std.text.is_ascii_space(line.byte(at + 1)) { return line[..at + 1] }
+    }
+    line[..]
+}
+
+/// The first thing words say, as one sentence. A path, an address or a body after a colon is where the claim ends.
+priv fn first_claim(words: str) -> str {
+    let line: view str = trimmed(words)
+    let end: u64 = line.find("\n") ?? line.len()
+    let bare: str = without_asides(trimmed_end(line[..end]))
+    let sentence: view str = up_to_stop(bare)
+    for at in 0..sentence.len() {
+        if sentence.byte(at) != ':' || !starts_dump(sentence[at + 1..]) { continue }
+        if at < 12 { break }
+        // What named the dump goes with it: "…, url: http://…" leaves no dangling "url".
+        let named: u64 = at
+        while named > 0 && (in_word(sentence.byte(named - 1)) || sentence.byte(named - 1) == '-') { named -= 1 }
+        let before: view str = trimmed_end(sentence[..named])
+        return settled_line(if named < at && before.ends_with(",") { before[..before.len() - 1] } else { sentence[..at] })
+    }
+    settled_line(sentence)
+}
+
+/// Whether what follows a colon is a path, an address or a body.
+priv fn starts_dump(rest: str) -> bool {
+    let after: view str = trimmed_start(rest)
+    if after.len() == rest.len() { return false }
+    for start in ["file:", "http://", "https://", "/", "{", "["] { if after.starts_with(start) { return true } }
+    false
+}
+
+/// Cut at a word near the limit; a line that ends in the middle of nothing gets a full stop.
+priv fn settled_line(line: str) -> str {
+    let tidy: view str = without_end(line, [",", ";", ":", "–", "—", "-"])
+    if chars_to(tidy, LONGEST + 1) > LONGEST {
+        let most: u64 = 0
+        let n: u64 = 0
+        for at in 0..tidy.len() {
+            if tidy.byte(at) & 0xc0 == 0x80 { continue }
+            if n == LONGEST - 1 { most = at }
+            n += 1
+        }
+        let space: u64 = most
+        while space > 0 && tidy.byte(space - 1) != ' ' { space -= 1 }
+        return "${without_end(tidy[..if space > LONGEST / 2 { space } else { most }], [",", ";", ":"])}…"
+    }
+    for stop in [".", "!", "?", "…", ")", "\"", "'", "`"] { if tidy.ends_with(stop) { return "$tidy" } }
+    "$tidy."
+}
+
+/// A memory hold's figures in a few characters ("4.9/8.0 GiB"), read from the sandbox's sentence (`memoryTip.ts`
+/// `memoryShare`); none where it names none.
+priv fn memory_share(message: str, locale: mobile.words.Locale) -> Option<str> {
+    let in_use: Option<f64> = number_before(message, " GiB resident")
+    if in_use is .Some(resident) && message.contains("with swap full") { in_use = .Some(resident + (number_before(message, " GiB swapped") ?? 0.0)) }
+    // "17.6 GiB of 18.0 GiB used"
+    let used: view str = message[..message.find(" GiB used") ?? 0]
+    let share: f64 = in_use ?? number_before(used, " GiB of ")?
+    let against: str = "against "
+    let limit: Option<f64> = if found_at(message, against) is .Some(at) { number_before(message[at + against.len()..], " GiB") } else { number_before("$used|", "|") }
+    let point: str = if locale == .En { "." } else { "," }
+    .Some("${tenths(share, point)}/${tenths(limit?, point)} GiB")
+}
+
+/// The number that ends where `phrase` starts.
+priv fn number_before(text: str, phrase: str) -> Option<f64> {
+    let end: u64 = found_at(text, phrase)?
+    let from: u64 = end
+    while from > 0 && (std.text.is_ascii_digit(text.byte(from - 1)) || text.byte(from - 1) == '.') { from -= 1 }
+    (try jsonx.decode<f64>(text[from..end])).ok()
+}
+
+/// `n` to one decimal.
+priv fn tenths(n: f64, point: str) -> str {
+    let all: i64 = (n * 10.0 + 0.5).floor().to_i64()
+    "${all / 10}$point${all % 10}"
+}

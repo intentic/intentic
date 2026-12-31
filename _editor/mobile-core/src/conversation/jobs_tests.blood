@@ -1,0 +1,120 @@
+/// A background job told on the row that started it, as the web's transcript tells it.
+namespace mobile.conversation
+
+priv fn start_of(id: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    read_row("{\"role\":\"notice\",\"text\":\"\",\"run\":\"r\",\"backgroundJob\":{\"id\":\"$id\",\"label\":\"Tests\",\"command\":\"pnpm test\",\"startedAt\":1760956500000}}")?
+}
+
+priv fn news_of_job(id: str, elapsed: str, said: str) -> mobile.wire.TranscriptRow {
+    let row: mobile.wire.TranscriptRow = mobile.wire.TranscriptRow {
+        role: .User,
+        text: "[sandbox: background job $id (\"Tests\") still running after $elapsed; automatic progress]\n$said",
+        run: .Some("r"),
+        sent_at: .Some(mobile.wire.Millis { at: 1760956800000 }),
+        speaker: .Some(.Sandbox { source: .Some("jobs") }),
+    }
+    mobile.wire.put_news(mut row)
+    row
+}
+
+priv fn read_step(id: str, text: str) -> mobile.wire.TranscriptRow {
+    mobile.wire.TranscriptRow { role: .Assistant, text: text.clone(), run: .Some("r"), tools: .Some([tool(id, .Completed)]) }
+}
+
+priv fn job_now(more: str) -> Vec<mobile.wire.AgentJob> fails { jsonx.Bad } {
+    [jsonx.decode<mobile.wire.AgentJob>("{\"id\":\"j\",\"label\":\"Tests\",\"session\":\"s\",\"startedAt\":1760956500000$more}")?]
+}
+
+/// Row `index` with `pressed`, its agent's jobs as `jobs`.
+priv fn with_jobs(rows: [mobile.wire.TranscriptRow], index: u64, pressed: Pressed, jobs: Vec<mobile.wire.AgentJob>) -> str needs { mobile.syntax.Colours } {
+    shown(render(rows[index], context_of(rows, index, pressed, .None, Settings {}, jobs[..])))
+}
+
+/// 2026-12-31: each word of a job's progress stood as a prompt "From the sandbox" and cut its turn in pieces.
+test "a job is told on the row that started it" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                of_run(.User, "go"),
+                read_step("a", ""),
+                start_of("j")?,
+                news_of_job("j", "3m", "1 passed\n2 passed"),
+                read_step("b", ""),
+                news_of_job("j", "6m", "… 40 earlier new lines in /tmp/x.log\n3 passed"),
+                read_step("c", "Done."),
+            ]
+            // One stretch over the news, which stands nowhere of its own.
+            for at in [2u64, 3, 4, 5] { assert drawn_among(rows[..], at, []).kind == KIND_HIDDEN }
+            assert shown(drawn_among(rows[..], 1, [])).starts_with("◇ 4 steps\t")
+            let pressed: Pressed = pressing([PART_STEPS])
+            pressed.turn_key(key_in(rows[..], 1, 1) ?? 0)
+            let ended: str = ",\"endedAt\":1760956692000"
+            let open: str = with_jobs(rows[..], 1, pressed, job_now("$ended,\"exitCode\":1")?)
+            assert open.contains("\n◇ Tests\texit 1 · 3m 12s ◇\nFailed (exit 1) after 3m 12s\n$$ pnpm test\n◇ After 3m\t2 lines\n◇ After 6m\t41 lines\n… 40 earlier lines\n3 passed\n◇ Read")
+            // A press on the older news opens it, and the call after it keeps a place of its own.
+            pressed.turn_key(key_in(rows[..], 1, 2) ?? 0)
+            assert with_jobs(rows[..], 1, pressed, job_now(ended)?).contains("◇ After 3m\t2 lines\n1 passed\n2 passed\n◇ After 6m")
+            assert key_in(rows[..], 1, 4) == key_in([read_step("b", "")], 0, 0)
+        }
+    }
+}
+
+test "how a job is going is said without opening the steps" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [read_step("a", ""), start_of("j")?, read_step("b", "Done.")]
+            assert with_jobs(rows[..], 0, Pressed {}, job_now("")?).ends_with("\n◇ Tests\t10:35")
+            assert with_jobs(rows[..], 0, Pressed {}, job_now(",\"stoppedBy\":\"person\"")?).ends_with("\n◇ Tests\tStopping…")
+            assert with_jobs(rows[..], 0, Pressed {}, job_now(",\"handed\":true,\"ports\":[5173]")?).ends_with("\n◇ Tests\t:5173 · 10:35")
+            // One that failed is among the failures the line counts; one that is over is a step.
+            let failed: str = with_jobs(rows[..], 0, Pressed {}, job_now(",\"endedAt\":1760956692000,\"exitCode\":2")?)
+            assert failed.contains("1 failed") && !failed.contains("\n")
+            assert !with_jobs(rows[..], 0, Pressed {}, job_now(",\"endedAt\":1760956692000,\"exitCode\":0")?).contains("failed")
+        }
+    }
+}
+
+test "news of a job whose start is not held stands for it" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                news_of_job("j", "3m", "1 passed"),
+                read_step("a", ""),
+                news_of_job("j", "6m", "(no new output)\n(waiting for input: npm is blocked reading its terminal)"),
+                read_step("b", "Done."),
+            ]
+            assert shown(drawn_among(rows[..], 0, [])) == "◇ Tests\t10:37 ◇"
+            assert drawn_among(rows[..], 2, []).kind == KIND_HIDDEN
+            let pressed: Pressed = Pressed {}
+            pressed.turn_key(key_in(rows[..], 0, 0) ?? 0)
+            assert with_jobs(rows[..], 0, pressed, []) == "◇ Tests\t10:37 ◇\n◇ After 3m\t1 line\n1 passed\nWaiting for input: npm is reading its terminal"
+        }
+    }
+}
+
+test "a job's row is drawn again as its news comes and as the board says it ended" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.attached("r", [of_run(.User, "go"), start_of("j")?, of_run(.Assistant, "On it.")])
+            assert c.apply(append_patch(news_of_job("j", "3m", "1 passed"))).contains(.Changed { at: 1, count: 1 })
+            if c.rendered(3) is .Some(drawn) { assert drawn.kind == KIND_HIDDEN } else { assert false }
+            assert c.jobs_are(job_now("")?) == [.Changed { at: 1, count: 1 }]
+            assert c.jobs_are(job_now("")?) == []
+            assert c.jobs_are(job_now(",\"endedAt\":1760956692000,\"exitCode\":1")?) == [.Changed { at: 1, count: 1 }]
+            assert drawn_text(mut c, 1).contains("1 failed")
+        }
+    }
+}
+
+test "news on the first row held goes to its job's row as the page above comes" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.reset(page([of_run(.Assistant, "On it."), news_of_job("j", "3m", "1 passed")], 2, true))
+            if c.rendered(1) is .Some(drawn) { assert drawn.kind == KIND_ASSISTANT } else { assert false }
+            let _ = c.older(page([of_run(.User, "go"), start_of("j")?], 0, false))
+            if c.rendered(3) is .Some(drawn) { assert drawn.kind == KIND_HIDDEN } else { assert false }
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 mod away;
 mod fake;
+mod foot;
 mod life;
 mod outbox;
 mod secrets;
@@ -263,7 +264,7 @@ fn roster_of(agents: &[AgentSummary]) -> String {
     serde_json::json!({ "agents": agents, "rev": 1 }).to_string()
 }
 
-fn agent(id: &str, status: &str) -> AgentSummary {
+pub(super) fn agent(id: &str, status: &str) -> AgentSummary {
     serde_json::from_value(serde_json::json!({
         "id": id, "status": status, "provider": "claude", "harness": "native",
         "updatedAt": 1000, "attention": AgentAttention::default(),

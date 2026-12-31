@@ -5,6 +5,7 @@
 
 pub mod act;
 pub mod agents;
+pub mod alerts;
 pub mod attach;
 pub mod auth;
 pub mod capacity;
@@ -15,9 +16,11 @@ pub mod drafts;
 pub mod endpoint;
 pub mod events;
 pub mod git;
+pub mod job_news;
 pub mod lanes;
 pub(crate) mod lenient;
 pub mod members;
+pub mod notes;
 pub mod platform;
 pub mod providers;
 pub mod push;

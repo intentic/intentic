@@ -117,7 +117,7 @@ export const sectionOfPage = (link: Pick<PageLink, `page` | `params`>): SectionP
     if (!isSandboxPage(link.page)) {
         return undefined;
     }
-    if (link.page === `agent` || link.page === `agentPage` || link.page === `need`) {
+    if (link.page === `agent` || link.page === `agentPage` || link.page === `need` || link.page === `boardCard`) {
         return { name: `agents`, params: {} };
     }
     const whole = link.page === `extension` || link.page === `sandboxSettings`;

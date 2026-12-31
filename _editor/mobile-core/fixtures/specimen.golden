@@ -244,3 +244,61 @@ day 20381
 17. Check the users page after the change.
 18. Check the admin page after the change.
 11:45 [chevron-up]
+── 23 · assistant
+[chevron-right] 5 steps	[file-edit] 2  [terminal] 2  [cog] 1
+
+Checking the lists, with the whole suite running beside it.
+── 23 opened · assistant
+[chevron-down] 5 steps	[file-edit] 2  [terminal] 2  [cog] 1
+[terminal] pnpm dev	interrupted
+[terminal] pnpm test --watch	interrupted
+[cog] Hologram  users.holo	suspended
+[file-edit] Write  docs/checks.md	+1 −0
+[file-edit] Write  .intentic/records/artifacts/users-page.png
+Always show steps
+
+Checking the lists, with the whole suite running beside it.
+→ file:docs/checks.md · file:.intentic/records/artifacts/users-page.png
+── 24 · assistant
+[chevron-right] 1 step	[terminal]
+── 24 opened · assistant
+[chevron-down] 1 step	[terminal]
+[terminal] Run the whole suite	11:51 [chevron-down]
+Always show steps
+── 25 · hidden
+
+── 26 · assistant
+Two pages are checked; the suite is at 12 of 40.
+── 27 · hidden
+
+── 28 · hidden
+
+── 29 · assistant
+A row of a kind this build does not know.
+── 30 · assistant
+All 18 pages read right; one export test still fails.
+
+The list is in docs/checks.md.
+
+[file-pdf] checks.pdf  PDF
+
+[image] users-page
+→ file:docs/checks.md · file:.intentic/records/artifacts/checks.pdf · file:.intentic/records/artifacts/users-page.png
+── 31 · hidden
+
+── 32 · notice
+[check-circle] Done in 10m · Ran as Lean	2 events [chevron-down]
+── 32 opened · notice
+[check-circle] Done in 10m · Ran as Lean	2 events [chevron-up]
+[info-circle] The provider moved this request to a newer engine.
+[info-circle] Ran as Lean: short instructions, core tools only. No subagents or plan mode. Only the browsers and accounts its role names. Tools: files, the shell and questions; the rest through shell commands. Workspace rules kept.
+[info-circle] Took 10m: model 60%, commands 40%
+── 33 · notice
+[wrench] Main's CI failed again · core / verify, lint [chevron-down]
+── 33 opened · notice
+[wrench] Main's CI failed again · core / verify, lint [chevron-up]
+More of main's CI failed: run 46 failed 2 jobs: "core / verify", "lint", on main of "web". It is a later run.
+── 34 · assistant
+Reading what the two jobs printed.
+── 35 · notice
+[exclamation-triangle] The model is no longer offered. Stopped partway, changes kept: continue on another account or model.

@@ -55,6 +55,7 @@ import SessionChip from "../board/session/SessionChip.vue";
 import SessionIdentity from "../board/session/SessionIdentity.vue";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
+import { AGENT_VIEW, WHOLE_VIEW } from "../../../lib/routes/phoneScreens";
 
 // Drill-in for one agent (/agents/:id): one canonical chat surface per form factor.
 // - mobile: this IS the chat surface, Chat and Changes as two pages a finger turns, chat by default
@@ -71,7 +72,10 @@ provide(QUIET_TRANSCRIPT_WAIT, true);
 const route = useRoute();
 const router = useRouter();
 const { mobile } = useDevice();
-const inApp = embedded();
+// Inside the Android app this page is the agent's Changes alone (`inApp`): its conversation is the app's own screen. But one
+// the app cannot draw is shown here whole, under the app's bar (`WHOLE_VIEW`).
+const underAppBar = embedded();
+const inApp = computed(() => underAppBar && route.query[AGENT_VIEW] !== WHOLE_VIEW);
 const { fleet, refresh, open, agentById, archived, loadArchived, rename, markSeen } = useAgents();
 const { conversations, setActive, closeTabs, active: activeChat } = useChat();
 
@@ -140,9 +144,9 @@ const bindLocalConversation = (id: string, previousId: string | undefined): void
     if (id === `` || (id === previousId && conversation.value !== undefined && (mobile.value || reviewable.value))) {
         return;
     }
-    // Inside the Android app this page shows the agent's Changes and nothing of its chat, so no chat tab is opened for
-    // it: the roster is asked about the id, and an id it does not know goes back to the board, the app's.
-    if (inApp) {
+    // Shown as its Changes alone, no chat tab is opened for it: the roster is asked about the id, and an id it does not
+    // know goes back to the board, the app's.
+    if (inApp.value) {
         if (fleetAgent.value === undefined) {
             settleLookup(id);
             if (!settling.value) {
@@ -208,7 +212,7 @@ onMounted(() => {
     }
 });
 
-const view = useAgentView(mobile, inApp, agentId);
+const view = useAgentView(mobile, underAppBar, agentId);
 
 // The name this page can honestly print: the roster's, or the open conversation's. Absent while the id is still a
 // question, which the header draws as a bar rather than filling with the word "Agent".
@@ -330,9 +334,9 @@ const sessionMenuShown = computed(() => reviewable.value && localOnly.value);
 //
 // The Android app has the chat as a screen of its own, which this one was opened over: there is one page to show, and
 // back is the way to the chat. A turn to it from here opened the same conversation a second time on top of both.
-const paged = computed(() => mobile.value && reviewable.value && localOnly.value && !inApp);
+const paged = computed(() => mobile.value && reviewable.value && localOnly.value && !inApp.value);
 const pageIds = computed((): readonly (`chat` | `changes`)[] =>
-    inApp && reviewable.value ? [`changes`] : paged.value ? [`chat`, `changes`] : [`chat`],
+    inApp.value && reviewable.value ? [`changes`] : paged.value ? [`chat`, `changes`] : [`chat`],
 );
 const PAGE_IDS = `agent-page`;
 // A phone's open diff has the whole screen: the header and the press under the review come back with the file list.
@@ -478,7 +482,7 @@ const confirmHandOver = async (): Promise<void> => {
             <!-- The board is a place, so the way back is a link: hoverable, copyable, openable in its own tab. The Android
                  app draws its own way back, in its toolbar. -->
             <RouterLink
-                v-if="!inApp"
+                v-if="!underAppBar"
                 :to="here(page.agents())"
                 :class="ui.iconButton({ size: mobile ? `xl` : `md`, round: mobile })"
                 :aria-label="t(`agents.agentDetail.backToAgents`)"
@@ -506,7 +510,7 @@ const confirmHandOver = async (): Promise<void> => {
                 <!-- On a phone the title is the switcher's handle: the chats sheet opens from it, chevron and all. In the app the
                      chats are the app's own to switch between. -->
                 <button
-                    v-else-if="mobile && !inApp"
+                    v-else-if="mobile && !underAppBar"
                     type="button"
                     :class="ui.menuRow({ size: `lg` }, `flex-1`)"
                     :aria-expanded="switcherOpen"

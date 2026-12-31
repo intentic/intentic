@@ -9,7 +9,8 @@ import org.junit.Test
 
 class LinkLineTest {
     private var offline = false
-    private val line = LinkLine { offline }
+    private var now = 0L
+    private val line = LinkLine({ now }) { offline }
     private val lost = LinkState.Reconnecting(LinkStateReconnectingInner(retryInMs = 1_000u))
 
     @Test
@@ -21,6 +22,29 @@ class LinkLineTest {
         assertEquals(LinkWord.RECONNECTING, line.next("s1", lost))
         assertNull(line.next("s1", LinkState.Live))
         assertEquals(LinkWord.CONNECTING, line.next("s1", LinkState.Connecting))
+    }
+
+    // Before, a sandbox that never came back was "Reconnecting" for good, with nothing to press.
+    @Test
+    fun aSilenceIsCountedThroughEachTryAndOnlyInSightOfItsReader() {
+        line.next("s1", LinkState.Connecting)
+        assertNull(line.silence)
+        line.next("s1", lost)
+        now = 20_000
+        line.next("s1", LinkState.Connecting)
+        assertEquals(20_000L, line.silence)
+        now = 500_000
+        line.seen()
+        assertEquals(0L, line.silence)
+        now = 510_000
+        assertEquals(10_000L, line.silence)
+        offline = true
+        line.next("s1", lost)
+        assertNull(line.silence)
+        offline = false
+        line.next("s1", lost)
+        line.next("s1", LinkState.Live)
+        assertNull(line.silence)
     }
 
     @Test

@@ -15,6 +15,7 @@ Phone access for agents comes from the library in [_devices/android](../../_devi
 - The session secret is wrapped by the Keystore and never backed up, so a restored phone opens signed out.
 - The recovery keys of Intentic OS PCs (`recovery/`) are this phone's alone: wrapped by their own Keystore key, never backed up, and kept through signing out. Their screen opens with nobody signed in and no sandbox. Its window is FLAG_SECURE and its groups are sealed from agents and other services (`Sealed` in _devices/android). Nothing may log, copy, share, notify or put a key in an intent.
 - Colours, strings, glyphs, icons, a board card's words and presses, and Sunset's pictures are generated from the web. Never edit the outputs.
+- The web page the app keeps open behind its screens says what stands on the board beside the agents, the rest of an agent's menu, and what the frame shows around a sandbox (`NativeMessage` in the web's `nativeApp.ts`). The app only draws it. Add such a thing to the page's list, not to the app.
 - A button that says one of the web's words wears the web's tier, and a word the web drops leaves the app. The `app-buttons`, `app-words` and `app-copies` checks in `_tools/checks` find what differs.
 - Sunset, the default look, has its own colours in `values-mcc998-night`. The other dark looks share `values-night`.
 

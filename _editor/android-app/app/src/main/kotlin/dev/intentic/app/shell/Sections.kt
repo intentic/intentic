@@ -1,7 +1,5 @@
 package dev.intentic.app.shell
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -11,6 +9,7 @@ import android.graphics.drawable.Drawable
 import androidx.annotation.ColorInt
 import androidx.core.graphics.PathParser
 import androidx.core.graphics.withSave
+import dev.intentic.app.web.Told
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -33,69 +32,31 @@ data class Section(
 }
 
 /**
- * The places views add to each sandbox (Asks, the Inbox, Automations, an extension's own), which More lists: only the
- * page knows them (`nativeSections.ts`), and it says them once its extensions have loaded, so each sandbox's are kept,
- * without their counts, for a More opened before that. Main thread only.
+ * The places views add to each sandbox (the Inbox, Automations, an extension's own), which More lists: only the page
+ * knows them (`nativeSections.ts`), and it says them once its extensions have loaded, so each sandbox's are kept,
+ * without their counts, for a More opened before that.
  */
-object Sections {
-    private const val PREFS = "sections"
+object Sections : Told<List<Section>>("sections", emptyList()) {
     private val json = Json { ignoreUnknownKeys = true }
-    private var prefs: SharedPreferences? = null
-    private val known = HashMap<String, List<Section>>()
-    private val watchers = LinkedHashSet<() -> Unit>()
 
-    /** The sandbox the page stood on when it last said its places: the only one whose counts are true. */
-    var spoken: String? = null
-        private set
+    override fun kept(told: List<Section>): List<Section> = told.map(Section::door)
 
-    fun load(context: Context) {
-        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    }
+    override fun written(told: List<Section>): String = json.encodeToString(told)
 
-    fun of(sandbox: String): List<Section> = known.getOrPut(sandbox) { prefs?.getString(sandbox, null)?.let(::read).orEmpty() }
-
-    /** What the page posts and what is kept alike; empty for words that are neither. */
-    fun read(text: String): List<Section> =
+    override fun read(text: String): List<Section> =
         try {
             json.decodeFromString<List<Section>>(text)
         } catch (error: IllegalArgumentException) {
             emptyList()
         }
-
-    fun heard(sandbox: String, sections: List<Section>) {
-        val before = of(sandbox)
-        spoken?.takeIf { it != sandbox }?.let { left -> known[left] = of(left).map(Section::door) }
-        val moved = spoken != sandbox
-        spoken = sandbox
-        known[sandbox] = sections
-        val doors = sections.map(Section::door)
-        if (doors != before.map(Section::door)) prefs?.edit()?.putString(sandbox, json.encodeToString(doors))?.apply()
-        if (moved || sections != before) tell()
-    }
-
-    /** Signed out: the next person's sandboxes are not these. */
-    fun forget() {
-        known.clear()
-        spoken = null
-        prefs?.edit()?.clear()?.apply()
-        tell()
-    }
-
-    /** Calls [changed] after each change, until the answer is called. */
-    fun observe(changed: () -> Unit): () -> Unit {
-        watchers.add(changed)
-        return { watchers.remove(changed) }
-    }
-
-    private fun tell() = watchers.toList().forEach { it() }
 }
 
-/** An icon the page sent as its paths, in [color]. */
-class SectionGlyph(glyph: Section.Glyph, @ColorInt color: Int) : Drawable() {
+/** An icon the page sent as its paths, in [color], its strokes [weight] units of its 24 wide: heavier where it is drawn small. */
+class SectionGlyph(glyph: Section.Glyph, @ColorInt color: Int, weight: Float = 2f) : Drawable() {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         style = Paint.Style.STROKE
-        strokeWidth = 2f
+        strokeWidth = weight
         strokeCap = Paint.Cap.SQUARE
         strokeJoin = Paint.Join.MITER
         strokeMiter = 2f

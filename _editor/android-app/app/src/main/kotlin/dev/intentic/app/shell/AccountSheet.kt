@@ -15,7 +15,7 @@ class AccountSheet(activity: Activity, private val places: AccountPlaces) {
     private val sheet = Sheet(activity)
     private val ui = sheet.ui
     private var email: String? = null
-    private var drawn: Pair<String?, Int>? = null
+    private var drawn: Triple<String?, Int, Pair<PageShell.Start?, String?>>? = null
 
     init {
         places.observe(::fill)
@@ -37,7 +37,7 @@ class AccountSheet(activity: Activity, private val places: AccountPlaces) {
     }
 
     private fun fill() {
-        val next = email to places.deleted
+        val next = Triple(email, places.deleted, places.told)
         if (next == drawn) return
         drawn = next
         sheet.clear()

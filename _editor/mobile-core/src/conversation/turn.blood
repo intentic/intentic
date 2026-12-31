@@ -1,0 +1,88 @@
+/// What the run under way is at, for the line under the rows (the web's `ChatTurnStatus`): the rows alone say nothing before the
+/// first of them, between steps, or while a provider refuses.
+namespace mobile.conversation
+
+/// The refusal a run waits out.
+struct Refused {
+    /// The provider's HTTP status.
+    status: Option<f64>
+    attempt: f64
+    next: Option<mobile.wire.Millis>
+}
+
+/// What was heard of the run besides its rows.
+struct TurnHeard {
+    started_at: Option<mobile.wire.Millis> = .None
+    /// Nothing of it has left for its provider.
+    unsent: bool = false
+    refused: Option<Refused> = .None
+    /// Off its agent's card: the subagents it waits on, and whether a person ended it.
+    children: u32 = 0
+    ending: bool = false
+    /// What the app was last told ([[Conversation.turn_moved]]).
+    said: Option<mobile.bridge.TurnNow> = .None
+}
+
+/// Takes in what a frame of the run says besides its rows. Any frame ends a wait on the provider but the one that says it.
+pub fn Conversation.hears(mut c: Conversation, frame: mobile.wire.AttachFrame) {
+    c.turn.refused = .None
+    match frame {
+        .Attached { started_at, unsent, .. } => {
+            c.turn.started_at = .Some(started_at)
+            c.turn.unsent = unsent == .Some(true)
+        }
+        // An answer is proof its request left.
+        .Patch { patch, .. } => if patch is .Append { row } && row.view().role is .Assistant { c.turn.unsent = false }
+        .Fact { fact, .. } => match fact.view() {
+            .Sent => c.turn.unsent = false
+            .ProviderRetry { attempt, next_attempt_at, status, .. } => c.turn.refused = .Some(Refused { status, attempt, next: next_attempt_at })
+            _ => {}
+        }
+        _ => {}
+    }
+}
+
+fn Conversation.turn_of_card(mut c: Conversation, card: mobile.wire.AgentSummary) {
+    c.turn.children = if card.subagents is .Some(of) { of.running.to_u32() } else { 0 }
+    c.turn.ending = card.status is .Stopping | .Dismissing
+}
+
+/// What the run is at; none where none goes on, or where it waits on a person, whose card says so.
+pub fn Conversation.turn_now(c: Conversation) -> Option<mobile.bridge.TurnNow> {
+    if !c.live { return .None }
+    let .Some(run) = c.run else { return .None }
+    let end: u64 = std.num.min(run.start + run.rows, c.rows.len())
+    let asks: bool = false
+    for at in run.start..end { if c.rows[at].card() is .Some(kind) && c.rows[at].card_of(kind) is .Some(card) && card.status.is_pending() { asks = true } }
+    let phase: mobile.bridge.TurnPhase = if c.turn.ending {
+        .Stopping
+    } else if asks {
+        return .None
+    } else if c.turn.refused is .Some(_) {
+        .Retrying
+    } else if c.turn.unsent {
+        .Preparing
+    } else if c.turn.children > 0 {
+        .Children
+    } else if end > run.start && only_steps(c.rows[end - 1]) {
+        .Working
+    } else {
+        .Thinking
+    }
+    let now = mobile.bridge.TurnNow { phase, children: c.turn.children, attempt: 0 }
+    if c.turn.started_at is .Some(at) { now.started_at = .Some(at.at.to_f64()) }
+    if phase == .Retrying && c.turn.refused is .Some(refused) {
+        now.attempt = refused.attempt.to_u32()
+        if refused.status is .Some(status) { now.refused = .Some(status.to_u32()) }
+        if refused.next is .Some(next) { now.retry_at = .Some(next.at.to_f64()) }
+    }
+    .Some(now)
+}
+
+/// What the run is at, where that is news to the app; `again` tells it whatever it was told before.
+pub fn Conversation.turn_moved(mut c: Conversation, again: bool = false) -> Option<Option<mobile.bridge.TurnNow>> {
+    let now: Option<mobile.bridge.TurnNow> = c.turn_now()
+    if now == c.turn.said && !(again && now is .Some(_)) { return .None }
+    c.turn.said = now.clone()
+    .Some(now)
+}

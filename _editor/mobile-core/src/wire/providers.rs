@@ -42,7 +42,7 @@ pub struct RunnableProviders {
     pub agents: Vec<AcpAgent>,
     /// Model endpoints, ids already prefixed `endpoint/`.
     pub endpoints: Vec<EndpointProvider>,
-    /// The loops each provider can run on, by provider id, unread here. A daemon older than the field leaves it out.
+    /// The loops each provider can run on, by provider id, its default first. A daemon older than the field leaves it out.
     #[serde(default)]
     pub loops: BTreeMap<String, Vec<String>>,
 }
@@ -61,6 +61,9 @@ pub struct EndpointProvider {
     /// The native sign-in this endpoint is a vendor's API key beside (an Anthropic key beside `claude`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beside: Option<String>,
+    /// What it gives back, where that is known before its server answers (`text`, `decisions`, `image`…); absent is text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub produces: Option<Vec<String>>,
 }
 
 open_enum! {
@@ -102,6 +105,9 @@ pub struct Model {
     /// effort, which a picker lists in its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folded_into: Option<String>,
+    /// It thinks before it answers whatever a turn says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_thinks: Option<bool>,
 }
 
 open_enum! {
@@ -146,6 +152,9 @@ pub struct Account {
     /// Its credential can no longer be renewed: somebody has to sign in again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_reauth: Option<bool>,
+    /// Which of the provider's sign-ins it was made with, where it has several: one made for a loop of its own runs only that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
     /// The last reading of its plan limits; absent where the provider publishes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<AccountUsage>,

@@ -1,23 +1,26 @@
 package dev.intentic.app.conversation
 
 import dev.intentic.app.core.BoardCard
+import dev.intentic.app.core.CheckKind
+import dev.intentic.app.core.LoopChoice
 import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.SendOptions
+import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.core.StartBranch
 import dev.intentic.app.usage.Allowances
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** What a message carries beside its words, as the activity hands it to the core: Send, Steer, an edit or a fork. */
+/** What a message carries beside its words, as the activity hands it to the core: Send, an edit or a fork. */
 data class Composed(val text: String, val attachments: List<String>, val options: SendOptions) {
     /** It waits for a time or another agent's land rather than going now. */
     val booked: Boolean get() = options.sendAt != null || options.sendAfter != null
 }
 
 /** No choice made: each keeps what the conversation already runs with. */
-fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false)
+fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false, sendAtReopen = false)
 
 /** How the open sandbox answers for a conversation that gives no answer of its own: whether its finished work lands by itself. */
 data class Landing(val byDefault: Boolean)
@@ -39,12 +42,18 @@ data class Runs(
     val effort: String? = null,
     /** The account it goes on, by the provider that account is of. */
     val accounts: Map<String, String> = emptyMap(),
+    /** The account a person picked at [provider] for its next turn, where its card says so. */
+    val named: String? = null,
     /** The model of its last turn, which one under way finishes on. */
     val turn: String? = null,
+    /** The loop that runs it, and whether it thinks first and is served faster, once its session has said ([SessionFacts]). */
+    val loop: String? = null,
+    val thinking: Boolean? = null,
+    val fast: Boolean? = null,
 ) {
     companion object {
-        /** What [card] says; nothing for a new conversation, or one the board does not hold yet. */
-        fun of(card: BoardCard?): Runs {
+        /** What [card] and its session's [facts] say; nothing for a new conversation, or one the board does not hold yet. */
+        fun of(card: BoardCard?, facts: SessionFacts? = null): Runs {
             if (card == null) return Runs()
             val picked = card.picked
             val stays = picked == null || picked.provider == card.provider
@@ -57,11 +66,22 @@ data class Runs(
                     card.account?.let { account -> card.provider?.let { put(it, account) } }
                     picked?.account?.let { put(picked.provider, it) }
                 },
+                named = picked?.account,
                 turn = card.model,
+                loop = facts?.harness,
+                thinking = facts?.thinking,
+                fast = facts?.fast,
             )
         }
     }
 }
+
+/**
+ * A fresh session on the work of the agent [of], as the role that one acts as ([actsAs]): a [check] of it, or null for the
+ * reader's own ask. Its turn still going ([afterTurn]), the check starts once that ends.
+ */
+@Serializable
+data class Fresh(val of: String, val check: CheckKind? = null, val afterTurn: Boolean = false, val actsAs: String? = null)
 
 /**
  * The composer's choices for the next message. Unset, each keeps what the conversation runs with: the model, effort and
@@ -83,6 +103,13 @@ data class Picks(
     var lands: Boolean? = null,
     var fromBranch: StartBranch? = null,
     var fromCopy: String? = null,
+    /** What the session is for where it starts from an agent's copy; of any other agent than [fromCopy], nothing. */
+    var fresh: Fresh? = null,
+    /** The loop that runs it, one of its provider's ([ModelProvider.loops]). */
+    var loop: String? = null,
+    /** Whether the model thinks before it answers, and is served faster for a higher price. */
+    var thinking: Boolean? = null,
+    var fast: Boolean? = null,
 ) {
     /** These choices are [other]'s now, in the one [Picks] a composer and its sheets share. */
     fun become(other: Picks) {
@@ -97,14 +124,31 @@ data class Picks(
         lands = other.lands
         fromBranch = other.fromBranch
         fromCopy = other.fromCopy
+        fresh = other.fresh
+        loop = other.loop
+        thinking = other.thinking
+        fast = other.fast
+    }
+
+    /** These go on [offer] and its model [choice] now. What was picked for another provider is not carried over: whose account pays, and its loop. */
+    fun goOn(offer: ModelProvider, choice: ModelChoice?) {
+        auto = false
+        if (provider != offer.id) {
+            account = null
+            loop = null
+        }
+        provider = offer.id
+        model = choice?.id
+        val ladder = choice?.efforts?.takeIf { it.isNotEmpty() } ?: offer.ladder.orEmpty()
+        if (effort != null && effort !in ladder) effort = null
     }
 
     /**
-     * What the next new conversation starts with, this one's first message sent: the model and its effort, which the web
-     * remembers too. Which account pays, where it runs and starts, who it acts as, who reads it and how its work lands were
+     * What the next new conversation starts with, this one's first message sent: the model, its effort, loop and thinking,
+     * which the web remembers too. Fast speed costs more, so it is asked for each time. Which account pays, where it runs and starts, who it acts as, who reads it and how its work lands were
      * said of the one that was sent, and are at their defaults again.
      */
-    fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort)
+    fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort, loop = loop, thinking = thinking)
 
     /** Whether the work lands by itself in a sandbox that answers [landing]: the reader's own answer, else the sandbox's. */
     fun landsIn(landing: Landing): Boolean = lands ?: landing.byDefault
@@ -135,6 +179,86 @@ data class Picks(
      */
     fun paidBy(runs: Runs): String? = account ?: runs.accounts[goesOn(runs).first]
 
+    // How a conversation runs goes with it to another model of its provider, and not past that.
+    private fun stays(runs: Runs) = goesOn(runs).first == runs.provider
+
+    /** The loop the next message runs on: the one picked, else the conversation's own, else its provider's (`offeredLoops.ts`). */
+    fun loopOn(runs: Runs): LoopChoice? {
+        val loops = Catalog.provider(goesOn(runs).first)?.loops.orEmpty()
+        val wanted = loop ?: runs.loop.takeIf { stays(runs) }
+        return loops.firstOrNull { it.id == wanted } ?: loops.firstOrNull()
+    }
+
+    /**
+     * Whether the model thinks before it answers; null where that is no choice of it. At the top tier it always does: that
+     * and thinking are one choice, made by the one pressed last (`sendableThinking`).
+     */
+    fun thinks(runs: Runs, tier: String?): Boolean? {
+        val (on, model) = goesOn(runs)
+        if (Catalog.provider(on)?.models?.firstOrNull { it.id == model }?.thinking != true) return null
+        return tier == TOP_TIER || (thinking ?: runs.thinking.takeIf { stays(runs) } ?: true)
+    }
+
+    /** Whether it is served faster; null where the model is not, or its loop cannot ask (`fastAllowed`). */
+    fun hurries(runs: Runs): Boolean? {
+        val (on, model) = goesOn(runs)
+        if (Catalog.provider(on)?.models?.firstOrNull { it.id == model }?.fast != true || loopOn(runs)?.fast != true) return null
+        return fast ?: runs.fast.takeIf { stays(runs) } ?: false
+    }
+
+    /** The reader's answer to whether it thinks first, now at [tier]: off is not the top tier's to give. */
+    fun think(on: Boolean, tier: String?) {
+        thinking = on
+        if (!on && tier == TOP_TIER) effort = BELOW_TOP
+    }
+
+    /** The tier picked: the top one thinks, whatever was answered before. */
+    fun tier(level: String) {
+        effort = level
+        if (level == TOP_TIER && thinking == false) thinking = true
+    }
+
+    /**
+     * [options] with how the next message runs, at [tier], where that is anybody's say: a message that names a provider and
+     * no loop would go on that provider's own, and one that leaves out the switches runs with neither.
+     */
+    fun knobs(options: SendOptions, runs: Runs, tier: String?): SendOptions {
+        if (options.auto) return options
+        return options.copy(
+            harness = loop ?: runs.loop.takeIf { options.provider != null && stays(runs) },
+            thinking = thinks(runs, tier)?.takeIf { thinking != null || runs.thinking != null },
+            fast = hurries(runs)?.takeIf { fast != null || runs.fast != null },
+        )
+    }
+
+    /**
+     * What is picked here of who serves the conversation's next turn, whole, for the sandbox to keep ([Request.Pick]); null
+     * with none of it picked, or a conversation it does not hold yet. An account stands in it only where a person named one:
+     * a named one is tried even where its allowance reads spent.
+     */
+    fun told(runs: Runs): SendOptions? {
+        if (runs.provider == null || listOf(provider, model, effort, account, loop).all { it == null }) return null
+        val (on, model) = goesOn(runs)
+        val ladder = Catalog.model(on, model)?.efforts?.takeIf { it.isNotEmpty() } ?: Catalog.provider(on)?.ladder.orEmpty()
+        return SendOptions(
+            mentions = emptyList(), auto = false, sendAfterTurn = false, sendAtReopen = false,
+            provider = on,
+            harness = loopOn(runs)?.id ?: loop ?: runs.loop.takeIf { stays(runs) },
+            model = model,
+            effort = effortInForce(ladder, runs.effort, opening = false),
+            account = account ?: runs.named.takeIf { stays(runs) },
+        )
+    }
+
+    /** The sandbox took them ([told]): they are the conversation's own now, and none of its next message's. */
+    fun given() {
+        provider = null
+        model = null
+        effort = null
+        account = null
+        loop = null
+    }
+
     /** The choices as text, for a screen made again ([read]). */
     fun write(): String = Json.encodeToString(serializer(), this)
 
@@ -144,6 +268,8 @@ data class Picks(
      */
     fun options(mentions: List<String>, opening: Boolean): SendOptions {
         val auto = auto && opening
+        val copy = fromCopy.takeIf { opening && fromBranch == null }
+        val fresh = fresh?.takeIf { it.of == copy }
         return SendOptions(
             mentions = mentions,
             // A first message names the provider the composer shows; the daemon would take Claude for one naming none.
@@ -158,8 +284,11 @@ data class Picks(
             private = private.takeIf { opening },
             lands = lands.takeIf { opening },
             fromBranch = fromBranch.takeIf { opening },
-            fromCopy = fromCopy.takeIf { opening && fromBranch == null },
-            sendAfterTurn = false,
+            fromCopy = copy,
+            check = fresh?.check,
+            sendAfter = copy.takeIf { fresh?.afterTurn == true },
+            sendAfterTurn = fresh?.afterTurn == true,
+            sendAtReopen = false,
         )
     }
 
@@ -211,6 +340,10 @@ data class Picks(
 
         /** The tier a new conversation runs at until one is picked: the web's (`DEFAULT_EFFORT`, pickerRunSettings.ts). */
         const val STARTING_EFFORT = "xhigh"
+
+        /** The tier that only runs thinking, and the one switching that off leaves (`effortWithoutThinking`). */
+        private const val TOP_TIER = "max"
+        private const val BELOW_TOP = "high"
 
         /** The built-in role that reaches none of the signed-in accounts. */
         const val NO_ACCOUNTS = "no-accounts"
@@ -296,6 +429,16 @@ object Catalog {
 
     fun model(provider: String?, model: String?): ModelChoice? =
         model?.let { id -> (providerOf(id, provider))?.models?.firstOrNull { it.id == id } }
+
+    /**
+     * The model of [offer] whose id [words] are, which its list does not have (the web's `customEntryFor`): nothing is known
+     * of it but its name. Only words joined by hyphens are an id; plain ones are a search.
+     */
+    fun typed(offer: ModelProvider, words: String): ModelChoice? =
+        words.takeIf { MODEL_ID.matches(it) && offer.models.none { known -> known.id == it } }
+            ?.let { ModelChoice(id = it, label = it, family = it, version = "", older = false, reasoning = false, fast = false, efforts = emptyList(), thinking = false) }
+
+    private val MODEL_ID = Regex("[\\w.]+(-[\\w.]+)+")
 
     /** What a model is called on screen: its catalog label in its short form, else its id. */
     fun label(provider: String?, model: String?): String? = model?.let { model(provider, it)?.label?.let(::short) ?: it }

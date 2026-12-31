@@ -3,10 +3,10 @@ package dev.intentic.app.board
 /**
  * How the filter reads a query, by the web's one rule (`matchOf` and `termHits`, sandbox-contract `agent-search.ts`):
  * its words together, any gap between them ("sign in" finds "sign-in"), or each of them where a word starts; two letters
- * alone find the words they open. Capitals never count, and neither does a space at either end, which a phone's keyboard
- * leaves after every word it finishes.
+ * alone find the words they open. Capitals count only when [matchCase] says so, and a space at either end never does, which a
+ * phone's keyboard leaves after every word it finishes.
  */
-class SearchWords(query: String) {
+class SearchWords(query: String, private val matchCase: Boolean = false) {
     private val typed = query.trim().split(SPACES).filter(String::isNotEmpty)
     private val together: Regex?
     private val apart: List<Regex>
@@ -33,6 +33,8 @@ class SearchWords(query: String) {
         return marks
     }
 
+    private fun pattern(text: String) = if (matchCase) Regex(text) else Regex(text, RegexOption.IGNORE_CASE)
+
     private companion object {
         // What words are made of; everything else is a gap between them.
         const val CLASS = "\\p{L}\\p{N}\\p{M}"
@@ -42,7 +44,5 @@ class SearchWords(query: String) {
         val SPACES = Regex("\\s+")
         // Two letters of a script that sets its words apart; two of Chinese or Japanese are a word, wherever they stand.
         val TWO_LETTERS = Regex("[\\p{script=Latin}\\p{script=Cyrillic}\\p{script=Greek}\\p{N}]{2}")
-
-        fun pattern(text: String) = Regex(text, RegexOption.IGNORE_CASE)
     }
 }

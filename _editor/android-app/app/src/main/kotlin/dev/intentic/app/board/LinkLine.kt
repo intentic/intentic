@@ -2,6 +2,7 @@ package dev.intentic.app.board
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import dev.intentic.app.R
 import dev.intentic.app.core.LinkState
 
@@ -34,20 +35,32 @@ internal fun offline(context: Context): Boolean =
  * that fell stays Reconnecting until it is up, or until the sandbox asks for something ([bannerOf]), which is no wait.
  * While the phone is [offline] it is that which is said instead, asked at each try.
  */
-class LinkLine(private val offline: () -> Boolean) {
+class LinkLine(private val clock: () -> Long = SystemClock::elapsedRealtime, private val offline: () -> Boolean) {
     private var sandbox: String? = null
     private var fell = false
+    private var since: Long? = null
+
+    /** How long a link that fell has been tried for in sight of its reader; null while there is none, or the phone itself has no network. */
+    val silence: Long? get() = since?.let { clock() - it }
+
+    /** Back in sight: what passed unseen was no wait of anybody's (the web's `useVisibleOutage`). */
+    fun seen() {
+        since = since?.let { clock() }
+    }
 
     fun next(sandbox: String?, link: LinkState?): LinkWord? {
         if (sandbox != this.sandbox) {
             this.sandbox = sandbox
             fell = false
+            since = null
         }
         if (link is LinkState.Reconnecting) fell = true else if (link != LinkState.Connecting) fell = false
-        return when (link) {
+        val word = when (link) {
             LinkState.Connecting, is LinkState.Reconnecting -> if (offline()) LinkWord.OFFLINE else if (fell) LinkWord.RECONNECTING else LinkWord.CONNECTING
             LinkState.Waking -> LinkWord.WAKING
             else -> null
         }
+        since = if (word == LinkWord.RECONNECTING) since ?: clock() else null
+        return word
     }
 }

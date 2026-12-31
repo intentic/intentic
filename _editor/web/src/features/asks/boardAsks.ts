@@ -1,8 +1,10 @@
 import type { Ask } from "@intentic/extension-api";
 import type { PendingWorkspaceExtension } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { AccessRequest } from "@intentic/sandbox-contract/schemas/members";
+import { page, type PageLink } from "@intentic/sandbox-contract/app-routes";
 import { type IconName, isIconName } from "@intentic/ui/icons";
 import { holdsTerm } from "../../models/fleet/board/holdsTerm";
+import { accessReviewLink } from "../../models/sandbox/sandboxNav";
 import type { RegisteredAskSource } from "./askSources";
 
 /* WHAT WAITS ON A PERSON AND IS NO CHAT'S, as cards of the board's Attention lane: something an extension prepared and may
@@ -68,12 +70,29 @@ export const extensionAsk = (entry: RegisteredAskSource, ask: Ask): BoardAsk => 
     broken: ask.broken === true,
 });
 
+/** The page a person's request or an extension's powers are answered on; none for an extension's own ask, read on its card. */
+export const askLink = (ask: BoardAsk): PageLink | undefined => {
+    switch (ask.source) {
+        case `access`:
+            return accessReviewLink(ask.request.email, ask.request.want);
+        case `install`:
+            return page.sandboxSettings(`extensions`, { query: { ext: ask.extension.id } });
+        case `extension`:
+            return undefined;
+    }
+};
+
 /** What broke first, since it already tried and stopped, then what waited longest; one that never said when goes last. */
 export const askOrder = (asks: readonly BoardAsk[]): readonly BoardAsk[] =>
     asks.toSorted(
         (left, right) =>
             Number(right.broken === true) - Number(left.broken === true) || (left.since ?? Number.MAX_SAFE_INTEGER) - (right.since ?? Number.MAX_SAFE_INTEGER),
     );
+
+const AT_REST = 3;
+/** How many of the asks stand at rest, the others behind a press. One over the few stands too: a press to see one card is
+ *  longer than the card. */
+export const asksAtRest = (count: number): number => (count > AT_REST + 1 ? AT_REST : count);
 
 /** Whether an ask answers the board's search, by what its card shows and what it opens to. */
 export const askMatches = (ask: BoardAsk, needle: string, matchCase: boolean): boolean =>

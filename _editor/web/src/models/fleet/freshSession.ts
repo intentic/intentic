@@ -34,6 +34,9 @@ export const freshDraft = (kind: FreshKind, commands: readonly AgentCommand[]): 
     return kind === `test` ? t(`agents.freshSession.testInWords`) : ``;
 };
 
+/** The ask `kind` opens with for an app with a composer of its own, in what this page already knows of the provider's commands. */
+export const freshAsk = (origin: Pick<FleetAgent, "provider">, kind: FreshKind): string => freshDraft(kind, providerCommands.value[origin.provider] ?? []);
+
 // The list the composer's `/` popover reads (useChat-view's availableCommands): the conversation's own, else its
 // provider's, fetched first where nothing is known yet.
 const commandsOf = async (conversation: Conversation): Promise<readonly AgentCommand[]> => {
@@ -79,7 +82,7 @@ export const canScheduleFresh = (
     (turnWorking(agent) || agent.status === `awaiting`);
 
 /** Whether a fresh session of `kind` on this card's work is booked for its turn's end rather than started now. */
-const freshAfterTurn = (agent: Parameters<typeof canScheduleFresh>[0] & Parameters<typeof canStartFresh>[0], kind: FreshKind): boolean =>
+export const freshAfterTurn = (agent: Parameters<typeof canScheduleFresh>[0] & Parameters<typeof canStartFresh>[0], kind: FreshKind): boolean =>
     !canStartFresh(agent, kind) && canScheduleFresh(agent, kind);
 
 /** Every kind a fresh session on this card's work could be, now or after its turn, in the strip's own order. */

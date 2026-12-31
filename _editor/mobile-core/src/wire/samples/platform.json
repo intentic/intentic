@@ -259,6 +259,29 @@
             }
         }
     },
+    "me.preferences:output": {
+        "a look, and the sandboxes last used": {
+            "values": {
+                "ui-look": "sanctum",
+                "ui-recent-sandboxes": "sbx_2.sbx_1"
+            }
+        }
+    },
+    "me.setPreferences:input": {
+        "the sandbox in use now": {
+            "values": {
+                "ui-recent-sandboxes": "sbx_1.sbx_2"
+            }
+        }
+    },
+    "me.setPreferences:output": {
+        "the whole set after it": {
+            "values": {
+                "ui-look": "sanctum",
+                "ui-recent-sandboxes": "sbx_1.sbx_2"
+            }
+        }
+    },
     "me.reportMessage:input": {
         "an agent's message": {
             "reason": "dangerous",

@@ -13,9 +13,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import dev.intentic.app.R
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
@@ -43,7 +45,10 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
     private var filler: (PickSheet) -> Unit = {}
 
     /** What the search field holds, lowercased and trimmed; empty without one. */
-    val query: String get() = search?.text?.toString()?.trim()?.lowercase().orEmpty()
+    val query: String get() = typed.lowercase()
+
+    /** What is in the search box as it was typed. */
+    val typed: String get() = search?.text?.toString()?.trim().orEmpty()
 
     /** A search field under the title, which redraws the rows as it changes. */
     fun searchable(hint: CharSequence): PickSheet {
@@ -222,6 +227,34 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         row.isSelected = checked
         list.addView(row)
         return row
+    }
+
+    /** A setting that is on or off: its press turns it over in place, handing [turned] the answer ([Sheet.toggle]). */
+    fun toggle(label: CharSequence, on: Boolean, turned: (Boolean) -> Unit) {
+        val mark = SwitchMark(ui, on)
+        val row = row(label, end = mark) {
+            mark.on = !mark.on
+            turned(mark.on)
+        }
+        ViewCompat.setAccessibilityDelegate(row, object : AccessibilityDelegateCompat() {
+            // isChecked's replacement, setChecked(int), is API 36.
+            @Suppress("DEPRECATION")
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.isCheckable = true
+                info.isChecked = mark.on
+            }
+        })
+    }
+
+    /** A setting with more than two answers: the one it has at its end, and a press that opens them ([Sheet.value]). */
+    fun value(label: CharSequence, value: CharSequence, onClick: () -> Unit) {
+        val says = ui.text(value, Ui.Type.META, R.color.muted).apply {
+            compoundDrawablePadding = ui.dp(4)
+            setCompoundDrawablesRelative(null, null, ui.icon(R.drawable.ic_chevron_right, R.color.subtle).apply { setBounds(0, 0, ui.dp(16), ui.dp(16)) }, null)
+        }
+        row(label, end = says, said = value, onClick = onClick)
     }
 
     /** A hairline between two kinds of row. */

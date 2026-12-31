@@ -314,6 +314,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
      */
     fun open(ask: Ask = Ask(), animate: Boolean = true) {
         ask.fork?.let { fork(it, ask.words) }
+        if (ask.apart) alone()
         if (ask.shared) shared = true
         if (!showing) {
             showing = true
@@ -357,6 +358,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         // One with something written stays as it is, to come back to. With nothing written there is only the fork itself to
         // lose, and the next New agent is nobody's fork.
         if (fork != null && composer.blank) forkOver(keep = false)
+        if (composer.blank) composer.freshOver()
         host.drafted(composer.unsent)
         card.animate().cancel()
         val seed = host.seed()
@@ -408,6 +410,12 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
                 else -> composer.done(taken)
             }
         }
+    }
+
+    // What was being written here is a draft of its own from now on.
+    private fun alone() {
+        if (fork != null) forkOver(keep = true)
+        if (!composer.blank) composer.park { failed -> if (failed == null) host.say(activity.getString(R.string.chat_drafts_kept)) }
     }
 
     // Kept, not sent: the sheet closes into the board's drafts, where the card with its words is, and says so.

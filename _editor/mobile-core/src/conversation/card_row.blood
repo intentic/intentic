@@ -23,14 +23,17 @@ priv fn as_row(kind: mobile.wire.CardKind, card: mobile.wire.Card) -> mobile.bri
             .TerminalHelp => .TerminalHelp,
             .CapabilityOffer => .CapabilityOffer,
             .PaymentOffer => .PaymentOffer,
+            .CardOffer => .CardOffer,
             .CredentialOffer => .CredentialOffer,
             .PageAsk => .PageAsk,
+            .Other => .Other,
         }
         request_id: card.request_id.clone()
         pending: card.status.is_pending()
         questions
         always_label: owned(card.text("alwaysLabel"))
         page_id: if page is .Some(shown) { owned(mobile.wire.text_in(shown, "id")) } else { .None }
+        setup: if card.status is .Connecting && card.payload.get_view("outcome") is .None { .Some(setup_at(card)) } else { .None }
     }
 }
 
@@ -46,6 +49,7 @@ priv fn question_of(asked: std.json.Value) -> mobile.bridge.CardQuestion {
             description: owned(mobile.wire.text_in(option, "description"))
             shown: .Some((marked ?? label).to_owned())
             recommended: .Some(marked is .Some(_))
+            preview: owned(mobile.wire.text_in(option, "preview"))
         })
     }
     mobile.bridge.CardQuestion {

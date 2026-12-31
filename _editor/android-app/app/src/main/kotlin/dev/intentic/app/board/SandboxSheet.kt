@@ -19,6 +19,8 @@ import dev.intentic.app.R
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.shell.PageShell
+import dev.intentic.app.shell.PageShells
 import dev.intentic.app.shell.SandboxPin
 import dev.intentic.app.shell.countBadge
 import dev.intentic.app.shell.sandboxLogo
@@ -30,8 +32,10 @@ import dev.intentic.app.ui.Ui
  * draw them. A tile is the sandbox's logo over its name, what waits there for the reader in the logo's upper right, and
  * whether it is awake in its lower right (the web's `SandboxPresenceDot.vue`): green awake, green pulsing while its agents
  * work, grey while it starts, red while it does not answer, nothing while it sleeps. One that cannot be reached now is
- * faded. The open one stands on a raised plate. A setup left unfinished is faded with its name in the warning's ink and
- * opens Home, which finishes it. Add, at the top where a shell has it ([adds]), is the web's own Add sandbox dialog. Where each one runs is not here:
+ * faded: red where it should be up, and with no dot where it sleeps on a computer that is off, which only the page can
+ * tell from one that a press wakes ([PageShells]). The open one stands on a raised plate. A setup left unfinished is faded with its name in the warning's ink and
+ * opens Home, which finishes it. At the top, where a shell has them ([adds]): the way to Home itself, and Add, the web's
+ * own Add sandbox dialog. Where each one runs is not here:
  * More says it for the open one. The shell keeps one and [prepare]s it while the app is idle; a showing with nothing
  * changed builds no tile.
  */
@@ -64,18 +68,19 @@ class SandboxSheet(
 
     private fun fill(snapshot: Snapshot) {
         val offline = offline(activity)
+        val page = PageShells.now
         val tiles = snapshot.sandboxes.map { sandbox ->
             val open = sandbox.id == snapshot.open
             val waits = snapshot.waiting.firstOrNull { it.sandbox == sandbox.id }
             val working = if (open) snapshot.board.orEmpty().count { it.working } else waits?.working?.toInt() ?: 0
-            Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working, offline), working)
+            Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working, offline, page), working)
         }
         val supported = SandboxPin.supported(activity)
         if (tiles == drawn && canPin == supported) return
         canPin = supported
         drawn = tiles
         sheet.clear()
-        sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), if (adds) addButton() else null)
+        sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), if (adds) ui.row(homeButton(), addButton()) else null)
         val grid = ui.column().apply { setPadding(ui.dp(GUTTER), ui.dp(4), ui.dp(GUTTER), 0) }
         for (line in tiles.chunked(COLUMNS)) {
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -86,6 +91,19 @@ class SandboxSheet(
             grid.addView(row)
         }
         sheet.body.addView(grid)
+    }
+
+    // Out to the web's view of them all, from the head of the list it zooms out of (`MobileMenu.vue`).
+    private fun homeButton(): View {
+        val label = activity.getString(R.string.home_open)
+        return ui.iconButton(R.drawable.glyph_th_large, label) {
+            sheet.dismiss()
+            place(HOME, label)
+        }.apply {
+            setImageDrawable(ui.icon(R.drawable.glyph_th_large, R.color.muted).apply { setBounds(0, 0, ui.dp(18), ui.dp(18)) })
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(ui.dp(15), ui.dp(15), ui.dp(15), ui.dp(15))
+        }
     }
 
     // The mock's `boring sm` Add: the boring plate 28 tall inside a finger's 48, its plus before its word.
@@ -105,7 +123,7 @@ class SandboxSheet(
 
     private fun tile(tile: Tile): View {
         val sandbox = tile.sandbox
-        val faded = sandbox.unfinished || tile.presence == Presence.FAULT
+        val faded = sandbox.unfinished || tile.presence == Presence.FAULT || tile.presence == Presence.AWAY
         val logo = sandboxLogo(ui, sandbox.name, sandbox.logo, LOGO).apply {
             alpha = if (faded) FADED else 1f
             layoutParams = FrameLayout.LayoutParams(ui.dp(LOGO), ui.dp(LOGO), Gravity.CENTER)
@@ -120,7 +138,7 @@ class SandboxSheet(
                     FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(18), Gravity.TOP or Gravity.END),
                 )
             }
-            if (tile.presence != Presence.NONE) {
+            if (tile.presence != Presence.NONE && tile.presence != Presence.AWAY) {
                 addView(PresenceDot(ui, tile.presence), FrameLayout.LayoutParams(ui.dp(DOT), ui.dp(DOT), Gravity.BOTTOM or Gravity.END))
             }
             layoutParams = LinearLayout.LayoutParams(ui.dp(LOGO + 2 * CORNER), ui.dp(LOGO + 2 * CORNER)).apply { gravity = Gravity.CENTER_HORIZONTAL }
@@ -174,11 +192,12 @@ class SandboxSheet(
             Presence.AWAKE -> activity.getString(R.string.sandbox_sandbox_switcher_awake)
             Presence.STARTING -> activity.getString(R.string.sandbox_sandbox_switcher_starting)
             Presence.FAULT -> activity.getString(R.string.sandbox_sandbox_switcher_not_answering)
+            Presence.AWAY -> activity.getString(R.string.sandbox_sandbox_switcher_asleep_computer_off)
             Presence.NONE -> activity.getString(R.string.sandbox_sandbox_switcher_asleep_short).takeIf { tile.sandbox.asleep }
         }
 
     /** Whether a sandbox is awake, as its tile's dot says it (the web's `sandboxPresence.ts`). */
-    enum class Presence { WORKING, AWAKE, STARTING, FAULT, NONE }
+    enum class Presence { WORKING, AWAKE, STARTING, FAULT, AWAY, NONE }
 
     /** The dot in a tile's lower right, ringed in the sheet's ground; pulsing while agents work, unless motion is off. */
     @SuppressLint("ViewConstructor")
@@ -237,9 +256,10 @@ class SandboxSheet(
         /**
          * A sandbox's presence. The open one says it by its link (and by its own board for its agents at work); the
          * others by the last read of what waits there, which leaves out one that sleeps or did not answer. A lost link is
-         * no fault of the sandbox's while the phone is [offline].
+         * no fault of the sandbox's while the phone is [offline]. Of the others only the [page] says which sleep on the
+         * reader's own computers, so without its word one that did not answer is not called broken.
          */
-        fun presenceOf(sandbox: SandboxRow, open: Boolean, snapshot: Snapshot, working: Int, offline: Boolean): Presence {
+        fun presenceOf(sandbox: SandboxRow, open: Boolean, snapshot: Snapshot, working: Int, offline: Boolean, page: PageShell?): Presence {
             if (sandbox.unfinished) return Presence.NONE
             when (sandbox.hostedState) {
                 "down" -> return Presence.FAULT
@@ -253,10 +273,12 @@ class SandboxSheet(
                     else -> Presence.NONE
                 }
             }
-            if (sandbox.asleep) return Presence.NONE
+            if (page != null && sandbox.id in page.away) return Presence.AWAY
+            if (sandbox.asleep || page != null && sandbox.id in page.asleep) return Presence.NONE
             val read = snapshot.waiting.firstOrNull { it.sandbox == sandbox.id } ?: return Presence.NONE
             return when {
-                read.asleep || read.working == null -> Presence.NONE
+                read.asleep -> if (page != null && !offline) Presence.FAULT else Presence.NONE
+                read.working == null -> Presence.NONE
                 working > 0 -> Presence.WORKING
                 else -> Presence.AWAKE
             }
@@ -272,6 +294,8 @@ class SandboxSheet(
             }
         }
 
+        private const val HOME = "/home"
+
         /** Home with its Add sandbox dialog open, or finishing the one named after it (the web's `finishOnHome.ts`). */
         private const val ADD = "/home?add=sandbox"
 
@@ -279,5 +303,8 @@ class SandboxSheet(
 
         /** The web's `tierAtLeast`. */
         fun atLeast(tier: String?, floor: String): Boolean = tier != null && TIERS.indexOf(tier) >= TIERS.indexOf(floor)
+
+        /** The web's `canDrive`: who may give an agent work, a guest with work of their own among them. */
+        fun drives(tier: String?): Boolean = tier == "guest" || atLeast(tier, "collaborator")
     }
 }

@@ -8,6 +8,7 @@ import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventDraftsInner
 import dev.intentic.app.core.EventUsageInner
+import dev.intentic.app.core.LoopChoice
 import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.PlanLimit
@@ -28,7 +29,7 @@ object PreviewModels {
     private val LADDER = listOf("low", "medium", "high", "xhigh")
 
     private fun model(id: String, label: String, family: String, version: String, description: String? = null, older: Boolean = false, fast: Boolean = false, efforts: List<String> = emptyList()) =
-        ModelChoice(id = id, label = label, family = family, version = version, older = older, description = description, reasoning = true, fast = fast, efforts = efforts)
+        ModelChoice(id = id, label = label, family = family, version = version, older = older, description = description, reasoning = true, fast = fast, efforts = efforts, thinking = id.startsWith("claude-haiku") || older)
 
     private val claude = listOf(
         model("claude-opus-5-6", "Opus 5.6", "claude-opus", "5.6", "Hard problems, long tasks"),
@@ -50,7 +51,7 @@ object PreviewModels {
                 AccountChoice("work", "work@acme.example", "work@acme.example", used = 1.0, needsSignIn = false),
                 AccountChoice("lab", "lab@acme.example", "lab@acme.example", needsSignIn = true),
             ),
-            mark = "claude", ladder = CLAUDE_LADDER,
+            mark = "claude", ladder = CLAUDE_LADDER, loops = listOf(LoopChoice("native", "Claude Code", fast = true)),
         ),
         ModelProvider(
             id = "codex", label = "Codex", runnable = true, defaultModel = "gpt-6-codex",
@@ -60,6 +61,7 @@ object PreviewModels {
                 model("gpt-5.5-codex", "GPT-5.5 Codex", "gpt-codex", "5.5", older = true),
             ),
             accounts = emptyList(), mark = "codex", ladder = LADDER,
+            loops = listOf(LoopChoice("native", "Codex", fast = true), LoopChoice("claude-code", "Claude Code", fast = false), LoopChoice("opencode", "OpenCode", fast = false)),
         ),
         ModelProvider(
             id = "gemini", label = "Google", runnable = true, defaultModel = "gemini-3.5-pro",
@@ -68,15 +70,15 @@ object PreviewModels {
                 model("gemini-3.5-flash", "Gemini 3.5 Flash", "gemini-flash", "3.5", fast = true),
                 model("claude-opus-4-6", "Claude Opus 4.6", "claude-opus", "4.6"),
             ),
-            accounts = emptyList(), mark = "gemini", ladder = LADDER,
+            accounts = emptyList(), mark = "gemini", ladder = LADDER, loops = emptyList(),
         ),
         ModelProvider(
             id = "kimi", label = "Kimi Code", runnable = true, defaultModel = "kimi-k3",
-            models = listOf(model("kimi-k3", "Kimi K3", "kimi-k", "3")), accounts = emptyList(), mark = "kimi", ladder = LADDER,
+            models = listOf(model("kimi-k3", "Kimi K3", "kimi-k", "3")), accounts = emptyList(), mark = "kimi", ladder = LADDER, loops = emptyList(),
         ),
         ModelProvider(
             id = "endpoint/anthropic", label = "Anthropic", runnable = true, defaultModel = "claude-sonnet-5-6", models = claude,
-            accounts = emptyList(), mark = "claude", ladder = CLAUDE_LADDER, beside = "claude",
+            accounts = emptyList(), mark = "claude", ladder = CLAUDE_LADDER, beside = "claude", loops = emptyList(),
         ),
     )
 

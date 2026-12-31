@@ -44,7 +44,7 @@ priv fn answer(id: str, move pick: Option<mobile.bridge.LeftPick>, words: str) -
 
 priv fn answered_as(answers: [mobile.bridge.LeftAnswer]) -> Answered fails { jsonx.Bad } {
     let left = left_over(asked()?, [], true)
-    if left is .Some(left) && answered("a", left, answers, .En) is .Some(said) { return said }
+    if left is .Some(left) && answered("a", left, answers, .None, .En) is .Some(said) { return said }
     Answered { message: .Some("nothing"), set_aside: mobile.wire.AgentSetAsideLeftOpen { id: "", items: [], answers: std.BTreeMap.new() } }
 }
 
@@ -71,25 +71,38 @@ test "an answer nothing follows from sends no message, unless it says more" {
         item("docs", "Write the docs", "work", "")
     ])?, [], true)
     let .Some(left) = left else { assert false }
-    let .Some(settled) = answered("a", left, [answer("bell", .Some(.Done), ""), answer("cache", .Some(.No), ""), answer("docs", .Some(.Skip), "")], .En) else { assert false }
+    let .Some(settled) = answered("a", left, [answer("bell", .Some(.Done), ""), answer("cache", .Some(.No), ""), answer("docs", .Some(.Skip), "")], .None, .En) else { assert false }
     assert settled.message is .None
     assert settled.set_aside.items == ["bell", "cache", "docs"]
     // The step the agent goes on from, a yes, and words beside the press are all for the agent.
     for said in [answer("phone", .Some(.Done), ""), answer("cache", .Some(.Yes), ""), answer("bell", .Some(.Done), "Is it on?")] {
-        let .Some(sent) = answered("a", left, [said.clone()], .En) else { assert false }
+        let .Some(sent) = answered("a", left, [said.clone()], .None, .En) else { assert false }
         assert sent.message is .Some(_)
     }
 }
 
 test "an answer to nothing that is left is none" {
     let .Some(left) = left_over(asked()?, [], true) else { assert false }
-    assert answered("a", left, [answer("gone", .Some(.Yes), "")], .En) is .None
-    assert answered("a", left, [answer("merge", .None, "  ")], .En) is .None
+    assert answered("a", left, [answer("gone", .Some(.Yes), "")], .None, .En) is .None
+    assert answered("a", left, [answer("merge", .None, "  ")], .None, .En) is .None
+}
+
+test "words of the reader's own go after the answers already given" {
+    let .Some(left) = left_over(asked()?, [], true) else { assert false }
+    // What has no answer yet goes unnamed: the words may be it.
+    let .Some(both) = answered("a", left, [answer("merge", .Some(.Yes), ""), answer("docs", .Some(.Do), "")], .Some("But keep the old logo."), .En) else { assert false }
+    assert both.message == .Some("Merge it now?\n→ Yes.\n\nDo this too:\n- Write the docs\n\nBut keep the old logo.")
+    // Files alone go under the answers with no words.
+    let .Some(files) = answered("a", left, [answer("merge", .Some(.Yes), "")], .Some(""), .En) else { assert false }
+    assert files.message == .Some("Merge it now?\n→ Yes.")
+    // What is only turned down is still left unsaid.
+    let .Some(skipped) = answered("a", left, [answer("merge", .Some(.Skip), "")], .Some("Later."), .En) else { assert false }
+    assert skipped.message == .Some("Later.")
 }
 
 test "the answers are in the reader's language" {
     let .Some(left) = left_over(card("idle", [item("m", "Scalić teraz?", "owner", "yes-no")])?, [], true) else { assert false }
-    let .Some(said) = answered("a", left, [answer("m", .Some(.Yes), "")], .Pl) else { assert false }
+    let .Some(said) = answered("a", left, [answer("m", .Some(.Yes), "")], .None, .Pl) else { assert false }
     assert said.message == .Some("Scalić teraz?\n→ Tak.")
 }
 
@@ -130,6 +143,6 @@ test "what is stored before the answers go" {
     assert secrets_in(left, none).is_empty()
     // The message carries what names it, after the person's own words.
     let sent: [mobile.bridge.LeftAnswer; 2] = [with_reference(answers[0], "<A>"), with_reference(answers[1], "<B>")]
-    let .Some(said) = answered("a", left, sent, .En) else { assert false }
+    let .Some(said) = answered("a", left, sent, .None, .En) else { assert false }
     assert said.message == .Some("Give the database password\n→ <A>\n\nDo this too:\n- Rotate the key → In staging: <B>")
 }

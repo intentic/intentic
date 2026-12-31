@@ -130,6 +130,7 @@ const callerCard = async (
  * no in this response (a failure here declines); every other event is acknowledged once handled. */
 const cardWebhook = (app: Hono<Env>, deps: { readonly config: Config; readonly kitOf: (c: Context<Env>) => CardKit; readonly now: () => Date }): void => {
     const { config, kitOf, now } = deps;
+    // allow(route-literal): the platform's own door, which Stripe calls; no page of the editor's.
     app.post(`/cards/webhook`, async (c) => {
         if (!issuingAvailable(config)) {
             return c.json({ error: `Issuing cards are not offered on this platform` }, 404);

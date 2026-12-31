@@ -5,6 +5,7 @@
 use super::endpoint::Endpoint;
 use super::lanes::Lane;
 use super::lenient::{Millis, Secs, Seq, True, open_enum};
+use super::seal::SealView;
 use serde::{Deserialize, Serialize};
 
 /// The live fleet, archived conversations left out: [`AgentsList`].
@@ -36,6 +37,9 @@ pub struct AgentSummary {
     /// One word for the kind of work (fix, audit), which tints a card; never part of its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_action: Option<String>,
+    /// The title as a list draws it: its subject, and what about it. Absent for one a person wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_short: Option<TitleShort>,
     pub status: AgentStatus,
     /// The sentence the last turn died on, and its error frame's code (`rate_limit`, `sandbox-memory-low`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,6 +66,11 @@ pub struct AgentSummary {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Whether that turn was to think before it answered, and to be served faster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     /// What a person picked for its next turn, on any device, until that turn begins: over what the fields above say
@@ -80,9 +89,12 @@ pub struct AgentSummary {
     /// Who asked for the first turn: an email, `token:<label>`, or `agent:<id>` for a child (see `parent` in `lanes.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<String>,
-    /// Set for a session opened on another conversation's finished work; only its presence is read (`lanes::fold`).
+    /// Set for a session opened on another conversation's finished work; its `of` names that one, its `kind` what for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh: Option<serde_json::Value>,
+    /// The conversation it was cut from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<ForkedFrom>,
     /// The member answerable for it now; absent until somebody claims it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<SessionOwner>,
@@ -92,6 +104,12 @@ pub struct AgentSummary {
     pub context_tokens: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<f64>,
+    /// Whether its next message is cheaper in a fresh session of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh_pays: Option<FreshPays>,
+    /// The clock of the cache its next message would read back; absent where nobody knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache: Option<PromptCache>,
     /// The last tool it reached for and the item it is on, while a turn runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<AgentActivity>,
@@ -192,6 +210,9 @@ pub struct AgentSummary {
     /// The daemon's reading of what a person's Continue does now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub press: Option<AgentPress>,
+    /// The presses its chat takes now, each under the id a press names; absent from a sandbox older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatState>,
     /// How many turns in a row ended on the same failure before the model answered; absent below two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_repeats: Option<u32>,
@@ -199,6 +220,56 @@ pub struct AgentSummary {
     /// (`client/left.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_open: Option<LeftOpen>,
+    /// The extension whose backend opened it, and the job it named: every run of one job rides one card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension: Option<OpeningExtension>,
+    /// Set while the workspace no longer holds all it landed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed_presence: Option<LandedPresence>,
+    /// What of it reaches the reader, in a sandbox several people share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hears: Option<CardHears>,
+    /// Set on a private conversation, as this reader is shown it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal: Option<SealView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TitleShort {
+    pub subject: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// The daemon's word on what of a card is the reader's (`CardHearsSchema`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CardHears {
+    /// What it asks waits on them.
+    pub asks: bool,
+}
+
+/// Who opened a conversation where no person did (`OpeningExtensionSchema`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpeningExtension {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+}
+
+/// How much of what it landed the workspace still holds, in paths.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LandedPresence {
+    pub landed: f64,
+    pub present: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_by: Option<RemovedBy>,
+}
+
+/// Who took the rest out: `agent`, or a person throwing it away.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemovedBy {
+    pub kind: String,
 }
 
 /// What a turn said it left undone (`LeftOpenSchema`), read by the daemon off its closing words.
@@ -349,6 +420,20 @@ pub enum AgentPress {
     Other,
 }
 
+/// What its chat shows and takes (`ChatStateSchema`), the part a phone's presses name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatState {
+    pub situation: String,
+    pub offers: Vec<ChatOffer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatOffer {
+    /// `stop`, `answer` or `continue`.
+    pub kind: String,
+    pub id: String,
+}
+
 /// How the last turn ended (`TurnEndingSchema`), the part a phone says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -432,6 +517,15 @@ pub struct AgentAttention {
     pub left_open: Option<bool>,
 }
 
+/// `ForkedFromSchema`: what it was cut from, after how many messages; `files` is `then` (as they were there) or `now`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkedFrom {
+    pub conversation_id: String,
+    pub index: f64,
+    pub files: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentOrigin {
@@ -443,6 +537,29 @@ pub struct AgentOrigin {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
+}
+
+/// When a fresh session pays (`FreshPaysSchema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FreshPays {
+    Now,
+    /// Only once its cache is gone.
+    Cold,
+    /// A value this build does not know, kept as it was sent.
+    #[serde(untagged)]
+    Other(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptCache {
+    /// When its last request touched it, and how long it lives from then, in milliseconds.
+    pub at: Millis,
+    pub ttl_ms: i64,
+    /// The next message goes to another account or model than the last, which has a cache of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<True>,
 }
 
 /// What a person picked for a conversation's next turn (`AgentPickSchema`). What it leaves out stays the conversation's
@@ -513,6 +630,9 @@ pub enum AgentNext {
         at: Millis,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         onto: Option<String>,
+        /// It goes as the internet connection is back, which no clock answers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offline: Option<bool>,
     },
     /// Held for memory: it goes once memory has stayed free a while.
     Room,
@@ -561,13 +681,30 @@ pub struct QueuedMessage {
     pub voice: String,
     pub queued_at: Millis,
     pub revision: u64,
+    /// Files that go with it, as workspace paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// `after` waits for that conversation's turn to end, not for its work to land.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_turn: Option<True>,
+    /// The spent allowance `until` waits out, where that is what it was booked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reopen_of: Option<QueuedReopen>,
     /// A Continue booked for later rather than words: `text` is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QueuedReopen {
+    /// The provider.
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -630,6 +767,9 @@ pub struct AgentWatch {
     pub note: String,
     pub interval_seconds: u64,
     pub deadline_at: Millis,
+    /// A time it set itself, which checks nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub once: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -648,6 +788,15 @@ pub struct AgentJob {
     pub input_wait: Option<JobInputWait>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watch: Option<String>,
+    /// Left running for the person: it wakes nothing and is theirs to stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed: Option<bool>,
+    /// The ports it listens on, as far as the sandbox has seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<Vec<u32>>,
+    /// Who stopped it (`turn`, `person`, `agent`), from the moment the stop is asked; absent for one that exited by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

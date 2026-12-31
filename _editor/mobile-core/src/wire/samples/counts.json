@@ -1,4 +1,70 @@
 {
+    "AlertsListSchema": {
+        "one of each": {
+            "alerts": [
+                {
+                    "id": "alr_reply",
+                    "title": "A question you can answer",
+                    "choices": [{ "id": "first", "text": "Intentic, on my phone." }],
+                    "action": "Reply",
+                    "otherwise": "nothing is sent",
+                    "state": "open",
+                    "raisedAt": 1765700000000,
+                    "expiresAt": 1765700900000,
+                    "conversationId": "cnv_growth",
+                    "source": { "quote": "Which agent editor do you use?", "author": { "name": "Lin", "handle": "@lin" } }
+                },
+                {
+                    "id": "alr_failed",
+                    "title": "Another question",
+                    "choices": [{ "id": "first", "text": "It does." }],
+                    "action": "Reply",
+                    "otherwise": "nothing is sent",
+                    "state": "answered",
+                    "raisedAt": 1765699000000,
+                    "expiresAt": 1765699900000,
+                    "answer": { "text": "It does.", "at": 1765699300000 },
+                    "outcome": { "ok": false, "words": "The post was removed", "at": 1765699310000 },
+                    "source": { "quote": "Does it run on Linux?", "author": { "name": "Ada" } }
+                },
+                {
+                    "id": "alr_deploy",
+                    "title": "Deploy waits for you",
+                    "choices": [{ "id": "go", "text": "Go ahead" }],
+                    "action": "Send",
+                    "otherwise": "it is not deployed",
+                    "state": "open",
+                    "raisedAt": 1765700100000,
+                    "expiresAt": 1765701900000
+                },
+                {
+                    "id": "alr_sent",
+                    "title": "Sent already",
+                    "choices": [{ "id": "first", "text": "Yes." }],
+                    "action": "Reply",
+                    "otherwise": "nothing is sent",
+                    "state": "answered",
+                    "raisedAt": 1765699000000,
+                    "expiresAt": 1765699900000,
+                    "answer": { "text": "Yes.", "at": 1765699200000 },
+                    "outcome": { "ok": true, "words": "Reply posted", "at": 1765699210000 }
+                },
+                {
+                    "id": "alr_missed",
+                    "title": "One you were away for",
+                    "choices": [{ "id": "first", "text": "Here." }],
+                    "action": "Reply",
+                    "otherwise": "the first reply is posted for you",
+                    "state": "lapsed",
+                    "raisedAt": 1765690000000,
+                    "expiresAt": 1765690900000,
+                    "missed": true,
+                    "source": { "quote": "Anyone here on Linux?", "author": { "name": "Grace" } }
+                }
+            ],
+            "now": 1765700200000
+        }
+    },
     "S2sThreadsListSchema": {
         "two unread threads and a contact request": {
             "threads": [
@@ -285,6 +351,12 @@
                     "owed": true,
                     "device": "rig",
                     "trouble": { "kind": "stopped", "since": 1765400000000, "drive": "C:", "freeBytes": 48000000000, "totalBytes": 952000000000 }
+                },
+                {
+                    "kind": "hostBackup",
+                    "owed": true,
+                    "device": "rig",
+                    "trouble": { "kind": "damaged", "since": 1765400000000, "outside": true, "said": "pack aa contains 2 errors" }
                 },
                 {
                     "kind": "backup",

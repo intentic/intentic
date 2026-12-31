@@ -1,9 +1,11 @@
 //! Consecutive rows of work share a band on their first row. Include the calls before the words they led to,
 //! skipping notices that the receipt already counts.
 
+use super::jobs::{self, Told};
 use super::layout::{folds_into_receipt, starts_turn};
 use super::row::{cut, glyph, has_notes, latest};
 use super::steps::{delegates, key, walk};
+use crate::wire::agents::AgentJob;
 use crate::wire::cards::CardStatus;
 use crate::wire::transcript::{
     BackgroundJob, Role, Tool, ToolContent, ToolKind, ToolStatus, TranscriptRow,
@@ -25,6 +27,8 @@ pub struct Stretch {
     pub live: bool,
     /// The agent got past any failures and wrote an answer.
     pub led: bool,
+    /// The background jobs its steps started, oldest first.
+    pub jobs: Vec<Told>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,6 +42,8 @@ pub struct Tally {
     pub name: String,
     pub target: String,
     pub kind: Option<ToolKind>,
+    /// It is a job.
+    pub job: bool,
     /// It is said by its command.
     pub command: bool,
     /// The agent's own words for it, where it gave some.
@@ -92,6 +98,7 @@ impl Tally {
         if let Some(thinking) = thought(row) {
             self.steps += 1;
             if live {
+                self.job = false;
                 self.thought = latest(thinking);
             }
         }
@@ -100,6 +107,7 @@ impl Tally {
             self.kinds[2] += 1;
             self.failing = false;
             if live {
+                self.job = true;
                 let named = is_named(job);
                 let label = job.label.clone();
                 (self.name, self.target) = if named {
@@ -120,6 +128,7 @@ impl Tally {
             self.failing = tool.status == ToolStatus::Failed;
             self.failed += i64::from(self.failing);
             if live {
+                self.job = false;
                 self.name.clone_from(&tool.name);
                 self.target = tool.target.clone().unwrap_or_default();
                 self.kind = Some(tool.category.clone());
@@ -180,6 +189,11 @@ pub fn only_steps(row: &TranscriptRow) -> bool {
     }
 }
 
+/// A row that is not drawn where it stands: counted on its turn's receipt, or told on its job's row.
+fn is_aside(rows: &[TranscriptRow], index: usize) -> bool {
+    folds_into_receipt(&rows[index]) || jobs::told_elsewhere(rows, index)
+}
+
 /// The first row of the stretch drawing this row's steps.
 pub fn drawn_in(rows: &[TranscriptRow], index: usize) -> usize {
     if !holds_steps(&rows[index]) {
@@ -192,7 +206,7 @@ pub fn drawn_in(rows: &[TranscriptRow], index: usize) -> usize {
         }
         if only_steps(&rows[at]) {
             first = at;
-        } else if !folds_into_receipt(&rows[at]) {
+        } else if !is_aside(rows, at) {
             break;
         }
     }
@@ -206,7 +220,7 @@ fn stretch_from(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
     let mut found = vec![index];
     if only_steps(&rows[index]) {
         for (at, row) in rows.iter().enumerate().skip(index + 1) {
-            if folds_into_receipt(row) {
+            if is_aside(rows, at) {
                 continue;
             }
             if only_steps(row) {
@@ -226,6 +240,7 @@ pub fn steps_of(
     rows: &[TranscriptRow],
     index: usize,
     live_from: Option<usize>,
+    jobs: &[AgentJob],
     open: bool,
 ) -> Steps {
     if !holds_steps(&rows[index]) {
@@ -237,10 +252,9 @@ pub fn steps_of(
     };
     // A message sent from this phone waits below the run without a run of its own.
     let live = live_from.is_some_and(|from| last >= from)
-        && rows[last + 1..]
-            .iter()
-            .find(|row| !folds_into_receipt(row))
-            .is_none_or(|row| starts_turn(row) && row.run.is_none());
+        && (last + 1..rows.len())
+            .find(|&at| !is_aside(rows, at))
+            .is_none_or(|at| starts_turn(&rows[at]) && rows[at].run.is_none());
     let mut stretch = Stretch {
         live,
         led: rows[last].role == Role::Assistant && !rows[last].text.trim().is_empty(),
@@ -248,6 +262,11 @@ pub fn steps_of(
     };
     for at in members {
         stretch.tally.add(&rows[at], live);
+        if let Some(told) = jobs::told(rows, at, jobs, open) {
+            stretch.tally.failing = told.failed();
+            stretch.tally.failed += i64::from(told.failed());
+            stretch.jobs.push(told);
+        }
         if open {
             stretch.rows.push(rows[at].clone());
         }
@@ -263,11 +282,11 @@ pub fn beside(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
     }
     let index = index.min(rows.len() - 1);
     let mut from = index.saturating_sub(1);
-    while from > 0 && folds_into_receipt(&rows[from]) {
+    while from > 0 && is_aside(rows, from) {
         from -= 1;
     }
     let mut to = (index + 1).min(rows.len() - 1);
-    while to + 1 < rows.len() && folds_into_receipt(&rows[to]) {
+    while to + 1 < rows.len() && is_aside(rows, to) {
         to += 1;
     }
     for at in from..=to {
@@ -286,6 +305,9 @@ pub fn beside(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
 /// Follow the same order as the open list, including calls inside folded groups.
 pub fn key_in(rows: &[TranscriptRow], index: usize, n: u32) -> Option<u64> {
     let mut at = 0;
+    if rows[index].job_news.is_some() {
+        return jobs::key_at(rows, index, n, &mut at);
+    }
     for member in stretch_from(rows, index) {
         let row = &rows[member];
         if let Some(thinking) = thought(row) {
@@ -294,11 +316,8 @@ pub fn key_in(rows: &[TranscriptRow], index: usize, n: u32) -> Option<u64> {
             }
             at += 1;
         }
-        if let Some(job) = &row.background_job {
-            if at == n {
-                return Some(key(&job.id, true));
-            }
-            at += 1;
+        if let Some(found) = jobs::key_at(rows, member, n, &mut at) {
+            return Some(found);
         }
         if let Some(found) = walk(row.tools.as_deref().unwrap_or_default(), n, &mut at) {
             return Some(found);

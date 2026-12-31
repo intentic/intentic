@@ -297,8 +297,8 @@ export const accessWantHash = (want: AccessWant): string => {
 };
 
 /** A person's panel on Access ▸ People, opened to review what they asked for. */
-export const accessReviewPath = (email: string, want: AccessWant): string =>
-    here(page.sandboxSettings(`access`, { query: { open: email }, hash: accessWantHash(want) }));
+export const accessReviewLink = (email: string, want: AccessWant): PageLink =>
+    page.sandboxSettings(`access`, { query: { open: email }, hash: accessWantHash(want) });
 
 // Where Access held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
 // Access page sends a reader who comes by it on to Contacts, where Older sandboxes answer that task now.

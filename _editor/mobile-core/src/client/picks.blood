@@ -12,15 +12,23 @@ pub struct Catalog {
     pub accounts: Option<mobile.wire.AccountList> = .None
 }
 
-/// The vendor whose API key an endpoint `beside` a native sign-in is, by that sign-in (`key-providers.ts`): the sign-in, the vendor's
-/// id and its name.
-priv const KEY_VENDORS: [(str, str, str); 5] = [
+/// The vendor whose API key an endpoint is, by the card it is `beside` (`key-providers.ts`), a native sign-in's or, for a vendor with
+/// none, its own: the card, the vendor's id and its name.
+priv const KEY_VENDORS: [(str, str, str); 7] = [
     ("claude", "anthropic", "Anthropic"),
     ("codex", "openai", "OpenAI"),
     ("gemini", "gemini", "Gemini"),
     ("grok", "xai", "xAI"),
     ("kimi", "moonshot", "Moonshot"),
+    ("deepseek", "deepseek", "DeepSeek"),
+    ("mistral", "mistral", "Mistral"),
 ]
+
+/// The loops by name (`HARNESSES`); `vendor`, the provider's own program, goes by the provider's, or by the one here.
+priv const LOOPS: [(str, str); 5] = [("claude-code", "Claude Code"), ("codex", "Codex"), ("opencode", "OpenCode"), ("pi", "Pi"), ("muse", "Muse Code")]
+
+/// The providers whose own program is one loop of several (`provider-specs.ts` `door`): the sign-in that serves it, and its name.
+priv const OWN_DOORS: [(str, str, str); 2] = [("grok", "grok-build", "Grok Build"), ("kimi", "kimi-cli", "Kimi CLI")]
 
 /// The effort tiers in their order, weakest first (`EFFORT_TIER_VALUES`).
 priv const EFFORT_TIERS: [str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -38,11 +46,14 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
         all.push(native)
     }
     for endpoint in listing.endpoints {
+        // One whose model writes no text runs no chat.
+        if endpoint.produces is .Some(kinds) && !kinds.contains("text") { continue }
         let keyed = provider(endpoint.id, endpoint_label(listing, endpoint.id), true, read_of(catalogs, endpoint.id, empty))
-        // A vendor's key wears and climbs as the sign-in it sits beside; any other endpoint is what it is.
-        let owner = endpoint.beside.clone().filter({ beside => is_native(beside) })
-        keyed.mark = .Some(match owner {
-            .Some(native) => native.clone()
+        // A vendor's key wears that vendor's mark, and climbs as the sign-in it sits beside; any other endpoint is what it is.
+        let vendor = endpoint.beside.clone().filter({ beside => is_vendor(beside) })
+        let owner = vendor.clone().filter({ beside => is_native(beside) })
+        keyed.mark = .Some(match vendor {
+            .Some(vendor) => vendor.clone()
             .None => if endpoint.kind is .LocalModel { "cpu" } else { "server" }
         })
         keyed.ladder = match owner { .Some(native) => .Some(ladder(native)), .None => .None }
@@ -55,13 +66,65 @@ pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTr
         installed.mark = .Some("sparkles")
         all.push(installed)
     }
+    for i in 0..all.len() {
+        let id = all[i].id.clone()
+        all[i].loops = loops(id, all[i].label, listing.loops.get_cloned(id) ?? [], read_of(catalogs, id, empty).accounts)
+        // The switch is Claude's alone (`thinkingToggle`).
+        if id != "claude" { for j in 0..all[i].models.len() { all[i].models[j].thinking = false } }
+    }
     all
+}
+
+/// The loops a provider runs on (`offeredLoops.ts`, `agent-catalog.ts` loopLabel): its default first, under the id every daemon takes
+/// for it, then the others this build can name. One with a sign-in of its own is a choice once somebody made it.
+fn loops(id: str, label: str, listed: [str], accounts: Option<mobile.wire.AccountList>) -> Vec<mobile.bridge.LoopChoice> {
+    let unlisted = if id == "codex" { "codex" } else if id == "claude" { "claude-code" } else { "vendor" }
+    let own: str = if listed.len() > 0 { listed[0].clone() } else { unlisted }
+    let all: Vec<mobile.bridge.LoopChoice> = [loop_choice(id, label, "native", own)]
+    for i in 1..listed.len() {
+        let name = listed[i]
+        let offered = if name == "vendor" { door_open(id, accounts) } else { name != own && loop_label(name) is .Some(_) }
+        if offered { all.push(loop_choice(id, label, name, name)) }
+    }
+    all
+}
+
+priv fn loop_choice(provider: str, label: str, id: str, name: str) -> mobile.bridge.LoopChoice {
+    let said = loop_label(name)
+    for i in 0..OWN_DOORS.len() { if said is .None && OWN_DOORS[i].0 == provider { said = .Some(OWN_DOORS[i].2) } }
+    mobile.bridge.LoopChoice {
+        id: id.clone()
+        label: said ?? label.clone()
+        // Codex speaks to its own vendor; Claude Code serves others' models too, which refuse it.
+        fast: name == "codex" || (name == "claude-code" && provider == "claude")
+    }
+}
+
+priv fn loop_label(name: str) -> Option<str> {
+    for i in 0..LOOPS.len() { if LOOPS[i].0 == name { return .Some(LOOPS[i].1) } }
+    .None
+}
+
+/// Whether somebody signed in to `provider`'s own program, or nobody can say.
+priv fn door_open(provider: str, accounts: Option<mobile.wire.AccountList>) -> bool {
+    let .Some(accounts) = accounts else { return true }
+    for i in 0..OWN_DOORS.len() {
+        if OWN_DOORS[i].0 != provider { continue }
+        for account in accounts.accounts { if account.variant == .Some(OWN_DOORS[i].1) { return true } }
+        return false
+    }
+    true
 }
 
 priv fn read_of(catalogs: std.BTreeMap<str, Catalog>, id: str, empty: Catalog) -> view Catalog { catalogs.get_view(id) ?? empty }
 
 priv fn is_native(id: str) -> bool {
     for i in 0..mobile.wire.NATIVE_PROVIDERS.len() { if mobile.wire.NATIVE_PROVIDERS[i].0 == id { return true } }
+    false
+}
+
+priv fn is_vendor(card: str) -> bool {
+    for i in 0..KEY_VENDORS.len() { if KEY_VENDORS[i].0 == card { return true } }
     false
 }
 
@@ -85,7 +148,7 @@ priv fn provider(id: str, label: str, runnable: bool, read: Catalog) -> mobile.b
         .Some(models) => (if models.default.len() > 0 { .Some(models.default.clone()) } else { .None }, model_choices(models.models))
         .None => (.None, [])
     }
-    mobile.bridge.ModelProvider { id: id.clone(), label: label.clone(), runnable, default_model, models, accounts }
+    mobile.bridge.ModelProvider { id: id.clone(), label: label.clone(), runnable, default_model, models, accounts, loops: [] }
 }
 
 /// A vendor's models as the web's picker groups them (`modelPickerState.ts` familyGroups): the newest of each line, the strongest line
@@ -166,6 +229,7 @@ priv fn model_choices(models: [mobile.wire.Model]) -> Vec<mobile.bridge.ModelCho
             reasoning: badged(model, .Reasoning)
             fast: badged(model, .Fast)
             efforts: efforts(model)
+            thinking: model.always_thinks != .Some(true)
         })
     }
     all
@@ -325,6 +389,13 @@ priv fn binding_window(usage: mobile.wire.AccountUsage) -> Option<mobile.wire.Wi
 
 // Runners (web: features/chat/panel/ChatPlacementMenu.vue).
 
+/// Where the sandbox would start a new conversation instead of here, unless its owner turned that off.
+pub fn start_place(advice: mobile.wire.FleetAdvice) -> Option<mobile.bridge.StartPlace> {
+    if !(advice.mode is .Suggest) && !(advice.mode is .Auto) { return .None }
+    let .Some(place) = advice.suggestion else { return .None }
+    .Some(mobile.bridge.StartPlace { runner: place.runner.clone(), name: place.name.clone(), by_itself: advice.mode is .Auto })
+}
+
 /// A runner as the placement menu lists it: its name (`runnerTitle`) and its line under that.
 pub fn runner_choice(runner: mobile.wire.Runner) -> mobile.bridge.RunnerChoice {
     let detail: str = "Offline — wake that machine to use it"
@@ -454,8 +525,8 @@ priv const TERMINAL_ONLY: [str; 4] = ["color", "focus", "heapdump", "workflow-la
 
 /// The commands the editor answers itself, aliases included (`LOCAL_COMMANDS`): the agent's own of these names give way to them, since
 /// a chat's model, title and usage are the editor's to show and change.
-priv const LOCAL_NAMES: [str; 18] = [
-    "help", "usage", "cost", "stats", "context", "model", "effort", "plan", "status", "todos",
+priv const LOCAL_NAMES: [str; 17] = [
+    "help", "usage", "cost", "stats", "context", "model", "effort", "status", "todos",
     "clear", "new", "reset", "rename", "copy", "stop", "config", "settings",
 ]
 

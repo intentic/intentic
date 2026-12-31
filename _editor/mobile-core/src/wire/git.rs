@@ -5,6 +5,7 @@
 use super::endpoint::Endpoint;
 use super::lenient::Millis;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The nested repositories, workspace-relative: [`GitRepos`]. The workspace's own (`root`) is implicit.
 pub const REPOS: Endpoint = Endpoint::get("/git/repos");
@@ -65,6 +66,32 @@ impl GitChanges {
         let total: u64 = self.repos.iter().map(RepoChanges::recordable).sum();
         u32::try_from(total).unwrap_or(u32::MAX)
     }
+
+    /// How many files each conversation landed that no commit holds yet (the web's `sessionFiles`, shipStrip.ts).
+    pub fn by_agent(&self) -> BTreeMap<String, u32> {
+        let mut counts = BTreeMap::new();
+        for repo in &self.repos {
+            let Some(origins) = &repo.origins else {
+                continue;
+            };
+            // A file staged and edited again is two rows over one file.
+            let mut seen = BTreeSet::new();
+            let sides = [&repo.conflicted, &repo.staged, &repo.unstaged];
+            for change in sides.into_iter().flatten() {
+                if !seen.insert(path_of(change)) {
+                    continue;
+                }
+                let from = change.get("from").and_then(serde_json::Value::as_str);
+                let legs = [Some(path_of(change)), from].into_iter().flatten();
+                let landed_by: BTreeSet<&String> =
+                    legs.filter_map(|leg| origins.get(leg)).flatten().collect();
+                for id in landed_by {
+                    *counts.entry(id.clone()).or_insert(0) += 1;
+                }
+            }
+        }
+        counts
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +116,9 @@ pub struct RepoChanges {
     /// Untracked paths that look like scratch, which a save leaves out; absent when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scratch: Option<Vec<ScratchPath>>,
+    /// Which conversations landed each path, newest first, a rename's old path among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origins: Option<BTreeMap<String, Vec<String>>>,
 }
 
 impl RepoChanges {

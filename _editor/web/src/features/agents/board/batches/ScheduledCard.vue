@@ -14,13 +14,14 @@ import BatchHead from "./BatchHead.vue";
 import DraftList from "./DraftList.vue";
 import { useStandingWords } from "./standingWords";
 
-const { runs, fit = `full`, now } = defineProps<{ runs: readonly ScheduledRun[]; fit?: CardFit; now: number }>();
+const { runs, fit = `full`, now, alone = false } = defineProps<{ runs: readonly ScheduledRun[]; fit?: CardFit; now: number; alone?: boolean }>();
 
 const t = useT();
 const { goesAt } = useStandingWords();
 
 const whole = computed(() => fit === `full` || fit === `compact`);
-const opened = ref(false);
+// Alone on a page of its own (native/BoardCardScreen.vue) it stands open.
+const opened = ref(alone);
 const room = ref(DRAFTS_STEP);
 // One that looks first may find nothing to do.
 const goes = ({ at, checks }: ScheduledRun): string => {

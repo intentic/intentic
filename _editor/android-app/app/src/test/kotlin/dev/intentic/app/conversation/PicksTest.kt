@@ -1,5 +1,6 @@
 package dev.intentic.app.conversation
 
+import dev.intentic.app.core.CheckKind
 import dev.intentic.app.core.StartBranch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,13 +9,14 @@ import org.junit.Test
 class PicksTest {
     private val chosen = Picks(
         provider = "claude", model = "claude-opus-4-5", effort = "high", account = "work", runner = "z440",
-        actsAs = "sales", private = true, lands = true, fromBranch = StartBranch("root", "develop"), fromCopy = "a1",
+        actsAs = "sales", private = true, lands = true, fromBranch = StartBranch("root", "develop"), fromCopy = "a1", fresh = Fresh("a1", CheckKind.Test),
+        loop = "opencode", thinking = false, fast = true,
     )
 
     // The next new agent is not private, on another computer or on one account, because the last one was; the model stays, as on the web.
     @Test
-    fun theNextAgentKeepsOnlyTheModel() {
-        assertEquals(Picks(provider = "claude", model = "claude-opus-4-5", effort = "high"), chosen.next())
+    fun theNextAgentKeepsOnlyTheModelAndHowItRuns() {
+        assertEquals(Picks(provider = "claude", model = "claude-opus-4-5", effort = "high", loop = "opencode", thinking = false), chosen.next())
     }
 
     // A private agent being written is still private after the screen is made again.

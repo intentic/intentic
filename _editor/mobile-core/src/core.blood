@@ -129,6 +129,8 @@ pub enum Task {
     ShutOut { errand: mobile.net.Errand, sandbox: str }
     /// Reads the sandboxes again.
     Refresh { errand: mobile.net.Errand }
+    /// Notes the sandbox as the one this person used last.
+    Used { errand: mobile.net.Errand, sandbox: str }
     /// Sends what the outbox kept.
     Flush { errand: mobile.net.Errand, sandbox: str }
     /// Reads the unsent words the sandbox holds.
@@ -140,7 +142,7 @@ pub enum Task {
 fn Task.release(move t: Task) {
     match move t {
         .Link { errand, .. } | .Asks { errand } | .Count { errand, .. } | .Watch { errand } | .Picture { errand, .. } | .ShutOut { errand, .. } | .Refresh { errand } |
-            .Flush { errand, .. } | .Drafts { errand, .. } | .WriteDraft { errand, .. } => errand.release()
+            .Used { errand, .. } | .Flush { errand, .. } | .Drafts { errand, .. } | .WriteDraft { errand, .. } => errand.release()
         .Follow { room, .. } => mobile.conversation.Room.release(move room)
         .Read { round } => Round.release(move round)
         .Warm | .Boot | .Call { .. } | .Stream { .. } => {}
@@ -193,6 +195,7 @@ priv fn Core.work(c: Core, task: Task) needs { Means } {
         .Picture { errand, image } => account_picture(c, image, errand)
         .ShutOut { errand, sandbox } => shut_out(c, sandbox, errand)
         .Refresh { errand } => if (try refresh_sandboxes(c, errand)) is .Err(why) { note("sandboxes: ${why.message()}") }
+        .Used { errand, sandbox } => note_used(c, sandbox, errand)
         .Flush { errand, sandbox } => flush_outbox(c, sandbox, errand)
         .Drafts { errand, sandbox } => { let _ = read_drafts(c, sandbox, errand) }
         .WriteDraft { errand, sandbox, id, read } => write_draft(c, sandbox, id, read, errand)

@@ -95,7 +95,38 @@ data class AgentHit (
 	val id: String,
 	val snippet: String? = null,
 	/// The person said the snippet (else the agent did).
-	val by_user: Boolean
+	val by_user: Boolean,
+	/// How many more messages of the conversation hold the words; absent where nothing counted them.
+	val more: UInt? = null
+)
+
+@Serializable
+enum class AlertStands(val string: String) {
+	/// Waits for an answer.
+	@SerialName("Open")
+	Open("Open"),
+	/// Answered, and the answer did not go out.
+	@SerialName("Failed")
+	Failed("Failed"),
+	/// Its time ran out and this reader has not been shown that yet.
+	@SerialName("Missed")
+	Missed("Missed"),
+}
+
+/// An alert an agent raised, as the app's banner says it; the web's own card answers it.
+@Serializable
+data class AlertRow (
+	val id: String,
+	val stands: AlertStands,
+	/// Who wrote the words it is about, else its title.
+	val title: String,
+	/// Those words; for one that did not go out, what came of it.
+	val says: String? = null,
+	/// The conversation that raised it.
+	val agent: String? = null,
+	/// When it was raised and when its time runs out, epoch milliseconds on the phone's clock.
+	val raisedAt: Double,
+	val expiresAt: Double
 )
 
 @Serializable
@@ -114,10 +145,15 @@ enum class CardRowKind(val string: String) {
 	CapabilityOffer("CapabilityOffer"),
 	@SerialName("PaymentOffer")
 	PaymentOffer("PaymentOffer"),
+	@SerialName("CardOffer")
+	CardOffer("CardOffer"),
 	@SerialName("CredentialOffer")
 	CredentialOffer("CredentialOffer"),
 	@SerialName("PageAsk")
 	PageAsk("PageAsk"),
+	/// A kind this build does not know: its words, and the way to the conversation on the web.
+	@SerialName("Other")
+	Other("Other"),
 }
 
 @Serializable
@@ -128,7 +164,9 @@ data class CardOption (
 	/// The label to draw: `label` without its "(Recommended)" mark.
 	val shown: String? = null,
 	/// The card recommends this one.
-	val recommended: Boolean? = null
+	val recommended: Boolean? = null,
+	/// What choosing it gives, as the card shows it before it is chosen: a layout, a setting, a piece of code.
+	val preview: String? = null
 )
 
 @Serializable
@@ -154,7 +192,25 @@ data class CardRow (
 	/// What a permission's "always" allows, in the card's own words.
 	val alwaysLabel: String? = null,
 	/// A page-ask card's page, which the app opens at the web's `/agents/<id>/pages/<page_id>` to be answered there.
-	val pageId: String? = null
+	val pageId: String? = null,
+	/// The web's page where a connection said yes to is set up, while the agent waits for that.
+	val setup: String? = null
+)
+
+/// A line of what a card says of itself: a value under what it is, or by itself.
+@Serializable
+data class AskFact (
+	val label: String? = null,
+	val value: String,
+	/// An address, a path or a command: in the code face, and never cut, for one that is could be another's.
+	val code: Boolean
+)
+
+@Serializable
+data class AskDocument (
+	val title: String,
+	/// Its words, as plain text.
+	val text: String
 )
 
 /// A card waiting on a person, as the dock over the composer draws it whole.
@@ -172,7 +228,22 @@ data class AskCard (
 	/// A permission's lasting yes past this conversation (a host kept on a secret's guard).
 	val keepLabel: String? = null,
 	/// A permission no standing yes answers (a hard rule): no "allow everything".
-	val alwaysAsks: Boolean
+	val alwaysAsks: Boolean,
+	/// Why it is asked, where that is a reason to be careful.
+	val caution: String? = null,
+	/// What a yes covers: where the money goes, who may release a secret, where a command runs, what a subagent runs on.
+	val facts: List<AskFact>? = null,
+	/// The change a held edit would make, a line of it to a line: `+ `, `- ` and two spaces before each.
+	val change: String? = null,
+	/// The write-up a plan or a question refers to.
+	val document: AskDocument? = null,
+	/// What its yes and its no are called, where they name what is said yes to.
+	val accept: String? = null,
+	val refuse: String? = null,
+	/// The web's page its bright press opens: where a connection is set up, the browser the agent waits at.
+	val opens: String? = null,
+	/// What it would run on is a proposal, which the web's card can change before the yes.
+	val repoints: Boolean? = null
 )
 
 /// An ask whose card is not in this conversation's rows: a need raised without waiting for it, or a card in another
@@ -181,10 +252,12 @@ data class AskCard (
 data class AskElsewhere (
 	/// The conversation it stands in.
 	val agent: String,
-	/// The need, which the web answers at `/ext/asks?ask=need:<id>`; absent where the conversation itself is opened.
+	/// The need, which the web answers at `/needs/<id>`; absent where the conversation itself is opened.
 	val need: String? = null,
 	/// What the need asks, or that conversation's title, where it has one.
-	val title: String? = null
+	val title: String? = null,
+	/// A card of this conversation's own, asked further up than the rows held here go: its conversation on the web draws it.
+	val above: Boolean? = null
 )
 
 @Serializable
@@ -219,6 +292,33 @@ enum class NeedsKind(val string: String) {
 	/// A computer's CI runners are held down for its full disk.
 	@SerialName("CiDiskHeld")
 	CiDiskHeld("CiDiskHeld"),
+	/// A part of this sandbox's backups on a computer did not read back.
+	@SerialName("BackupDamaged")
+	BackupDamaged("BackupDamaged"),
+	/// The copy of this sandbox outside its computer did not read back.
+	@SerialName("BackupDamagedOutside")
+	BackupDamagedOutside("BackupDamagedOutside"),
+	/// A sample of the newest backup did not restore when tried.
+	@SerialName("BackupUntrusted")
+	BackupUntrusted("BackupUntrusted"),
+	/// The newest backup has no workspace in it.
+	@SerialName("BackupNoWorkspace")
+	BackupNoWorkspace("BackupNoWorkspace"),
+	/// The newest backup is missing files it could not read.
+	@SerialName("BackupPartial")
+	BackupPartial("BackupPartial"),
+	/// The newest backup is far smaller than the one before it.
+	@SerialName("BackupSmaller")
+	BackupSmaller("BackupSmaller"),
+	/// The newest backup is over a week old.
+	@SerialName("BackupOld")
+	BackupOld("BackupOld"),
+	/// The newest copy outside the computer is over a week old, or none ever arrived.
+	@SerialName("BackupOutsideOld")
+	BackupOutsideOld("BackupOutsideOld"),
+	/// Nobody has said where a copy outside the computer goes.
+	@SerialName("BackupOutsideNone")
+	BackupOutsideNone("BackupOutsideNone"),
 	/// A repository's work did not reach its remote.
 	@SerialName("Backup")
 	Backup("Backup"),
@@ -280,7 +380,7 @@ data class NeedsRow (
 	val count: UInt,
 	/// What the sentence names: a computer, the computers whose sync stopped (joined), a repository not backed up.
 	val subject: String? = null,
-	/// Since when a computer is gone, or its CI disk not kept, epoch milliseconds.
+	/// Since when a computer is gone, its CI disk not kept or a backup of it is not right, epoch milliseconds.
 	val since: Double? = null,
 	/// The free bytes of the disk the row is about.
 	val bytes: Double? = null,
@@ -327,7 +427,10 @@ data class BarCounts (
 	val whenAway: WhenAway? = null,
 	/// The open sandbox runs hands-off, whose words are the web's plain ones for everyone on it (`vocabulary.ts`'s maker
 	/// column); git's own until it has said so.
-	val handsOff: Boolean? = null
+	val handsOff: Boolean? = null,
+	/// What agents raised for a person to answer in time (`GET /alerts`), the soonest to run out first, then what did not
+	/// go out and what was missed. Empty below a maintainer.
+	val alerts: List<AlertRow>? = null
 )
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
@@ -456,6 +559,9 @@ enum class FailureKind(val string: String) {
 	Command("Command"),
 	@SerialName("Advisory")
 	Advisory("Advisory"),
+	/// The provider did not answer because the sandbox had lost its own internet connection.
+	@SerialName("Offline")
+	Offline("Offline"),
 }
 
 /// Why a land broke (`AgentSummary.landFailure`), each said in the reader's language.
@@ -542,6 +648,36 @@ data class Booked (
 	val after: String? = null,
 	/// It waits for that agent's turn to end, not for its work to land.
 	val turn: Boolean
+)
+
+/// What a lane sets apart from its own order, under a heading that folds it (the web's `laneGroups.ts`).
+@Serializable
+enum class CardGroup(val string: String) {
+	/// In Active: nothing runs, and it goes by itself later.
+	@SerialName("Next")
+	Next("Next"),
+	/// In Finished: the last run of an automation or of an extension's job, which asks nothing of anyone.
+	@SerialName("Routines")
+	Routines("Routines"),
+}
+
+/// What a title's detail is to the work.
+@Serializable
+enum class TitleMark(val string: String) {
+	/// What a fix found broken.
+	@SerialName("Broken")
+	Broken("Broken"),
+	/// What a removal takes out.
+	@SerialName("Gone")
+	Gone("Gone"),
+}
+
+/// A title in two pieces: what it is about, drawn strong, and what about it, drawn quiet.
+@Serializable
+data class CardTitle (
+	val subject: String,
+	val detail: String? = null,
+	val mark: TitleMark? = null
 )
 
 /// One agent on the board, as its card draws it.
@@ -642,7 +778,29 @@ data class BoardCard (
 	val booked: Booked? = null,
 	/// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
 	/// menu alone offers to take the work. Absent otherwise.
-	val keptSeparate: Boolean? = null
+	val keptSeparate: Boolean? = null,
+	/// The group under its lane's own order it is drawn in; absent for the lane's own.
+	val group: CardGroup? = null,
+	/// Its title as a list draws it; absent for one a person wrote, which is drawn whole.
+	val short: CardTitle? = null,
+	/// The workspace no longer holds all it landed, and it can be landed again.
+	val relands: Boolean? = null,
+	/// How many messages booked in it for later filing it away would cancel; absent for none.
+	val cancels: UInt? = null,
+	/// What it asks waits on somebody else in this sandbox, so the reader's own count leaves it out.
+	val others: Boolean? = null
+)
+
+/// A moment to book something for: `at`, or the end of another agent's work.
+@Serializable
+data class Booking (
+	/// Epoch milliseconds.
+	val at: Double? = null,
+	/// `at` is when the spent allowance it would go on is back, not a time of the person's own.
+	val reopen: Boolean,
+	val after: String? = null,
+	/// With `after`: once its turn ends, not once its work lands.
+	val turn: Boolean
 )
 
 @Serializable
@@ -652,6 +810,31 @@ data class BranchChoice (
 	val branch: String,
 	/// When its tip was committed, epoch milliseconds.
 	val at: Double? = null
+)
+
+@Serializable
+enum class CameFromKind(val string: String) {
+	/// Cut from its messages.
+	@SerialName("Fork")
+	Fork("Fork"),
+	/// Opened on its work, without its messages: to review it, to test it, or for the person's own ask.
+	@SerialName("Review")
+	Review("Review"),
+	@SerialName("Test")
+	Test("Test"),
+	@SerialName("Ask")
+	Ask("Ask"),
+}
+
+/// The conversation another one started from.
+@Serializable
+data class CameFrom (
+	val agent: String,
+	val kind: CameFromKind,
+	/// Its title, where it has one.
+	val title: String? = null,
+	/// It is no longer here to open.
+	val gone: Boolean
 )
 
 @Serializable
@@ -795,6 +978,24 @@ data class LeftOver (
 	val items: List<LeftItem>
 )
 
+/// One loop a provider's models can be run on.
+@Serializable
+data class LoopChoice (
+	/// What a message names ([`SendOptions::harness`]): `native` for the provider's own, which is listed first.
+	val id: String,
+	val label: String,
+	/// It can ask for fast speed, on a model marked [`ModelChoice::fast`].
+	val fast: Boolean
+)
+
+/// A conversation cut from another.
+@Serializable
+data class MadeFork (
+	val agent: String,
+	/// Its title, where it has one.
+	val title: String? = null
+)
+
 /// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
 /// the message there allows.
 @Serializable
@@ -815,6 +1016,8 @@ data class MessageActions (
 	val keep: UInt,
 	/// How many messages a rewind to the cut drops.
 	val drops: UInt,
+	/// The conversations cut here already.
+	val forks: List<MadeFork>,
 	/// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
 	val speech: String? = null,
 	/// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.
@@ -840,7 +1043,9 @@ data class ModelChoice (
 	/// The provider marks it as fast.
 	val fast: Boolean,
 	/// The effort levels it takes; empty means the usual low, medium and high.
-	val efforts: List<String>
+	val efforts: List<String>,
+	/// It can be told to answer without thinking first.
+	val thinking: Boolean
 )
 
 /// One provider a message can go to, as the model picker lists it.
@@ -869,7 +1074,43 @@ data class ModelProvider (
 	val ladder: List<String>? = null,
 	/// The native sign-in this endpoint is the vendor's API key for (`claude` for an Anthropic key): the same models paid
 	/// another way, so a picker lists it as one more account of that sign-in.
-	val beside: String? = null
+	val beside: String? = null,
+	/// The loops that can run it, its own first; more than one is a choice.
+	val loops: List<LoopChoice>
+)
+
+@Serializable
+enum class NextWay(val string: String) {
+	/// The session as it is.
+	@SerialName("Carry")
+	Carry("Carry"),
+	/// A copy of it with older tool output cleared.
+	@SerialName("Trim")
+	Trim("Trim"),
+	/// A new session, opened on a summary or the latest messages.
+	@SerialName("Fresh")
+	Fresh("Fresh"),
+}
+
+@Serializable
+data class NextStart (
+	val way: NextWay,
+	/// The context it starts from; absent where nobody measured it.
+	val tokens: Double? = null,
+	/// How many older tool outputs trimming clears.
+	val cleared: UInt? = null,
+	/// A fresh start opens on a summary, not on the latest messages alone.
+	val summarized: Boolean
+)
+
+/// What a conversation's next message starts from, and the ways it can.
+@Serializable
+data class NextMessage (
+	/// What happens unless the message asks otherwise.
+	val suggested: NextWay,
+	val ways: List<NextStart>,
+	/// It reads its whole context again, or a trimmed copy: said before a word is typed. Otherwise only over words.
+	val cold: Boolean
 )
 
 /// What one provider's accounts have left to spend.
@@ -959,7 +1200,10 @@ data class SandboxAccessAssistantInner (
 	/// That conversation's id, whether or not it has been opened.
 	val conversation: String,
 	/// Something has been said in it. The first message opens it, under this id.
-	val opened: Boolean
+	val opened: Boolean,
+	/// The work it accepts lands by itself, as its person may land here; otherwise it waits on a maintainer. Absent
+	/// until the sandbox has said which since this app reads it.
+	val lands: Boolean? = null
 )
 
 /// How much of a sandbox this person has.
@@ -1024,6 +1268,14 @@ data class StartBranch (
 	val branch: String
 )
 
+@Serializable
+enum class CheckKind(val string: String) {
+	@SerialName("Review")
+	Review("Review"),
+	@SerialName("Test")
+	Test("Test"),
+}
+
 /// What a message carries beside its words. Each choice left out keeps what the conversation already runs with; those
 /// marked "first message" are read only from the message that opens a conversation.
 @Serializable
@@ -1058,12 +1310,18 @@ data class SendOptions (
 	val fromBranch: StartBranch? = null,
 	/// First message: start from another conversation's copy, by its id, as the person's own ask.
 	val fromCopy: String? = null,
+	/// With `from_copy`: a check of that work rather than the person's own ask.
+	val check: CheckKind? = null,
 	/// Hold it until then (epoch milliseconds) instead of starting a turn now.
 	val sendAt: Double? = null,
 	/// Hold it until this conversation has finished and its work has landed.
 	val sendAfter: String? = null,
 	/// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
-	val sendAfterTurn: Boolean
+	val sendAfterTurn: Boolean,
+	/// `send_at` is when the spent allowance it would go on is back, not a time of the person's own.
+	val sendAtReopen: Boolean,
+	/// What it starts from ([`NextMessage`]), asked for over what the sandbox would do by itself.
+	val nextWay: NextWay? = null
 )
 
 @Serializable
@@ -1086,7 +1344,16 @@ data class SessionJob (
 	val startedAt: Double,
 	/// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
 	val waitingSince: Double? = null,
-	val program: String? = null
+	val program: String? = null,
+	/// Left running for the person: it wakes nothing.
+	val handed: Boolean? = null,
+	val ports: List<UInt>? = null,
+	/// The web page that shows what it serves.
+	val preview: String? = null,
+	/// A stop was asked for, and it has not ended yet.
+	val stopping: Boolean? = null,
+	/// Its end wakes the conversation, which waits no longer than this (epoch milliseconds).
+	val wakesUntil: Double? = null
 )
 
 @Serializable
@@ -1109,20 +1376,59 @@ enum class EndingKind(val string: String) {
 }
 
 @Serializable
+enum class PressGoes(val string: String) {
+	@SerialName("Time")
+	Time("Time"),
+	/// Once the sandbox's internet connection is back.
+	@SerialName("Online")
+	Online("Online"),
+	/// Once the sandbox's memory has stayed free a while.
+	@SerialName("Room")
+	Room("Room"),
+	/// At once, on another account.
+	@SerialName("Account")
+	Account("Account"),
+}
+
+@Serializable
 data class SessionPress (
 	val reason: EndingKind,
 	/// The sandbox holds the refused turn whole, and whether it ran at all before it was refused.
 	val held: Boolean,
 	val ran: Boolean,
 	/// When a spent allowance reopens, epoch milliseconds.
-	val resetsAt: Double? = null
+	val resetsAt: Double? = null,
+	/// What carries it on with nobody pressing, where something does.
+	val goes: PressGoes? = null,
+	/// When that is, epoch milliseconds, for one that goes at a time.
+	val goesAt: Double? = null
 )
 
 @Serializable
 data class WayOut (
 	/// The conversation's own copy of the workspace will not come up: another model would fail the same way.
 	val workspace: Boolean,
-	val repeats: UInt
+	val repeats: UInt,
+	/// The runner it is on, which cannot take its turns: moved here with its work, it goes on.
+	val runner: String? = null
+)
+
+/// One outside condition it waits on, or a time it set itself.
+@Serializable
+data class SessionWatch (
+	val id: String,
+	val note: String,
+	/// A time rather than something checked.
+	val once: Boolean,
+	val intervalSeconds: UInt,
+	/// When it gives up, or that time, in epoch milliseconds.
+	val deadlineAt: Double
+)
+
+@Serializable
+data class SessionParent (
+	val id: String,
+	val title: String? = null
 )
 
 /// One agent's session as the header, the session sheet and the strips over the composer draw it.
@@ -1135,12 +1441,16 @@ data class SessionFacts (
 	val writing: Boolean,
 	/// Its branch, the session's pasteable name; absent for one working in the shared tree.
 	val branch: String? = null,
+	/// The conversation it was cut from, or was opened to judge.
+	val cameFrom: CameFrom? = null,
 	val archived: Boolean,
 	val reactions: List<CardReaction>,
 	/// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
 	val autoLand: Boolean? = null,
 	/// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: said as it is, asking for nothing.
 	val keptSeparate: Boolean,
+	/// All that keeps its work out is the workspace's own uncommitted edits, which no rebase of it reaches.
+	val editsInWay: Boolean,
 	/// Its own answer to going ahead without asking; absent follows the sandbox.
 	val proceed: Boolean? = null,
 	val autoApprove: AutoApproveMark? = null,
@@ -1157,10 +1467,8 @@ data class SessionFacts (
 	val diffDeletions: UInt? = null,
 	/// Commands it left running past their own call.
 	val jobs: List<SessionJob>,
-	/// What Continue does now, when it does anything. Absent where something is `booked`, which carries it on.
+	/// What Continue does now, when it does anything. Absent where something is booked, which carries it on.
 	val press: SessionPress? = null,
-	/// What is booked in it for later, sent now with [`Request::SendBooked`]. Absent while a turn runs.
-	val booked: Booked? = null,
 	/// A failure the same turn keeps hitting, where Continue would only fail again.
 	val wayOut: WayOut? = null,
 	/// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
@@ -1169,7 +1477,171 @@ data class SessionFacts (
 	/// What else waits on the person, each answered where it stands: no turn here waits for one.
 	val elsewhere: List<AskElsewhere>,
 	/// Whether this reader's answers may carry secrets: the sandbox keeps them, and their tier may give one.
-	val secrets: Boolean
+	val secrets: Boolean,
+	/// Outside conditions and times it set itself, each of which wakes it; one that stands behind a job is said on that
+	/// job.
+	val watches: List<SessionWatch>? = null,
+	/// The conversation it is a subagent of, which directs it.
+	val parent: SessionParent? = null,
+	/// This reader may not read it: the web's page says whose it is and asks to.
+	val sealed: Boolean? = null,
+	/// Who asked to read it, for a reader who can let them.
+	val asksToRead: List<String>? = null,
+	/// Somebody who may not land it asked for it to be.
+	val landRequested: Boolean? = null,
+	/// How many files it landed that no commit holds yet, where this reader commits them.
+	val uncommitted: UInt? = null,
+	/// The loop its next turn runs on ([`LoopChoice::id`]).
+	val harness: String,
+	/// Whether it thinks before it answers and is served faster, as its last turn asked; absent where it said neither, or
+	/// another model was picked since.
+	val thinking: Boolean? = null,
+	val fast: Boolean? = null
+)
+
+/// The runner a new conversation had better start on.
+@Serializable
+data class StartPlace (
+	val runner: String,
+	/// The computer it is on.
+	val name: String,
+	/// The sandbox starts one there without being asked.
+	val byItself: Boolean
+)
+
+@Serializable
+enum class TurnPhase(val string: String) {
+	/// Nothing of it has left for its provider yet.
+	@SerialName("Preparing")
+	Preparing("Preparing"),
+	@SerialName("Thinking")
+	Thinking("Thinking"),
+	/// Its last row says the step it is on.
+	@SerialName("Working")
+	Working("Working"),
+	/// It waits on its subagents.
+	@SerialName("Children")
+	Children("Children"),
+	/// Its provider refused it, and it is tried again.
+	@SerialName("Retrying")
+	Retrying("Retrying"),
+	/// A person ended it.
+	@SerialName("Stopping")
+	Stopping("Stopping"),
+}
+
+/// What a run is at while it goes on (the web's `ChatTurnStatus`).
+@Serializable
+data class TurnNow (
+	val phase: TurnPhase,
+	/// When it started, in epoch milliseconds.
+	val startedAt: Double? = null,
+	/// The subagents it waits on.
+	val children: UInt,
+	/// The HTTP status its provider refused it with, and the try under way or next, which is due at `retry_at`.
+	val refused: UInt? = null,
+	val attempt: UInt,
+	val retryAt: Double? = null
+)
+
+@Serializable
+enum class WaitLands(val string: String) {
+	@SerialName("Itself")
+	Itself("Itself"),
+	/// Once somebody lands it.
+	@SerialName("You")
+	You("You"),
+	/// As the sandbox lands finished work (`SessionDefaults`).
+	@SerialName("AsSet")
+	AsSet("AsSet"),
+	/// It works in the workspace itself.
+	@SerialName("Workspace")
+	Workspace("Workspace"),
+}
+
+/// An agent a message can wait for, and how its work reaches the workspace.
+@Serializable
+data class WaitTarget (
+	val agent: String,
+	val lands: WaitLands
+)
+
+@Serializable
+enum class WaitingFrom(val string: String) {
+	@SerialName("Person")
+	Person("Person"),
+	@SerialName("Sandbox")
+	Sandbox("Sandbox"),
+	@SerialName("Agent")
+	Agent("Agent"),
+}
+
+@Serializable
+data class WaitingMessage (
+	val id: String,
+	val text: String,
+	/// Workspace paths.
+	val files: List<String>,
+	val from: WaitingFrom,
+	/// It carries the agent on from where its last turn stopped, rather than saying anything.
+	val continues: Boolean
+)
+
+/// Why messages wait: what the line under them says, and which presses it has.
+@Serializable
+enum class WaitingWhy(val string: String) {
+	/// The sandbox has not taken them: this phone sends them once it answers.
+	@SerialName("Unsent")
+	Unsent("Unsent"),
+	/// They go by themselves as soon as the agent can take them.
+	@SerialName("Free")
+	Free("Free"),
+	/// Once the turn that runs ends.
+	@SerialName("Turn")
+	Turn("Turn"),
+	/// Once the card over the box is answered.
+	@SerialName("Answer")
+	Answer("Answer"),
+	/// With the turn a spent allowance holds, `at` its reopening.
+	@SerialName("Held")
+	Held("Held"),
+	/// Booked for later.
+	@SerialName("Booked")
+	Booked("Booked"),
+	/// Held until a person sends them: the turn was stopped.
+	@SerialName("Stopped")
+	Stopped("Stopped"),
+	/// Held: the turn they started was refused before it ran.
+	@SerialName("Refused")
+	Refused("Refused"),
+	/// The same, for want of memory, or of disk.
+	@SerialName("Memory")
+	Memory("Memory"),
+	@SerialName("Disk")
+	Disk("Disk"),
+	/// The same, for the free trial, which has ended.
+	@SerialName("Trial")
+	Trial("Trial"),
+}
+
+/// Messages that wait for one thing together, at the foot of their conversation.
+@Serializable
+data class WaitingWords (
+	val why: WaitingWhy,
+	val messages: List<WaitingMessage>,
+	/// When they go, epoch milliseconds, where that is known.
+	val at: Double? = null,
+	/// The agent they wait for, by id, and its title; none where that agent is gone.
+	val after: String? = null,
+	val afterTitle: String? = null,
+	/// They wait for its turn to end, not for its work to land.
+	val turn: Boolean,
+	/// The spent allowance `at` waits out, where that is what they were booked for: its provider, and the account named.
+	val reopenProvider: String? = null,
+	val reopenAccount: String? = null,
+	/// A Continue booked as the moment the turn a spent allowance holds goes again: said where that turn is (the strip over
+	/// the box) and not at the foot.
+	val appointed: Boolean
 )
 
 /// A daemon session as the web client keeps one (`{token, expiresAt, email}`), for the sandbox it opens.
@@ -1311,6 +1783,13 @@ data class EventRowsInner (
 	val first: UInt
 )
 
+/// Generated type representing the anonymous struct variant `Turn` of the `Event` Rust enum
+@Serializable
+data class EventTurnInner (
+	val agent: String,
+	val now: TurnNow? = null
+)
+
 /// Generated type representing the anonymous struct variant `Counts` of the `Event` Rust enum
 @Serializable
 data class EventCountsInner (
@@ -1323,7 +1802,9 @@ data class EventCountsInner (
 data class EventDraftInner (
 	val sandbox: String,
 	val agent: String? = null,
-	val words: DraftWords
+	val words: DraftWords,
+	/// Why the sandbox would not take the message that came back, until the words change.
+	val refused: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `Waiting` of the `Event` Rust enum
@@ -1381,13 +1862,18 @@ sealed class Event {
 	@Serializable
 	@SerialName("Rows")
 	data class Rows(val content: EventRowsInner): Event()
+	/// What `agent`'s run is at, for the line under its rows: said whenever that changes, and absent once none goes on or
+	/// it waits on a person.
+	@Serializable
+	@SerialName("Turn")
+	data class Turn(val content: EventTurnInner): Event()
 	/// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
 	/// of the counts changes.
 	@Serializable
 	@SerialName("Counts")
 	data class Counts(val content: EventCountsInner): Event()
 	/// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
-	/// sent or cleared them, or they were kept beside what this one typed.
+	/// sent or cleared them, they were kept beside what this one typed, or a message of theirs came back.
 	@Serializable
 	@SerialName("Draft")
 	data class Draft(val content: EventDraftInner): Event()
@@ -1464,6 +1950,9 @@ enum class OfferKind(val string: String) {
 	Capability("Capability"),
 	@SerialName("Payment")
 	Payment("Payment"),
+	/// A card made for one purchase: only its no is answered here.
+	@SerialName("Card")
+	Card("Card"),
 	@SerialName("Credential")
 	Credential("Credential"),
 }
@@ -1524,6 +2013,31 @@ data class OutcomeSessionDefaultsInner (
 	val proceedsByDefault: Boolean
 )
 
+/// Generated type representing the anonymous struct variant `Waiting` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeWaitingInner (
+	val waiting: List<WaitingWords>
+)
+
+/// Generated type representing the anonymous struct variant `WaitTargets` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeWaitTargetsInner (
+	val targets: List<WaitTarget>
+)
+
+/// Generated type representing the anonymous struct variant `NextMessage` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeNextMessageInner (
+	val next: NextMessage? = null,
+	val againAt: Double? = null
+)
+
+/// Generated type representing the anonymous struct variant `TakenBack` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeTakenBackInner (
+	val unopened: Boolean
+)
+
 /// Generated type representing the anonymous struct variant `Asks` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeAsksInner (
@@ -1554,6 +2068,12 @@ data class OutcomePlacedOnInner (
 @Serializable
 data class OutcomeRunnersInner (
 	val runners: List<RunnerChoice>
+)
+
+/// Generated type representing the anonymous struct variant `StartElsewhere` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeStartElsewhereInner (
+	val place: StartPlace? = null
 )
 
 /// Generated type representing the anonymous struct variant `Roles` of the `Outcome` Rust enum
@@ -1591,7 +2111,9 @@ data class OutcomeUploadedInner (
 /// Generated type representing the anonymous struct variant `Draft` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeDraftInner (
-	val words: DraftWords
+	val words: DraftWords,
+	/// As [`Event::Draft`]'s.
+	val refused: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `Seal` of the `Outcome` Rust enum
@@ -1686,6 +2208,22 @@ sealed class Outcome {
 	@SerialName("SessionDefaults")
 	data class SessionDefaults(val content: OutcomeSessionDefaultsInner): Outcome()
 	@Serializable
+	@SerialName("Waiting")
+	data class Waiting(val content: OutcomeWaitingInner): Outcome()
+	/// Work under way first, then work waiting on a press, then the rest, each newest first.
+	@Serializable
+	@SerialName("WaitTargets")
+	data class WaitTargets(val content: OutcomeWaitTargetsInner): Outcome()
+	/// `next` is absent where there is no choice. `again_at` is when its cache goes cold, epoch milliseconds, which changes
+	/// the answer with nothing said.
+	@Serializable
+	@SerialName("NextMessage")
+	data class NextMessage(val content: OutcomeNextMessageInner): Outcome()
+	/// `unopened`: the message was all its conversation had, and that is gone with it. Words sent there open it again.
+	@Serializable
+	@SerialName("TakenBack")
+	data class TakenBack(val content: OutcomeTakenBackInner): Outcome()
+	@Serializable
 	@SerialName("Asks")
 	data class Asks(val content: OutcomeAsksInner): Outcome()
 	@Serializable
@@ -1701,6 +2239,10 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Runners")
 	data class Runners(val content: OutcomeRunnersInner): Outcome()
+	/// Absent while this computer has room, or no other does.
+	@Serializable
+	@SerialName("StartElsewhere")
+	data class StartElsewhere(val content: OutcomeStartElsewhereInner): Outcome()
 	@Serializable
 	@SerialName("Roles")
 	data class Roles(val content: OutcomeRolesInner): Outcome()
@@ -1861,17 +2403,6 @@ data class RequestSendInner (
 	val options: SendOptions? = null
 )
 
-/// Generated type representing the anonymous struct variant `Steer` of the `Request` Rust enum
-@Serializable
-data class RequestSteerInner (
-	val agent: String,
-	val text: String,
-	/// Files already uploaded, as workspace paths.
-	val attachments: List<String>? = null,
-	/// Workspace paths the words `@`-mention.
-	val mentions: List<String>? = null
-)
-
 /// Generated type representing the anonymous struct variant `Stop` of the `Request` Rust enum
 @Serializable
 data class RequestStopInner (
@@ -2026,6 +2557,12 @@ data class RequestDiscardInner (
 	val agent: String
 )
 
+/// Generated type representing the anonymous struct variant `RequestLand` of the `Request` Rust enum
+@Serializable
+data class RequestRequestLandInner (
+	val agent: String
+)
+
 /// Generated type representing the anonymous struct variant `StopJob` of the `Request` Rust enum
 @Serializable
 data class RequestStopJobInner (
@@ -2039,6 +2576,11 @@ data class RequestAnswerLeftInner (
 	val agent: String,
 	/// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
 	val answers: List<LeftAnswer>,
+	/// The composer's words, which go after the answers in the one message, so of the questions only the answered are in it;
+	/// with a note a message always goes.
+	val note: String? = null,
+	/// The files staged with the note.
+	val attachments: List<String>? = null,
 	/// The composer's choices for the message, where there is one.
 	val options: SendOptions? = null
 )
@@ -2053,6 +2595,61 @@ data class RequestContinueInner (
 @Serializable
 data class RequestSendBookedInner (
 	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `Waiting` of the `Request` Rust enum
+@Serializable
+data class RequestWaitingInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `WaitTargets` of the `Request` Rust enum
+@Serializable
+data class RequestWaitTargetsInner (
+	val agent: String? = null
+)
+
+/// Generated type representing the anonymous struct variant `NextMessage` of the `Request` Rust enum
+@Serializable
+data class RequestNextMessageInner (
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `Pick` of the `Request` Rust enum
+@Serializable
+data class RequestPickInner (
+	val agent: String,
+	val options: SendOptions
+)
+
+/// Generated type representing the anonymous struct variant `SendWaiting` of the `Request` Rust enum
+@Serializable
+data class RequestSendWaitingInner (
+	val agent: String,
+	val ids: List<String>,
+	val options: SendOptions? = null
+)
+
+/// Generated type representing the anonymous struct variant `TakeBack` of the `Request` Rust enum
+@Serializable
+data class RequestTakeBackInner (
+	val agent: String,
+	val id: String
+)
+
+/// Generated type representing the anonymous struct variant `BookWaiting` of the `Request` Rust enum
+@Serializable
+data class RequestBookWaitingInner (
+	val agent: String,
+	val ids: List<String>,
+	val booking: Booking
+)
+
+/// Generated type representing the anonymous struct variant `BookContinue` of the `Request` Rust enum
+@Serializable
+data class RequestBookContinueInner (
+	val agent: String,
+	val booking: Booking
 )
 
 /// Generated type representing the anonymous struct variant `Asks` of the `Request` Rust enum
@@ -2093,6 +2690,13 @@ data class RequestFixtureAsksInner (
 data class RequestPlacedOnInner (
 	val provider: String,
 	val model: String? = null
+)
+
+/// Generated type representing the anonymous struct variant `StartElsewhere` of the `Request` Rust enum
+@Serializable
+data class RequestStartElsewhereInner (
+	val provider: String,
+	val harness: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `FindFiles` of the `Request` Rust enum
@@ -2273,10 +2877,6 @@ sealed class Request {
 	@Serializable
 	@SerialName("Send")
 	data class Send(val content: RequestSendInner): Request()
-	/// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.
-	@Serializable
-	@SerialName("Steer")
-	data class Steer(val content: RequestSteerInner): Request()
 	/// Stops `agent`'s running turn.
 	@Serializable
 	@SerialName("Stop")
@@ -2332,6 +2932,10 @@ sealed class Request {
 	@Serializable
 	@SerialName("ArchivedAgents")
 	object ArchivedAgents: Request()
+	/// Deletes every archived conversation for good, everybody's: branch, words and history.
+	@Serializable
+	@SerialName("PurgeArchive")
+	object PurgeArchive: Request()
 	/// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
 	@Serializable
 	@SerialName("RegisterPush")
@@ -2393,6 +2997,10 @@ sealed class Request {
 	@Serializable
 	@SerialName("Discard")
 	data class Discard(val content: RequestDiscardInner): Request()
+	/// Asks somebody who may land `agent`'s work to, for a reader who may not.
+	@Serializable
+	@SerialName("RequestLand")
+	data class RequestLand(val content: RequestRequestLandInner): Request()
 	/// Ends `job`, a command `agent` left running past its own call.
 	@Serializable
 	@SerialName("StopJob")
@@ -2412,6 +3020,44 @@ sealed class Request {
 	@Serializable
 	@SerialName("SendBooked")
 	data class SendBooked(val content: RequestSendBookedInner): Request()
+	/// The messages of `agent` no turn has taken yet, in the order they go: answered with [`Outcome::Waiting`]. Read from
+	/// what is held here, so it answers with no connection.
+	@Serializable
+	@SerialName("Waiting")
+	data class Waiting(val content: RequestWaitingInner): Request()
+	/// The agents a message to `agent` can be booked to wait for: answered with [`Outcome::WaitTargets`], from the roster as
+	/// it last came. No `agent` for a new conversation's first.
+	@Serializable
+	@SerialName("WaitTargets")
+	data class WaitTargets(val content: RequestWaitTargetsInner): Request()
+	/// What the next message to `agent` starts from: answered with [`Outcome::NextMessage`].
+	@Serializable
+	@SerialName("NextMessage")
+	data class NextMessage(val content: RequestNextMessageInner): Request()
+	/// Tells the sandbox what `agent`'s next turn goes on, whoever starts it, and moves its waiting messages there: `options`'
+	/// provider, loop, model, effort and account. Taken, the board says it ([`BoardCard::picked`]); refused, it goes with the
+	/// next message, which names it.
+	@Serializable
+	@SerialName("Pick")
+	data class Pick(val content: RequestPickInner): Request()
+	/// Sends the waiting messages `ids` of `agent` now, whatever they wait for ([`WaitingWhy`]). What the sandbox holds
+	/// goes to `options`' provider, model, effort and account where it names a provider, else as it was sent.
+	@Serializable
+	@SerialName("SendWaiting")
+	data class SendWaiting(val content: RequestSendWaitingInner): Request()
+	/// Takes waiting message `id` back. A person's words go into `agent`'s composer ([`Event::Draft`]), ahead of what it
+	/// holds; anything else is gone. Answered with [`Outcome::TakenBack`].
+	@Serializable
+	@SerialName("TakeBack")
+	data class TakeBack(val content: RequestTakeBackInner): Request()
+	/// Books the waiting messages `ids` of `agent` for another moment.
+	@Serializable
+	@SerialName("BookWaiting")
+	data class BookWaiting(val content: RequestBookWaitingInner): Request()
+	/// Books a [`Request::Continue`] of `agent`.
+	@Serializable
+	@SerialName("BookContinue")
+	data class BookContinue(val content: RequestBookContinueInner): Request()
 	/// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
 	@Serializable
 	@SerialName("Asks")
@@ -2450,6 +3096,11 @@ sealed class Request {
 	@Serializable
 	@SerialName("Runners")
 	object Runners: Request()
+	/// Whether a new conversation on `provider` and its loop had better start on another computer now, this one being
+	/// busy. Answered with [`Outcome::StartElsewhere`].
+	@Serializable
+	@SerialName("StartElsewhere")
+	data class StartElsewhere(val content: RequestStartElsewhereInner): Request()
 	/// The roles a turn can act as. Answered with [`Outcome::Roles`].
 	@Serializable
 	@SerialName("Roles")

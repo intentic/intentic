@@ -1,6 +1,7 @@
 package dev.intentic.app.conversation
 
 import dev.intentic.app.boardCard
+import dev.intentic.app.core.CheckKind
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestSendInner
@@ -54,10 +55,10 @@ class ComposerTest {
         assertNull(LocalCommand.of("status", agent = listOf("status")))
         // "/plan …" is the reader's own ask, the agent's to read.
         assertNull(LocalCommand.of("plan"))
-        // The list offers only what this app answers, the named one first.
-        assertEquals(listOf(LocalCommand.STATUS, LocalCommand.STOP), LocalCommand.matching("st"))
+        // The list keeps the web's order, an alias counting as the name does, and the named one first.
+        assertEquals(listOf(LocalCommand.USAGE, LocalCommand.STATUS, LocalCommand.STOP), LocalCommand.matching("st"))
         assertEquals(LocalCommand.MODEL, LocalCommand.matching("model").first())
-        assertEquals(emptyList<LocalCommand>(), LocalCommand.matching("usage"))
+        assertEquals(LocalCommand.STATUS, LocalCommand.matching("status").first())
     }
 
     @Test
@@ -88,9 +89,27 @@ class ComposerTest {
     }
 
     @Test
+    fun aCheckOfAnAgentsWorkIsOfTheCopyItStartsFrom() {
+        val picks = Picks(fromCopy = "agent-2", fresh = Fresh("agent-2", CheckKind.Review, afterTurn = true))
+        val opening = picks.options(emptyList(), opening = true)
+        assertEquals("agent-2", opening.fromCopy)
+        assertEquals(CheckKind.Review, opening.check)
+        // Its turn still going, the check waits for the end of it.
+        assertEquals("agent-2", opening.sendAfter)
+        assertEquals(true, opening.sendAfterTurn)
+        // Started from another agent's copy after all, it is that agent's work, and nobody's check.
+        picks.fromCopy = "agent-3"
+        val other = picks.options(emptyList(), opening = true)
+        assertNull(other.check)
+        assertNull(other.sendAfter)
+        assertEquals(false, other.sendAfterTurn)
+        assertNull(picks.next().fresh)
+    }
+
+    @Test
     fun aNewConversationStartsOnAProviderThatCanRunHere() {
         fun offer(id: String, runnable: Boolean, mark: String = id) =
-            ModelProvider(id = id, label = id, runnable = runnable, models = emptyList(), accounts = emptyList(), mark = mark)
+            ModelProvider(id = id, label = id, runnable = runnable, models = emptyList(), accounts = emptyList(), mark = mark, loops = emptyList())
         try {
             // Not read yet: Claude, as the daemon takes a message that names none.
             assertEquals("claude", Catalog.starting())
@@ -189,7 +208,7 @@ class ComposerTest {
         assertEquals(
             """{"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],""" +
                 """"options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"isolated":true,""" +
-                """"sendAt":1.8E12,"sendAfterTurn":false}}}""",
+                """"sendAt":1.8E12,"sendAfterTurn":false,"sendAtReopen":false}}}""",
             Wire.encode(Request.Send(RequestSendInner(text = "hi", attachments = listOf(".intentic/records/artifacts/attachments/u/a.png"), options = options))),
         )
     }
@@ -219,22 +238,6 @@ class ComposerTest {
         assertEquals(ComposerTime.Check.OUT_OF_RANGE, ComposerTime.check(now + ComposerTime.LONGEST + 1, now))
         assertEquals(ComposerTime.Check.OK, ComposerTime.check(now + DAY, now))
     }
-
-    @Test
-    fun aMessageWaitsOnlyForAgentsWithWorkStillToLand() {
-        val cards = listOf(
-            card("self", working = true),
-            card("idle", status = "idle", updated = 9.0),
-            card("ready", status = "ready", updated = 8.0),
-            card("child", working = true, parent = "ready"),
-            card("running", working = true, updated = 1.0),
-            card("stopped", status = "stopped", updated = 7.0),
-        )
-        assertEquals(listOf("running", "ready", "stopped"), ComposerTime.waitTargets(cards, "self").map { it.id })
-    }
-
-    private fun card(id: String, working: Boolean = false, status: String = "working", updated: Double = 0.0, parent: String? = null) =
-        boardCard(id = id, status = status, working = working, updatedAt = updated).copy(parent = parent)
 
     private fun at(hour: Int, minute: Int, second: Int = 0): Long =
         Calendar.getInstance().apply {

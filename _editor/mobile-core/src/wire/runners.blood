@@ -42,3 +42,39 @@ pub struct RunnerFacts {
     /// The load average.
     pub load: f64
 }
+
+/// With `fleet_query`: `FleetAdvice`. It measures every runner over its link, so it is asked only for an agent about to be started.
+pub const FLEET: Endpoint = Endpoint { method: .Get, path: "/offload/placement" }
+
+/// `?agent=<provider>&harness=<loop>`: a runner that could not use its sign-in is never suggested.
+pub fn fleet_query(provider: str, harness: Option<str>) -> str { query([("agent", .Some(provider.clone())), ("harness", harness.clone())]) }
+
+/// Which machine a new conversation should start on (`FleetAdviceSchema`).
+@derive(jsonx.Json, Eq)
+pub struct FleetAdvice {
+    pub mode: SessionsPlacement
+    /// How full this machine and each runner is, which the advice already weighs.
+    pub here: std.json.Value
+    pub machines: Vec<std.json.Value>
+    /// Where to start instead of here: absent while here is calm, or no machine is better off.
+    @jsonx.Json(omit: true) pub suggestion: Option<FleetPlace> = .None
+}
+
+/// What is done with it: offered, started there by itself, or neither.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum SessionsPlacement {
+    Suggest
+    Auto
+    Off
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+pub struct FleetPlace {
+    /// What a message's placement names.
+    pub runner: str
+    /// The machine it sits on.
+    pub name: str
+}

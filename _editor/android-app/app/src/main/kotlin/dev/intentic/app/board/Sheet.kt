@@ -2,6 +2,7 @@ package dev.intentic.app.board
 
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.view.View
 import android.widget.ImageView
@@ -25,6 +26,19 @@ class Sheet(private val activity: Activity) {
     private val dialog = Dialog(activity)
     private var prepared = false
     val body: LinearLayout = ui.column(ui.handle()).apply { setPadding(0, 0, 0, ui.dp(24)) }
+    // Where the next row goes: the sheet's end, or a part of it kept for rows that come later ([part]).
+    private var into = body
+
+    /** A part of the sheet at this place, empty until [fill]ed, for rows not known as it opens. */
+    fun part(): LinearLayout = ui.column().also(body::addView)
+
+    /** Draws [rows] into [part], in place of what it held. */
+    fun fill(part: LinearLayout, rows: Sheet.() -> Unit) {
+        part.removeAllViews()
+        into = part
+        rows()
+        into = body
+    }
 
     /** The sheet's name, as its first row: the mock's `.sh-title`, with what sits at its end (Add). */
     fun title(text: CharSequence, end: View? = null): Sheet {
@@ -108,7 +122,10 @@ class Sheet(private val activity: Activity) {
         end: View? = null,
         selected: Boolean = false,
         onClick: () -> Unit,
-    ): Sheet {
+    ): Sheet = row(label, icon?.let { ui.icon(it, iconInk) }, hint, ink, end, selected, onClick)
+
+    /** One whose icon is drawn already: the web's own, which come as strokes rather than as the app's drawables. */
+    fun row(label: CharSequence, icon: Drawable?, hint: CharSequence?, @ColorRes ink: Int, end: View?, selected: Boolean, onClick: () -> Unit): Sheet {
         val texts = ui.column(
             ui.text(label, if (selected) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, ink).apply {
                 maxLines = 2
@@ -122,7 +139,7 @@ class Sheet(private val activity: Activity) {
             if (icon != null) {
                 addView(
                     ImageView(activity).apply {
-                        setImageDrawable(ui.icon(icon, iconInk))
+                        setImageDrawable(icon)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         layoutParams = LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)).apply { marginEnd = ui.dp(16) }
                         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -134,7 +151,7 @@ class Sheet(private val activity: Activity) {
             minimumHeight = ui.dp(52)
             setPadding(ui.dp(20), ui.dp(8), ui.dp(16), ui.dp(8))
         }
-        body.addView(pressable(row, selected, onClick))
+        into.addView(pressable(row, selected, onClick))
         return this
     }
 
@@ -152,8 +169,8 @@ class Sheet(private val activity: Activity) {
         }
 
     fun divider(): Sheet {
-        if (body.childCount <= 1) return this
-        body.addView(
+        if (into === body && body.childCount <= 1) return this
+        into.addView(
             View(activity).apply {
                 setBackgroundColor(ui.color(R.color.line_subtle))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

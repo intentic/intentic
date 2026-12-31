@@ -54,13 +54,15 @@ test "sends every choice the composer made" {
     options.send_at = .Some(1_765_000_000_000.0)
     options.send_after = .Some("cnv_auth")
     options.send_after_turn = true
+    options.next_way = .Some(.Fresh)
+    options.send_at_reopen = true
     assert jsonx.encode(outgoing(options).message(.None)) == mobile.wire.flat(r#"{
         "prompt":"Profile the export","conversationId":"cnv_1","messageId":"msg_1",
         "attachments":[".intentic/records/artifacts/attachments/a/shot.png"],"mentions":["src/export.ts"],
-        "agent":"codex","model":"gpt-6.1","effort":"high","harness":"codex","account":"codex-pro",
+        "agent":"codex","model":"gpt-6.1","effort":"high","fast":false,"harness":"codex","account":"codex-pro",
         "actsAs":"perf-reviewer","isolated":true,"accountPicked":true,"placement":{"kind":"runner","id":"build-server"},
         "private":true,"conversationAutoLand":false,"fromBranch":{"repo":"root","branch":"feature/annual-copy"},
-        "sendAt":1765000000000,"sendAfter":"cnv_auth","sendAfterTurn":true}"#)
+        "sendAt":1765000000000,"sendAfter":"cnv_auth","sendAfterTurn":true,"sendAtReopen":true,"startFresh":true}"#)
 }
 
 test "goes as soon as it can, at the moment it is booked for, or last after another agent's work" {
@@ -80,6 +82,8 @@ test "starts from another agent's copy as the person's ask" {
     let message = outgoing(options).message(.None)
     assert message.fresh_of == .Some(mobile.wire.FreshOf { conversation_id: "cnv_stripe", kind: .Ask })
     assert message.isolated == .Some(true)
+    options.check = .Some(.Review)
+    assert outgoing(options).message(.None).fresh_of == .Some(mobile.wire.FreshOf { conversation_id: "cnv_stripe", kind: .Review })
     // A plain message names nothing it was not given.
     assert jsonx.encode(outgoing(plain()).message(.None)) == r#"{"prompt":"Profile the export","conversationId":"cnv_1","messageId":"msg_1","attachments":[".intentic/records/artifacts/attachments/a/shot.png"]}"#
 }

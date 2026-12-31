@@ -1,0 +1,30 @@
+/// A background job's news, held to the web's answers.
+namespace mobile.wire
+
+@derive(jsonx.Json)
+struct GoldenNews {
+    prompt: str
+    news: Option<JobNews>
+}
+
+@derive(jsonx.Json)
+struct GoldenJobs { cases: Vec<GoldenNews> }
+
+test "reads the news the golden file holds as the web does" {
+    provide { std.sys.Host } {
+        let golden: GoldenJobs = jsonx.from_value<GoldenJobs>(read_json("_shared/sandbox-contract/golden/job-news.json")?)?
+        assert golden.cases.len() > 5
+        for one in golden.cases { assert news_of(one.prompt) == one.news }
+    }
+}
+
+test "reads only the sandbox's own row as news" {
+    let text: str = "[sandbox: background job j1 (\\\"Build\\\") still running after 3m; automatic progress]\\nok"
+    let told: TranscriptRow = as_read(jsonx.decode<TranscriptRow>("{\"role\":\"user\",\"text\":\"$text\",\"run\":\"r1\",\"sentAt\":5,\"checkpointId\":\"c1\",\"speaker\":{\"kind\":\"sandbox\"}}")?)
+    assert told.role is .Notice
+    assert told.opened_at is .Some(at) && at.at == 5
+    assert told.speaker is .None && told.checkpoint_id is .None
+    assert told.job_news is .Some(news) && news.output == .Some("ok")
+    let quoted: str = "{\"role\":\"user\",\"text\":\"$text\",\"speaker\":{\"kind\":\"person\",\"email\":\"a@b.c\"}}"
+    assert as_read(jsonx.decode<TranscriptRow>(quoted)?) == jsonx.decode<TranscriptRow>(quoted)?
+}

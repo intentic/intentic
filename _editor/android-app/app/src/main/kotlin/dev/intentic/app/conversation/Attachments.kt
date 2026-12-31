@@ -31,9 +31,11 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
 import dev.intentic.app.core.Calls
+import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestUploadInner
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.showOverSandbox
 import java.io.File
@@ -43,7 +45,7 @@ import java.util.concurrent.Executors
 /**
  * Files staged for the next message (`useChatAttachments.ts`): the phone's photos, a picture taken now or any of its files
  * ([open]), pasted into the box, or shared into the app from another, then copied into the app's cache and handed to the
- * core, which puts each in the workspace the moment it is staged, so Send is instant. Each shows over the
+ * core, which puts each in the workspace the moment it is staged, or once the sandbox answers, so Send is instant. Each shows over the
  * box until it is sent or removed: in a conversation a chip (a thumbnail for a picture, else its name); in the New agent
  * sheet ([big]) the mock's `.att`, a 44 by 64 thumbnail beside its name and, under it, where it came from and its size.
  * The copy stays in the cache until the file is sent or removed, so a sandbox picked after it was staged gets it too
@@ -62,6 +64,8 @@ class Attachments(
         var failed: String? = null
         /** Which upload an answer is for: a sandbox picked since makes the last one's answer stale. */
         internal var round = 0
+        /** Staged while the sandbox does not answer: it goes up once it does ([answering]). */
+        internal var waits = false
         val uploading: Boolean get() = path == null && failed == null
         val size: Long get() = file?.length() ?: 0L
     }
@@ -222,6 +226,9 @@ class Attachments(
         redraw()
     }
 
+    /** The sandbox answers: what was staged while it did not goes up. */
+    fun answering() = staged.filter { it.waits }.forEach(::upload)
+
     private fun take(uri: Uri, from: String?) {
         val resolver = activity.contentResolver
         copier.execute {
@@ -264,6 +271,8 @@ class Attachments(
     private fun upload(item: Staged) {
         val file = item.file ?: return
         val round = ++item.round
+        item.waits = AppState.snapshot.link !is LinkState.Live
+        if (item.waits) return
         Calls.send(Request.Upload(RequestUploadInner(file = file.absolutePath, name = item.name))) { outcome ->
             if (item.round != round) return@send
             when (outcome) {

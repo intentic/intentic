@@ -24,7 +24,7 @@ pub struct RunnableProviders {
     pub agents: Vec<AcpAgent>
     /// Model endpoints, ids already prefixed `endpoint/`.
     pub endpoints: Vec<EndpointProvider>
-    /// The loops each provider can run on, by provider id, unread here. A daemon older than the field leaves it out.
+    /// The loops each provider can run on, by provider id, its default first. A daemon older than the field leaves it out.
     @jsonx.Json(default: true) pub loops: std.BTreeMap<str, Vec<str>>
 }
 
@@ -41,6 +41,8 @@ pub struct EndpointProvider {
     pub kind: EndpointKind
     /// The native sign-in this endpoint is a vendor's API key beside (an Anthropic key beside `claude`).
     @jsonx.Json(omit: true) pub beside: Option<str> = .None
+    /// What it gives back, where that is known before its server answers (`text`, `decisions`, `image`…); absent is text.
+    @jsonx.Json(omit: true) pub produces: Option<Vec<str>> = .None
 }
 
 /// Weights the sandbox runs itself, or a server it was pointed at.
@@ -78,6 +80,8 @@ pub struct Model {
     /// Set where it is one thinking level of another model under an id of its own: the row that offers that level as an
     /// effort, which a picker lists in its place.
     @jsonx.Json(omit: true) pub folded_into: Option<str> = .None
+    /// It thinks before it answers whatever a turn says.
+    @jsonx.Json(omit: true) pub always_thinks: Option<bool> = .None
 }
 
 @derive(jsonx.Json, Eq)
@@ -123,6 +127,8 @@ pub struct Account {
     @jsonx.Json(omit: true) pub email: Option<str> = .None
     /// Its credential can no longer be renewed: somebody has to sign in again.
     @jsonx.Json(omit: true) pub needs_reauth: Option<bool> = .None
+    /// Which of the provider's sign-ins it was made with, where it has several: one made for a loop of its own runs only that.
+    @jsonx.Json(omit: true) pub variant: Option<str> = .None
     /// The last reading of its plan limits; absent where the provider publishes none.
     @jsonx.Json(omit: true) pub usage: Option<AccountUsage> = .None
 }

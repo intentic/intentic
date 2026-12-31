@@ -41,6 +41,9 @@ const PROCEDURES = [
     "me.signInOptions",
     // A message of an agent's, reported (2026-12-23).
     "me.reportMessage",
+    // Which sandbox this person used last, for the one a sign-in opens.
+    "me.preferences",
+    "me.setPreferences",
     "sandbox.list",
     "sandbox.identityAssertion",
     "sandbox.ownerTicket",

@@ -56,8 +56,8 @@ export const useBacklogNext = (id: () => string, limit: () => number) => {
 };
 
 /** What one list asks its reader, the newest first. */
-export const useBacklogAsks = (id: () => string) => {
-    const { query } = useSandboxQuery(rpcQuery(`backlogs.items`, () => ({ id: id(), state: `ask` as const, limit: 200 })));
+export const useBacklogAsks = (id: () => string, asked: () => boolean = () => true) => {
+    const { query } = useSandboxQuery({ ...rpcQuery(`backlogs.items`, () => ({ id: id(), state: `ask` as const, limit: 200 })), enabled: asked });
     return { asks: computed<readonly BacklogItem[]>(() => query.data.value?.items ?? []) };
 };
 

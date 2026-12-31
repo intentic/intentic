@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -38,6 +39,8 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
     private val top: LinearLayout = ui.column(ui.handle())
     val list: LinearLayout = ui.column().apply { setPadding(0, 0, 0, ui.dp(24)) }
     private var named: View? = null
+    // Where the next row goes.
+    private var into = list
 
     init {
         heading?.let(::heading)
@@ -60,6 +63,17 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
     /** A view that stays over the rows as they scroll. */
     fun pin(view: View) = top.addView(view)
 
+    /** A place among the rows, filled once its rows are known ([fill]). */
+    fun part(): LinearLayout = ui.column().also(list::addView)
+
+    /** Draws [rows] into [part], in place of what it held. */
+    fun fill(part: LinearLayout, rows: Sheet.() -> Unit) {
+        part.removeAllViews()
+        into = part
+        rows()
+        into = list
+    }
+
     /** A hairline between two groups of rows; nothing where no row is above it. */
     fun divider() {
         if (list.childCount == 0) return
@@ -81,7 +95,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
      * A row: one TalkBack stop that reads its label and hint. [checked] marks one of a group's answers (a tick in place
      * of its icon, said as checked); [enabled] false greys it and ignores presses, as the web's disabled rows. A row
      * without an icon keeps its place, to line up with its neighbours'; [inset] false drops it, for a list with none.
-     * [end] is what stands at the row's end.
+     * [end] is what stands at the row's end, and [drawn] a drawing of the page's own in place of an [icon].
      */
     fun row(
         icon: Int?,
@@ -94,6 +108,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
         mono: Boolean = false,
         inset: Boolean = true,
         end: View? = null,
+        drawn: Drawable? = null,
         onClick: (Row) -> Unit,
     ): Row {
         val mark = ImageView(activity).apply {
@@ -126,8 +141,12 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
         val row = Row(view, mark, title, under, icon, tint)
         row.checked = checked
         row.enabled = enabled
+        if (drawn != null && checked != true) {
+            mark.setImageDrawable(drawn)
+            mark.visibility = View.VISIBLE
+        }
         view.setOnClickListener { if (row.enabled) onClick(row) }
-        list.addView(view)
+        into.addView(view)
         return row
     }
 

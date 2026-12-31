@@ -21,6 +21,8 @@ on:
       - "_editor/web/src/models/agent-status/standings.ts"
       # The words a conversation's id is drawn from (android-app scripts/conversation-ids.mjs).
       - "_shared/sandbox-contract/src/ids/**"
+      # The sound an agent's alert makes (android-app scripts/chime.mjs).
+      - "_editor/web/src/workbench/browser-tab/chimeSound.ts"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -51,6 +53,8 @@ on:
       - "_editor/web/src/models/agent-status/standings.ts"
       # The words a conversation's id is drawn from (android-app scripts/conversation-ids.mjs).
       - "_shared/sandbox-contract/src/ids/**"
+      # The sound an agent's alert makes (android-app scripts/chime.mjs).
+      - "_editor/web/src/workbench/browser-tab/chimeSound.ts"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -94,7 +98,7 @@ jobs:
         with:
           node-version-file: package.json
       # Seconds, and no toolchain: ahead of everything that compiles.
-      - name: Colours, strings, glyphs, card looks, conversation names and the lotus icon match the web's
+      - name: Colours, strings, glyphs, card looks, conversation names, the lotus icon and the alert's sound match the web's
         run: |
           node _editor/android-app/scripts/standings.mjs --check
           node _editor/android-app/scripts/theme.mjs --check
@@ -102,6 +106,7 @@ jobs:
           node _editor/android-app/scripts/glyphs.mjs --check
           node _editor/android-app/scripts/conversation-ids.mjs --check
           node _editor/android-app/scripts/icons.mjs --check
+          node _editor/android-app/scripts/chime.mjs --check
       - name: Generator tests
         run: node --test '_editor/android-app/scripts/**/*.test.mjs'
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0

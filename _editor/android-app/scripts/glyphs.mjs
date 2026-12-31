@@ -83,6 +83,13 @@ const CHROME = [
     `google`,
     // More's This phone: the phone as a sandbox's tool (device/IntenticPhone.kt).
     `mobile`,
+    // The call's line over every screen (shell/Strips.kt), and the sandbox sheet's way to Home.
+    `phone-down`,
+    `th-large`,
+    // What a message starts from (conversation/NextStarts.kt).
+    `history`,
+    `eraser`,
+    `align-left`,
 ];
 // The dock's tabs (shell/Dock.kt), each drawn a second way for the picked one: the outline's closed shapes filled at a
 // third of the ink under the same strokes, as `glyph_<name>_picked`. The web's pack has no filled set; this is the

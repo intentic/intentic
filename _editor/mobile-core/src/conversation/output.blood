@@ -3,7 +3,7 @@ namespace mobile.conversation
 
 /// Output past this many bytes is cut, as the web caps a card's text (toolPresentation.ts `TEXT_CAP`).
 priv const TEXT_CAP: u64 = 4000
-priv const OUTPUT_LINES: u64 = 40
+const OUTPUT_LINES: u64 = 40
 priv const FILE_ROWS: u64 = 50
 /// How many lines around a change are shown with it.
 priv const AROUND: u64 = 2
@@ -70,7 +70,7 @@ priv fn hung(mut b: mobile.render.Builder, start: i32, hang: i32) {
 }
 
 /// The changed lines of a diff with a few around each, the rest left out.
-priv fn changes(mut b: mobile.render.Builder, lines: Vec<DiffLine>) {
+fn changes(mut b: mobile.render.Builder, lines: Vec<DiffLine>) {
     let shown: u64 = 0
     // Up to where the lines are near the last change seen, and where the next one is.
     let near: u64 = 0
@@ -189,7 +189,7 @@ priv fn files(mut b: mobile.render.Builder, text: str, hang: i32) -> bool {
 }
 
 /// Closes an output block from `start`: the inset, scrolled sideways rather than wrapped, hung under its call.
-priv fn block(mut b: mobile.render.Builder, start: i32, hang: i32) {
+fn block(mut b: mobile.render.Builder, start: i32, hang: i32) {
     b.trim_newlines()
     b.span(start, b.at(), mobile.render.SPAN_OUTPUT, 0)
     b.span(start, b.at(), mobile.render.SPAN_INDENT, hang)

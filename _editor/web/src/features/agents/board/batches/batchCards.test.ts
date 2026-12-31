@@ -5,6 +5,8 @@ import type { Findings } from "@intentic/sandbox-contract/schemas/findings";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import type { Component } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { mounting } from "../../../../testing/mounting";
@@ -66,9 +68,10 @@ const { default: BacklogAskCard } = await import("./BacklogAskCard.vue");
 const { default: FindingsCard } = await import("./FindingsCard.vue");
 const { default: ScheduledCard } = await import("./ScheduledCard.vue");
 
+const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
 const mounted = mounting();
 const mount = (component: Component, props: Record<string, unknown>): HTMLElement =>
-    mounted(component, props, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient }).use(PrimeVue)] });
+    mounted(component, props, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient }).use(PrimeVue).use(router)] });
 const press = async (host: HTMLElement, name: string): Promise<void> => {
     const pressed = await waitFor(() => {
         const one = [...host.querySelectorAll<HTMLElement>(`button`)].find((button) => (button.getAttribute(`aria-label`) ?? button.textContent ?? ``).trim().startsWith(name));
@@ -79,6 +82,7 @@ const press = async (host: HTMLElement, name: string): Promise<void> => {
 };
 
 beforeEach(() => {
+    activeSandboxId.value = `shop`;
     mayPress = true;
     jest.clearAllMocks();
     queryClient.clear();
@@ -137,6 +141,17 @@ it(`names how far the batch is and opens the chat it runs in`, async () => {
     expect(host.textContent).toContain(`1 of 2`);
     await press(host, `Videos`);
     expect(opened).toHaveBeenCalledWith(`c1`);
+});
+
+it(`leads to the chat by its address where the card stands on a page of its own`, async () => {
+    const backlog = list({ conversationId: `c1` });
+    const whole = mount(BacklogCard, { backlog, row: true, now: NOW, alone: true });
+    const asks = mount(BacklogAskCard, { backlog, alone: true });
+    for (const host of [whole, asks]) {
+        await waitFor(() => expect([...host.querySelectorAll(`a`)].map((link) => link.getAttribute(`href`)).filter((to) => to?.endsWith(`/agents/c1`))).toHaveLength(1));
+    }
+    // On the board the chat opens beside it, so there the same place is a press.
+    expect(mount(BacklogAskCard, { backlog }).querySelector(`a[href$="/agents/c1"]`)).toBeNull();
 });
 
 it(`answers one question, or all of them at once`, async () => {

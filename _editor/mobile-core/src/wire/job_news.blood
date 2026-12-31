@@ -1,0 +1,69 @@
+/// How a background job of the conversation is going, read off a row the record holds as the prompt the sandbox told the agent it
+/// in (sandbox-contract `events/arrivals/job-news.ts`): such a row is news on its job, never a message, and starts no turn.
+/// `golden/job-news.json` holds this reader to the web's answers.
+namespace mobile.wire
+
+priv const JOB_OPENS: str = "[sandbox: background job "
+priv const RUNNING: str = "\") still running after "
+priv const NOTHING_NEW: str = "(no new output)"
+priv const WAITING_OPENS: str = "(waiting for input: "
+priv const WAITING_SAYS: str = " is blocked reading its terminal"
+priv const SKIPPED: str = " earlier new lines in "
+
+/// Which job's news a stored prompt is; `None` for every other prompt.
+pub fn news_of(prompt: str) -> Option<JobNews> {
+    if !prompt.starts_with(JOB_OPENS) { return .None }
+    let end: u64 = prompt.len()
+    while end > 0 && (prompt.byte(end - 1) == ' ' || prompt.byte(end - 1) >= 9 && prompt.byte(end - 1) <= 13) { end -= 1 }
+    let line: u64 = std.text.find_byte_in(prompt, 0, end, '\n')
+    let first: str = prompt[JOB_OPENS.len()..line].clone()
+    // The label is a command where the job has no name, so it may hold quotes and brackets: read from both ends.
+    let .Ok(named) = try first.find(" (\"") else { return .None }
+    let .Ok(said) = try first.rfind(RUNNING) else { return .None }
+    let .Ok(ends) = try first.find_from(";", said) else { return .None }
+    if said < named + 3 { return .None }
+    let news: JobNews = JobNews {
+        job: first[..named].clone(),
+        label: first[named + 3..said].clone(),
+        elapsed: first[said + RUNNING.len()..ends].clone(),
+        sent: prompt.clone(),
+    }
+    // What it printed stands between the line of what was left out and the one of what it waits for.
+    let from: u64 = std.num.min(line + 1, end)
+    let last: u64 = if (try prompt[from..end].rfind("\n")) is .Ok(at) { from + at + 1 } else { from }
+    if prompt[last..end].starts_with(WAITING_OPENS) && (try prompt[last..end].find(WAITING_SAYS)) is .Ok(at) {
+        news.waiting = .Some(prompt[last + WAITING_OPENS.len()..last + at].clone())
+        end = if last > from { last - 1 } else { from }
+    }
+    let next: u64 = std.text.find_byte_in(prompt, from, end, '\n')
+    if skipped_in(prompt[from..next]) is .Some(count) {
+        news.skipped = .Some(count)
+        from = std.num.min(next + 1, end)
+    }
+    if from < end && prompt[from..end] != NOTHING_NEW { news.output = .Some(prompt[from..end].clone()) }
+    .Some(news)
+}
+
+/// How many lines `… 57 earlier new lines in <file>` says were left out.
+priv fn skipped_in(line: str) -> Option<u64> {
+    if !line.starts_with("… ") { return .None }
+    let .Ok(at) = try line.find(SKIPPED) else { return .None }
+    if at + SKIPPED.len() >= line.len() || line.byte(at + SKIPPED.len()) == ' ' { return .None }
+    (try line["… ".len()..at].parse_u64()).ok()
+}
+
+/// The sandbox's own row as the news it is, keeping its place and its moment. It was said into a running turn, so there is no
+/// point above it to go back to.
+pub fn put_news(mut row: TranscriptRow) {
+    if !(row.role is .User) || !(row.speaker is .Some(.Sandbox { .. })) { return }
+    let .Some(news) = news_of(row.text) else { return }
+    row.role = .Notice
+    row.text = "Background job \"${news.label}\" was still running after ${news.elapsed}."
+    if row.sent_at is .Some(at) { row.opened_at = .Some(at) }
+    row.sent_at = .None
+    row.speaker = .None
+    row.errand = .None
+    row.checkpoint_id = .None
+    row.rewind_index = .None
+    row.job_news = .Some(news)
+}

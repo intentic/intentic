@@ -13,6 +13,7 @@ mod counts;
 mod daemon;
 mod drafts;
 mod elsewhere;
+mod foot;
 mod google;
 mod id_words;
 mod left;
@@ -20,12 +21,14 @@ mod lines;
 mod link;
 mod listed;
 mod logo;
+mod next;
 mod notify;
 mod outbox;
 mod passkey;
 mod pickers;
 mod picture;
 mod push;
+mod recents;
 mod secrets;
 mod title;
 mod usage;
@@ -47,8 +50,10 @@ use crate::store::{Store, StoreError};
 use crate::wire::agents::AgentSummary;
 use crate::wire::attach::AgentTranscript;
 use crate::wire::platform::{MessageReport, MessageReportReason, SandboxSummary};
+pub(crate) use board::failure_kind_of;
 use conversations::Wanted;
 use daemon::Way;
+pub(crate) use pickers::humanize_model_id;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -159,20 +164,11 @@ struct State {
     visible: Option<bool>,
     /// When it left sight.
     left: Option<SystemTime>,
+    /// The sandbox last noted as the one in use (recents.rs).
+    noted: Option<String>,
 }
 
 impl State {
-    /// The first that has an address, or failing that the first that is no unfinished setup of this person's own: that
-    /// one is theirs to finish, and does not open by itself.
-    fn first_open(&self) -> Option<String> {
-        let there = |sandbox: &&SandboxSummary| sandbox.daemon_url.is_some();
-        self.sandboxes
-            .iter()
-            .find(there)
-            .or_else(|| self.sandboxes.iter().find(|sandbox| !unfinished(sandbox)))
-            .map(|sandbox| sandbox.id.clone())
-    }
-
     /// A sandbox is open, and still among the account's.
     fn has_open(&self) -> bool {
         self.open
@@ -381,7 +377,13 @@ impl Client {
                 .map(|message| message.id.as_str())
                 .collect();
             if let Ok(mut held) = open.rows.lock() {
-                held.queue_holds(&queued);
+                for change in held.queue_holds(&queued, agent.run.is_some()) {
+                    self.say_rows(&agent.id, &held, change);
+                }
+                for change in held.card_is(agent) {
+                    self.say_rows(&agent.id, &held, change);
+                }
+                self.say_turn(&agent.id, &mut held, false);
             }
             open.wanted.send_if_modified(|wanted| {
                 let changed = wanted.run != agent.run;
@@ -622,7 +624,8 @@ impl Client {
             }
             Request::RefreshSandboxes => self.sandboxes_again().await,
             Request::OpenSandbox { sandbox } => {
-                self.open(sandbox).await;
+                self.open(sandbox.clone()).await;
+                self.note_used(sandbox);
                 Ok(())
             }
             Request::OpenConversation { agent } => {
@@ -646,17 +649,6 @@ impl Client {
                     .await
                     .unwrap_or_else(failed);
             }
-            Request::Steer {
-                agent,
-                text,
-                attachments,
-                mentions,
-            } => {
-                return self
-                    .steer(agent, text, attachments, mentions)
-                    .await
-                    .unwrap_or_else(failed);
-            }
             // Area 3, the composer: its pickers' reads (pickers.rs), an attachment (composer.rs) and the drafts (drafts.rs).
             Request::Models => return self.models().await.unwrap_or_else(failed),
             Request::PlacedOn { provider, model } => {
@@ -666,6 +658,10 @@ impl Client {
                     .unwrap_or_else(failed);
             }
             Request::Runners => return self.runners().await.unwrap_or_else(failed),
+            Request::StartElsewhere { provider, harness } => {
+                let read = self.start_elsewhere(&provider, harness.as_deref()).await;
+                return read.unwrap_or_else(failed);
+            }
             Request::Roles => return self.roles().await.unwrap_or_else(failed),
             Request::Branches => return self.branches().await.unwrap_or_else(failed),
             Request::FindFiles { query } => {
@@ -727,6 +723,7 @@ impl Client {
                     .unwrap_or_else(failed);
             }
             Request::ArchivedAgents => return self.archived_agents().await.unwrap_or_else(failed),
+            Request::PurgeArchive => return self.purge_archive().await.unwrap_or_else(failed),
             Request::RegisterPush { token } => self.register_push(token).await,
             Request::PasskeyOptions { sandbox, register } => {
                 return self
@@ -804,10 +801,12 @@ impl Client {
             Request::AnswerLeft {
                 agent,
                 answers,
+                note,
+                attachments,
                 options,
             } => {
                 return self
-                    .answer_left(agent, answers, options)
+                    .answer_left(agent, answers, note, attachments, options)
                     .await
                     .unwrap_or_else(failed);
             }
@@ -818,9 +817,18 @@ impl Client {
             | Request::Notify { .. }
             | Request::TellWhenDone { .. }
             | Request::Discard { .. }
+            | Request::RequestLand { .. }
             | Request::StopJob { .. }
             | Request::Continue { .. }
             | Request::SendBooked { .. }
+            | Request::Waiting { .. }
+            | Request::NextMessage { .. }
+            | Request::WaitTargets { .. }
+            | Request::Pick { .. }
+            | Request::SendWaiting { .. }
+            | Request::TakeBack { .. }
+            | Request::BookWaiting { .. }
+            | Request::BookContinue { .. }
             | Request::Asks { .. }
             | Request::MessageActions { .. }
             | Request::Rewind { .. }
@@ -913,15 +921,18 @@ impl Client {
             // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
             self.say_sandboxes(&*self.state().await);
         }
-        let next = {
+        let (open, linked) = {
             let state = self.state().await;
-            let listed = |open: &String| state.sandboxes.iter().any(|sandbox| &sandbox.id == open);
-            match state.open.clone().filter(listed) {
-                // Its link goes on already, as when the app came into sight first.
-                Some(_) if state.linked() => None,
-                Some(open) => Some(open),
-                None => state.first_open(),
-            }
+            (
+                state.open.clone().filter(|_| state.has_open()),
+                state.linked(),
+            )
+        };
+        let next = match open {
+            // Its link goes on already, as when the app came into sight first.
+            Some(_) if linked => None,
+            Some(open) => Some(open),
+            None => self.first_to_open().await,
         };
         if let Some(next) = next {
             self.open(next).await;
@@ -969,15 +980,10 @@ impl Client {
     /// The app asked for the sandboxes again: with none open, or one that is gone, the first there is now opens.
     async fn sandboxes_again(&'static self) -> Result<(), SessionError> {
         self.refresh_sandboxes().await?;
-        let next = {
-            let state = self.state().await;
-            if state.has_open() {
-                None
-            } else {
-                state.first_open()
-            }
-        };
-        if let Some(next) = next {
+        if self.state().await.has_open() {
+            return Ok(());
+        }
+        if let Some(next) = self.first_to_open().await {
             self.open(next).await;
         }
         Ok(())
@@ -1025,7 +1031,7 @@ impl Client {
         // The open one is gone and there is no other to go on to: none is open, which is what the app then shows.
         // (2026-12-25) It showed an empty board to somebody whose only sandbox was deleted, and did not open the next one
         // they made.
-        if state.open.is_some() && !state.has_open() && state.first_open().is_none() {
+        if state.open.is_some() && !state.has_open() && state.first_open(&[]).is_none() {
             state.open = None;
             if let Some(link) = state.link.take() {
                 link.abort();

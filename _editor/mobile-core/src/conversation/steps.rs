@@ -1,13 +1,13 @@
 //! A stretch of work folds under one line. Each step opens to its thought, command, output, diff or nested calls.
 //! Consecutive calls of one tool on one target fold into one line ("Read ×3").
 
-use super::layout::Context;
 use super::row::{
-    HANG, PART_STEPS, PART_TOOLS, clock, cut, elapsed, folds, glyph, latest, mono, more, opener,
+    HANG, PART_STEPS, PART_TOOLS, cut, elapsed, folds, glyph, latest, mono, more, opener,
     thinking_whole,
 };
-use super::stretch::{self, KINDS, Steps, Stretch, Tally, is_named, thought_key};
+use super::stretch::{self, KINDS, Steps, Stretch, Tally, thought_key};
 use super::tool_words::plain_words;
+use super::{jobs, layout::Context};
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
@@ -15,7 +15,7 @@ use crate::render::{
     SPAN_PRESS, SPAN_SIZE, SPAN_THINKING, SPAN_TONE, TONE_ACCENT, TONE_DANGER, TONE_MUTED,
     TONE_SUBTLE, press,
 };
-use crate::wire::transcript::{BackgroundJob, Tool, ToolContent, ToolKind, ToolStatus};
+use crate::wire::transcript::{Tool, ToolContent, ToolKind, ToolStatus};
 
 const NOW_CHARS: usize = 48;
 const THOUGHT_CHARS: usize = 84;
@@ -26,10 +26,10 @@ const TOOL_DEPTH: usize = 2;
 /// A run of this many calls of one tool on one target folds into one row (toolGrouping.ts).
 const GROUP: usize = 3;
 const TARGET_CHARS: usize = 56;
-const COMMAND_CHARS: usize = 64;
+pub const COMMAND_CHARS: usize = 64;
 /// Output past this many characters is cut, as the web caps a card's text (toolPresentation.ts `TEXT_CAP`).
 const TEXT_CAP: usize = 4000;
-const OUTPUT_LINES: usize = 40;
+pub const OUTPUT_LINES: usize = 40;
 const FILE_ROWS: usize = 50;
 /// How many lines are drawn either side of a change in a diff; the rest are left out.
 const AROUND: usize = 2;
@@ -41,7 +41,7 @@ pub fn steps(builder: &mut Builder, context: &Context) {
     builder.block(false);
     let open = context.always_steps || context.is_open(PART_STEPS);
     if !context.always_steps {
-        band(builder, stretch, open, context.plain);
+        band(builder, stretch, open, context);
     }
     if !open {
         return;
@@ -56,8 +56,10 @@ pub fn steps(builder: &mut Builder, context: &Context) {
                 &mut index,
             );
         }
-        if let Some(started) = &row.background_job {
-            job(builder, started, context, &mut index);
+        if let Some(started) = &row.background_job
+            && let Some(told) = stretch.jobs.iter().find(|told| told.job.id == started.id)
+        {
+            jobs::job(builder, told, context, &mut index);
         }
         rows(
             builder,
@@ -72,7 +74,7 @@ pub fn steps(builder: &mut Builder, context: &Context) {
 }
 
 /// Leave a whole second line for what the agent is doing now.
-fn band(builder: &mut Builder, stretch: &Stretch, open: bool, plain: bool) {
+fn band(builder: &mut Builder, stretch: &Stretch, open: bool, context: &Context) {
     let t = &stretch.tally;
     let start = builder.utf16();
     opener(builder, open);
@@ -105,8 +107,12 @@ fn band(builder: &mut Builder, stretch: &Stretch, open: bool, plain: bool) {
     if !thoughts {
         kinds(builder, t);
     }
-    if stretch.live && !open {
-        doing(builder, t, plain);
+    if !open {
+        // A job that still runs says so itself.
+        if stretch.live && !(t.job && stretch.jobs.last().is_some_and(jobs::Told::running)) {
+            doing(builder, t, context.plain);
+        }
+        jobs::still_running(builder, &stretch.jobs, context);
     }
     folds(builder, start, PART_STEPS);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
@@ -202,41 +208,6 @@ fn thought(builder: &mut Builder, thinking: &str, open: bool, index: &mut u32) {
     close_line(builder, start, 0, Some(part));
     if open {
         thinking_whole(builder, thinking, HANG);
-        builder.push("\n");
-    }
-}
-
-/// A background job opens to its command. The dock shows its live state.
-fn job(builder: &mut Builder, job: &BackgroundJob, context: &Context, index: &mut u32) {
-    let part = PART_TOOLS + *index;
-    *index += 1;
-    builder.line();
-    let start = builder.utf16();
-    builder.icon(glyph::TERMINAL, TONE_SUBTLE);
-    let at = builder.utf16();
-    if is_named(job) {
-        builder.push(&cut(
-            job.label.trim().lines().next().unwrap_or(""),
-            COMMAND_CHARS,
-        ));
-    } else if context.plain {
-        builder.push(&plain_words("Bash", Some(&job.command), None, false));
-    } else {
-        mono(builder, &cut(command_line(&job.label), COMMAND_CHARS));
-    }
-    builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
-    builder.push("\t");
-    let end = builder.utf16();
-    clock(builder, job.started_at.0, context.clock_offset);
-    builder.span(end, builder.utf16(), SPAN_END, 0);
-    builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
-    close_line(builder, start, 0, Some(part));
-    if context.toggled(key(&job.id, true)) {
-        let at = builder.utf16();
-        builder.toned("$ ", TONE_SUBTLE);
-        builder.push(job.command.trim());
-        builder.span(at, builder.utf16(), SPAN_OUTPUT, 0);
-        builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
         builder.push("\n");
     }
 }
@@ -395,7 +366,7 @@ fn line_start(builder: &mut Builder, _depth: usize) -> usize {
 }
 
 /// Ends a call's line: the meta tier, its indent, and the press that opens it.
-fn close_line(builder: &mut Builder, start: usize, depth: usize, part: Option<u32>) {
+pub fn close_line(builder: &mut Builder, start: usize, depth: usize, part: Option<u32>) {
     let end = builder.utf16();
     builder.hung(start, 2);
     builder.span(start, end, SPAN_SIZE, META);
@@ -487,14 +458,19 @@ fn text_of(tool: &Tool) -> String {
     text
 }
 
-fn lines_with_words(text: &str) -> i64 {
+pub fn lines_with_words(text: &str) -> i64 {
     text.lines().filter(|line| !line.trim().is_empty()).count() as i64
 }
 
 /// The phrase a call's row ends on (toolPresentation.ts `summaryOf`).
 fn summary(builder: &mut Builder, tool: &Tool, text: &str, live: bool) -> bool {
-    if running(tool) && !live {
+    if tool.status == ToolStatus::Interrupted || running(tool) && !live {
         builder.say(&w::CHAT_CHAT_TOOL_CARD_INTERRUPTED, &[]);
+        return true;
+    }
+    // A state this build does not know is said in the daemon's word: a phrase about a result would read as finished.
+    if let ToolStatus::Other(state) = &tool.status {
+        builder.push(state);
         return true;
     }
     if tool.status == ToolStatus::Failed {
@@ -739,7 +715,10 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
     // A subagent still working says what it does now and what it spent.
     let live_subagent = subagent.filter(|subagent| {
         context.steps_live()
-            && matches!(subagent.status.as_str(), "running" | "pending" | "blocked")
+            && matches!(
+                subagent.status.as_str(),
+                "running" | "pending" | "blocked" | "paused"
+            )
     });
     if let Some(subagent) = live_subagent {
         if subagent.background == Some(true) {
@@ -905,40 +884,7 @@ fn output(builder: &mut Builder, tool: &Tool, text: &str, command: Option<&str>,
         }
         let lines = diff_lines(old_text.as_deref().unwrap_or(""), new_text);
         let start = builder.utf16();
-        let mut shown = 0;
-        let mut changed = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, (kind, _))| *kind != Line::Same)
-            .map(|(at, _)| at)
-            .peekable();
-        // The line after the last one near a change already passed.
-        let mut near = 0;
-        for (at, (kind, line)) in lines.iter().enumerate() {
-            if changed.next_if_eq(&at).is_some() {
-                near = at + AROUND + 1;
-            }
-            if at >= near && changed.peek().is_none_or(|next| next - at > AROUND) {
-                continue;
-            }
-            if shown == OUTPUT_LINES * 2 {
-                break;
-            }
-            builder.line();
-            let from = builder.utf16();
-            builder.push(match kind {
-                Line::Added => "+ ",
-                Line::Removed => "- ",
-                Line::Same => "  ",
-            });
-            builder.push(line);
-            match kind {
-                Line::Added => builder.span(from, builder.utf16(), SPAN_DIFF, 1),
-                Line::Removed => builder.span(from, builder.utf16(), SPAN_DIFF, 2),
-                Line::Same => builder.span(from, builder.utf16(), SPAN_TONE, TONE_MUTED),
-            }
-            shown += 1;
-        }
+        changes(builder, &lines);
         if *truncated == Some(true) {
             builder.line();
             builder.toned("…", TONE_SUBTLE);
@@ -988,6 +934,44 @@ fn output(builder: &mut Builder, tool: &Tool, text: &str, command: Option<&str>,
         let start = builder.utf16();
         capped(builder, input);
         block(builder, start, hang);
+    }
+}
+
+/// The changed lines of a diff with a few around each, the rest left out.
+pub fn changes(builder: &mut Builder, lines: &[(Line, &str)]) {
+    let mut shown = 0;
+    let mut changed = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, (kind, _))| *kind != Line::Same)
+        .map(|(at, _)| at)
+        .peekable();
+    // The line after the last one near a change already passed.
+    let mut near = 0;
+    for (at, (kind, line)) in lines.iter().enumerate() {
+        if changed.next_if_eq(&at).is_some() {
+            near = at + AROUND + 1;
+        }
+        if at >= near && changed.peek().is_none_or(|next| next - at > AROUND) {
+            continue;
+        }
+        if shown == OUTPUT_LINES * 2 {
+            break;
+        }
+        builder.line();
+        let from = builder.utf16();
+        builder.push(match kind {
+            Line::Added => "+ ",
+            Line::Removed => "- ",
+            Line::Same => "  ",
+        });
+        builder.push(line);
+        match kind {
+            Line::Added => builder.span(from, builder.utf16(), SPAN_DIFF, 1),
+            Line::Removed => builder.span(from, builder.utf16(), SPAN_DIFF, 2),
+            Line::Same => builder.span(from, builder.utf16(), SPAN_TONE, TONE_MUTED),
+        }
+        shown += 1;
     }
 }
 
@@ -1076,7 +1060,7 @@ fn files(builder: &mut Builder, text: &str, hang: i32) -> bool {
 }
 
 /// Closes an output block from `start`: the inset, scrolled sideways rather than wrapped, hung under its call.
-fn block(builder: &mut Builder, start: usize, hang: i32) {
+pub fn block(builder: &mut Builder, start: usize, hang: i32) {
     builder.trim_newlines();
     let end = builder.utf16();
     builder.span(start, end, SPAN_OUTPUT, 0);

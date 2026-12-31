@@ -1,0 +1,127 @@
+namespace mobile.foot
+
+priv fn unsent(id: str, options: mobile.bridge.SendOptions) -> mobile.outgoing.Outgoing {
+    mobile.outgoing.Outgoing { agent: "c1", message_id: id.clone(), text: id.clone(), attachments: ["uploads/a.png"], options: options.clone() }
+}
+
+priv fn plain() -> mobile.bridge.SendOptions { std.Default.default<mobile.bridge.SendOptions>() }
+
+priv fn queued(id: str, extra: str) -> str {
+    "{\"id\":\"$id\",\"text\":\"$id\",\"voice\":\"person\",\"queuedAt\":1,\"revision\":1${if extra.is_empty() { "" } else { "," }}$extra}"
+}
+
+priv fn queue(rest: str, items: Vec<str>) -> str { "\"queue\":{\"revision\":1$rest,\"items\":[${std.text.join(items, ",")}]}" }
+
+priv fn shown_of(extra: str) -> Vec<mobile.bridge.WaitingWords> fails { jsonx.Bad } { waiting(.Some(mobile.chrome.summary(extra)?), [], []) }
+
+/// The why of each group and its messages, for reading the order at a glance.
+priv fn read(shown: Vec<mobile.bridge.WaitingWords>) -> Vec<(mobile.bridge.WaitingWhy, str)> {
+    [(group.why, std.text.join([one.id.clone() for one in group.messages], " ")) for group in shown]
+}
+
+test "what waits stands in the order it goes" {
+    let agent = mobile.chrome.summary(queue(",\"paused\":\"stopped\"", [
+        queued("ten", "\"until\":10")
+        queued("ten-too", "\"until\":10,\"reopenOf\":{\"agent\":\"codex\",\"account\":\"work\"}")
+        queued("landed", "\"after\":\"c2\"")
+        queued("held", "\"attachments\":[\"src/a.rs\"]")
+        queued("nine", "\"until\":9")
+        queued("go-on", "\"until\":9,\"continues\":true")
+        queued("reviewed", "\"after\":\"c3\",\"afterTurn\":true")
+    ]))?
+    let other = mobile.chrome.summary(r#""title": "Add Stripe checkout""#)?
+    other.id = "c2"
+    let at_five = plain()
+    at_five.send_at = .Some(5.0)
+    let shown = waiting(.Some(agent.clone()), [agent, other], [unsent("now", plain()), unsent("at-five", at_five)])
+    let order: Vec<(mobile.bridge.WaitingWhy, str)> = [
+        (.Stopped, "held"), (.Unsent, "now"), (.Unsent, "at-five"), (.Booked, "nine"), (.Booked, "go-on"), (.Booked, "ten ten-too"),
+        (.Booked, "landed"), (.Booked, "reviewed"),
+    ]
+    assert read(shown) == order
+    assert shown[0].messages[0].files == ["src/a.rs"]
+    assert shown[2].at == .Some(5.0) && shown[3].at == .Some(9.0)
+    assert shown[6].after_title == .Some("Add Stripe checkout") && !shown[6].turn
+    // The one it waits for is gone.
+    assert shown[7].after == .Some("c3") && shown[7].after_title is .None && shown[7].turn
+}
+
+test "a group says which allowance it was booked for" {
+    let shown = shown_of(queue("", [queued("a", "\"until\":10,\"reopenOf\":{\"agent\":\"codex\",\"account\":\"work\"}")]))?
+    assert shown[0].reopen_provider == .Some("codex") && shown[0].reopen_account == .Some("work")
+}
+
+test "what a refusal holds says what refused it" {
+    let cases: Vec<(str, mobile.bridge.WaitingWhy)> = [("sandbox-memory-low", .Memory), ("sandbox-disk-low", .Disk), ("trial-exhausted", .Trial), ("rate_limit", .Refused)]
+    for (code, why) in cases {
+        assert read(shown_of("\"status\":\"error\",\"failureCode\":\"$code\",${queue(",\"paused\":\"refused\"", [queued("a", "")])}")?) == [(why, "a")]
+    }
+}
+
+test "what nothing holds says when the agent can take it" {
+    let cases: Vec<(str, mobile.bridge.WaitingWhy)> = [("running", .Turn), ("awaiting", .Answer), ("error", .Free)]
+    for (status, why) in cases { assert read(shown_of("\"status\":\"$status\",${queue("", [queued("a", "")])}")?) == [(why, "a")] }
+}
+
+test "a sandbox that books its queue whole books each message of it" {
+    let shown = shown_of(queue(",\"paused\":\"scheduled\",\"until\":7", [queued("a", ""), queued("b", "")]))?
+    let both: Vec<(mobile.bridge.WaitingWhy, str)> = [(.Booked, "a b")]
+    assert read(shown) == both
+    assert shown[0].at == .Some(7.0)
+}
+
+test "a continue booked for a turn the allowance holds is that turn's time" {
+    let limited = "\"status\":\"error\",\"press\":{\"kind\":\"continue\",\"ending\":{\"reason\":\"limit\",\"resetsAt\":5,\"held\":{\"ran\":true}}},"
+    let go_on = queued("go-on", "\"until\":9000,\"continues\":true")
+    let woke = queued("woke", "").replace("person", "sandbox")
+    let shown = shown_of("$limited${queue("", [woke.clone(), go_on.clone()])}")?
+    // The sandbox's own words go with it, at its time.
+    assert shown[0].why == .Held && shown[0].at == .Some(9000.0)
+    assert shown[1].appointed
+    // With nothing booked, at the reopening.
+    let alone = shown_of("$limited${queue("", [woke])}")?
+    assert alone[0].why == .Held && alone[0].at == .Some(5000.0)
+    // A person's words that wait too have it said beside them.
+    let both = shown_of("$limited${queue("", [queued("mine", ""), go_on])}")?
+    assert both[0].why == .Free
+    assert !both[1].appointed
+}
+
+test "what goes now goes to the composer's pick, where there is one" {
+    let agent: Option<mobile.wire.AgentSummary> = .Some(mobile.chrome.summary("")?)
+    assert routing(plain(), agent) is .None
+    let picked = plain()
+    picked.provider = .Some("claude")
+    picked.account = .Some("work")
+    let same = routing(picked, agent)
+    assert same is .Some(same) && same.harness == "native" && same.account_picked == .Some(true)
+    agent = .Some({ let loops = mobile.chrome.summary("")?; loops.harness = .ClaudeCode; loops })
+    assert routing(picked, agent) is .Some(same) && same.harness == "claude-code"
+    picked.provider = .Some("codex")
+    assert routing(picked, agent) is .Some(other) && other.harness == "native"
+}
+
+priv fn one(id: str, at: i64, extra: str) -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    let agent = mobile.chrome.summary(extra)?
+    agent.id = id.clone()
+    agent.updated_at = mobile.wire.Millis { at }
+    agent
+}
+
+test "a message waits only for agents with work to come, and never for one that waits for it" {
+    let all = [
+        one("own", 1, "\"status\":\"running\"")?
+        one("idle", 9, "")?
+        one("ready", 8, "\"status\":\"ready\",\"branch\":\"agent/ready\"")?
+        one("child", 1, "\"status\":\"running\",\"startedBy\":\"agent:ready\"")?
+        one("running", 1, "\"status\":\"running\",\"branch\":\"agent/running\",\"autoLand\":true")?
+        one("stopped", 7, "\"status\":\"stopped\",\"branch\":\"agent/stopped\",\"autoLand\":false")?
+        one("shelved", 1, "\"status\":\"stopped\",\"archivedAt\":3")?
+        one("queued", 1, queue("", [queued("m", "\"until\":10")]))?
+        one("waits", 1, queue("", [queued("m", "\"after\":\"own\"")]))?
+    ]
+    let read = [(target.agent.clone(), target.lands) for target in wait_targets(all[..], .Some("own"))]
+    assert read == [("running", .Itself), ("ready", .AsSet), ("stopped", .You), ("queued", .Workspace)]
+    // Of a new conversation's nothing is waiting yet.
+    assert wait_targets(all[..], .None).len() == 6
+}

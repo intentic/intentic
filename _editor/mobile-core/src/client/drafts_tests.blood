@@ -274,3 +274,23 @@ test "the kept drafts are the document the store's migration writes" {
         assert jsonx.encode(kept).contains(r#""tried":["fix"],"started":false}"#)
     }
 }
+
+test "a message that did not go comes back ahead of the words typed since, with why until they are changed" {
+    provide { awslc.Native } {
+        let kept = agreed("cnv_1", "and the docs", 1)
+        kept.come_back("cnv_1", mobile.bridge.DraftWords { text: "ship it", attachments: ["a.png"] }, .Some("no such model"), false, at(9))
+        let both = "ship it\n\nand the docs"
+        assert text(kept, .Some("cnv_1")) == both
+        assert of(kept, "cnv_1").pending && of(kept, "cnv_1").started is .None
+        assert kept.refused(.Some("cnv_1")) == .Some("no such model")
+        // Typed before the box was told of them: no answer to the reason.
+        assert typed(mut kept, "cnv_1", "and the docs", "and the docs, please") == "ship it\n\nand the docs, please"
+        assert kept.refused(.Some("cnv_1")) is .Some(_)
+        // Another comes back with nothing said of it.
+        kept.come_back("cnv_1", said("first"), .None, true, at(9))
+        assert kept.refused(.Some("cnv_1")) is .Some(_)
+        assert of(kept, "cnv_1").started == .Some(false)
+        let _ = kept.edit(.Some("cnv_1"), kept.words(.Some("cnv_1")) ?? said(""), said("never mind"), at(10))
+        assert kept.refused(.Some("cnv_1")) is .None
+    }
+}

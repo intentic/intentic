@@ -1,21 +1,30 @@
-/// Acting in a conversation: sending a message, steering a running turn, answering a card, stopping a turn.
+/// Acting in a conversation: sending a message, answering a card, stopping a turn.
 ///
 /// A message carries the sender's own `message_id`. Sending again under an id the daemon already took is answered
 /// with what became of it the first time (`duplicate`), never a second delivery, which is what lets an offline outbox
 /// resend blindly.
 namespace mobile.wire
 
-/// Starts a turn, or queues the message behind the running one: `SendMessage` in, `MessageReceipt` out.
+/// Starts a turn, says the message into the running one between its tool calls, or queues it behind that one: `SendMessage` in, `MessageReceipt` out.
 pub const SEND: Endpoint = Endpoint { method: .Post, path: "/agent" }
-/// Says something into the running turn between its tool calls: `Steer` in, `MessageReceipt` out. Answers 404
-/// when nothing is running to steer; send it as a message then.
-pub const STEER: Endpoint = Endpoint { method: .Post, path: "/agent/steer" }
 /// Answers the card a turn is parked on: `Reply` in, `Accepted` out.
 pub const REPLY: Endpoint = Endpoint { method: .Post, path: "/agent/reply" }
 /// Cancels a running turn on the daemon: `StopTurn` in, `StopResult` out.
 pub const STOP: Endpoint = Endpoint { method: .Post, path: "/agent/stop" }
 /// Lets messages that wait in a conversation's queue go now: `QueueResume` in, `QueueResumed` out.
 pub const QUEUE_RESUME: Endpoint = Endpoint { method: .Post, path: "/agent/queue/resume" }
+/// Takes one waiting message out of the queue: `QueueRemove` in, `QueueTakenBack` out. 412 when it was changed since it was read, 404
+/// when it waits no more.
+pub const QUEUE_REMOVE: Endpoint = Endpoint { method: .Post, path: "/agent/queue/remove" }
+/// Books waiting messages for another moment: `QueueSchedule` in, the queue out.
+pub const QUEUE_SCHEDULE: Endpoint = Endpoint { method: .Post, path: "/agent/queue/schedule" }
+/// Books a Continue: `QueueContinue` in, the queue out.
+pub const QUEUE_CONTINUE: Endpoint = Endpoint { method: .Post, path: "/agent/queue/continue" }
+/// What a person picked for a conversation's next turn, a waiting message's included: `PickServing` in, `ServingPicked` out. Taken while
+/// a turn runs, which finishes on what it started with.
+pub const PICK: Endpoint = Endpoint { method: .Post, path: "/agent/pick" }
+/// What a conversation's next message starts from, `?conversationId=`: `NextMessage`.
+pub const NEXT_MESSAGE: Endpoint = Endpoint { method: .Get, path: "/agent/next-message" }
 /// Reads a new conversation's first message and picks its model (Auto): `RouteChat` in, `ChatRoute` out.
 pub const ROUTE_CHAT: Endpoint = Endpoint { method: .Post, path: "/agent/route-chat" }
 
@@ -72,6 +81,49 @@ pub struct SendMessage {
     @jsonx.Json(omit: true) pub send_after: Option<str> = .None
     /// With `send_after`: wait only for that conversation's turn to end.
     @jsonx.Json(omit: true) pub send_after_turn: Option<True> = .None
+    /// `send_at` is a spent allowance's reopen rather than a time somebody chose.
+    @jsonx.Json(omit: true) pub send_at_reopen: Option<True> = .None
+    /// With `continues`: the press on the card this one is (`ChatOffer.id`), refused with 409 once the conversation moved past it.
+    @jsonx.Json(omit: true) pub offer: Option<str> = .None
+    /// How the turn goes on from the conversation (`NextMessage`): in a fresh session opened with a summary, or in the session whole.
+    @jsonx.Json(omit: true) pub start_fresh: Option<True> = .None
+    @jsonx.Json(omit: true) pub carry_whole: Option<True> = .None
+}
+
+/// What a conversation's next message starts from (`NextMessageStartSchema`).
+@derive(jsonx.Json, Eq)
+pub struct NextMessage {
+    /// Absent where there is no choice.
+    @jsonx.Json(omit: true) pub offer: Option<HandoffOffer> = .None
+}
+
+/// The ways it can go on, each with the tokens it reads.
+@derive(jsonx.Json, Eq)
+pub struct HandoffOffer {
+    /// `carry`, `trim` or `summary`: what happens unless the message says otherwise.
+    pub suggested: str
+    pub basis: str
+    @jsonx.Json(omit: true) pub carry: Option<HandoffCarry> = .None
+    @jsonx.Json(omit: true) pub trim: Option<HandoffTrim> = .None
+    @jsonx.Json(omit: true) pub summary: Option<HandoffSummary> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct HandoffCarry {
+    @jsonx.Json(omit: true) pub tokens: Option<f64> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct HandoffTrim {
+    pub tokens: f64
+    pub cleared: u32
+}
+
+@derive(jsonx.Json, Eq)
+pub struct HandoffSummary {
+    pub tokens: f64
+    /// What a model reads once to write the summary; absent where none does, and it opens on the latest messages alone.
+    @jsonx.Json(omit: true) pub reads: Option<f64> = .None
 }
 
 /// Where a new conversation runs.
@@ -153,17 +205,6 @@ pub enum ForkFiles {
     Now
 }
 
-@derive(jsonx.Json, Eq, Default)
-@jsonx.Json(rename_all: "camelCase")
-pub struct Steer {
-    pub conversation_id: str
-    /// What to say, up to 20,000 characters; may be empty when attaching files.
-    pub text: str
-    @jsonx.Json(omit: true) pub message_id: Option<str> = .None
-    @jsonx.Json(omit: true) pub attachments: Option<Vec<str>> = .None
-    @jsonx.Json(omit: true) pub mentions: Option<Vec<str>> = .None
-}
-
 /// What became of a message.
 @derive(jsonx.Json, Eq)
 pub struct MessageReceipt {
@@ -181,6 +222,41 @@ pub struct QueueResume {
     pub conversation_id: str
     /// Left out, everything waiting goes.
     @jsonx.Json(omit: true) pub ids: Option<Vec<str>> = .None
+    /// Who serves the turn they start, when it is not who they were sent to.
+    @jsonx.Json(omit: true) pub routing: Option<ResumeRouting> = .None
+}
+
+/// Who serves a turn sent again. A model, effort or account left out keeps what the turn had.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ResumeRouting {
+    /// The provider.
+    pub agent: str
+    pub harness: str
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+    /// A person picked `account`: it goes there whatever the sandbox's records say of it.
+    @jsonx.Json(omit: true) pub account_picked: Option<bool> = .None
+}
+
+/// A model, effort or account left out stays the conversation's own on the provider it already runs on.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PickServing {
+    pub conversation_id: str
+    /// The provider.
+    pub agent: str
+    pub harness: str
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+}
+
+/// The pick as the sandbox now holds it.
+@derive(jsonx.Json, Eq)
+pub struct ServingPicked {
+    pub picked: AgentPick
 }
 
 /// What became of them: the turn they started, or why they wait all the same.
@@ -188,6 +264,51 @@ pub struct QueueResume {
 pub struct QueueResumed {
     @jsonx.Json(omit: true) pub run: Option<str> = .None
     @jsonx.Json(omit: true) pub reason: Option<str> = .None
+}
+
+/// One waiting message as it was read (`QueuedMessageRefSchema`).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct QueueRemove {
+    pub conversation_id: str
+    pub id: str
+    pub revision: u64
+}
+
+/// What taking it back left, of which this is the part a phone reads.
+@derive(jsonx.Json, Eq)
+pub struct QueueTakenBack {
+    pub items: Vec<std.json.Value>
+    pub revision: u64
+    /// The conversation had nothing but that message, and went with it.
+    @jsonx.Json(omit: true) pub unopened: Option<bool> = .None
+}
+
+/// Exactly one of `send_at` and `send_after`.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct QueueSchedule {
+    pub conversation_id: str
+    /// Epoch milliseconds.
+    @jsonx.Json(omit: true) pub send_at: Option<u64> = .None
+    /// The conversation whose work, or with `send_after_turn` whose turn, they wait for.
+    @jsonx.Json(omit: true) pub send_after: Option<str> = .None
+    /// `send_at` is a spent allowance's reopen rather than a time somebody chose.
+    @jsonx.Json(omit: true) pub send_at_reopen: Option<True> = .None
+    @jsonx.Json(omit: true) pub send_after_turn: Option<True> = .None
+    @jsonx.Json(omit: true) pub ids: Option<Vec<str>> = .None
+}
+
+/// Exactly one of `send_at` and `send_after`.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct QueueContinue {
+    pub conversation_id: str
+    @jsonx.Json(omit: true) pub send_at: Option<u64> = .None
+    @jsonx.Json(omit: true) pub send_after: Option<str> = .None
+    @jsonx.Json(omit: true) pub send_at_reopen: Option<True> = .None
+    /// Names the booking, so a press sent twice books it once.
+    @jsonx.Json(omit: true) pub message_id: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq, Copy)
@@ -241,6 +362,13 @@ pub enum Reply {
     /// (`platform.WALLET_APPROVE`), which the wallet's signer asks for above its "pay without asking" ceiling or for a
     /// host off its allow list. A yes without one still releases a payment the signer makes unasked.
     @jsonx.Json(rename_all: "camelCase") PaymentOffer {
+        request_id: str
+        approve: bool
+        @jsonx.Json(omit: true) approval_id: Option<str> = .None
+    }
+    /// Yes makes a card for exactly one purchase, against the owner's approval of it on the platform (`approval_id`), without which
+    /// none is made. The app sends the no; the yes is the web card's, which takes the approval.
+    @jsonx.Json(rename_all: "camelCase") CardOffer {
         request_id: str
         approve: bool
         @jsonx.Json(omit: true) approval_id: Option<str> = .None
@@ -303,6 +431,8 @@ pub struct StopResult {
 pub const ARCHIVE: Endpoint = Endpoint { method: .Post, path: "/agents/archive" }
 /// Brings them back: `AgentIds` in, `AgentsMoved` out.
 pub const UNARCHIVE: Endpoint = Endpoint { method: .Post, path: "/agents/unarchive" }
+/// Deletes the archive for good: nothing in, `AgentsRemoved` out.
+pub const PURGE: Endpoint = Endpoint { method: .Post, path: "/agents/purge" }
 /// `AgentRename` in, the card out.
 pub const RENAME: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/rename" }
 /// Merges a conversation's work into the workspace: `AgentLand` in, `LandResult` out.
@@ -346,6 +476,12 @@ pub struct ArchiveRefusal {
 pub struct AgentsMoved {
     pub moved: Vec<AgentSummary>
     pub rev: Seq
+}
+
+/// The ids of what a purge deleted.
+@derive(jsonx.Json, Eq)
+pub struct AgentsRemoved {
+    pub removed: Vec<str>
 }
 
 @derive(jsonx.Json, Eq)
@@ -453,6 +589,8 @@ pub struct SearchSnippet {
     pub text: str
     /// `user` or `agent`.
     pub speaker: str
+    /// How many messages hold the words, this one among them; absent where nothing counted them.
+    pub messages: Option<u32> = .None
 }
 
 /// A stop's answer: the card, and whether anything was disarmed (and why not).

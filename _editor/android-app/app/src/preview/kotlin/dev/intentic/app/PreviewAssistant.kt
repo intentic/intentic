@@ -45,8 +45,9 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * `--ez empty true` is one nobody has spoken in; `--ez several true` adds two more sandboxes, one of them whole;
  * `--es link lost` a link that is down; `--es access unread` a sandbox that has not said its access yet;
- * `--es then full` (or `removed`) changes the access [THEN_MS] in. `--ez notify true` posts what the assistant says as
- * the notification of a push. `--es theme light` (or `dark`) wears that look for this process.
+ * `--es held yours` (or `clash`, `next`, `maintainer`) its work not landed yet, and why; `--es then full` (or `removed`)
+ * changes the access [THEN_MS] in. `--ez notify true` posts what the assistant says as the notification of a push.
+ * `--es theme light` (or `dark`) wears that look for this process.
  */
 class PreviewAssistant : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,7 +71,8 @@ class PreviewAssistant : Activity() {
 
     private fun show() {
         val several = intent.getBooleanExtra("several", false)
-        val access = if (intent.getStringExtra("access") == "unread") null else SandboxAccess.Assistant(SandboxAccessAssistantInner(HOME, opened = said.isNotEmpty()))
+        held = intent.getStringExtra("held")
+        val access = if (intent.getStringExtra("access") == "unread") null else SandboxAccess.Assistant(SandboxAccessAssistantInner(HOME, opened = said.isNotEmpty(), lands = held != "maintainer"))
         val others = if (several) listOf(row("sb2", "acme-shop", "owner", SandboxAccess.Full), row("sb3", "garden", "guest", access)) else emptyList()
         val link = if (intent.getStringExtra("link") == "lost") LinkState.Reconnecting(LinkStateReconnectingInner(retryInMs = 4_000u)) else LinkState.Live
         listOf(
@@ -112,6 +114,9 @@ class PreviewAssistant : Activity() {
         /** The conversation's rows as they stand, grown by what is written. */
         var said: List<JsonObject> = emptyList()
 
+        /** Why its work has not landed, while it has not (`--es held`). */
+        var held: String? = null
+
         fun row(id: String, name: String, role: String, access: SandboxAccess?) =
             SandboxRow(id = id, name = name, role = role, asleep = false, placement = Placement.Own, shared = role != "owner", unfinished = false, access = access)
 
@@ -123,7 +128,15 @@ class PreviewAssistant : Activity() {
                 Outcome.Sent(OutcomeSentInner(agent = HOME, queued = false))
             }
             is Request.OpenSandbox -> Outcome.Done.also { AppState.apply(Event.Sandboxes(EventSandboxesInner(AppState.snapshot.sandboxes, request.content.sandbox))) }
-            is Request.SessionFacts -> Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(status = "idle", writing = false, archived = false, reactions = emptyList(), notifyDefault = NotifyLevel.All, jobs = emptyList(), elsewhere = emptyList(), secrets = false, keptSeparate = false)))
+            is Request.SessionFacts -> Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
+                status = when (held) {
+                    null -> "idle"
+                    "yours", "clash" -> "conflict"
+                    else -> "ready"
+                },
+                writing = false, archived = false, reactions = emptyList(), notifyDefault = NotifyLevel.All, jobs = emptyList(), elsewhere = emptyList(), secrets = false, keptSeparate = false,
+                editsInWay = held == "yours", harness = "native",
+            )))
             is Request.Commands -> Outcome.Commands(OutcomeCommandsInner(emptyList()))
             is Request.Draft -> Outcome.Draft(OutcomeDraftInner(DraftWords("", emptyList())))
             is Request.KeepDraft -> Outcome.Done

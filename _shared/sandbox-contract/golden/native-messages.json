@@ -1,0 +1,491 @@
+{
+    "open": {
+        "kind": "open",
+        "path": "/agents/a"
+    },
+    "signOut": {
+        "kind": "signOut"
+    },
+    "setLook": {
+        "kind": "setLook",
+        "look": "sunset"
+    },
+    "routed": {
+        "kind": "routed",
+        "path": "/workspace",
+        "title": "Workspace",
+        "canGoBack": true,
+        "later": true
+    },
+    "compose": {
+        "kind": "compose",
+        "conversationId": "a",
+        "text": "Fix it"
+    },
+    "ask": {
+        "kind": "ask",
+        "text": "Read this"
+    },
+    "back": {
+        "kind": "back"
+    },
+    "drawn": {
+        "kind": "drawn"
+    },
+    "head": {
+        "kind": "head",
+        "title": "Models",
+        "own": true
+    },
+    "paste": {
+        "kind": "paste"
+    },
+    "share": {
+        "kind": "share",
+        "url": "https://port.example.dev/",
+        "title": "Shop"
+    },
+    "notifications": {
+        "kind": "notifications"
+    },
+    "setLanguage": {
+        "kind": "setLanguage",
+        "language": "pl"
+    },
+    "call": {
+        "kind": "call",
+        "name": "Ada",
+        "video": true
+    },
+    "callEnded": {
+        "kind": "callEnded"
+    },
+    "sections": {
+        "kind": "sections",
+        "sandbox": "sandbox",
+        "sections": [
+            {
+                "path": "/ext/inbox",
+                "label": "Inbox",
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "count": 2,
+                "tone": "danger",
+                "says": "2 to read"
+            }
+        ]
+    },
+    "board": {
+        "kind": "board",
+        "sandbox": "sandbox",
+        "cards": [
+            {
+                "id": "card",
+                "lane": "attention",
+                "at": "under",
+                "pile": "asks",
+                "mark": {
+                    "glyph": {
+                        "outline": "M4 4h16",
+                        "solid": "M5 5h1v1Z"
+                    },
+                    "tone": "warning",
+                    "spin": true
+                },
+                "title": "A card",
+                "end": "5m",
+                "says": "What it is",
+                "note": "What is left",
+                "rows": [
+                    {
+                        "id": "line",
+                        "title": "A line",
+                        "mark": {
+                            "glyph": {
+                                "outline": "M4 4h16",
+                                "solid": "M5 5h1v1Z"
+                            },
+                            "tone": "warning",
+                            "spin": true
+                        },
+                        "says": "What it says",
+                        "note": "A step left",
+                        "end": "2h",
+                        "path": "/lines/one",
+                        "presses": [
+                            {
+                                "id": "drop",
+                                "label": "Drop",
+                                "main": true,
+                                "danger": true,
+                                "opens": true,
+                                "path": "/cards/one",
+                                "asks": {
+                                    "title": "Drop it?",
+                                    "words": "Nothing brings it back."
+                                }
+                            }
+                        ],
+                        "busy": true,
+                        "failure": "Offline"
+                    }
+                ],
+                "rest": 1,
+                "beyond": 3,
+                "presses": [
+                    {
+                        "id": "drop",
+                        "label": "Drop",
+                        "main": true,
+                        "danger": true,
+                        "opens": true,
+                        "path": "/cards/one",
+                        "asks": {
+                            "title": "Drop it?",
+                            "words": "Nothing brings it back."
+                        }
+                    }
+                ],
+                "path": "/cards/card",
+                "busy": true,
+                "failure": "Refused"
+            }
+        ],
+        "count": 1,
+        "stands": [
+            "b"
+        ],
+        "faces": [
+            {
+                "agent": "a",
+                "title": "Nightly docs",
+                "facts": "Opus 5.6 · inwin",
+                "marks": [
+                    {
+                        "glyph": {
+                            "outline": "M4 4h16",
+                            "solid": "M5 5h1v1Z"
+                        },
+                        "tone": "warning",
+                        "spin": true,
+                        "count": "2",
+                        "says": "2 reviews passed"
+                    }
+                ],
+                "rows": [
+                    {
+                        "id": "line",
+                        "title": "A line",
+                        "mark": {
+                            "glyph": {
+                                "outline": "M4 4h16",
+                                "solid": "M5 5h1v1Z"
+                            },
+                            "tone": "warning",
+                            "spin": true
+                        },
+                        "says": "What it says",
+                        "note": "A step left",
+                        "end": "2h",
+                        "path": "/lines/one",
+                        "presses": [
+                            {
+                                "id": "drop",
+                                "label": "Drop",
+                                "main": true,
+                                "danger": true,
+                                "opens": true,
+                                "path": "/cards/one",
+                                "asks": {
+                                    "title": "Drop it?",
+                                    "words": "Nothing brings it back."
+                                }
+                            }
+                        ],
+                        "busy": true,
+                        "failure": "Offline"
+                    }
+                ],
+                "presses": [
+                    {
+                        "id": "drop",
+                        "label": "Drop",
+                        "main": true,
+                        "danger": true,
+                        "opens": true,
+                        "path": "/cards/one",
+                        "asks": {
+                            "title": "Drop it?",
+                            "words": "Nothing brings it back."
+                        }
+                    }
+                ],
+                "news": "Done",
+                "tray": [
+                    {
+                        "id": "line",
+                        "title": "A line",
+                        "mark": {
+                            "glyph": {
+                                "outline": "M4 4h16",
+                                "solid": "M5 5h1v1Z"
+                            },
+                            "tone": "warning",
+                            "spin": true
+                        },
+                        "says": "What it says",
+                        "note": "A step left",
+                        "end": "2h",
+                        "path": "/lines/one",
+                        "presses": [
+                            {
+                                "id": "drop",
+                                "label": "Drop",
+                                "main": true,
+                                "danger": true,
+                                "opens": true,
+                                "path": "/cards/one",
+                                "asks": {
+                                    "title": "Drop it?",
+                                    "words": "Nothing brings it back."
+                                }
+                            }
+                        ],
+                        "busy": true,
+                        "failure": "Offline"
+                    }
+                ],
+                "rides": {
+                    "says": "Opus 5.6",
+                    "end": "in 20m",
+                    "news": true
+                },
+                "past": true,
+                "path": "/agents/a?view=whole",
+                "busy": true,
+                "failure": "Refused"
+            }
+        ],
+        "owners": [
+            {
+                "email": "ada@example.com",
+                "label": "Ada"
+            }
+        ],
+        "starters": [
+            {
+                "label": "Explain this code",
+                "prompt": "Explain what this code does."
+            }
+        ]
+    },
+    "earlier": {
+        "kind": "earlier",
+        "sandbox": "sandbox",
+        "query": "checkout",
+        "card": {
+            "id": "card",
+            "lane": "attention",
+            "at": "under",
+            "pile": "asks",
+            "mark": {
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "tone": "warning",
+                "spin": true
+            },
+            "title": "A card",
+            "end": "5m",
+            "says": "What it is",
+            "note": "What is left",
+            "rows": [
+                {
+                    "id": "line",
+                    "title": "A line",
+                    "mark": {
+                        "glyph": {
+                            "outline": "M4 4h16",
+                            "solid": "M5 5h1v1Z"
+                        },
+                        "tone": "warning",
+                        "spin": true
+                    },
+                    "says": "What it says",
+                    "note": "A step left",
+                    "end": "2h",
+                    "path": "/lines/one",
+                    "presses": [
+                        {
+                            "id": "drop",
+                            "label": "Drop",
+                            "main": true,
+                            "danger": true,
+                            "opens": true,
+                            "path": "/cards/one",
+                            "asks": {
+                                "title": "Drop it?",
+                                "words": "Nothing brings it back."
+                            }
+                        }
+                    ],
+                    "busy": true,
+                    "failure": "Offline"
+                }
+            ],
+            "rest": 1,
+            "beyond": 3,
+            "presses": [
+                {
+                    "id": "drop",
+                    "label": "Drop",
+                    "main": true,
+                    "danger": true,
+                    "opens": true,
+                    "path": "/cards/one",
+                    "asks": {
+                        "title": "Drop it?",
+                        "words": "Nothing brings it back."
+                    }
+                }
+            ],
+            "path": "/cards/card",
+            "busy": true,
+            "failure": "Refused"
+        }
+    },
+    "shell": {
+        "kind": "shell",
+        "sandbox": "sandbox",
+        "shell": {
+            "workspace": {
+                "count": 2,
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "bare": true,
+                "tone": "danger",
+                "turns": true,
+                "says": "2 to read"
+            },
+            "run": {
+                "count": 2,
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "bare": true,
+                "tone": "danger",
+                "turns": true,
+                "says": "2 to read"
+            },
+            "connections": {
+                "count": 2,
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "bare": true,
+                "tone": "danger",
+                "turns": true,
+                "says": "2 to read"
+            },
+            "needs": [
+                {
+                    "glyph": {
+                        "outline": "M4 4h16",
+                        "solid": "M5 5h1v1Z"
+                    },
+                    "tone": "warning",
+                    "says": "The build is out of date",
+                    "path": "/settings",
+                    "owed": true,
+                    "press": {
+                        "id": "drop",
+                        "label": "Drop",
+                        "main": true,
+                        "danger": true,
+                        "opens": true,
+                        "path": "/cards/one",
+                        "asks": {
+                            "title": "Drop it?",
+                            "words": "Nothing brings it back."
+                        }
+                    },
+                    "pressSays": "Takes a minute",
+                    "busy": true,
+                    "failure": "Offline"
+                }
+            ],
+            "here": [
+                {
+                    "name": "Ada",
+                    "initials": "A",
+                    "hue": 210,
+                    "says": "Ada is here",
+                    "idle": true
+                }
+            ],
+            "sensing": {
+                "title": "Listening",
+                "what": "The microphone of one",
+                "press": {
+                    "id": "drop",
+                    "label": "Drop",
+                    "main": true,
+                    "danger": true,
+                    "opens": true,
+                    "path": "/cards/one",
+                    "asks": {
+                        "title": "Drop it?",
+                        "words": "Nothing brings it back."
+                    }
+                },
+                "busy": true,
+                "failure": "Offline"
+            },
+            "phones": "/phones/one",
+            "start": {
+                "label": "Getting started",
+                "says": "2 of 5",
+                "path": "/cards/getting-started",
+                "press": "tour"
+            },
+            "asleep": [
+                "b"
+            ],
+            "away": [
+                "c"
+            ],
+            "rings": true
+        }
+    },
+    "menu": [
+        {
+            "id": "share",
+            "label": "Share",
+            "hint": "As a link",
+            "mark": {
+                "glyph": {
+                    "outline": "M4 4h16",
+                    "solid": "M5 5h1v1Z"
+                },
+                "tone": "warning",
+                "spin": true
+            },
+            "checked": true,
+            "path": "/agents/a?view=whole&act=share",
+            "ask": "As a follow-up to a, ",
+            "fresh": {
+                "kind": "review",
+                "afterTurn": true,
+                "actsAs": "shop"
+            },
+            "done": "You will be told"
+        }
+    ]
+}

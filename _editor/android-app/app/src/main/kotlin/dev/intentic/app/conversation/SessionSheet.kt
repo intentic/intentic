@@ -13,6 +13,8 @@ import android.widget.TextView
 import android.widget.Toast
 import dev.intentic.app.R
 import dev.intentic.app.board.CardWords
+import dev.intentic.app.board.PageMenu
+import dev.intentic.app.board.PageMenuRow
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
@@ -35,6 +37,7 @@ import dev.intentic.app.core.RequestStopFamilyInner
 import dev.intentic.app.core.RequestStopWatchingInner
 import dev.intentic.app.core.RequestTellWhenDoneInner
 import dev.intentic.app.core.SessionFacts
+import dev.intentic.app.shell.SectionGlyph
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.askTitle
@@ -74,6 +77,7 @@ class SessionSheet(
         })
         sheet.add(reactions(facts, sheet))
         if (ships && !facts.archived) now(sheet, facts, card, live, ::press)
+        val more = sheet.part()
         if (!facts.archived) onward(sheet, facts, defaults, ::press)
         sheet.divider()
         facts.branch?.let(CardWords::sessionName)?.let { name ->
@@ -91,7 +95,15 @@ class SessionSheet(
                 activity.getString(R.string.agents_agent_session_menu_drops_agents_branch_worktree),
                 tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
         }
-        sheet.show()
+        // The rest of the one menu an agent has, but for the switch this sheet turns over in place.
+        PageMenu.whole(agent, draw = { rows ->
+            sheet.fill(more) {
+                for (one in rows) if (one.id != PageMenuRow.LAND && (one.id != TELL || facts.tellWhenDone == null)) {
+                    row(null, one.label, one.hint, checked = true.takeIf { one.checked }, drawn = one.mark?.glyph?.let { SectionGlyph(it, ui.color(R.color.subtle)) },
+                        onClick = press { PageMenu.press(activity, agent, named.orEmpty(), one, ::toast) })
+                }
+            }
+        }, open = sheet::show)
     }
 
     // What there is to do now: land what it has written, and stop what goes on by itself.
@@ -292,6 +304,8 @@ class SessionSheet(
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
 
     private companion object {
+        /** The page's row for what is a switch here (`nativeMenu.ts`). */
+        const val TELL = "tellWhenDone"
         val STANDING = listOf("👍", "👎")
         val PICKS = listOf("🎉", "❤️", "🚀", "👀", "😄", "🙏", "✅", "🔥")
         val NOTIFY = mapOf(

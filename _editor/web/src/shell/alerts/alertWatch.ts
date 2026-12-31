@@ -4,6 +4,7 @@ import { t } from "@intentic/ui/i18n";
 import { writeClipboard } from "@intentic/ui";
 import { onScopeDispose, watch } from "vue";
 import { postDesktopNotice, withdrawDesktopNotice } from "../../app/environments/desktopNotices";
+import { nativeSaysShell } from "../../app/environments/nativeApp";
 import { useAuth } from "../../client/auth/useAuth";
 import { ALERT_RINGS_AGAIN_AFTER, alertNews } from "../../models/alerts/alertDesk";
 import { alertEdited, alertFolded, alertTouched, alertWords, goToAlert, keepAlertDrafts } from "../../models/alerts/alertDrafts";
@@ -23,8 +24,9 @@ import MissedAlerts from "./MissedAlerts.vue";
 
 const noticeKey = (id: string): string => `alert:${id}`;
 
+// The app rings itself, over whichever of its screens is up; this page stays loaded behind them.
 const ring = (): void => {
-    if (chimeAlerts.value) {
+    if (chimeAlerts.value && !nativeSaysShell()) {
         void ringOnce(`alert`);
     }
 };

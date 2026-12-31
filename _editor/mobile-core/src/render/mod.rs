@@ -3,6 +3,7 @@
 //! pulldown-cmark, fenced code is highlighted with syntect, and wide tables of words read row by row. A row assembler
 //! (a transcript row, a board card) appends its own pieces to a [`Builder`] around the markdown it renders.
 
+use crate::wire::transcript::NamedArtifact;
 use pulldown_cmark::{
     CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset,
 };
@@ -15,6 +16,8 @@ use syntect::parsing::{ParseState, SyntaxSet};
 
 #[rustfmt::skip]
 pub mod catalog;
+mod refs;
+pub(crate) use refs::{ARTIFACTS, artifact_path};
 pub mod settled;
 pub mod words;
 
@@ -205,6 +208,8 @@ pub struct Builder {
     spans: Vec<i32>,
     open: Vec<(i32, usize, i32)>,
     targets: Vec<String>,
+    /// What the words are known to name, by the name they use for it ([`Builder::name`]).
+    names: Vec<NamedArtifact>,
 }
 
 impl Builder {
@@ -481,6 +486,11 @@ fn address(text: &str, host: usize) -> Option<usize> {
 impl Builder {
     /// `text`, with each bare web address in it a link, as the web's markdown makes one.
     pub fn linkified(&mut self, text: &str) {
+        self.addresses(text, false);
+    }
+
+    /// [`Builder::linkified`], the paths between them links too where the words are an agent's.
+    fn addresses(&mut self, text: &str, paths: bool) {
         let mut done = 0;
         let mut at = 0;
         while let Some(found) = text[at..].find("http") {
@@ -498,7 +508,7 @@ impl Builder {
                 at = from + host;
                 continue;
             };
-            self.push(&text[done..from]);
+            self.between(&text[done..from], paths);
             let target = self.target(rest[..end].to_owned());
             let start = self.utf16;
             self.push(&rest[..end]);
@@ -507,7 +517,15 @@ impl Builder {
             done = from + end;
             at = done;
         }
-        self.push(&text[done..]);
+        self.between(&text[done..], paths);
+    }
+
+    fn between(&mut self, text: &str, paths: bool) {
+        if paths {
+            self.referenced(text);
+        } else {
+            self.push(text);
+        }
     }
 }
 
@@ -955,7 +973,9 @@ impl Builder {
     }
 
     fn inline<'a>(&mut self, words: impl IntoIterator<Item = Event<'a>>) {
-        let mut links = 0;
+        // The links and pictures around, and whether each leads anywhere.
+        let mut links: Vec<bool> = Vec::new();
+        let mut picture = (0, String::new());
         for event in words {
             match event {
                 Event::Start(Tag::Emphasis) => self.open(SPAN_ITALIC, 0),
@@ -965,28 +985,29 @@ impl Builder {
                 Event::Start(Tag::Strikethrough) => self.open(SPAN_STRIKE, 0),
                 Event::End(TagEnd::Strikethrough) => self.close(SPAN_STRIKE),
                 Event::Start(Tag::Link { dest_url, .. }) => {
-                    links += 1;
-                    let target = self.target(dest_url.into_string());
-                    self.open(SPAN_LINK, target);
-                    self.open(SPAN_PRESS, press(ACT_TARGET, target));
+                    let goes = refs::goes(&dest_url, &self.names);
+                    links.push(self.begin_link(goes));
                 }
-                Event::End(TagEnd::Link) => {
-                    links -= 1;
-                    self.close(SPAN_PRESS);
-                    self.close(SPAN_LINK);
+                // A picture is its description, or its file's name, and opens.
+                Event::Start(Tag::Image { dest_url, .. }) => {
+                    let goes = refs::goes(&dest_url, &self.names).filter(|_| links.is_empty());
+                    let name = dest_url.rsplit('/').next().unwrap_or(&dest_url);
+                    picture = (self.utf16, name.to_owned());
+                    links.push(self.begin_link(goes));
                 }
-                Event::Code(text) => {
-                    let start = self.utf16;
-                    self.push(&text);
-                    self.span(start, self.utf16, SPAN_CODE, 0);
-                }
-                Event::Text(text) => {
-                    if links > 0 {
-                        self.push(&text);
-                    } else {
-                        self.linkified(&text);
+                Event::End(end @ (TagEnd::Link | TagEnd::Image)) => {
+                    if end == TagEnd::Image && picture.0 == self.utf16 {
+                        self.push(&std::mem::take(&mut picture.1));
+                    }
+                    if links.pop() == Some(true) {
+                        self.close(SPAN_PRESS);
+                        self.close(SPAN_LINK);
                     }
                 }
+                Event::Code(text) if links.is_empty() => self.code(&text),
+                Event::Code(text) => self.styled(&text, SPAN_CODE, 0),
+                Event::Text(text) if links.is_empty() => self.addresses(&text, true),
+                Event::Text(text) => self.push(&text),
                 Event::Html(text) | Event::InlineHtml(text) => self.push(&text),
                 Event::SoftBreak => self.push(" "),
                 Event::HardBreak => self.push("\n"),
@@ -994,6 +1015,17 @@ impl Builder {
                 _ => {}
             }
         }
+    }
+
+    /// Starts a link to where it `goes`; whether it goes anywhere.
+    fn begin_link(&mut self, goes: Option<String>) -> bool {
+        let Some(goes) = goes else {
+            return false;
+        };
+        let target = self.target(goes);
+        self.open(SPAN_LINK, target);
+        self.open(SPAN_PRESS, press(ACT_TARGET, target));
+        true
     }
 }
 
@@ -1132,6 +1164,94 @@ mod tests {
             assert!(rendered.targets.is_empty(), "{no_address}");
             assert_eq!(rendered.text, no_address);
         }
+    }
+
+    #[test]
+    fn a_link_to_a_file_opens_it_and_one_that_leads_nowhere_is_words() {
+        let goes = |dest: &str| markdown(&format!("[x]({dest})")).targets;
+        for (dest, target) in [
+            ("docs/report.md", "file:docs/report.md"),
+            ("./docs/a%20b.md#L12-L20", "file:docs/a b.md:12"),
+            ("/work/src/a.ts:12:3", "file:src/a.ts:12"),
+            ("file:///work/a.md", "file:a.md"),
+            ("sandbox:/work/a.md", "file:a.md"),
+            ("notes.md:12", "file:notes.md:12"),
+            ("b/src/a.ts", "file:src/a.ts"),
+            ("100%.md", "file:100%.md"),
+            ("//x.dev/a", "https://x.dev/a"),
+            ("mailto:a@x.dev", "mailto:a@x.dev"),
+            (
+                "/history/worktrees/1/.intentic/records/artifacts/r/",
+                "file:.intentic/records/artifacts/r/",
+            ),
+        ] {
+            assert_eq!(goes(dest), [target], "{dest}");
+        }
+        for nowhere in ["#part", "/etc/hosts", "~/notes.md"] {
+            assert!(goes(nowhere).is_empty(), "{nowhere}");
+        }
+    }
+
+    #[test]
+    fn a_path_in_the_words_is_a_link_said_by_its_files_name() {
+        let drawn = |text: &str| {
+            let rendered = markdown(text);
+            (rendered.text, rendered.targets)
+        };
+        assert_eq!(
+            drawn("Fixed `src/app/main.ts:12`, see docs/guide.md. And lib/x.rs(3,4)?"),
+            (
+                "Fixed main.ts:12, see guide.md. And x.rs:3?".into(),
+                vec![
+                    "file:src/app/main.ts:12".into(),
+                    "file:docs/guide.md".into(),
+                    "file:lib/x.rs:3".into()
+                ]
+            )
+        );
+        let code = markdown("run `cat a/b/c.md | head`");
+        assert_eq!(code.text, "run cat c.md | head");
+        assert_eq!(spans_of(&code, SPAN_CODE), ["cat c.md | head"]);
+        assert_eq!(spans_of(&code, SPAN_LINK), ["c.md"]);
+        for words in [
+            "3/4.5 and/or README.md",
+            "https://x.dev/a/b.html",
+            "/tmp/x/a.log ~/a/b.md",
+            "www.x.dev/a/b.html",
+        ] {
+            let rendered = markdown(words);
+            assert_eq!(rendered.text, words);
+            assert!(rendered.targets.iter().all(|to| to.starts_with("http")));
+        }
+        assert_eq!(
+            drawn("[the a/b.md file](https://x.dev)").0,
+            "the a/b.md file"
+        );
+    }
+
+    #[test]
+    fn a_name_the_message_is_known_to_mean_links_to_that_file() {
+        let mut builder = Builder::default();
+        builder.name(vec![NamedArtifact {
+            name: "shot.png".into(),
+            path: "artifacts/shot.png".into(),
+        }]);
+        builder.markdown("Took `shot.png`, not `other.png`.");
+        let rendered = builder.finish();
+        assert_eq!(rendered.text, "Took shot.png, not other.png.");
+        assert_eq!(rendered.targets, ["file:artifacts/shot.png"]);
+    }
+
+    #[test]
+    fn a_picture_is_its_description_and_opens() {
+        let rendered = markdown("![The board](shots/board.png) ![](https://x.dev/a.png)");
+        assert_eq!(rendered.text, "The board a.png");
+        assert_eq!(
+            rendered.targets,
+            ["file:shots/board.png", "https://x.dev/a.png"]
+        );
+        let linked = markdown("[![Build](b.svg)](https://ci.dev)");
+        assert_eq!((linked.text.as_str(), linked.targets.len()), ("Build", 1));
     }
 
     #[test]

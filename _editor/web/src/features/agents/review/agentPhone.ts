@@ -1,6 +1,6 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { AGENT_VIEW, CHANGES_VIEW, mobileChatPath } from "../../../lib/routes/phoneScreens";
+import { AGENT_VIEW, CHANGES_VIEW, mobileChatPath, WHOLE_VIEW } from "../../../lib/routes/phoneScreens";
 import { subscribe as watchOtherBoxes } from "../../../models/sandbox/live/fleetAcross";
 import { useChat } from "../../../models/conversations/run/useChat";
 
@@ -40,11 +40,12 @@ export const useAgentView = (mobile: Readonly<Ref<boolean>>, inApp: boolean, age
             }
         },
     );
-    // INSIDE THE ANDROID APP this screen is only ever an agent's Changes (app/environments/nativeApp.ts): its conversation
-    // is the app's own screen, so the review asking for the chat (a conflict being fixed there) goes to it (the router
-    // hands `/agents/<id>` to the app) and this page stays on the changes it was opened for.
+    // INSIDE THE ANDROID APP this screen is an agent's Changes (app/environments/nativeApp.ts): its conversation is the
+    // app's own screen, so the review asking for the chat (a conflict being fixed there) goes to it (the router hands
+    // `/agents/<id>` to the app) and this page stays on the changes it was opened for. Not where the app asked for the chat
+    // drawn here (`WHOLE_VIEW`).
     watch(view, (shown) => {
-        if (inApp && shown === `chat`) {
+        if (inApp && shown === `chat` && route.query[AGENT_VIEW] !== WHOLE_VIEW) {
             view.value = `changes`;
             void router.push(mobileChatPath(agentId.value));
         }

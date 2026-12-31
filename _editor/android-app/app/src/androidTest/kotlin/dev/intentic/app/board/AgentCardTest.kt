@@ -48,6 +48,10 @@ class AgentCardTest {
         override fun carryOn(card: BoardCard) = Unit
 
         override fun sendBooked(card: BoardCard) = Unit
+
+        override fun pressFace(face: PageFace, press: PagePress, row: PageRow?) = Unit
+
+        override fun openFace(face: PageFace, row: PageRow) = Unit
     }
 
     private fun card(id: String, title: String, lane: BoardLane = BoardLane.Active) = BoardCard(

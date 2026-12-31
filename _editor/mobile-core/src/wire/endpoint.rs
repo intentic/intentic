@@ -73,7 +73,7 @@ pub fn query(pairs: &[(&str, Option<String>)]) -> String {
 
 /// Percent-encodes everything but RFC 3986's unreserved characters, which is right for a path segment and for a query
 /// value alike.
-fn encode(text: &str) -> String {
+pub fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         match byte {

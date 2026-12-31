@@ -116,12 +116,18 @@ test "needs you" {
             let written: std.json.Value = without(whole, "whenAway", "leftAt")?
             assert jsonx.encode<std.json.Value>(overlaid(written, jsonx.to_value<SettingsRead>(read))?) == jsonx.encode<std.json.Value>(whole)
         }
+        // The alerts: who wrote the words one is about, and what came of it.
+        let alerts: Vec<(str, Alerts)> = samples.checked<Alerts>("AlertsListSchema")?
+        let raised: Vec<Alert> = named(alerts, "one of each").alerts.clone()
+        assert !raised.any({ alert => alert.state is .Other(_) })
+        assert raised[1].outcome is .Some(outcome) && !outcome.ok
         for key in ["S2sThreadsListSchema", "S2sContactTasksSchema", "PanelsListSchema", "RunTargetsListSchema", "DeviceRunsSchema", "MemberAudienceSchema"] {
             let _ = samples.checked<std.json.Value>(key)?
         }
         samples.finish()?
         samples.contract.daemon_routes([
             NEEDS_YOU,
+            ALERTS,
             HOSTS,
             ATTENTION_MINE,
             SETTINGS,
@@ -146,4 +152,17 @@ test "recordable changes" {
         assert cut.recordable() == 26
         assert (GitChanges { repos: [] }).recordable() == 0
     }
+}
+
+test "files each conversation landed" {
+    // `a.ts` twice in one repository is the one file edited past what was staged.
+    let changes = jsonx.decode<GitChanges>(r#"{"repos": [
+        {"repo": "root",
+         "staged": [{"path": "a.ts", "status": "M"}],
+         "unstaged": [{"path": "a.ts", "status": "M"}, {"path": "new.ts", "from": "old.ts", "status": "R"}, {"path": "mine.ts", "status": "M"}],
+         "origins": {"a.ts": ["c2", "c1"], "old.ts": ["c1"], "new.ts": ["c1"]}},
+        {"repo": "site", "unstaged": [{"path": "a.ts", "status": "M"}], "origins": {"a.ts": ["c1"]}},
+        {"repo": "docs", "unstaged": [{"path": "a.ts", "status": "M"}]}]}"#)?
+    let landed = changes.by_agent()
+    assert landed.get_cloned("c1") == .Some(3) && landed.get_cloned("c2") == .Some(1) && landed.len() == 2
 }

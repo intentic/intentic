@@ -43,6 +43,14 @@ priv fn pointing(cards: [(str, Option<str>)]) -> mobile.wire.AgentSummary {
 /// Each as `agent`, or `agent/need`.
 priv fn named(asks: Vec<mobile.bridge.AskElsewhere>) -> Vec<str> { [if ask.need is .Some(need) { "${ask.agent}/$need" } else { ask.agent.clone() } for ask in asks] }
 
+test "a card asked further up than the rows held is listed until a row has it" {
+    let me = raising("a", [need("n1", "asked", "open"), need("n2", "asked", "met"), need("n3", "secret", "open")])
+    let asks = above(me, [])
+    assert named(asks) == ["a/n1"]
+    assert above(me, [])[0].above
+    assert above(me, ["n1"]).is_empty()
+}
+
 test "needs it went on without, and whoever calls through its card" {
     let me = raising("a", [need("n1", "secret", "open"), need("n2", "grant", "working"), need("n3", "secret", "met"), need("n4", "asked", "open")])
     let gone = child("c3", true)

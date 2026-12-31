@@ -12,15 +12,18 @@
 use super::daemon::{Reads, Way};
 use super::{Client, State, conversations};
 use crate::bridge::{
-    BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, Outcome, WhenAway,
+    AlertRow, AlertStands, BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, Outcome,
+    WhenAway,
 };
 use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::agents::{AGENTS, AgentsList};
+use crate::wire::alerts::{ALERTS, AlertState, Alerts};
 use crate::wire::counts::{
-    AUDIENCE, AudienceRead, CiDiskKind, DeviceRuns, HOSTS, Hosts, NEEDS_YOU, NeedsYou, NeedsYouRow,
-    NeedsYouWhat, PANELS, Panels, RUN_TARGETS, RUNS_ACTIVE, Removing, RunTargets, S2sTasks,
-    S2sThreads, SETTINGS, SETTINGS_PATCH, SettingsRead, TASKS, THREADS, runs_query,
+    AUDIENCE, AudienceRead, BackupTroubleKind, CiDiskKind, DeviceRuns, HOSTS, Hosts, NEEDS_YOU,
+    NeedsYou, NeedsYouRow, NeedsYouWhat, PANELS, Panels, RUN_TARGETS, RUNS_ACTIVE, Removing,
+    RunTargets, S2sTasks, S2sThreads, SETTINGS, SETTINGS_PATCH, SettingsRead, TASKS, THREADS,
+    runs_query,
 };
 use crate::wire::events::Hello;
 use crate::wire::git::{CHANGES as GIT_CHANGES, GitChanges};
@@ -28,6 +31,7 @@ use crate::wire::session::MemberTier;
 use futures_util::future::{BoxFuture, join_all};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// What a round of reads refreshes, one bit per read.
@@ -44,7 +48,9 @@ pub(super) mod reads {
     pub const HELD: u32 = 1 << 7;
     /// How the sandbox runs, which picks the words for everyone on it.
     pub const AUDIENCE: u32 = 1 << 8;
-    pub const ALL: u32 = (1 << 9) - 1;
+    /// What agents raised for a person to answer in time.
+    pub const ALERTS: u32 = 1 << 9;
+    pub const ALL: u32 = (1 << 10) - 1;
 }
 
 /// How long a round waits for the frames after the one that asked for it, so a burst of them is one read.
@@ -79,6 +85,9 @@ struct Kept {
     /// The sandbox runs hands-off; absent until it said how it runs.
     #[serde(default)]
     hands_off: Option<bool>,
+    /// How many files each conversation landed that no commit holds yet.
+    #[serde(default)]
+    uncommitted: BTreeMap<String, u32>,
 }
 
 impl Kept {
@@ -97,12 +106,16 @@ pub(super) struct Tally {
     turn: u64,
     tier: Option<MemberTier>,
     kept: Kept,
+    /// The alerts as last read. Never kept: one from before says nothing of now.
+    alerts: Vec<AlertRow>,
     said: Option<BarCounts>,
     /// The daemon serves threads (its hello lists `GET /s2s/threads`); absent until it said hello.
     threads: Option<bool>,
     tasks: bool,
     /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
     judges: bool,
+    /// The daemon keeps alerts (its hello lists `GET /alerts`).
+    alarms: bool,
     /// The daemon keeps a secret given as an answer (its hello lists `needs.keepSecret`).
     secrets: bool,
     /// The daemon tells of one chat's next ending on asking (its hello lists `agents.tellWhenDone`).
@@ -156,6 +169,7 @@ impl Tally {
                 .clone()
                 .filter(|_| self.at_least(MemberTier::Maintainer)),
             hands_off: kept.plain(),
+            alerts: self.alerts.clone(),
         }
     }
 }
@@ -223,6 +237,28 @@ fn needs_row(row: NeedsYouRow) -> Option<NeedsRow> {
                 device,
             )
         },
+        NeedsYouWhat::HostBackup { device, trouble } => NeedsRow {
+            since: Some(trouble.since.0 as f64),
+            ..named(
+                match trouble.kind {
+                    BackupTroubleKind::Damaged if trouble.outside == Some(true) => {
+                        NeedsKind::BackupDamagedOutside
+                    }
+                    BackupTroubleKind::Damaged => NeedsKind::BackupDamaged,
+                    BackupTroubleKind::RestoreFailed => NeedsKind::BackupUntrusted,
+                    BackupTroubleKind::Doubted => match trouble.doubt.as_deref() {
+                        Some("no-workspace") => NeedsKind::BackupNoWorkspace,
+                        Some("partial") => NeedsKind::BackupPartial,
+                        _ => NeedsKind::BackupSmaller,
+                    },
+                    BackupTroubleKind::Old => NeedsKind::BackupOld,
+                    BackupTroubleKind::OutsideOld => NeedsKind::BackupOutsideOld,
+                    BackupTroubleKind::OutsideNone => NeedsKind::BackupOutsideNone,
+                    BackupTroubleKind::Other(_) => return None,
+                },
+                device,
+            )
+        },
         NeedsYouWhat::Backup { repo } => named(NeedsKind::Backup, repo.repo),
         NeedsYouWhat::NoAccount => bare(NeedsKind::NoAccount),
         NeedsYouWhat::Rebuild => bare(NeedsKind::Rebuild),
@@ -244,6 +280,42 @@ fn needs_row(row: NeedsYouRow) -> Option<NeedsRow> {
         NeedsYouWhat::Contacts { count } => counted(NeedsKind::Contacts, count),
         NeedsYouWhat::NoCopy | NeedsYouWhat::Other => return None,
     })
+}
+
+/// The alerts the reader still has something to do with: those that wait, in the daemon's order (the soonest to run out
+/// first), then those whose answer did not go out, then those missed, as the web's desk fronts them (`alertDesk.ts`).
+/// `now` is the phone's clock, which their times are moved onto.
+fn alert_rows(read: Alerts, now: i64) -> Vec<AlertRow> {
+    let ahead = now - read.now.0;
+    let mut rows: Vec<AlertRow> = read
+        .alerts
+        .into_iter()
+        .filter_map(|alert| {
+            let failed = alert.outcome.as_ref().filter(|outcome| !outcome.ok);
+            let (stands, says) = match (&alert.state, failed) {
+                (AlertState::Open, _) => (AlertStands::Open, None),
+                (AlertState::Answered, Some(outcome)) => {
+                    (AlertStands::Failed, Some(outcome.words.clone()))
+                }
+                _ if alert.missed == Some(true) => (AlertStands::Missed, None),
+                _ => return None,
+            };
+            let source = alert.source.as_ref();
+            Some(AlertRow {
+                stands,
+                title: source
+                    .and_then(|source| source.author.as_ref())
+                    .map_or(alert.title, |author| author.name.clone()),
+                says: says.or_else(|| source.and_then(|source| source.quote.clone())),
+                id: alert.id,
+                agent: alert.conversation_id,
+                raised_at: (alert.raised_at.0 + ahead) as f64,
+                expires_at: (alert.expires_at.0 + ahead) as f64,
+            })
+        })
+        .collect();
+    rows.sort_by_key(|row| row.stands as u8);
+    rows
 }
 
 /// compat(daemon<1.470.0): a daemon that does not judge the list. The phone keeps no rules of its own for it, so the one
@@ -285,6 +357,7 @@ pub(super) fn for_domains(domains: &[String]) -> u32 {
                 "needs-you" => reads::NEEDS,
                 "hosts" => reads::HOSTS,
                 "approvals" => reads::HELD,
+                "alerts" => reads::ALERTS,
                 _ => 0,
             }
     })
@@ -292,15 +365,22 @@ pub(super) fn for_domains(domains: &[String]) -> u32 {
 
 /// What one read found; a read that failed finds nothing, and the count stays as it was.
 enum Found {
-    Workspace(u32),
+    Workspace {
+        files: u32,
+        by_agent: BTreeMap<String, u32>,
+    },
     Messages(u32),
-    Panels { shown: bool, running: bool },
+    Panels {
+        shown: bool,
+        running: bool,
+    },
     Devices(bool),
     Needs(Vec<NeedsRow>),
     Settings(Option<WhenAway>),
     Hosts(u32),
     Held(u32),
     HandsOff(bool),
+    Alerts(Vec<AlertRow>),
 }
 
 /// What a round reads: the bits asked for, for whom, and what the daemon's hello said it serves.
@@ -310,6 +390,7 @@ struct Round {
     tasks: bool,
     threads: Option<bool>,
     judges: bool,
+    alarms: bool,
 }
 
 impl Reads<'_> {
@@ -327,10 +408,14 @@ impl Reads<'_> {
 }
 
 /// Puts what a round found in the counts.
-fn keep(kept: &mut Kept, found: Vec<Option<Found>>) {
+fn keep(tally: &mut Tally, found: Vec<Option<Found>>) {
+    let kept = &mut tally.kept;
     for found in found.into_iter().flatten() {
         match found {
-            Found::Workspace(files) => kept.workspace = Some(files),
+            Found::Workspace { files, by_agent } => {
+                kept.workspace = Some(files);
+                kept.uncommitted = by_agent;
+            }
             Found::Messages(waiting) => kept.messages = Some(waiting),
             Found::Panels { shown, running } => {
                 kept.run_shown = shown;
@@ -342,6 +427,7 @@ fn keep(kept: &mut Kept, found: Vec<Option<Found>>) {
             Found::Hosts(live) => kept.live = Some(live),
             Found::Held(held) => kept.held = held,
             Found::HandsOff(hands_off) => kept.hands_off = Some(hands_off),
+            Found::Alerts(rows) => tally.alerts = rows,
         }
     }
 }
@@ -408,6 +494,7 @@ impl Client {
                     && !card.archived
                     && card.host.is_none()
                     && card.started_here.is_none()
+                    && card.others != Some(true)
             })
             .count() as u32;
         self.counted(sandbox, |kept| kept.attention = attention);
@@ -432,6 +519,7 @@ impl Client {
             tally.threads = Some(serves("GET /s2s/threads"));
             tally.tasks = serves("GET /s2s/tasks");
             tally.judges = serves("GET /system/needs-you");
+            tally.alarms = serves("GET /alerts");
             tally.secrets = lists(&hello.routes, "needs.keepSecret");
             tally.tells = lists(&hello.routes, "agents.tellWhenDone");
         }
@@ -456,6 +544,15 @@ impl Client {
         self.tally.lock().is_ok_and(|tally| {
             tally.sandbox.as_deref() == Some(sandbox) && tally.at_least(MemberTier::Maintainer)
         })
+    }
+
+    /// How many files `agent` landed in `sandbox`, the open one, that no commit holds yet, for a reader who may commit
+    /// them.
+    pub(super) fn uncommitted(&self, sandbox: &str, agent: &str) -> Option<u32> {
+        if !self.maintains(sandbox) {
+            return None;
+        }
+        self.tally.lock().ok()?.kept.uncommitted.get(agent).copied()
     }
 
     /// The reads in `stale` stand on something that moved: they go in the next round, once the frames after this one
@@ -532,6 +629,7 @@ impl Client {
                     tasks: tally.tasks,
                     threads: tally.threads,
                     judges: tally.judges,
+                    alarms: tally.alarms,
                 }
             };
             let reads = Reads {
@@ -539,7 +637,7 @@ impl Client {
                 sandbox: sandbox.clone(),
             };
             let found = self.count_round(reads, round).await;
-            self.counted_in(&sandbox, Some(turn), |kept| keep(kept, found));
+            self.counted_in(&sandbox, Some(turn), |tally| keep(tally, found));
         }
     }
 
@@ -553,6 +651,7 @@ impl Client {
             tasks,
             threads,
             judges,
+            alarms,
         }: Round,
     ) -> Vec<Option<Found>> {
         let rank = tier.as_ref().map_or(0, MemberTier::rank);
@@ -565,7 +664,10 @@ impl Client {
             round.push(Box::pin(async move {
                 let changes: GitChanges =
                     daemon.read(GIT_CHANGES.path, GitChanges::default()).await?;
-                Some(Found::Workspace(changes.recordable()))
+                Some(Found::Workspace {
+                    files: changes.recordable(),
+                    by_agent: changes.by_agent(),
+                })
             }));
         }
         if wants(reads::MESSAGES) && !guest && threads != Some(false) {
@@ -640,6 +742,13 @@ impl Client {
                 Some(Found::Held(list.held.len() as u32))
             }));
         }
+        // An alert is a maintainer's to answer.
+        if wants(reads::ALERTS) && alarms && runs {
+            round.push(Box::pin(async move {
+                let list: Alerts = daemon.get(ALERTS.path).await.ok()?;
+                Some(Found::Alerts(alert_rows(list, now_millis() as i64)))
+            }));
+        }
         let found = join_all(round).await;
         log::debug!("counted {}: {} reads", daemon.sandbox, found.len());
         found
@@ -647,12 +756,12 @@ impl Client {
 
     /// Changes the open sandbox's kept counts and says them when the bar's numbers moved.
     fn counted(&self, sandbox: &str, change: impl FnOnce(&mut Kept)) {
-        self.counted_in(sandbox, None, change);
+        self.counted_in(sandbox, None, |tally| change(&mut tally.kept));
     }
 
     /// The same, where the counts are still those of `turn`. Where the sandbox turned out to run another way, its rows and
     /// its board are said again in the other words.
-    fn counted_in(&self, sandbox: &str, turn: Option<u64>, change: impl FnOnce(&mut Kept)) {
+    fn counted_in(&self, sandbox: &str, turn: Option<u64>, change: impl FnOnce(&mut Tally)) {
         let Ok(mut tally) = self.tally.lock() else {
             return;
         };
@@ -661,7 +770,7 @@ impl Client {
             return;
         }
         let before = tally.kept.clone();
-        change(&mut tally.kept);
+        change(&mut tally);
         if tally.kept != before {
             let kept = tally.kept.clone();
             self.stored(|store| store.put_json(&counts_key(sandbox), &kept));
@@ -801,6 +910,7 @@ mod tests {
             reads::HOSTS | reads::NEEDS
         );
         assert_eq!(domains(&["approvals"]), reads::HELD);
+        assert_eq!(domains(&["alerts"]), reads::ALERTS);
     }
 
     #[test]
@@ -849,6 +959,7 @@ mod tests {
                 live: None,
                 when_away: None,
                 hands_off: false,
+                alerts: Vec::new(),
             }
         );
         tally.tier = Some(MemberTier::Owner);
@@ -867,6 +978,62 @@ mod tests {
         // How the sandbox runs is said to everyone: it picks the words they read.
         tally.kept.hands_off = Some(true);
         assert!(tally.counts().hands_off);
+    }
+
+    #[test]
+    fn an_alert_is_said_while_the_reader_has_something_to_do_with_it() {
+        let samples: serde_json::Value =
+            serde_json::from_str(include_str!("../wire/samples/counts.json")).unwrap();
+        let read: Alerts =
+            serde_json::from_value(samples["AlertsListSchema"]["one of each"].clone()).unwrap();
+        let ahead = 5_000;
+        let rows = alert_rows(read.clone(), read.now.0 + ahead);
+        let said: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.id.as_str(),
+                    row.stands,
+                    row.title.as_str(),
+                    row.says.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "alr_reply",
+                    AlertStands::Open,
+                    "Lin",
+                    Some("Which agent editor do you use?")
+                ),
+                (
+                    "alr_deploy",
+                    AlertStands::Open,
+                    "Deploy waits for you",
+                    None
+                ),
+                (
+                    "alr_failed",
+                    AlertStands::Failed,
+                    "Ada",
+                    Some("The post was removed")
+                ),
+                (
+                    "alr_missed",
+                    AlertStands::Missed,
+                    "Grace",
+                    Some("Anyone here on Linux?")
+                ),
+            ]
+        );
+        assert_eq!(rows[0].agent.as_deref(), Some("cnv_growth"));
+        // On the phone's clock, five seconds ahead of the sandbox's.
+        assert_eq!(
+            rows[0].expires_at,
+            (read.alerts[0].expires_at.0 + ahead) as f64
+        );
     }
 
     #[test]

@@ -103,6 +103,42 @@ pub struct BoardCard {
     /// Its finished work stays in its own copy because a person said so, in a hands-off sandbox: the card says that, and its
     /// menu alone offers to take the work. Absent otherwise.
     pub kept_separate: Option<bool> = .None
+    /// The group under its lane's own order it is drawn in; absent for the lane's own.
+    pub group: Option<CardGroup> = .None
+    /// Its title as a list draws it; absent for one a person wrote, which is drawn whole.
+    pub short: Option<CardTitle> = .None
+    /// The workspace no longer holds all it landed, and it can be landed again.
+    pub relands: Option<bool> = .None
+    /// How many messages booked in it for later filing it away would cancel; absent for none.
+    pub cancels: Option<u32> = .None
+    /// What it asks waits on somebody else in this sandbox, so the reader's own count leaves it out.
+    pub others: Option<bool> = .None
+}
+
+/// A title in two pieces: what it is about, drawn strong, and what about it, drawn quiet.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CardTitle {
+    pub subject: str
+    pub detail: Option<str> = .None
+    pub mark: Option<TitleMark> = .None
+}
+
+/// What a title's detail is to the work.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum TitleMark {
+    /// What a fix found broken.
+    Broken
+    /// What a removal takes out.
+    Gone
+}
+
+/// What a lane sets apart from its own order, under a heading that folds it (the web's `laneGroups.ts`).
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum CardGroup {
+    /// In Active: nothing runs, and it goes by itself later.
+    Next
+    /// In Finished: the last run of an automation or of an extension's job, which asks nothing of anyone.
+    Routines
 }
 
 /// What was picked for a conversation's next turn. What it leaves out stays the conversation's own on the provider it
@@ -219,6 +255,8 @@ pub enum FailureKind {
     CutShort
     Command
     Advisory
+    /// The provider did not answer because the sandbox had lost its own internet connection.
+    Offline
 }
 
 /// The ring around a card's tile (`agentStatus-lanes.ts` `tileRim`): one segment per checklist item (one for a
@@ -265,4 +303,6 @@ pub struct AgentHit {
     pub snippet: Option<str> = .None
     /// The person said the snippet (else the agent did).
     pub by_user: bool
+    /// How many more messages of the conversation hold the words; absent where nothing counted them.
+    pub more: Option<u32> = .None
 }

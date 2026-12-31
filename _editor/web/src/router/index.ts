@@ -48,7 +48,7 @@ import { activeSandboxId } from "../app/storage/activeSandbox";
 import { isPlaceTab, keepsPlaceTab } from "../lib/routes/placeTab";
 import { here, linkOf, page, routeSandbox } from "../lib/routes/links";
 import { screenWindowPath } from "../lib/routes/windowPaths";
-import { activeConversation, homeView, pageRoutes } from "./pageRoutes";
+import { activeConversation, draftedHere, homeView, pageRoutes } from "./pageRoutes";
 import { legacyFloatingRoutes, legacyRoutes } from "./legacyRoutes";
 
 // A route's tab title is its meta's `title` (lib/routes/links.ts declares it, beside the frame and the page), called on
@@ -378,7 +378,7 @@ router.beforeEach((to) => {
 
 // INSIDE THE ANDROID APP'S WEBVIEW, after every guard above that names where a navigation goes: a screen the app draws
 // itself is handed to it from here, whoever asked for it (nativeHandoff.ts). Installs nothing anywhere else.
-installNativeApp(router, { show: openInPage, activeConversation, adoptSession: useSandboxSession().adoptSession });
+installNativeApp(router, { show: openInPage, activeConversation, draftedHere, adoptSession: useSandboxSession().adoptSession });
 
 // Router half of stale-chunk recovery (asyncView owns the in-shell half). Covers route-level loads (login, handoffs,
 // invite, the shell); a dead chunk here reloads onto the route asked for.

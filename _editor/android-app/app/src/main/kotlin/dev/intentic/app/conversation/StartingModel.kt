@@ -22,16 +22,21 @@ data class KeptPick(
     val auto: Boolean = false,
     val effort: String? = null,
     val models: Map<String, KeptModel> = emptyMap(),
+    /** The loop last picked on each provider, and whether models were to think. */
+    val loops: Map<String, String> = emptyMap(),
+    val thinking: Boolean? = null,
 ) {
     /** This, with [picks] made after it; Auto leaves what was picked before it for when it is picked off. */
     fun with(picks: Picks): KeptPick {
         if (picks.auto) return copy(auto = true)
         val effort = picks.effort ?: effort
-        val provider = picks.provider ?: return copy(auto = false, effort = effort)
+        val thinking = picks.thinking ?: thinking
+        val provider = picks.provider ?: return copy(auto = false, effort = effort, thinking = thinking)
         val offer = Catalog.provider(provider)
         val choice = offer?.models?.firstOrNull { it.id == picks.model }
         val kept = KeptModel(picks.model, choice?.family, exact = choice?.older == true)
-        return KeptPick(provider, auto = false, effort = effort, models = models + (provider to kept))
+        val loops = picks.loop?.let { loops + (provider to it) } ?: loops
+        return KeptPick(provider, auto = false, effort = effort, models = models + (provider to kept), loops = loops, thinking = thinking)
     }
 
     companion object {
@@ -61,7 +66,7 @@ object StartingModel {
      * has been read, what was picked here is taken at its word.
      */
     fun of(providers: List<ModelProvider>, here: KeptPick?, anywhere: KeptPick?, running: List<String>): Picks? {
-        if (providers.isEmpty()) return here?.provider?.let { Picks(it, here.models[it]?.model, here.auto, here.effort) }
+        if (providers.isEmpty()) return here?.provider?.let { Picks(it, here.models[it]?.model, here.auto, here.effort, loop = here.loops[it], thinking = here.thinking) }
         return kept(providers, here)
             ?: kept(providers, anywhere)
             ?: running.firstNotNullOfOrNull { model ->
@@ -77,7 +82,8 @@ object StartingModel {
         if (offer == null) return Picks(auto = true).takeIf { pick.auto }
         val model = model(offer, pick)
         val ladder = model?.efforts?.takeIf { it.isNotEmpty() } ?: offer.ladder.orEmpty()
-        return Picks(provider = offer.id, model = model?.id, auto = pick.auto, effort = pick.effort?.takeIf { it in ladder })
+        val loop = pick.loops[offer.id]?.takeIf { kept -> offer.loops.any { it.id == kept } }
+        return Picks(provider = offer.id, model = model?.id, auto = pick.auto, effort = pick.effort?.takeIf { it in ladder }, loop = loop, thinking = pick.thinking)
     }
 
     /** What [offer] is started on: the reader's last pick on it, at its line's newest release, else the sandbox's own. */

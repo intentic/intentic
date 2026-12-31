@@ -130,6 +130,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         "GET /s2s/threads",
         "GET /s2s/tasks",
         "GET /system/needs-you",
+        "GET /alerts",
         "POST /agent/attach",
     ]);
     let stream: String = [hello, json!({"kind": "heartbeat", "rev": 7})]
@@ -226,6 +227,12 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     .await;
     answers(
         &server,
+        "/alerts",
+        named(counts, "AlertsListSchema", "one of each"),
+    )
+    .await;
+    answers(
+        &server,
         "/settings",
         named(counts, "ServedSettingsSchema", "the owner at the editor"),
     )
@@ -318,7 +325,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         // Nothing of the repository's runs, but a program on one of the owner's computers does.
         running: true,
         // Every row somebody owes that the phone has words for, the messages aside: they are the Contacts tile's.
-        more: 16,
+        more: 17,
         // Compared below, row by row.
         needs: Vec::new(),
         // Redesign area 3b: the computer seen through its two sides answers; the one away does not.
@@ -330,11 +337,13 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             left_at: None,
         }),
         hands_off: true,
+        // Named below.
+        alerts: Vec::new(),
     };
     let seen = all(
         &events,
         &[
-            &|event| matches!(event, Event::Counts { sandbox, counts } if *sandbox == open && BarCounts { needs: Vec::new(), ..counts.clone() } == wanted),
+            &|event| matches!(event, Event::Counts { sandbox, counts } if *sandbox == open && !counts.alerts.is_empty() && BarCounts { needs: Vec::new(), alerts: Vec::new(), ..counts.clone() } == wanted),
             &|event| matches!(event, Event::Waiting { sandboxes } if !sandboxes.is_empty()),
             // (2026-12-28) The app said git's words in a hands-off sandbox, where the web says plain ones: the board and
             // the rows are said again in its words.
@@ -357,6 +366,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             NeedsKind::Uninstalled,
             NeedsKind::Unlinked,
             NeedsKind::CiDiskStopped,
+            NeedsKind::BackupDamagedOutside,
             NeedsKind::Backup,
             NeedsKind::NoAccount,
             NeedsKind::Rebuild,
@@ -387,6 +397,12 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             NeedsKind::Ports,
             NeedsKind::UpdateReady
         ]
+    );
+    // What an agent raised, for its banner.
+    let raised: Vec<&str> = counts.alerts.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(
+        raised,
+        ["alr_reply", "alr_deploy", "alr_failed", "alr_missed"]
     );
     let ci = &counts.needs[5];
     assert_eq!(

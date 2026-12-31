@@ -8,6 +8,7 @@
 use super::endpoint::{Endpoint, query};
 use super::session::MemberTier;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The signed-in account, or JSON `null` without a session: the cheap way to ask whether the cookie still holds.
 pub const ME: Endpoint = Endpoint::get("/rpc/me");
@@ -43,6 +44,10 @@ pub const SILENCE_TAG: &str = "silence-";
 /// The account's deleted sandboxes that its recovery window still holds: [`TrashList`] (redesign area 3, the account
 /// sheet's "Recently deleted").
 pub const SANDBOX_TRASH: Endpoint = Endpoint::get("/rpc/sandbox/trash");
+/// The account's own preferences, which every browser, computer and phone of theirs shares: [`Preferences`].
+pub const PREFERENCES: Endpoint = Endpoint::get("/rpc/me/preferences");
+/// Sets the ones named and leaves every other: [`Preferences`] in and out.
+pub const SET_PREFERENCES: Endpoint = Endpoint::post("/rpc/me/preferences");
 /// The owner's wallet on one network as its signer stands: [`WalletNetwork`] in, [`WalletStatus`] out (2026-12-21).
 pub const WALLET_STATUS: Endpoint = Endpoint::post("/rpc/wallet/status");
 /// The owner's yes on one payment a card showed, which the signer asks for above the wallet's "pay without asking"
@@ -60,6 +65,21 @@ pub struct User {
     /// `google`, `email`, or both; absent from a platform older than email sign-in, where every account is Google's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_methods: Option<Vec<String>>,
+}
+
+/// What the account keeps of its person's choices, by name (`AccountPreferencesSchema`): the editor's own strings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preferences {
+    pub values: BTreeMap<String, String>,
+}
+
+impl Preferences {
+    /// One of them, to set.
+    pub fn of(name: &str, value: String) -> Preferences {
+        Preferences {
+            values: BTreeMap::from([(name.to_owned(), value)]),
+        }
+    }
 }
 
 /// The longest text a report takes (`MESSAGE_REPORT_TEXT_MAX`), counted as the platform counts it, in UTF-16 units.

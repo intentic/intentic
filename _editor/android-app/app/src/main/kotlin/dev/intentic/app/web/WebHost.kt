@@ -28,6 +28,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
+import dev.intentic.app.board.PageBoards
 import dev.intentic.app.call.OnCall
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
@@ -35,6 +36,7 @@ import dev.intentic.app.core.OutcomeWebSessionInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestWebSessionInner
 import dev.intentic.app.core.WebDaemonSession
+import dev.intentic.app.shell.PageShells
 import dev.intentic.app.shell.Sections
 import dev.intentic.app.ui.Looks
 import kotlinx.serialization.json.Json
@@ -139,9 +141,19 @@ object WebHost {
         val page = view ?: return
         if (on == showing) return
         showing = on
+        lookers.toList().forEach { it() }
         if (!calling) if (on) page.onResume() else page.onPause()
         // A load that failed out of sight is tried again as someone looks.
         if (on && failure != null) main.post(again) else if (!on) main.removeCallbacks(again)
+    }
+
+    /** Whether a screen shows the page now, and what hears of that changing until the answer is called. */
+    internal val isShown: Boolean get() = showing
+    private val lookers = LinkedHashSet<() -> Unit>()
+
+    internal fun observeShown(changed: () -> Unit): () -> Unit {
+        lookers.add(changed)
+        return { lookers.remove(changed) }
     }
 
     /** The page is in a call, or no longer ([OnCall]); a video one keeps the phone lit while it is looked at. */
@@ -156,6 +168,40 @@ object WebHost {
     /** Hang up, pressed outside the page. Answers whether a call there heard it (`nativeCall.ts` `onNativeHangUp`). */
     internal fun hangUp(answer: (Boolean) -> Unit) =
         run("!!window.intenticEmbed && !!window.intenticEmbed.hangUp && window.intenticEmbed.hangUp()") { answer(it == "true") }
+
+    /** Runs a press on one of the board's cards the page told of ([PageBoards]); [answered] once it has begun, or was refused. */
+    internal fun pressCard(card: String, press: String, row: String?, answered: () -> Unit) {
+        val named = listOfNotNull(card, press, row).joinToString(", ", transform = ::quoted)
+        run("!!window.intenticEmbed && !!window.intenticEmbed.pressCard && window.intenticEmbed.pressCard($named)") { answered() }
+    }
+
+    /** The board came into sight: its cards told again as of now, their times having stood still while the phone slept. */
+    internal fun tellCards() {
+        if (ready) run("window.intenticEmbed && window.intenticEmbed.tellCards && window.intenticEmbed.tellCards()") {}
+    }
+
+    /** Debug builds: what a preview answers for the page it has none of, by the call and what it is about. */
+    internal var standIn: ((call: String, about: String) -> String?)? = null
+
+    /** What [agent]'s menu holds that the app draws none of itself (`nativeMenu.ts`); null where no page is up to say. */
+    internal fun menuOf(agent: String, answer: (String?) -> Unit) =
+        standIn?.let { answer(it("menu", agent)) } ?: if (ready) run("window.intenticEmbed && window.intenticEmbed.menu ? window.intenticEmbed.menu(${quoted(agent)}) : []", answer) else answer(null)
+
+    /** Asks the page for the earlier chats that hold [query]; the answer comes as the message it tells the board by. */
+    internal fun search(query: String, matchCase: Boolean) {
+        standIn?.let { it("search", query) }
+        if (ready) run("window.intenticEmbed && window.intenticEmbed.search && window.intenticEmbed.search(${quoted(query)}, $matchCase)") {}
+    }
+
+    /** Runs a press on what the page told of its own frame ([dev.intentic.app.shell.PageShells]). */
+    internal fun pressShell(id: String) {
+        if (ready) run("window.intenticEmbed && window.intenticEmbed.pressShell && window.intenticEmbed.pressShell(${quoted(id)})") {}
+    }
+
+    /** The app's frame came into sight, or something it says moved: the page asks again what it stops asking out of sight. */
+    internal fun tellShell() {
+        if (ready) run("window.intenticEmbed && window.intenticEmbed.tellShell && window.intenticEmbed.tellShell()") {}
+    }
 
     /** The page loaded afresh where it is, whatever it was doing. */
     internal fun again() {
@@ -344,7 +390,7 @@ object WebHost {
     private fun place(path: String): String = "${sectionOf(path)} ${sandboxOf(path).orEmpty()}"
 
     // A route's place is its section and the sandbox it is of (`/capabilities?sandbox=a` is not `/capabilities?sandbox=b`):
-    // its first segment, and for a view's page the view as well, as each is a place of its own (`/ext/asks`, `/ext/inbox`).
+    // its first segment, and for a view's page the view as well, as each is a place of its own (`/ext/inbox`, `/ext/problems`).
     internal fun sectionOf(path: String): String {
         val parts = path.substringBefore('?').substringBefore('#').trim('/').split('/')
         return parts.take(if (parts.first() == "ext") 2 else 1).joinToString("/")
@@ -389,6 +435,8 @@ object WebHost {
         drawn = null
         asked = null
         Sections.forget()
+        PageBoards.forget()
+        PageShells.forget()
         recovered()
         uncover()
     }
@@ -427,9 +475,11 @@ object WebHost {
             // on the bar it draws over it; `bar=1` while it draws one. `paste=app`: it pastes for the page ([paste]).
             // `share=app`: it opens the phone's share sheet on a link the page hands it (PageMessage.Share). `settings=`: what
             // of the phone's it changes when a page asks (PhoneSettings.kt). `calls=app`: it keeps the page's calls going
-            // and has a Hang up of its own for them (PageMessage.Call).
+            // and has a Hang up of its own for them (PageMessage.Call). `board=cards`: its board draws the cards that are no
+            // agent's as the page tells them (PageMessage.Board). `shell=app`: its own frame says what the page
+            // tells it of the page's (PageMessage.Shell), and it rings for an agent's alert itself.
             val barred = if (screen?.barred == true) "&bar=1" else ""
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app&calls=app&settings=${PhoneSettings.offered()}$barred")
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app&calls=app&board=cards&shell=app&settings=${PhoneSettings.offered()}$barred")
         }
     }
 
@@ -606,11 +656,13 @@ object WebHost {
             diedAt = now
         }
         view = null
+        PageBoards.lost()
         (frame?.parent as? ViewGroup)?.removeView(frame)
         frame = null
         cover = null
         screen = null
         showing = false
+        lookers.toList().forEach { it() }
         drawn = null
         asked = null
         loaded = false
@@ -651,6 +703,10 @@ object WebHost {
             // The page wears the app's look itself; the WebView must not darken it a second time.
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
+            }
+            // A payment or a card purchase the page approves may take the account's passkey, which is this app's too (its asset links).
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+                WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP)
             }
             setBackgroundColor(theme.getColor(R.color.canvas))
             webViewClient = WebClient(origin)

@@ -55,7 +55,7 @@ priv fn access_in(core: Core, summary: mobile.wire.SandboxSummary, d: Daemon, an
     if person.tier != summary.tier_here() { start_refresh(core, errand) }
     if !person.assistant_only() { return .Full }
     let home = mobile.net.ask(d.ask(get(mobile.wire.HOME.path)), errand)?.read<mobile.wire.HomeConversation>()?
-    .Assistant { conversation: home.conversation_id, opened: home.agent is .Some(_) }
+    .Assistant { conversation: home.conversation_id, opened: home.agent is .Some(_), lands: .Some(home.lands == "itself") }
 }
 
 priv fn start_refresh(core: Core, errand: mobile.net.Errand) needs { Tasks } {
@@ -64,11 +64,11 @@ priv fn start_refresh(core: Core, errand: mobile.net.Errand) needs { Tasks } {
 
 /// The roster shows the assistant's conversation: the first message has opened it, from here or elsewhere.
 fn assistant_opened(core: Core, s: State, sandbox: str, agents: [mobile.wire.AgentSummary]) needs { Events, Process, mobile.store.Sqlite } {
-    let .Some(.Assistant { conversation, opened }) = access(core, sandbox) else { return }
+    let .Some(.Assistant { conversation, opened, lands }) = access(core, sandbox) else { return }
     if opened { return }
     for agent in agents {
         if agent.id == conversation {
-            let now_open: mobile.bridge.SandboxAccess = .Assistant { conversation: conversation.clone(), opened: true }
+            let now_open: mobile.bridge.SandboxAccess = .Assistant { conversation: conversation.clone(), opened: true, lands }
             keep_json(core, access_key(sandbox), now_open)
             return say_sandboxes(core, s)
         }

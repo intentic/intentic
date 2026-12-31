@@ -3,6 +3,8 @@ package dev.intentic.app.conversation
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -31,6 +33,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
+import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CommandChoice
@@ -38,18 +41,23 @@ import dev.intentic.app.core.Core
 import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
-import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.OutcomeSealInner
+import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.NextMessage
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.ProviderUsage
 import dev.intentic.app.core.RequestCommandsInner
 import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
 import dev.intentic.app.core.RequestParkDraftInner
+import dev.intentic.app.core.RequestRenameInner
 import dev.intentic.app.core.RequestSessionFactsInner
 import dev.intentic.app.core.RequestTakeDraftInner
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.core.SendOptions
+import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.state.AppState
@@ -57,6 +65,8 @@ import dev.intentic.app.state.Snapshot
 import dev.intentic.app.state.Vocabulary
 import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.usage.UsageSheet
+import dev.intentic.app.web.WebActivity
 
 /**
  * What the person writes into the conversation, the phone form of the web's composer (`ChatPane.vue`'s box, the
@@ -94,6 +104,15 @@ class Composer(
     private val attachments = Attachments(activity, ui, ::filesChanged, ::say, big = sheet)
     private val main = Handler(Looper.getMainLooper())
 
+    /** What some `/` commands ask of the conversation the box stands under; null where it stands under none. */
+    interface Chat {
+        /** The agent's last words, as they were written; null where it has said none. */
+        fun lastReply(then: (String?) -> Unit)
+        fun openWhole()
+    }
+
+    var chat: Chat? = null
+
     private var agent: String? = null
     private var fresh: Boolean? = null
     private var turn: Boolean? = null
@@ -109,6 +128,8 @@ class Composer(
     private var found: Pair<String, List<String>>? = null
     // What the core was last told this box holds, or last said: an edit is told against it.
     private var kept = NOTHING
+    // Why the sandbox would not take the message those words were, until they are changed.
+    private var turnedAway: String? = null
     // The box holds an earlier message, being edited, or a fork's first one: the unsent words stay kept and come back
     // after it.
     private var aside = false
@@ -141,11 +162,14 @@ class Composer(
         setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(6))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val queued = ui.text(words(R.string.chat_chat_message_view_waiting_to_send), Ui.Type.META, R.color.muted).apply {
-        visibility = View.GONE
-        setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(6))
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
+    private val standingLine = StandingLine(ui, connect = { menus.connect() }, sendAnyway = { submit(anyway = true) }, place = {
+        menus.room.press()
+        redraw()
+    })
+    // When the words in the box go instead of now ([standing]); null where they go now.
+    private var goesAt: Long? = null
+    private val due = Runnable { refreshSend() }
+    private val next = NextStarts()
     private val popover = ComposerPopover(ui)
     private val input = Field(activity).apply {
         inputType = FIELD
@@ -215,6 +239,7 @@ class Composer(
     private val endReach = reach(right = short - gap)
     private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
     private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
+    private val laterFace = Action(R.drawable.ic_clock, R.color.fill_content, R.color.primary_fill, R.string.chat_send_later_title)
     private val steerFaces = Vocabulary.entries.associateWith { Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, it.steer) }
     private val stopFace = Action(R.drawable.ic_pause, R.color.accent, R.color.primary_tint, R.string.chat_composer_intent_stop_turn)
     private val go = Press()
@@ -299,7 +324,7 @@ class Composer(
         clipChildren = false
         clipToPadding = false
         addView(notice)
-        addView(queued)
+        addView(ui.spaced(standingLine, bottom = 8))
         addView(ui.spaced(popover, bottom = 8))
         // The set choices take the room between the model's presses and the rest, against the far end (the web's
         // `ml-auto` group), and scroll sideways rather than break the row. In the sheet they are its pills instead, and
@@ -320,7 +345,7 @@ class Composer(
             for (press in listOf(putBy, beside)) (press.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP) - endReach.right - endReach.left
         }
         // When it goes, held behind Send as the web keeps it on Send's caret; More lists it too, for who never holds.
-        go.setOnLongClickListener { bookable.also { if (it) menus.later(::setAside.takeIf { draftable }, ::book) } }
+        go.setOnLongClickListener { bookable.also { if (it) menus.later(opening, draft = ::setAside.takeIf { draftable }, book = ::book) } }
         go.isLongClickable = false
         if (sheet) {
             // The sheet is the face (the mock's `.sheet.compose`): its files, the words and the row, 12 apart.
@@ -398,6 +423,8 @@ class Composer(
         picks.model = start.model
         picks.auto = start.auto
         picks.effort = start.effort
+        picks.loop = start.loop
+        picks.thinking = start.thinking
         started = picks.next()
     }
 
@@ -414,7 +441,7 @@ class Composer(
     val corner: View get() = go
 
     /** The rest of what shows, from the first to come into sight as the sheet grows to the last. */
-    val rest: List<View> get() = listOf(notice, queued, attachments.strip, modelPress, rungs, attach, more, putBy, beside).filter { it.visibility == View.VISIBLE }
+    val rest: List<View> get() = listOf(notice, attachments.strip, modelPress, rungs, attach, more, putBy, beside).filter { it.visibility == View.VISIBLE }
 
     // The words or the files: Send follows at once, the draft once typing pauses.
     private fun changed() {
@@ -456,13 +483,16 @@ class Composer(
         if (sheet) menus.loadLanding(::redraw)
     }
 
-    // A fork goes on with its source's work, so it is held where that is (the web's `seedFork`): its pill says so, and its
-    // first message with it.
-    private fun heldWith(source: String) {
+    // A fork goes on with its source's work, so it is held where that is, and run as that is, with its first message (the
+    // web's `seedFork`): its pill says so.
+    private fun runsAs(source: String) {
         Calls.send(Request.SessionFacts(RequestSessionFactsInner(source))) { outcome ->
-            val held = (outcome as? Outcome.SessionFacts)?.content?.facts?.autoLand == false
-            if (!held || forked != source || picks.lands != null) return@send
-            picks.lands = false
+            val facts = (outcome as? Outcome.SessionFacts)?.content?.facts
+            if (facts == null || forked != source) return@send
+            picks.loop = picks.loop ?: facts.harness
+            picks.thinking = picks.thinking ?: facts.thinking
+            picks.fast = picks.fast ?: facts.fast
+            if (facts.autoLand == false && picks.lands == null) picks.lands = false
             redraw()
         }
     }
@@ -478,12 +508,25 @@ class Composer(
     fun agent(id: String?) {
         agent = id
         fresh = null
+        session = null
         menus.agent = id
         val card = AppState.snapshot.board?.firstOrNull { it.id == id }
         menus.runs = Runs.of(card)
         commandsOf = null
         redraw()
         readDraft()
+    }
+
+    // Its session as last read, which says how its next turn runs.
+    private var session: SessionFacts? = null
+
+    /** The conversation's session was read. */
+    fun session(read: SessionFacts?) {
+        session = read
+        val runs = Runs.of(AppState.snapshot.board?.firstOrNull { it.id == agent }, read)
+        if (runs == menus.runs) return
+        menus.runs = runs
+        redraw()
     }
 
     /** Whether the conversation has had its first message, for a screen that opens one before anything was said. */
@@ -506,11 +549,23 @@ class Composer(
     /** The staged files that are in the workspace, by their path there. */
     val files: List<String> get() = attachments.paths
 
+    /** Whether what is in the box is for the agent now, so a press over it that answers takes it along (the web's `rides`). */
+    val rides: Boolean get() = staged && !aside && ComposerText.slash(input.text.toString().trim()) == null
+
+    /** Sends what is in the box, as its own press does. */
+    fun go() = submit()
+
     // Whether a time can be picked for what the box holds: there is something to send, and it answers no card.
     private val bookable: Boolean get() = staged && answering == null && owed == null
     // Whether it can wait here unsent: it is no answer to a card, nor an earlier message being changed, nor a fork's first.
     private val draftable: Boolean get() = staged && answering == null && !aside
     private val staged: Boolean get() = input.text.isNotBlank() || attachments.any
+
+    /** The model picker, from a press outside the composer (a notice that says another model can go on). */
+    fun pickModel() = menus.model(opening)
+
+    /** The page where a model is connected. */
+    fun connectModel() = menus.connect()
 
     // Told on every Rows event, so it changes the views only when the state does: setting a label lays the whole screen
     // out again, sixty times a second while a turn streams.
@@ -527,8 +582,15 @@ class Composer(
         refreshSend()
     }
 
-    /** The message went, or waits in the core's outbox ([queued]) until the sandbox is reachable again. */
-    fun sent(queued: Boolean = false) {
+    /** What the next message starts from, as the sandbox says it; null where there is no choice. */
+    fun starts(says: NextMessage?) {
+        next.says = says
+        drawChips()
+    }
+
+    /** The message went, or waits under the rows until it can ([WaitingView]). */
+    fun sent() {
+        next.asked = null
         attachments.clear()
         if (aside) {
             edited()
@@ -539,7 +601,6 @@ class Composer(
         }
         popover.hide()
         say(null)
-        this.queued.visibility = if (queued) View.VISIBLE else View.GONE
         if (fresh == true) fresh = false
         redraw()
     }
@@ -565,7 +626,7 @@ class Composer(
     /** The edit is over, sent or let go: the unsent words are back in the box. */
     fun edited() {
         aside = false
-        show(kept)
+        show(kept, turnedAway)
         refreshSend()
     }
 
@@ -586,8 +647,10 @@ class Composer(
             picks.provider = provider
             picks.model = runs.model
             picks.effort = runs.effort
+            picks.loop = null
+            picks.thinking = null
         }
-        heldWith(of)
+        runsAs(of)
         redraw()
     }
 
@@ -637,6 +700,7 @@ class Composer(
         input.text.clear()
         main.removeCallbacks(keep)
         picks.become(picks.next())
+        menus.roomOver()
         redraw()
         val park = {
             Calls.send(Request.ParkDraft(RequestParkDraftInner(was = was, words = now))) { outcome ->
@@ -655,7 +719,7 @@ class Composer(
         val take = {
             Calls.send(Request.TakeDraft(RequestTakeDraftInner(draft))) { outcome ->
                 when (outcome) {
-                    is Outcome.Draft -> show(outcome.content.words)
+                    is Outcome.Draft -> show(outcome.content.words, outcome.content.refused)
                     is Outcome.Failed -> say(outcome.content.message)
                     else -> Unit
                 }
@@ -671,12 +735,31 @@ class Composer(
 
     /** Words, files or a start by voice handed over from outside (a share, a shortcut): in the box, never sent by themselves. */
     fun take(ask: Ask) {
+        ask.fresh?.let { fresh ->
+            picks.fromBranch = null
+            picks.fromCopy = fresh.of
+            picks.fresh = fresh
+            picks.actsAs = fresh.actsAs
+            redraw()
+        }
         ask.words?.let(::add)
+        // After the words, which put away what was said over the ones before.
+        if (ask.fresh?.afterTurn == true) tell(words(R.string.agents_fresh_session_starts_after_turn))
         // What a person writes about something shared is a line of its own: typed on, it ran into the shared link.
         if (ask.shared && ask.words != null) draft += "\n"
         if (ask.files.isNotEmpty()) stage(ask.files, ask.from)
         // Dictation takes the screen at once; the box takes the caret for what it hears.
         if (ask.dictate) listen() else focusBox()
+    }
+
+    /** A fresh session nothing was written for is let go: the next new agent is on nobody's work. */
+    fun freshOver() {
+        if (picks.fresh == null) return
+        picks.fresh = null
+        picks.fromCopy = null
+        picks.actsAs = null
+        say(null)
+        redraw()
     }
 
     /** Words added to the box after what it holds: shared from another app, or offered by a page. */
@@ -736,6 +819,7 @@ class Composer(
         popover.hide()
         say(null)
         picks.become(picks.next())
+        menus.roomOver()
         redraw()
         return taken
     }
@@ -781,7 +865,7 @@ class Composer(
         menus.forgetLanding()
         commandsOf = null
         found = null
-        if (carry) kept = NOTHING else show(NOTHING)
+        if (carry) kept = NOTHING else show(NOTHING, null)
         attachments.uploadAgain()
         main.removeCallbacks(keep)
         if (carry) keepDraft() else readDraft()
@@ -792,6 +876,7 @@ class Composer(
             picks.become(Picks(private = picks.private, lands = picks.lands))
             started = Picks()
             start()
+            menus.roomAgain()
         }
         menus.loadModels(::listed)
         readSeal()
@@ -801,11 +886,13 @@ class Composer(
 
     /**
      * Reads again what a new agent starts from in the open sandbox: the models while none that can run is known, since a
-     * first sign-in builds this before any sandbox answers, and how its work lands, which the web can have switched since.
+     * first sign-in builds this before any sandbox answers, how its work lands, which the web can have switched since, and
+     * whether another computer has more room for it.
      */
     fun catchUp() {
         if (!Catalog.runs()) menus.loadModels(::listed)
         readLanding()
+        menus.askRoom()
     }
 
     /**
@@ -860,6 +947,21 @@ class Composer(
     /** The sheet's "where": the sandboxes (with several) and where in the open one it runs, as More's Where this runs. */
     fun where(sandboxes: List<SandboxRow>, open: String?, pick: (SandboxRow) -> Unit) = menus.placement(sandboxes, open, pick)
 
+    /** What the next message is to run on, for one that waits already and goes now. */
+    val options: SendOptions get() = compose("").options
+
+    // What is in the way of a message going now, the assistant's reader left out: its accounts are not theirs.
+    private val standing: SendStanding? get() = if (assistant || Catalog.unconnected) null else menus.standing(opening)
+
+    /** When a message sent now should go instead: its account's allowance is spent until then. Null to send now. */
+    val reopens: Long? get() = (standing as? SendStanding.Spent)?.until
+
+    /** Asks when a message, or a turn that stopped, is to go: [change] for one with a time already, [from] when the allowance it waits for is back. */
+    fun later(change: Boolean, from: Long? = null, book: (ComposerMenus.Later) -> Unit) = menus.later(opening, change, from, book = book)
+
+    /** The sandbox's page where a model is connected. */
+    fun connect() = menus.connect()
+
     /** Where the next agent runs, when a runner is picked rather than the sandbox itself. */
     val runsOn: String? get() = if (picks.set(Control.PLACEMENT)) menus.value(Control.PLACEMENT) else null
 
@@ -889,6 +991,7 @@ class Composer(
         listening = null
         owed = null
         main.removeCallbacks(keep)
+        main.removeCallbacks(due)
         keepDraft()
         super.onDetachedFromWindow()
     }
@@ -899,6 +1002,7 @@ class Composer(
             openIn = snapshot.open
             readDraft()
         }
+        if (snapshot.link is LinkState.Live) attachments.answering()
         if (snapshot.words != vocabulary) {
             vocabulary = snapshot.words
             chipsShown = null
@@ -908,18 +1012,23 @@ class Composer(
         }
         // What the reader's agents run is where a new one starts while nothing was picked, and they come after the list.
         if (sheet && started == Picks() && !snapshot.board.isNullOrEmpty()) listed()
-        // The outbox goes once the sandbox answers again.
-        if (snapshot.link is LinkState.Live && queued.visibility == View.VISIBLE) queued.visibility = View.GONE
-        val runs = Runs.of(snapshot.board?.firstOrNull { it.id == agent })
+        val runs = Runs.of(snapshot.board?.firstOrNull { it.id == agent }, session)
         if (agent != null && runs != menus.runs) {
             menus.runs = runs
             redraw()
         }
+        if (snapshot.usage != usage) {
+            usage = snapshot.usage
+            refreshSend()
+        }
     }
+
+    private var usage: List<ProviderUsage> = emptyList()
 
     // ---- The row under the words.
 
     private fun redraw() {
+        refreshSend()
         if (!assistant) {
             drawModel()
             if (sheet) drawPills() else drawChips()
@@ -956,9 +1065,24 @@ class Composer(
         val chips = picks.chips(opening, menus.landing != null).map { control -> control to menus.value(control) }
         val house = seal?.takeIf { opening && it.offered }
         val private = house?.let { picks.private ?: it.startsPrivate }
-        if (chipsShown == chips to private) return
-        chipsShown = chips to private
+        val start = next.way(typed = staged, settled = startSettled)
+        val shown = Triple(chips, private, start)
+        if (chipsShown == shown) return
+        chipsShown = shown
         pills.removeAllViews()
+        // In words where the others are glyphs: it changes what Send does.
+        if (start != null) {
+            val label = words(NextStarts.label(start))
+            pills.addView(pill(NextStarts.icon(start), label, "${words(R.string.chat_next_message_title)}: $label", if (next.asked == null) R.color.muted else R.color.link) {
+                menus.starts(next) { redraw() }
+            }.apply {
+                // Its words alone, a press among the row's own as Draft is: the room is the model's name's.
+                setCompoundDrawablesRelative(null, null, null, null)
+                background = ui.press(null, TOOL_RADIUS)
+                setPadding(ui.dp(4), 0, ui.dp(4), 0)
+                (layoutParams as LayoutParams).marginEnd = 0
+            })
+        }
         chips.forEach { (control, value) ->
             pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value", reach(left = 0)) { menus.open(control) })
         }
@@ -969,6 +1093,11 @@ class Composer(
             })
         }
     }
+
+    // What the next message starts from is not a question: a turn runs, the box holds something other than the next message
+    // or a command, or another provider was picked, which opens a session of its own.
+    private val startSettled: Boolean
+        get() = opening || turn == true || aside || answering != null || input.text.startsWith("/") || menus.runs.provider?.let { it != menus.current().first } == true
 
     // The sheet's pills (the mock's `.pills`): before the first message, who reads it and how its work lands, worded,
     // then any other choice set for it; where it runs is the sheet's own, before them. Made again only when what they say changed.
@@ -1004,7 +1133,7 @@ class Composer(
     }
 
     // One pill: its glyph at 13dp, 5 before its words at 12.1 in the muted ink, 10 in from the sides; 6 between pills.
-    private fun pill(glyph: Int, said: String, label: String, ink: Int = R.color.muted, onClick: () -> Unit): View =
+    private fun pill(glyph: Int, said: String, label: String, ink: Int = R.color.muted, onClick: () -> Unit): android.widget.TextView =
         ui.text(said, Ui.Type.META, ink).apply {
             val size = ui.dp(PILL_GLYPH)
             setCompoundDrawablesRelative(ui.icon(glyph, ink).apply { setBounds(0, 0, size, size) }, null, null, null)
@@ -1038,9 +1167,14 @@ class Composer(
 
     // Which presses the row ends in, from what the box holds and whether a turn runs.
     private fun refreshSend() {
+        refreshStanding()
+        if (!assistant && !sheet) drawChips()
         val end = RowEnd.of(staged, running = turn == true, keeps = draftable)
         when (end.corner) {
-            RowEnd.Press.SEND -> (if (turn == true) steerFaces.getValue(vocabulary) else sendFace).let { go.show(it, answering ?: it.said) }
+            RowEnd.Press.SEND -> when (val at = goesAt) {
+                null -> (if (turn == true) steerFaces.getValue(vocabulary) else sendFace).let { go.show(it, answering ?: it.said) }
+                else -> go.show(laterFace, words(R.string.chat_chat_held_send_at, menus.clock(at)))
+            }
             else -> go.show(mic)
         }
         beside.show(stopFace, words(vocabulary.stop))
@@ -1055,6 +1189,17 @@ class Composer(
             go.isLongClickable = bookable
             ViewCompat.replaceAccessibilityAction(go, AccessibilityActionCompat.ACTION_LONG_CLICK, words(R.string.chat_send_later_title).takeIf { bookable }, null)
         }
+    }
+
+    // What stands in the way is said while it does; a spent allowance only once there are words it keeps. A turn that runs
+    // takes them whatever its account has left, and a card's answer is that turn's.
+    private fun refreshStanding() {
+        val now = standing.takeIf { turn != true && answering == null }
+        val spent = now as? SendStanding.Spent
+        goesAt = spent?.until?.takeIf { bookable }
+        standingLine.show((if (spent != null && goesAt == null) null else now) ?: menus.room.offer)
+        main.removeCallbacks(due)
+        spent?.let { main.postDelayed(due, (it.until - System.currentTimeMillis()).coerceAtLeast(0) + 1_000) }
     }
 
     // The box's hint names what a message does now (`composerIntent.ts` placeholderFor): steer the running turn, or
@@ -1077,18 +1222,19 @@ class Composer(
 
     // ---- Sending.
 
-    private fun submit() {
-        val text = ready(::submit) ?: return
+    // [anyway]: now, whatever is said of the account.
+    private fun submit(anyway: Boolean = false) {
+        val text = ready { submit(anyway) } ?: return
         ComposerText.slash(text)?.let { slash ->
             LocalCommand.of(slash.name, commands.map { it.name })?.let { return answer(it, slash) }
         }
-        send(compose(text))
+        send(compose(text, goesAt.takeIf { !anyway }?.let { ComposerMenus.Later(at = it, reopen = true) }))
     }
 
     // A booking goes now, with when it is to send: the sandbox holds it until then.
     private fun book(later: ComposerMenus.Later) {
         val text = ready { book(later) } ?: return
-        send(compose(text, later.at, later.after))
+        send(compose(text, later))
     }
 
     // The words to send; null when there is nothing to send, or while a staged file is on its way to the workspace: then
@@ -1109,16 +1255,18 @@ class Composer(
         return text
     }
 
-    private fun compose(text: String, at: Long? = null, after: String? = null): Composed {
+    private fun compose(text: String, later: ComposerMenus.Later? = null): Composed {
         val options = picks.options(ComposerText.mentions(text), opening)
         // A first message runs at the tier its rungs light, as the web's sends its starting one, not the model's own default.
         val effort = options.effort ?: menus.effortInForce(true).takeIf { opening && !options.auto }
-        return Composed(text, attachments.paths, options.copy(effort = effort, sendAt = at?.toDouble(), sendAfter = after))
+        val sent = picks.knobs(options, menus.runs, menus.effortInForce(opening)).copy(effort = effort, nextWay = next.asked.takeUnless { startSettled })
+        // A time of the reader's own takes the place of the end of the turn a check waits for.
+        return Composed(text, attachments.paths, if (later == null) sent else sent.copy(sendAt = later.at?.toDouble(), sendAfter = later.after, sendAfterTurn = false, sendAtReopen = later.reopen))
     }
 
     // The `/` commands this app answers itself (`slashCommands.ts`); the rest are the agent's, sent as words.
     private fun answer(command: LocalCommand, slash: ComposerText.Slash) {
-        if (!command.native || !offers(command)) return say(words(R.string.chat_slash_commands_unavailable, slash.name))
+        if (!offers(command)) return say(words(R.string.chat_slash_commands_unavailable, slash.name))
         val args = slash.args
         when (command) {
             LocalCommand.HELP -> {
@@ -1150,12 +1298,48 @@ class Composer(
                 input.text.clear()
                 if (turn == true) stop() else tell(words(R.string.chat_slash_commands_nothing_running))
             }
-            else -> say(words(R.string.chat_slash_commands_unavailable, slash.name))
+            LocalCommand.USAGE -> {
+                input.text.clear()
+                UsageSheet(activity, ui).show(menus.current().first)
+            }
+            LocalCommand.RENAME -> if (args.isEmpty()) say(words(R.string.chat_slash_commands_rename_usage)) else rename(args)
+            LocalCommand.COPY -> {
+                input.text.clear()
+                chat?.lastReply { reply ->
+                    if (reply == null) return@lastReply tell(words(R.string.chat_slash_commands_nothing_to_copy))
+                    val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText(words(R.string.chat_slash_commands_copied), reply))
+                    tell(words(R.string.chat_slash_commands_copied))
+                }
+            }
+            // How full it is and its checklist whole are the web's own readouts.
+            LocalCommand.CONTEXT, LocalCommand.TODOS -> {
+                input.text.clear()
+                chat?.openWhole()
+            }
+            LocalCommand.CONFIG -> {
+                input.text.clear()
+                WebActivity.open(activity, WebActivity.onSandbox("/sandbox/agent", AppState.snapshot.open))
+            }
         }
     }
 
-    // Which of them this composer has at all: with no picks there is no command that makes one.
-    private fun offers(command: LocalCommand): Boolean = !assistant || command == LocalCommand.HELP || command == LocalCommand.STOP
+    private fun rename(title: String) {
+        val named = agent ?: return
+        input.text.clear()
+        Calls.send(Request.Rename(RequestRenameInner(named, title))) { outcome ->
+            if (outcome is Outcome.Failed) say(outcome.content.message) else tell(words(R.string.chat_slash_commands_renamed, title))
+        }
+    }
+
+    // Which of them this composer has at all: with no picks there is no command that makes one, and what is asked of a
+    // conversation is asked only of one with something said in it.
+    private fun offers(command: LocalCommand): Boolean = when (command) {
+        LocalCommand.HELP, LocalCommand.STOP -> true
+        LocalCommand.CONTEXT, LocalCommand.TODOS, LocalCommand.RENAME, LocalCommand.COPY -> !assistant && !opening && chat != null
+        LocalCommand.CONFIG -> !assistant && SandboxSheet.atLeast(AppState.snapshot.openSandbox?.role, "maintainer")
+        else -> !assistant
+    }
 
     private fun setModel(query: String) {
         val needle = query.lowercase()
@@ -1163,14 +1347,10 @@ class Composer(
         val hit = offers.firstOrNull { (_, model) -> model.id.lowercase() == needle || model.label.lowercase() == needle }
             ?: offers.firstOrNull { (_, model) -> model.id.lowercase().contains(needle) || model.label.lowercase().contains(needle) }
         if (hit == null) return say(words(R.string.chat_slash_commands_no_model_match, query))
-        picks.auto = false
-        if (picks.provider != hit.first.id) picks.account = null
-        picks.provider = hit.first.id
-        picks.model = hit.second.id
-        if (picks.effort != null && picks.effort !in menus.efforts()) picks.effort = null
+        picks.goOn(hit.first, hit.second)
         input.text.clear()
         menus.picked()
-        tell(words(R.string.chat_slash_commands_model_set, hit.second.label))
+        tell(words(R.string.chat_slash_commands_model_set, Catalog.short(hit.second.label)))
     }
 
     private fun setEffort(level: String) {
@@ -1184,7 +1364,7 @@ class Composer(
         }
         val hit = levels.firstOrNull { it.lowercase() == wanted || menus.effortLabel(it).lowercase() == wanted }
             ?: return say(words(R.string.chat_slash_commands_no_effort_match, level, levels.joinToString(", ")))
-        picks.effort = hit
+        picks.tier(hit)
         input.text.clear()
         redraw()
         tell(words(R.string.chat_slash_commands_effort_set, menus.effortLabel(hit)))
@@ -1225,21 +1405,27 @@ class Composer(
         popover.show(words(R.string.chat_chat_command_popover_commands), items, if (help) words(R.string.chat_slash_commands_in_this_chat) else null)
     }
 
-    private fun describe(command: LocalCommand): String? =
+    private fun describe(command: LocalCommand): String =
         when (command) {
             LocalCommand.HELP -> R.string.chat_slash_commands_help
+            LocalCommand.USAGE -> R.string.chat_slash_commands_usage
+            LocalCommand.CONTEXT -> R.string.chat_slash_commands_context
+            LocalCommand.TODOS -> R.string.chat_slash_commands_todos
+            LocalCommand.RENAME -> R.string.chat_slash_commands_rename
+            LocalCommand.COPY -> R.string.chat_slash_commands_copy
+            LocalCommand.CONFIG -> R.string.chat_slash_commands_config
             LocalCommand.MODEL -> R.string.chat_slash_commands_model
             LocalCommand.EFFORT -> R.string.chat_slash_commands_effort
             LocalCommand.STATUS -> R.string.chat_slash_commands_status
             LocalCommand.CLEAR -> R.string.chat_slash_commands_clear
             LocalCommand.STOP -> R.string.chat_slash_commands_stop
-            else -> null
-        }?.let(::words)
+        }.let { words(it) }
 
     private fun hintOf(command: LocalCommand): String? =
         when (command) {
             LocalCommand.MODEL -> R.string.chat_slash_commands_hint_model
             LocalCommand.EFFORT -> R.string.chat_slash_commands_hint_effort
+            LocalCommand.RENAME -> R.string.chat_slash_commands_hint_rename
             else -> null
         }?.let(::words)
 
@@ -1294,7 +1480,7 @@ class Composer(
             Setting(words(R.string.shared_model), if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: provider, R.drawable.ic_sparkles) { menus.model(opening) },
             Setting(words(R.string.chat_composer_quick_pick_effort), menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort(), R.drawable.ic_bolt) { menus.effort(opening) }.takeUnless { auto },
             // Nothing but the token itself is nothing to book: a time picked for it would send nothing and say nothing.
-            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(book = ::book) }
+            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(opening, book = ::book) }
                 .takeIf { bookable && (attachments.any || input.text.toString().removeRange(mention.start, input.selectionStart).isNotBlank()) },
             Setting(menus.title(Control.LAND), menus.landsSaid(), R.drawable.ic_land) { menus.land() }.takeIf { opening && menus.landing != null },
         )
@@ -1353,16 +1539,18 @@ class Composer(
         val asked = agent
         val before = kept
         Calls.send(Request.Draft(RequestDraftInner(asked))) { outcome ->
-            val words = (outcome as? Outcome.Draft)?.content?.words ?: return@send
+            val read = (outcome as? Outcome.Draft)?.content ?: return@send
             if (agent != asked || aside || kept !== before) return@send
             // Words put in the box before its draft was read (shared, or offered by a page) go beside it.
-            if (held() == kept) show(words) else keepDraft()
+            if (held() == kept) show(read.words, read.refused) else keepDraft()
         }
     }
 
     private fun keepDraft() {
         val now = held()
         if (aside || now == kept) return
+        if (turnedAway != null) say(null)
+        turnedAway = null
         tellCore(now)
     }
 
@@ -1381,10 +1569,18 @@ class Composer(
     private fun heard(event: Event) {
         val said = (event as? Event.Draft)?.content ?: return
         if (said.agent != agent || said.sandbox != AppState.snapshot.open) return
-        if (aside) kept = said.words else if (held() == kept) show(said.words)
+        if (aside) {
+            kept = said.words
+            turnedAway = said.refused
+        } else if (held() == kept) {
+            show(said.words, said.refused)
+        }
     }
 
-    private fun show(words: DraftWords) {
+    // [refused]: they came back, and the line over them says why.
+    private fun show(words: DraftWords, refused: String?) {
+        if (refused != null || turnedAway != null) say(refused)
+        turnedAway = refused
         kept = words
         if (input.text.toString() != words.text) {
             // Another device's words go ahead of this box's own, so the caret keeps its distance from the end.

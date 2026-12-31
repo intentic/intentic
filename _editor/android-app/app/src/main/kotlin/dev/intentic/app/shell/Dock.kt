@@ -65,8 +65,8 @@ fun tabsFor(snapshot: Snapshot): Set<Tab> {
  *
  * A tile per [Tab] with its glyph over its name, the picked one marked by nothing but its glyph filled and its glyph and
  * name inked in the link's colour, faded in as the last one fades out: no plate, ring or pill behind it. Each tile
- * carries the core's count for it (`Event.Counts`), Run a turning mark while something runs; a new count redraws its own
- * tile and lays nothing out.
+ * carries the core's count for it (`Event.Counts`), or what the page says of the web's own tile ([PageShell]), and a
+ * turning mark while something runs there; a new count redraws its own tile and lays nothing out.
  *
  * The screens run under it, edge to edge. A native one (the board, More) shows through the glass blurred (API 31+;
  * before, the glass is the card's colour over the canvas). It stands still over the board; under More it slides away as
@@ -82,6 +82,9 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit, write: () -> Uni
     private val row = Row(ui, capsule, line)
     private val tiles = Tab.entries.associateWith { tab -> TileView(ui, tab).apply { setOnClickListener { press(tab) } } }
     private var counts: BarCounts? = null
+    private var beside = 0
+    private var page: PageShell? = null
+    private var doors: List<Section> = emptyList()
     private var typing = false
     private var picked: Tab? = null
     private val access = context.getSystemService(AccessibilityManager::class.java)
@@ -201,17 +204,30 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit, write: () -> Uni
         }
     }
 
-    /** The open sandbox's counts: each tile whose number or mark moved is redrawn, alone. */
-    fun counts(next: BarCounts?) {
-        if (next == counts) return
+    /**
+     * The open sandbox's counts, as the core has them and [beside] them what its board holds that is no agent's, which only
+     * the page can count: each tile whose number or mark moved is redrawn, alone. [page] is what the page says of its own
+     * tiles, which goes before the core's word once it has spoken; [doors] the places More lists, whose counts it wears.
+     */
+    fun counts(next: BarCounts?, beside: Int = 0, page: PageShell? = null, doors: List<Section> = emptyList()) {
+        if (next == counts && beside == this.beside && page == this.page && doors == this.doors) return
         counts = next
-        tiles.getValue(Tab.AGENTS).count = next?.agents?.toInt() ?: 0
-        tiles.getValue(Tab.WORKSPACE).count = next?.workspace?.toInt() ?: 0
+        this.beside = beside
+        this.page = page
+        this.doors = doors
+        tiles.getValue(Tab.AGENTS).count = next?.let { it.agents.toInt() + beside } ?: 0
+        // A hands-off sandbox saves its files itself: which of them it is stuck on only the page says (needsLook.ts).
+        tiles.getValue(Tab.WORKSPACE).badge = if (page != null) TileBadge.of(page.workspace) else TileBadge(if (next?.handsOff == true) 0 else next?.workspace?.toInt() ?: 0)
+        tiles.getValue(Tab.WORKSPACE).running = page?.workspace?.turns == true
         tiles.getValue(Tab.CONTACTS).count = next?.messages?.toInt() ?: 0
-        tiles.getValue(Tab.RUN).running = next?.running == true
-        tiles.getValue(Tab.MORE).count = next?.more?.toInt() ?: 0
+        tiles.getValue(Tab.RUN).badge = TileBadge.of(page?.run)
+        tiles.getValue(Tab.RUN).running = if (page != null) page.run?.turns == true else next?.running == true
+        tiles.getValue(Tab.MORE).badge = TileBadge.together(
+            listOf(TileBadge(next?.more?.toInt() ?: 0), TileBadge.of(page?.connections)) + doors.map { TileBadge(it.count, it.tone) },
+        )
+        tiles.getValue(Tab.MORE).running = page?.connections?.turns == true
         // Folded, the board's tile says for the ones behind it that something waits there.
-        tiles.getValue(Tab.AGENTS).others = listOf(Tab.WORKSPACE, Tab.CONTACTS, Tab.MORE).any { tiles.getValue(it).count > 0 }
+        tiles.getValue(Tab.AGENTS).others = listOf(Tab.WORKSPACE, Tab.CONTACTS, Tab.RUN, Tab.MORE).any { tiles.getValue(it).badge.owed }
     }
 
     /** The tabs and the line in the open sandbox's words. */

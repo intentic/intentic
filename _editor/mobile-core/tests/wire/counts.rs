@@ -2,6 +2,7 @@
 //! "Needs you" list as the daemon judges it.
 
 use crate::contract::{Samples, assert_daemon_route};
+use intentic_mobile::wire::alerts::{ALERTS, AlertState, Alerts};
 use intentic_mobile::wire::counts::{
     self, AgentsAttention, AudienceRead, CiDiskKind, DeviceRuns, Hosts, NeedsYou, NeedsYouWhat,
     Panels, Removing, RunState, RunTargets, S2sTaskState, S2sTasks, S2sThreads, SettingsRead,
@@ -160,9 +161,23 @@ fn tiles_and_needs_you() {
     // Git's own where it does not say.
     assert!(!named(&said, "a sandbox from before the mode, where nobody chose").hands_off());
 
+    // The alerts: who wrote the words one is about, and what came of it.
+    let alerts = samples.checked::<Alerts>("AlertsListSchema");
+    let raised = &named(&alerts, "one of each").alerts;
+    assert!(
+        raised
+            .iter()
+            .all(|alert| !matches!(alert.state, AlertState::Other(_)))
+    );
+    assert_eq!(
+        raised[1].outcome.as_ref().map(|outcome| outcome.ok),
+        Some(false)
+    );
+
     samples.finish();
 
     for route in [
+        ALERTS,
         counts::AUDIENCE,
         counts::THREADS,
         counts::TASKS,
@@ -199,4 +214,26 @@ fn recordable_changes() {
     // `public/build/`'s 199 unlisted capped at the 10 cut = 8. intentic: 1.
     assert_eq!(cut.recordable(), 26);
     assert_eq!(GitChanges::default().recordable(), 0);
+}
+
+#[test]
+fn files_each_conversation_landed() {
+    let changes: GitChanges = serde_json::from_value(serde_json::json!({"repos": [
+        {
+            "repo": "root",
+            "staged": [{"path": "a.ts", "status": "M"}],
+            // `a.ts` again is the one file edited past what was staged.
+            "unstaged": [
+                {"path": "a.ts", "status": "M"},
+                {"path": "new.ts", "from": "old.ts", "status": "R"},
+                {"path": "mine.ts", "status": "M"},
+            ],
+            "origins": {"a.ts": ["c2", "c1"], "old.ts": ["c1"], "new.ts": ["c1"]},
+        },
+        {"repo": "site", "unstaged": [{"path": "a.ts", "status": "M"}], "origins": {"a.ts": ["c1"]}},
+        {"repo": "docs", "unstaged": [{"path": "a.ts", "status": "M"}]},
+    ]}))
+    .unwrap();
+    let landed: Vec<_> = changes.by_agent().into_iter().collect();
+    assert_eq!(landed, [("c1".to_owned(), 3), ("c2".to_owned(), 1)]);
 }

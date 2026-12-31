@@ -1,19 +1,20 @@
 //! The board's cards from the daemon's agent roster: the web board's lanes, unread rule and family fold
-//! (`wire::lanes`), newest activity first, archived agents left off; and each card's face as the web's phone card
+//! (`wire::lanes`), each lane in the web's order, archived agents left off; and each card's face as the web's phone card
 //! draws it: the word in its corner (the daemon's `board.why`, or `agentStatus-chips.ts`'s for news), its ring (`agentStatus-lanes.ts` `tileRim`), its failure,
 //! and what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
 
 use crate::bridge::{
-    AutoApproveMark, BoardCard, BoardLane, CardPick, CardReaction, FailureKind, LandFailed, Ring,
-    RingSeal, Standing,
+    AutoApproveMark, BoardCard, BoardLane, CardGroup, CardPick, CardReaction, CardTitle,
+    FailureKind, LandFailed, Ring, RingSeal, Standing, TitleMark,
 };
 use crate::wire::agents::{
-    AgentNext, AgentStatus, AgentSummary, AutoApprove, BoardWhy, LeftOpenKind,
+    AgentNext, AgentPress, AgentStatus, AgentSummary, AutoApprove, BoardWhy, LeftOpenKind,
 };
-use crate::wire::lanes::{Fold, Lane, fold};
+use crate::wire::lanes::{Fold, Lane, Reading, fold, urgency};
 
-/// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card
-/// its children lifted into Attention by their newest call). `me` is the signed-in address, for the reactions it wears;
+/// The live board: archived agents left off, children folded into their host's tray, the lanes one after another, each in
+/// its own order: Active by [`Reading`], the others newest activity first (a card its children lifted into Attention by
+/// their newest call). The order holds still while turns run, so a card moves only when something became of it. `me` is the signed-in address, for the reactions it wears;
 /// `plain` says their sandbox runs hands-off.
 pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>, plain: bool) -> Vec<BoardCard> {
     let live: Vec<AgentSummary> = agents
@@ -22,28 +23,108 @@ pub(super) fn cards(agents: &[AgentSummary], me: Option<&str>, plain: bool) -> V
         .cloned()
         .collect();
     let folded = fold(&live);
-    let mut cards: Vec<(i64, BoardCard)> = live
-        .iter()
-        .map(|agent| {
-            let order = folded
-                .called_at
-                .get(&agent.id)
-                .copied()
-                .unwrap_or(agent.updated_at.0)
-                .max(agent.updated_at.0);
-            (order, card(agent, &live, &folded, me, plain))
-        })
-        .collect();
-    cards.sort_by_key(|card| std::cmp::Reverse(card.0));
-    cards.into_iter().map(|(_, card)| card).collect()
+    let mut ordered: Vec<&AgentSummary> = live.iter().collect();
+    ordered.sort_by_cached_key(|agent| (order(agent, &folded), agent.id.clone()));
+    ordered
+        .into_iter()
+        .map(|agent| card(agent, &live, &folded, me, plain))
+        .collect()
 }
 
-/// The archive's cards: no family lifts, nothing calls, every press but Restore withheld.
+/// Where a card comes among the rest, the smallest first: its lane, Active's turns under way before what goes by itself,
+/// then the clock each is read by, and its last move where two share one.
+fn order(agent: &AgentSummary, folded: &Fold) -> (u8, bool, i64, i64) {
+    let lane = lane_of(agent, folded);
+    let moved = agent.updated_at.0;
+    if lane != Lane::Active {
+        let called = folded.called_at.get(&agent.id).copied();
+        return (urgency(lane), false, -called.unwrap_or(moved).max(moved), 0);
+    }
+    let read = reading_of(agent, folded);
+    if !read.waits {
+        return (urgency(lane), false, -read.started_at, 0);
+    }
+    // What goes any moment goes in the order it was held; anything else that shares an instant reads newest first.
+    let tie = if read.goes_at == 0 { moved } else { -moved };
+    (urgency(lane), true, read.goes_at, tie)
+}
+
+fn lane_of(agent: &AgentSummary, folded: &Fold) -> Lane {
+    folded
+        .lane
+        .get(&agent.id)
+        .copied()
+        .unwrap_or_else(|| agent.lane())
+}
+
+fn reading_of(agent: &AgentSummary, folded: &Fold) -> Reading {
+    folded
+        .reading
+        .get(&agent.id)
+        .copied()
+        .unwrap_or_else(|| Reading::of(agent))
+}
+
+/// What its lane sets it apart in (`laneGroups.ts`); nothing in the archive, which is one pile.
+fn group(agent: &AgentSummary, lane: Lane, folded: &Fold) -> Option<CardGroup> {
+    match lane {
+        _ if agent.archived_at.is_some() => None,
+        Lane::Active if reading_of(agent, folded).waits => Some(CardGroup::Next),
+        Lane::Finished if routine(agent) => Some(CardGroup::Routines),
+        _ => None,
+    }
+}
+
+/// The last run of an automation or of an extension's job, once it asks nothing of anyone (the web's `isRoutine`): no press
+/// owed, no words at risk, nothing that failed.
+fn routine(agent: &AgentSummary) -> bool {
+    agent.parent().is_none()
+        && (agent.extension.is_some() || of_automation(agent))
+        && !agent.attention.conflict
+        && !matches!(agent.status, AgentStatus::Ready | AgentStatus::Landing)
+        && agent.unsent_at.is_none()
+        && agent.unfinished.is_none()
+        && !needs_reland(agent)
+        && land_failure(agent).is_none()
+        && (agent.failure.is_none() || agent.limited() || agent.memory_held())
+}
+
+/// An automation's run: it says so, or it is one a schedule opened before the sandbox recorded that, whose id is `a-`, the
+/// automation's own and a stamp.
+fn of_automation(agent: &AgentSummary) -> bool {
+    if agent.origin.is_some() {
+        return true;
+    }
+    let minted = agent
+        .id
+        .strip_prefix("a-")
+        .and_then(|id| id.rsplit_once('-'));
+    minted.is_some_and(|(automation, stamp)| {
+        !automation.is_empty()
+            && !stamp.is_empty()
+            && stamp
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    })
+}
+
+/// Landed work the workspace no longer holds, which the card offers to land again; not what an agent took out on purpose.
+pub(super) fn needs_reland(agent: &AgentSummary) -> bool {
+    agent.landed_presence.as_ref().is_some_and(|held| {
+        held.present < held.landed && held.removed_by.as_ref().is_none_or(|by| by.kind != "agent")
+    })
+}
+
+/// The archive's cards, each under the one it was filed with: no family lifts, nothing calls, every press but Restore
+/// withheld.
 pub(super) fn archived(agents: &[AgentSummary], me: Option<&str>, plain: bool) -> Vec<BoardCard> {
-    let none = Fold::default();
+    let filed = Fold {
+        host: fold(agents).host,
+        ..Fold::default()
+    };
     let mut cards: Vec<BoardCard> = agents
         .iter()
-        .map(|agent| card(agent, agents, &none, me, plain))
+        .map(|agent| card(agent, agents, &filed, me, plain))
         .collect();
     cards.sort_by(|a, b| {
         let at = |card: &BoardCard| card.archived_at.unwrap_or(card.updated_at);
@@ -79,7 +160,7 @@ fn card(
         })
     });
     let own_lane = agent.lane();
-    let lane = folded.lane.get(&agent.id).copied().unwrap_or(own_lane);
+    let lane = lane_of(agent, folded);
     // The children calling the reader through this card, oldest call last.
     let mut calling: Vec<&AgentSummary> = all
         .iter()
@@ -173,7 +254,33 @@ fn card(
         continues: super::chrome::continues(agent).then_some(true),
         booked: super::chrome::booked(agent, all),
         kept_separate: kept_separate(agent, plain).then_some(true),
+        group: group(agent, lane, folded),
+        short: short_title(agent),
+        relands: (agent.archived_at.is_none() && needs_reland(agent)).then_some(true),
+        cancels: super::chrome::booked_messages(agent),
+        others: (lane == Lane::Attention && !asks_reader(agent, &calling)).then_some(true),
     }
+}
+
+/// Whether what a card asks, its own or that of a child calling through it, is the reader's: it is, unless their sandbox says
+/// it is somebody else's.
+fn asks_reader(agent: &AgentSummary, calling: &[&AgentSummary]) -> bool {
+    let theirs = |one: &AgentSummary| one.hears.as_ref().is_none_or(|hears| hears.asks);
+    (agent.lane() == Lane::Attention && theirs(agent)) || calling.iter().any(|child| theirs(child))
+}
+
+fn short_title(agent: &AgentSummary) -> Option<CardTitle> {
+    let short = agent.title_short.as_ref()?;
+    let mark = match agent.title_action.as_deref() {
+        Some("fix") => Some(TitleMark::Broken),
+        Some("remove") => Some(TitleMark::Gone),
+        _ => None,
+    };
+    Some(CardTitle {
+        subject: short.subject.clone(),
+        detail: short.detail.clone(),
+        mark: mark.filter(|_| short.detail.is_some()),
+    })
 }
 
 /// The first of what its last reply left that only the person can answer or do.
@@ -458,6 +565,11 @@ impl AgentSummary {
         if self.status != AgentStatus::Error {
             return None;
         }
+        // Coded as its provider's outage, it was the sandbox's own connection (the web's `endedOffline`).
+        if matches!(&self.press, Some(AgentPress::Continue { ending }) if ending.offline == Some(true))
+        {
+            return Some(FailureKind::Offline);
+        }
         match self.failure_kind.as_deref() {
             // The wire's `signedOut` is the variant's name but for its first letter.
             Some(kind) => {
@@ -471,7 +583,7 @@ impl AgentSummary {
 }
 
 /// compat(daemon<1.470.0): AgentSummary.failureKind. The contract's table (`policy/failure-codes.ts`) as it stood then.
-fn failure_kind_of(code: &str) -> Option<FailureKind> {
+pub(crate) fn failure_kind_of(code: &str) -> Option<FailureKind> {
     use FailureKind::*;
     Some(match code {
         "session-not-found" | "turn-cap" | "harness-incomplete" => CutShort,
@@ -526,6 +638,138 @@ mod tests {
 
     fn one(agent: &AgentSummary) -> BoardCard {
         cards(std::slice::from_ref(agent), Some("ada@example.com"), false).remove(0)
+    }
+
+    /// The contract's file, which a checkout of this package alone does not have.
+    #[test]
+    fn draws_the_order_the_golden_file_holds_as_the_web_does() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../_shared/sandbox-contract/golden/board-order.json"
+        );
+        let Ok(read) = std::fs::read_to_string(file) else {
+            return;
+        };
+        let golden: serde_json::Value = serde_json::from_str(&read).unwrap();
+        let agents: Vec<AgentSummary> = serde_json::from_value(golden["agents"].clone()).unwrap();
+        let drawn = cards(&agents, None, false);
+        let ids = |lane: BoardLane, group: Option<CardGroup>| -> Vec<&str> {
+            let own = drawn
+                .iter()
+                .filter(|card| card.host.is_none() && card.lane == lane && card.group == group);
+            own.map(|card| card.id.as_str()).collect()
+        };
+        let order = |key: &str| -> Vec<&str> {
+            let ids = golden["order"][key].as_array().unwrap();
+            ids.iter().map(|id| id.as_str().unwrap()).collect()
+        };
+        assert_eq!(ids(BoardLane::Attention, None), order("attention"));
+        assert_eq!(ids(BoardLane::Active, None), order("working"));
+        assert_eq!(ids(BoardLane::Active, Some(CardGroup::Next)), order("next"));
+        assert_eq!(ids(BoardLane::Finished, None), order("finished"));
+        // In no order here: the app sorts them by the name each wears, which only the page knows of an extension's.
+        let mut routines = ids(BoardLane::Finished, Some(CardGroup::Routines));
+        routines.sort_unstable();
+        let mut named = order("routines");
+        named.sort_unstable();
+        assert_eq!(routines, named);
+        for card in &drawn {
+            assert_eq!(
+                card.host.as_deref(),
+                golden["hosts"][&card.id].as_str(),
+                "{}",
+                card.id
+            );
+        }
+    }
+
+    #[test]
+    fn the_archive_keeps_a_family_together() {
+        let mut parent = agent("p", "landed");
+        let mut child = agent("c", "landed");
+        child.started_by = Some("agent:p".into());
+        for filed in [&mut parent, &mut child] {
+            filed.archived_at = Some(crate::wire::lenient::Millis(3_000));
+        }
+        let hosts = |agents: &[AgentSummary]| -> Vec<Option<String>> {
+            let cards = archived(agents, None, false);
+            cards.into_iter().map(|card| card.host).collect()
+        };
+        assert_eq!(hosts(&[parent, child.clone()]), [None, Some("p".into())]);
+        // One whose parent is not filed stands on its own.
+        assert_eq!(hosts(&[child]), [None]);
+    }
+
+    #[test]
+    fn a_title_is_drawn_in_two_pieces_where_the_sandbox_shortened_it() {
+        let mut fixed = agent("a", "landed");
+        assert_eq!(one(&fixed).short, None);
+        fixed.title_action = Some("fix".into());
+        fixed.title_short = serde_json::from_value(
+            serde_json::json!({ "subject": "Board cards", "detail": "jump while they stream" }),
+        )
+        .unwrap();
+        let short = one(&fixed).short.unwrap();
+        assert_eq!(short.subject, "Board cards");
+        assert_eq!(short.detail.as_deref(), Some("jump while they stream"));
+        assert_eq!(short.mark, Some(TitleMark::Broken));
+        fixed.title_action = Some("remove".into());
+        assert_eq!(one(&fixed).short.unwrap().mark, Some(TitleMark::Gone));
+        // A mark is on the detail, and there is none.
+        fixed.title_short = serde_json::from_value(serde_json::json!({ "subject": "x" })).unwrap();
+        assert_eq!(one(&fixed).short.unwrap().mark, None);
+    }
+
+    #[test]
+    fn says_how_many_booked_messages_filing_it_away_cancels() {
+        let mut booked = agent("a", "idle");
+        assert_eq!(one(&booked).cancels, None);
+        let item = |id: &str, until: Option<i64>| serde_json::json!({ "id": id, "text": "go", "voice": "person", "queuedAt": 1, "revision": 1, "until": until });
+        booked.queue = serde_json::from_value(serde_json::json!({
+            "items": [item("1", Some(9_000)), item("2", None)], "revision": 1,
+        }))
+        .unwrap();
+        assert_eq!(one(&booked).cancels, Some(1));
+        // A sandbox that books its queue whole books every one.
+        booked.queue = serde_json::from_value(serde_json::json!({
+            "items": [item("1", None), item("2", None)], "revision": 1, "paused": "scheduled", "until": 9_000,
+        }))
+        .unwrap();
+        assert_eq!(one(&booked).cancels, Some(2));
+    }
+
+    #[test]
+    fn what_waits_on_somebody_else_says_so_unless_a_child_calls_the_reader() {
+        let hears = |asks: bool| Some(crate::wire::agents::CardHears { asks });
+        let mut theirs = agent("p", "awaiting");
+        theirs.attention.question = true;
+        assert_eq!(one(&theirs).others, None);
+        theirs.hears = hears(false);
+        assert_eq!(one(&theirs).others, Some(true));
+        let mut child = agent("c", "awaiting");
+        child.attention.question = true;
+        child.started_by = Some("agent:p".into());
+        child.hears = hears(true);
+        let drawn = cards(&[theirs, child], None, false);
+        assert_eq!(
+            drawn.iter().find(|card| card.id == "p").unwrap().others,
+            None
+        );
+    }
+
+    #[test]
+    fn landed_work_taken_out_again_is_offered_whole_unless_an_agent_took_it_out() {
+        let mut gone = agent("a", "ready");
+        let held = |by: &str| {
+            serde_json::from_value(
+                serde_json::json!({ "landed": 3, "present": 1, "removedBy": { "kind": by } }),
+            )
+            .unwrap()
+        };
+        gone.landed_presence = held("user");
+        assert_eq!(one(&gone).relands, Some(true));
+        gone.landed_presence = held("agent");
+        assert_eq!(one(&gone).relands, None);
     }
 
     // (2026-12-28) The card named neither, and the phone's picker read "Any account" over an agent running on one.
@@ -653,6 +897,20 @@ mod tests {
         assert_eq!(one(&failed).failure_kind, Some(FailureKind::SignedOut));
         failed.failure_kind = Some("a-kind-from-next-year".into());
         assert_eq!(one(&failed).failure_kind, None);
+        // The provider's outage, but for a sandbox that had no internet itself.
+        failed.failure_kind = Some("outage".into());
+        let ended = |offline: bool| {
+            serde_json::from_value(serde_json::json!({
+                "kind": "continue",
+                "ending": {"reason": "outage", "offline": offline},
+            }))
+            .unwrap()
+        };
+        failed.press = Some(ended(false));
+        assert_eq!(one(&failed).failure_kind, Some(FailureKind::Outage));
+        failed.press = Some(ended(true));
+        assert_eq!(one(&failed).failure_kind, Some(FailureKind::Offline));
+        assert_eq!(one(&failed).standing, Some(Standing::Failure));
     }
 
     #[test]

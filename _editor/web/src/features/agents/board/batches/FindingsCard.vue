@@ -16,7 +16,7 @@ import BatchHead from "./BatchHead.vue";
 import DraftList from "./DraftList.vue";
 import { useStandingWords } from "./standingWords";
 
-const { findings, fit = `full`, now } = defineProps<{ findings: Findings; fit?: CardFit; now: number }>();
+const { findings, fit = `full`, now, alone = false } = defineProps<{ findings: Findings; fit?: CardFit; now: number; alone?: boolean }>();
 
 const t = useT();
 const { can } = useAccess();
@@ -24,7 +24,8 @@ const sets = computed(() => can(`findings.leave`));
 const { goesAt } = useStandingWords();
 
 const whole = computed(() => fit === `full` || fit === `compact`);
-const opened = ref(false);
+// Alone on a page of its own (native/BoardCardScreen.vue) it stands open.
+const opened = ref(alone);
 const starting = computed(() => findings.waiting.filter(({ left }) => !left).length);
 const words = computed(() => {
     if (starting.value === 0) {

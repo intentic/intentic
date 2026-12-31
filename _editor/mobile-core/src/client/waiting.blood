@@ -1,0 +1,160 @@
+/// The messages at a conversation's foot ([[mobile.foot]]) and the presses on them, each through the daemon's call for it: sending them
+/// now, taking one back, booking them for another moment.
+namespace mobile
+
+fn waiting_words(core: Core, agent: str) -> mobile.bridge.Outcome needs { Process, mobile.store.Sqlite } {
+    let .Ok(sandbox) = try open_sandbox(core) else { return .Waiting { waiting: [] } }
+    let all = roster(core, sandbox)
+    let summary = card_of(all[..], agent)
+    let queued: Vec<str> = []
+    if summary is .Some(summary) && summary.queue is .Some(queue) { for item in queue.items { queued.push(item.id.clone()) } }
+    // One on its way has its row in the transcript, and one the daemon took is its queue's to say.
+    let unsent: Vec<mobile.outgoing.Outgoing> = Shared.with_mutex(core.state) { mut s =>
+        [one.clone() for one in outbox(core, sandbox) if one.agent == agent && !s.is_sending(one.message_id) && !queued.contains(one.message_id)]
+    }
+    .Waiting { waiting: mobile.foot.waiting(summary, all[..], unsent[..]) }
+}
+
+fn wait_targets(core: Core, agent: Option<str>) -> mobile.bridge.Outcome needs { Process, mobile.store.Sqlite } {
+    let .Ok(sandbox) = try open_sandbox(core) else { return .WaitTargets { targets: [] } }
+    .WaitTargets { targets: mobile.foot.wait_targets(roster(core, sandbox)[..], agent) }
+}
+
+priv fn card_of(all: [mobile.wire.AgentSummary], agent: str) -> Option<mobile.wire.AgentSummary> {
+    for one in all { if one.id == agent { return .Some(one.clone()) } }
+    .None
+}
+
+/// Whether message `id` is on its way, and what becomes of it is not known yet.
+fn State.is_sending(s: State, id: str) -> bool { s.sending.get_cloned(id) is .Some(.None) }
+
+fn send_waiting(core: Core, agent: str, ids: Vec<str>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let mine: Vec<str> = [one.message_id.clone() for one in outbox(core, sandbox)]
+    let held: Vec<str> = [id.clone() for id in ids if !mine.contains(id)]
+    if held.len() < ids.len() { flush_outbox(core, sandbox, errand) }
+    if held.is_empty() { return .Done }
+    let summary = card_of(roster(core, sandbox)[..], agent)
+    // One that books its queue whole lets it go whole.
+    let each = if summary is .Some(summary) && summary.queue is .Some(queue) { mobile.foot.books_each(queue) } else { true }
+    let body = jsonx.encode(mobile.wire.QueueResume {
+        conversation_id: agent.clone()
+        ids: if each { .Some(held) } else { .None }
+        routing: mobile.foot.routing(options, summary)
+    })
+    let sent = asked<mobile.wire.QueueResumed>(core, sandbox, .Held, post(mobile.wire.QUEUE_RESUME.path, body), errand)?
+    if sent.run is .Some(run) {
+        Shared.with_mutex(core.rooms) { mut rooms => rooms.started(agent, run) }
+        return .Done
+    }
+    if sent.reason is .Some(why) { refused(why) } else { .Done }
+}
+
+/// The card says it from here, ahead of the roster that does.
+fn pick(core: Core, agent: str, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let .Some(on) = mobile.foot.routing(options, card_of(roster(core, sandbox)[..], agent)) else { return }
+    let body = jsonx.encode(mobile.wire.PickServing { conversation_id: agent.clone(), agent: on.agent, harness: on.harness, model: on.model, effort: on.effort, account: on.account })
+    let held = asked<mobile.wire.ServingPicked>(core, sandbox, .Held, post(mobile.wire.PICK.path, body), errand)?
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let board = roster(core, sandbox)
+            for i in 0..board.len() { if board[i].id == agent { board[i].picked = .Some(held.picked.clone()) } }
+            board_patched(core, mut s, sandbox, board)
+        }
+    }
+}
+
+fn take_back(core: Core, agent: str, id: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    for one in outbox(core, sandbox) {
+        if one.message_id != id || one.agent != agent { continue }
+        let unopened: bool = Shared.with_mutex(core.state) { mut s =>
+            if errand.is_over() {
+                false
+            } else {
+                outbox_without(core, sandbox, id)
+                row_unsent(core, agent, id)
+                give_back(core, mut s, sandbox, one, .None)
+            }
+        }
+        return .TakenBack { unopened }
+    }
+    let item: Option<mobile.wire.QueuedMessage> = .None
+    if card_of(roster(core, sandbox)[..], agent) is .Some(card) && card.queue is .Some(queue) { for one in queue.items { if one.id == id { item = .Some(one.clone()) } } }
+    let .Some(item) = item else { return .TakenBack { unopened: false } }
+    let body = jsonx.encode(mobile.wire.QueueRemove { conversation_id: agent.clone(), id: id.clone(), revision: item.revision })
+    let left = asked<mobile.wire.QueueTakenBack>(core, sandbox, .Held, post(mobile.wire.QUEUE_REMOVE.path, body), errand)?
+    let unopened = left.unopened == .Some(true)
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            if item.voice == "person" && item.continues != .Some(true) {
+                words_back(core, mut s, sandbox, agent, mobile.bridge.DraftWords { text: item.text.clone(), attachments: item.attachments.clone() ?? [] }, .None, unopened)
+            }
+            row_unsent(core, agent, id)
+            let board = roster(core, sandbox)
+            board.retain { card => !unopened || card.id != agent }
+            for i in 0..board.len() {
+                if board[i].id != agent { continue }
+                let .Some(queue) = board[i].queue.clone() else { continue }
+                queue.items.retain { one => one.id != id }
+                queue.revision = left.revision
+                board[i].queue = .Some(queue)
+            }
+            board_patched(core, mut s, sandbox, board)
+        }
+    }
+    .TakenBack { unopened }
+}
+
+fn book_waiting(core: Core, agent: str, ids: Vec<str>, booking: mobile.bridge.Booking, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let body = jsonx.encode(mobile.wire.QueueSchedule {
+        conversation_id: agent.clone()
+        send_at: if booking.at is .Some(at) { .Some(at.to_u64()) } else { .None }
+        send_after: booking.after.clone()
+        send_at_reopen: if booking.at is .Some(_) && booking.reopen { .Some(mobile.wire.True {}) } else { .None }
+        send_after_turn: if booking.after is .Some(_) && booking.turn { .Some(mobile.wire.True {}) } else { .None }
+        ids: .Some(ids.clone())
+    })
+    queue_now(core, sandbox, agent, asked<mobile.wire.ConversationQueue>(core, sandbox, .Held, post(mobile.wire.QUEUE_SCHEDULE.path, body), errand)?, errand)
+}
+
+fn book_continue(core: Core, agent: str, booking: mobile.bridge.Booking, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let body = jsonx.encode(mobile.wire.QueueContinue {
+        conversation_id: agent.clone()
+        send_at: if booking.at is .Some(at) { .Some(at.to_u64()) } else { .None }
+        send_after: booking.after.clone()
+        send_at_reopen: if booking.at is .Some(_) && booking.reopen { .Some(mobile.wire.True {}) } else { .None }
+        message_id: .Some(fresh_id()?)
+    })
+    queue_now(core, sandbox, agent, asked<mobile.wire.ConversationQueue>(core, sandbox, .Held, post(mobile.wire.QUEUE_CONTINUE.path, body), errand)?, errand)
+}
+
+/// `agent`'s queue as a change to it answered, ahead of the roster that says so.
+priv fn queue_now(core: Core, sandbox: str, agent: str, queue: mobile.wire.ConversationQueue, errand: mobile.net.Errand) needs { Means } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let board = roster(core, sandbox)
+            for i in 0..board.len() { if board[i].id == agent { board[i].queue = .Some(queue.clone()) } }
+            board_patched(core, mut s, sandbox, board)
+        }
+    }
+}
+
+/// Puts what `message` said back into its conversation's composer; `why`: the sandbox would not take it. Answers whether the conversation
+/// goes with it: the message was its first, and nothing started it.
+fn give_back(core: Core, mut s: State, sandbox: str, message: mobile.outgoing.Outgoing, why: Option<mobile.session.SessionError>) -> bool needs { Means } {
+    let unopened = never_started(s, sandbox, message.agent)
+    if unopened { not_started(core, mut s, sandbox, message.agent) }
+    let said: Option<str> = if why is .Some(why) && failed(why) is .Failed { message: words, .. } { .Some(words) } else { .None }
+    words_back(core, mut s, sandbox, message.agent, mobile.bridge.DraftWords { text: message.text.clone(), attachments: message.attachments.clone() }, said, unopened)
+    unopened
+}
+
+fn row_unsent(core: Core, agent: str, id: str) needs { Events } {
+    let .Some(rows) = core.rows(agent) else { return }
+    Shared.with_mutex(rows) { mut held => if held.unsent(id) is .Some(change) { say_rows(agent, held, change) } }
+    Shared.release_mutex(move rows)
+}

@@ -13,6 +13,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.AccountStanding
 import dev.intentic.app.core.AccountUsage
+import dev.intentic.app.core.LoopChoice
 import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.PlanLimit
@@ -53,6 +54,10 @@ interface PickerHost {
 
     /** [Picks] were changed by the reader's hand. */
     fun picked()
+
+    /** What the conversation runs on, and the tier the next message runs at. */
+    val runs: Runs
+    fun tier(): String?
 
     /** The page a model is connected on. */
     fun connect()
@@ -288,7 +293,48 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
             }
         }
         drawPayers(offer)
+        if (!onAuto && Catalog.page(host.current().first)?.id == offer.id) drawKnobs()
         connectMore()
+    }
+
+    // How the model picked is run, on the page it stands on (the web's `PickerRunSettings.vue`): each only where it is a
+    // choice, and none of them picks the model, so the sheet stays.
+    private fun drawKnobs() {
+        val loops = Catalog.provider(host.current().first)?.loops.orEmpty()
+        val loop = picks.loopOn(host.runs)
+        val thinks = picks.thinks(host.runs, host.tier())
+        val hurries = picks.hurries(host.runs)
+        val chosen = loop?.takeIf { loops.size > 1 }
+        if (chosen == null && thinks == null && hurries == null) return
+        sheet.divider()
+        thinks?.let { on ->
+            sheet.toggle(words(R.string.chat_picker_run_settings_extended_thinking), on) {
+                picks.think(it, host.tier())
+                host.picked()
+            }
+        }
+        hurries?.let { on ->
+            sheet.toggle(words(R.string.chat_picker_run_settings_fast_speed), on) {
+                picks.fast = it
+                host.picked()
+            }
+        }
+        chosen?.let { now ->
+            sheet.value(words(R.string.shared_harness), now.label) { pickLoop(loops, now) }
+        }
+    }
+
+    private fun pickLoop(loops: List<LoopChoice>, now: LoopChoice) {
+        PickSheet(activity, ui, words(R.string.shared_harness)).fill { choices ->
+            loops.forEach { one ->
+                choices.row(one.label, checked = one == now) {
+                    picks.loop = one.id
+                    host.picked()
+                    choices.dismiss()
+                    sheet.refill()
+                }
+            }
+        }.show()
     }
 
     // Each line's older releases under its newest, the lines in the order their newest are in, the ones that run now first.
@@ -431,7 +477,10 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
             if (offer.models.isEmpty()) sheet.row(offer.label, checked = !onAuto && host.current().first == offer.id) { pick(offer, null) }
             Allowances.readyFirst(accountsOf(offer), shown).forEach { model(offer, it) }
         }
-        if (!found) sheet.note(words(R.string.chat_model_picker_no_models_match))
+        val on = Catalog.provider(host.current().first)
+        val typed = on?.let { Catalog.typed(it, sheet.typed) }
+        if (typed != null) sheet.row(typed.label, words(R.string.chat_model_picker_state_use_custom_model_id)) { pick(on, typed) }
+        else if (!found) sheet.note(words(R.string.chat_model_picker_no_models_match))
     }
 
     // ---- Picking.
@@ -440,7 +489,7 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
     private fun pick(offer: ModelProvider, choice: ModelChoice?) {
         val payer = host.current().first.takeIf { !onAuto && it != offer.id && Catalog.page(it)?.id == offer.id }?.let(Catalog::provider)
         val same = payer?.let { key -> choice?.let { Catalog.twin(key, it) } }
-        if (payer != null && same != null) set(payer, same) else set(offer, choice)
+        if (payer != null && same != null) picks.goOn(payer, same) else picks.goOn(offer, choice)
         done()
     }
 
@@ -448,19 +497,11 @@ class ModelPicker(private val activity: ComponentActivity, private val ui: Ui, p
     private fun pay(offer: ModelProvider, account: String?) {
         val (provider, model) = host.current()
         val now = Catalog.provider(provider)?.models?.firstOrNull { it.id == model }?.takeIf { !onAuto && Catalog.page(provider)?.id == Catalog.page(offer.id)?.id }
-        set(offer, now?.let { Catalog.twin(offer, it) } ?: StartingModel.model(offer, host.kept()))
+        picks.goOn(offer, now?.let { Catalog.twin(offer, it) } ?: StartingModel.model(offer, host.kept()))
         picks.account = account
         done()
     }
 
-    private fun set(offer: ModelProvider, choice: ModelChoice?) {
-        picks.auto = false
-        if (picks.provider != offer.id) picks.account = null
-        picks.provider = offer.id
-        picks.model = choice?.id
-        val ladder = choice?.efforts?.takeIf { it.isNotEmpty() } ?: offer.ladder.orEmpty()
-        if (picks.effort != null && picks.effort !in ladder) picks.effort = null
-    }
 
     private fun done() {
         host.picked()

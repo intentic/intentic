@@ -1,12 +1,16 @@
 import "@intentic/testing/dom";
 import type { Alert, AlertAnswer } from "@intentic/sandbox-contract/schemas/alerts";
 import { effectScope, nextTick, ref, shallowRef } from "vue";
+import * as actual from "../../app/environments/nativeApp";
 
 const read = shallowRef<readonly Alert[]>([]);
 const answered = jest.fn(async (_id: string, _answer: AlertAnswer): Promise<void> => undefined);
 jest.doMock("../../models/alerts/useAlerts", () => ({ useAlerts: () => ({ read, ahead: ref(0), answer: answered }) }));
 jest.doMock("../../client/auth/useAuth", () => ({ useAuth: () => ({ user: ref({ email: `ada@example.com` }) }) }));
-jest.doMock("../../workbench/browser-tab/chimes", () => ({ ringOnce: jest.fn(async () => undefined) }));
+const rung = jest.fn(async () => undefined);
+jest.doMock("../../workbench/browser-tab/chimes", () => ({ ringOnce: rung }));
+let appRings = false;
+jest.doMock("../../app/environments/nativeApp", () => ({ ...actual, nativeSaysShell: () => appRings }));
 
 import { receiveReaderNote } from "../../workbench/browser-tab/readerHere";
 import { useNotifications } from "../../workbench/notifications/notifications";
@@ -64,4 +68,14 @@ it(`leaves nothing of one that ran out in front of the reader, and says so to th
     await list([alert({ id: `here`, state: `lapsed`, missed: true })]);
     expect(standing()).toEqual([]);
     expect(answered.mock.calls).toEqual([[`here`, { kind: `seen` }]]);
+});
+
+it(`leaves the ring to an app that rings itself, whose page this is`, async () => {
+    rung.mockClear();
+    appRings = true;
+    await list([alert({ id: `quiet` })]);
+    expect(rung).not.toHaveBeenCalled();
+    appRings = false;
+    await list([alert({ id: `quiet` }), alert({ id: `loud` })]);
+    expect(rung).toHaveBeenCalledTimes(1);
 });

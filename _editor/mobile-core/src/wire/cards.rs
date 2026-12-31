@@ -4,6 +4,8 @@
 //! decision stands) and the rest kept whole until the app draws that kind natively.
 
 use super::lenient::open_enum;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 
 /// Which card, named as the row's field is (`TranscriptRow::card`).
@@ -16,8 +18,11 @@ pub enum CardKind {
     TerminalHelp,
     CapabilityOffer,
     PaymentOffer,
+    CardOffer,
     CredentialOffer,
     PageAsk,
+    /// A kind the contract added after this build ([`Unread`]).
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,5 +76,51 @@ impl CardStatus {
     /// Still holding its turn open on a person.
     pub fn is_pending(&self) -> bool {
         *self == CardStatus::Pending
+    }
+}
+
+/// The card of a kind this build does not know, under the field its row carries it in: whatever the contract adds next to a
+/// row that has a request to answer (`requestId`) and a `status`. Every other field this build does not know is left unread.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Unread {
+    pub field: String,
+    pub card: Option<Card>,
+}
+
+impl<'de> Deserialize<'de> for Unread {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Row;
+        impl<'de> Visitor<'de> for Row {
+            type Value = Unread;
+
+            fn expecting(&self, to: &mut std::fmt::Formatter) -> std::fmt::Result {
+                to.write_str("a row")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut row: A) -> Result<Unread, A::Error> {
+                let mut found = Unread::default();
+                while let Some(field) = row.next_key::<String>()? {
+                    let value: serde_json::Value = row.next_value()?;
+                    if found.card.is_none() && value.is_object() {
+                        found.card = serde_json::from_value(value).ok();
+                        if found.card.is_some() {
+                            found.field = field;
+                        }
+                    }
+                }
+                Ok(found)
+            }
+        }
+        from.deserialize_map(Row)
+    }
+}
+
+impl Serialize for Unread {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let mut row = to.serialize_map(None)?;
+        if let Some(card) = &self.card {
+            row.serialize_entry(&self.field, card)?;
+        }
+        row.end()
     }
 }

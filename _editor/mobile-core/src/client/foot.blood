@@ -1,0 +1,228 @@
+/// What waits at a conversation's foot: the messages no turn has taken, why, and in the order they go, as the web's chat draws them
+/// (`session/waiting/chatFoot.ts` and `drafts/bookings.ts`). Two keep them: the daemon's queue, which every device shows, and this phone's
+/// outbox. The presses on them are `client/waiting.blood`'s.
+namespace mobile.foot
+
+/// What a message waits for by itself.
+@derive(Eq)
+priv enum Until {
+    At(i64)
+    After { agent: str, turn: bool }
+}
+
+/// For the order they go in: the end of another agent's work, which nobody knows, after every time.
+priv fn Until.goes(u: Until) -> i64 {
+    match u {
+        .At(at) => at
+        .After { .. } => std.i64.MAX
+    }
+}
+
+/// What is booked together, and for what.
+priv struct Group {
+    until: Until
+    words: mobile.bridge.WaitingWords
+}
+
+/// Whether the sandbox books each message by itself. One from before 2026-10 books its queue whole: no message says when, and what the
+/// queue says is every message's.
+pub fn books_each(queue: mobile.wire.ConversationQueue) -> bool { queue.items.any({ item => item.until is .Some(_) || item.after is .Some(_) }) }
+
+priv fn until_of(queue: mobile.wire.ConversationQueue, item: mobile.wire.QueuedMessage) -> Option<Until> {
+    let whole = item.until is .None && item.after is .None && queue.paused is .Some(.Scheduled) && !books_each(queue)
+    let after = if whole { queue.after.clone() } else { item.after.clone() }
+    if after is .Some(agent) { return .Some(.After { agent: agent.clone(), turn: !whole && item.after_turn is .Some(_) }) }
+    let at = if whole { queue.until } else { item.until }
+    if at is .Some(at) { .Some(.At(at.at)) } else { .None }
+}
+
+/// What stands at the foot of `agent`'s conversation: what its queue holds, and `unsent`, what this phone has of it still. `all` names the
+/// agent something waits on. The order is the order they go: what goes next moves up past nothing.
+pub fn waiting(agent: Option<mobile.wire.AgentSummary>, all: [mobile.wire.AgentSummary], unsent: [mobile.outgoing.Outgoing]) -> Vec<mobile.bridge.WaitingWords> {
+    let unbooked: Vec<mobile.wire.QueuedMessage> = []
+    let booked: Vec<Group> = []
+    if agent is .Some(agent) && agent.queue is .Some(queue) { file(queue, all, mut unbooked, mut booked) }
+    let shown: Vec<mobile.bridge.WaitingWords> = []
+    if agent is .Some(agent) { next(agent, all, unbooked[..], mut booked, mut shown) }
+    let since: Vec<mobile.bridge.WaitingMessage> = []
+    for one in unsent {
+        let until: Option<Until> = .None
+        if one.options.send_after is .Some(after) {
+            until = .Some(.After { agent: after.clone(), turn: one.options.send_after_turn })
+        } else if one.goes() > 0 {
+            until = .Some(.At(one.goes().to_i64()))
+        }
+        if until is .Some(until) {
+            booked.push(Group { until: until.clone(), words: words(.Unsent, [kept(one)], .Some(until), .None, all) })
+        } else {
+            since.push(kept(one))
+        }
+    }
+    if !since.is_empty() { shown.push(words(.Unsent, since, .None, .None, all)) }
+    booked.sort_by({ a, b => a.until.goes().cmp(b.until.goes()) })
+    for group in booked { shown.push(group.words.clone()) }
+    shown
+}
+
+/// Parts what `queue` holds into what goes next and what is booked.
+priv fn file(queue: mobile.wire.ConversationQueue, all: [mobile.wire.AgentSummary], mut unbooked: Vec<mobile.wire.QueuedMessage>, mut booked: Vec<Group>) {
+    // Neighbours in the queue that wait for the same go together. A Continue never goes with words.
+    let open = false
+    for item in queue.items {
+        let continues = item.continues == .Some(true)
+        let .Some(until) = until_of(queue, item) else {
+            unbooked.push(item.clone())
+            open = false
+            continue
+        }
+        let last = booked.len()
+        if open && !continues && booked[last - 1].until == until {
+            booked[last - 1].words.messages.push(message(item))
+            continue
+        }
+        open = !continues
+        booked.push(Group { until: until.clone(), words: words(.Booked, [message(item)], .Some(until), item.reopen_of, all) })
+    }
+}
+
+/// What goes next, `unbooked`, with why it does not now. A Continue among `booked` that is when the turn a spent allowance holds goes again
+/// is marked so.
+priv fn next(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], unbooked: [mobile.wire.QueuedMessage], mut booked: Vec<Group>, mut shown: Vec<mobile.bridge.WaitingWords>) {
+    let limit = held_by_limit(agent)
+    let mine = false
+    for item in unbooked { mine = mine || item.voice == "person" }
+    // Unless words of a person's wait too: then all are said by the time they go.
+    if booked.len() == 1 && booked[0].words.messages[0].continues && limit is .Some(_) && !mine { booked[0].words.appointed = true }
+    if unbooked.len() == 0 { return }
+    let why = held(agent) ?? goes(agent)
+    let at: Option<Until> = .None
+    // The sandbox's own words, and an agent's, go with the turn the allowance holds: nothing can take them sooner.
+    if limit is .Some(resets) && why == .Free && !mine {
+        at = resets.clone()
+        for group in booked { if group.words.appointed { at = .Some(group.until.clone()) } }
+        if at is .Some(_) { why = .Held }
+    }
+    let messages: Vec<mobile.bridge.WaitingMessage> = []
+    for item in unbooked { messages.push(message(item)) }
+    shown.push(words(why, messages, at, .None, all))
+}
+
+priv fn words(why: mobile.bridge.WaitingWhy, move messages: Vec<mobile.bridge.WaitingMessage>, until: Option<Until>, reopens: Option<mobile.wire.QueuedReopen>, all: [mobile.wire.AgentSummary]) -> mobile.bridge.WaitingWords {
+    let words = mobile.bridge.WaitingWords { why, messages, turn: false, appointed: false }
+    match until {
+        .Some(.At(at)) => { words.at = .Some(at.to_f64()) }
+        .Some(.After { agent, turn }) => {
+            words.after = .Some(agent.clone())
+            words.turn = turn
+            for one in all { if one.id == agent { words.after_title = .Some(one.title.clone() ?? one.id.clone()) } }
+        }
+        .None => {}
+    }
+    if reopens is .Some(reopens) {
+        words.reopen_provider = .Some(reopens.agent.clone())
+        words.reopen_account = reopens.account.clone()
+    }
+    words
+}
+
+priv fn message(item: mobile.wire.QueuedMessage) -> mobile.bridge.WaitingMessage {
+    mobile.bridge.WaitingMessage {
+        id: item.id.clone()
+        text: item.text.clone()
+        files: item.attachments.clone() ?? []
+        from: match item.voice {
+            "sandbox" => .Sandbox
+            "agent" => .Agent
+            _ => .Person
+        }
+        continues: item.continues == .Some(true)
+    }
+}
+
+priv fn kept(one: mobile.outgoing.Outgoing) -> mobile.bridge.WaitingMessage {
+    mobile.bridge.WaitingMessage { id: one.message_id.clone(), text: one.text.clone(), files: one.attachments.clone(), from: .Person, continues: false }
+}
+
+/// Why what is not booked waits for a person's press, where it does (the web's `useHeldQueue`).
+priv fn held(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.WaitingWhy> {
+    let .Some(queue) = agent.queue else { return .None }
+    match queue.paused {
+        .Some(.Stopped) => .Some(.Stopped)
+        .Some(.Refused) => .Some(match agent.failure_code ?? "" {
+            "sandbox-memory-low" => .Memory
+            "sandbox-disk-low" => .Disk
+            "trial-unavailable" | "trial-model-unavailable" | "trial-exhausted" => .Trial
+            _ => .Refused
+        })
+        _ => .None
+    }
+}
+
+/// When what nothing holds goes.
+priv fn goes(agent: mobile.wire.AgentSummary) -> mobile.bridge.WaitingWhy {
+    if agent.status is .Awaiting { .Answer } else if agent.turn_in_flight() { .Turn } else { .Free }
+}
+
+/// A turn a spent allowance holds whole: when that is back, where the provider said.
+priv fn held_by_limit(agent: mobile.wire.AgentSummary) -> Option<Option<Until>> {
+    let .Some(.Continue { ending }) = agent.press else { return .None }
+    if !(ending.reason is .Limit) || ending.held is .None { return .None }
+    let resets: Option<Until> = if ending.resets_at is .Some(at) { .Some(.At(at.millis().at)) } else { .None }
+    .Some(resets)
+}
+
+/// Who serves what goes now, where the composer's picks name a provider: the way out of a refusal that was its own.
+pub fn routing(options: mobile.bridge.SendOptions, agent: Option<mobile.wire.AgentSummary>) -> Option<mobile.wire.ResumeRouting> {
+    let .Some(provider) = options.provider.clone() else { return .None }
+    // The loop it runs under goes with the provider it was for.
+    let held: Option<str> = if agent is .Some(agent) && agent.provider == provider { .Some(mobile.chrome.loop_word(agent.harness)) } else { .None }
+    .Some(mobile.wire.ResumeRouting {
+        agent: provider
+        harness: options.harness.clone() ?? held ?? "native"
+        model: options.model.clone()
+        effort: options.effort.clone()
+        account: options.account.clone()
+        account_picked: if options.account is .Some(_) { .Some(true) } else { .None }
+    })
+}
+
+/// The agents a message in `own` can wait for (`composer/later/waitTargets.ts`): not a subagent, whose work lands into its parent, not one
+/// that waits for `own`, since neither would ever go, and with something of theirs still to come.
+pub fn wait_targets(all: [mobile.wire.AgentSummary], own: Option<str>) -> Vec<mobile.bridge.WaitTarget> {
+    let targets: Vec<mobile.bridge.WaitTarget> = []
+    // Work under way first, then work waiting on a press, then the rest, each newest first.
+    for rank in 0..3u64 {
+        let ranked = [agent.clone() for agent in all if rank_of(agent) == .Some(rank) && may_wait_for(agent, own)]
+        ranked.sort_by { a, b => b.updated_at.at.cmp(a.updated_at.at) }
+        for agent in ranked { targets.push(mobile.bridge.WaitTarget { agent: agent.id.clone(), lands: lands_of(agent) }) }
+    }
+    targets
+}
+
+priv fn may_wait_for(agent: mobile.wire.AgentSummary, own: Option<str>) -> bool {
+    if agent.archived_at is .Some(_) || agent.parent() is .Some(_) { return false }
+    let .Some(own) = own else { return true }
+    if agent.id == own { return false }
+    let .Some(queue) = agent.queue else { return true }
+    queue.after != .Some(own.clone()) && !queue.items.any({ item => item.after == .Some(own.clone()) })
+}
+
+/// None where nothing of its is to come.
+priv fn rank_of(agent: mobile.wire.AgentSummary) -> Option<u64> {
+    if agent.turn_in_flight() { return .Some(0) }
+    match agent.status {
+        .Awaiting => .Some(0)
+        .Ready | .Conflict => .Some(1)
+        .Error | .Interrupted | .Stopped => .Some(2)
+        _ => if agent.queue is .Some(queue) && queue.items.len() > 0 { .Some(2) } else { .None }
+    }
+}
+
+priv fn lands_of(agent: mobile.wire.AgentSummary) -> mobile.bridge.WaitLands {
+    if agent.branch is .None { return .Workspace }
+    match agent.auto_land {
+        .Some(true) => .Itself
+        .Some(false) => .You
+        .None => .AsSet
+    }
+}

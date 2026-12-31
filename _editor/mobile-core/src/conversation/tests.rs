@@ -1,4 +1,6 @@
 use super::*;
+use crate::bridge::{TurnNow, TurnPhase};
+use crate::wire::attach::AttachFrame;
 use crate::wire::transcript::{Role, ToolKind, ToolStatus};
 
 fn row(role: Role, text: &str, run: Option<&str>) -> TranscriptRow {
@@ -59,6 +61,7 @@ fn a_head_takes_the_place_of_its_own_run_and_patches_count_from_it() {
     let change = conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: " on it".into(),
+        at: None,
     });
     assert_eq!(change, [Change::Changed { at: 2, count: 1 }]);
     assert_eq!(conversation.rows[2].text, "Working on it");
@@ -75,6 +78,7 @@ fn a_head_takes_the_place_of_its_own_run_and_patches_count_from_it() {
     conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: ".".into(),
+        at: None,
     });
     assert_eq!(conversation.rows[3].text, "Working on it.");
     assert_eq!(conversation.from(), 39);
@@ -122,6 +126,7 @@ fn renders_once_per_change() {
     conversation.apply(TranscriptPatch::Text {
         index: 0,
         text: "b".into(),
+        at: None,
     });
     assert_eq!(conversation.rendered(0).unwrap().1.text, "ab");
     assert_eq!(
@@ -172,6 +177,7 @@ fn a_row_sent_during_a_run_stays_below_the_runs_rows_and_out_of_its_patches() {
     conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: "Working".into(),
+        at: None,
     });
     let texts = |conversation: &Conversation| -> Vec<String> {
         conversation
@@ -194,6 +200,7 @@ fn a_row_sent_during_a_run_stays_below_the_runs_rows_and_out_of_its_patches() {
     conversation.apply(TranscriptPatch::Text {
         index: 3,
         text: "On it".into(),
+        at: None,
     });
     assert_eq!(
         texts(&conversation),
@@ -215,6 +222,7 @@ fn a_row_read_outside_the_lock_is_kept_only_while_its_row_is_unchanged() {
     rows.lock().unwrap().apply(TranscriptPatch::Text {
         index: 0,
         text: "b".into(),
+        at: None,
     });
     assert_eq!(read(&rows, 0).unwrap().1.text, "ab");
     assert!(read(&rows, 1).is_none());
@@ -267,6 +275,7 @@ fn a_press_opens_a_part_that_stays_open_as_its_row_streams_on() {
     conversation.apply(TranscriptPatch::Text {
         index: 0,
         text: "Done".into(),
+        at: None,
     });
     let text = conversation.rendered(0).unwrap().1.text.clone();
     assert!(
@@ -454,12 +463,14 @@ fn a_row_that_streams_in_leaves_the_other_rows_drawn() {
     conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: "a ".into(),
+        at: None,
     });
     let first = conversation.rendered(0).unwrap();
     for _ in 0..KEPT + 40 {
         conversation.apply(TranscriptPatch::Text {
             index: 1,
             text: "a ".into(),
+            at: None,
         });
         conversation.rendered(1);
     }
@@ -480,6 +491,7 @@ fn a_patch_past_the_rows_changes_nothing() {
             TranscriptPatch::Text {
                 index,
                 text: text(),
+                at: None,
             },
             TranscriptPatch::Drop { index },
             TranscriptPatch::Thinking {
@@ -651,23 +663,67 @@ fn a_booked_message_that_came_due_goes_in_one_turn_with_the_one_sent_since() {
 }
 
 #[test]
-fn a_message_somebody_took_out_of_the_queue_goes_with_the_next_word_from_the_daemon() {
+fn a_message_in_the_queue_is_no_row_of_the_conversations_until_a_run_takes_it() {
     let go = || row(Role::User, "go", Some("r"));
     let mut conversation = Conversation::default();
     conversation.attached("r".into(), vec![go()]);
     conversation.sent(sent_row("m1", "never mind"));
     conversation.sent(sent_row("m2", "on its way"));
-    conversation.queue_holds(&[]);
-    conversation.attached("r".into(), vec![go()]);
-    assert_eq!(conversation.len(), 3);
-    conversation.queue_holds(&["m1"]);
-    conversation.queue_holds(&[]);
-    assert_eq!(conversation.len(), 3);
-    conversation.attached(
-        "r".into(),
-        vec![go(), row(Role::Assistant, "Done", Some("r"))],
+    // Neither is in the queue yet: the daemon has not said what it did with them.
+    assert_eq!(conversation.queue_holds(&[], true), []);
+    assert_eq!(
+        conversation.queue_holds(&["m1", "m2"], true),
+        [
+            Change::Removed { at: 1, count: 1 },
+            Change::Removed { at: 1, count: 1 }
+        ]
     );
-    assert_eq!(texts(&conversation), ["go", "Done", "on its way"]);
+    assert_eq!(conversation.queue_holds(&["m1", "m2"], true), []);
+    assert_eq!(texts(&conversation), ["go"]);
+    // The turn over, somebody takes the first back, and a run the second.
+    assert_eq!(conversation.queue_holds(&["m2"], false), []);
+    assert!(!conversation.awaits("m1"));
+    assert_eq!(
+        conversation.queue_holds(&[], true),
+        [Change::Inserted { at: 1, count: 1 }]
+    );
+    assert_eq!(texts(&conversation), ["go", "on its way"]);
+    // Its row goes with the next head, whatever that calls it.
+    conversation.attached(
+        "r2".into(),
+        vec![taken_by("r2", sent_row("other", "on its way"))],
+    );
+    assert_eq!(texts(&conversation), ["go", "on its way"]);
+    assert!(!conversation.awaits("m2"));
+}
+
+#[test]
+fn a_message_the_daemon_could_not_take_is_a_row_again_as_it_goes() {
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::User, "go", Some("r"))]);
+    conversation.sent(sent_row("m1", "one"));
+    conversation.waits_to_go(sent_row("m2", "kept from before"), 0);
+    assert_eq!(
+        conversation.waits("m1"),
+        Some(Change::Removed { at: 1, count: 1 })
+    );
+    assert_eq!(conversation.waits("m2"), None);
+    assert_eq!(texts(&conversation), ["go"]);
+    assert_eq!(
+        conversation.went("m1"),
+        Some(Change::Inserted { at: 1, count: 1 })
+    );
+    // The daemon said it queued this one before it answered that it took it.
+    conversation.queue_holds(&["m2"], true);
+    assert_eq!(conversation.went("m2"), None);
+    assert_eq!(texts(&conversation), ["go", "one"]);
+    // Words that wait together come as one row, whether they are shown here or not.
+    conversation.attached(
+        "r2".into(),
+        vec![taken_by("r2", sent_row("m1", "one\n\nkept from before"))],
+    );
+    assert!(!conversation.awaits("m2"));
+    assert_eq!(texts(&conversation), ["go", "one\n\nkept from before"]);
 }
 
 #[test]
@@ -690,6 +746,7 @@ fn a_refused_messages_row_goes_alone_and_the_runs_rows_keep_their_places() {
     conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: "b".into(),
+        at: None,
     });
     assert_eq!(texts(&conversation), ["go", "ab", "two"]);
 }
@@ -760,6 +817,7 @@ fn an_answer_reads_the_same_while_it_streams_in_and_once_it_has_ended() {
         conversation.apply(TranscriptPatch::Text {
             index: 0,
             text: word.into(),
+            at: None,
         });
         conversation.rendered(0);
     }
@@ -781,6 +839,7 @@ fn an_answer_that_ends_with_where_its_links_go_has_them_all() {
     conversation.apply(TranscriptPatch::Text {
         index: 0,
         text: last.into(),
+        at: None,
     });
     conversation.ended();
     let mut whole = Conversation::default();
@@ -1024,4 +1083,189 @@ fn a_go_ahead_leaves_the_prompt_before_it_pinned() {
     ]);
     assert_eq!(c.turn_start(3), Some(0));
     assert_eq!(c.turn_start(4), Some(4));
+}
+
+#[test]
+fn a_jobs_row_is_drawn_again_as_its_news_comes_and_as_the_board_says_it_ended() {
+    let job: TranscriptRow =
+        serde_json::from_value(serde_json::json!({"role":"notice","text":"","run":"r",
+        "backgroundJob":{"id":"j","label":"Tests","command":"pnpm test","startedAt":0}}))
+        .unwrap();
+    let news: TranscriptRow = serde_json::from_value(serde_json::json!({"role":"user","run":"r","sentAt":180_000,
+        "speaker":{"kind":"sandbox","source":"jobs"},
+        "text":"[sandbox: background job j (\"Tests\") still running after 3m; automatic progress]\n1 passed"}))
+    .unwrap();
+    let mut conversation = Conversation::default();
+    conversation.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            job,
+            row(Role::Assistant, "On it.", Some("r")),
+        ],
+    );
+    let changes = conversation.apply(TranscriptPatch::Append {
+        row: Box::new(news),
+    });
+    assert!(
+        changes.contains(&Change::Changed { at: 1, count: 1 }),
+        "{changes:?}"
+    );
+    assert_eq!(conversation.rendered(3).unwrap().0, row::KIND_HIDDEN);
+    let jobs = |ended: serde_json::Value| -> Vec<AgentJob> {
+        serde_json::from_value(serde_json::json!([
+            {"id":"j","label":"Tests","session":"s","startedAt":0,"endedAt":ended,"exitCode":1},
+            {"id":"other","label":"Else","session":"s","startedAt":0},
+        ]))
+        .unwrap()
+    };
+    let moved = [Change::Changed { at: 1, count: 1 }];
+    assert_eq!(conversation.jobs_are(&jobs(serde_json::json!(null))), moved);
+    assert_eq!(conversation.jobs_are(&jobs(serde_json::json!(null))), []);
+    assert_eq!(
+        conversation.jobs_are(&jobs(serde_json::json!(9_000))),
+        moved
+    );
+    assert!(
+        conversation
+            .rendered(1)
+            .unwrap()
+            .1
+            .text
+            .contains("1 failed")
+    );
+}
+
+#[test]
+fn news_on_the_first_row_held_goes_to_its_jobs_row_as_the_page_above_comes() {
+    let job: TranscriptRow =
+        serde_json::from_value(serde_json::json!({"role":"notice","text":"","run":"r",
+        "backgroundJob":{"id":"j","label":"Tests","command":"pnpm test","startedAt":0}}))
+        .unwrap();
+    let news: TranscriptRow = serde_json::from_value(serde_json::json!({"role":"user","run":"r","sentAt":180_000,
+        "speaker":{"kind":"sandbox","source":"jobs"},
+        "text":"[sandbox: background job j (\"Tests\") still running after 3m; automatic progress]\n1 passed"}))
+    .unwrap();
+    let mut conversation = Conversation::default();
+    conversation.reset(page(
+        vec![row(Role::Assistant, "On it.", None), news],
+        2,
+        true,
+    ));
+    assert_eq!(conversation.rendered(1).unwrap().0, row::KIND_ASSISTANT);
+    conversation.older(page(vec![row(Role::User, "go", None), job], 0, false));
+    assert_eq!(conversation.rendered(3).unwrap().0, row::KIND_HIDDEN);
+}
+
+/// A prompt as the daemon records it: `person` wrote it.
+fn written(person: &str, name: Option<&str>, text: &str) -> TranscriptRow {
+    serde_json::from_value(serde_json::json!({
+        "role": "user", "text": text, "sentAt": 1_798_500_905_000_i64,
+        "speaker": match name {
+            Some(name) => serde_json::json!({"kind": "person", "email": person, "name": name}),
+            None => serde_json::json!({"kind": "person", "email": person}),
+        },
+    }))
+    .unwrap()
+}
+
+#[test]
+fn prompts_say_whose_they_are_once_a_second_person_writes() {
+    let mut c = Conversation::default();
+    c.reset(page(
+        vec![
+            written("ada@example.com", Some("Ada"), "Fix the header"),
+            row(Role::Assistant, "Done.", None),
+            written("Ada@example.com", Some("Ada"), "And the footer"),
+        ],
+        0,
+        true,
+    ));
+    // One person, however the address is written.
+    assert!(!shown(&mut c, 0).contains("Ada"));
+    let mut both = written("bo@example.com", None, "And the menu");
+    both.run = Some("r".into());
+    let changes = c.attached("r".into(), vec![both]);
+    assert_eq!(
+        changes,
+        [
+            Change::Inserted { at: 3, count: 1 },
+            Change::Changed { at: 0, count: 1 },
+            Change::Changed { at: 2, count: 1 },
+            Change::Changed { at: 3, count: 1 },
+        ]
+    );
+    assert!(shown(&mut c, 0).starts_with("Fix the header\nAda   "));
+    assert!(shown(&mut c, 3).starts_with("And the menu\nbo@example.com   "));
+    // Taken back, one person is left.
+    c.apply(TranscriptPatch::Drop { index: 0 });
+    assert!(!shown(&mut c, 0).contains("Ada"));
+}
+
+fn frame(json: serde_json::Value) -> AttachFrame {
+    serde_json::from_value(json).unwrap()
+}
+
+#[test]
+fn a_run_says_what_it_is_at_besides_its_rows() {
+    let mut c = Conversation::default();
+    let heard = |c: &mut Conversation, json| {
+        let frame = frame(json);
+        c.hears(&frame);
+        match frame {
+            AttachFrame::Attached { run, rows, .. } => drop(c.attached(run, rows)),
+            AttachFrame::Patch { patch, .. } => drop(c.apply(patch)),
+            _ => {}
+        }
+        c.turn_moved(false)
+    };
+    let phase = |now: Option<Option<TurnNow>>| now.unwrap().unwrap().phase;
+    assert_eq!(c.turn_moved(false), None);
+    let head = serde_json::json!({"kind":"attached","run":"r","startedAt":1000,"seq":1,"unsent":true,
+        "rows":[{"role":"user","text":"Go","run":"r"}]});
+    let now = heard(&mut c, head).unwrap().unwrap();
+    assert_eq!(
+        (now.phase, now.started_at),
+        (TurnPhase::Preparing, Some(1000.0))
+    );
+    // It is thinking once its request left, and refused until anything else comes.
+    let sent = serde_json::json!({"kind":"fact","seq":2,"fact":{"kind":"sent"}});
+    assert_eq!(phase(heard(&mut c, sent)), TurnPhase::Thinking);
+    let retry = serde_json::json!({"kind":"fact","seq":3,
+        "fact":{"kind":"provider_retry","attempt":2,"nextAttemptAt":9000,"status":529}});
+    let now = heard(&mut c, retry).unwrap().unwrap();
+    assert_eq!(
+        (now.phase, now.refused, now.attempt, now.retry_at),
+        (TurnPhase::Retrying, Some(529), 2, Some(9000.0))
+    );
+    // Its row says the step itself, then its words are news to nobody.
+    let step = serde_json::json!({"kind":"patch","seq":4,"patch":{"op":"append","row":{"role":"assistant","text":"","run":"r",
+        "tools":[{"id":"t","name":"Bash","category":"execute","status":"in_progress","target":"pnpm test"}]}}});
+    assert_eq!(phase(heard(&mut c, step)), TurnPhase::Working);
+    let words = |text| serde_json::json!({"kind":"patch","seq":5,"patch":{"op":"text","index":1,"text":text}});
+    assert_eq!(phase(heard(&mut c, words("Done"))), TurnPhase::Thinking);
+    assert_eq!(heard(&mut c, words(".")), None);
+    // A screen made again is told whatever was said before.
+    assert!(c.turn_moved(true).is_some());
+    // Its card says whom it waits on, and that a person ended it.
+    let card = |status: &str, running: u32| -> AgentSummary {
+        serde_json::from_value(serde_json::json!({
+            "id": "c1", "status": status, "provider": "claude", "harness": "native", "updatedAt": 1,
+            "subagents": {"running": running, "total": 3},
+            "attention": {"plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false},
+        }))
+        .unwrap()
+    };
+    c.card_is(&card("running", 2));
+    let now = c.turn_moved(false).unwrap().unwrap();
+    assert_eq!((now.phase, now.children), (TurnPhase::Children, 2));
+    c.card_is(&card("stopping", 2));
+    assert_eq!(phase(c.turn_moved(false)), TurnPhase::Stopping);
+    c.card_is(&card("awaiting", 0));
+    // A card waits on the person, and is the prompt itself.
+    let asks = serde_json::json!({"kind":"patch","seq":6,"patch":{"op":"append","row":{"role":"assistant","text":"","run":"r",
+        "question":{"requestId":"q","status":"pending","questions":[]}}}});
+    assert_eq!(heard(&mut c, asks), Some(None));
+    c.ended();
+    assert_eq!(c.turn_moved(true), None);
 }

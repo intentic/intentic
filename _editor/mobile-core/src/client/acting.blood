@@ -1,4 +1,4 @@
-/// Acting on agents: sending through an outbox kept in the store, steering a running turn, stopping it, and what a board card's menu does.
+/// Acting on agents: sending through an outbox kept in the store, stopping a running turn, and what a board card's menu does.
 namespace mobile
 
 /// An id of its own, for a message, a file.
@@ -97,34 +97,49 @@ priv fn deliver_waiting(core: Core, sandbox: str, until: Option<str>, errand: mo
 priv fn fate_known(core: Core, id: str) -> bool { Shared.with_mutex(core.state) { mut s => s.sending.get_cloned(id) is .Some(.Some(_)) } }
 
 /// Files `fate`; whether the rest has to wait behind it, and whether it is passed over.
-priv fn decided(core: Core, mut s: State, sandbox: str, message: mobile.outgoing.Outgoing, fate: Fate) -> (bool, bool) needs { Events, Process, mobile.store.Sqlite } {
+priv fn decided(core: Core, mut s: State, sandbox: str, message: mobile.outgoing.Outgoing, fate: Fate) -> (bool, bool) needs { Means } {
     let called = s.sending.contains(message.message_id)
     let gone: bool = match fate {
         .Sent => true
         .Waits => false
-        // A call says it to the person, who has the words in the composer still. With none, only what the sandbox will never take goes: it would
-        // hold up the rest for ever.
+        // A call says it to the person, who has the words in the composer still. With none, only what the sandbox will never take goes, back to
+        // the composer: it would hold up the rest for ever.
         .Refused(why) => called || for_good(why)
     }
-    if gone {
-        let all = outbox(core, sandbox)
-        all.retain { one => one.message_id != message.message_id }
-        keep_json(core, outbox_key(sandbox), all)
-    }
-    if gone && fate is .Refused(why) {
-        if !called { Process.log(WARNING, "the outbox dropped a message the sandbox refused: ${why.message()}") }
-        if core.rows(message.agent) is .Some(rows) {
-            Shared.with_mutex(rows) { mut held => if held.unsent(message.message_id) is .Some(change) { say_rows(message.agent, held, change) } }
-            Shared.release_mutex(move rows)
-        }
-    }
+    if gone { outbox_without(core, sandbox, message.message_id) }
+    placed(core, message, gone, fate is .Refused(_))
+    if gone && !called && fate is .Refused(why) { let _ = give_back(core, mut s, sandbox, message, .Some(why.clone())) }
     if called { s.sending.replace(message.message_id.clone(), .Some(if gone { fate.clone() } else { .Waits })) }
     if gone { return (false, false) }
     s.unsent = true
     // Those behind it wait too, and their calls need not.
     let own = fate is .Refused(_)
-    if !own { for one in outbox(core, sandbox) { if s.sending.get_cloned(one.message_id) is .Some(.None) { s.sending.replace(one.message_id.clone(), .Some(.Waits)) } } }
+    if !own {
+        for one in outbox(core, sandbox) {
+            placed(core, one, false, false)
+            if s.is_sending(one.message_id) { s.sending.replace(one.message_id.clone(), .Some(.Waits)) }
+        }
+    }
     (!own, own)
+}
+
+/// The outbox once message `id` waits there no more.
+fn outbox_without(core: Core, sandbox: str, id: str) needs { Process, mobile.store.Sqlite } {
+    let all = outbox(core, sandbox)
+    all.retain { one => one.message_id != id }
+    keep_json(core, outbox_key(sandbox), all)
+}
+
+/// Moves `message`'s row in its open conversation, and says what moved: it left the outbox (`gone`), as it went or as the sandbox
+/// `refused` it, or it waits there.
+priv fn placed(core: Core, message: mobile.outgoing.Outgoing, gone: bool, refused: bool) needs { Events } {
+    let .Some(rows) = core.rows(message.agent) else { return }
+    Shared.with_mutex(rows) { mut held =>
+        let id = message.message_id
+        let change = if !gone { held.waits(id) } else if refused { held.unsent(id) } else { held.went(id) }
+        if change is .Some(change) { say_rows(message.agent, held, change) }
+    }
+    Shared.release_mutex(move rows)
 }
 
 /// A refusal that stands: the sandbox's own, and not of the moment.
@@ -176,26 +191,6 @@ fn flush_outbox(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Mea
     let door = door(core, "outbox:$sandbox")
     Shared.with_mutex(door) { mut _turn => deliver_waiting(core, sandbox, .None, errand) }
     Shared.release_mutex(move door)
-}
-
-fn steer(core: Core, agent: str, text: str, attachments: Vec<str>, mentions: Vec<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
-    let sandbox = open_sandbox(core)?
-    let body = mobile.wire.Steer {
-        conversation_id: agent.clone()
-        text: text.clone()
-        message_id: .Some(fresh_id()?)
-        attachments: if attachments.is_empty() { .None } else { .Some(attachments.clone()) }
-        mentions: if mentions.is_empty() { .None } else { .Some(mentions.clone()) }
-    }
-    let refusal: mobile.session.SessionError = match (try asked<mobile.wire.MessageReceipt>(core, sandbox, .Held, post(mobile.wire.STEER.path, jsonx.encode(body)), errand)) {
-        .Ok(_) => return .Done
-        .Err(why) => why
-    }
-    // Nothing running to steer: it is a message, then.
-    if !is_status(refusal, 404) { fail refusal }
-    let options: mobile.bridge.SendOptions = std.Default.default<mobile.bridge.SendOptions>()
-    options.mentions = mentions.clone()
-    send(core, .Some(agent.clone()), text, attachments, options, .None, errand)?
 }
 
 fn stop(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
@@ -313,9 +308,16 @@ fn search_agents(core: Core, query: str, match_case: bool, errand: mobile.net.Er
     for hit in found.matches {
         let snippet: Option<str> = if hit.snippet is .Some(snippet) { .Some(snippet.text.clone()) } else { .None }
         let by_user = if hit.snippet is .Some(snippet) { snippet.speaker == "user" } else { false }
-        hits.push(mobile.bridge.AgentHit { id: hit.id.clone(), by_user, snippet })
+        let more: Option<u32> = if hit.snippet is .Some(quoted) && quoted.messages is .Some(all) && all > 1 { .Some(all - 1) } else { .None }
+        hits.push(mobile.bridge.AgentHit { id: hit.id.clone(), by_user, snippet, more })
     }
     .AgentHits { hits, indexing: found.indexing }
+}
+
+fn purge_archive(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let _ = asked<mobile.wire.AgentsRemoved>(core, sandbox, .Held, post(mobile.wire.PURGE.path, "{}"), errand)?
+    .Done
 }
 
 fn archived_agents(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {

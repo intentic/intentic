@@ -163,6 +163,12 @@ android {
             isReturnDefaultValues = true
             // The screens and the proofs need the app's own resources and manifest, which every other test does without.
             isIncludeAndroidResources = screens != null || proofs
+            // What the web page says to the app, held on both sides to one file (NativeMessagesTest).
+            all { test ->
+                val said = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/native-messages.json").canonicalFile
+                test.inputs.file(said).withPathSensitivity(PathSensitivity.NONE)
+                test.systemProperty("intentic.golden.messages", said.path)
+            }
         }
     }
 }
@@ -341,6 +347,7 @@ androidComponents {
             variant.sources.assets?.addGeneratedSourceDirectory(fixtureAssets, FixtureAssets::outputDir)
             variant.sources.kotlin?.addStaticSourceDirectory("src/preview/kotlin")
             variant.sources.res?.addStaticSourceDirectory("src/preview/res")
+            variant.sources.assets?.addStaticSourceDirectory("src/preview/assets")
             variant.sources.manifests.addStaticManifestFile("src/preview/AndroidManifest.xml")
         }
     }

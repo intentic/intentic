@@ -1,0 +1,60 @@
+/// Which sandbox a sign-in opens, and what the app says of its own use.
+namespace mobile
+
+priv fn listed(id: str, address: bool) -> mobile.wire.SandboxSummary needs { std.sys.Fs } fails { jsonx.Bad } {
+    let lists = jsonx.decode<mobile.wire.SandboxList>(sample_of("platform", "sandbox.list:output", ""))?
+    let row = lists.sandboxes[0].clone()
+    row.id = id.clone()
+    row.daemon_url = if address { .Some("https://$id.test") } else { .None }
+    row
+}
+
+test "the one used last opens where it can" {
+    provide { std.sys.SystemFs } {
+        let sandboxes = [listed("a", true)?, listed("b", true)?, listed("c", false)?]
+        assert first_open(sandboxes, ["b", "a"]) == .Some("b")
+        // One that is gone, and one that never had an address, open nothing.
+        assert first_open(sandboxes, ["gone", "c", "b"]) == .Some("b")
+        assert first_open(sandboxes, ["gone"]) == .Some("a")
+        assert first_open(sandboxes, []) == .Some("a")
+    }
+}
+
+test "a use goes first and six are kept" {
+    let kept = ["a", "b", "c", "d", "e", "f"]
+    assert recents_after(kept, "a") is .None
+    assert recents_after(kept, "c") == .Some("c.a.b.d.e.f")
+    assert recents_after(kept, "g") == .Some("g.a.b.c.d.e")
+    assert recents_after([], "a") == .Some("a")
+    assert recents_after([], "no.id") is .None
+}
+
+test "what is no id is left out" {
+    assert recents_in(mobile.wire.Preferences.of("ui-recent-sandboxes", "a.b-1.c_2")) == ["a", "b-1", "c_2"]
+    assert recents_in(mobile.wire.Preferences.of("ui-recent-sandboxes", "a..b c.d")) == ["a", "d"]
+    assert recents_in(mobile.wire.Preferences.of("ui-look", "a")).is_empty()
+}
+
+test "a sign-in opens the sandbox used last anywhere, and a switch here is said to the account" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let preferences = "/rpc/me/preferences"
+            s.platform(["sbx_1", "sbx_2"])
+            s.daemon("sbx_1", [])
+            s.daemon("sbx_2", [])
+            s.fake.on("GET", preferences, json(r#"{"values":{"ui-look":"sanctum","ui-recent-sandboxes":"sbx_gone.sbx_2.sbx_1"}}"#))
+            s.fake.on("POST", preferences, json(r#"{"values":{}}"#))
+            s.sign_in()
+            s.link("sbx_2", .Live)
+            assert s.call(.OpenSandbox { sandbox: "sbx_1" }) == .Done
+            s.link("sbx_1", .Live)
+            // Read twice, for the sign-in and before it is changed; then changed, by its own name alone.
+            let asked = s.fake.expect(preferences, 3)
+            assert asked.body == r#"{"values":{"ui-recent-sandboxes":"sbx_1.sbx_gone.sbx_2"}}"#
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

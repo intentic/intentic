@@ -5,7 +5,7 @@
 namespace mobile.conversation
 
 /// Text field `name` of field `of` of the card.
-priv fn within(held: mobile.wire.Card, of: str, name: str) -> view str {
+fn within(held: mobile.wire.Card, of: str, name: str) -> view str {
     let .Some(value) = held.payload.get_view(of) else { return "" }
     mobile.wire.text_in(value, name) ?? ""
 }
@@ -65,7 +65,8 @@ priv fn ending(kind: mobile.wire.CardKind, held: mobile.wire.Card) -> Option<(mo
         } else {
             .None
         },
-        .PaymentOffer | .CredentialOffer => .None,
+        .CardOffer => if within(held, "receipt", "outcome") == "failed" { .Some((mobile.words.CHAT_CARD_STATUS_NO_CARD, false)) } else { .None },
+        .PaymentOffer | .CredentialOffer | .Other => .None,
     }
     if mine is .Some(_) { return mine }
     match held.status {
@@ -77,7 +78,7 @@ priv fn ending(kind: mobile.wire.CardKind, held: mobile.wire.Card) -> Option<(mo
 }
 
 /// A plan's own heading as its title (empty for none), and the rest as its body (title.ts `planParts`).
-priv fn plan_parts(text: str) -> (view str, view str) {
+fn plan_parts(text: str) -> (view str, view str) {
     let from: u64 = 0
     while from < text.len() {
         let (c, width) = mobile.render.scalar(text, from)
@@ -109,9 +110,10 @@ fn card(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.w
         .BrowserHelp => glyph.DESKTOP,
         .TerminalHelp => glyph.TERMINAL,
         .CapabilityOffer => glyph.BOLT,
-        .PaymentOffer => glyph.CREDIT_CARD,
+        .PaymentOffer | .CardOffer => glyph.CREDIT_CARD,
         .CredentialOffer => glyph.KEY,
         .PageAsk => glyph.GLOBE,
+        .Other => glyph.COMMENTS,
     }, if !live { mobile.render.TONE_SUBTLE } else if kind == .Plan { mobile.render.TONE_LINK } else { mobile.render.TONE_ACCENT })
     let at: i32 = b.at()
     title(mut b, kind, held)
@@ -125,7 +127,7 @@ fn card(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.w
     }
     // What it asks. A settled card says how it came out, and what it asked is a press away.
     let asked: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
-    asks(mut asked, kind, held)
+    asks(mut asked, kind, held, c.settings.locale)
     let body: mobile.render.Rendered = asked.finish()
     if !live {
         let out: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
@@ -153,11 +155,7 @@ fn card(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.w
 
 /// What a settled card came to: what was chosen, what was paid.
 priv fn came_to(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
-    if within(held, "receipt", "outcome") == "paid" && paid(held) is .Some(amount) {
-        b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAID, .None) { b, _name => b.push(amount) }
-        return
-    }
-    if kind != .Question { return }
+    if became(mut b, kind, held) || kind != .Question { return }
     let .Some(all) = questions_of(held) else { return }
     for i in 0..all.len() {
         let .Some(asked) = all.at_view(i) else { break }
@@ -177,7 +175,7 @@ priv fn came_to(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: 
 /// How much of a question names its answer.
 priv const QUESTION_CHARS: u64 = 72
 
-priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
+fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
     match kind {
         .Plan => {
             let (heading, _) = plan_parts(held.text("text") ?? "")
@@ -190,10 +188,18 @@ priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mo
                 b.say(mobile.words.CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS)
             }
         },
-        .Permission => for name in ["title", "displayName", "toolName"] {
-            if held.text(name) is .Some(text) && text.len() > 0 {
-                b.coded(text)
-                break
+        .Permission => {
+            // A subagent's start is titled by what it is for, the line one such card is told from the next by.
+            if child_move(held) is .Some(move_) {
+                let task: view str = trimmed(within(held, "child", "task"))
+                if task.len() > 0 { b.coded(task) } else { b.say(move_.title) }
+                return
+            }
+            for name in ["title", "displayName", "toolName"] {
+                if held.text(name) is .Some(text) && text.len() > 0 {
+                    b.coded(text)
+                    break
+                }
             }
         },
         .BrowserHelp => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_AGENTS_BROWSER_NEEDS, .None) { b, _name =>
@@ -206,6 +212,10 @@ priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mo
         .PaymentOffer => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAY, .None) { b, name =>
             b.push(within(held, "offer", name))
         },
+        .CardOffer => {
+            let amount: str = money(held)
+            b.fill(mobile.words.CHAT_CARD_OFFER_TITLE, .None) { b, _name => b.push(amount) }
+        },
         .CredentialOffer => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_RELEASE_TO_AGENT, .None) { b, name =>
             b.push(within(held, "offer", name))
         },
@@ -215,6 +225,10 @@ priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mo
                 return
             }
             b.push(mobile.wire.text_in(page, "title") ?? "Page")
+        },
+        .Other => {
+            let named: str = other_title(held)
+            if named.len() > 0 { b.coded(named) } else { b.say(mobile.words.CHAT_ASK_DOCK_KIND_OTHER) }
         },
     }
 }
@@ -227,7 +241,7 @@ priv fn muted_line(mut b: mobile.render.Builder, text: str) {
 }
 
 /// What a card asks, apart from the row, to be measured first.
-priv fn asks(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) needs { mobile.syntax.Colours } {
+priv fn asks(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) needs { mobile.syntax.Colours } {
     match kind {
         .Plan => {
             let (_, text) = plan_parts(held.text("text") ?? "")
@@ -235,7 +249,14 @@ priv fn asks(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mob
         },
         .Question => questions(mut b, held),
         .Permission => {
-            for name in ["description", "explain", "reason"] { muted_line(mut b, held.text(name) ?? "") }
+            if caution_of(kind, held, locale) is .Some(why) {
+                b.line()
+                b.toned(why, mobile.render.TONE_WARNING)
+            }
+            // A subagent's reason is worded for the agent.
+            for name in ["description", "explain"] { muted_line(mut b, held.text(name) ?? "") }
+            if child_move(held) is .None { muted_line(mut b, held.text("reason") ?? "") }
+            fact_lines(mut b, kind, held, locale)
             if held.text("path") is .Some(path) {
                 b.line()
                 let at: i32 = b.at()
@@ -244,28 +265,70 @@ priv fn asks(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mob
             }
         },
         .BrowserHelp | .TerminalHelp => if held.text("message") is .Some(text) && has_words(text) { b.markdown(text) },
-        .CapabilityOffer | .PaymentOffer => {
+        .CapabilityOffer | .PaymentOffer | .CardOffer => {
             for name in ["description", "why"] { muted_line(mut b, within(held, "offer", name)) }
-            if within(held, "receipt", "outcome") == "paid" && paid(held) is .Some(amount) {
+            fact_lines(mut b, kind, held, locale)
+            let came: mobile.render.Builder = mobile.render.Builder.new(locale)
+            if became(mut came, kind, held) {
                 b.line()
-                let at: i32 = b.at()
-                b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAID, .None) { b, _name => b.push(amount) }
-                b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_CONTENT)
+                b.toned(came.finish().text, mobile.render.TONE_CONTENT)
             }
         },
         .CredentialOffer => {
             b.say_toned(lane(within(held, "offer", "lane"), within(held, "offer", "kind")), mobile.render.TONE_MUTED)
             muted_line(mut b, within(held, "offer", "why"))
+            fact_lines(mut b, kind, held, locale)
         },
         .PageAsk => (),
+        .Other => if other_words(held) is .Some(text) { b.markdown(text) },
     }
+}
+
+/// What a yes covers, a line each: what it is in the quiet ink, then its value.
+priv fn fact_lines(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card, locale: mobile.words.Locale) needs { mobile.syntax.Colours } {
+    for one in facts_of(kind, held, locale) {
+        b.line()
+        let at: i32 = b.at()
+        if one.label is .Some(label) {
+            b.toned(label, mobile.render.TONE_SUBTLE)
+            b.push("  ")
+        }
+        if one.code { mono(mut b, one.value) } else { b.toned(cut(one.value, FACT_CHARS), mobile.render.TONE_MUTED) }
+        b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    }
+}
+
+/// How much of a fact's words the transcript's card gives; the card over the composer has them whole.
+priv const FACT_CHARS: u64 = 160
+
+/// Writes what became of a payment or a card purchase said yes to; false while nothing has.
+priv fn became(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) -> bool {
+    match (within(held, "receipt", "outcome"), kind) {
+        ("paid", _) => {
+            let .Some(amount) = paid(held) else { return false }
+            b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAID, .None) { b, _name => b.push(amount) }
+        }
+        // The signature left and nobody confirmed it: never "nothing was spent".
+        ("uncertain", _) => b.say(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAYMENT_UNCERTAIN)
+        ("failed", .PaymentOffer) => b.say(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAYMENT_DIDNT_GO_THROUGH)
+        ("issued", _) => {
+            let last: view str = within(held, "receipt", "last4")
+            if last.len() == 0 { b.say(mobile.words.CHAT_CARD_OFFER_ISSUED_BARE) } else { b.fill(mobile.words.CHAT_CARD_OFFER_ISSUED, .None) { b, _name => b.push(last) } }
+        }
+        ("failed", .CardOffer) => {
+            let why: view str = within(held, "receipt", "reason")
+            if why.len() == 0 { b.say(mobile.words.CHAT_CARD_OFFER_FAILED_BARE) } else { b.fill(mobile.words.CHAT_CARD_OFFER_FAILED, .None) { b, _name => b.push(why) } }
+        }
+        _ => return false
+    }
+    true
 }
 
 /// What a payment's receipt says was paid.
 priv fn paid(held: mobile.wire.Card) -> Option<view str> { mobile.wire.text_in(held.payload.get_view("receipt")?, "amountUsd") }
 
 /// Where a released credential goes, in words.
-priv fn lane(lane: str, kind: str) -> mobile.words.Word {
+fn lane(lane: str, kind: str) -> mobile.words.Word {
     match lane {
         "shell" => mobile.words.CHAT_CARD_STATUS_LANE_SHELL,
         "code" => mobile.words.CHAT_CARD_STATUS_LANE_CODE,

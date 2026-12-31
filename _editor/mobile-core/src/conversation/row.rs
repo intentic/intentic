@@ -6,7 +6,7 @@
 
 use super::layout::{Context, is_arrival};
 use super::{
-    cards, checklist, notices, steps,
+    cards, checklist, files, jobs, notices, steps,
     stretch::{Steps, allowed_as_step},
 };
 use crate::bridge::{CardOption, CardQuestion, CardRow, CardRowKind};
@@ -17,7 +17,7 @@ use crate::render::{
     SPAN_MONO, SPAN_PRESS, SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, SPAN_TONE, TONE_MUTED,
     TONE_SUBTLE, press,
 };
-use crate::wire::cards::CardKind;
+use crate::wire::cards::{CardKind, CardStatus};
 use crate::wire::transcript::{Role, Speaker, TranscriptRow};
 
 pub const KIND_USER: i32 = 0;
@@ -44,6 +44,9 @@ pub const PART_ARRIVAL: u32 = 5;
 pub const PART_DETAILS: u32 = 6;
 pub const PART_CARD: u32 = 7;
 pub const PART_NOTES: u32 = 8;
+/// The notes and the pictures a turn left, as `PART_DOCUMENTS` its documents.
+pub const PART_NOTED: u32 = 9;
+pub const PART_PICTURES: u32 = 10;
 /// A grouped block's members: `PART_MEMBERS + k` opens member k's words, however many there are, since a block has no
 /// calls.
 pub const PART_MEMBERS: u32 = 16;
@@ -183,13 +186,20 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
             {
                 KIND_NOTICE
             }
+            Role::Notice if row.job_news.is_some() => {
+                if let Some(told) = &context.job {
+                    jobs::job(&mut builder, told, context, &mut 0);
+                    builder.trim_newlines();
+                }
+                KIND_ASSISTANT
+            }
             Role::Notice if !matches!(context.steps, Steps::None) => {
                 steps::steps(&mut builder, context);
                 KIND_ASSISTANT
             }
             Role::Notice => {
                 if context.receipt.is_none() {
-                    notices::notice(&mut builder, row, context.plain);
+                    notices::notice(&mut builder, row, context);
                     // A conversation that started fresh holds here what its fresh session was told, summary and all.
                     if has_notes(row) {
                         builder.push("\n");
@@ -266,11 +276,18 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.linkified(text);
     }
     builder.span(said, builder.utf16(), SPAN_SAID, 0);
-    if row.sent_at.is_none() && !has_notes(row) && !long {
+    let author = author(row).filter(|_| context.named);
+    if author.is_none() && row.sent_at.is_none() && !has_notes(row) && !long {
         return;
     }
     builder.line();
     let start = builder.utf16();
+    if let Some((email, name)) = author {
+        builder.push(&cut(name.unwrap_or(email), NOTE_CHARS));
+        if row.sent_at.is_some() {
+            builder.push("   ");
+        }
+    }
     if let Some(sent) = row.sent_at {
         clock(builder, sent.0, context.clock_offset);
     }
@@ -288,6 +305,25 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     builder.span(start, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     builder.span(start, builder.utf16(), SPAN_SIZE, 80);
     told_before(builder, row, context);
+}
+
+/// The person who wrote a prompt, by address and name; none for a program's, an agent's or the sandbox's words.
+pub fn author(row: &TranscriptRow) -> Option<(&str, Option<&str>)> {
+    match &row.speaker {
+        Some(Speaker::Person { email, name }) if row.role == Role::User => {
+            Some((email, name.as_deref()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether two or more people wrote in `rows`: in a chat of one a name says nothing (the web's `severalPeopleIn`).
+pub fn several_wrote(rows: &[TranscriptRow]) -> bool {
+    let mut people = rows.iter().filter_map(author).map(|(email, _)| email);
+    let Some(first) = people.next() else {
+        return false;
+    };
+    people.any(|email| email.to_lowercase() != first.to_lowercase())
 }
 
 pub fn has_notes(row: &TranscriptRow) -> bool {
@@ -381,6 +417,7 @@ fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     }
     if !row.text.trim().is_empty() {
         under(builder);
+        builder.name(row.artifacts.clone().unwrap_or_default());
         match &context.settled {
             Some(settled) => builder.markdown_after(settled, &row.text),
             None => builder.markdown(&row.text),
@@ -407,7 +444,7 @@ fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         under(builder);
         notices::need(builder, need);
     }
-    notices::documents(builder, context);
+    files::files(builder, context);
 }
 
 /// A thought's latest paragraph on one line.
@@ -518,6 +555,7 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
                                         shown: Some(marked.unwrap_or(&label).to_owned()),
                                         recommended: Some(marked.is_some()),
                                         description: text(option, "description"),
+                                        preview: text(option, "preview"),
                                         label,
                                     }
                                 })
@@ -541,8 +579,10 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
             CardKind::TerminalHelp => CardRowKind::TerminalHelp,
             CardKind::CapabilityOffer => CardRowKind::CapabilityOffer,
             CardKind::PaymentOffer => CardRowKind::PaymentOffer,
+            CardKind::CardOffer => CardRowKind::CardOffer,
             CardKind::CredentialOffer => CardRowKind::CredentialOffer,
             CardKind::PageAsk => CardRowKind::PageAsk,
+            CardKind::Other => CardRowKind::Other,
         },
         request_id: card.request_id.clone(),
         pending: card.status.is_pending(),
@@ -554,6 +594,8 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
             .and_then(|page| page.get("id"))
             .and_then(|id| id.as_str())
             .map(str::to_owned),
+        setup: (card.status == CardStatus::Connecting && !card.payload.contains_key("outcome"))
+            .then(|| super::asked::setup_at(card)),
     })
 }
 

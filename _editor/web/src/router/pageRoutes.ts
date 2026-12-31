@@ -45,6 +45,13 @@ export const activeConversation = async (): Promise<string> => {
     return useChat().active.value.conversationId;
 };
 
+/** Whether a chat here is a look at another's work, or a fork of it, not sent yet: that link is this page's alone, and the app would open an
+ *  empty chat in its place (nativeHandoff.ts). */
+export const draftedHere = async (conversationId: string): Promise<boolean> => {
+    const { useChat } = await import(`../models/conversations/run/useChat`);
+    return useChat().conversations.value.some((chat) => chat.conversationId === conversationId && (chat.pendingFreshOf.value ?? chat.pendingForkOf.value) !== undefined);
+};
+
 // The chat on a phone is the active conversation's own screen, in the same frame and sandbox. On a desktop the chat stands
 // beside every page, and its page is the Agents board beside it: a link to /chat (a bookmark, a
 // notification's `?focus=`) lands there, its query kept.
@@ -134,6 +141,8 @@ const SANDBOX_VIEWS = {
     },
     // One need alone, for the Android app, whose own screens cannot draw every kind; the web answers them on their chat's card.
     need: { title: () => t(`agents.agentStatus.seeWhatItNeeds`), component: asyncView(() => import(`../features/needs/NeedScreen.vue`)) },
+    // One card of the board that is no agent's, opened: where the Android app's own board leads (native/nativeCards.ts).
+    boardCard: { title: () => useVocabulary().value.agents, component: asyncView(() => import(`../features/agents/board/native/BoardCardScreen.vue`)) },
     // The open file's path lives in the address (`…/workspace/src/foo.ts`), so a reload or a shared link reopens it.
     workspace: { title: () => useVocabulary().value.workspace, component: asyncView(() => import(`../features/workspace/page/Workspace.vue`)) },
     // Everything live the sandbox shows: its browser windows, the apps it serves, its desktop and the windows on it, as

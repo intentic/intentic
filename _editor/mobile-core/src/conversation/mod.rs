@@ -2,22 +2,28 @@
 //! rendered once per change for the list that draws it. A run's patches count rows from its head's first, which sits
 //! at `run_start` here; a page of older rows goes in front and moves every index, so it is said as an insertion at 0.
 
+pub mod asked;
 mod cards;
 mod checklist;
+mod failures;
+mod files;
 pub mod fixture;
+mod jobs;
 pub mod layout;
 mod notices;
 pub mod row;
 mod steps;
 mod stretch;
 mod tool_words;
+mod turn;
 
 pub(crate) use tool_words::plain_words;
 
 use crate::render::{Rendered, settled::Settled};
+use crate::wire::agents::{AgentJob, AgentSummary, AgentWatch};
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};
-use crate::wire::sandbox_words;
 use crate::wire::transcript::{Role, Tool, TranscriptRow};
+use crate::wire::{job_news, sandbox_words};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -78,10 +84,15 @@ struct Waits {
     id: String,
     /// When it goes: 0 as soon as it can, else the moment it is booked for (`Outgoing::goes`).
     goes: u64,
-    /// The daemon had it in its queue.
+    /// The daemon has it in its queue.
     queued: bool,
-    /// It was in the queue and is there no more: a run took it, or somebody removed it.
+    /// A run took it out of the queue.
     left: bool,
+    /// This phone has it still: the daemon has not taken it.
+    unsent: bool,
+    /// Its row while it is queued or unsent. Among the rows it would read as delivered, so it is drawn under them with
+    /// what else waits, saying why (`client/foot.rs`), and comes back here as it goes.
+    aside: Option<TranscriptRow>,
 }
 
 /// What one step did to the rows, in the terms a list adapter is told.
@@ -112,6 +123,15 @@ pub struct Conversation {
     live: bool,
     /// The rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
     pending: Vec<Waits>,
+    /// The agent's background jobs, as its card has them.
+    jobs: Vec<AgentJob>,
+    /// The watches it has armed, by their ids.
+    watches: Vec<String>,
+    /// More than one person wrote in it, so each prompt says whose it is.
+    several: bool,
+    /// Where the sandbox keeps its notes, once it was asked.
+    note_folders: Option<Vec<String>>,
+    turn: turn::Turn,
     /// The app let the conversation go: nothing is said of it any more.
     pub closed: bool,
 }
@@ -138,7 +158,14 @@ impl Conversation {
             .as_ref()
             .filter(|_| self.live)
             .map(|(_, start)| *start);
-        layout::context(&self.rows, index, open, keys, live_from)
+        let mut context = layout::context(&self.rows, index, open, keys, live_from, &self.jobs);
+        context.offer = notices::offered(&self.rows, index, self.live, &self.watches);
+        context.named = self.several;
+        context.notes = files::notes_among(
+            &context.files.markdown,
+            self.note_folders.as_deref().unwrap_or_default(),
+        );
+        context
     }
 
     /// Opens or folds part `part` of row `index` (a press on it): one of its `row::PART_*`, or past `PART_TOOLS` one of
@@ -270,6 +297,7 @@ impl Conversation {
         self.run = None;
         self.run_rows = 0;
         self.live = false;
+        self.several = row::several_wrote(&self.rows);
         Change::Reset
     }
 
@@ -349,7 +377,36 @@ impl Conversation {
         if before > both && stretch::holds_steps(&self.rows[last]) && seen.insert(last) {
             changes.extend(self.changed(last));
         }
+        changes.extend(self.names());
         changes
+    }
+
+    /// Whether a turn here wrote markdown and nobody has asked yet which of it are notes.
+    pub fn asks_notes(&self) -> bool {
+        self.note_folders.is_none() && files::wrote_markdown(&self.rows)
+    }
+
+    /// Where the sandbox keeps its notes: the rows whose turns wrote one are drawn again.
+    pub fn notes_in(&mut self, folders: Vec<String>) -> Vec<Change> {
+        self.note_folders = Some(folders);
+        (0..self.rows.len())
+            .filter_map(|at| (!self.context(at).notes.is_empty()).then(|| self.changed(at))?)
+            .collect()
+    }
+
+    /// The prompts, drawn again where another person wrote among them for the first time, or no longer did.
+    fn names(&mut self) -> Vec<Change> {
+        let several = row::several_wrote(&self.rows);
+        if several == std::mem::replace(&mut self.several, several) {
+            return Vec::new();
+        }
+        (0..self.rows.len())
+            .filter_map(|at| {
+                row::author(&self.rows[at])
+                    .is_some()
+                    .then(|| self.changed(at))?
+            })
+            .collect()
     }
 
     /// How many rows at the end this phone sent and still waits for the daemon's copy of.
@@ -368,20 +425,145 @@ impl Conversation {
         self.pending.iter().any(|waits| waits.id == id)
     }
 
-    /// The messages in the daemon's queue for this conversation, as the board now has them.
-    pub fn queue_holds(&mut self, ids: &[&str]) {
-        for waits in &mut self.pending {
-            if ids.contains(&waits.id.as_str()) {
-                waits.queued = true;
-            } else if waits.queued {
-                waits.left = true;
+    /// The messages in the daemon's queue for this conversation as the board now has them, and whether a run goes
+    /// (`running`): one that left the queue is in it, and with none it was taken back.
+    pub fn queue_holds(&mut self, ids: &[&str], running: bool) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let mut back = Vec::new();
+        for at in 0..self.pending.len() {
+            let waits = &mut self.pending[at];
+            let held = ids.contains(&waits.id.as_str());
+            if held == waits.queued {
+                continue;
+            }
+            waits.queued = held;
+            waits.left = !held;
+            if held {
+                changes.extend(self.set_aside(at));
+            } else if running {
+                changes.extend(self.set_back(at));
+            } else {
+                back.push(waits.id.clone());
             }
         }
+        changes.extend(self.settle(&back));
+        changes
     }
 
-    /// Message `id` was refused: its row goes.
+    /// What the agent's card says that its rows draw, as the board now has it.
+    pub fn card_is(&mut self, card: &AgentSummary) -> Vec<Change> {
+        let mut changes = self.jobs_are(card.jobs.as_deref().unwrap_or_default());
+        changes.extend(self.watches_are(card.watches.as_deref().unwrap_or_default()));
+        self.turn_of_card(card);
+        changes
+    }
+
+    /// The agent's background jobs, as the board now has them: the rows that draw one that moved are drawn again.
+    pub fn jobs_are(&mut self, now: &[AgentJob]) -> Vec<Change> {
+        if self.jobs == now {
+            return Vec::new();
+        }
+        let before = std::mem::replace(&mut self.jobs, now.to_vec());
+        let of = |jobs: &[AgentJob], id: &str| jobs.iter().find(|job| job.id == id).cloned();
+        let mut moved = Vec::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            let id = (row.background_job.as_ref().map(|job| &job.id))
+                .or(row.job_news.as_ref().map(|news| &news.job));
+            if id.is_none_or(|id| of(&before, id) == of(now, id)) {
+                continue;
+            }
+            let at = jobs::drawn_at(&self.rows, index).unwrap_or(index);
+            let at = stretch::drawn_in(&self.rows, at);
+            if !moved.contains(&at) {
+                moved.push(at);
+            }
+        }
+        moved
+            .into_iter()
+            .filter_map(|at| self.changed(at))
+            .collect()
+    }
+
+    /// The watches the agent has armed, as the board now has them: a notice offers to stop the one it names while it is.
+    pub fn watches_are(&mut self, armed: &[AgentWatch]) -> Vec<Change> {
+        let now: Vec<String> = armed.iter().map(|watch| watch.id.clone()).collect();
+        if self.watches == now {
+            return Vec::new();
+        }
+        let before = std::mem::replace(&mut self.watches, now);
+        let moved: Vec<usize> = (0..self.rows.len())
+            .filter(|&at| {
+                self.rows[at]
+                    .notice_wait_id
+                    .as_ref()
+                    .is_some_and(|id| before.contains(id) != self.watches.contains(id))
+            })
+            .collect();
+        moved
+            .into_iter()
+            .filter_map(|at| self.changed(at))
+            .collect()
+    }
+
+    /// The daemon could not take message `id` yet.
+    pub fn waits(&mut self, id: &str) -> Option<Change> {
+        let at = self.pending.iter().position(|waits| waits.id == id)?;
+        self.pending[at].unsent = true;
+        self.set_aside(at)
+    }
+
+    /// The daemon took message `id`, which waited here.
+    pub fn went(&mut self, id: &str) -> Option<Change> {
+        let at = self.pending.iter().position(|waits| waits.id == id)?;
+        self.pending[at].unsent = false;
+        if self.pending[at].queued {
+            return None;
+        }
+        self.set_back(at)
+    }
+
+    /// Message `id` was refused, or taken back: its row goes.
     pub fn unsent(&mut self, id: &str) -> Option<Change> {
         self.settle(&[id.to_owned()]).pop()
+    }
+
+    /// Takes the row of pending message `at` out from among the rows, into its [`Waits`].
+    fn set_aside(&mut self, at: usize) -> Option<Change> {
+        let id = self.pending[at].id.clone();
+        let index = self.row_sent(&id)?;
+        self.pending[at].aside = Some(self.rows[index].clone());
+        Some(self.take_sent(index))
+    }
+
+    /// Puts it back.
+    fn set_back(&mut self, at: usize) -> Option<Change> {
+        let goes = self.pending[at].goes;
+        let row = self.pending[at].aside.take()?;
+        Some(self.stand(row, goes))
+    }
+
+    /// Where the row this phone shows for its message `id` is.
+    fn row_sent(&self, id: &str) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|row| row.run.is_none() && row.message_id.as_deref() == Some(id))
+    }
+
+    /// Row `index`, one this phone sent, goes.
+    fn take_sent(&mut self, index: usize) -> Change {
+        self.take(index);
+        // The run's rows keep counting from its first.
+        if let Some((_, start)) = &mut self.run {
+            if index < *start {
+                *start -= 1;
+            } else if index < *start + self.run_rows {
+                self.run_rows -= 1;
+            }
+        }
+        Change::Removed {
+            at: index,
+            count: 1,
+        }
     }
 
     /// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue
@@ -413,9 +595,8 @@ impl Conversation {
             }
             let mut read = 0;
             for waits in self.pending.iter().filter(|waits| waits.id != id) {
-                let Some(mine) = self.rows.iter().find(|mine| {
-                    mine.run.is_none() && mine.message_id.as_deref() == Some(waits.id.as_str())
-                }) else {
+                let shown = self.row_sent(&waits.id).map(|at| &self.rows[at]);
+                let Some(mine) = shown.or(waits.aside.as_ref()) else {
                     continue;
                 };
                 if mine.text.is_empty() {
@@ -467,6 +648,35 @@ impl Conversation {
     /// the foot of the web's chat (chatFoot.ts): below one booked for later, a message sent now jumped above it as its
     /// turn began.
     pub fn sent_to_go(&mut self, row: TranscriptRow, goes: u64) -> Change {
+        if let Some(id) = &row.message_id {
+            self.pending.push(Waits {
+                id: id.clone(),
+                goes,
+                queued: false,
+                left: false,
+                unsent: false,
+                aside: None,
+            });
+        }
+        self.stand(row, goes)
+    }
+
+    /// The same of one the daemon could not take, known from the outbox: it waits out of sight ([`Waits::aside`]).
+    pub fn waits_to_go(&mut self, row: TranscriptRow, goes: u64) {
+        if let Some(id) = &row.message_id {
+            self.pending.push(Waits {
+                id: id.clone(),
+                goes,
+                queued: false,
+                left: false,
+                unsent: true,
+                aside: Some(row),
+            });
+        }
+    }
+
+    /// Puts a sent row where those that wait stand in the order they go.
+    fn stand(&mut self, row: TranscriptRow, goes: u64) -> Change {
         let later = self
             .rows
             .iter()
@@ -475,14 +685,6 @@ impl Conversation {
             .take_while(|row| self.goes(row) > goes)
             .count();
         let at = self.rows.len() - later;
-        if let Some(id) = &row.message_id {
-            self.pending.push(Waits {
-                id: id.clone(),
-                goes,
-                queued: false,
-                left: false,
-            });
-        }
         self.put(at, row);
         Change::Inserted { at, count: 1 }
     }
@@ -516,19 +718,7 @@ impl Conversation {
             if !here {
                 continue;
             }
-            self.take(index);
-            // The run's rows keep counting from its first.
-            if let Some((_, start)) = &mut self.run {
-                if index < *start {
-                    *start -= 1;
-                } else if index < *start + self.run_rows {
-                    self.run_rows -= 1;
-                }
-            }
-            changes.push(Change::Removed {
-                at: index,
-                count: 1,
-            });
+            changes.push(self.take_sent(index));
         }
         self.pending
             .retain(|waits| !arrived.contains(waits.id.as_str()));
@@ -547,10 +737,18 @@ impl Conversation {
             *start += count;
         }
         let mut changes = vec![Change::Inserted { at: 0, count }];
+        changes.extend(self.names());
         if count == 0 || count == self.rows.len() {
             return changes;
         }
         changes.extend(self.changed(count));
+        // News may now stand on the row above that started its job.
+        let (_, end) = layout::turn_of(&self.rows, count);
+        for at in count + 1..end {
+            if self.rows[at].job_news.is_some() {
+                changes.extend(self.changed(at));
+            }
+        }
         // A stretch continuing from the page above stays open on its new first row.
         let mut joined = stretch::beside(&self.rows, count);
         joined.push(count);
@@ -617,6 +815,14 @@ impl Conversation {
             });
         }
         changes.extend(self.above(start));
+        // The run goes on from what the last turn ended on: what that offered is done, or past.
+        if let Some(at) = self.rows[..start]
+            .iter()
+            .rposition(|row| row.notice_action.is_some())
+        {
+            changes.extend(self.changed(at));
+        }
+        changes.extend(self.names());
         changes
     }
 
@@ -686,6 +892,7 @@ impl Conversation {
                 }
                 changes.extend(self.neighbours(at));
             }
+            changes.extend(self.names());
         } else if let Change::Changed { at, .. } = change {
             changes.extend(self.above(at));
         }
@@ -725,13 +932,13 @@ impl Conversation {
             TranscriptPatch::Append { row } => {
                 // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
                 let at = start + held;
-                self.put(at, sandbox_words::read(*row));
+                self.put(at, as_read(*row));
                 self.run_rows += 1;
                 Some(Change::Inserted { at, count: 1 })
             }
             TranscriptPatch::Replace { index, row } => {
                 let index = self.at(index)?;
-                self.rows[index] = sandbox_words::read(*row);
+                self.rows[index] = as_read(*row);
                 self.changed(index)
             }
             TranscriptPatch::Drop { index } => {
@@ -743,9 +950,10 @@ impl Conversation {
                     count: 1,
                 })
             }
-            TranscriptPatch::Text { index, text } => {
+            TranscriptPatch::Text { index, text, at } => {
                 let index = self.at(index)?;
                 self.rows[index].text.push_str(&text);
+                self.rows[index].said_at = at.or(self.rows[index].said_at);
                 self.changed(index)
             }
             TranscriptPatch::Thinking { index, text } => {
@@ -830,7 +1038,12 @@ impl Conversation {
 
 /// Rows as the daemon sent them, read as the list draws them.
 fn read_rows(rows: Vec<TranscriptRow>) -> Vec<TranscriptRow> {
-    rows.into_iter().map(sandbox_words::read).collect()
+    rows.into_iter().map(as_read).collect()
+}
+
+/// What another sandbox said, and what this one told of a job, as the arrivals they are rather than as prompts.
+fn as_read(row: TranscriptRow) -> TranscriptRow {
+    job_news::read(sandbox_words::read(row))
 }
 
 /// Whether `row` has every file of `mine`, which has at least one.

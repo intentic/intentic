@@ -5,10 +5,11 @@
 //! fleet's back-to-back reports make; news of a subagent; an answered need; a message the sandbox composed; and the
 //! smaller things an agent's row ends on (a background job, a review's findings, the documents it made).
 
+use super::failures::{self, Failure};
 use super::layout::{Context, Receipt, notice_code};
 use super::row::{
-    HANG, PART_ARRIVAL, PART_DOCUMENTS, PART_MEMBERS, PART_PROMPT, PART_RECEIPT, chevron, clock,
-    cut, elapsed, folds, glyph, mono,
+    HANG, PART_ARRIVAL, PART_DETAILS, PART_MEMBERS, PART_PROMPT, PART_RECEIPT, chevron, clock, cut,
+    elapsed, folds, glyph, mono,
 };
 use crate::render::catalog as w;
 use crate::render::words::{Arg, Word};
@@ -17,9 +18,9 @@ use crate::render::{
     SPAN_SIZE, SPAN_TONE, TONE_CONTENT, TONE_DANGER, TONE_LINK, TONE_MUTED, TONE_SUBTLE,
     TONE_SUCCESS, TONE_WARNING, press,
 };
+use crate::wire::providers::NATIVE_PROVIDERS;
 use crate::wire::transcript::{
-    AgentWords, ChildBlocker, ChildNews, SandboxSender, Speaker, ToolContent, ToolKind, ToolStatus,
-    TranscriptRow,
+    AgentWords, ChildBlocker, ChildNews, NoticeAction, Role, SandboxSender, Speaker, TranscriptRow,
 };
 use serde_json::{Map, Value};
 
@@ -31,15 +32,15 @@ const OPENING_CHARS: usize = 120;
 
 type Params = Map<String, Value>;
 
-fn params(row: &TranscriptRow) -> Option<&Params> {
+pub(super) fn params(row: &TranscriptRow) -> Option<&Params> {
     row.notice_code.as_ref()?.get("params")?.as_object()
 }
 
-fn text<'a>(params: Option<&'a Params>, name: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(params: Option<&'a Params>, name: &str) -> Option<&'a str> {
     params?.get(name)?.as_str()
 }
 
-fn number(params: Option<&Params>, name: &str) -> Option<i64> {
+pub(super) fn number(params: Option<&Params>, name: &str) -> Option<i64> {
     params?.get(name)?.as_f64().map(|value| value as i64)
 }
 
@@ -51,8 +52,8 @@ fn flag(params: Option<&Params>, name: &str) -> bool {
 }
 
 /// The notice's line in the reader's language, said from its code; `false`, with nothing written, where only its
-/// own text can say it (a code this build does not know, a failure in the provider's words, a switch named by the
-/// provider catalog). In git's words, or the web's `plain` ones for a hands-off sandbox (`LAND_WORDS`).
+/// own text can say it (a code this build does not know, a provider it has no name for). In git's words, or the web's
+/// `plain` ones for a hands-off sandbox (`LAND_WORDS`).
 pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
     let Some(code) = notice_code(row) else {
         return false;
@@ -286,14 +287,291 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow, plain: bool) -> bool {
                 "refused" => &w::CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REFUSED,
                 "spent" => &w::CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_SPENT,
                 "reach" => &w::CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REACH,
+                "avoided" => &w::CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_AVOIDED,
                 "cold" => &w::CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD,
                 _ => return false,
             };
             builder.say(word, &[("from", s("from")), ("to", s("to"))]);
         }
-        _ => return false,
+        "contextTrim" => return sent_thin(builder, params),
+        "switched" => return switched(builder, params),
+        "timeSpent" => time_spent(builder, params),
+        _ => {
+            let Some(failure) = failure(row) else {
+                return false;
+            };
+            failed(builder, code, params, &failure.line);
+        }
     }
     true
+}
+
+/// The failure a notice reports; none for every other notice. One from before failures were coded is known by the marks a
+/// provider's words carry.
+fn failure(row: &TranscriptRow) -> Option<Failure> {
+    let params = params(row);
+    match notice_code(row) {
+        None => failures::unmarked(&row.text),
+        Some(code) if super::layout::FAILURE_CODES.contains(&code) => Some(failures::failure_of(
+            text(params, "message")?,
+            text(params, "error"),
+            flag(params, "own"),
+        )),
+        Some(_) => None,
+    }
+}
+
+/// A failure's own line, then what the sandbox did or will do about it (sandboxNotice.ts `failureLine`).
+fn failed(builder: &mut Builder, code: &str, params: Option<&Params>, line: &str) {
+    if failures::trial_spent(text(params, "error")) {
+        builder.push(line);
+        return;
+    }
+    let of = |name| Arg::N(number(params, name).unwrap_or(0));
+    let clause = match code {
+        "retrying" => {
+            let args = [
+                ("message", Arg::S(line)),
+                ("attempt", of("attempt")),
+                ("of", of("of")),
+            ];
+            return builder.say(&w::CHAT_SANDBOX_NOTICE_RETRYING, &args);
+        }
+        "retried" => {
+            let args = [
+                ("message", Arg::S(line)),
+                ("made", of("made")),
+                ("of", of("of")),
+            ];
+            return builder.say(&w::CHAT_SANDBOX_NOTICE_RETRIED, &args);
+        }
+        // Coded as its provider's outage, for what may be done about it; the line is the connection's.
+        "offlineWaiting" => {
+            let lost = |builder: &mut Builder| builder.say(&w::CHAT_FAILURE_OFFLINE, &[]);
+            let word = if flag(params, "press") {
+                &w::CHAT_SANDBOX_NOTICE_OUTAGE_WAITING
+            } else {
+                &w::CHAT_SANDBOX_NOTICE_OFFLINE_WAITING
+            };
+            return builder.say(word, &[("message", Arg::W(&lost))]);
+        }
+        "outageWaiting" => &w::CHAT_SANDBOX_NOTICE_OUTAGE_WAITING,
+        "renewing" => &w::CHAT_SANDBOX_NOTICE_RENEWING,
+        "renewalWithdrawn" => &w::CHAT_SANDBOX_NOTICE_RENEWAL_WITHDRAWN,
+        "reconnect" => &w::CHAT_SANDBOX_NOTICE_RECONNECT,
+        "undelivered" if flag(params, "unattended") => {
+            &w::CHAT_SANDBOX_NOTICE_UNDELIVERED_UNATTENDED
+        }
+        "undelivered" => &w::CHAT_SANDBOX_NOTICE_UNDELIVERED,
+        "stoppedPartway" if flag(params, "switchModel") => {
+            &w::CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY_SWITCH
+        }
+        "stoppedPartway" => &w::CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY,
+        "kept" if flag(params, "memory") => &w::CHAT_SANDBOX_NOTICE_KEPT_MEMORY,
+        "kept" => &w::CHAT_SANDBOX_NOTICE_KEPT,
+        "memoryHeld" => &w::CHAT_SANDBOX_NOTICE_MEMORY_HELD,
+        _ => return builder.push(line),
+    };
+    builder.say(clause, &[("message", Arg::S(line))]);
+}
+
+/// What a turn went without: on a thin harness profile, how it differs from a full one; else what its small window left
+/// out (sandboxNotice.ts `startingLine`, `harnessLine`).
+fn sent_thin(builder: &mut Builder, params: Option<&Params>) -> bool {
+    let window = text(params, "window").map(Arg::S);
+    let omitted = text(params, "omitted").map(Arg::S);
+    let lean = match text(params, "profile") {
+        Some("lean") => true,
+        Some("standard") => false,
+        _ => {
+            let Some(window) = window else { return false };
+            match omitted {
+                None => builder.say(&w::CHAT_SANDBOX_NOTICE_CONTEXT_TRIM, &[("window", window)]),
+                Some(omitted) => builder.say(
+                    &w::CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_OMITTED,
+                    &[("window", window), ("omitted", omitted)],
+                ),
+            }
+            if flag(params, "base") {
+                builder.say(&w::CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_BASE, &[]);
+            }
+            builder.say(&w::CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_KEPT, &[]);
+            return true;
+        }
+    };
+    match (lean, window) {
+        (true, None) => builder.say(&w::CHAT_SANDBOX_NOTICE_HARNESS_LEAN, &[]),
+        (true, Some(window)) => builder.say(
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_LEAN_WINDOW,
+            &[("window", window)],
+        ),
+        (false, None) => builder.say(&w::CHAT_SANDBOX_NOTICE_HARNESS_STANDARD, &[]),
+        (false, Some(window)) => builder.say(
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_STANDARD_WINDOW,
+            &[("window", window)],
+        ),
+    }
+    builder.push(".");
+    // What each profile's turns lack (the contract's `HARNESS_PROFILE_SETTINGS`).
+    let lacks: &[&Word] = if lean {
+        &[
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_PIECES_ORCHESTRATION,
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_PIECES_REACH,
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOLS,
+        ]
+    } else {
+        &[&w::CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOL_SEARCH]
+    };
+    for piece in lacks {
+        builder.push(" ");
+        builder.say(piece, &[]);
+    }
+    if let Some(omitted) = omitted {
+        builder.push(" ");
+        builder.say(
+            &w::CHAT_SANDBOX_NOTICE_HARNESS_NOT_SENT,
+            &[("omitted", omitted)],
+        );
+    }
+    if flag(params, "base") && !lean {
+        builder.push(" ");
+        builder.say(&w::CHAT_SANDBOX_NOTICE_HARNESS_BASE, &[]);
+    }
+    builder.push(" ");
+    builder.say(&w::CHAT_SANDBOX_NOTICE_HARNESS_KEPT, &[]);
+    true
+}
+
+/// What a turn switched to since the one before it, and whether its session went with it (sandboxNotice.ts
+/// `switchedLine`). Nothing for a provider this build has no name for.
+fn switched(builder: &mut Builder, params: Option<&Params>) -> bool {
+    let provider = text(params, "provider").unwrap_or("");
+    let named = NATIVE_PROVIDERS
+        .iter()
+        .find(|(id, _)| *id == provider)
+        .map(|(_, name)| *name);
+    let part = |name| text(params, name);
+    match text(params, "segment").unwrap_or("") {
+        "provider" => {
+            let Some(name) = named else { return false };
+            builder.say(
+                &w::CHAT_SANDBOX_NOTICE_SWITCHED_PROVIDER,
+                &[("provider", Arg::S(name))],
+            );
+        }
+        "account" => match (part("account"), named) {
+            (Some(account), _) => builder.say(
+                &w::CHAT_SANDBOX_NOTICE_SWITCHED_ACCOUNT,
+                &[("account", Arg::S(account))],
+            ),
+            (None, Some(name)) => {
+                // What the provider's accounts are filed under (`provider-specs.ts` `accountLabel`).
+                let name = match provider {
+                    "claude" => "Claude",
+                    "codex" => "ChatGPT",
+                    _ => name,
+                };
+                builder.say(
+                    &w::CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_ACCOUNT,
+                    &[("provider", Arg::S(name))],
+                );
+            }
+            (None, None) => return false,
+        },
+        "loop" => match part("loop") {
+            Some(name) => builder.say(
+                &w::CHAT_SANDBOX_NOTICE_SWITCHED_LOOP,
+                &[("loop", Arg::S(name))],
+            ),
+            None => builder.say(&w::CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_LOOP, &[]),
+        },
+        "model" => match part("model") {
+            Some(id) => builder.say(
+                &w::CHAT_SANDBOX_NOTICE_SWITCHED_MODEL,
+                &[("model", Arg::S(&crate::client::humanize_model_id(id)))],
+            ),
+            None => builder.say(&w::CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_MODEL, &[]),
+        },
+        _ => return false,
+    }
+    builder.say(
+        if flag(params, "fresh") {
+            &w::CHAT_SANDBOX_NOTICE_SWITCHED_FRESH
+        } else {
+            &w::CHAT_SANDBOX_NOTICE_SWITCHED_SAME
+        },
+        &[],
+    );
+    true
+}
+
+/// What can hold a turn (`turn-time.ts` `TURN_TIME_PARTS`), and the word for each.
+const TIME_PARTS: [(&str, &Word); 8] = [
+    ("model", &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MODEL),
+    (
+        "provider",
+        &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PROVIDER,
+    ),
+    (
+        "commands",
+        &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_COMMANDS,
+    ),
+    ("memory", &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MEMORY),
+    (
+        "delegated",
+        &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_DELEGATED,
+    ),
+    ("person", &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PERSON),
+    ("tools", &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_TOOLS),
+    ("sandbox", &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_SANDBOX),
+];
+
+/// How long a turn took, and each part that took a twentieth of it or more, the largest first (`turnTimeShares`).
+fn time_spent(builder: &mut Builder, params: Option<&Params>) {
+    let wall = number(params, "wallMs").unwrap_or(0);
+    let took = |builder: &mut Builder| spoken_duration(builder, wall);
+    let mut shares: Vec<(i64, &Word)> = TIME_PARTS
+        .iter()
+        .map(|(name, word)| (number(params, name).unwrap_or(0), *word))
+        .filter(|(ms, _)| wall > 0 && ms * 20 >= wall)
+        .collect();
+    if shares.is_empty() {
+        return builder.say(
+            &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK,
+            &[("elapsed", Arg::W(&took))],
+        );
+    }
+    shares.sort_by_key(|(ms, _)| std::cmp::Reverse(*ms));
+    let parts = |builder: &mut Builder| {
+        for (at, (ms, word)) in shares.iter().enumerate() {
+            if at > 0 {
+                builder.push(", ");
+            }
+            let part = |builder: &mut Builder| builder.say(word, &[]);
+            let share = (*ms as f64 / wall as f64 * 100.0).round() as i64;
+            builder.say(
+                &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_SHARE,
+                &[("part", Arg::W(&part)), ("share", Arg::N(share))],
+            );
+        }
+    };
+    builder.say(
+        &w::CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK_SPLIT,
+        &[("elapsed", Arg::W(&took)), ("parts", Arg::W(&parts))],
+    );
+}
+
+/// A turn's length in one unit, or hours and minutes (`turn-time.ts` `spokenDuration`).
+fn spoken_duration(builder: &mut Builder, ms: i64) {
+    let seconds = (ms as f64 / 1000.0).round() as i64;
+    let minutes = (seconds as f64 / 60.0).round() as i64;
+    if seconds < 60 {
+        builder.push(&format!("{seconds}s"));
+    } else if minutes < 60 {
+        builder.push(&format!("{minutes}m"));
+    } else {
+        builder.push(&format!("{}h {}m", minutes / 60, minutes % 60));
+    }
 }
 
 /// An agent's own install starting: into its own copy or the main tree, in the projects it names.
@@ -428,7 +706,7 @@ fn look(row: &TranscriptRow) -> (i32, i32) {
         };
     }
     let code = notice_code(row).unwrap_or("");
-    if super::layout::FAILURE_CODES.contains(&code) {
+    if super::layout::FAILURE_CODES.contains(&code) || failure(row).is_some() {
         let tone = if FAILURE_WORKING.contains(&code) {
             TONE_LINK
         } else {
@@ -454,21 +732,131 @@ fn land_tone(code: &str) -> Option<i32> {
     }
 }
 
-/// A notice in the column: its glyph, then its line in the meta tier.
-pub fn notice(builder: &mut Builder, row: &TranscriptRow, plain: bool) {
+/// The words a notice's line leaves out: a provider's or the harness's own, or why an account was turned down in theirs.
+fn details(row: &TranscriptRow) -> Option<String> {
+    if notice_code(row) == Some("accountMoved") {
+        return text(params(row), "said").map(str::to_owned);
+    }
+    failure(row)?.said
+}
+
+/// What a notice lets the reader do about it (noticeActions.ts), while it still stands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Offer {
+    /// The free trial is over: the way on is a model of the reader's own.
+    ConnectModel,
+    SwitchModel,
+    SendAgain,
+    SendAnyway,
+    WatchInstall,
+    StopWatching(String),
+}
+
+/// What row `index` offers. The turn it ended is still the last thing that happened, or the watch it names is still
+/// armed; `live` while a run streams in.
+pub fn offered(
+    rows: &[TranscriptRow],
+    index: usize,
+    live: bool,
+    watches: &[String],
+) -> Option<Offer> {
+    let row = rows.get(index)?;
+    let action = row.notice_action.as_ref()?;
+    if *action == NoticeAction::WatchStop {
+        let id = row.notice_wait_id.as_ref()?;
+        return watches
+            .contains(id)
+            .then(|| Offer::StopWatching(id.clone()));
+    }
+    let gone_on = |row: &TranscriptRow| {
+        row.role != Role::Notice || row.notice_action.is_some() || row.card().is_some()
+    };
+    if live || rows[index + 1..].iter().any(gone_on) {
+        return None;
+    }
+    // Only a turn the sandbox kept runs again on a press; what waits in the composer is sent from there.
+    let kept = row.sandbox_held == Some(true);
+    match action {
+        NoticeAction::SwitchModel if failures::trial_spent(text(params(row), "error")) => {
+            Some(Offer::ConnectModel)
+        }
+        NoticeAction::SwitchModel => Some(Offer::SwitchModel),
+        NoticeAction::SendAgain if kept => Some(Offer::SendAgain),
+        NoticeAction::SendAnyway | NoticeAction::SandboxMemory if kept => Some(Offer::SendAnyway),
+        NoticeAction::DepsInstall => Some(Offer::WatchInstall),
+        _ => None,
+    }
+}
+
+/// The press of what a notice offers, on a line of its own: `do:<what>`, which the app carries out.
+fn offer(builder: &mut Builder, offer: &Offer) {
+    let (word, does) = match offer {
+        Offer::ConnectModel => (&w::CHAT_WORDS_CONNECT_A_MODEL, "do:models".to_owned()),
+        Offer::SwitchModel => (
+            &w::CHAT_CHAT_PANE_NOTICES_CONTINUE_OTHER_MODEL,
+            "do:model".to_owned(),
+        ),
+        Offer::SendAgain => (&w::AGENTS_WORDS_SEND_AGAIN, "do:continue".to_owned()),
+        Offer::SendAnyway => (&w::CHAT_CHAT_HELD_SEND_ANYWAY, "do:continue".to_owned()),
+        Offer::WatchInstall => (
+            &w::CHAT_CHAT_MESSAGE_VIEW_WATCH_INSTALL,
+            "do:whole".to_owned(),
+        ),
+        Offer::StopWatching(id) => (
+            &w::AGENTS_WORDS_STOP_WATCHING,
+            format!("do:stop-watch:{id}"),
+        ),
+    };
+    builder.push("\n");
+    let start = builder.utf16();
+    builder.styled_say(word, TONE_LINK);
+    builder.span(start, builder.utf16(), SPAN_BOLD, 0);
+    let target = builder.target(does);
+    builder.span(
+        start,
+        builder.utf16(),
+        SPAN_PRESS,
+        press(ACT_TARGET, target),
+    );
+    builder.span(start, builder.utf16(), SPAN_INDENT, HANG);
+}
+
+/// A notice in the column: its line, the words behind it once pressed, and what it offers to do about it.
+pub fn notice(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
+    let start = builder.utf16();
+    line(builder, row, context.plain);
+    let details = details(row);
+    if let Some(words) = &details {
+        let open = context.is_open(PART_DETAILS);
+        builder.push(" ");
+        chevron(builder, open);
+        folds(builder, start, PART_DETAILS);
+        if open {
+            told_whole(builder, words);
+        }
+    }
+    if let Some(what) = &context.offer {
+        offer(builder, what);
+    }
+}
+
+/// Words said somewhere else, whole, under the line they are behind.
+fn told_whole(builder: &mut Builder, words: &str) {
+    builder.push("\n");
+    let start = builder.utf16();
+    builder.toned(words.trim(), TONE_SUBTLE);
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    builder.span(start, builder.utf16(), SPAN_INDENT, HANG);
+}
+
+/// A notice's glyph, then what it says in the meta tier.
+fn line(builder: &mut Builder, row: &TranscriptRow, plain: bool) {
     let (icon, tone) = look(row);
     let start = builder.utf16();
     builder.icon(icon, tone);
     let at = builder.utf16();
     if !said(builder, row, plain) {
-        let failed =
-            notice_code(row).is_some_and(|code| super::layout::FAILURE_CODES.contains(&code));
-        let words = if failed {
-            super::without_stderr(&row.text)
-        } else {
-            &row.text
-        };
-        builder.push(words.trim());
+        builder.push(row.text.trim());
     }
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
@@ -551,7 +939,27 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
                 land_tone(code).unwrap_or(TONE_MUTED),
             );
             builder.span(at, builder.utf16(), SPAN_BOLD, 0);
+            said_any = true;
         }
+    }
+    let ran = match receipt.profile.as_deref() {
+        Some("lean") => Some(&w::SANDBOX_HARNESS_PROFILE_CHOICES_LEAN),
+        Some("standard") => Some(&w::SANDBOX_HARNESS_PROFILE_CHOICES_STANDARD),
+        _ => None,
+    };
+    if let Some(name) = ran {
+        let at = builder.utf16();
+        if said_any {
+            builder.push(" · ");
+        }
+        builder.say(
+            &w::CHAT_NOTICE_RECEIPT_RAN_AS,
+            &[(
+                "profile",
+                Arg::W(&|builder: &mut Builder| builder.say(name, &[])),
+            )],
+        );
+        builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     }
     builder.push("\t");
     let end = builder.utf16();
@@ -565,8 +973,10 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
             },
         );
     }
-    builder.count(&w::CHAT_NOTICE_RECEIPT_EVENTS, receipt.count as i64, &[]);
-    builder.push(" ");
+    if receipt.count > 0 {
+        builder.count(&w::CHAT_NOTICE_RECEIPT_EVENTS, receipt.count as i64, &[]);
+        builder.push(" ");
+    }
     builder.icon(
         if open {
             glyph::CHEVRON_UP
@@ -588,7 +998,11 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
     if open {
         for row in &receipt.notices {
             builder.push("\n");
-            notice(builder, row, context.plain);
+            line(builder, row, context.plain);
+            // Opened already: what the line leaves out follows it.
+            if let Some(words) = details(row) {
+                told_whole(builder, &words);
+            }
         }
     }
 }
@@ -1429,6 +1843,47 @@ fn waiting_for(text: &str) -> Option<String> {
     Some(format!("{} · {elapsed}", cut(name.trim(), NAME_CHARS)))
 }
 
+/// The jobs a failed CI run's prompt names, and whether it is a later failure said to the agent already on it (the
+/// contract's `ciFailureNamed`).
+fn ci_failure(text: &str) -> Option<(Vec<&str>, bool)> {
+    for (opening, again) in [
+        ("More of main's CI failed: run ", true),
+        ("Main's CI is failing: run ", false),
+    ] {
+        let Some(run) = text.strip_prefix(opening) else {
+            continue;
+        };
+        // `41 failed 2 jobs: "verify-core", "lint", on main of "web".`
+        let (_, mut rest) = run.lines().next()?.split_once(": ")?;
+        let mut jobs = Vec::new();
+        while let Some(quoted) = rest.strip_prefix('"') {
+            let (job, after) = quoted.split_once('"')?;
+            jobs.push(job);
+            rest = after.strip_prefix(", ").unwrap_or(after);
+        }
+        return (!jobs.is_empty()).then_some((jobs, again));
+    }
+    let listed = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Failed jobs: ")?.strip_suffix('.'))?;
+    Some((listed.split(", ").collect(), false))
+}
+
+/// The first few of `jobs`, the rest counted.
+fn jobs_line(builder: &mut Builder, jobs: &[&str]) {
+    let named = jobs[..jobs.len().min(JOBS_NAMED)].join(", ");
+    match jobs.len() - jobs.len().min(JOBS_NAMED) {
+        0 => builder.push(&named),
+        more => builder.count(
+            &w::CHAT_ERRANDS_JOBS_AND_MORE,
+            more as i64,
+            &[("jobs", Arg::S(&named)), ("count", Arg::N(more as i64))],
+        ),
+    }
+}
+
+const JOBS_NAMED: usize = 3;
+
 /// A prompt the sandbox or the app composed (errands.ts): one quiet line naming what it is for and who sent it, the
 /// prompt itself a press away. Any other words the sandbox spoke say its opening sentence instead (errands.ts
 /// `sandboxWords`), never the owner's bubble. `false` for an errand this build does not know, drawn as the prompt it is.
@@ -1485,11 +1940,23 @@ pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> 
     let start = builder.utf16();
     builder.icon(icon, TONE_SUBTLE);
     let at = builder.utf16();
-    builder.say(label, &[]);
+    let failed = matches!(row.errand.as_deref(), Some("ci-fix" | "ci-fix-nudge"))
+        .then(|| ci_failure(row.text.trim()))
+        .flatten();
+    let again = failed.as_ref().is_some_and(|(_, again)| *again);
+    builder.say(
+        if again {
+            &w::CHAT_ERRANDS_CI_FAILED_AGAIN
+        } else {
+            label
+        },
+        &[],
+    );
     builder.push(" · ");
-    match detail {
-        Some(word) => builder.say(word, &[]),
-        None => builder.push(&cut(&opening, OPENING_CHARS)),
+    match (failed, detail) {
+        (Some((jobs, _)), _) => jobs_line(builder, &jobs),
+        (None, Some(word)) => builder.say(word, &[]),
+        (None, None) => builder.push(&cut(&opening, OPENING_CHARS)),
     }
     builder.push(" ");
     chevron(builder, open);
@@ -1603,121 +2070,4 @@ pub fn need(builder: &mut Builder, need: &Value) -> bool {
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
     builder.hung(start, 2);
     true
-}
-
-/// A web page is a deliverable only when the turn made it or named it in its last words.
-pub fn documents_of(rows: &[TranscriptRow], last: &str) -> Vec<String> {
-    let mut paths = Vec::new();
-    for tool in rows.iter().flat_map(|row| row.tools.iter().flatten()) {
-        if tool.status != ToolStatus::Completed
-            || !matches!(tool.category, ToolKind::Edit | ToolKind::Execute)
-        {
-            continue;
-        }
-        let diffs = tool
-            .content
-            .iter()
-            .flatten()
-            .filter_map(|content| match content {
-                ToolContent::Diff { path, old_text, .. } if tool.category == ToolKind::Edit => {
-                    Some((path.as_str(), old_text.is_none()))
-                }
-                _ => None,
-            });
-        let made: Vec<_> = diffs
-            .clone()
-            .filter_map(|(path, new)| new.then_some(path))
-            .collect();
-        let locations = tool
-            .locations
-            .iter()
-            .flatten()
-            .map(|location| location.path.as_str());
-        for path in locations.chain(diffs.map(|(path, _)| path)) {
-            let lower = path.to_ascii_lowercase();
-            if (lower.ends_with(".html") || lower.ends_with(".htm"))
-                && !made.contains(&path)
-                && !last.contains(path.rsplit('/').next().unwrap_or(path))
-            {
-                continue;
-            }
-            if document_kind(path).is_some() && !paths.iter().any(|held| held == path) {
-                paths.push(path.to_owned());
-            }
-        }
-    }
-    paths
-}
-
-const DOCUMENTS: usize = 3;
-
-pub fn documents(builder: &mut Builder, context: &Context) {
-    let paths = &context.documents;
-    if paths.is_empty() {
-        return;
-    }
-    builder.block(false);
-    let shown = if context.is_open(PART_DOCUMENTS) || paths.len() <= DOCUMENTS + 1 {
-        paths.len()
-    } else {
-        DOCUMENTS
-    };
-    for path in &paths[..shown] {
-        builder.line();
-        let Some(kind) = document_kind(path) else {
-            continue;
-        };
-        let start = builder.utf16();
-        builder.icon(
-            if path.to_ascii_lowercase().ends_with(".pdf") {
-                glyph::FILE_PDF
-            } else {
-                glyph::FILE
-            },
-            TONE_LINK,
-        );
-        let at = builder.utf16();
-        builder.push(path.rsplit('/').next().unwrap_or(path));
-        builder.span(at, builder.utf16(), SPAN_BOLD, 0);
-        builder.push("  ");
-        builder.styled_say(kind, TONE_SUBTLE);
-        let target = builder.target(format!("file:{path}"));
-        builder.span(
-            start,
-            builder.utf16(),
-            SPAN_PRESS,
-            press(ACT_TARGET, target),
-        );
-        builder.span(start, builder.utf16(), SPAN_SIZE, META);
-        builder.hung(start, 2);
-    }
-    if shown == paths.len() {
-        return;
-    }
-    builder.push("\n");
-    let start = builder.utf16();
-    builder.push("+");
-    builder.number((paths.len() - shown) as i64);
-    builder.push(" ");
-    chevron(builder, false);
-    builder.span(start, builder.utf16(), SPAN_TONE, TONE_MUTED);
-    builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    folds(builder, start, PART_DOCUMENTS);
-}
-
-/// The kind a document's extension names, for the extensions a turn's deliverables are (deliverables.ts).
-fn document_kind(path: &str) -> Option<&'static Word> {
-    let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "docx" => &w::CHAT_CHAT_TURN_DELIVERABLES_WORD,
-        "pptx" => &w::CHAT_CHAT_TURN_DELIVERABLES_SLIDES,
-        "xlsx" => &w::CHAT_CHAT_TURN_DELIVERABLES_SHEET,
-        "pdf" => &w::CHAT_CHAT_TURN_DELIVERABLES_PDF,
-        "html" | "htm" => &w::CHAT_CHAT_TURN_DELIVERABLES_PAGE,
-        "odt" => &w::CHAT_CHAT_TURN_DELIVERABLES_ODT,
-        "ods" => &w::CHAT_CHAT_TURN_DELIVERABLES_ODS,
-        "odp" => &w::CHAT_CHAT_TURN_DELIVERABLES_ODP,
-        "rtf" => &w::CHAT_CHAT_TURN_DELIVERABLES_RTF,
-        _ => return None,
-    })
 }

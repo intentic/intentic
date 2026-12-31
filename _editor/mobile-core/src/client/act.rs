@@ -1,19 +1,21 @@
-//! Acting on agents: what a message and a card's answer are to the daemon, steering a running turn, stopping it, and what
+//! Acting on agents: what a message and a card's answer are to the daemon, stopping a running turn, and what
 //! a board card's menu does. Sending is outbox.rs's.
 
 use super::Client;
 use super::daemon::Way;
 use super::id_words::{LETTERS, WORDS};
-use crate::bridge::{AgentHit, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions};
+use crate::bridge::{
+    AgentHit, CardAnswer, CheckKind, NextWay, OfferKind, Outcome, PermissionDecision, SendOptions,
+};
 use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::Endpoint;
 use crate::wire::act::{
     ARCHIVE, ARCHIVED, AUTO_APPROVE, AgentAutoApprove, AgentIds, AgentReact, AgentRename,
     AgentSearchResult, AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved,
-    AutoApproved, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch, MessageReceipt,
-    ModelPick, Placement, REACT, RENAME, Reply, SEARCH, STEER, STOP, STOP_FAMILY, STOP_WATCHING,
-    SendMessage, Steer, StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
+    AgentsRemoved, AutoApproved, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch,
+    ModelPick, PURGE, Placement, REACT, RENAME, Reply, SEARCH, STOP, STOP_FAMILY, STOP_WATCHING,
+    SendMessage, StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
 };
 use crate::wire::agents::{AgentSummary, AgentsList};
 use crate::wire::lenient::True;
@@ -144,39 +146,6 @@ impl Client {
         self.post(sandbox, Way::Held, path, body).await
     }
 
-    pub(super) async fn steer(
-        &'static self,
-        agent: String,
-        text: String,
-        attachments: Vec<String>,
-        mentions: Vec<String>,
-    ) -> Result<Outcome, SessionError> {
-        let sandbox = self.open_sandbox().await?;
-        let steer = Steer {
-            conversation_id: agent.clone(),
-            text: text.clone(),
-            message_id: Some(uuid()?),
-            attachments: (!attachments.is_empty()).then(|| attachments.clone()),
-            mentions: (!mentions.is_empty()).then(|| mentions.clone()),
-        };
-        match self
-            .call::<MessageReceipt>(&sandbox, STEER.path, &steer)
-            .await
-        {
-            Ok(_) => Ok(Outcome::Done),
-            // Nothing running to steer: it is a message, then.
-            Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
-                let options = SendOptions {
-                    mentions,
-                    ..SendOptions::default()
-                };
-                self.send(Some(agent), text, attachments, options, None)
-                    .await
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     pub(super) async fn stop(&self, agent: String) -> Result<Outcome, SessionError> {
         let sandbox = self.open_sandbox().await?;
         let run = self.conversation(&agent).and_then(|rows| {
@@ -215,7 +184,7 @@ pub(super) fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendM
         model: options.model.clone(),
         effort: options.effort.clone(),
         thinking: options.thinking,
-        fast: options.fast.filter(|fast| *fast),
+        fast: options.fast,
         harness: options
             .harness
             .as_ref()
@@ -242,11 +211,18 @@ pub(super) fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendM
             .filter(|_| options.from_branch.is_none())
             .map(|conversation_id| FreshOf {
                 conversation_id,
-                kind: FreshKind::Ask,
+                kind: match options.check {
+                    Some(CheckKind::Review) => FreshKind::Review,
+                    Some(CheckKind::Test) => FreshKind::Test,
+                    None => FreshKind::Ask,
+                },
             }),
         send_at: booked_for(options),
+        send_at_reopen: (options.send_at_reopen && booked_for(options).is_some()).then_some(True),
         send_after: options.send_after.clone(),
         send_after_turn: (options.send_after.is_some() && options.send_after_turn).then_some(True),
+        start_fresh: (options.next_way == Some(NextWay::Fresh)).then_some(True),
+        carry_whole: (options.next_way == Some(NextWay::Carry)).then_some(True),
         fork_of: outgoing.fork_of.clone(),
         ..SendMessage::default()
     };
@@ -455,11 +431,25 @@ impl Client {
                         .snippet
                         .as_ref()
                         .is_some_and(|snippet| snippet.speaker == "user"),
+                    more: hit
+                        .snippet
+                        .as_ref()
+                        .and_then(|snippet| snippet.messages)
+                        .filter(|all| *all > 1)
+                        .map(|all| all - 1),
                     snippet: hit.snippet.map(|snippet| snippet.text),
                 })
                 .collect(),
             indexing: found.indexing,
         })
+    }
+
+    pub(super) async fn purge_archive(&self) -> Result<Outcome, SessionError> {
+        let sandbox = self.open_sandbox().await?;
+        let _: AgentsRemoved = self
+            .post_input(&sandbox, PURGE, &serde_json::json!({}))
+            .await?;
+        Ok(Outcome::Done)
     }
 
     pub(super) async fn archived_agents(&self) -> Result<Outcome, SessionError> {
@@ -578,6 +568,15 @@ pub(super) fn reply(answer: CardAnswer, approval: Option<String>) -> Reply {
         },
         CardAnswer::Offer {
             request_id,
+            offer: OfferKind::Card,
+            accept,
+        } => Reply::CardOffer {
+            request_id,
+            approve: accept,
+            approval_id: approval.filter(|_| accept),
+        },
+        CardAnswer::Offer {
+            request_id,
             offer: OfferKind::Credential,
             accept,
         } => Reply::CredentialOffer {
@@ -683,6 +682,8 @@ mod tests {
             send_at: Some(1_765_000_000_000.0),
             send_after: Some("cnv_auth".into()),
             send_after_turn: true,
+            send_at_reopen: true,
+            next_way: Some(NextWay::Fresh),
             ..SendOptions::default()
         };
         assert_eq!(
@@ -696,6 +697,7 @@ mod tests {
                 "agent": "codex",
                 "model": "gpt-6.1",
                 "effort": "high",
+                "fast": false,
                 "harness": "codex",
                 "account": "codex-pro",
                 "accountPicked": true,
@@ -707,7 +709,9 @@ mod tests {
                 "fromBranch": {"repo": "root", "branch": "feature/annual-copy"},
                 "sendAt": 1_765_000_000_000u64,
                 "sendAfter": "cnv_auth",
-                "sendAfterTurn": true
+                "sendAfterTurn": true,
+                "startFresh": true,
+                "sendAtReopen": true
             })
         );
     }
@@ -743,6 +747,15 @@ mod tests {
             })
         );
         assert_eq!(message.isolated, Some(true));
+        let review = message_for(
+            &outgoing(SendOptions {
+                from_copy: Some("cnv_stripe".into()),
+                check: Some(CheckKind::Review),
+                ..SendOptions::default()
+            }),
+            None,
+        );
+        assert_eq!(review.fresh_of.unwrap().kind, FreshKind::Review);
         // A plain message names nothing it was not given.
         let plain =
             serde_json::to_value(message_for(&outgoing(SendOptions::default()), None)).unwrap();

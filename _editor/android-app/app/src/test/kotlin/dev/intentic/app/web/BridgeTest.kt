@@ -1,5 +1,7 @@
 package dev.intentic.app.web
 
+import dev.intentic.app.board.PagePress
+import dev.intentic.app.shell.PageShell
 import dev.intentic.app.shell.Section
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,6 +57,36 @@ class BridgeTest {
         )
         assertEquals(PageMessage.Places("a", emptyList()), PageMessage.of("""{"kind":"sections","sandbox":"a","sections":[]}"""))
         assertNull(PageMessage.of("""{"kind":"sections","sections":[]}"""))
+    }
+
+    @Test
+    fun whatThePageSaysOfItsFrameReadsWithoutWhatItLeavesOut() {
+        assertEquals(
+            PageMessage.Shell(
+                "a",
+                PageShell(
+                    workspace = PageShell.Tile(glyph = Section.Glyph("M12 20V4"), turns = true, says = "2 to push"),
+                    run = PageShell.Tile(count = 1, tone = "danger"),
+                    needs = listOf(PageShell.Need(Section.Glyph("M4 4h16"), "warning", "Rebuild needed", "/sandbox/environment", owed = true, press = PagePress("rebuild", "Rebuild"), busy = true)),
+                    here = listOf(PageShell.Person("Mia Holt", "MH", 210f, "Away", idle = true)),
+                    sensing = PageShell.Sensing("marta", "Listening", PagePress("sensing", "Stop")),
+                    phones = "/ext/phones",
+                    start = PageShell.Start("Getting started", "3 of 6", "/cards/getting-started", press = "start"),
+                    asleep = setOf("b", "c"),
+                    away = setOf("c"),
+                    rings = false,
+                ),
+            ),
+            PageMessage.of(
+                """{"kind":"shell","sandbox":"a","shell":{"workspace":{"glyph":{"outline":"M12 20V4"},"turns":true,"says":"2 to push"},"run":{"count":1,"tone":"danger","newer":1},""" +
+                    """"needs":[{"glyph":{"outline":"M4 4h16"},"tone":"warning","says":"Rebuild needed","path":"/sandbox/environment","owed":true,"press":{"id":"rebuild","label":"Rebuild"},"busy":true}],""" +
+                    """"here":[{"name":"Mia Holt","initials":"MH","hue":210,"says":"Away","idle":true}],"sensing":{"title":"marta","what":"Listening","press":{"id":"sensing","label":"Stop"}},""" +
+                    """"phones":"/ext/phones","start":{"label":"Getting started","says":"3 of 6","path":"/cards/getting-started","press":"start"},"asleep":["b","c"],"away":["c"],"rings":false}}""",
+            ),
+        )
+        // A page newer than this app, one of whose words changed its shape: nothing said, rather than a message lost.
+        assertEquals(PageMessage.Shell("a", PageShell()), PageMessage.of("""{"kind":"shell","sandbox":"a","shell":{"needs":7}}"""))
+        assertNull(PageMessage.of("""{"kind":"shell","shell":{}}"""))
     }
 
     @Test

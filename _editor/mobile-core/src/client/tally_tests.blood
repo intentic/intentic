@@ -18,6 +18,7 @@ test "a workspace file or ref makes the changes stale and state files their own 
     assert for_domains(["messages", "ports"]) == MESSAGES
     assert for_domains(["hosts", "needs-you"]) == HOSTS | NEEDS
     assert for_domains(["approvals"]) == HELD
+    assert for_domains(["alerts"]) == ALERTS
 }
 
 priv fn row(kind: mobile.bridge.NeedsKind, owed: bool) -> mobile.bridge.NeedsRow { mobile.bridge.NeedsRow { kind, owed, count: 0 } }
@@ -52,14 +53,33 @@ test "the bar counts what this reader is shown" {
     assert tally.counts().hands_off
 }
 
+test "an alert is said while the reader has something to do with it" {
+    provide { std.sys.Host } {
+        let read = mobile.wire.sample<mobile.wire.Alerts>("counts.json", "AlertsListSchema", "one of each")?
+        let rows = alert_rows(read, mobile.wire.Millis { at: read.now.at + 5_000 })
+        assert rows.map({ row => row.id.clone() }) == ["alr_reply", "alr_deploy", "alr_failed", "alr_missed"]
+        assert rows.map({ row => row.stands }) == [.Open, .Open, .Failed, .Missed]
+        assert rows.map({ row => row.title.clone() }) == ["Lin", "Deploy waits for you", "Ada", "Grace"]
+        assert rows.map({ row => row.says.clone() }) == [.Some("Which agent editor do you use?"), .None, .Some("The post was removed"), .Some("Anyone here on Linux?")]
+        assert rows[0].agent == .Some("cnv_growth")
+        // On the phone's clock, five seconds ahead of the sandbox's.
+        assert rows[0].expires_at == (read.alerts[0].expires_at.at + 5_000).to_f64()
+    }
+}
+
 test "a row is said only where the phone has words for it" {
     let list = jsonx.decode<mobile.wire.NeedsYou>(r#"{"rows": [
         {"kind": "away", "owed": true, "device": "rig", "since": 7, "left": {"removing": "a-later-word", "reason": "bye"}},
         {"kind": "ciDisk", "owed": true, "device": "rig", "trouble": {"kind": "a-later-trouble", "since": 1, "drive": "C:", "freeBytes": 1, "totalBytes": 2}},
+        {"kind": "hostBackup", "owed": true, "device": "rig", "trouble": {"kind": "doubted", "since": 7, "doubt": "no-workspace"}},
+        {"kind": "hostBackup", "owed": false, "device": "rig", "trouble": {"kind": "doubted", "since": 7, "doubt": "a-later-word"}},
+        {"kind": "hostBackup", "owed": true, "device": "rig", "trouble": {"kind": "a-later-trouble", "since": 7}},
         {"kind": "noCopy", "owed": true}, {"kind": "printerOnFire", "owed": true, "printer": "lp0"},
         {"kind": "sync", "owed": true, "devices": ["a", "b"]}, {"kind": "update", "owed": false, "staged": false}]}"#)?
     assert needs_rows(list.rows) == [
         mobile.bridge.NeedsRow { kind: .Unlinked, owed: true, count: 0, subject: .Some("rig"), since: .Some(7.0), detail: .Some("bye") },
+        mobile.bridge.NeedsRow { kind: .BackupNoWorkspace, owed: true, count: 0, subject: .Some("rig"), since: .Some(7.0) },
+        mobile.bridge.NeedsRow { kind: .BackupSmaller, owed: false, count: 0, subject: .Some("rig"), since: .Some(7.0) },
         mobile.bridge.NeedsRow { kind: .Sync, owed: true, count: 0, subject: .Some("a, b") },
         row(.Update, false),
     ]

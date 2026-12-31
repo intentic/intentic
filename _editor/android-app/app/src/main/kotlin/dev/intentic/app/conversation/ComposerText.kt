@@ -81,22 +81,22 @@ object ComposerText {
 
 /**
  * The `/` commands the editor answers itself rather than sending them to the agent (`slashCommands.ts` LOCAL_COMMANDS),
- * in the web's order. [native] says which this app answers; the rest are said to be unavailable here, never sent as
- * words the agent would read as a task.
+ * in the web's order: one a composer does not offer is said to be unavailable there, never sent as words the agent would
+ * read as a task.
  */
-enum class LocalCommand(val word: String, val aliases: List<String> = emptyList(), val hinted: Boolean = false, val native: Boolean = true) {
+enum class LocalCommand(val word: String, val aliases: List<String> = emptyList(), val hinted: Boolean = false) {
     HELP("help"),
-    USAGE("usage", listOf("cost", "stats"), native = false),
-    CONTEXT("context", native = false),
+    USAGE("usage", listOf("cost", "stats")),
+    CONTEXT("context"),
     MODEL("model", hinted = true),
     EFFORT("effort", hinted = true),
     STATUS("status"),
-    TODOS("todos", native = false),
+    TODOS("todos"),
     CLEAR("clear", listOf("new", "reset")),
-    RENAME("rename", hinted = true, native = false),
-    COPY("copy", native = false),
+    RENAME("rename", hinted = true),
+    COPY("copy"),
     STOP("stop"),
-    CONFIG("config", listOf("settings"), native = false);
+    CONFIG("config", listOf("settings"));
 
     fun answers(name: String): Boolean = word == name || name in aliases
 
@@ -107,7 +107,7 @@ enum class LocalCommand(val word: String, val aliases: List<String> = emptyList(
 
         /** Those a typed word could still become, ranked as the web ranks them: the one it names first. */
         fun matching(needle: String): List<LocalCommand> =
-            entries.filter { it.native && (it.word.contains(needle, ignoreCase = true) || it.aliases.any { alias -> alias.contains(needle) }) }
+            entries.filter { it.word.contains(needle, ignoreCase = true) || it.aliases.any { alias -> alias.contains(needle) } }
                 .sortedBy { if (it.answers(needle)) 0 else 1 }
     }
 }

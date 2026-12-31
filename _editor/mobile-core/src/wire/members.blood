@@ -37,7 +37,7 @@ pub struct HomeConversation {
     pub conversation_id: str
     /// Its card, once a first message opened it.
     @jsonx.Json(omit: true) pub agent: Option<AgentSummary> = .None
-    /// What becomes of the work it accepts: the schema's own, which nothing here reads.
+    /// What becomes of the work it accepts: `itself`, it lands as its turn ends; `asks`, it waits for a maintainer.
     pub lands: str
 }
 

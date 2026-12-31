@@ -6,6 +6,7 @@ use super::Client;
 use super::act::{Outgoing, message_for, uuid};
 use super::daemon::Way;
 use crate::bridge::{Outcome, SendOptions};
+use crate::conversation::{Change, Conversation};
 use crate::net::{HttpError, refusal_names};
 use crate::session::SessionError;
 use crate::wire::act::{ChatRoute, MessageReceipt, ModelPick, ROUTE_CHAT, RouteChat, SEND};
@@ -54,6 +55,10 @@ impl Calls {
 
     fn known(&self, id: &str) -> bool {
         self.with(|calls| matches!(calls.get(id), Some(Some(_))))
+    }
+
+    fn pending(&self, id: &str) -> bool {
+        self.with(|calls| matches!(calls.get(id), Some(None)))
     }
 }
 
@@ -162,9 +167,14 @@ impl Client {
         }
     }
 
+    /// Whether message `id` is on its way, and what becomes of it is not known yet.
+    pub(super) fn sending(&self, id: &str) -> bool {
+        self.outbox.calls.pending(id)
+    }
+
     /// Sends what the outbox kept for `sandbox`, where nobody waits for it: the link went live, or a daemon that was
     /// failing answers again.
-    pub(super) async fn flush_outbox(&self, sandbox: &str) {
+    pub(super) async fn flush_outbox(&'static self, sandbox: &str) {
         let door = self.door(outbox_key(sandbox));
         let _turn = door.lock().await;
         self.deliver_waiting(sandbox, None).await;
@@ -177,7 +187,7 @@ impl Client {
 
     /// Sends what the outbox holds, oldest first, stopping at the first that cannot go now. With `until`, stops once that
     /// one's fate is known: those after it have calls of their own. The outbox's door is held.
-    async fn deliver_waiting(&self, sandbox: &str, until: Option<&str>) {
+    async fn deliver_waiting(&'static self, sandbox: &str, until: Option<&str>) {
         // What cannot go for a reason of its own is passed over, and not tried twice.
         let mut passed: HashSet<String> = HashSet::new();
         loop {
@@ -194,6 +204,9 @@ impl Client {
             let fate = self.deliver(sandbox, &outgoing).await;
             match self.decided(sandbox, &outgoing, fate) {
                 Next::Goes => {}
+                Next::Refused(why) => {
+                    self.give_back(sandbox, &outgoing, Some(why)).await;
+                }
                 Next::Passed => {
                     passed.insert(outgoing.message_id);
                 }
@@ -210,32 +223,25 @@ impl Client {
             Fate::Sent => true,
             Fate::Waits => false,
             // A call says it to the person, who has the words in the composer still. With none, only what the sandbox will
-            // never take goes: it would hold up the rest for ever.
+            // never take goes, back to the composer: it would hold up the rest for ever.
             Fate::Refused(error) => called || for_good(error),
         };
         let own = matches!(fate, Fate::Refused(_));
         if gone {
-            self.stored(|store| {
-                let mut outbox: Vec<Outgoing> =
-                    store.get_json(&outbox_key(sandbox))?.unwrap_or_default();
-                outbox.retain(|held| &held.message_id != id);
-                store.put_json(&outbox_key(sandbox), &outbox)
-            });
+            self.outbox_without(sandbox, id);
         }
-        if let Fate::Refused(error) = &fate
-            && gone
-        {
-            if !called {
-                log::warn!("the outbox dropped a message the sandbox refused: {error}");
-            }
-            if let Some(rows) = self.conversation(&outgoing.agent)
-                && let Ok(mut held) = rows.lock()
-                && let Some(change) = held.unsent(id)
-            {
-                self.say_rows(&outgoing.agent, &held, change);
-            }
-        }
+        self.placed(outgoing, |held| match (&fate, gone) {
+            (Fate::Sent, _) => held.went(id),
+            (Fate::Refused(_), true) => held.unsent(id),
+            _ => held.waits(id),
+        });
         let fate = if gone { fate } else { Fate::Waits };
+        if gone
+            && !called
+            && let Fate::Refused(why) = fate
+        {
+            return Next::Refused(why);
+        }
         self.outbox.calls.with(|calls| {
             if let Some(call) = calls.get_mut(id) {
                 *call = Some(fate);
@@ -250,6 +256,9 @@ impl Client {
         }
         // Those behind it wait too, and their calls need not.
         let behind = self.outbox(sandbox);
+        for outgoing in &behind {
+            self.placed(outgoing, |held| held.waits(&outgoing.message_id));
+        }
         self.outbox.calls.with(|calls| {
             for outgoing in &behind {
                 if let Some(call) = calls.get_mut(&outgoing.message_id) {
@@ -258,6 +267,26 @@ impl Client {
             }
         });
         Next::Stops
+    }
+
+    /// The outbox once message `id` waits there no more.
+    pub(super) fn outbox_without(&self, sandbox: &str, id: &str) {
+        self.stored(|store| {
+            let mut outbox: Vec<Outgoing> =
+                store.get_json(&outbox_key(sandbox))?.unwrap_or_default();
+            outbox.retain(|held| held.message_id != id);
+            store.put_json(&outbox_key(sandbox), &outbox)
+        });
+    }
+
+    /// Moves `outgoing`'s row in its open conversation, and says what moved.
+    fn placed(&self, outgoing: &Outgoing, moves: impl FnOnce(&mut Conversation) -> Option<Change>) {
+        if let Some(rows) = self.conversation(&outgoing.agent)
+            && let Ok(mut held) = rows.lock()
+            && let Some(change) = moves(&mut held)
+        {
+            self.say_rows(&outgoing.agent, &held, change);
+        }
     }
 
     async fn deliver(&self, sandbox: &str, outgoing: &Outgoing) -> Fate {
@@ -320,6 +349,8 @@ impl Client {
 /// How the messages behind one go on.
 enum Next {
     Goes,
+    /// The same, and it goes back to the composer: nobody was told that the sandbox would not take it.
+    Refused(SessionError),
     /// It stays, for a reason that is not theirs.
     Passed,
     Stops,

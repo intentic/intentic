@@ -3,7 +3,7 @@
 //! calls that block made, so a turn redraws the way it unfolded. Typed is what the chat view draws; a need, a review's
 //! findings, a page, and a notice's i18n facts stay `Value` until the app draws them natively.
 
-use super::cards::{Card, CardKind};
+use super::cards::{Card, CardKind, Unread};
 use super::lenient::{Millis, open_enum};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,9 @@ pub struct TranscriptRow {
     pub sent_at: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened_at: Option<Millis>,
+    /// When what an agent's row says began to come, where the row had already opened on a thought or a call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_at: Option<Millis>,
     /// A sent message's own id, which an outbox resend reuses so the daemon recognises it rather than delivering twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
@@ -39,6 +42,12 @@ pub struct TranscriptRow {
     /// The agent's checklist as of this row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todos: Option<Vec<TodoItem>>,
+    /// The artifacts these words name, as they were found when the turn ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<NamedArtifact>>,
+    /// What the turn left in the artifacts folder for a person to open, by workspace path: on its closing row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<Vec<String>>,
     /// What the turn cost, on the row its answer ended in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
@@ -85,9 +94,14 @@ pub struct TranscriptRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payment_offer: Option<Card>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_offer: Option<Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_offer: Option<Card>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_ask: Option<Card>,
+    /// A card of a kind this build does not know, so it is drawn plainly rather than as nothing.
+    #[serde(flatten)]
+    pub unread: Unread,
     /// The prompts nobody typed: a condition watch firing, an answered need, another agent's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watch_wake: Option<WatchWake>,
@@ -100,6 +114,9 @@ pub struct TranscriptRow {
     pub child_news: Option<ChildNews>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_job: Option<BackgroundJob>,
+    /// How a background job of this turn was going, read off the prompt it was told in (`job_news.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_news: Option<JobNews>,
     /// Something the agent asked a person for, as raised; its live state is read by its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub need: Option<serde_json::Value>,
@@ -122,8 +139,10 @@ impl TranscriptRow {
             (CardKind::TerminalHelp, &self.terminal_help),
             (CardKind::CapabilityOffer, &self.capability_offer),
             (CardKind::PaymentOffer, &self.payment_offer),
+            (CardKind::CardOffer, &self.card_offer),
             (CardKind::CredentialOffer, &self.credential_offer),
             (CardKind::PageAsk, &self.page_ask),
+            (CardKind::Other, &self.unread.card),
         ]
         .into_iter()
         .find_map(|(kind, card)| card.as_ref().map(|card| (kind, card)))
@@ -137,6 +156,13 @@ open_enum! {
         Assistant = "assistant",
         Notice = "notice",
     }
+}
+
+/// An artifact a message names, and the name it uses for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamedArtifact {
+    pub name: String,
+    pub path: String,
 }
 
 /// One tool call. A delegated subagent's own calls nest under the call that started it.
@@ -203,6 +229,8 @@ open_enum! {
         InProgress = "in_progress",
         Completed = "completed",
         Failed = "failed",
+        /// Cut short by a stop: it never finished.
+        Interrupted = "interrupted",
     }
 }
 
@@ -463,4 +491,23 @@ pub struct BackgroundJob {
     pub label: String,
     pub command: String,
     pub started_at: Millis,
+}
+
+/// How a background job was going, as the sandbox told the agent while its turn ran.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobNews {
+    pub job: String,
+    pub label: String,
+    /// Already worded (`3m`).
+    pub elapsed: String,
+    /// What it printed since the last news.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// New lines before `output` that were left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<u64>,
+    /// The program blocked reading its terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    pub sent: String,
 }

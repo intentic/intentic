@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, StatusBadge, timeAgo, ui } from "@intentic/ui";
+import { Button, Icon, StatusBadge, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
@@ -9,6 +9,7 @@ import OriginMark from "../../../../parts/fleet/OriginMark.vue";
 import { useT } from "@intentic/ui/i18n";
 import MarkedText from "../../../../components/match/MarkedText.vue";
 import type { CardFit } from "../view/boardGrid";
+import { heldLine, heldPayload, heldTitle } from "./heldWakeWords";
 
 // Approvals-queue row drawn on the board, a sibling of an agent card, not one: no conversation exists until Approve is
 // pressed.
@@ -32,40 +33,22 @@ const { entry, dense, fit = `full`, query = ``, matchCase = false } = defineProp
 }>();
 const emit = defineEmits<{ approve: []; reject: [] }>();
 
-// First line of what fired: distinguishes two holds of the same automation (which otherwise share no payload). Under a
-// query found further down, the stretch it was found in.
+// The first line of what fired; under a query found further down, the stretch it was found in.
 const snippet = computed(() => {
     const payload = entry.payload;
     if (payload === undefined) {
         return undefined;
     }
-    return query !== `` && holdsTerm(payload, query, matchCase) ? quoteOf(payload.replace(/\s+/gu, ` `).trim(), query, matchCase) : payload.split("\n", 1)[0];
+    return query !== `` && holdsTerm(payload, query, matchCase) ? quoteOf(payload.replace(/\s+/gu, ` `).trim(), query, matchCase) : heldPayload(entry);
 });
 const slim = computed(() => fit !== `full`);
-const title = computed(() => entry.title ?? entry.automationId);
+const title = computed(() => heldTitle(entry));
 
 // The shared clock rather than a timer of this card's own, armed only while a countdown shows, and quantized to the
 // 5s the label is coarse to: a finer tick would redraw the card for words that had not changed.
 const COARSE_MS = 5_000;
 const now = useNow(() => entry.autoRunAt !== undefined);
 const coarseNow = computed(() => Math.floor(now.value / COARSE_MS) * COARSE_MS);
-// Each unit hands over before the number it would print stops being readable at a glance: a hold parked for three days
-// read "runs itself in 4320m", which is a number to do arithmetic on rather than a wait to feel.
-const autoRunLabel = computed(() => {
-    if (entry.autoRunAt === undefined) {
-        return undefined;
-    }
-    const seconds = Math.max(0, Math.round((entry.autoRunAt - coarseNow.value) / 1000));
-    if (seconds < 120) {
-        return t(`agents.heldWakeCard.runsInSeconds`, { seconds });
-    }
-    if (seconds < 2 * 3_600) {
-        return t(`agents.heldWakeCard.runsInMinutes`, { minutes: Math.round(seconds / 60) });
-    }
-    return seconds < 2 * 86_400
-        ? t(`agents.heldWakeCard.runsInHours`, { hours: Math.round(seconds / 3_600) })
-        : t(`agents.heldWakeCard.runsInDays`, { days: Math.round(seconds / 86_400) });
-});
 </script>
 
 <template>
@@ -120,7 +103,7 @@ const autoRunLabel = computed(() => {
         <div v-if="fit !== `tile`" class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
             <OriginMark :origin="entry.origin" />
             <span class="min-w-0 flex-1 truncate text-2xs text-subtle" :class="slim ? 'basis-full' : ''">
-                {{ autoRunLabel ?? t(`agents.heldWakeCard.waiting`) }} · {{ timeAgo(entry.createdAt) }}
+                {{ heldLine(entry, coarseNow) }}
             </span>
             <!-- Compact action buttons use a 44px touch target on coarse pointers. -->
             <Button

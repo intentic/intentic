@@ -195,8 +195,8 @@ export const toFloating = (sandbox: string, panel: FloatingPanel): string => flo
 export const toTop = (name: TopPageName, params?: Readonly<Record<string, string | undefined>>, query?: LinkQuery): string =>
     topPath(name, params, query);
 
-// The board owns the agents opened from it, as their addresses say by sitting below it, and what one of them needs.
-const pagesBelow = (name: PageName): readonly PageName[] => (name === `agents` ? [`agent`, `agentPage`, `need`] : []);
+// The board owns the agents opened from it, as their addresses say by sitting below it, what one of them needs, and its other cards.
+const pagesBelow = (name: PageName): readonly PageName[] => (name === `agents` ? [`agent`, `agentPage`, `need`, `boardCard`] : []);
 
 /**
  * Whether a page is another's or below it: the same page, or one it owns (an agent of the board), with every value the

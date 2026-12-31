@@ -42,6 +42,11 @@
             "rev": 42
         }
     },
+    "AgentsRemovedSchema": {
+        "an archive emptied": {
+            "removed": ["cnv_landed", "cnv_old"]
+        }
+    },
     "AgentsMovedSchema": {
         "restored": {
             "moved": [
@@ -197,7 +202,8 @@
                     "id": "cnv_a",
                     "snippet": {
                         "text": "…make the upload retry with backoff…",
-                        "speaker": "user"
+                        "speaker": "user",
+                        "messages": 3
                     }
                 },
                 {

@@ -13,9 +13,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.edit
 import dev.intentic.app.R
 import dev.intentic.app.core.SandboxLogo
 import dev.intentic.app.core.WhenAway
@@ -30,8 +32,8 @@ import dev.intentic.app.ui.padForBars
  * account's avatar. The moon (redesign area 3b, the web's `BoardAway.vue`) is "I'm leaving": bare at rest, filled in the
  * accent with a word beside it once pressed, until the owner is back; it shows to whoever may change the setting, once
  * the core has read it. Search turns the bar into the board's filter (`BoardSearch.vue`): titles, ids and what was said
- * in the chats, with the match count and a close; with Everyone / Mine under it while the sandbox is shared
- * (`BoardOwnerScope.vue`).
+ * in the chats, with the match count, whether capitals count (`Aa`) and a close. Under the bar, while the sandbox is
+ * shared, stands whose cards the board shows: Everyone, Mine, or one other person's (`BoardOwnerScope.vue`).
  */
 @SuppressLint("ViewConstructor")
 class BoardHeader(
@@ -39,10 +41,18 @@ class BoardHeader(
     sandboxes: () -> Unit,
     account: () -> Unit,
     moonPressed: (WhenAway) -> Unit,
-    private val changed: (query: String, mine: Boolean) -> Unit,
+    private val changed: (query: String, owner: String?, matchCase: Boolean) -> Unit,
 ) : LinearLayout(ui.context) {
-    private var mine = false
-    private var shared = false
+    private val prefs = context.applicationContext.getSharedPreferences("board", android.content.Context.MODE_PRIVATE)
+
+    /** Whose cards the board shows, by address; null for everybody's. */
+    var owner: String? = null
+        private set
+    private var owners = emptyList<PageOwner>()
+
+    /** Capitals count in what is searched for: one choice, kept on this phone. */
+    var matchCase = prefs.getBoolean(MATCH_CASE, false)
+        private set
     private var sandboxName = ""
     private var sandboxLogo: SandboxLogo? = null
     private var linkWord: LinkWord? = null
@@ -137,6 +147,22 @@ class BoardHeader(
         setPadding(ui.dp(4), 0, ui.dp(4), 0)
         visibility = GONE
     }
+    private val capitals = ui.text(context.getString(R.string.ui_search_bar_aa), Ui.Type.LABEL.weighted(500), R.color.subtle).apply {
+        gravity = Gravity.CENTER
+        minWidth = ui.dp(40)
+        minHeight = ui.dp(48)
+        contentDescription = context.getString(R.string.ui_search_bar_match_case)
+        isClickable = true
+        isFocusable = true
+        accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.toggle(host.isSelected)
+            }
+        }
+        setOnClickListener { matchCase(!matchCase) }
+    }
     private val field = ui.row(
         ImageView(context).apply {
             setImageDrawable(ui.icon(R.drawable.glyph_search, R.color.subtle))
@@ -145,9 +171,10 @@ class BoardHeader(
         },
         input,
         count,
+        capitals,
     ).apply {
         background = ui.surface(R.color.card, radius = 12, stroke = R.color.line)
-        setPadding(ui.dp(12), 0, ui.dp(8), 0)
+        setPadding(ui.dp(12), 0, ui.dp(2), 0)
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
     private val close = ui.iconButton(R.drawable.ic_board_close, context.getString(R.string.ui_action_close)) { closeSearch() }.apply {
@@ -158,19 +185,17 @@ class BoardHeader(
         visibility = GONE
     }
 
-    // Everyone / Mine, one segmented control: the picked half raised out of its tray.
-    private val everyone = segment(R.string.agents_agents_view_everyone) { choose(false) }
-    private val only = segment(R.string.agents_agents_view_mine) { choose(true) }
-    private val scope = LinearLayout(context).apply {
-        gravity = Gravity.START
+    // Everyone, Mine and the others, one segmented control: the picked one raised out of its tray.
+    private val segments = ui.row().apply {
+        contentDescription = context.getString(R.string.agents_agents_view_whose_sessions)
+        background = ui.surface(R.color.button_boring, radius = 999, stroke = R.color.line)
+        setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
+    }
+    private val scope = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        clipToPadding = false
         setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(4))
-        addView(
-            ui.row(everyone, only).apply {
-                contentDescription = context.getString(R.string.agents_agents_view_whose_sessions)
-                background = ui.surface(R.color.button_boring, radius = 999, stroke = R.color.line)
-                setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
-            },
-        )
+        addView(segments)
         visibility = GONE
     }
 
@@ -274,11 +299,34 @@ class BoardHeader(
             input.setSelection(input.text.length)
         }
 
-    /** Everyone / Mine is drawn only while somebody else can hold work here; off it, the board is the reader's. */
-    fun shared(shared: Boolean) {
-        this.shared = shared
-        showScope()
-        if (!shared && mine) choose(false)
+    /** Whose cards may be picked, the reader's own first among [people]; none while nobody else can hold work here, and the board is everybody's. */
+    fun shared(people: List<PageOwner>) {
+        if (people != owners) {
+            owners = people
+            segments.removeAllViews()
+            if (people.isNotEmpty()) {
+                segments.addView(segment(context.getString(R.string.agents_agents_view_everyone), null))
+                for (one in people) segments.addView(segment(one.label, one.email))
+            }
+            scope.visibility = if (people.isEmpty()) GONE else VISIBLE
+            paint()
+        }
+        if (people.isEmpty() && owner != null) choose(null)
+    }
+
+    /** The board of another sandbox, and whose cards of it were last picked. */
+    fun picked(owner: String?) {
+        this.owner = owner
+        paint()
+    }
+
+    /** Whether capitals count, from the field's own press or the empty board's way out of it. */
+    fun matchCase(on: Boolean) {
+        if (on == matchCase) return
+        matchCase = on
+        prefs.edit { putBoolean(MATCH_CASE, on) }
+        paint()
+        say()
     }
 
     /** How many cards the filter kept, while it filters and there is a number to say. */
@@ -293,25 +341,21 @@ class BoardHeader(
         searching = true
         bar.visibility = INVISIBLE
         filter.visibility = VISIBLE
-        showScope()
         input.requestFocus()
         // Once the field is laid out and focused in its window, which a keyboard asked for at once would not find.
         input.post { keyboard(true) }
         say()
     }
 
-    /** Search put away: the filter cleared, Everyone again, the bar back. */
+    /** Search put away: the filter cleared, the bar back. */
     fun closeSearch() {
         if (!searching) return
         searching = false
         keyboard(false)
         input.clearFocus()
         query = ""
-        mine = false
-        paint()
         filter.visibility = GONE
         bar.visibility = VISIBLE
-        showScope()
         say()
     }
 
@@ -320,31 +364,33 @@ class BoardHeader(
         if (up) keys.showSoftInput(input, 0) else keys.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
-    private fun showScope() {
-        val visibility = if (searching && shared) VISIBLE else GONE
-        if (scope.visibility != visibility) scope.visibility = visibility
-    }
-
-    private fun choose(on: Boolean) {
-        if (on == mine) return
-        mine = on
+    private fun choose(next: String?) {
+        if (next == owner) return
+        owner = next
         paint()
         say()
     }
 
-    private fun say() = changed(query, mine)
+    private fun say() = changed(query, owner, matchCase)
 
     private fun paint() {
-        for ((view, on) in listOf(everyone to !mine, only to mine)) {
+        for (index in 0 until segments.childCount) {
+            val view = segments.getChildAt(index) as TextView
+            val on = (view.tag as String?).equals(owner, ignoreCase = true)
             view.setTextColor(ui.color(if (on) R.color.content else R.color.muted))
             view.background = ui.press(if (on) ui.raisedFace(radius = 14f) else null, 14f)
             view.isSelected = on
         }
+        capitals.setTextColor(ui.color(if (matchCase) R.color.accent else R.color.subtle))
+        capitals.background = ui.press(if (matchCase) ui.surface(R.color.primary_tint, radius = 8) else null, 8f, insetX = 4, insetY = 10)
+        capitals.isSelected = matchCase
     }
 
-    private fun segment(label: Int, onClick: () -> Unit): TextView =
-        ui.text(context.getString(label), Ui.Type.LABEL.weighted(500), R.color.muted).apply {
+    private fun segment(label: String, whose: String?): TextView =
+        ui.text(label, Ui.Type.LABEL.weighted(500), R.color.muted).apply {
+            tag = whose
             gravity = Gravity.CENTER
+            maxLines = 1
             minHeight = ui.dp(32)
             minWidth = ui.dp(48)
             setPadding(ui.dp(14), 0, ui.dp(14), 0)
@@ -357,7 +403,7 @@ class BoardHeader(
                     info.toggle(host.isSelected)
                 }
             }
-            setOnClickListener { onClick() }
+            setOnClickListener { choose(whose) }
         }
 
     private fun sized(drawable: Int, size: Int, tint: Int) =
@@ -370,5 +416,6 @@ class BoardHeader(
         const val BAR_HEIGHT = 56
         // The buttons, the logo, the chevron and the bar's own insets beside the name.
         const val NAME_ROOM = 190
+        const val MATCH_CASE = "matchCase"
     }
 }

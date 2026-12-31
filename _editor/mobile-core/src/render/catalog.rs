@@ -76,6 +76,114 @@ pub const CHAT_CHAT_JOB_ROW_UNTRACKED: Word = Word([
     &[&[T("Zadanie w tle · uruchomione "), N("clock")]],
 ]);
 
+/// `chat.chatJobRow.stopping`
+pub const CHAT_CHAT_JOB_ROW_STOPPING: Word = Word([
+    &[&[T("Stopping…")]],
+    &[&[T("Wird gestoppt…")]],
+    &[&[T("Deteniendo…")]],
+    &[&[T("Arrêt en cours…")]],
+    &[&[T("Zatrzymywanie…")]],
+]);
+
+/// `chat.chatJobRow.stoppedByTurn`
+pub const CHAT_CHAT_JOB_ROW_STOPPED_BY_TURN: Word = Word([
+    &[&[T("Stopped when the turn ended, after "), N("elapsed")]],
+    &[&[T("Beim Ende des Durchgangs gestoppt, nach "), N("elapsed")]],
+    &[&[T("Detenido al terminar el turno, tras "), N("elapsed")]],
+    &[&[T("Arrêté à la fin du tour, après "), N("elapsed")]],
+    &[&[T("Zatrzymane po zakończeniu tury, po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.stoppedByYou`
+pub const CHAT_CHAT_JOB_ROW_STOPPED_BY_YOU: Word = Word([
+    &[&[T("Stopped by you after "), N("elapsed")]],
+    &[&[T("Von dir gestoppt nach "), N("elapsed")]],
+    &[&[T("Detenido por ti tras "), N("elapsed")]],
+    &[&[T("Arrêté par toi après "), N("elapsed")]],
+    &[&[T("Zatrzymane przez ciebie po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.stoppedByAgent`
+pub const CHAT_CHAT_JOB_ROW_STOPPED_BY_AGENT: Word = Word([
+    &[&[T("Stopped by the agent after "), N("elapsed")]],
+    &[&[T("Vom Agenten gestoppt nach "), N("elapsed")]],
+    &[&[T("Detenido por el agente tras "), N("elapsed")]],
+    &[&[T("Arrêté par l'agent après "), N("elapsed")]],
+    &[&[T("Zatrzymane przez agenta po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.finished`
+pub const CHAT_CHAT_JOB_ROW_FINISHED: Word = Word([
+    &[&[T("Finished in "), N("elapsed")]],
+    &[&[T("Fertig nach "), N("elapsed")]],
+    &[&[T("Terminó en "), N("elapsed")]],
+    &[&[T("Terminé en "), N("elapsed")]],
+    &[&[T("Gotowe po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.failed`
+pub const CHAT_CHAT_JOB_ROW_FAILED: Word = Word([
+    &[&[T("Failed (exit "), N("code"), T(") after "), N("elapsed")]],
+    &[&[T("Fehlgeschlagen (Exit "), N("code"), T(") nach "), N("elapsed")]],
+    &[&[T("Falló (salida "), N("code"), T(") tras "), N("elapsed")]],
+    &[&[T("Échec (code "), N("code"), T(") après "), N("elapsed")]],
+    &[&[T("Błąd (kod "), N("code"), T(") po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.failedPlain`
+pub const CHAT_CHAT_JOB_ROW_FAILED_PLAIN: Word = Word([
+    &[&[T("Ran into a problem after "), N("elapsed")]],
+    &[&[T("Nach "), N("elapsed"), T(" auf ein Problem gestoßen")]],
+    &[&[T("Tuvo un problema tras "), N("elapsed")]],
+    &[&[T("A rencontré un problème après "), N("elapsed")]],
+    &[&[T("Napotkało problem po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.ended`
+pub const CHAT_CHAT_JOB_ROW_ENDED: Word = Word([
+    &[&[T("Ended after "), N("elapsed")]],
+    &[&[T("Beendet nach "), N("elapsed")]],
+    &[&[T("Se detuvo tras "), N("elapsed")]],
+    &[&[T("Arrêté après "), N("elapsed")]],
+    &[&[T("Zakończone po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.after`
+pub const CHAT_CHAT_JOB_ROW_AFTER: Word = Word([
+    &[&[T("After "), N("elapsed")]],
+    &[&[T("Nach "), N("elapsed")]],
+    &[&[T("Tras "), N("elapsed")]],
+    &[&[T("Après "), N("elapsed")]],
+    &[&[T("Po "), N("elapsed")]],
+]);
+
+/// `chat.chatJobRow.earlierLines`
+pub const CHAT_CHAT_JOB_ROW_EARLIER_LINES: Word = Word([
+    &[&[T("… "), N("count"), T(" earlier line")], &[T("… "), N("count"), T(" earlier lines")]],
+    &[&[T("… "), N("count"), T(" frühere Zeile")], &[T("… "), N("count"), T(" frühere Zeilen")]],
+    &[&[T("… "), N("count"), T(" línea anterior")], &[T("… "), N("count"), T(" líneas anteriores")]],
+    &[&[T("… "), N("count"), T(" ligne précédente")], &[T("… "), N("count"), T(" lignes précédentes")]],
+    &[&[T("… "), N("count"), T(" wcześniejszy wiersz")], &[T("… "), N("count"), T(" wcześniejsze wiersze")], &[T("… "), N("count"), T(" wcześniejszych wierszy")]],
+]);
+
+/// `chat.chatJobRow.nothingPrinted`
+pub const CHAT_CHAT_JOB_ROW_NOTHING_PRINTED: Word = Word([
+    &[&[T("Nothing printed yet")]],
+    &[&[T("Noch keine Ausgabe")]],
+    &[&[T("Todavía no hay salida")]],
+    &[&[T("Aucune sortie pour l'instant")]],
+    &[&[T("Na razie nic nie wypisano")]],
+]);
+
+/// `chat.chatJobRow.waitsForInput`
+pub const CHAT_CHAT_JOB_ROW_WAITS_FOR_INPUT: Word = Word([
+    &[&[T("Waiting for input: "), N("program"), T(" is reading its terminal")]],
+    &[&[T("Wartet auf Eingabe: "), N("program"), T(" liest vom Terminal")]],
+    &[&[T("Espera una entrada: "), N("program"), T(" está leyendo su terminal")]],
+    &[&[T("En attente d'une saisie : "), N("program"), T(" lit son terminal")]],
+    &[&[T("Czeka na dane: "), N("program"), T(" czyta z terminala")]],
+]);
+
 /// `chat.toolPresentation.interrupted`
 pub const CHAT_TOOL_PRESENTATION_INTERRUPTED: Word = Word([
     &[&[T("interrupted")]],
@@ -481,6 +589,141 @@ pub const CHAT_CHAT_MESSAGE_VIEW_PLACED_BY: Word = Word([
     &[&[T("Zlecone przez Ciebie")]],
 ]);
 
+/// `chat.chatMessageView.connect`
+pub const CHAT_CHAT_MESSAGE_VIEW_CONNECT: Word = Word([
+    &[&[T("Connect "), N("name")]],
+    &[&[N("name"), T(" verbinden")]],
+    &[&[T("Conectar "), N("name")]],
+    &[&[T("Connecter "), N("name")]],
+    &[&[T("Podłącz "), N("name")]],
+]);
+
+/// `chat.chatMessageView.notNow`
+pub const CHAT_CHAT_MESSAGE_VIEW_NOT_NOW: Word = Word([
+    &[&[T("Not now")]],
+    &[&[T("Jetzt nicht")]],
+    &[&[T("Ahora no")]],
+    &[&[T("Pas maintenant")]],
+    &[&[T("Nie teraz")]],
+]);
+
+/// `chat.chatMessageView.pay2`
+pub const CHAT_CHAT_MESSAGE_VIEW_PAY2: Word = Word([
+    &[&[T("Pay $"), N("amountUsd")]],
+    &[&[N("amountUsd"), T(" $ zahlen")]],
+    &[&[T("Pagar "), N("amountUsd"), T(" $")]],
+    &[&[T("Payer "), N("amountUsd"), T(" $")]],
+    &[&[T("Zapłać "), N("amountUsd"), T(" $")]],
+]);
+
+/// `chat.chatMessageView.skipFree`
+pub const CHAT_CHAT_MESSAGE_VIEW_SKIP_FREE: Word = Word([
+    &[&[T("Skip: free")]],
+    &[&[T("Überspringen: kostenlos")]],
+    &[&[T("Omitir: gratis")]],
+    &[&[T("Passer : gratuit")]],
+    &[&[T("Pomiń: za darmo")]],
+]);
+
+/// `chat.chatMessageView.release`
+pub const CHAT_CHAT_MESSAGE_VIEW_RELEASE: Word = Word([
+    &[&[T("Release")]],
+    &[&[T("Freigeben")]],
+    &[&[T("Liberar")]],
+    &[&[T("Libérer")]],
+    &[&[T("Zwolnij")]],
+]);
+
+/// `chat.chatMessageView.paymentDidntGoThrough`
+pub const CHAT_CHAT_MESSAGE_VIEW_PAYMENT_DIDNT_GO_THROUGH: Word = Word([
+    &[&[T("The payment didn't go through: nothing was spent.")]],
+    &[&[T("Die Zahlung ging nicht durch: es wurde nichts ausgegeben.")]],
+    &[&[T("El pago no se completó: no se ha gastado nada.")]],
+    &[&[T("Le paiement n'est pas passé : rien n'a été dépensé.")]],
+    &[&[T("Płatność nie przeszła: nic nie zostało wydane.")]],
+]);
+
+/// `chat.chatMessageView.paymentUncertain`
+pub const CHAT_CHAT_MESSAGE_VIEW_PAYMENT_UNCERTAIN: Word = Word([
+    &[&[T("May have gone through: the endpoint never confirmed it.")]],
+    &[&[T("Ist vielleicht durchgegangen: der Endpunkt hat es nie bestätigt.")]],
+    &[&[T("Puede que se haya hecho: el endpoint nunca lo confirmó.")]],
+    &[&[T("Est peut-être passé : l'endpoint ne l'a jamais confirmé.")]],
+    &[&[T("Mogła przejść: endpoint nigdy jej nie potwierdził.")]],
+]);
+
+/// `chat.cardOffer.title`
+pub const CHAT_CARD_OFFER_TITLE: Word = Word([
+    &[&[T("Pay "), N("amount"), T(" by card?")]],
+    &[&[N("amount"), T(" per Karte zahlen?")]],
+    &[&[T("¿Pagar "), N("amount"), T(" con tarjeta?")]],
+    &[&[T("Payer "), N("amount"), T(" par carte ?")]],
+    &[&[T("Zapłacić "), N("amount"), T(" kartą?")]],
+]);
+
+/// `chat.cardOffer.approve`
+pub const CHAT_CARD_OFFER_APPROVE: Word = Word([
+    &[&[T("Approve "), N("amount")]],
+    &[&[N("amount"), T(" genehmigen")]],
+    &[&[T("Aprobar "), N("amount")]],
+    &[&[T("Approuver "), N("amount")]],
+    &[&[T("Zatwierdź "), N("amount")]],
+]);
+
+/// `chat.cardOffer.skip`
+pub const CHAT_CARD_OFFER_SKIP: Word = Word([
+    &[&[T("Don't buy")]],
+    &[&[T("Nicht kaufen")]],
+    &[&[T("No comprar")]],
+    &[&[T("Ne pas acheter")]],
+    &[&[T("Nie kupuj")]],
+]);
+
+/// `chat.cardOffer.issued`
+pub const CHAT_CARD_OFFER_ISSUED: Word = Word([
+    &[&[T("Card •••• "), N("last4"), T(" made")]],
+    &[&[T("Karte •••• "), N("last4"), T(" erstellt")]],
+    &[&[T("Tarjeta •••• "), N("last4"), T(" creada")]],
+    &[&[T("Carte •••• "), N("last4"), T(" créée")]],
+    &[&[T("Utworzono kartę •••• "), N("last4")]],
+]);
+
+/// `chat.cardOffer.issuedBare`
+pub const CHAT_CARD_OFFER_ISSUED_BARE: Word = Word([
+    &[&[T("Card made")]],
+    &[&[T("Karte erstellt")]],
+    &[&[T("Tarjeta creada")]],
+    &[&[T("Carte créée")]],
+    &[&[T("Utworzono kartę")]],
+]);
+
+/// `chat.cardOffer.failed`
+pub const CHAT_CARD_OFFER_FAILED: Word = Word([
+    &[&[T("No card made: "), N("reason")]],
+    &[&[T("Keine Karte erstellt: "), N("reason")]],
+    &[&[T("No se creó ninguna tarjeta: "), N("reason")]],
+    &[&[T("Aucune carte créée : "), N("reason")]],
+    &[&[T("Nie utworzono karty: "), N("reason")]],
+]);
+
+/// `chat.cardOffer.failedBare`
+pub const CHAT_CARD_OFFER_FAILED_BARE: Word = Word([
+    &[&[T("No card made: nothing can be charged.")]],
+    &[&[T("Keine Karte erstellt: Es kann nichts belastet werden.")]],
+    &[&[T("No se creó ninguna tarjeta: no se puede cobrar nada.")]],
+    &[&[T("Aucune carte créée : rien ne peut être débité.")]],
+    &[&[T("Nie utworzono karty: nic nie może zostać obciążone.")]],
+]);
+
+/// `chat.askDock.kind.other`
+pub const CHAT_ASK_DOCK_KIND_OTHER: Word = Word([
+    &[&[T("Needs you")]],
+    &[&[T("Braucht Sie")]],
+    &[&[T("Te necesita")]],
+    &[&[T("Vous attend")]],
+    &[&[T("Potrzebuje Cię")]],
+]);
+
 /// `chat.cardStatus.approved`
 pub const CHAT_CARD_STATUS_APPROVED: Word = Word([
     &[&[T("Approved")]],
@@ -713,6 +956,375 @@ pub const CHAT_CARD_STATUS_LANE_CREDENTIAL: Word = Word([
     &[&[T("El agente pide usar esta credencial.")]],
     &[&[T("L'agent demande à utiliser cet identifiant.")]],
     &[&[T("Agent prosi o użycie tych danych logowania.")]],
+]);
+
+/// `chat.cardStatus.noCard`
+pub const CHAT_CARD_STATUS_NO_CARD: Word = Word([
+    &[&[T("No card")]],
+    &[&[T("Keine Karte")]],
+    &[&[T("Sin tarjeta")]],
+    &[&[T("Pas de carte")]],
+    &[&[T("Brak karty")]],
+]);
+
+/// `chat.cardFacts.endpoint`
+pub const CHAT_CARD_FACTS_ENDPOINT: Word = Word([
+    &[&[T("Endpoint")]],
+    &[&[T("Endpunkt")]],
+    &[&[T("Endpoint")]],
+    &[&[T("Point d’accès")]],
+    &[&[T("Endpoint")]],
+]);
+
+/// `chat.cardFacts.paysTo`
+pub const CHAT_CARD_FACTS_PAYS_TO: Word = Word([
+    &[&[T("Pays to")]],
+    &[&[T("Zahlt an")]],
+    &[&[T("Paga a")]],
+    &[&[T("Paie à")]],
+    &[&[T("Płaci do")]],
+]);
+
+/// `chat.cardFacts.spentToday`
+pub const CHAT_CARD_FACTS_SPENT_TODAY: Word = Word([
+    &[&[T("Spent today")]],
+    &[&[T("Heute ausgegeben")]],
+    &[&[T("Gastado hoy")]],
+    &[&[T("Dépensé aujourd'hui")]],
+    &[&[T("Wydano dziś")]],
+]);
+
+/// `chat.cardFacts.spentOf`
+pub const CHAT_CARD_FACTS_SPENT_OF: Word = Word([
+    &[&[T("$"), N("spent"), T(" of $"), N("cap")]],
+    &[&[N("spent"), T(" $ von "), N("cap"), T(" $")]],
+    &[&[N("spent"), T(" $ de "), N("cap"), T(" $")]],
+    &[&[N("spent"), T(" $ sur "), N("cap"), T(" $")]],
+    &[&[N("spent"), T(" $ z "), N("cap"), T(" $")]],
+]);
+
+/// `chat.cardFacts.approvers`
+pub const CHAT_CARD_FACTS_APPROVERS: Word = Word([
+    &[&[T("Approvers")]],
+    &[&[T("Genehmigende")]],
+    &[&[T("Aprobadores")]],
+    &[&[T("Approbateurs")]],
+    &[&[T("Zatwierdzający")]],
+]);
+
+/// `chat.cardFacts.covers`
+pub const CHAT_CARD_FACTS_COVERS: Word = Word([
+    &[&[T("Covers")]],
+    &[&[T("Deckt ab")]],
+    &[&[T("Cubre")]],
+    &[&[T("Couvre")]],
+    &[&[T("Obejmuje")]],
+]);
+
+/// `chat.cardFacts.coversOneUse`
+pub const CHAT_CARD_FACTS_COVERS_ONE_USE: Word = Word([
+    &[&[T("This one use: the next one asks again")]],
+    &[&[T("Diese eine Nutzung: die nächste fragt wieder")]],
+    &[&[T("Este único uso: el siguiente vuelve a preguntar")]],
+    &[&[T("Cet usage unique : le suivant redemande")]],
+    &[&[T("To jedno użycie: następne pyta znowu")]],
+]);
+
+/// `chat.cardFacts.coversConversation`
+pub const CHAT_CARD_FACTS_COVERS_CONVERSATION: Word = Word([
+    &[&[T("The rest of this conversation")]],
+    &[&[T("Den Rest dieser Unterhaltung")]],
+    &[&[T("El resto de esta conversación")]],
+    &[&[T("Le reste de cette conversation")]],
+    &[&[T("Resztę tej rozmowy")]],
+]);
+
+/// `wallet.purchase.merchant`
+pub const WALLET_PURCHASE_MERCHANT: Word = Word([
+    &[&[T("Merchant")]],
+    &[&[T("Händler")]],
+    &[&[T("Comercio")]],
+    &[&[T("Marchand")]],
+    &[&[T("Sprzedawca")]],
+]);
+
+/// `wallet.purchase.page`
+pub const WALLET_PURCHASE_PAGE: Word = Word([
+    &[&[T("Page")]],
+    &[&[T("Seite")]],
+    &[&[T("Página")]],
+    &[&[T("Page")]],
+    &[&[T("Strona")]],
+]);
+
+/// `wallet.purchase.limit`
+pub const WALLET_PURCHASE_LIMIT: Word = Word([
+    &[&[T("Card limit")]],
+    &[&[T("Kartenlimit")]],
+    &[&[T("Límite de la tarjeta")]],
+    &[&[T("Plafond de la carte")]],
+    &[&[T("Limit karty")]],
+]);
+
+/// `wallet.purchase.limitValue`
+pub const WALLET_PURCHASE_LIMIT_VALUE: Word = Word([
+    &[&[N("limit"), T(", buffer included")]],
+    &[&[N("limit"), T(", inklusive Puffer")]],
+    &[&[N("limit"), T(", margen incluido")]],
+    &[&[N("limit"), T(", marge comprise")]],
+    &[&[N("limit"), T(", z zapasem")]],
+]);
+
+/// `wallet.purchase.card`
+pub const WALLET_PURCHASE_CARD: Word = Word([
+    &[&[T("Card")]],
+    &[&[T("Karte")]],
+    &[&[T("Tarjeta")]],
+    &[&[T("Carte")]],
+    &[&[T("Karta")]],
+]);
+
+/// `wallet.purchase.railIssuing`
+pub const WALLET_PURCHASE_RAIL_ISSUING: Word = Word([
+    &[&[T("Virtual card for this purchase")]],
+    &[&[T("Virtuelle Karte für diesen Kauf")]],
+    &[&[T("Tarjeta virtual para esta compra")]],
+    &[&[T("Carte virtuelle pour cet achat")]],
+    &[&[T("Karta wirtualna na ten zakup")]],
+]);
+
+/// `wallet.purchase.railLink`
+pub const WALLET_PURCHASE_RAIL_LINK: Word = Word([
+    &[&[T("From your Link wallet")]],
+    &[&[T("Aus deiner Link-Wallet")]],
+    &[&[T("De tu monedero Link")]],
+    &[&[T("Depuis votre portefeuille Link")]],
+    &[&[T("Z Twojego portfela Link")]],
+]);
+
+/// `wallet.purchase.linkAsks`
+pub const WALLET_PURCHASE_LINK_ASKS: Word = Word([
+    &[&[T("Link asks you again in its app before the card works.")]],
+    &[&[T("Link fragt dich in seiner App noch einmal, bevor die Karte funktioniert.")]],
+    &[&[T("Link te lo vuelve a preguntar en su app antes de que la tarjeta funcione.")]],
+    &[&[T("Link vous redemande dans son app avant que la carte fonctionne.")]],
+    &[&[T("Link zapyta Cię jeszcze raz w swojej aplikacji, zanim karta zadziała.")]],
+]);
+
+/// `needs.queued.inWsl`
+pub const NEEDS_QUEUED_IN_WSL: Word = Word([
+    &[&[T("In the WSL distro "), N("distro")]],
+    &[&[T("In der WSL-Distribution "), N("distro")]],
+    &[&[T("En la distribución de WSL "), N("distro")]],
+    &[&[T("Dans la distribution WSL "), N("distro")]],
+    &[&[T("W dystrybucji WSL "), N("distro")]],
+]);
+
+/// `needs.queued.inWslDefault`
+pub const NEEDS_QUEUED_IN_WSL_DEFAULT: Word = Word([
+    &[&[T("In WSL's default distro")]],
+    &[&[T("In der Standard-Distribution von WSL")]],
+    &[&[T("En la distribución predeterminada de WSL")]],
+    &[&[T("Dans la distribution WSL par défaut")]],
+    &[&[T("W domyślnej dystrybucji WSL")]],
+]);
+
+/// `needs.queued.inWindows`
+pub const NEEDS_QUEUED_IN_WINDOWS: Word = Word([
+    &[&[T("On the Windows side, outside WSL")]],
+    &[&[T("Auf der Windows-Seite, außerhalb von WSL")]],
+    &[&[T("En el lado de Windows, fuera de WSL")]],
+    &[&[T("Côté Windows, hors de WSL")]],
+    &[&[T("Po stronie Windows, poza WSL")]],
+]);
+
+/// `needs.queued.inNamed`
+pub const NEEDS_QUEUED_IN_NAMED: Word = Word([
+    &[&[T("In "), N("environment")]],
+    &[&[T("In "), N("environment")]],
+    &[&[T("En "), N("environment")]],
+    &[&[T("Dans "), N("environment")]],
+    &[&[T("W "), N("environment")]],
+]);
+
+/// `needs.queued.inFolder`
+pub const NEEDS_QUEUED_IN_FOLDER: Word = Word([
+    &[&[T("In the folder")]],
+    &[&[T("Im Ordner")]],
+    &[&[T("En la carpeta")]],
+    &[&[T("Dans le dossier")]],
+    &[&[T("W folderze")]],
+]);
+
+/// `shared.model`
+pub const SHARED_MODEL: Word = Word([
+    &[&[T("Model")]],
+    &[&[T("Modell")]],
+    &[&[T("Modelo")]],
+    &[&[T("Modèle")]],
+    &[&[T("Model")]],
+]);
+
+/// `chat.chatChildAgentAsk.spawnTitle`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SPAWN_TITLE: Word = Word([
+    &[&[T("Start a subagent?")]],
+    &[&[T("Einen Subagenten starten?")]],
+    &[&[T("¿Iniciar un subagente?")]],
+    &[&[T("Démarrer un sous-agent ?")]],
+    &[&[T("Uruchomić podagenta?")]],
+]);
+
+/// `chat.chatChildAgentAsk.sendTitle`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SEND_TITLE: Word = Word([
+    &[&[T("Message a subagent?")]],
+    &[&[T("Einem Subagenten schreiben?")]],
+    &[&[T("¿Escribir a un subagente?")]],
+    &[&[T("Écrire à un sous-agent ?")]],
+    &[&[T("Napisać do podagenta?")]],
+]);
+
+/// `chat.chatChildAgentAsk.answerTitle`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ANSWER_TITLE: Word = Word([
+    &[&[T("Answer a subagent?")]],
+    &[&[T("Einem Subagenten antworten?")]],
+    &[&[T("¿Responder a un subagente?")]],
+    &[&[T("Répondre à un sous-agent ?")]],
+    &[&[T("Odpowiedzieć podagentowi?")]],
+]);
+
+/// `chat.chatChildAgentAsk.spawn`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SPAWN: Word = Word([
+    &[&[T("Start it")]],
+    &[&[T("Starten")]],
+    &[&[T("Iniciarlo")]],
+    &[&[T("Le démarrer")]],
+    &[&[T("Uruchom")]],
+]);
+
+/// `chat.chatChildAgentAsk.send`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SEND: Word = Word([
+    &[&[T("Send it")]],
+    &[&[T("Senden")]],
+    &[&[T("Enviarlo")]],
+    &[&[T("L'envoyer")]],
+    &[&[T("Wyślij")]],
+]);
+
+/// `chat.chatChildAgentAsk.answer`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ANSWER: Word = Word([
+    &[&[T("Answer it")]],
+    &[&[T("Antworten")]],
+    &[&[T("Responderle")]],
+    &[&[T("Lui répondre")]],
+    &[&[T("Odpowiedz")]],
+]);
+
+/// `chat.chatChildAgentAsk.spawnKind`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SPAWN_KIND: Word = Word([
+    &[&[T("Start a subagent")]],
+    &[&[T("Einen Subagenten starten")]],
+    &[&[T("Iniciar un subagente")]],
+    &[&[T("Démarrer un sous-agent")]],
+    &[&[T("Uruchom podagenta")]],
+]);
+
+/// `chat.chatChildAgentAsk.sendKind`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_SEND_KIND: Word = Word([
+    &[&[T("Message a subagent")]],
+    &[&[T("Einem Subagenten schreiben")]],
+    &[&[T("Escribir a un subagente")]],
+    &[&[T("Écrire à un sous-agent")]],
+    &[&[T("Napisz do podagenta")]],
+]);
+
+/// `chat.chatChildAgentAsk.answerKind`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ANSWER_KIND: Word = Word([
+    &[&[T("Answer a subagent")]],
+    &[&[T("Einem Subagenten antworten")]],
+    &[&[T("Responder a un subagente")]],
+    &[&[T("Répondre à un sous-agent")]],
+    &[&[T("Odpowiedz podagentowi")]],
+]);
+
+/// `chat.chatChildAgentAsk.fast`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_FAST: Word = Word([
+    &[&[T("Fast")]],
+    &[&[T("Schnell")]],
+    &[&[T("Rápido")]],
+    &[&[T("Rapide")]],
+    &[&[T("Szybko")]],
+]);
+
+/// `chat.chatChildAgentAsk.account`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ACCOUNT: Word = Word([
+    &[&[T("Account: "), N("account")]],
+    &[&[T("Konto: "), N("account")]],
+    &[&[T("Cuenta: "), N("account")]],
+    &[&[T("Compte : "), N("account")]],
+    &[&[T("Konto: "), N("account")]],
+]);
+
+/// `chat.chatChildAgentAsk.onHere`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ON_HERE: Word = Word([
+    &[&[T("In this sandbox")]],
+    &[&[T("In dieser Sandbox")]],
+    &[&[T("En este sandbox")]],
+    &[&[T("Dans ce sandbox")]],
+    &[&[T("W tym sandboksie")]],
+]);
+
+/// `chat.chatChildAgentAsk.onRunner`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ON_RUNNER: Word = Word([
+    &[&[T("On "), N("runner")]],
+    &[&[T("Auf "), N("runner")]],
+    &[&[T("En "), N("runner")]],
+    &[&[T("Sur "), N("runner")]],
+    &[&[T("Na "), N("runner")]],
+]);
+
+/// `chat.chatChildAgentAsk.outside`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_OUTSIDE: Word = Word([
+    &[&[T("Asked because outside content came into this turn:")]],
+    &[&[T("Gefragt, weil Inhalt von außen in diesen Zug kam:")]],
+    &[&[T("Se pregunta porque entró contenido de fuera en este turno:")]],
+    &[&[T("Demandé parce que du contenu extérieur est entré dans ce tour :")]],
+    &[&[T("Pytam, bo do tej tury trafiła treść z zewnątrz:")]],
+]);
+
+/// `chat.chatChildAgentAsk.prompt`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_PROMPT: Word = Word([
+    &[&[T("Prompt")]],
+    &[&[T("Prompt")]],
+    &[&[T("Prompt")]],
+    &[&[T("Prompt")]],
+    &[&[T("Prompt")]],
+]);
+
+/// `chat.chatChildAgentAsk.message`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_MESSAGE: Word = Word([
+    &[&[T("Message")]],
+    &[&[T("Nachricht")]],
+    &[&[T("Mensaje")]],
+    &[&[T("Message")]],
+    &[&[T("Wiadomość")]],
+]);
+
+/// `chat.chatChildAgentAsk.answers`
+pub const CHAT_CHAT_CHILD_AGENT_ASK_ANSWERS: Word = Word([
+    &[&[T("Answers")]],
+    &[&[T("Antworten")]],
+    &[&[T("Respuestas")]],
+    &[&[T("Réponses")]],
+    &[&[T("Odpowiedzi")]],
+]);
+
+/// `ui.action.skip`
+pub const UI_ACTION_SKIP: Word = Word([
+    &[&[T("Skip")]],
+    &[&[T("Überspringen")]],
+    &[&[T("Omitir")]],
+    &[&[T("Passer")]],
+    &[&[T("Pomiń")]],
 ]);
 
 /// `shared.connected`
@@ -1498,6 +2110,15 @@ pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_REACH: Word = Word([
     &[&[T("Uruchomiono na "), N("to"), T(": ludzie tej rozmowy nie mogą używać "), N("from"), T(".")]],
 ]);
 
+/// `chat.sandboxNotice.accountMoved.avoided`
+pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_AVOIDED: Word = Word([
+    &[&[T("Ran on "), N("to"), T(": this conversation avoids "), N("from"), T(".")]],
+    &[&[T("Lief auf "), N("to"), T(": diese Unterhaltung meidet "), N("from"), T(".")]],
+    &[&[T("Se ejecutó en "), N("to"), T(": esta conversación evita "), N("from"), T(".")]],
+    &[&[T("Exécuté sur "), N("to"), T(" : cette conversation évite "), N("from"), T(".")]],
+    &[&[T("Uruchomiono na "), N("to"), T(": ta rozmowa omija "), N("from"), T(".")]],
+]);
+
 /// `chat.sandboxNotice.accountMoved.cold`
 pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD: Word = Word([
     &[&[T("Moved from "), N("from"), T(" to "), N("to"), T(": more room, and the cache had expired.")]],
@@ -1505,6 +2126,699 @@ pub const CHAT_SANDBOX_NOTICE_ACCOUNT_MOVED_COLD: Word = Word([
     &[&[T("Se pasó de "), N("from"), T(" a "), N("to"), T(": más margen, y la caché había caducado.")]],
     &[&[T("Passé de "), N("from"), T(" à "), N("to"), T(" : plus de marge, et le cache avait expiré.")]],
     &[&[T("Przeniesiono z "), N("from"), T(" na "), N("to"), T(": więcej miejsca, a pamięć podręczna wygasła.")]],
+]);
+
+/// `chat.sandboxNotice.retrying`
+pub const CHAT_SANDBOX_NOTICE_RETRYING: Word = Word([
+    &[&[N("message"), T(" Retrying: attempt "), N("attempt"), T(" of "), N("of"), T(".")]],
+    &[&[N("message"), T(" Neuer Versuch: "), N("attempt"), T(" von "), N("of"), T(".")]],
+    &[&[N("message"), T(" Reintentando: intento "), N("attempt"), T(" de "), N("of"), T(".")]],
+    &[&[N("message"), T(" Nouvel essai : tentative "), N("attempt"), T(" sur "), N("of"), T(".")]],
+    &[&[N("message"), T(" Ponawia: próba "), N("attempt"), T(" z "), N("of"), T(".")]],
+]);
+
+/// `chat.sandboxNotice.retried`
+pub const CHAT_SANDBOX_NOTICE_RETRIED: Word = Word([
+    &[&[N("message"), T(" Retried "), N("made"), T(" of "), N("of"), T(" times; no more retries.")]],
+    &[&[N("message"), T(" "), N("made"), T(" von "), N("of"), T(" Mal wiederholt; keine weiteren Versuche.")]],
+    &[&[N("message"), T(" Reintentado "), N("made"), T(" de "), N("of"), T(" veces; no habrá más reintentos.")]],
+    &[&[N("message"), T(" Réessayé "), N("made"), T(" fois sur "), N("of"), T(" ; plus de nouvel essai.")]],
+    &[&[N("message"), T(" Ponowiono "), N("made"), T(" z "), N("of"), T(" razy; koniec ponowień.")]],
+]);
+
+/// `chat.sandboxNotice.outageWaiting`
+pub const CHAT_SANDBOX_NOTICE_OUTAGE_WAITING: Word = Word([
+    &[&[N("message"), T(" Not retrying; the turn waits here.")]],
+    &[&[N("message"), T(" Kein neuer Versuch; der Zug wartet hier.")]],
+    &[&[N("message"), T(" Sin reintentos; el turno espera aquí.")]],
+    &[&[N("message"), T(" Pas de nouvel essai ; le tour attend ici.")]],
+    &[&[N("message"), T(" Bez ponowień; tura czeka tutaj.")]],
+]);
+
+/// `chat.sandboxNotice.offlineWaiting`
+pub const CHAT_SANDBOX_NOTICE_OFFLINE_WAITING: Word = Word([
+    &[&[N("message"), T(" Continues by itself once it is back.")]],
+    &[&[N("message"), T(" Geht von selbst weiter, sobald sie wieder da ist.")]],
+    &[&[N("message"), T(" Continúa solo cuando vuelva.")]],
+    &[&[N("message"), T(" Reprise automatique dès son retour.")]],
+    &[&[N("message"), T(" Ruszy sama, gdy wróci połączenie.")]],
+]);
+
+/// `chat.sandboxNotice.renewing`
+pub const CHAT_SANDBOX_NOTICE_RENEWING: Word = Word([
+    &[&[N("message"), T(" Renewing the credential; the turn continues by itself.")]],
+    &[&[N("message"), T(" Anmeldedaten werden erneuert; der Zug läuft von selbst weiter.")]],
+    &[&[N("message"), T(" Renovando la credencial; el turno sigue solo.")]],
+    &[&[N("message"), T(" Renouvellement de l'identifiant ; le tour reprend tout seul.")]],
+    &[&[N("message"), T(" Odnawianie danych logowania; tura ruszy sama.")]],
+]);
+
+/// `chat.sandboxNotice.renewalWithdrawn`
+pub const CHAT_SANDBOX_NOTICE_RENEWAL_WITHDRAWN: Word = Word([
+    &[&[N("message"), T(" The renewal didn't resume the turn: press Continue to pick it up.")]],
+    &[&[N("message"), T(" Die Erneuerung hat den Zug nicht fortgesetzt: Klicken Sie auf Fortsetzen.")]],
+    &[&[N("message"), T(" La renovación no reanudó el turno: pulsa Continuar para retomarlo.")]],
+    &[&[N("message"), T(" Le renouvellement n'a pas repris le tour : appuyez sur Continuer.")]],
+    &[&[N("message"), T(" Odnowienie nie wznowiło tury: naciśnij Kontynuuj, żeby ją podjąć.")]],
+]);
+
+/// `chat.sandboxNotice.reconnect`
+pub const CHAT_SANDBOX_NOTICE_RECONNECT: Word = Word([
+    &[&[N("message"), T(" Reconnect the account to continue.")]],
+    &[&[N("message"), T(" Verbinden Sie das Konto erneut, um fortzufahren.")]],
+    &[&[N("message"), T(" Vuelve a conectar la cuenta para continuar.")]],
+    &[&[N("message"), T(" Reconnectez le compte pour continuer.")]],
+    &[&[N("message"), T(" Połącz konto ponownie, żeby kontynuować.")]],
+]);
+
+/// `chat.sandboxNotice.undelivered`
+pub const CHAT_SANDBOX_NOTICE_UNDELIVERED: Word = Word([
+    &[&[N("message"), T(" Not delivered: held for you to send again.")]],
+    &[&[N("message"), T(" Nicht zugestellt: wartet darauf, dass Sie sie erneut senden.")]],
+    &[&[N("message"), T(" No entregado: guardado para que lo vuelvas a enviar.")]],
+    &[&[N("message"), T(" Non remis : gardé pour que vous le renvoyiez.")]],
+    &[&[N("message"), T(" Nie dostarczono: czeka, aż wyślesz ją ponownie.")]],
+]);
+
+/// `chat.sandboxNotice.undeliveredUnattended`
+pub const CHAT_SANDBOX_NOTICE_UNDELIVERED_UNATTENDED: Word = Word([
+    &[&[N("message"), T(" Nothing ran; this run started on its own.")]],
+    &[&[N("message"), T(" Nichts lief; dieser Lauf startete von selbst.")]],
+    &[&[N("message"), T(" No se ejecutó nada; esta ejecución empezó sola.")]],
+    &[&[N("message"), T(" Rien n'a tourné ; cette exécution a démarré seule.")]],
+    &[&[N("message"), T(" Nic nie ruszyło; ten przebieg zaczął się sam.")]],
+]);
+
+/// `chat.sandboxNotice.stoppedPartway`
+pub const CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY: Word = Word([
+    &[&[N("message"), T(" Stopped partway, changes kept: send a message to go on.")]],
+    &[&[N("message"), T(" Mittendrin angehalten, Änderungen bleiben: Nachricht senden zum Weitermachen.")]],
+    &[&[N("message"), T(" Detenido a medias, cambios conservados: envía un mensaje para seguir.")]],
+    &[&[N("message"), T(" Arrêté en cours, modifications conservées : envoyez un message pour continuer.")]],
+    &[&[N("message"), T(" Zatrzymano w połowie, zmiany zostały: wyślij wiadomość, żeby kontynuować.")]],
+]);
+
+/// `chat.sandboxNotice.stoppedPartwaySwitch`
+pub const CHAT_SANDBOX_NOTICE_STOPPED_PARTWAY_SWITCH: Word = Word([
+    &[&[N("message"), T(" Stopped partway, changes kept: continue on another account or model.")]],
+    &[&[N("message"), T(" Mittendrin angehalten, Änderungen bleiben: auf einem anderen Konto oder Modell fortfahren.")]],
+    &[&[N("message"), T(" Detenido a medias, cambios conservados: continúa en otra cuenta u otro modelo.")]],
+    &[&[N("message"), T(" Arrêté en cours, modifications conservées : continuez sur un autre compte ou un autre modèle.")]],
+    &[&[N("message"), T(" Zatrzymano w połowie, zmiany zostały: kontynuuj na innym koncie lub modelu.")]],
+]);
+
+/// `chat.sandboxNotice.kept`
+pub const CHAT_SANDBOX_NOTICE_KEPT: Word = Word([
+    &[&[N("message"), T(" Nothing ran; the message above is kept to send again.")]],
+    &[&[N("message"), T(" Nichts lief; die Nachricht oben bleibt zum erneuten Senden.")]],
+    &[&[N("message"), T(" No se ejecutó nada; el mensaje de arriba se guarda para reenviarlo.")]],
+    &[&[N("message"), T(" Rien n'a tourné ; le message ci-dessus est gardé pour être renvoyé.")]],
+    &[&[N("message"), T(" Nic nie ruszyło; wiadomość powyżej czeka na ponowne wysłanie.")]],
+]);
+
+/// `chat.sandboxNotice.keptMemory`
+pub const CHAT_SANDBOX_NOTICE_KEPT_MEMORY: Word = Word([
+    &[&[N("message"), T(" Nothing ran; send the message above anyway to start it.")]],
+    &[&[N("message"), T(" Nichts lief; senden Sie die Nachricht oben trotzdem, um zu starten.")]],
+    &[&[N("message"), T(" No se ejecutó nada; envía igualmente el mensaje de arriba para empezar.")]],
+    &[&[N("message"), T(" Rien n'a tourné ; envoyez quand même le message ci-dessus pour démarrer.")]],
+    &[&[N("message"), T(" Nic nie ruszyło; wyślij wiadomość powyżej mimo to, żeby zacząć.")]],
+]);
+
+/// `chat.sandboxNotice.memoryHeld`
+pub const CHAT_SANDBOX_NOTICE_MEMORY_HELD: Word = Word([
+    &[&[N("message"), T(" Message held: send again to start anyway.")]],
+    &[&[N("message"), T(" Nachricht zurückgehalten: erneut senden, um trotzdem zu starten.")]],
+    &[&[N("message"), T(" Mensaje retenido: envíalo de nuevo para empezar igualmente.")]],
+    &[&[N("message"), T(" Message retenu : renvoyez-le pour démarrer quand même.")]],
+    &[&[N("message"), T(" Wiadomość czeka: wyślij ponownie, żeby mimo to zacząć.")]],
+]);
+
+/// `chat.sandboxNotice.agentBusy`
+pub const CHAT_SANDBOX_NOTICE_AGENT_BUSY: Word = Word([
+    &[&[T("This agent is already running a turn, wait for it to finish.")]],
+    &[&[T("Dieser Agent führt bereits einen Zug aus, warten Sie, bis er fertig ist.")]],
+    &[&[T("Este agente ya está ejecutando un turno; espera a que termine.")]],
+    &[&[T("Cet agent exécute déjà un tour, attendez qu'il se termine.")]],
+    &[&[T("Ten agent już wykonuje turę, poczekaj, aż skończy.")]],
+]);
+
+/// `chat.sandboxNotice.memoryLow`
+pub const CHAT_SANDBOX_NOTICE_MEMORY_LOW: Word = Word([
+    &[&[T("Sandbox memory is low.")]],
+    &[&[T("Der Sandbox-Speicher ist knapp.")]],
+    &[&[T("La memoria del sandbox es baja.")]],
+    &[&[T("La mémoire du sandbox est faible.")]],
+    &[&[T("Pamięć sandboxa się kończy.")]],
+]);
+
+/// `chat.sandboxNotice.memoryLowShare`
+pub const CHAT_SANDBOX_NOTICE_MEMORY_LOW_SHARE: Word = Word([
+    &[&[T("Sandbox memory is low ("), N("share"), T(").")]],
+    &[&[T("Der Sandbox-Speicher ist knapp ("), N("share"), T(").")]],
+    &[&[T("La memoria del sandbox es baja ("), N("share"), T(").")]],
+    &[&[T("La mémoire du sandbox est faible ("), N("share"), T(").")]],
+    &[&[T("Pamięć sandboxa się kończy ("), N("share"), T(").")]],
+]);
+
+/// `chat.sandboxNotice.contextTrim`
+pub const CHAT_SANDBOX_NOTICE_CONTEXT_TRIM: Word = Word([
+    &[&[T("Sent thin for the "), N("window"), T(" window")]],
+    &[&[T("Schlank gesendet für das "), N("window"), T("-Fenster")]],
+    &[&[T("Enviado aligerado para la ventana de "), N("window")]],
+    &[&[T("Envoyé allégé pour la fenêtre de "), N("window")]],
+    &[&[T("Wysłano odchudzone dla okna "), N("window")]],
+]);
+
+/// `chat.sandboxNotice.contextTrimOmitted`
+pub const CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_OMITTED: Word = Word([
+    &[&[T("Sent thin for the "), N("window"), T(" window, without "), N("omitted")]],
+    &[&[T("Schlank gesendet für das "), N("window"), T("-Fenster, ohne "), N("omitted")]],
+    &[&[T("Enviado aligerado para la ventana de "), N("window"), T(", sin "), N("omitted")]],
+    &[&[T("Envoyé allégé pour la fenêtre de "), N("window"), T(", sans "), N("omitted")]],
+    &[&[T("Wysłano odchudzone dla okna "), N("window"), T(", bez: "), N("omitted")]],
+]);
+
+/// `chat.sandboxNotice.contextTrimBase`
+pub const CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_BASE: Word = Word([
+    &[&[T("; base prompt shortened")]],
+    &[&[T("; Basis-Prompt gekürzt")]],
+    &[&[T("; prompt base acortado")]],
+    &[&[T(" ; prompt de base raccourci")]],
+    &[&[T("; skrócono podstawowy prompt")]],
+]);
+
+/// `chat.sandboxNotice.contextTrimKept`
+pub const CHAT_SANDBOX_NOTICE_CONTEXT_TRIM_KEPT: Word = Word([
+    &[&[T("; workspace rules kept.")]],
+    &[&[T("; Workspace-Regeln behalten.")]],
+    &[&[T("; reglas del espacio de trabajo conservadas.")]],
+    &[&[T(" ; règles de l'espace de travail conservées.")]],
+    &[&[T("; reguły przestrzeni roboczej zachowane.")]],
+]);
+
+/// `chat.sandboxNotice.harness.lean`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_LEAN: Word = Word([
+    &[&[T("Ran as Lean: short instructions, core tools only")]],
+    &[&[T("Lief als Schlank: kurze Anweisungen, nur Kernwerkzeuge")]],
+    &[&[T("Ejecutado en Ligero: instrucciones cortas, solo herramientas básicas")]],
+    &[&[T("Exécuté en Léger : instructions courtes, outils de base seulement")]],
+    &[&[T("Działało jako Lekki: krótkie instrukcje, tylko podstawowe narzędzia")]],
+]);
+
+/// `chat.sandboxNotice.harness.leanWindow`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_LEAN_WINDOW: Word = Word([
+    &[&[T("Ran as Lean for the "), N("window"), T(" window: short instructions, core tools only")]],
+    &[&[T("Lief als Schlank für das "), N("window"), T("-Fenster: kurze Anweisungen, nur Kernwerkzeuge")]],
+    &[&[T("Ejecutado en Ligero para la ventana de "), N("window"), T(": instrucciones cortas, solo herramientas básicas")]],
+    &[&[T("Exécuté en Léger pour la fenêtre de "), N("window"), T(" : instructions courtes, outils de base seulement")]],
+    &[&[T("Działało jako Lekki dla okna "), N("window"), T(": krótkie instrukcje, tylko podstawowe narzędzia")]],
+]);
+
+/// `chat.sandboxNotice.harness.standard`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_STANDARD: Word = Word([
+    &[&[T("Ran as Standard: shorter instructions")]],
+    &[&[T("Lief als Standard: kürzere Anweisungen")]],
+    &[&[T("Ejecutado en Estándar: instrucciones más cortas")]],
+    &[&[T("Exécuté en Standard : instructions plus courtes")]],
+    &[&[T("Działało jako Standardowy: krótsze instrukcje")]],
+]);
+
+/// `chat.sandboxNotice.harness.standardWindow`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_STANDARD_WINDOW: Word = Word([
+    &[&[T("Ran as Standard for the "), N("window"), T(" window: shorter instructions")]],
+    &[&[T("Lief als Standard für das "), N("window"), T("-Fenster: kürzere Anweisungen")]],
+    &[&[T("Ejecutado en Estándar para la ventana de "), N("window"), T(": instrucciones más cortas")]],
+    &[&[T("Exécuté en Standard pour la fenêtre de "), N("window"), T(" : instructions plus courtes")]],
+    &[&[T("Działało jako Standardowy dla okna "), N("window"), T(": krótsze instrukcje")]],
+]);
+
+/// `chat.sandboxNotice.harness.pieces.orchestration`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_PIECES_ORCHESTRATION: Word = Word([
+    &[&[T("No subagents or plan mode.")]],
+    &[&[T("Keine Subagenten und kein Planmodus.")]],
+    &[&[T("Sin subagentes ni modo plan.")]],
+    &[&[T("Ni sous-agents ni mode plan.")]],
+    &[&[T("Bez podagentów i trybu planowania.")]],
+]);
+
+/// `chat.sandboxNotice.harness.pieces.reach`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_PIECES_REACH: Word = Word([
+    &[&[T("Only the browsers and accounts its role names.")]],
+    &[&[T("Nur die Browser und Konten, die seine Rolle nennt.")]],
+    &[&[T("Solo los navegadores y cuentas que nombra su rol.")]],
+    &[&[T("Seulement les navigateurs et comptes que son rôle nomme.")]],
+    &[&[T("Tylko przeglądarki i konta, które wymienia jego rola.")]],
+]);
+
+/// `chat.sandboxNotice.harness.pieces.tools`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOLS: Word = Word([
+    &[&[T("Tools: files, the shell and questions; the rest through shell commands.")]],
+    &[&[T("Werkzeuge: Dateien, Shell und Rückfragen; der Rest über Shell-Befehle.")]],
+    &[&[T("Herramientas: archivos, la terminal y preguntas; el resto con comandos de terminal.")]],
+    &[&[T("Outils : fichiers, shell et questions ; le reste par des commandes shell.")]],
+    &[&[T("Narzędzia: pliki, powłoka i pytania; reszta przez polecenia powłoki.")]],
+]);
+
+/// `chat.sandboxNotice.harness.pieces.toolSearch`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_PIECES_TOOL_SEARCH: Word = Word([
+    &[&[T("No tool search: every tool is offered up front.")]],
+    &[&[T("Keine Werkzeugsuche: jedes Werkzeug wird von Anfang an angeboten.")]],
+    &[&[T("Sin búsqueda de herramientas: todas se ofrecen desde el principio.")]],
+    &[&[T("Pas de recherche d'outils : tous les outils sont proposés d'emblée.")]],
+    &[&[T("Bez wyszukiwania narzędzi: każde narzędzie jest dostępne od początku.")]],
+]);
+
+/// `chat.sandboxNotice.harness.notSent`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_NOT_SENT: Word = Word([
+    &[&[T("Not sent: "), N("omitted"), T(".")]],
+    &[&[T("Nicht gesendet: "), N("omitted"), T(".")]],
+    &[&[T("No enviado: "), N("omitted"), T(".")]],
+    &[&[T("Non envoyé : "), N("omitted"), T(".")]],
+    &[&[T("Nie wysłano: "), N("omitted"), T(".")]],
+]);
+
+/// `chat.sandboxNotice.harness.base`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_BASE: Word = Word([
+    &[&[T("Base prompt swapped for a short one.")]],
+    &[&[T("Basis-Prompt durch einen kurzen ersetzt.")]],
+    &[&[T("Prompt base cambiado por uno corto.")]],
+    &[&[T("Prompt de base remplacé par un court.")]],
+    &[&[T("Podstawowy prompt zastąpiony krótkim.")]],
+]);
+
+/// `chat.sandboxNotice.harness.kept`
+pub const CHAT_SANDBOX_NOTICE_HARNESS_KEPT: Word = Word([
+    &[&[T("Workspace rules kept.")]],
+    &[&[T("Workspace-Regeln behalten.")]],
+    &[&[T("Reglas del espacio de trabajo conservadas.")]],
+    &[&[T("Règles de l'espace de travail conservées.")]],
+    &[&[T("Reguły przestrzeni roboczej zachowane.")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.took`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK: Word = Word([
+    &[&[T("Took "), N("elapsed")]],
+    &[&[T("Dauerte "), N("elapsed")]],
+    &[&[T("Tardó "), N("elapsed")]],
+    &[&[T("A duré "), N("elapsed")]],
+    &[&[T("Trwało "), N("elapsed")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.tookSplit`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_TOOK_SPLIT: Word = Word([
+    &[&[T("Took "), N("elapsed"), T(": "), N("parts")]],
+    &[&[T("Dauerte "), N("elapsed"), T(": "), N("parts")]],
+    &[&[T("Tardó "), N("elapsed"), T(": "), N("parts")]],
+    &[&[T("A duré "), N("elapsed"), T(" : "), N("parts")]],
+    &[&[T("Trwało "), N("elapsed"), T(": "), N("parts")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.share`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_SHARE: Word = Word([
+    &[&[N("part"), T(" "), N("share"), T("%")]],
+    &[&[N("part"), T(" "), N("share"), T(" %")]],
+    &[&[N("part"), T(" "), N("share"), T(" %")]],
+    &[&[N("part"), T(" "), N("share"), T(" %")]],
+    &[&[N("part"), T(" "), N("share"), T("%")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.model`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MODEL: Word = Word([
+    &[&[T("model")]],
+    &[&[T("Modell")]],
+    &[&[T("modelo")]],
+    &[&[T("modèle")]],
+    &[&[T("model")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.provider`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PROVIDER: Word = Word([
+    &[&[T("provider retries")]],
+    &[&[T("Wiederholungen beim Anbieter")]],
+    &[&[T("reintentos del proveedor")]],
+    &[&[T("nouvelles tentatives du fournisseur")]],
+    &[&[T("ponowienia u dostawcy")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.commands`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_COMMANDS: Word = Word([
+    &[&[T("commands")]],
+    &[&[T("Befehle")]],
+    &[&[T("comandos")]],
+    &[&[T("commandes")]],
+    &[&[T("polecenia")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.memory`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_MEMORY: Word = Word([
+    &[&[T("waiting for memory")]],
+    &[&[T("Warten auf Speicher")]],
+    &[&[T("espera de memoria")]],
+    &[&[T("attente de mémoire")]],
+    &[&[T("czekanie na pamięć")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.delegated`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_DELEGATED: Word = Word([
+    &[&[T("waiting on subagents")]],
+    &[&[T("Warten auf Subagenten")]],
+    &[&[T("espera de subagentes")]],
+    &[&[T("attente des sous-agents")]],
+    &[&[T("czekanie na podagentów")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.person`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_PERSON: Word = Word([
+    &[&[T("waiting on you")]],
+    &[&[T("Warten auf dich")]],
+    &[&[T("espera de tu respuesta")]],
+    &[&[T("attente de ta réponse")]],
+    &[&[T("czekanie na Ciebie")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.tools`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_TOOLS: Word = Word([
+    &[&[T("tools")]],
+    &[&[T("Werkzeuge")]],
+    &[&[T("herramientas")]],
+    &[&[T("outils")]],
+    &[&[T("narzędzia")]],
+]);
+
+/// `chat.sandboxNotice.timeSpent.parts.sandbox`
+pub const CHAT_SANDBOX_NOTICE_TIME_SPENT_PARTS_SANDBOX: Word = Word([
+    &[&[T("sandbox")]],
+    &[&[T("Sandbox")]],
+    &[&[T("sandbox")]],
+    &[&[T("sandbox")]],
+    &[&[T("sandbox")]],
+]);
+
+/// `chat.sandboxNotice.switched.provider`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_PROVIDER: Word = Word([
+    &[&[T("Switched to "), N("provider")]],
+    &[&[T("Zu "), N("provider"), T(" gewechselt")]],
+    &[&[T("Cambiado a "), N("provider")]],
+    &[&[T("Passage à "), N("provider")]],
+    &[&[T("Przełączono na "), N("provider")]],
+]);
+
+/// `chat.sandboxNotice.switched.account`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_ACCOUNT: Word = Word([
+    &[&[T("Switched to the "), N("account"), T(" account")]],
+    &[&[T("Zum Konto "), N("account"), T(" gewechselt")]],
+    &[&[T("Cambiado a la cuenta "), N("account")]],
+    &[&[T("Passage au compte "), N("account")]],
+    &[&[T("Przełączono na konto "), N("account")]],
+]);
+
+/// `chat.sandboxNotice.switched.anotherAccount`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_ACCOUNT: Word = Word([
+    &[&[T("Switched to another "), N("provider"), T(" account")]],
+    &[&[T("Zu einem anderen "), N("provider"), T("-Konto gewechselt")]],
+    &[&[T("Cambiado a otra cuenta de "), N("provider")]],
+    &[&[T("Passage à un autre compte "), N("provider")]],
+    &[&[T("Przełączono na inne konto "), N("provider")]],
+]);
+
+/// `chat.sandboxNotice.switched.loop`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_LOOP: Word = Word([
+    &[&[T("Switched to running through "), N("loop")]],
+    &[&[T("Zur Ausführung über "), N("loop"), T(" gewechselt")]],
+    &[&[T("Ahora se ejecuta a través de "), N("loop")]],
+    &[&[T("Passage à une exécution via "), N("loop")]],
+    &[&[T("Przełączono na działanie przez "), N("loop")]],
+]);
+
+/// `chat.sandboxNotice.switched.anotherLoop`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_LOOP: Word = Word([
+    &[&[T("Switched to another loop")]],
+    &[&[T("Zu einer anderen Schleife gewechselt")]],
+    &[&[T("Cambiado a otro bucle")]],
+    &[&[T("Passage à une autre boucle")]],
+    &[&[T("Przełączono na inną pętlę")]],
+]);
+
+/// `chat.sandboxNotice.switched.model`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_MODEL: Word = Word([
+    &[&[T("Switched to "), N("model")]],
+    &[&[T("Zu "), N("model"), T(" gewechselt")]],
+    &[&[T("Cambiado a "), N("model")]],
+    &[&[T("Passage à "), N("model")]],
+    &[&[T("Przełączono na "), N("model")]],
+]);
+
+/// `chat.sandboxNotice.switched.anotherModel`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_ANOTHER_MODEL: Word = Word([
+    &[&[T("Switched to another model")]],
+    &[&[T("Zu einem anderen Modell gewechselt")]],
+    &[&[T("Cambiado a otro modelo")]],
+    &[&[T("Passage à un autre modèle")]],
+    &[&[T("Przełączono na inny model")]],
+]);
+
+/// `chat.sandboxNotice.switched.fresh`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_FRESH: Word = Word([
+    &[&[T(": fresh session, conversation carried over.")]],
+    &[&[T(": neue Sitzung, Unterhaltung übernommen.")]],
+    &[&[T(": sesión nueva, conversación incluida.")]],
+    &[&[T(" : nouvelle session, conversation reprise.")]],
+    &[&[T(": nowa sesja, rozmowa przeniesiona.")]],
+]);
+
+/// `chat.sandboxNotice.switched.same`
+pub const CHAT_SANDBOX_NOTICE_SWITCHED_SAME: Word = Word([
+    &[&[T(": same session, re-read once.")]],
+    &[&[T(": gleiche Sitzung, einmal neu eingelesen.")]],
+    &[&[T(": misma sesión, releída una vez.")]],
+    &[&[T(" : même session, relue une fois.")]],
+    &[&[T(": ta sama sesja, wczytana raz ponownie.")]],
+]);
+
+/// `chat.failure.trialSpent`
+pub const CHAT_FAILURE_TRIAL_SPENT: Word = Word([
+    &[&[T("The free trial has ended. Connect your own plan to keep going.")]],
+    &[&[T("Die kostenlose Testversion ist beendet. Verbinden Sie Ihren eigenen Tarif, um weiterzumachen.")]],
+    &[&[T("La prueba gratuita ha terminado. Conecta tu propio plan para continuar.")]],
+    &[&[T("L'essai gratuit est terminé. Connectez votre propre forfait pour continuer.")]],
+    &[&[T("Darmowa wersja próbna się skończyła. Podłącz własny plan, żeby kontynuować.")]],
+]);
+
+/// `chat.failure.access`
+pub const CHAT_FAILURE_ACCESS: Word = Word([
+    &[&[T("The provider refused this account: its plan or organization does not allow it.")]],
+    &[&[T("Der Anbieter hat dieses Konto abgelehnt: Sein Tarif oder seine Organisation erlaubt es nicht.")]],
+    &[&[T("El proveedor rechazó esta cuenta: su plan u organización no lo permite.")]],
+    &[&[T("Le fournisseur a refusé ce compte : son forfait ou son organisation ne le permet pas.")]],
+    &[&[T("Dostawca odrzucił to konto: jego plan lub organizacja na to nie pozwala.")]],
+]);
+
+/// `chat.failure.signedOut`
+pub const CHAT_FAILURE_SIGNED_OUT: Word = Word([
+    &[&[T("The provider no longer accepts this account's sign-in.")]],
+    &[&[T("Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.")]],
+    &[&[T("El proveedor ya no acepta el inicio de sesión de esta cuenta.")]],
+    &[&[T("Le fournisseur n'accepte plus la connexion de ce compte.")]],
+    &[&[T("Dostawca nie akceptuje już logowania tego konta.")]],
+]);
+
+/// `chat.failure.key`
+pub const CHAT_FAILURE_KEY: Word = Word([
+    &[&[T("The API key this chat runs on was refused.")]],
+    &[&[T("Der API-Schlüssel dieses Chats wurde abgelehnt.")]],
+    &[&[T("Se rechazó la clave de API con la que funciona este chat.")]],
+    &[&[T("La clé API de ce chat a été refusée.")]],
+    &[&[T("Klucz API, na którym działa ten czat, został odrzucony.")]],
+]);
+
+/// `chat.failure.outage`
+pub const CHAT_FAILURE_OUTAGE: Word = Word([
+    &[&[T("The provider failed to answer.")]],
+    &[&[T("Der Anbieter hat nicht geantwortet.")]],
+    &[&[T("El proveedor no respondió.")]],
+    &[&[T("Le fournisseur n'a pas répondu.")]],
+    &[&[T("Dostawca nie odpowiedział.")]],
+]);
+
+/// `chat.failure.offline`
+pub const CHAT_FAILURE_OFFLINE: Word = Word([
+    &[&[T("The sandbox lost its internet connection.")]],
+    &[&[T("Die Sandbox hat ihre Internetverbindung verloren.")]],
+    &[&[T("El sandbox perdió la conexión a internet.")]],
+    &[&[T("Le sandbox a perdu sa connexion Internet.")]],
+    &[&[T("Sandbox stracił połączenie z internetem.")]],
+]);
+
+/// `chat.failure.model`
+pub const CHAT_FAILURE_MODEL: Word = Word([
+    &[&[T("This model is not available to this account.")]],
+    &[&[T("Dieses Modell ist für dieses Konto nicht verfügbar.")]],
+    &[&[T("Este modelo no está disponible para esta cuenta.")]],
+    &[&[T("Ce modèle n'est pas disponible pour ce compte.")]],
+    &[&[T("Ten model nie jest dostępny dla tego konta.")]],
+]);
+
+/// `chat.failure.settings`
+pub const CHAT_FAILURE_SETTINGS: Word = Word([
+    &[&[T("The model refused the settings this turn sent it.")]],
+    &[&[T("Das Modell hat die Einstellungen abgelehnt, mit denen dieser Zug gesendet wurde.")]],
+    &[&[T("El modelo rechazó los ajustes que le envió este turno.")]],
+    &[&[T("Le modèle a refusé les réglages que ce tour lui a envoyés.")]],
+    &[&[T("Model odrzucił ustawienia, z którymi wysłano tę turę.")]],
+]);
+
+/// `chat.failure.contextFull`
+pub const CHAT_FAILURE_CONTEXT_FULL: Word = Word([
+    &[&[T("The conversation is too long for this model.")]],
+    &[&[T("Die Unterhaltung ist zu lang für dieses Modell.")]],
+    &[&[T("La conversación es demasiado larga para este modelo.")]],
+    &[&[T("La conversation est trop longue pour ce modèle.")]],
+    &[&[T("Rozmowa jest za długa dla tego modelu.")]],
+]);
+
+/// `chat.failure.update`
+pub const CHAT_FAILURE_UPDATE: Word = Word([
+    &[&[T("The installed agent engine is too old for this model.")]],
+    &[&[T("Die installierte Agent-Engine ist zu alt für dieses Modell.")]],
+    &[&[T("El motor de agente instalado es demasiado antiguo para este modelo.")]],
+    &[&[T("Le moteur d'agent installé est trop ancien pour ce modèle.")]],
+    &[&[T("Zainstalowany silnik agenta jest za stary dla tego modelu.")]],
+]);
+
+/// `chat.failure.flagged`
+pub const CHAT_FAILURE_FLAGGED: Word = Word([
+    &[&[T("The model's safeguards flagged this turn.")]],
+    &[&[T("Die Schutzmechanismen des Modells haben diesen Durchgang markiert.")]],
+    &[&[T("Las salvaguardas del modelo marcaron este turno.")]],
+    &[&[T("Les garde-fous du modèle ont signalé ce tour.")]],
+    &[&[T("Zabezpieczenia modelu oznaczyły tę turę.")]],
+]);
+
+/// `chat.failure.limit`
+pub const CHAT_FAILURE_LIMIT: Word = Word([
+    &[&[T("This account's usage limit is reached.")]],
+    &[&[T("Das Nutzungslimit dieses Kontos ist erreicht.")]],
+    &[&[T("Se alcanzó el límite de uso de esta cuenta.")]],
+    &[&[T("La limite d'utilisation de ce compte est atteinte.")]],
+    &[&[T("Limit użycia tego konta został wyczerpany.")]],
+]);
+
+/// `chat.failure.privacy`
+pub const CHAT_FAILURE_PRIVACY: Word = Word([
+    &[&[T("The privacy shield held this turn back before anything was sent.")]],
+    &[&[T("Der Datenschutzschild hat diesen Durchgang zurückgehalten, bevor etwas gesendet wurde.")]],
+    &[&[T("El escudo de privacidad retuvo este turno antes de enviar nada.")]],
+    &[&[T("Le bouclier de confidentialité a retenu ce tour avant tout envoi.")]],
+    &[&[T("Osłona prywatności wstrzymała tę turę, zanim cokolwiek zostało wysłane.")]],
+]);
+
+/// `chat.failure.held`
+pub const CHAT_FAILURE_HELD: Word = Word([
+    &[&[T("The sandbox held this turn back.")]],
+    &[&[T("Die Sandbox hat diesen Durchgang zurückgehalten.")]],
+    &[&[T("El sandbox retuvo este turno.")]],
+    &[&[T("Le sandbox a retenu ce tour.")]],
+    &[&[T("Sandbox wstrzymał tę turę.")]],
+]);
+
+/// `chat.failure.cutShort`
+pub const CHAT_FAILURE_CUT_SHORT: Word = Word([
+    &[&[T("The agent stopped before it finished.")]],
+    &[&[T("Der Agent hat aufgehört, bevor er fertig war.")]],
+    &[&[T("El agente se detuvo antes de terminar.")]],
+    &[&[T("L'agent s'est arrêté avant d'avoir fini.")]],
+    &[&[T("Agent zatrzymał się, zanim skończył.")]],
+]);
+
+/// `chat.failure.command`
+pub const CHAT_FAILURE_COMMAND: Word = Word([
+    &[&[T("The agent read this as a command it does not have.")]],
+    &[&[T("Der Agent hat dies als einen Befehl gelesen, den er nicht hat.")]],
+    &[&[T("El agente leyó esto como un comando que no tiene.")]],
+    &[&[T("L'agent a lu ceci comme une commande qu'il n'a pas.")]],
+    &[&[T("Agent odczytał to jako polecenie, którego nie ma.")]],
+]);
+
+/// `chat.failure.unclassified`
+pub const CHAT_FAILURE_UNCLASSIFIED: Word = Word([
+    &[&[T("The agent stopped on an error this app does not recognize.")]],
+    &[&[T("Der Agent ist bei einem Fehler stehen geblieben, den diese App nicht kennt.")]],
+    &[&[T("El agente se detuvo en un error que esta app no reconoce.")]],
+    &[&[T("L'agent s'est arrêté sur une erreur que cette app ne reconnaît pas.")]],
+    &[&[T("Agent zatrzymał się na błędzie, którego ta aplikacja nie rozpoznaje.")]],
+]);
+
+/// `chat.failure.workspaceBroken`
+pub const CHAT_FAILURE_WORKSPACE_BROKEN: Word = Word([
+    &[&[T("The workspace copy can't be set up; sending again fails the same way.")]],
+    &[&[T("Die Workspace-Kopie lässt sich nicht einrichten; erneutes Senden scheitert genauso.")]],
+    &[&[T("La copia del espacio de trabajo no se puede preparar; reenviar fallará igual.")]],
+    &[&[T("La copie de l'espace de travail ne peut pas être préparée ; renvoyer échouera pareil.")]],
+    &[&[T("Nie da się przygotować kopii przestrzeni roboczej; ponowne wysłanie skończy się tak samo.")]],
+]);
+
+/// `chat.failure.runnerUnfit`
+pub const CHAT_FAILURE_RUNNER_UNFIT: Word = Word([
+    &[&[T("The runner can't take this turn; nothing was sent there.")]],
+    &[&[T("Der Runner kann diesen Durchgang nicht übernehmen; es wurde nichts dorthin gesendet.")]],
+    &[&[T("El runner no puede ejecutar este turno; no se envió nada allí.")]],
+    &[&[T("Le runner ne peut pas exécuter ce tour ; rien n'y a été envoyé.")]],
+    &[&[T("Runner nie może wykonać tej tury; nic tam nie wysłano.")]],
+]);
+
+/// `chat.words.connectAModel`
+pub const CHAT_WORDS_CONNECT_A_MODEL: Word = Word([
+    &[&[T("Connect a model")]],
+    &[&[T("Modell verbinden")]],
+    &[&[T("Conectar un modelo")]],
+    &[&[T("Connecter un modèle")]],
+    &[&[T("Podłącz model")]],
+]);
+
+/// `chat.chatPaneNotices.continueOtherModel`
+pub const CHAT_CHAT_PANE_NOTICES_CONTINUE_OTHER_MODEL: Word = Word([
+    &[&[T("Continue with another model")]],
+    &[&[T("Mit einem anderen Modell fortsetzen")]],
+    &[&[T("Continuar con otro modelo")]],
+    &[&[T("Continuer avec un autre modèle")]],
+    &[&[T("Kontynuuj z innym modelem")]],
+]);
+
+/// `agents.words.sendAgain`
+pub const AGENTS_WORDS_SEND_AGAIN: Word = Word([
+    &[&[T("Send again")]],
+    &[&[T("Erneut senden")]],
+    &[&[T("Enviar de nuevo")]],
+    &[&[T("Renvoyer")]],
+    &[&[T("Wyślij ponownie")]],
+]);
+
+/// `chat.chatHeld.sendAnyway`
+pub const CHAT_CHAT_HELD_SEND_ANYWAY: Word = Word([
+    &[&[T("Send anyway")]],
+    &[&[T("Trotzdem senden")]],
+    &[&[T("Enviar de todos modos")]],
+    &[&[T("Envoyer quand même")]],
+    &[&[T("Wyślij mimo to")]],
+]);
+
+/// `agents.words.stopWatching`
+pub const AGENTS_WORDS_STOP_WATCHING: Word = Word([
+    &[&[T("Stop watching")]],
+    &[&[T("Nicht mehr beobachten")]],
+    &[&[T("Dejar de mirar")]],
+    &[&[T("Ne plus suivre")]],
+    &[&[T("Przestań obserwować")]],
+]);
+
+/// `chat.chatMessageView.watchInstall`
+pub const CHAT_CHAT_MESSAGE_VIEW_WATCH_INSTALL: Word = Word([
+    &[&[T("Watch the install")]],
+    &[&[T("Der Installation zusehen")]],
+    &[&[T("Ver la instalación")]],
+    &[&[T("Suivre l'installation")]],
+    &[&[T("Obejrzyj instalację")]],
 ]);
 
 /// `chat.sandboxNotice.watchWake.met`
@@ -1604,6 +2918,33 @@ pub const CHAT_NOTICE_RECEIPT_EVENTS: Word = Word([
     &[&[N("count"), T(" evento")], &[N("count"), T(" eventos")]],
     &[&[N("count"), T(" événement")], &[N("count"), T(" événements")]],
     &[&[N("count"), T(" zdarzenie")], &[N("count"), T(" zdarzenia")], &[N("count"), T(" zdarzeń")]],
+]);
+
+/// `chat.noticeReceipt.ranAs`
+pub const CHAT_NOTICE_RECEIPT_RAN_AS: Word = Word([
+    &[&[T("Ran as "), N("profile")]],
+    &[&[T("Lief als "), N("profile")]],
+    &[&[T("Ejecutado en "), N("profile")]],
+    &[&[T("Exécuté en "), N("profile")]],
+    &[&[T("Działało jako "), N("profile")]],
+]);
+
+/// `sandbox.harnessProfile.choices.standard`
+pub const SANDBOX_HARNESS_PROFILE_CHOICES_STANDARD: Word = Word([
+    &[&[T("Standard")]],
+    &[&[T("Standard")]],
+    &[&[T("Estándar")]],
+    &[&[T("Standard")]],
+    &[&[T("Standardowy")]],
+]);
+
+/// `sandbox.harnessProfile.choices.lean`
+pub const SANDBOX_HARNESS_PROFILE_CHOICES_LEAN: Word = Word([
+    &[&[T("Lean")]],
+    &[&[T("Schlank")]],
+    &[&[T("Ligero")]],
+    &[&[T("Léger")]],
+    &[&[T("Lekki")]],
 ]);
 
 /// `chat.noticeReceipt.problems`
@@ -2353,6 +3694,24 @@ pub const CHAT_ERRANDS_SENT_BY_SANDBOX_CI: Word = Word([
     &[&[T("Wysłane przez sandbox — z nieudanego uruchomienia CI")]],
 ]);
 
+/// `chat.errands.ciFailedAgain`
+pub const CHAT_ERRANDS_CI_FAILED_AGAIN: Word = Word([
+    &[&[T("Main's CI failed again")]],
+    &[&[T("Mains CI ist erneut fehlgeschlagen")]],
+    &[&[T("El CI de main volvió a fallar")]],
+    &[&[T("La CI de main a de nouveau échoué")]],
+    &[&[T("CI na main znów nie przeszło")]],
+]);
+
+/// `chat.errands.jobsAndMore`
+pub const CHAT_ERRANDS_JOBS_AND_MORE: Word = Word([
+    &[&[N("jobs"), T(" and "), N("count"), T(" more")]],
+    &[&[N("jobs"), T(" und "), N("count"), T(" weitere")]],
+    &[&[N("jobs"), T(" y "), N("count"), T(" más")]],
+    &[&[N("jobs"), T(" et "), N("count"), T(" autres")]],
+    &[&[N("jobs"), T(" i jeszcze "), N("count")]],
+]);
+
 /// `chat.errands.fromSandbox`
 pub const CHAT_ERRANDS_FROM_SANDBOX: Word = Word([
     &[&[T("From the sandbox")]],
@@ -2441,6 +3800,69 @@ pub const CHAT_CHAT_TURN_DELIVERABLES_RTF: Word = Word([
     &[&[T("Documento de texto (RTF)")]],
     &[&[T("Document texte (RTF)")]],
     &[&[T("Dokument tekstowy (RTF)")]],
+]);
+
+/// `chat.chatTurnDeliverables.markdown`
+pub const CHAT_CHAT_TURN_DELIVERABLES_MARKDOWN: Word = Word([
+    &[&[T("Markdown")]],
+    &[&[T("Markdown")]],
+    &[&[T("Markdown")]],
+    &[&[T("Markdown")]],
+    &[&[T("Markdown")]],
+]);
+
+/// `chat.chatTurnDeliverables.table`
+pub const CHAT_CHAT_TURN_DELIVERABLES_TABLE: Word = Word([
+    &[&[T("Table")]],
+    &[&[T("Tabelle")]],
+    &[&[T("Tabla")]],
+    &[&[T("Tableau")]],
+    &[&[T("Tabela")]],
+]);
+
+/// `chat.chatTurnDeliverables.video`
+pub const CHAT_CHAT_TURN_DELIVERABLES_VIDEO: Word = Word([
+    &[&[T("Video")]],
+    &[&[T("Video")]],
+    &[&[T("Vídeo")]],
+    &[&[T("Vidéo")]],
+    &[&[T("Wideo")]],
+]);
+
+/// `chat.chatTurnDeliverables.audio`
+pub const CHAT_CHAT_TURN_DELIVERABLES_AUDIO: Word = Word([
+    &[&[T("Audio")]],
+    &[&[T("Audio")]],
+    &[&[T("Audio")]],
+    &[&[T("Audio")]],
+    &[&[T("Dźwięk")]],
+]);
+
+/// `chat.chatTurnDeliverables.archive`
+pub const CHAT_CHAT_TURN_DELIVERABLES_ARCHIVE: Word = Word([
+    &[&[T("Archive")]],
+    &[&[T("Archiv")]],
+    &[&[T("Archivo comprimido")]],
+    &[&[T("Archive")]],
+    &[&[T("Archiwum")]],
+]);
+
+/// `chat.chatTurnDeliverables.program`
+pub const CHAT_CHAT_TURN_DELIVERABLES_PROGRAM: Word = Word([
+    &[&[T("Program")]],
+    &[&[T("Programm")]],
+    &[&[T("Programa")]],
+    &[&[T("Programme")]],
+    &[&[T("Program")]],
+]);
+
+/// `chat.chatTurnNotes.note`
+pub const CHAT_CHAT_TURN_NOTES_NOTE: Word = Word([
+    &[&[T("Note")]],
+    &[&[T("Notiz")]],
+    &[&[T("Nota")]],
+    &[&[T("Note")]],
+    &[&[T("Notatka")]],
 ]);
 
 /// `chat.chatLeftOpen.yes`

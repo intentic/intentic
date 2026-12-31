@@ -67,6 +67,9 @@ pub enum SandboxAccess {
         conversation: str
         /// Something has been said in it. The first message opens it, under this id.
         opened: bool
+        /// The work it accepts lands by itself, as its person may land here; otherwise it waits on a maintainer. Absent until the
+        /// sandbox has said which since this app reads it.
+        @jsonx.Json(omit: true) lands: Option<bool> = .None
     }
 }
 
@@ -132,6 +135,36 @@ pub struct BarCounts {
     /// The open sandbox runs hands-off, whose words are the web's plain ones for everyone on it (`vocabulary.ts`'s maker
     /// column); git's own until it has said so.
     @jsonx.Json(default: true) pub hands_off: bool
+    /// What agents raised for a person to answer in time (`GET /alerts`), the soonest to run out first, then what did not
+    /// go out and what was missed. Empty below a maintainer.
+    @jsonx.Json(default: true) pub alerts: Vec<AlertRow> = []
+}
+
+/// An alert an agent raised, as the app's banner says it; the web's own card answers it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AlertRow {
+    pub id: str
+    pub stands: AlertStands
+    /// Who wrote the words it is about, else its title.
+    pub title: str
+    /// Those words; for one that did not go out, what came of it.
+    pub says: Option<str> = .None
+    /// The conversation that raised it.
+    pub agent: Option<str> = .None
+    /// When it was raised and when its time runs out, epoch milliseconds on the phone's clock.
+    pub raised_at: f64
+    pub expires_at: f64
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum AlertStands {
+    /// Waits for an answer.
+    Open
+    /// Answered, and the answer did not go out.
+    Failed
+    /// Its time ran out and this reader has not been shown that yet.
+    Missed
 }
 
 /// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
@@ -160,7 +193,7 @@ pub struct NeedsRow {
     pub count: u32
     /// What the sentence names: a computer, the computers whose sync stopped (joined), a repository not backed up.
     pub subject: Option<str> = .None
-    /// Since when a computer is gone, or its CI disk not kept, epoch milliseconds.
+    /// Since when a computer is gone, its CI disk not kept or a backup of it is not right, epoch milliseconds.
     pub since: Option<f64> = .None
     /// The free bytes of the disk the row is about.
     pub bytes: Option<f64> = .None
@@ -191,6 +224,24 @@ pub enum NeedsKind {
     CiDiskShort
     /// A computer's CI runners are held down for its full disk.
     CiDiskHeld
+    /// A part of this sandbox's backups on a computer did not read back.
+    BackupDamaged
+    /// The copy of this sandbox outside its computer did not read back.
+    BackupDamagedOutside
+    /// A sample of the newest backup did not restore when tried.
+    BackupUntrusted
+    /// The newest backup has no workspace in it.
+    BackupNoWorkspace
+    /// The newest backup is missing files it could not read.
+    BackupPartial
+    /// The newest backup is far smaller than the one before it.
+    BackupSmaller
+    /// The newest backup is over a week old.
+    BackupOld
+    /// The newest copy outside the computer is over a week old, or none ever arrived.
+    BackupOutsideOld
+    /// Nobody has said where a copy outside the computer goes.
+    BackupOutsideNone
     /// A repository's work did not reach its remote.
     Backup
     /// Nothing here can run a turn: no AI account is connected.

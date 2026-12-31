@@ -21,6 +21,8 @@
             "outputTokens": 3311,
             "contextTokens": 81234,
             "contextWindow": 200000,
+            "freshPays": "cold",
+            "promptCache": { "at": 1764850000000, "ttlMs": 300000, "left": true },
             "activity": { "tool": "Edit", "target": "src/invoices/repository.ts", "todo": "Filter deleted rows" },
             "checklist": { "done": 2, "total": 5 },
             "startedAt": 1760870400000,

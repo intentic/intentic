@@ -20,6 +20,7 @@ import dev.intentic.app.R
 import dev.intentic.app.shell.Spot
 import dev.intentic.app.shell.pastFirst
 import dev.intentic.app.shell.placeName
+import dev.intentic.app.shell.Overhead
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.fitKeyboard
@@ -76,7 +77,7 @@ class WebActivity : ComponentActivity(), WebScreen {
         ui.ground(this)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
-            addView(ui.column(bar(), holder))
+            addView(Overhead(this@WebActivity, ui).apply { show(ui.column(bar(), holder)) })
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = stepBack()
@@ -197,6 +198,9 @@ class WebActivity : ComponentActivity(), WebScreen {
 
         /** Shows the web's [path] (a route of the editor, `?sandbox=` choosing the sandbox) under [title], the word pressed for it; without one, under the page's own name. */
         fun open(context: Context, path: String, title: String = "") = context.startActivity(intent(context, path, title))
+
+        /** The page of a [sandbox] that does not answer, where the platform's message about one leads too: the web says there what is wrong and offers what mends it. */
+        fun openSilent(context: Context, sandbox: String) = open(context, onSandbox("/sandbox", sandbox), context.getString(R.string.sandbox_access_profiles_sandbox))
 
         fun intent(context: Context, path: String, title: String = ""): Intent =
             Intent(context, WebActivity::class.java).putExtra(PATH, path).putExtra(TITLE, title)

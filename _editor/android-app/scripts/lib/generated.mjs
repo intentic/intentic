@@ -3,9 +3,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 
-/** `files` maps an absolute path to its whole text. Returns the exit code. */
+/** `files` maps an absolute path to its whole text, or its bytes. Returns the exit code. */
 export const emit = (files, { check, command, root }) => {
-    const stale = [...files].filter(([path, text]) => !existsSync(path) || readFileSync(path, `utf8`) !== text);
+    const stale = [...files].filter(([path, text]) => !existsSync(path) || !readFileSync(path).equals(Buffer.from(text)));
     if (check) {
         for (const [path] of stale) {
             console.error(`${relative(root, path)} is stale: run ${command}`);

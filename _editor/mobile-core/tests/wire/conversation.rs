@@ -1,8 +1,8 @@
 //! Phases 2 and 3 on the daemon: reading a conversation (its rows, the attach stream, history pages) and acting in it.
 
-use crate::contract::{Samples, assert_daemon_route};
+use crate::contract::{Samples, assert_daemon_route, lock};
 use intentic_mobile::wire::act::{
-    self, Accepted, MessageReceipt, Reply, SendMessage, Steer, StopResult, StopTurn,
+    self, Accepted, MessageReceipt, Reply, SendMessage, StopResult, StopTurn,
 };
 use intentic_mobile::wire::attach::{
     self, AgentTranscript, AttachFrame, AttachTurn, ToolChildren, TranscriptPatch, TurnFact,
@@ -97,8 +97,14 @@ fn acting() {
             .any(|(_, receipt)| receipt.duplicate.is_some())
     );
     samples.checked::<act::QueueResume>("QueueResumeSchema");
+    samples.checked::<act::PickServing>("PickServingSchema");
+    samples.checked::<act::ServingPicked>("ServingPickedSchema");
     samples.checked::<act::QueueResumed>("QueueResumedSchema");
-    samples.checked::<Steer>("SteerSchema");
+    samples.checked::<act::QueueRemove>("QueuedMessageRefSchema");
+    samples.checked::<act::QueueTakenBack>("QueueTakenBackSchema");
+    samples.checked::<act::QueueSchedule>("QueueScheduleSchema");
+    samples.checked::<act::QueueContinue>("QueueContinueSchema");
+    samples.checked::<act::NextMessage>("NextMessageStartSchema");
     let replies = samples.checked::<Reply>("AgentReplySchema");
     assert_eq!(replies.len(), 14);
     // The owner's approval on the platform rides the yes; a yes without one is the same reply as before it.
@@ -140,7 +146,11 @@ fn acting() {
     for route in [
         act::SEND,
         act::QUEUE_RESUME,
-        act::STEER,
+        act::QUEUE_REMOVE,
+        act::QUEUE_SCHEDULE,
+        act::QUEUE_CONTINUE,
+        act::PICK,
+        act::NEXT_MESSAGE,
         act::REPLY,
         act::STOP,
         act::ROUTE_CHAT,
@@ -148,6 +158,49 @@ fn acting() {
     ] {
         assert_daemon_route(route);
     }
+}
+
+/// A card the contract gives a row is one the app draws and answers by its kind; whatever the contract adds next is a card too, kept
+/// under its own name, and a field that holds none is left unread.
+#[test]
+fn every_card_of_a_row_is_one_the_app_knows_or_at_least_a_card() {
+    let row = |field: &str, value: serde_json::Value| -> TranscriptRow {
+        serde_json::from_value(serde_json::json!({"role": "assistant", "text": "", field: value}))
+            .unwrap()
+    };
+    let asked =
+        serde_json::json!({"requestId": "r", "status": "pending", "offer": {"name": "Notion"}});
+    let fields = lock()["TranscriptRowSchema"]["properties"]
+        .as_object()
+        .unwrap();
+    let cards = fields.iter().filter(|(_, schema)| {
+        ["requestId", "status"]
+            .iter()
+            .all(|field| schema["properties"].get(field).is_some())
+    });
+    let mut known = 0;
+    for (field, _) in cards {
+        known += 1;
+        let kind = row(field, asked.clone()).card().map(|(kind, _)| kind);
+        assert!(
+            kind.is_some_and(|kind| kind != CardKind::Other),
+            "{field}: {kind:?}"
+        );
+    }
+    assert!(known >= 10, "{known}");
+    let gift = row("giftOffer", asked);
+    assert_eq!(
+        gift.card()
+            .map(|(kind, card)| (kind, card.request_id.as_str())),
+        Some((CardKind::Other, "r"))
+    );
+    assert_eq!(
+        serde_json::to_value(&gift).unwrap()["giftOffer"]["offer"]["name"],
+        "Notion"
+    );
+    let plain = row("mood", serde_json::json!({"status": "fine"}));
+    assert!(plain.card().is_none());
+    assert_eq!(plain, row("mood", serde_json::json!("other")));
 }
 
 /// Area 3: what the composer reads beside the send (the pickers' own reads are tested in composer.rs).

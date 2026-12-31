@@ -33,6 +33,8 @@ pub struct Held {
     /// Whether the conversation they are for was ever started: one that was and is off the board is archived, and its words wait there
     /// with it. Absent until the board or the archive said.
     @jsonx.Json(omit: true) pub started: Option<bool> = .None
+    /// Why the sandbox would not take a message that came back into them, until they are changed here.
+    @jsonx.Json(omit: true) pub refused: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq)
@@ -47,6 +49,8 @@ pub struct Synced {
 pub struct Filled {
     pub agent: Option<str>
     pub words: mobile.bridge.DraftWords
+    /// Why they came back.
+    pub refused: Option<str> = .None
 }
 
 priv fn agreed_on(theirs: mobile.wire.ComposerDraft) -> Option<Synced> {
@@ -114,7 +118,7 @@ priv fn Held.unchanged(h: Held) -> bool {
 priv fn Held.met(mine: Held, theirs: mobile.wire.ComposerDraft) -> Held {
     if mine.tried.contains(theirs.words.text) && !same(mine.words, theirs.words) {
         // A write of this phone's own whose answer never came: this copy went on from it.
-        return Held { words: mine.words.clone(), since: mine.since, synced: agreed_on(theirs), pending: true, started: mine.started }
+        return Held { words: mine.words.clone(), since: mine.since, synced: agreed_on(theirs), pending: true, started: mine.started, refused: mine.refused.clone() }
     }
     // Nothing of its own to keep: no edit here since, or a clear that newer words outlive.
     if same(mine.words, theirs.words) || mine.unchanged() || !holds(mine.words) { return mine.replaced(theirs) }
@@ -124,7 +128,7 @@ priv fn Held.met(mine: Held, theirs: mobile.wire.ComposerDraft) -> Held {
     if mine.words.serves is .Some(_) { words.serves = mine.words.serves.clone() }
     if mine.words.fork_of is .Some(_) { words.fork_of = mine.words.fork_of.clone() }
     if mine.words.fresh_of is .Some(_) { words.fresh_of = mine.words.fresh_of.clone() }
-    Held { words, since: mine.since, synced: agreed_on(theirs), pending: true, started: mine.started }
+    Held { words, since: mine.since, synced: agreed_on(theirs), pending: true, started: mine.started, refused: mine.refused.clone() }
 }
 
 /// The words of `agent`'s composer, or of the New agent box without one.
@@ -132,6 +136,9 @@ pub fn Kept.words(k: Kept, agent: Option<str>) -> Option<mobile.bridge.DraftWord
     let .Some(held) = k.of(agent) else { return .None }
     .Some(in_box(held.words))
 }
+
+/// Why the words of that composer came back, until they are changed.
+pub fn Kept.refused(k: Kept, agent: Option<str>) -> Option<str> { if k.of(agent) is .Some(held) { held.refused.clone() } else { .None } }
 
 fn Kept.of(k: Kept, agent: Option<str>) -> Option<Held> {
     if agent is .Some(id) { return k.drafts.get_cloned(id) }
@@ -142,7 +149,7 @@ fn Kept.of(k: Kept, agent: Option<str>) -> Option<Held> {
 pub fn Kept.boxes(k: Kept) -> Vec<Filled> {
     let all: Vec<Filled> = []
     for (id, held) in k.drafts.entries_cloned() {
-        all.push(Filled { agent: if k.new == .Some(id.clone()) { .None } else { .Some(id.clone()) }, words: in_box(held.words) })
+        all.push(Filled { agent: if k.new == .Some(id.clone()) { .None } else { .Some(id.clone()) }, words: in_box(held.words), refused: held.refused.clone() })
     }
     all
 }
@@ -186,9 +193,26 @@ pub fn Kept.edit(mut k: Kept, agent: Option<str>, was: mobile.bridge.DraftWords,
         held.words.text = after.text.clone()
         held.words.attachments = after.attachments.clone()
         held.pending = true
+        // An edit made before the box was told of the words that came back is no answer to why they did.
+        if was == before { held.refused = .None }
         k.put(id, held)
     }
     after
+}
+
+/// `back`, a message of `id`'s that did not go, comes back ahead of what its composer holds. `refused`: why the sandbox would not take it.
+/// `fresh`: it was to open the conversation.
+pub fn Kept.come_back(mut k: Kept, id: str, back: mobile.bridge.DraftWords, refused: Option<str>, fresh: bool, at: mobile.wire.Millis) {
+    let held = k.drafts.get_cloned(id) ?? std.Default.default<Held>()
+    if !holds(held.words) { held.since = at }
+    held.words.text = joined_text(back.text, held.words.text)
+    let files = back.attachments.clone()
+    for file in held.words.attachments { if !files.contains(file) { files.push(file.clone()) } }
+    held.words.attachments = files
+    held.pending = true
+    if refused is .Some(_) { held.refused = refused.clone() }
+    if fresh { held.started = .Some(false) }
+    k.put(id, held)
 }
 
 /// The sandbox's own list of the drafts.
@@ -224,7 +248,7 @@ priv fn Kept.gone(mut k: Kept, id: str) needs { awslc.Native } {
         to = other.clone()
         k.new = .Some(other.clone())
     }
-    k.put(to, Held { words: mine.words.clone(), since: mine.since, pending: true, started: mine.started })
+    k.put(to, Held { words: mine.words.clone(), since: mine.since, pending: true, started: mine.started, refused: mine.refused.clone() })
 }
 
 /// The sandbox's answer to a write or a clear of `sent`, this copy as it was when the call left.
@@ -234,7 +258,7 @@ pub fn Kept.answered(mut k: Kept, id: str, sent: Held, answer: mobile.wire.Draft
         if answer.draft is .Some(theirs) { k.put(id, mine.met(theirs)) } else { k.gone(id) }
         return
     }
-    let next = Held { words: mine.words.clone(), since: mine.since, pending: !same(mine.words, sent.words), started: mine.started }
+    let next = Held { words: mine.words.clone(), since: mine.since, pending: !same(mine.words, sent.words), started: mine.started, refused: mine.refused.clone() }
     if answer.draft is .Some(theirs) {
         next.since = theirs.since
         next.synced = agreed_on(theirs)

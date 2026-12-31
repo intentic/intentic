@@ -72,6 +72,18 @@ fn platform_calls() {
         long.text.encode_utf16().count(),
         MESSAGE_REPORT_TEXT_MAX - 1
     );
+    // What a sign-in opens is the account's own preference: the sandbox this person used last.
+    let kept = samples.checked::<Preferences>("me.preferences:output");
+    assert_eq!(
+        kept[0]
+            .1
+            .values
+            .get("ui-recent-sandboxes")
+            .map(String::as_str),
+        Some("sbx_2.sbx_1")
+    );
+    samples.checked::<Preferences>("me.setPreferences:input");
+    samples.checked::<Preferences>("me.setPreferences:output");
     let refusals = samples.decoded::<RpcError>("RpcError");
     // The refusal that signs the app out names its case, which a page in front of the api never does.
     assert!(refusals.iter().any(|(_, refusal)| refusal.status == 401
@@ -90,6 +102,8 @@ fn platform_calls() {
         ("me.get", platform::ME),
         ("me.signInOptions", platform::SIGN_IN_OPTIONS),
         ("me.reportMessage", platform::MESSAGE_REPORT),
+        ("me.preferences", platform::PREFERENCES),
+        ("me.setPreferences", platform::SET_PREFERENCES),
         ("sandbox.list", platform::SANDBOX_LIST),
         ("sandbox.identityAssertion", platform::IDENTITY_ASSERTION),
         ("sandbox.ownerTicket", platform::OWNER_TICKET),

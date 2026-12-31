@@ -36,6 +36,8 @@ fn giving(answers: &[(&str, &str)]) -> Request {
                 secret: Some(value.to_string()),
             })
             .collect(),
+        note: None,
+        attachments: Vec::new(),
         options: SendOptions::default(),
     }
 }

@@ -48,6 +48,10 @@
           }
         }
       },
+      "chat": {
+        "situation": "stopped",
+        "offers": [{ "kind": "continue", "id": "run_9f2c" }]
+      },
       "jobs": [
         {
           "id": "job_1",
