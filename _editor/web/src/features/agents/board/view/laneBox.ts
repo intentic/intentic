@@ -92,12 +92,18 @@ const barRoom = (bar: number, side: number): BarRoom => {
     const reach = Math.min(BLEED_PX + bar, Math.max(side, bar));
     return { reach, pad: reach - bar };
 };
+// The gap the lanes are drawn with, in pixels: what their columns leave of the grid between its sides. Not `column-gap`, which
+// answers with the share of the board it is given as (boardGrid.ts `LANE_GAP`).
+const gutterOf = (lanes: HTMLElement, style: CSSStyleDeclaration, sides: number): number => {
+    const columns = style.gridTemplateColumns.split(` `).map((width) => Number.parseFloat(width));
+    return columns.length < 2 ? 0 : (lanes.clientWidth - sides - columns.reduce((sum, width) => sum + width, 0)) / (columns.length - 1);
+};
 export const roomIn = (port: HTMLElement, lanes: HTMLElement): LaneRoom => {
     const style = getComputedStyle(lanes);
     const top = Number.parseFloat(style.paddingTop) || 0;
     const foot = Number.parseFloat(style.paddingBottom) || 0;
     const side = Number.parseFloat(style.paddingRight) || 0;
-    const gap = Number.parseFloat(style.columnGap) || 0;
+    const gap = gutterOf(lanes, style, side + (Number.parseFloat(style.paddingLeft) || 0));
     const bar = Math.max(0, ...[...lanes.querySelectorAll<HTMLElement>(`[data-lane-box]`)].map((box) => box.offsetWidth - box.clientWidth));
     return { top, height: Math.max(0, port.clientHeight - top - foot), foot, edge: barRoom(bar, side), inner: barRoom(bar, gap - BLEED_PX) };
 };

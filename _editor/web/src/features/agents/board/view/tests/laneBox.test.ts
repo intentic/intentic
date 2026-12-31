@@ -19,8 +19,11 @@ it(`reads the scrollbar's width off a lane that scrolls, not off the board`, () 
         return el;
     };
     const lanes = document.createElement(`div`);
-    lanes.style.paddingRight = `26px`;
-    lanes.style.columnGap = `40px`;
+    lanes.style.padding = `0 26px`;
+    // The gap is a share of the board, which is all `column-gap` says of it: 40px here, by the columns drawn.
+    lanes.style.columnGap = `3.1%`;
+    lanes.style.gridTemplateColumns = `400px 400px`;
+    Object.defineProperty(lanes, `clientWidth`, { value: 892 });
     // One lane cut to its corner, which draws no bar, beside one that scrolls.
     for (const box of [sized(400, 400), sized(428, 418)]) {
         box.setAttribute(`data-lane-box`, ``);

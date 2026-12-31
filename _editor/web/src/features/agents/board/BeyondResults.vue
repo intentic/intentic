@@ -256,8 +256,8 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
         <div
             v-if="open"
             ref="list"
-            class="flex flex-col border-t border-line px-2 pb-2"
-            :class="[narrow ? '' : 'lg:px-3', flow ? 'flex-auto scroll-mt-11 bg-card' : 'min-h-0 overflow-auto']"
+            class="flex flex-col border-t border-line pb-2"
+            :class="[narrow ? 'px-2' : 'px-3', flow ? 'flex-auto scroll-mt-11 bg-card' : 'min-h-0 overflow-auto']"
         >
             <template v-for="{ apart, days } in sections" :key="String(apart)">
                 <p v-if="apart" :class="APART" data-apart>

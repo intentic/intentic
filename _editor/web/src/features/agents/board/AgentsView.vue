@@ -87,7 +87,7 @@ import { sameTaskModels } from "./session/sameTask";
 import { sessionMark } from "../../../models/agent-status/ownership";
 import { isSealed } from "../../../models/agent-status/sealView";
 import { cardKey } from "../../../models/fleet/board/childFold";
-import { barPin, boardInset, boardSides, GRID_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, PAGE_GUTTER, useBoardGrid } from "./view/boardGrid";
+import { barPin, boardInset, boardSides, LANE_GLYPH, LANE_HEAD, LANE_INSET, LANE_SIDES, PAGE_GUTTER, useBoardGrid } from "./view/boardGrid";
 import { BOARD_COVER, useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
@@ -323,7 +323,7 @@ const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, hea
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
 // A stacked board off a phone scrolls as one page, whose scrollbar takes a gutter; lanes in columns each scroll in their own box.
 const gutter = computed(() => narrow.value && !mobile.value);
-const sides = computed(() => boardSides(fit.value, gutter.value));
+const sides = computed(() => (narrow.value ? boardSides(fit.value, gutter.value) : LANE_SIDES));
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // A RAISED CARD MEANS THE READER IS ASKED FOR SOMETHING, so only Attention's are. What runs and what is done lies on one sheet a
@@ -470,7 +470,7 @@ onMounted(() => markHinted(`board`, `visited`));
                 mobile ? 'view-header-wrap flex flex-wrap gap-y-1 py-1' : 'overflow-hidden',
                 gutter ? PAGE_GUTTER : '',
                 !mobile && narrow ? 'flex' : '',
-                !mobile && !narrow ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6' : '',
+                !mobile && !narrow ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : '',
             ]"
         >
             <div v-show="!searchRow" class="col-start-1 flex min-w-0 items-center gap-2" :class="mobile ? `flex-auto flex-wrap` : slim ? `min-w-0 flex-1` : narrow ? `shrink-0` : ``">
@@ -536,7 +536,7 @@ onMounted(() => markHinted(`board`, `visited`));
             <DockSeat edge="below" class="sticky top-full" :class="boardInset(fit, gutter)" :at="docksAt" :titled="titleDocked" :wordless="fit === `tile`" @show="showSelected" />
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the line over its foot (BoardAsk.vue). -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
-            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], sides, laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
+            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), sides, laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
                 <section
                     v-for="lane in drawnLanes"
                     :key="lane.key"

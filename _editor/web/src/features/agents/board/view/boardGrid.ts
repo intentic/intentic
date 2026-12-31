@@ -63,12 +63,12 @@ export const barPin = (papered: boolean): string => `[--card-bar-pin:var(--lane-
 export const LANE_HEAD = { full: `[--lane-head:2.75rem]`, compact: `[--lane-head:2rem]`, mini: `[--lane-head:2rem]`, tile: `[--lane-head:2rem]` } satisfies Record<CardFit, string>;
 export const LANE_INSET = { full: `px-4`, compact: `px-3`, mini: `px-1`, tile: `px-1` } satisfies Record<CardFit, string>;
 
-// The lane grid's padding above and below, by fit.
-export const GRID_PAD = { full: `py-3.5 sm:py-4`, compact: `py-3`, mini: `py-2`, tile: `py-2` } satisfies Record<CardFit, string>;
+// The stacked lanes' padding above and below, by fit; lanes in columns have their own (`COLUMNS`).
+const STACKED_PAD = { full: `py-3.5 sm:py-4`, compact: `py-3`, mini: `py-2`, tile: `py-2` } satisfies Record<CardFit, string>;
 
 // THE BOARD'S SIDES ARE EQUAL, and the header's are the lanes' own: its first control starts where the first lane's cards
 // do and its last ends where the last lane's do. A mini or tile board spends its few pixels on the cards rather than on
-// its sides. AgentsView adds the lane grid's `lg:px-6` to the header wherever the lanes stand in columns.
+// its sides. Lanes in columns take theirs from the board's width instead (`LANE_SIDES`), and the header with them.
 // `gutter`: a stacked board off a phone scrolls as one page, so it and the header keep a scrollbar's gutter (PAGE_GUTTER) at
 // BOTH edges, and the padding is less by the bar, as in a conversation (Conversation.vue). Until 2026-12-30 the gutter was
 // on the right alone, on every board but a phone's, and the cards stood 10px further from the right edge than the left.
@@ -144,9 +144,19 @@ const LEDGER_PLACE = {
 } satisfies Record<FleetLane, Record<FleetLane, string>>;
 
 const SHARED = `grid-rows-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)]`;
-// COLUMNS READ AS COLUMNS ONLY WHERE THE GAP BETWEEN THEM IS PLAINLY WIDER THAN THE GAP BETWEEN CARDS. At 24px beside cards
-// 18px apart the board read as one grid of some twenty boxes (2026-12-27); it is over twice the cards' gap now.
-const COLUMNS = `gap-x-7 lg:gap-x-9 lg:px-6 lg:pt-5 lg:pb-6`;
+// THE GAP BETWEEN LANES IS A SHARE OF THE BOARD, never of the window: 3% of its width, a tenth of a lane where three stand. It
+// is the same share for two lanes, so it stays put as an emptied lane gives its column away, and it follows the board as the
+// chat's edge is dragged. Until 2026-12-31 it was 36px on every board of a wide window: an eighth of a lane beside the docked
+// chat, loose where the cards were short of width, and a twentieth with the chat folded away, where wide lanes ran together.
+// Its ends answer to what does not grow with the board:
+// - never under 1.75 of the cards' gap (`gap-4`): columns read as columns only where the gap between them is plainly wider
+//   than the one between cards. At 24px beside cards 18px apart the board was one grid of some twenty boxes (2026-12-27).
+// - never over 4.5rem, past which the lanes of a 4K board drift apart.
+// The board's sides are two thirds of it. Percentages, not container units, which would need a `container-type` over the
+// cards; the browser answers `column-gap` with that share and not its pixels, so laneBox.ts reads the gap off the columns.
+export const LANE_GAP = `gap-x-[clamp(1.75rem,3.1%,4.5rem)]`;
+export const LANE_SIDES = `px-[clamp(1.125rem,2%,3rem)]`;
+const COLUMNS = `${LANE_GAP} pt-5 pb-6`;
 // DOWN A LANE THE GAPS STEP UP WITH WHAT THEY PART: cards of a group (`gap-4`), groups of a lane (`gap-6`, AgentsView), lanes:
 // these, under the lane's own foot (`pb-2.5`) and over its header. A mini or tile board has no pixels for the last two.
 // Beside each other the lanes are as tall as the board, each scrolling in its own box (laneBox.ts).
@@ -156,7 +166,12 @@ const GRID = {
     tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] gap-y-6 ${COLUMNS}`,
     ledger: `grid-cols-2 grid-rows-[auto_minmax(0,1fr)] gap-y-2 ${COLUMNS}`,
 } satisfies Record<Exclude<BoardLayout, "stacked">, string>;
-const STACKED = { full: `content-start gap-y-6`, compact: `content-start gap-y-6`, mini: `content-start gap-y-3`, tile: `content-start gap-y-2.5` } satisfies Record<CardFit, string>;
+const STACKED = {
+    full: `${STACKED_PAD.full} content-start gap-y-6`,
+    compact: `${STACKED_PAD.compact} content-start gap-y-6`,
+    mini: `${STACKED_PAD.mini} content-start gap-y-3`,
+    tile: `${STACKED_PAD.tile} content-start gap-y-2.5`,
+} satisfies Record<CardFit, string>;
 
 export interface BoardGridHost {
     readonly board: Ref<HTMLElement | undefined>;
