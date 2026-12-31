@@ -56,7 +56,7 @@ const talk = computed(() => ({ path: route.path, query: homeTalkQuery() }));
             <RequestReply v-if="view.request.reply !== undefined" :words="view.request.reply" :live="working" :class="{ 'line-clamp-3': !newest }" />
             <ChatTurnStatus v-if="working" />
         </template>
-        <div v-else class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
+        <div v-else-if="view.lanes.length > 0 || view.request.reply !== undefined" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted">
             <LaneReceipt v-for="lane in view.lanes" :key="lane.id" :lane="lane" />
             <p v-if="view.lanes.length === 0 && view.request.reply !== undefined" class="line-clamp-1">{{ plainLine(view.request.reply) }}</p>
         </div>
