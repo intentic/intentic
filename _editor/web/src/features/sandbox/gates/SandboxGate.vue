@@ -4,10 +4,12 @@ import { useRoute } from "vue-router";
 import { announceWorkspaceShown } from "../../../app/environments/desktopShown";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { daemonTooOld } from "../../../client/sandbox/daemon/useDaemonVersion";
+import { stuckBoot } from "../../../client/sandbox/useDaemonBoot";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isAccountRoute } from "../../../lib/routes/home";
 import PaneFreshness from "../../../workbench/notifications/PaneFreshness.vue";
 import { stillWaking } from "../overview/availability";
+import { pageArea } from "./pageArea";
 import { useGateHold } from "./switching/gateHold";
 import SandboxConnecting from "./SandboxConnecting.vue";
 import SandboxTooOld from "./SandboxTooOld.vue";
@@ -25,18 +27,19 @@ import { useHandover } from "../placement/useSandboxMove";
 // `covered`: something else stands over the page, so what it shows is nobody's to be told about.
 const { covered = false } = defineProps<{ covered?: boolean }>();
 
-const { denied, gated, availability, shown: shownSandbox } = useSandboxGateState();
-// Both shells share this gate. Personal settings stay reachable while sandbox setup or recovery is unfinished.
 const route = useRoute();
+// A page drawn from one part of the sandbox is let through once that part is open, whatever else is still starting.
+const { denied, gated, availability, shown: shownSandbox } = useSandboxGateState(() => pageArea(route));
+// Both shells share this gate. Personal settings stay reachable while sandbox setup or recovery is unfinished.
 const accountPage = computed(() => isAccountRoute(route));
 const shownWorkspace = computed(() => accountPage.value ? undefined : shownSandbox.value);
 // A first connect's own wait (starting, warming, nothing refused) keeps everything but its ground back a moment
 // (switching/gateHold.ts), so a switch to a sandbox that answers within a second goes straight from one page to the other.
 // Not one known to be asleep: that takes seconds whatever happens, and a press answered by nothing for the first of them
-// reads as a press that missed (2026-12-23).
+// reads as a press that missed (2026-12-23). Nor one stuck in its boot, which has something to say.
 const { connection } = useSandbox();
 const quietWait = computed(
-    () => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value) && sandboxWait.value?.wake !== true,
+    () => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value) && sandboxWait.value?.wake !== true && stuckBoot.value === undefined,
 );
 const held = useGateHold(
     // The gate stands in front of the window's own sandbox, which a switch replaces

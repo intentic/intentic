@@ -96,6 +96,23 @@ test "finds the running step wherever the schema puts it" {
     assert running_step(converting) == .Some("convert state")
 }
 
+test "a boot step past its time is told apart from one still starting" {
+    let stuck = ic.fake.json(r#"{"boot":{"ready":false,"areas":{"agents":"opening","automations":"opening","files":"open"},
+        "steps":[{"key":"shelf","label":"Making the shelf","state":"done"},
+            {"key":"rootRepo","label":"Preparing the workspace repo","state":"running","overdue":true}],
+        "faults":[{"step":"rootRepo","areas":["agents","automations"],
+            "why":"“Preparing the workspace repo” is still running past its 5 minutes."}]}}"#)
+    let why = "“Preparing the workspace repo” is still running past its 5 minutes."
+    assert stuck_boot(stuck) == .Some("the daemon is up, but agents and automations do not open: $why")
+    // Within its time, over, or from a daemon that says nothing of either.
+    let starting = r#"{"boot":{"ready":false,"steps":[{"key":"a","label":"A","state":"running"}]}}"#
+    for fine in [starting, r#"{"boot":{"ready":true,"steps":[]}}"#, r#"{"ready":false}"#] {
+        assert stuck_boot(ic.fake.json(fine)) is .None
+    }
+    let bare = ic.fake.json(r#"{"boot":{"ready":false,"steps":[{"key":"a","label":"A","state":"running","overdue":true}]}}"#)
+    assert stuck_boot(bare) == .Some("the daemon is up, but it does not finish starting: “A” is still running past its time.")
+}
+
 /// The contract's example of `/health`'s `state` (StateStatusSchema, spelled once in its test and written to golden/),
 /// which this reader must keep reading.
 test "the contracts health state reads as an open journal" {

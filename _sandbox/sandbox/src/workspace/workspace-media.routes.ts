@@ -12,12 +12,12 @@ import { workspaceReads } from "./workspace-reads.js";
 // them into the `workspace` group.
 export const createWorkspaceMediaRoutes = (services: Services) => {
     const i = implement(workspaceContract).$context<OrpcContext>();
-    const { fenceFor, refuseUnseenAgent } = workspaceReads(services);
+    const { fenceFor, refuseUnseenCopy } = workspaceReads(services);
     return {
         // The fence is read once for the whole folder rather than per path. A path the caller may not see, or that does
         // not resolve, is left out like a file with no picture in it: one refusal must not cost the rest their answers.
         dimensions: i.dimensions.handler(async ({ input, context }) => {
-            refuseUnseenAgent(context, input.agent);
+            await refuseUnseenCopy(context, input);
             const fence = await fenceFor(context);
             const asked = input.paths.filter(measurable);
             const resolved = await Promise.all(

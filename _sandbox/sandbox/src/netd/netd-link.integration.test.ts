@@ -100,6 +100,20 @@ test("answers netd's ping with a pong under its id, without asking the answerer"
     link.close();
 });
 
+test("a pong says what the daemon has yet to open, while it has something", async () => {
+    let boot: { opening: string[]; overdue: boolean } | undefined = { opening: ["agents"], overdue: false };
+    const { link, socket } = await linked({ booting: () => boot });
+    const pong = async (id: number): Promise<FromNode> => {
+        const answered = nextMessage(socket);
+        socket.write(toNode({ kind: "ask", id, question: { question: "ping" } }));
+        return answered;
+    };
+    expect(await pong(1)).toEqual({ kind: "answer", id: 1, answer: { answer: "pong", boot: { opening: ["agents"], overdue: false } } });
+    boot = undefined;
+    expect(await pong(2)).toEqual({ kind: "answer", id: 2, answer: { answer: "pong" } });
+    link.close();
+});
+
 // The same JSON netd's socket test pins (netd-wire, `a_question_either_side_asks_is_answered_under_its_id`).
 const RUST_ANSWER_JSON = `{"kind":"answer","id":7,"answer":{"answer":"sync","generations":[3,null]}}`;
 

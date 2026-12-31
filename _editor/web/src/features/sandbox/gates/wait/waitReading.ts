@@ -36,6 +36,8 @@ export interface WaitInput {
     readonly expected: boolean;
     /** The stream is open and the daemon says it is not ready yet. */
     readonly booting: boolean;
+    /** What a boot stuck on one step says (stuckWords.ts); undefined while every step is within its time. */
+    readonly stuck?: string | undefined;
     readonly steps: BootSteps;
     /** How long since the reader began to wait. */
     readonly elapsedMs: number;
@@ -73,11 +75,12 @@ export const wakeShare = (input: Pick<WaitInput, `booting` | `steps` | `elapsedM
 };
 
 const wakeReading = (input: WaitInput, title: string): WaitReading => {
-    const late = input.elapsedMs >= input.pace.lateMs;
+    const stuck = input.booting ? input.stuck : undefined;
+    const late = stuck !== undefined || input.elapsedMs >= input.pace.lateMs;
     const timed = input.pace.expectedMs >= WORTH_A_TIME_MS;
     return {
         title,
-        line: late ? t(`sandbox.wait.late`) : timed ? t(`sandbox.wait.usual`, { usual: spanWords(input.pace.expectedMs) }) : undefined,
+        line: stuck !== undefined ? stuck : late ? t(`sandbox.wait.late`) : timed ? t(`sandbox.wait.usual`, { usual: spanWords(input.pace.expectedMs) }) : undefined,
         share: wakeShare(input),
         late,
         waking: true,

@@ -22,6 +22,8 @@ afterEach(() => {
 
 // Up, its data routes not served yet.
 const BOOTING: BootProgress = { ready: false, startedAt: 0, steps: [] };
+const FILES_FIRST: BootProgress = { ...BOOTING, areas: { files: `open`, agents: `opening` } };
+const TALKING: BootProgress = { ...BOOTING, areas: { files: `open`, agents: `open`, extensions: `opening` } };
 
 it.each<[string, Parameters<typeof sandboxIs>[0], BootProgress | undefined, boolean]>([
     // Not dialled yet: nothing is known, and a press asks the sandbox as it always did.
@@ -29,6 +31,8 @@ it.each<[string, Parameters<typeof sandboxIs>[0], BootProgress | undefined, bool
     [`answering`, `online`, undefined, false],
     [`dialled and silent`, `away`, undefined, true],
     [`live and still booting`, `online`, BOOTING, true],
+    [`whose files are open ahead of its conversations`, `online`, FILES_FIRST, true],
+    [`whose conversations are open ahead of its extensions`, `online`, TALKING, false],
 ])(`a sandbox %s`, (_case, standing, boot, away) => {
     sandboxIs(standing);
     setDaemonBoot(boot);

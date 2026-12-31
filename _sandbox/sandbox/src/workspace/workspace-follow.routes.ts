@@ -11,15 +11,15 @@ import { workspaceReads } from "./workspace-reads.js";
 // A reader keeping a conversation's own copy of the files it has open watched (watch/checkout-follow.ts). Beside
 // workspace.routes.ts rather than in it, as the media and ticket routes are: router.ts merges them into the `workspace`
 // group.
-export const createWorkspaceFollowRoutes = (services: Pick<Services, "agents" | "workspaceScope" | "logger">) => {
+export const createWorkspaceFollowRoutes = (services: Pick<Services, "agents" | "workspaceScope" | "logger" | "boot">) => {
     const i = implement(workspaceContract).$context<OrpcContext>();
-    const { fenceFor, refuseUnseenAgent } = workspaceReads(services);
+    const { fenceFor, refuseUnseenCopy } = workspaceReads(services);
     return {
         // The same two questions every scoped read asks: whether this caller may see the conversation, and whether its
         // fence reaches each path. A path refused or escaping is left out rather than failing the rest, as a folder's
         // pictures are measured; the lease is answered whatever was watched, so a reader renews on one clock.
         followCheckout: i.followCheckout.handler(async ({ input, context }) => {
-            refuseUnseenAgent(context, input.agent);
+            await refuseUnseenCopy(context, input);
             // Unknown and archived conversations are refused here, the way a read of their copy is.
             const root = await workspaceRootFor(services.workspaceScope, { agent: input.agent });
             // A conversation on the shared tree has no copy of its own, and the shared watcher already says what it writes.

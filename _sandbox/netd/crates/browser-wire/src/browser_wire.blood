@@ -75,7 +75,36 @@ pub struct SandboxVitals {
     /// Where the ingress tunnel stands and how often it dropped (2026-10-05: a tunnel that dropped once a minute for
     /// four hours was counted nowhere). Absent from an older netd.
     @jsonx.Json(omit: true) pub tunnel: Option<TunnelVitals>
+    /// What the daemon has yet to open, while it is `up` and has something. Absent once every area is open, while Node is
+    /// not `up`, and from an older netd or an older Node.
+    @jsonx.Json(omit: true) pub boot: Option<BootVitals>
 }
+
+/// The areas of an `up` daemon that are still closed: it answers, and what belongs to them waits.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct BootVitals {
+    pub state: BootStanding
+    /// The areas not open yet (`files`, `terminals`, `settings`, `agents`, `extensions`, `automations`).
+    pub opening: Vec<str>
+    /// The step of the start they wait for, in the words a person is shown.
+    @jsonx.Json(omit: true) pub step: Option<str>
+    /// Seconds since the daemon came up with them closed.
+    pub for_s: u32
+}
+
+/// Whether an area that is closed is on its way.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum BootStanding {
+    /// The start is still going on.
+    Opening
+    /// A step ran out of the time it was given, or the areas have been closed for far longer than any start takes: they may
+    /// never open. A fault of its own, unlike a daemon that is down or slow.
+    Stuck
+}
+
+pub const BOOT_STANDINGS: [BootStanding; 2] = [.Opening, .Stuck]
 
 /// The ingress tunnel as netd holds it: the interactive socket, which every request can ride, and QUIC beside it.
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)

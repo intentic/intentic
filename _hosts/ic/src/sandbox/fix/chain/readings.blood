@@ -346,6 +346,18 @@ priv fn answers(facts: ChainFacts, health: std.json.Value, tried: [ic.sandbox.fi
     // A `ready` under `boot` is the one that counts, even where it is no truth value.
     let ready = if ic.json.has(health, "/boot/ready") { "/boot/ready" } else { "/ready" }
     if ic.json.flag(health, ready) == .Some(false) {
+        // Restarted for it only while a person watches: the same step may stop the next start too, and what has opened is
+        // in use meanwhile.
+        if ic.health.stuck_boot(health) is .Some(stuck) {
+            if facts.attended && !restarted(tried) {
+                return ic.sandbox.fix.model.Check.fail(
+                    .Daemon, stuck, restart_remedy(facts, "restart it"), .Do { repair: restart_for(facts) },
+                )
+            }
+            return ic.sandbox.fix.model.Check.warn(
+                .Daemon, "$stuck If it stays so, restart it: ic sandbox restart ${facts.slug}",
+            )
+        }
         let step = ic.util.visible(ic.health.running_step(health) ?? "converging")
         return ic.sandbox.fix.model.Check.warn(
             .Daemon, "the daemon answers but is still warming up ($step) — it keeps going in the background.",

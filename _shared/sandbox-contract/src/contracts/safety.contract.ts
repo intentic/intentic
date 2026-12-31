@@ -8,6 +8,7 @@ import { z } from "zod";
 // never parsed, since its reader is a model, not a parser.
 export const safetyContract = {
     policy: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/safety/policy",

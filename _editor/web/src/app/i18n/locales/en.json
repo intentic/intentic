@@ -11876,7 +11876,12 @@
             "usual": "Usually about {usual}",
             "late": "Taking longer than usual",
             "details": "Details",
-            "stepsDone": "{done} of {total}"
+            "stepsDone": "{done} of {total}",
+            "stuck": "Stuck on “{step}”.",
+            "restOpen": "Files, terminals and settings work meanwhile.",
+            "stuckTitle": "Part of {name} has not started",
+            "stuckRestart": "If it stays like this, restart the sandbox.",
+            "stuckFor": "It is up, but has been stuck on “{step}” for {time}. Restarting it ends that step."
         },
         "savingsCard": {
             "howMeasured": "How {title} is measured"

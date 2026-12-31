@@ -221,6 +221,9 @@ fn daemon(health: Option<std.json.Value>, crashing: Option<str>, container: str)
     // `boot.ready` where the daemon reports it (every daemon since the boot chain), a top-level `ready` for older ones.
     let ready = ic.json.flag(said, if ic.json.has(said, "/boot/ready") { "/boot/ready" } else { "/ready" })
     if ready == .Some(false) {
+        if ic.health.stuck_boot(said) is .Some(stuck) {
+            return not_yet(stuck, "restart it: ic sandbox restart $slug; if it stops there again, read its log: ic sandbox logs $slug --tail 100")
+        }
         let step = ic.util.visible(ic.health.running_step(said) ?? "converging")
         return .Pending {
             outcome: .Warn {

@@ -13,12 +13,18 @@ import type { ReadScope } from "./layout/branch-view.js";
 // The questions every workspace read asks of its caller before a path reaches the resolver, shared by the workspace's
 // routes (workspace.routes.ts) and the tickets that stand in for a bearer (workspace-tickets.routes.ts), so the two
 // cannot disagree on who may look where.
-export const workspaceReads = (services: Pick<Services, "agents" | "workspaceScope">) => {
+export const workspaceReads = (services: Pick<Services, "agents" | "workspaceScope" | "boot">) => {
     // The caller's own fence, read per request so a change of folders lands on the very next one rather than at next sign-in.
     const fenceFor = async (context: OrpcContext): Promise<Fence> => callerFence(context.actor.reach);
     // A conversation's checkout is its own. A caller who may not see the conversation may not read out of it either,
     // or every fence would have a second door marked with somebody else's id.
-    const refuseUnseenAgent = (context: OrpcContext, agent: string | undefined): void => {
+    // Files open before the conversations are loaded, and until they are an id nobody may read looks like one nobody has:
+    // so a copy, a branch's too, is asked about once they are.
+    const refuseUnseenCopy = async (context: OrpcContext, { agent, branch }: ReadScope): Promise<void> => {
+        const held = agent === undefined && branch === undefined ? undefined : await services.boot.admitted("agents");
+        if (held !== undefined) {
+            throw new ORPCError("SERVICE_UNAVAILABLE", { message: held });
+        }
         if (agent === undefined) {
             return;
         }
@@ -32,15 +38,15 @@ export const workspaceReads = (services: Pick<Services, "agents" | "workspaceSco
     // may look there at all. A branch is read by whoever may read the shared tree, behind the same fence: it is the
     // same workspace at another commit, nobody's own copy.
     const scopedRead = async (context: OrpcContext, scope: ReadScope, relPath: string) => {
-        refuseUnseenAgent(context, scope.agent);
+        await refuseUnseenCopy(context, scope);
         refuseFenced(await fenceFor(context), relPath);
         return scopedTarget(services.workspaceScope, scope, relPath);
     };
-    return { fenceFor, refuseUnseenAgent, scopedRead };
+    return { fenceFor, refuseUnseenCopy, scopedRead };
 };
 
 /** A selection of files and folders as this caller may take it out of the workspace, each path resolved now; a 404 names the one that is gone. */
-export const downloadPlan = async (services: Pick<Services, "agents" | "workspaceScope">, context: OrpcContext, scope: ReadScope, paths: readonly string[]): Promise<DownloadPlan> => {
+export const downloadPlan = async (services: Pick<Services, "agents" | "workspaceScope" | "boot">, context: OrpcContext, scope: ReadScope, paths: readonly string[]): Promise<DownloadPlan> => {
     const { scopedRead } = workspaceReads(services);
     const { names, filename } = nameSelection(paths, "workspace");
     const items: DownloadItem[] = [];

@@ -45,6 +45,17 @@ describe(`the roster of a daemon still booting`, () => {
         expect(registry.value[0]?.updatedAt).toBe(9_000);
     });
 
+    it(`is applied once its conversations are open, ahead of the rest of the boot`, () => {
+        rosterFrame({ kind: `agents`, agents: [], rev: 0 });
+        setDaemonBoot({ ready: false, startedAt: 1_000, steps: [], areas: { files: `open`, agents: `opening` } });
+        rosterFrame({ kind: `agents`, agents: [summary(`a1`)], rev: 1 });
+        rosterAfterBoot();
+        expect(ids()).toEqual([]);
+        setDaemonBoot({ ready: false, startedAt: 1_000, steps: [], areas: { files: `open`, agents: `degraded`, extensions: `opening` } });
+        rosterAfterBoot();
+        expect(ids()).toEqual([`a1`]);
+    });
+
     it(`is dropped with the connection that sent it`, () => {
         boot(false);
         rosterFrame({ kind: `agents`, agents: [summary(`gone`)], rev: 1 });

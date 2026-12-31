@@ -12,16 +12,22 @@ test "vitals are the camel case json the editor parses, with null for what is un
         uptime_s: 3600,
         pressure: .Some(Pressure { cpu: 12.34, memory: 0.0, io: 1.5 }),
         tunnel: .None,
+        boot: .None,
     }
     assert jsonx.encode(vitals) == r#"{"node":"restarting","lagMs":null,"restarts":2,"uptimeS":3600,"pressure":{"cpu":12.34,"memory":0.0,"io":1.5}}"#
     vitals.tunnel = .Some(TunnelVitals { state: .Elsewhere, drops_last_hour: 171, holder: .Some("rog (linux)"), quic: false })
     assert jsonx.encode(vitals).ends_with(
         r#""tunnel":{"state":"elsewhere","dropsLastHour":171,"holder":"rog (linux)","quic":false}}"#,
     )
+    vitals.boot = .Some(BootVitals { state: .Stuck, opening: ["agents"], step: .Some("Preparing the workspace repo"), for_s: 610 })
+    assert jsonx.encode(vitals).ends_with(r#""boot":{"state":"stuck","opening":["agents"],"step":"Preparing the workspace repo","forS":610}}"#)
     assert jsonx.decode<SandboxVitals>(jsonx.encode(vitals))? == vitals
     let states: str = ""
     for state in TUNNEL_STATES { states.push(jsonx.encode(state)) }
     assert states == r#""off""dialling""held""elsewhere""deleted""#
+    let standings: str = ""
+    for standing in BOOT_STANDINGS { standings.push(jsonx.encode(standing)) }
+    assert standings == r#""opening""stuck""#
     let links: str = ""
     for link in NODE_LINKS { links.push(jsonx.encode(link)) }
     assert links == r#""starting""up""restarting""#

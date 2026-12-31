@@ -148,6 +148,60 @@ test "only a ping unanswered for the limit calls node stuck" {
     }
 }
 
+priv fn weight(memory: f32, io: f32) -> Option<browser_wire.Pressure> { .Some(browser_wire.Pressure { cpu: 80.0, memory, io }) }
+
+// Runs the heartbeat as the program does until it calls the silent Node stuck, and answers after how many seconds that was.
+priv fn stuck_after_seconds(pressures: fn(u64) -> Option<browser_wire.Pressure>) -> u64 needs { std.Log } {
+    let heart: Heartbeat = Heartbeat.new()
+    heart.link(.Some(1))
+    let _ = heart.turn(0)
+    loop {
+        let now: u64 = heart.due() ?? 0
+        if heart.wants_pressure(now) { heart.felt(pressures(now / SECOND), now) }
+        if heart.turn(now) is .Some(.Stuck { .. }) { return now / SECOND }
+    }
+}
+
+// The kill after 307 s at 83% memory pressure is what five minutes are for; a loop that spins by itself is not worth them.
+test "a silence nothing presses on is called stuck in a minute, and one short of memory or disk in five" {
+    provide { std.Log.Null } {
+        assert stuck_after_seconds(|_| weight(0.0, 3.0)) == 60
+        assert stuck_after_seconds(|_| weight(82.8, 3.0)) == 300
+        assert stuck_after_seconds(|_| weight(0.0, 40.0)) == 300
+        // A kernel that keeps no pressure says nothing of why.
+        assert stuck_after_seconds(|_| .None) == 300
+        // A minute from when the machine let go of it, so what it held back has its time.
+        assert stuck_after_seconds(|at| weight(if at < 100 { 82.8 } else { 0.0 }, 0.0)) == 160
+        assert stuck_after_seconds(|at| weight(if at == 50 { 82.8 } else { 0.0 }, 0.0)) == 120
+    }
+}
+
+// A daemon that answers every ping and never opens its files is neither down nor slow.
+test "a daemon that is up with an area closed says so, and is stuck once a step is out of time or no start takes as long" {
+    provide { std.sys.Host, std.Log.Null } {
+        let vitals: Vitals = Vitals.new("/nowhere", 0)
+        vitals.link(.Some(1), 5 * SECOND)
+        assert vitals.read(6 * SECOND).boot is .None
+        let agents: netd_wire.BootReport = netd_wire.BootReport { opening: ["agents"], step: .Some("Preparing the workspace repo"), overdue: false }
+        vitals.ponged(1, .Some(agents.clone()), 7 * SECOND)
+        let slow: browser_wire.BootVitals = browser_wire.BootVitals { state: .Opening, opening: ["agents"], step: .Some("Preparing the workspace repo"), for_s: 5 }
+        assert vitals.read(10 * SECOND).boot == .Some(slow.clone())
+        // The file a host reads is written for what changed, not for every pong.
+        assert vitals.news(10 * SECOND) is .Some(_)
+        vitals.ponged(1, .Some(agents.clone()), 12 * SECOND)
+        assert vitals.news(12 * SECOND) is .None
+        vitals.ponged(1, .Some(netd_wire.BootReport { opening: ["agents"], step: .Some("Preparing the workspace repo"), overdue: true }), 14 * SECOND)
+        assert vitals.read(15 * SECOND).boot == .Some(browser_wire.BootVitals { state: .Stuck, for_s: 10, ..slow.clone() }) && vitals.news(15 * SECOND) is .Some(_)
+        // Open after all, and the next Node starts with nothing said of it.
+        vitals.ponged(1, .None, 16 * SECOND)
+        assert vitals.read(16 * SECOND).boot is .None && vitals.news(16 * SECOND) is .Some(_)
+        vitals.ponged(1, .Some(agents.clone()), 5 * SECOND + BOOT_STUCK_AFTER)
+        assert vitals.read(5 * SECOND + BOOT_STUCK_AFTER).boot == .Some(browser_wire.BootVitals { state: .Stuck, for_s: 900, ..slow.clone() })
+        vitals.link(.None, 1000 * SECOND)
+        assert vitals.read(1000 * SECOND).boot is .None
+    }
+}
+
 // One that answers after it was called stuck is asked again, and may be called stuck again.
 test "a ping answered late starts the heartbeat afresh" {
     provide { std.Log.Null } {
@@ -235,10 +289,10 @@ test "the vitals are written down and written again on every change" {
         vitals.tunnel.configure(true)
         keep(mut vitals, path, ages)?
         assert written(path)?.tunnel is .Some(tunnel) && tunnel.state == .Dialling
-        vitals.link(.Some(1))
+        vitals.link(.Some(1), 0)
         keep(mut vitals, path, ages)?
         assert written(path)?.node == .Up
-        vitals.link(.None)
+        vitals.link(.None, 0)
         keep(mut vitals, path, ages)?
         assert written(path)?.node == .Restarting
         std.sys.Fs.remove_tree(dir)?

@@ -104,6 +104,7 @@ export const secretsContract = {
         .input(SecretRegenerateSchema)
         .output(SecretGeneratedSchema),
     list: secretRoute
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/secrets",

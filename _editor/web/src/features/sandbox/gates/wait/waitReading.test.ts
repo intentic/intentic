@@ -34,6 +34,13 @@ describe(`a sandbox waking`, () => {
         expect(seen.every((reading) => reading?.line === undefined && reading?.late === false && reading.waking)).toBe(true);
     });
 
+    it(`says what its boot is stuck on, at once, and keeps its title`, () => {
+        const stuck = `Stuck on “Preparing the workspace repo”.`;
+        expect(waitReading(input({ booting: true, steps: steps(3, 21), stuck }))).toMatchObject({ title: `Waking acme`, line: stuck, late: true });
+        // Said of a boot only: a stream lost since says nothing of the step.
+        expect(waitReading(input({ stuck }))?.line).toBeUndefined();
+    });
+
     it(`gives way to a cause of its own, and to a verdict`, () => {
         const offline = { title: `You're offline`, body: `acme is fine.`, waiting: true, awaits: `cause` } as const;
         expect(waitReading(input({ words: offline }))).toMatchObject({ title: `You're offline`, line: `acme is fine.`, waking: false });

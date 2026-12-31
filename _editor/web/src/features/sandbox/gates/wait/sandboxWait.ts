@@ -1,12 +1,13 @@
 import { useNow } from "@intentic/ui/async";
 import { computed, type ComputedRef, shallowRef, watch } from "vue";
 import type { SandboxSummary } from "@intentic/api-contract";
-import { bootSteps, daemonReady } from "../../../../client/sandbox/useDaemonBoot";
+import { bootSteps, daemonReady, stuckBoot } from "../../../../client/sandbox/useDaemonBoot";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { sandboxWaking } from "../../../../client/sandbox/wake/sandboxWaking";
 import { WAKE_FAST_RETRY_MS } from "../../../../client/sandbox/wake/wakeWindow";
 import { onScreen } from "../../../../workbench/window/onScreen";
 import { learnWake, type WakeLane, wakePace } from "./wakePace";
+import { stuckLine } from "./stuckWords";
 import { type WaitReading, waitReading, type WaitWords } from "./waitReading";
 
 // THE WAIT UNDER WAY, held for the window: which sandbox the reader waits for, since when, and whether it is a wake. It
@@ -101,6 +102,7 @@ export const useSandboxWait = (
             expected: elapsedMs < WAKE_FAST_RETRY_MS && activeWakeRefused.value === undefined,
             booting: connection.value.phase === `online` && !daemonReady.value,
             steps: bootSteps.value,
+            stuck: stuckBoot.value === undefined ? undefined : stuckLine(stuckBoot.value),
             elapsedMs,
             pace: pace.value,
         });

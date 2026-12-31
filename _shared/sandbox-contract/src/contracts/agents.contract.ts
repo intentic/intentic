@@ -21,15 +21,18 @@ import { AgentAutoApproveSchema } from "../schemas/auto-approve.js";
 import { ConversationPromptSchema } from "../schemas/system-prompt.js";
 import { agentsQueuedFixContract } from "./agents-queued-fix.contract.js";
 
+// Answered once the conversations are loaded and turns may run (protocol/boot-areas.ts).
+const agentsRoute = procedure.meta({ area: "agents" });
+
 // Every registered conversation-agent (AgentSummarySchema); an unknown {id} is NOT_FOUND across this whole family.
 // `archive` is the non-destructive counterpart to `discard` (worktree committed, entry kept); `purge` is `discard`
 // applied to every already-archived agent.
 export const agentsContract = {
     // The documents a conversation's calls recorded writing (producedDocumentPaths), which its owner may take as bytes at
     // GET /agents/{id}/documents/raw; a guest's too, since a guest has no Files to find them in.
-    documents: procedure.route({ method: "GET", path: "/agents/{id}/documents", summary: "Recorded result documents" })
+    documents: agentsRoute.route({ method: "GET", path: "/agents/{id}/documents", summary: "Recorded result documents" })
         .meta({ guest: true }).input(AgentIdSchema).output(z.object({ paths: z.array(z.string()) })),
-    list: procedure
+    list: agentsRoute
         .route({
             method: "GET",
             path: "/agents",
@@ -41,7 +44,7 @@ export const agentsContract = {
         .output(AgentsListSchema),
     // The owner's only, and never a program's or a panel's: it is how the machine that runs the sandbox reads it with a
     // session it minted for the owner (`ic sandbox attention`), and a member's count would not be the owner's anyway.
-    attention: procedure
+    attention: agentsRoute
         .route({
             method: "GET",
             path: "/agents/attention",
@@ -54,7 +57,7 @@ export const agentsContract = {
     // Every member's own, guests' too: the count a rail chip of the master view wears for this sandbox, by the rule the
     // Agents tile inside it counts by (models/board/places.ts needsReader), so a member's chip never counts somebody else's
     // waiting work and never misses theirs.
-    attentionMine: procedure
+    attentionMine: agentsRoute
         .route({
             method: "GET",
             path: "/agents/attention/mine",
@@ -65,7 +68,7 @@ export const agentsContract = {
         .meta({ guest: true })
         .output(AgentsAttentionSchema),
     // The id is minted here, from the verified caller, never from a body: a client deriving it could name somebody else's.
-    home: procedure
+    home: agentsRoute
         .route({
             method: "GET",
             path: "/agents/home",
@@ -76,7 +79,7 @@ export const agentsContract = {
         .meta({ guest: true })
         .output(HomeConversationSchema),
     // Your own home, like `home`: the id is the verified caller's, never a body's. Refused mid-turn, as a rewind is.
-    startFreshHome: procedure
+    startFreshHome: agentsRoute
         .route({
             method: "POST",
             path: "/agents/home/fresh",
@@ -86,7 +89,7 @@ export const agentsContract = {
         })
         .meta({ floor: "collaborator", guest: true })
         .output(OkSchema),
-    clearHomeHistory: procedure
+    clearHomeHistory: agentsRoute
         .route({
             method: "POST",
             path: "/agents/home/clear",
@@ -96,7 +99,7 @@ export const agentsContract = {
         })
         .meta({ floor: "collaborator", guest: true, guided: false })
         .output(z.object({ dropped: z.number().describe("How many messages were deleted.") })),
-    archived: procedure
+    archived: agentsRoute
         .route({
             method: "GET",
             path: "/agents/archived",
@@ -108,7 +111,7 @@ export const agentsContract = {
         .input(AgentsArchivedQuerySchema.optional())
         .output(AgentsArchiveSchema),
     // Never-carded conversations (neither live nor archived) are `sessions.list`'s query, matching by the same rule.
-    search: procedure
+    search: agentsRoute
         .route({
             method: "GET",
             path: "/agents/search",
@@ -118,7 +121,7 @@ export const agentsContract = {
         })
         .input(AgentSearchQuerySchema)
         .output(AgentSearchResultSchema),
-    get: procedure
+    get: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}",
@@ -128,7 +131,7 @@ export const agentsContract = {
         .meta({ guest: true })
         .input(AgentIdSchema)
         .output(AgentSummarySchema),
-    transcript: procedure
+    transcript: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/transcript",
@@ -139,7 +142,7 @@ export const agentsContract = {
         .meta({ guest: true })
         .input(AgentTranscriptQuerySchema)
         .output(AgentTranscriptSchema),
-    systemPrompt: procedure
+    systemPrompt: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/system-prompt",
@@ -149,7 +152,7 @@ export const agentsContract = {
         })
         .input(AgentIdSchema)
         .output(ConversationPromptSchema),
-    toolChildren: procedure
+    toolChildren: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/transcript/tools/{toolId}",
@@ -159,7 +162,7 @@ export const agentsContract = {
         })
         .input(AgentToolChildrenQuerySchema)
         .output(AgentToolChildrenSchema),
-    subagentTranscript: procedure
+    subagentTranscript: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/subagents/{subagentId}/transcript",
@@ -172,7 +175,7 @@ export const agentsContract = {
         .output(SessionTranscriptSchema),
     // Also forgets the provider session, rewind-style, so the next fresh session reads the placed line as the agent's
     // own.
-    place: procedure
+    place: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/place",
@@ -182,7 +185,7 @@ export const agentsContract = {
         })
         .input(AgentPlaceSchema)
         .output(AgentPlacedSchema),
-    rename: procedure
+    rename: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/rename",
@@ -193,7 +196,7 @@ export const agentsContract = {
         .meta({ agent: "managed", floor: "collaborator", guest: true })
         .input(AgentRenameSchema)
         .output(AgentSummarySchema),
-    autoLand: procedure
+    autoLand: agentsRoute
         .meta({ agent: "lasting" })
         .route({
             method: "POST",
@@ -206,7 +209,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // Legal for a workspace conversation too (unlike autoLand): an outage kills a main-tree chat just as readily.
     // Also offered on the card, not just in chat: a limit reopens hours later, so the decider is usually at a board.
-    breakPolicy: procedure
+    breakPolicy: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/break-policy",
@@ -219,7 +222,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // A person's answer to what a turn's closing said it left undone (AgentSummary.leftOpen): carrying an item on is a
     // message like any other, so this is only the other answer.
-    setAsideLeftOpen: procedure
+    setAsideLeftOpen: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/left-open/set-aside",
@@ -231,7 +234,7 @@ export const agentsContract = {
         .input(AgentSetAsideLeftOpenSchema)
         .output(AgentSummarySchema),
     // Legal for a workspace conversation too, and mid-turn: it is read as each turn is planned, so it holds from the next.
-    proceed: procedure
+    proceed: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/proceed",
@@ -245,7 +248,7 @@ export const agentsContract = {
         .input(AgentProceedSchema)
         .output(AgentSummarySchema),
     // Legal mid-turn, like `proceed`: the running turn finishes on the account it holds.
-    avoidAccount: procedure
+    avoidAccount: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/avoid-account",
@@ -258,7 +261,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // Never a program's, a panel's or a remote control's: a mark an agent could put on its own conversation would let it
     // answer every card it raises, the owner's hard rules included. Legal mid-turn; it answers the cards already waiting.
-    autoApprove: procedure
+    autoApprove: agentsRoute
         .route({
             method: "POST",
             path: "/agents/auto-approve",
@@ -270,7 +273,7 @@ export const agentsContract = {
         .input(AgentAutoApproveSchema)
         .output(z.object({ agents: z.array(AgentSummarySchema).describe("Each conversation named, as its card reads with the mark on or off.") })),
     // Legal for a workspace conversation too, and only between turns in effect: a turn starting ends the hold.
-    keepWarm: procedure
+    keepWarm: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/keep-warm",
@@ -281,7 +284,7 @@ export const agentsContract = {
         .meta({ agent: "managed", floor: "collaborator" })
         .input(AgentKeepWarmSchema)
         .output(AgentSummarySchema),
-    seen: procedure
+    seen: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/seen",
@@ -292,7 +295,7 @@ export const agentsContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(AgentIdSchema)
         .output(AgentSummarySchema),
-    unsent: procedure
+    unsent: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/unsent",
@@ -305,7 +308,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // The person's own unsent words, held here so every window and device opens the same composer (composer-drafts.ts).
     // Writes publish the `drafts` runtime domain, which carries no words: each window reads back only its caller's own.
-    drafts: procedure
+    drafts: agentsRoute
         .route({
             method: "GET",
             path: "/agents/drafts",
@@ -315,7 +318,7 @@ export const agentsContract = {
         })
         .meta({ floor: "collaborator", guest: true })
         .output(ComposerDraftsSchema),
-    writeDraft: procedure
+    writeDraft: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/draft",
@@ -326,7 +329,7 @@ export const agentsContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(DraftWriteSchema)
         .output(DraftWrittenSchema),
-    clearDraft: procedure
+    clearDraft: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/draft/clear",
@@ -339,7 +342,7 @@ export const agentsContract = {
     // A conversation no turn has started has no entry for `react` to mark, so its writer's marks wait beside their draft
     // (composer-drafts.ts) and move onto the card with the first turn. Floored as the draft is: a mark here is on your
     // own unsent conversation, which only someone who may start one ever holds.
-    reactDraft: procedure
+    reactDraft: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/draft/react",
@@ -351,7 +354,7 @@ export const agentsContract = {
         .input(AgentReactSchema)
         .output(DraftReactionsSchema),
     // A finer-grained ask (watch this, not that) goes through the chat, not a per-watch id here.
-    stopWatching: procedure
+    stopWatching: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -362,7 +365,7 @@ export const agentsContract = {
         })
         .input(AgentStopWatchingSchema)
         .output(AgentStopAnswerSchema),
-    stopJob: procedure
+    stopJob: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -373,7 +376,7 @@ export const agentsContract = {
         })
         .input(AgentStopJobSchema)
         .output(AgentStopAnswerSchema),
-    stopFamily: procedure
+    stopFamily: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -384,7 +387,7 @@ export const agentsContract = {
         })
         .input(AgentStopFamilySchema)
         .output(AgentFamilyStoppedSchema),
-    seenAll: procedure
+    seenAll: agentsRoute
         .route({
             method: "POST",
             path: "/agents/seen",
@@ -393,7 +396,7 @@ export const agentsContract = {
         })
         .meta({ floor: "collaborator", guest: true })
         .output(AgentsListSchema),
-    diff: procedure
+    diff: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/diff",
@@ -405,7 +408,7 @@ export const agentsContract = {
         .output(AgentChangesSchema),
     // For a press that needs only the verdict (asking the agent to resolve), without waiting on the review's per-file
     // line counts, which on a branch of hundreds of files take tens of seconds.
-    conflicts: procedure
+    conflicts: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/conflicts",
@@ -419,7 +422,7 @@ export const agentsContract = {
     ...agentsQueuedFixContract,
     // Costs a `git log` per repo: ask only once `diff` reports something absorbed. Reading a file here reuses
     // `fileDiff`.
-    history: procedure
+    history: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/history",
@@ -429,7 +432,7 @@ export const agentsContract = {
         })
         .input(AgentIdSchema)
         .output(AgentHistorySchema),
-    fileDiff: procedure
+    fileDiff: agentsRoute
         .route({
             method: "GET",
             path: "/agents/{id}/{repo}/file-diff",
@@ -439,7 +442,7 @@ export const agentsContract = {
         .input(AgentFileDiffQuerySchema)
         .output(FileDiffSchema),
     // A read, asked by POST for the length of its list, so its floor is a read's.
-    fileDiffs: procedure
+    fileDiffs: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/{repo}/file-diffs",
@@ -452,7 +455,7 @@ export const agentsContract = {
         .output(FileDiffsSchema),
     // Stages rather than commits: the next capture commits it like the rest of the work, with nothing to unwind if the
     // conversation's next turn moves it.
-    includeScratch: procedure
+    includeScratch: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -463,7 +466,7 @@ export const agentsContract = {
         })
         .input(AgentScratchSchema)
         .output(OkSchema),
-    deleteScratch: procedure
+    deleteScratch: agentsRoute
         .meta({ agent: "card" })
         .route({
             method: "POST",
@@ -476,7 +479,7 @@ export const agentsContract = {
         .output(OkSchema),
     // Copied, never staged: an ignored file is ignored for a reason (a render past GitHub's file limit), so it reaches
     // the owner's tree beside git rather than through it.
-    copyIgnored: procedure
+    copyIgnored: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -488,7 +491,7 @@ export const agentsContract = {
         .input(AgentIgnoredSchema)
         .output(OkSchema),
     // A turn that ran `git init` inside its copy left its work in a repository no land carries (TurnReach.stranded).
-    settleClone: procedure
+    settleClone: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -499,7 +502,7 @@ export const agentsContract = {
         })
         .input(AgentCloneSchema)
         .output(OkSchema),
-    land: procedure
+    land: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/land",
@@ -513,7 +516,7 @@ export const agentsContract = {
         .input(AgentLandSchema)
         .output(LandResultSchema),
     // Stamps `AgentSummarySchema.landRequested` with the caller's identity.
-    requestLand: procedure
+    requestLand: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/request-land",
@@ -527,7 +530,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // Sets `AgentSummarySchema.owner`. Who may: the current owner (handing over), a maintainer or the sandbox owner
     // (taking over), and anyone at the driving tier when nobody owns it yet (claiming).
-    assign: procedure
+    assign: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/assign",
@@ -540,7 +543,7 @@ export const agentsContract = {
         .input(AgentAssignSchema)
         .output(AgentSummarySchema),
     // Floored at viewer, unlike every other write here: marking a conversation is expression, not operating authority.
-    react: procedure
+    react: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/react",
@@ -552,7 +555,7 @@ export const agentsContract = {
         .input(AgentReactSchema)
         .output(AgentSummarySchema),
     // Floored like `react`: what reaches a person's own devices is their own business, not operating authority.
-    notify: procedure
+    notify: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/notify",
@@ -565,7 +568,7 @@ export const agentsContract = {
         .output(AgentSummarySchema),
     // Its own route rather than a fourth level of `notify`: it stands beside whatever level a person chose and is gone once
     // it was answered, and an app from before it would not read a level it does not know.
-    tellWhenDone: procedure
+    tellWhenDone: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/tell-when-done",
@@ -576,7 +579,7 @@ export const agentsContract = {
         .meta({ floor: "viewer", guest: true, guided: false })
         .input(TellWhenDoneSchema)
         .output(AgentSummarySchema),
-    discard: procedure
+    discard: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/discard",
@@ -588,7 +591,7 @@ export const agentsContract = {
         .input(AgentIdSchema)
         .output(OkSchema),
     // The placement menu's "Move here" on a conversation latched to a runner (sandbox runners/move/move-here.ts).
-    moveHere: procedure
+    moveHere: agentsRoute
         .meta({ agent: "managed" })
         .route({
             method: "POST",
@@ -600,7 +603,7 @@ export const agentsContract = {
         .input(AgentIdSchema)
         .output(AgentSummarySchema),
     // For work somebody brought in themselves after a refused land: the review's "Already merged" press.
-    settle: procedure
+    settle: agentsRoute
         .route({
             method: "POST",
             path: "/agents/{id}/settle",
@@ -611,7 +614,7 @@ export const agentsContract = {
         .meta({ agent: "managed", control: "land" })
         .input(AgentIdSchema)
         .output(AgentSummarySchema),
-    archive: procedure
+    archive: agentsRoute
         .route({
             method: "POST",
             path: "/agents/archive",
@@ -622,7 +625,7 @@ export const agentsContract = {
         .meta({ agent: "managed", floor: "collaborator", guest: true, guided: false })
         .input(AgentIdsSchema)
         .output(AgentsArchivedSchema),
-    unarchive: procedure
+    unarchive: agentsRoute
         .route({
             method: "POST",
             path: "/agents/unarchive",
@@ -633,7 +636,7 @@ export const agentsContract = {
         .meta({ agent: "managed", floor: "collaborator", guest: true })
         .input(AgentIdsSchema)
         .output(AgentsMovedSchema),
-    purge: procedure
+    purge: agentsRoute
         .route({
             method: "POST",
             path: "/agents/purge",

@@ -165,6 +165,19 @@ pub enum Question {
     Ping
 }
 
+/// Which of the daemon's areas are still closed, and what they wait for. Said with every pong until all of them are open: a
+/// Node whose event loop turns is up, and may all the same serve nothing.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct BootReport {
+    /// The areas not open yet, by the names the contract gives them (`files`, `terminals`, …).
+    pub opening: Vec<str>
+    /// The step of the start they wait for, in the words a person is shown: the one that ran out of its time, where one did.
+    @jsonx.Json(omit: true) pub step: Option<str>
+    /// Whether that step is still running past the time it was given.
+    pub overdue: bool
+}
+
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
 @jsonx.Json(tag: "answer", rename_all: "camelCase")
 pub enum Answer {
@@ -176,7 +189,10 @@ pub enum Answer {
         /// The member whose ticket opened it, lowercased; absent when the daemon runs without auth.
         @jsonx.Json(omit: true) member: Option<str>
     }
-    Pong
+    Pong {
+        /// Absent once every area is open, and from an older Node, which says nothing of them.
+        @jsonx.Json(omit: true) boot: Option<BootReport>
+    }
     /// Whether a runner view may open, and for which member (lowercased; absent when the daemon runs without auth), whose
     /// revocation then closes it. `reason` says why not, for netd's log.
     RunnerView {

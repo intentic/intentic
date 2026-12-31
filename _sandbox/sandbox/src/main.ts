@@ -15,20 +15,17 @@ import { startSleepSocket } from "./system/sleep/sleep-socket.js";
 import { startMirrorDoor } from "./hosts/mirror/mirror-door.js";
 import { startAppHomes } from "./app-state/homes/app-homes.js";
 import { startProviderBoot } from "./agent/providers/provider-registry.js";
-import { declareBootSteps, runBootSteps } from "./bootstrap/boot-chain.js";
+import { type BootChain, declareBootSteps } from "./bootstrap/boot-chain.js";
 import { armSetupPairings, dropSupersededDeviceKeys } from "./bootstrap/boot-pairings.js";
 import type { BootPhase } from "./bootstrap/boot-phase.js";
 import { startBootRestores } from "./bootstrap/boot-restores.js";
 import { startBootResumes } from "./bootstrap/boot-resumes.js";
-import { readInFlight } from "./bootstrap/restart/in-flight-kinds.js";
-import type { LeftWork } from "./seams/restart/in-flight.js";
 import { startBootSchedulers } from "./bootstrap/boot-schedulers.js";
 import { startBootSweeps } from "./bootstrap/boot-sweeps.js";
 import { startChangeReactions } from "./bootstrap/change-reactions.js";
 import { forgetDaemonOnlyEnv, keepCompiledCode, prepareDaemonProcess, requireAuthWhenReachable } from "./bootstrap/daemon-env.js";
 import { paceDaemonWatches } from "./bootstrap/activity/daemon-activity.js";
 import { startDaemonMetrics } from "./bootstrap/daemon-metrics.js";
-import { wireDependencyCoordinator } from "./bootstrap/deps-coordination.js";
 import { requireNetdSockets, startNetdDoor } from "./bootstrap/netd-door.js";
 import { startCredentialGateway } from "./capabilities/broker/broker-server.js";
 import { runningTurnOf } from "./agent/run/turn/turn-pulse.js";
@@ -75,8 +72,9 @@ interface WorkSignalSlot {
 
 // Sandbox container's entrypoint; config comes from env injected at run time, never baked in. It settles the process,
 // builds the services once, and then calls each phase of boot in the one order that is behavior: listeners come up
-// immediately (`/health`, `/events`), data routes wait behind the readiness gate until the boot chain finishes, and
-// everything past the gate is background machinery no queued request depends on. Each phase owns its own subject and
+// immediately (`/health`, `/events`), data routes wait until the boot chain finishes (or, by area, until the steps they
+// need are over: bootstrap/boot-chain.ts), and everything past the gate is background machinery no queued request
+// depends on. Each phase owns its own subject and
 // registers its own teardown, so nothing here enumerates what to stop.
 // A boot that fails before the gate opens records why and exits (system/boot/boot-failure.ts), rather than lingering
 // as a daemon that answers /health and never serves: netd restarts it with backoff, and the host reads the record.
@@ -92,8 +90,10 @@ interface Ready {
     readonly stop: (exitCode?: number, cause?: StopCause) => void;
     // The hosted machine's idle-stop and alarm, running since before the boot chain; handed the alarm past the gate.
     readonly sleep: PlatformSleep | undefined;
-    // The work a restart cut, as an earlier process left it on file: recovered past the gate (boot-resumes.ts).
-    readonly left: readonly LeftWork[];
+    // Holds the work a restart cut, as an earlier process left it on file: recovered past the gate (boot-resumes.ts).
+    readonly chain: BootChain;
+    // What starts with its area rather than past the gate, resolved once all of it has; absent where every area opens there.
+    readonly started: Promise<void> | undefined;
     // Running at full rate since before the services, paced by the daemon's activity past the gate.
     readonly loopWatchdog: LoopWatchdog;
 }
@@ -113,7 +113,7 @@ const superviseServices = (services: Services, traits: ProfileTraits, shutdown: 
 // The ssh agent, its SSH half: the owner's socket, and every conversation socket a background job may still hold from
 // before a restart (broker/ssh-agent-sockets.ts). A socket that cannot bind is logged, and ssh then signs nothing.
 // Bound one after the other, so a sandbox with many conversations takes a while: it goes on beside the steps up to the
-// door, and its end is waited for before the boot chain, whose git and terminals are the first to dial it.
+// door, and its end is a step of the boot chain, whose git and terminals are the first to dial it.
 const startSshAgent = async (services: Services, shutdown: DisposableStore, logger: BootPhase["logger"]): Promise<void> => {
     shutdown.push(() => services.sshAgent.stop());
     try {
@@ -301,7 +301,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
 
     // Declares the readiness gate data routes await (app.ts): an early request waits instead of reading half-built
     // state, and a browser is told which step is running. Before the listeners, or a request could slip past it.
-    declareBootSteps(services);
+    const chain = declareBootSteps(phase, { runnerEnv, sshAgentUp, scratchBack });
     attempt.stage = "Opening the netd door";
     const { reach, tunnel } = await startNetdDoor(phase, host, netdSockets);
     // The netd door has dialled its sockets: no child inherits them from here on (daemon-env.ts).
@@ -309,14 +309,10 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     startPlatformPresence(phase, reach);
     const sleep = startPlatformSleep(phase, tunnel);
     attempt.stage = "Running the boot chain";
-    await sshAgentUp;
-    await runBootSteps(phase, runnerEnv);
-    await scratchBack;
-    wireDependencyCoordinator(services);
-    // What a restart cut is read while the gate is still shut (bootstrap/restart/in-flight-kinds.ts); converged state then opens it.
-    const left = await readInFlight(phase);
+    const started = services.boot.byArea ? startInAreas({ phase, runnerEnv, sleep, chain }) : undefined;
+    await chain.run();
     services.boot.finish();
-    return { phase, runnerEnv, prewarm, stop, sleep, left, loopWatchdog };
+    return { phase, runnerEnv, prewarm, stop, sleep, chain, started, loopWatchdog };
 };
 
 // Starts one phase past the gate, so a phase that throws is named in the log and the phases after it still start: none
@@ -332,8 +328,55 @@ const startPhase = (logger: BootPhase["logger"], name: string, start: () => void
     }
 };
 
+// So the editor is live while the dev servers come up; still after the stale-session sweep, which must run before anything
+// starts a session, and after the baseline, so a dev server's first build can't dirty it.
+const startApps = (phase: BootPhase): Promise<void> =>
+    startWorkspaceApps(phase).catch((error: unknown) =>
+        phase.logger.error({ err: error, phase: "workspace apps" }, "boot: the workspace's apps could not be started; the phases after it still start"),
+    );
+
+// Parent link, for a runner (or one that ever was: an identity on /history outlives an env-stripping rebuild).
+// Not before turns may run, since a parent's first act dispatches one. Never fatal: a failed enrollment just logs once.
+// A person's stops on the parent's card of a conversation here reach the same functions a local card's do.
+const startRunnerLink = ({ services, logger }: BootPhase, runnerEnv: RunnerModeEnv | undefined): void => {
+    const cardStops = { stopJob: (id: string, jobId: string) => stopOwnJob(services, id, jobId), stopWatches: stopOwnWatches };
+    void startRunnerMode(services, runnerEnv, () => workingNow(services, "restart").length, cardStops).catch((error: unknown) =>
+        logger.error({ err: error }, "runner: could not come online"),
+    );
+};
+
+// What runs turns by itself: the schedulers, which the resumes report to, then the turns a restart cut.
+const startTurns = ({ phase, chain, sleep }: Pick<Ready, "phase" | "chain" | "sleep">): void => {
+    const { logger } = phase;
+    const schedulersStarted = startPhase(logger, "schedulers", () => startBootSchedulers(phase));
+    const resumesStarted = startPhase(logger, "resumes", () => startBootResumes(phase, chain.left()));
+    // Only once what keeps its promises runs: a boot whose schedulers failed leaves the last alarm standing for the
+    // platform to try again, and keeps the whole idle window.
+    if (schedulersStarted && resumesStarted && sleep !== undefined) {
+        startPhase(logger, "sleep alarm", () => sleep.takeCharge());
+    }
+};
+
+// Each start behind its own area, so one that stays closed holds only what needs it. A standby copy starts none of them.
+const startInAreas = async ({ phase, runnerEnv, sleep, chain }: Pick<Ready, "phase" | "runnerEnv" | "sleep" | "chain">): Promise<void> => {
+    if (phase.standby !== undefined) {
+        return;
+    }
+    const { boot } = phase.services;
+    const { logger } = phase;
+    await Promise.all([
+        boot.opened("extensions").then(() => startPhase(logger, "restores", () => startBootRestores(phase))),
+        boot.opened("agents").then(async () => {
+            await startApps(phase);
+            startPhase(logger, "runner link", () => startRunnerLink(phase, runnerEnv));
+            await boot.opened("automations");
+            startTurns({ phase, chain, sleep });
+        }),
+    ]);
+};
+
 // Everything past the gate: none of it is a boot failure, and a throw here is only logged.
-const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatchdog }: Ready, fault: BootFault | undefined): Promise<void> => {
+const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, chain, started, loopWatchdog }: Ready, fault: BootFault | undefined): Promise<void> => {
     const { config, logger, role, services } = phase;
     // From here the loop watchdog, the thread pool's probe and the memory sampler run at full rate only while they can
     // matter (bootstrap/activity/daemon-activity.ts); through the boot they ran at full rate.
@@ -357,11 +400,9 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
         startPhase(logger, "sweeps", () => startBootSweeps(phase));
         return;
     }
-    // After the gate, so the editor is live while the dev servers come up; still after the stale-session sweep, which
-    // must run before anything starts a session, and after the baseline, so a dev server's first build can't dirty it.
-    await startWorkspaceApps(phase).catch((error: unknown) =>
-        logger.error({ err: error, phase: "workspace apps" }, "boot: the workspace's apps could not be started; the phases after it still start"),
-    );
+    if (started === undefined) {
+        await startApps(phase);
+    }
     // Logs CPU throttle alongside boot time, since on a shared-CPU host a slow chain is usually the quota, not the
     // steps.
     const cpu = await readCgroup().then(
@@ -372,22 +413,13 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
     // What boot compiled, written now rather than only at exit, for the next start (daemon-env.ts).
     keepCompiledCode(logger);
 
-    // Parent link, for a runner (or one that ever was: an identity on /history outlives an env-stripping rebuild).
-    // After the gate, since a parent's first act dispatches a turn. Never fatal: a failed enrollment just logs once.
-    // A person's stops on the parent's card of a conversation here reach the same functions a local card's do.
-    const cardStops = { stopJob: (id: string, jobId: string) => stopOwnJob(services, id, jobId), stopWatches: stopOwnWatches };
-    void startRunnerMode(services, runnerEnv, () => workingNow(services, "restart").length, cardStops).catch((error: unknown) =>
-        logger.error({ err: error }, "runner: could not come online"),
-    );
-
+    if (started === undefined) {
+        startRunnerLink(phase, runnerEnv);
+    }
     startPhase(logger, "sweeps", () => startBootSweeps(phase));
-    startPhase(logger, "restores", () => startBootRestores(phase));
-    const schedulersStarted = startPhase(logger, "schedulers", () => startBootSchedulers(phase));
-    const resumesStarted = startPhase(logger, "resumes", () => startBootResumes(phase, left));
-    // Only once what keeps its promises runs: a boot whose schedulers failed leaves the last alarm standing for the
-    // platform to try again, and keeps the whole idle window.
-    if (schedulersStarted && resumesStarted && sleep !== undefined) {
-        startPhase(logger, "sleep alarm", () => sleep.takeCharge());
+    if (started === undefined) {
+        startPhase(logger, "restores", () => startBootRestores(phase));
+        startTurns({ phase, chain, sleep });
     }
     startPhase(logger, "version watches", () => startVersionWatches(phase));
     startPhase(logger, "change reactions", () => startChangeReactions(phase));
@@ -395,6 +427,7 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
     // A pool machine's boot ends here: the image is on its host and the volume holds a converged workspace, so it takes
     // the same exit SIGTERM would and waits to be claimed.
     if (prewarm) {
+        await started;
         stop(0, { action: "stop", reason: "prewarm finished preparing this volume" });
     }
 };

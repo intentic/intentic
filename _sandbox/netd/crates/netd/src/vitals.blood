@@ -4,7 +4,8 @@
 /// enough to starve that loop would look exactly like a dead one. The same ping is how netd finds a Node that is stuck rather than
 /// busy, and has it restarted. A Node that never says hello at all is found by a deadline on its first one (2026-10-05: one that
 /// hung before its hello was never killed, since pings start only at the hello). The vitals also carry where the ingress tunnel
-/// stands and how often it dropped in the last hour.
+/// stands and how often it dropped in the last hour, and which areas of a daemon that is up are still closed: one that answers every
+/// ping while its start hangs was `up` with nothing wrong for 19 minutes, every data route shut (2026-12).
 namespace netd.vitals
 
 /// How often netd pings Node, each ping only once the one before it was answered.
@@ -15,6 +16,24 @@ const PING_EVERY: u64 = 2 * netd.span.SECOND
 /// not turning at all, and would otherwise stay up for good as an outage the editor reads as busy. Pings start only once Node said
 /// hello, which it does last in its start, so a long boot is never timed.
 const STUCK_AFTER: u64 = 5 * netd.span.MINUTE
+
+/// The same, for a silence in which neither memory nor the disk ever held the container up: then nothing but Node's own code keeps
+/// its loop from turning, and no wait brings it back. The five minutes above are for a machine short of memory, which holds a whole
+/// daemon still for longer than this and lets it go again (a kill after 307 s at 83% memory pressure, 2026-12-26).
+const STUCK_AFTER_CALM: u64 = netd.span.MINUTE
+
+/// How often the container's pressure is read while a ping is out: what the kernel answers covers the last ten seconds, so no stretch
+/// of the silence goes unread.
+const PRESSURE_EVERY: u64 = 10 * netd.span.SECOND
+
+/// The share of time, as a percentage, in which some of the container's tasks waited for memory or for the disk, up to which
+/// neither explains a loop that does not turn.
+const CALM_BELOW: f32 = 10.0
+
+/// How long a daemon may be up with an area closed before the area is taken for one that may never open, when Node does not say
+/// that a step of its start ran out of time. Longer than any step but a move of large repositories or a clone may take, which Node
+/// reports by themselves.
+const BOOT_STUCK_AFTER: u64 = 15 * netd.span.MINUTE
 
 /// How long a started Node has to say its first hello before it is called stuck and restarted as after a crash. Node says hello last
 /// in its start, after it converged the stored files and opened its stores, which includes setting aside and salvaging a damaged
@@ -54,7 +73,12 @@ pub enum Beat {
 pub struct Heartbeat {
     /// `STUCK_AFTER` and `HELLO_DEADLINE`, fields so a test runs the rules in a second rather than minutes.
     pub stuck_after: u64 = STUCK_AFTER
+    pub stuck_after_calm: u64 = STUCK_AFTER_CALM
     pub hello_within: u64 = HELLO_DEADLINE
+    /// Since when the pressure has been low, and when it was last read, while a ping is out. None when it never was, or cannot be
+    /// read, which leaves `stuck_after` alone.
+    priv calm_since: Option<u64> = .None
+    priv felt_at: Option<u64> = .None
     /// The connection Node said hello on, while it stands, and whether there ever was one.
     priv up: Option<u64> = .None
     priv ever: bool = false
@@ -101,15 +125,49 @@ pub fn Heartbeat.node(mut h: Heartbeat, pid: Option<u32>, now: u64) {
 /// When `turn` has to be called at the latest.
 pub fn Heartbeat.due(h: Heartbeat) -> Option<u64> {
     let first: Option<u64> = if h.unheard is .Some(waiting) { .Some(waiting.since.saturating_add(h.hello_within)) } else { .None }
-    let next: Option<u64> = h.next_beat()
-    if first is .Some(a) && next is .Some(b) { return .Some(if a < b { a } else { b }) }
-    if first is .Some(_) { first } else { next }
+    let next: Option<u64> = sooner(h.next_beat(), h.next_reading())
+    sooner(first, next)
+}
+
+priv fn sooner(one: Option<u64>, other: Option<u64>) -> Option<u64> {
+    if one is .Some(a) && other is .Some(b) { return .Some(if a < b { a } else { b }) }
+    if one is .Some(_) { one } else { other }
+}
+
+/// Whether the pressure is to be read now: a ping has been out for long enough to say something, and it was not read lately.
+pub fn Heartbeat.wants_pressure(h: Heartbeat, now: u64) -> bool { if h.next_reading() is .Some(at) { now >= at } else { false } }
+
+/// What the pressure was, read as `wants_pressure` asked.
+pub fn Heartbeat.felt(mut h: Heartbeat, pressure: Option<browser_wire.Pressure>, now: u64) {
+    let is_calm: bool = if pressure is .Some(p) { p.memory < CALM_BELOW && p.io < CALM_BELOW } else { false }
+    if !is_calm { h.calm_since = .None } else if h.calm_since is .None { h.calm_since = .Some(now) }
+    h.felt_at = .Some(now)
+}
+
+priv fn Heartbeat.next_reading(h: Heartbeat) -> Option<u64> {
+    if h.up is .None || h.called { return .None }
+    let since: u64 = h.ping.waiting_since?
+    .Some((h.felt_at ?? since).saturating_add(PRESSURE_EVERY))
+}
+
+// When a ping out since then has waited too long. A calm that was first read ten seconds into it began with it: that is as far back
+// as the reading reaches.
+priv fn Heartbeat.patience_ends(h: Heartbeat, since: u64) -> u64 {
+    let at_last: u64 = since.saturating_add(h.stuck_after)
+    if h.calm_since is .Some(calm) {
+        let from: u64 = if calm <= since.saturating_add(PRESSURE_EVERY + netd.span.SECOND) { since } else { calm }
+        let calmly: u64 = from.saturating_add(h.stuck_after_calm)
+        // Not before the reading that covers the last of it.
+        let read_to: u64 = h.felt_at ?? since
+        if calmly < at_last { return if read_to >= calmly { calmly } else { read_to.saturating_add(PRESSURE_EVERY) } }
+    }
+    at_last
 }
 
 // The next ping, or when the one that is out has waited too long. None while Node is not up, or was called stuck already.
 priv fn Heartbeat.next_beat(h: Heartbeat) -> Option<u64> {
     if h.up is .None { return .None }
-    if h.ping.waiting_since is .Some(since) { return if h.called { .None } else { .Some(since.saturating_add(h.stuck_after)) } }
+    if h.ping.waiting_since is .Some(since) { return if h.called { .None } else { .Some(h.patience_ends(since)) } }
     .Some(if h.last is .Some(at) { at.saturating_add(PING_EVERY) } else { 0 })
 }
 
@@ -124,12 +182,18 @@ pub fn Heartbeat.turn(mut h: Heartbeat, now: u64) -> Option<Beat> needs { std.Lo
     if now < h.next_beat()? { return .None }
     let connection: u64 = h.up?
     if h.ping.waiting_since is .Some(since) {
-        std.Log.error("the daemon has not answered a ping for ${netd.span.show(h.stuck_after)}: its event loop is stuck", [.Uint("generation", connection)])
+        let silent: u64 = now.saturating_sub(since)
+        std.Log.error("the daemon has not answered a ping for ${netd.span.show(silent)}: its event loop is stuck", [
+            .Uint("generation", connection),
+            .Str("pressure", if silent < h.stuck_after { "low" } else { "not low throughout" }),
+        ])
         h.called = true
         return .Some(.Stuck { verdict: Verdict { kind: .Stuck, since } })
     }
     h.called = false
     h.last = .Some(now)
+    h.calm_since = .None
+    h.felt_at = .None
     h.ping.sent(connection, now)
     .Some(.Ping { connection })
 }
@@ -166,9 +230,20 @@ fn Ping.lag(p: Ping, up: Option<u64>, now: u64) -> Option<u32> {
     .Some(netd.names.to_u32_max(longest / netd.span.MILLISECOND))
 }
 
+/// What the daemon that is up has yet to open, as its last pong said it.
+priv struct Boot {
+    report: netd_wire.BootReport
+    /// When this Node came up: the areas have been closed since.
+    since: u64
+    /// It was called stuck, and said so in the log.
+    stuck: bool = false
+}
+
 pub struct Vitals {
     pub heart: Heartbeat = Heartbeat.new()
     pub tunnel: netd.standing.Standing = netd.standing.Standing.new()
+    priv boot: Option<Boot> = .None
+    priv up_since: u64 = 0
     priv restarts: netd.supervise.Restarts = netd.supervise.Restarts.new()
     priv started: u64
     /// The container's own cgroup: its pressure covers everything in the box, the daemon and its workload alike.
@@ -181,9 +256,49 @@ pub struct Vitals {
 pub fn Vitals.new(cgroup: str, now: u64) -> Vitals { Vitals { started: now, cgroup: cgroup.clone() } }
 
 /// Node said hello on this connection, or the one it had ended.
-pub fn Vitals.link(mut v: Vitals, up: Option<u64>) {
+pub fn Vitals.link(mut v: Vitals, up: Option<u64>, now: u64) {
     v.heart.link(up)
+    v.boot = .None
+    v.up_since = now
     v.changed = true
+}
+
+/// The ping on `connection` came back, with what the daemon has yet to open: none once it is all open, from an older Node, which
+/// says nothing of it, and from one that refused the question.
+pub fn Vitals.ponged(mut v: Vitals, connection: u64, move boot: Option<netd_wire.BootReport>, now: u64) needs { std.Log } {
+    v.heart.answered(connection, now)
+    let .Some(report) = move boot else {
+        if v.boot is .Some(before) && before.stuck { std.Log.warn("every area of the daemon is open now") }
+        v.changed = v.changed || v.boot is .Some(_)
+        v.boot = .None
+        return
+    }
+    let was_stuck: bool = if v.boot is .Some(before) { before.stuck } else { false }
+    let stuck: bool = report.overdue || now.saturating_sub(v.up_since) >= BOOT_STUCK_AFTER
+    if stuck && !was_stuck {
+        std.Log.error("the daemon is up, but areas of it have not opened and may never", [
+            .Str("areas", listed(report.opening)),
+            .Str("step", report.step ?? "not said"),
+        ])
+    }
+    let is_news: bool = if v.boot is .Some(before) { before.report != report || before.stuck != stuck } else { true }
+    v.changed = v.changed || is_news
+    v.boot = .Some(Boot { report, since: v.up_since, stuck })
+}
+
+fn listed(names: Vec<str>) -> str {
+    let line: str = ""
+    for name in names {
+        if !line.is_empty() { line.push(", ") }
+        line.push(name)
+    }
+    line
+}
+
+/// What the heartbeat has due, the container's pressure read for it first where it wants that.
+pub fn Vitals.beat(mut v: Vitals, now: u64) -> Option<Beat> needs { std.Log, std.sys.Fs } {
+    if v.heart.wants_pressure(now) { v.heart.felt(pressure(v.cgroup), now) }
+    v.heart.turn(now)
 }
 
 /// netd restarts Node.
@@ -200,6 +315,16 @@ pub fn Vitals.read(mut v: Vitals, now: u64) -> browser_wire.SandboxVitals needs 
         uptime_s: netd.names.to_u32_max(now.saturating_sub(v.started) / netd.span.SECOND),
         pressure: pressure(v.cgroup),
         tunnel: .Some(v.tunnel.vitals(now)),
+        boot: if v.boot is .Some(boot) { .Some(boot.vitals(now)) } else { .None },
+    }
+}
+
+priv fn Boot.vitals(b: Boot, now: u64) -> browser_wire.BootVitals {
+    browser_wire.BootVitals {
+        state: if b.stuck { .Stuck } else { .Opening },
+        opening: b.report.opening.clone(),
+        step: b.report.step.clone(),
+        for_s: netd.names.to_u32_max(now.saturating_sub(b.since) / netd.span.SECOND),
     }
 }
 
@@ -207,7 +332,8 @@ pub fn Vitals.read(mut v: Vitals, now: u64) -> browser_wire.SandboxVitals needs 
 pub fn Vitals.due(v: Vitals) -> Option<u64> { v.ages }
 
 /// The vitals for the file a host reads (browser-wire's `VITALS_FILE`), when what it reads off them changed since the last time: a
-/// restart, Node's link coming up or going down, the tunnel's standing, and the restart count's window letting its oldest restart go.
+/// restart, Node's link coming up or going down, which areas are closed, the tunnel's standing, and the restart count's window letting
+/// its oldest restart go.
 /// For a host that reaches the container but not its address: a daemon that dies before it names netd's ports leaves netd listening on
 /// nothing (2026-10-06). The rest (uptime, lag, pressure) is as of the last write, and the route answers them live. Asked after every
 /// event, and at `due`.

@@ -22,6 +22,7 @@ const own = procedure.meta({ floor: "viewer", guest: true, control: "never" });
 
 export const membersContract = {
     list: rosterRead
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/members",
@@ -53,6 +54,7 @@ export const membersContract = {
         .input(MemberEmailSchema)
         .output(MembersChangedSchema),
     self: own
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/members/self",

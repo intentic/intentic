@@ -13,6 +13,7 @@ import { type AccessReason, accessReasonOf } from "../../../client/sandbox/acces
 import AccessGate from "../../../components/access/AccessGate.vue";
 import { readOnlyTip, sharedCopyTip } from "./readOnlyTip";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { areaReachable } from "../../../client/sandbox/wake/sandboxAway";
 import { isArchiveContent } from "../../../models/workspace/files/archiveEntries";
 import { sha256Hex } from "../../../lib/files/contentHash";
 import { downloadEntries } from "../files/downloadEntries";
@@ -392,7 +393,7 @@ const resetFor = (currentPath: string): OpenFile => {
    file keeps it. A file whose own move is still on its way waits the same: a tab follows a rename at the press, and a read
    that overtook it found nothing under the new name, which closed the file being renamed. */
 const { reachable } = useSandbox();
-const answers = computed(() => reachable.value && !beingWritten(path));
+const answers = computed(() => (reachable.value || areaReachable(`files`)) && !beingWritten(path));
 // The surfaces that need a read; the rest (binary, too large, empty, locked) open from the tree's entry alone.
 const reads = (file: OpenFile): boolean => file.kind === `code` || file.kind === `markdown` || file.kind === `viewer` || file.kind === `pending`;
 // Whether the tab draws something of its file: its text, a viewer, or a surface that needed no read.

@@ -32,19 +32,19 @@ import { DayWindowQuerySchema } from "../schemas/providers/usage.js";
 export const settingsContract = {
     agentDomain: procedure
         .route({ method: "GET", path: "/settings/agent-domain", summary: "Read the agent execution domain" })
-        .meta({ panel: false, control: "never" })
+        .meta({ area: "settings", panel: false, control: "never" })
         .output(AgentDomainPolicySchema),
     setAgentDomain: procedure
         .route({ method: "POST", path: "/settings/agent-domain", summary: "Choose the agent execution domain" })
-        .meta({ floor: "maintainer", panel: false, control: "never" })
+        .meta({ area: "settings", floor: "maintainer", panel: false, control: "never" })
         .input(AgentDomainPolicySchema)
         .output(OkSchema),
     aiLiteracy: procedure.route({ method: "GET", path: "/settings/ai-literacy/{locale}", summary: "Read the AI literacy notice and your confirmation" })
-        .meta({ guest: true }).input(AiLiteracyQuerySchema).output(AiLiteracyStatusSchema),
+        .meta({ area: "settings", guest: true }).input(AiLiteracyQuerySchema).output(AiLiteracyStatusSchema),
     confirmAiLiteracy: procedure.route({ method: "POST", path: "/settings/ai-literacy/confirm", summary: "Confirm your own AI literacy notice" })
-        .meta({ guest: true, floor: "viewer" }).input(AiLiteracyConfirmSchema).output(AiLiteracyStatusSchema),
+        .meta({ area: "settings", guest: true, floor: "viewer" }).input(AiLiteracyConfirmSchema).output(AiLiteracyStatusSchema),
     aiLiteracyConfirmations: procedure.route({ method: "GET", path: "/settings/ai-literacy/confirmations", summary: "List AI literacy confirmations" })
-        .meta({ floor: "maintainer" }).output(AiLiteracyListSchema),
+        .meta({ area: "settings", floor: "maintainer" }).output(AiLiteracyListSchema),
     get: procedure
         .route({
             method: "GET",
@@ -52,7 +52,7 @@ export const settingsContract = {
             summary: "How this sandbox is configured",
             description: "Every setting that governs how agents behave here, with the defaults filled in for anything nobody has chosen.",
         })
-        .meta({ guest: true })
+        .meta({ area: "settings", guest: true })
         .output(ServedSettingsSchema),
     set: procedure
         .route({
@@ -63,7 +63,7 @@ export const settingsContract = {
         })
         // The command judge, auto-approval and the rest of what holds the agent back: never a panel process's or an
         // extension's to change.
-        .meta({ panel: false, extension: false })
+        .meta({ area: "settings", panel: false, extension: false })
         .input(SandboxSettingsWriteSchema)
         .output(OkSchema),
     // Beside `set` rather than in its place: an editor sends only what a person changed, so two windows, or a window and
@@ -75,7 +75,7 @@ export const settingsContract = {
             summary: "Change some of the sandbox settings",
             description: "Changes the settings you send and leaves the rest as they stand. Each one is replaced whole, so send a group (`retention`, `whenAway`) with all its fields.",
         })
-        .meta({ panel: false, extension: false })
+        .meta({ area: "settings", panel: false, extension: false })
         .input(SettingsPatchSchema)
         .output(OkSchema),
     savings: procedure
@@ -100,6 +100,7 @@ export const settingsContract = {
         .output(BuiltinPromptTextSchema),
     // Own route, not a settings field: a firing isn't an edit, so it shouldn't cost a settings write.
     firings: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/settings/rule-firings",
@@ -111,6 +112,7 @@ export const settingsContract = {
     // Read off the enabled extensions' manifests, not out of the settings file: the rules are the owner's, the actions
     // they can be written for are each extension's own declaration (2026-11-25).
     outwardActions: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/settings/outward-actions",
@@ -122,6 +124,7 @@ export const settingsContract = {
     // Read off the extensions' manifests, not out of the settings file: which setup a job runs on is the owner's, the jobs
     // there are are the sandbox's own and each extension's declaration (2026-11-26).
     modelRoles: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/settings/model-roles",
@@ -158,6 +161,7 @@ export const settingsContract = {
     // whole-object `set` would mean the second machine to open the workspace silently moved every schedule to its own
     // clock, and an owner in Warsaw would find their chores on a colleague's Tokyo hours.
     adoptTimezone: procedure
+        .meta({ area: "settings" })
         .route({
             method: "POST",
             path: "/settings/timezone",
@@ -176,7 +180,7 @@ export const settingsContract = {
             description:
                 "Whether the editor speaks git's own words (developer) or plain ones (maker) on this sandbox: plain while it runs hands-off, git's own while hands-on. Also says the mode.",
         })
-        .meta({ guest: true })
+        .meta({ area: "settings", guest: true })
         .output(MemberAudienceSchema),
     // What an editor from before 2026-12-20 calls when a person picks their words: nothing is kept, and the words come back
     // as the sandbox speaks them, which that editor then wears.
@@ -188,12 +192,13 @@ export const settingsContract = {
             description:
                 "Kept for older editors and changes nothing: this sandbox's mode decides the words for everyone. Answers the words it speaks.",
         })
-        .meta({ guest: true, floor: "viewer" })
+        .meta({ area: "settings", guest: true, floor: "viewer" })
         .input(AudienceAnswerSchema)
         .output(AudienceStateSchema),
     // A person's own: the name and address commits made for them carry (settings.commitAttribution
     // says whether they appear at all). Never another member's, and never their sign-in address unless they type it.
     commitIdentity: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/settings/commit-identity",
@@ -210,12 +215,13 @@ export const settingsContract = {
             description:
                 "Sets the commit name and address used for the work you do and ask for on this sandbox, when its settings name people in commits. Pushed commits publish the address; a provider's noreply address keeps yours private. Null forgets it. Other members keep their own.",
         })
-        .meta({ floor: "viewer" })
+        .meta({ area: "settings", floor: "viewer" })
         .input(CommitIdentityAnswerSchema)
         .output(CommitIdentityStateSchema),
     // Like the audience, a person's own and not a sandbox setting: nobody's choice to put the checklist away or pass a
     // step over changes another member's screen.
     gettingStarted: procedure
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/settings/getting-started",
@@ -232,7 +238,7 @@ export const settingsContract = {
             description:
                 "Replaces what you said about the editor's getting-started checklist on this sandbox: whether it is put away, and which steps you passed over. Other members keep their own.",
         })
-        .meta({ floor: "viewer" })
+        .meta({ area: "settings", floor: "viewer" })
         .input(GettingStartedSchema)
         .output(GettingStartedSchema),
     adoptRepoChecks: procedure

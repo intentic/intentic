@@ -7,8 +7,10 @@ import { sleep } from "../async.js";
 import { settleOnCopy } from "./index-settle.js";
 import { stderrOf } from "../errors.js";
 import { untranslatedEnv } from "../node/untranslated-env.js";
+import { type ChildRunEnd, runChild } from "./child-run.js";
 import { GIT_DURABILITY_ARGS, reportGitFailure } from "./durability.js";
 import type { ForkBaseEnv, ForkKill, ForkRequest, ForkResponse } from "./forker.js";
+import { commandBounds, gitLimitMs } from "./limits.js";
 import { clearStaleLock } from "./locks.js";
 import { pathspecArgs, subcommandOf } from "./pathspecs.js";
 
@@ -143,6 +145,7 @@ export const gitBytes = async (dir: string, args: readonly string[], maxBytes: n
         maxBuffer: maxBytes,
         encoding: "buffer",
         env: untranslatedEnv(process.env),
+        timeout: gitLimitMs(subcommandOf(args) ?? "", true),
     });
     return stdout;
 };
@@ -152,7 +155,12 @@ export const gitBytes = async (dir: string, args: readonly string[], maxBytes: n
 type ForkedOutput = { readonly stdout: string; readonly stderr: string };
 // Cost of one invocation, not what the caller waited; internal only, GitRunner exposes just stdout/stderr.
 type GitRun = ForkedOutput & { readonly execMs: number };
-const inFlight = new Map<number, { readonly resolve: (value: GitRun) => void; readonly reject: (error: unknown) => void }>();
+interface WaitingRun {
+    readonly command: string;
+    readonly resolve: (value: GitRun) => void;
+    readonly reject: (error: unknown) => void;
+}
+const inFlight = new Map<number, WaitingRun>();
 let forker: ChildProcess | undefined;
 let forkerUnavailable = false;
 let nextRequestId = 0;
@@ -165,26 +173,30 @@ const settle = (id: number): void => {
     }
 };
 
-// Rebuilds execFile's rejection shape; callers read `stderr` and `code` off the returned error.
-const forkerFailure = (response: ForkResponse, failure: NonNullable<ForkResponse["failure"]>): Error =>
-    Object.assign(new Error(failure.message), {
-        ...(failure.code !== undefined ? { code: failure.code } : {}),
-        stdout: response.stdout,
-        stderr: response.stderr,
-        // Included on failure too; a slow failing git and a stalled event loop are different incidents.
-        execMs: response.execMs,
-    });
+// Rebuilds execFile's rejection shape; callers read `stderr` and `code` off the returned error. `execMs` rides a failure
+// too: a slow failing git and a stalled event loop are different incidents.
+const failedRun = (command: string, end: ChildRunEnd, failure: NonNullable<ChildRunEnd["failure"]>): Error => {
+    const { stdout, stderr, execMs } = end;
+    if (end.ended === "stopped") {
+        // execFile's rejection for a run its signal stopped, so a caller tells a stop from a failure.
+        return Object.assign(new Error("The operation was aborted"), { name: "AbortError", code: "ABORT_ERR", stdout, stderr, execMs });
+    }
+    if (end.ended === "timeout") {
+        const said = `${command} was still running after ${formatLimit(execMs)} and was stopped`;
+        return Object.assign(new Error(said), { code: "ETIMEDOUT", stdout, stderr, execMs });
+    }
+    return Object.assign(new Error(failure.message), { ...(failure.code !== undefined ? { code: failure.code } : {}), stdout, stderr, execMs });
+};
 
-// execFile's rejection for a run its signal stopped (an AbortError, once the command has exited), so a caller reads a
-// forked stop exactly as it reads a direct one.
-const abortedRun = (response: ForkResponse): Error =>
-    Object.assign(new Error("The operation was aborted"), {
-        name: "AbortError",
-        code: "ABORT_ERR",
-        stdout: response.stdout,
-        stderr: response.stderr,
-        execMs: response.execMs,
-    });
+const formatLimit = (ms: number): string => (ms < 120_000 ? `${String(Math.round(ms / 1000))} s` : `${String(Math.round(ms / 60_000))} min`);
+
+const settleRun = (command: string, end: ChildRunEnd, resolve: (value: GitRun) => void, reject: (error: unknown) => void): void => {
+    if (end.failure !== undefined || end.ended !== undefined) {
+        reject(failedRun(command, end, end.failure ?? { message: `${command} was stopped` }));
+        return;
+    }
+    resolve({ stdout: end.stdout, stderr: end.stderr, execMs: end.execMs });
+};
 
 // Zero when the failure happened before any child ran: a dead channel, or a fork that never started.
 const failedExecMs = (error: unknown): number => {
@@ -212,15 +224,7 @@ const residentForker = (): ChildProcess | undefined => {
             return;
         }
         settle(response.id);
-        if (response.aborted === true) {
-            waiting.reject(abortedRun(response));
-            return;
-        }
-        if (response.failure !== undefined) {
-            waiting.reject(forkerFailure(response, response.failure));
-            return;
-        }
-        waiting.resolve({ stdout: response.stdout, stderr: response.stderr, execMs: response.execMs });
+        settleRun(waiting.command, response, waiting.resolve, waiting.reject);
     });
     // A dead forker's in-flight reads are rejected rather than left hanging; the next call starts a fresh child.
     // The code and signal are the only account of why it died (its stderr is inherited, but a crash may outrun the
@@ -294,15 +298,17 @@ export const gitSpawnStats = (): { readonly activeBulk: number; readonly queuedB
 
 interface ForkedOptions {
     readonly maxBuffer: number;
-    // Milliseconds before the command is killed; absent is no limit.
+    // Milliseconds before the command is ended; absent is no limit.
     readonly timeout?: number;
     readonly cwd?: string;
+    // The command as an error names it; its first two words when absent.
+    readonly label?: string;
     // Merged over the process's own environment, never in place of it.
     readonly env?: Readonly<Record<string, string>>;
     // Messages pinned to gettext's C locale (untranslatedEnv), for a command whose stderr is read rather than only
     // shown: every git, never tmux, whose server would hand the pin on to every shell it starts.
     readonly untranslated?: boolean;
-    // Kills the command when aborted: the forker's own kill (ForkKill), or execFile's where there is no forker.
+    // Ends the command when aborted, wherever it was started from (child-run.ts).
     readonly signal?: AbortSignal;
     // Hears stderr as the command writes it. Started from this process instead of the forker, which answers once, at the end.
     readonly onStderr?: ((chunk: string) => void) | undefined;
@@ -348,87 +354,82 @@ const syncForkerBaseEnv = (channel: ChildProcess): void => {
     syncedOwnEnv = ownEnv;
 };
 
+const eitherSignal = (own: AbortSignal | undefined, around: AbortSignal | undefined): AbortSignal | undefined =>
+    own === undefined || around === undefined ? (own ?? around) : AbortSignal.any([own, around]);
+
 const runForked = async (command: string, args: readonly string[], options: ForkedOptions): Promise<GitRun> => {
+    const bounds = commandBounds();
+    const signal = eitherSignal(options.signal, bounds?.signal);
+    // Nothing starts once stopped.
+    signal?.throwIfAborted();
+    const label = options.label ?? [command, ...args.slice(0, 1)].join(" ");
     const limits = {
         maxBuffer: options.maxBuffer,
-        ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+        ...(options.timeout !== undefined ? { timeout: Math.min(options.timeout, bounds?.limitMs ?? options.timeout) } : {}),
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
     };
-    const { signal, onStderr } = options;
+    const { onStderr } = options;
     const channel = onStderr === undefined ? residentForker() : undefined;
-    if (channel === undefined) {
-        const merged = { ...process.env, ...ownEnv, ...options.env };
-        const resolved = options.untranslated === true ? untranslatedEnv(merged) : merged;
-        // No forker: this process execs directly, so there is one clock, not the two the forked path needs.
-        const from = process.hrtime.bigint();
-        try {
-            const running = exec(command, [...args], { ...limits, env: resolved, ...(signal !== undefined ? { signal } : {}) });
-            if (onStderr !== undefined) {
-                running.child.stderr?.on("data", (chunk: Buffer | string) => onStderr(String(chunk)));
-            }
-            const output = await running;
-            return { ...output, execMs: Number(process.hrtime.bigint() - from) / 1e6 };
-        } catch (error) {
-            // Guards a non-object throw, which is rethrown untouched instead of being boxed.
-            if (typeof error === "object" && error !== null) {
-                Object.assign(error, { execMs: Number(process.hrtime.bigint() - from) / 1e6 });
-            }
-            throw error;
-        }
-    }
-    // Nothing starts once stopped, as execFile starts nothing for an aborted signal.
-    signal?.throwIfAborted();
-    syncForkerBaseEnv(channel);
-    const id = nextRequestId;
-    nextRequestId += 1;
-    const request: ForkRequest = {
-        id,
-        command,
-        args,
-        ...limits,
-        ...(options.untranslated === true ? { untranslated: true } : {}),
-        ...(options.env !== undefined ? { envOverrides: options.env } : {}),
-    };
-    // Asks the forker to end this request; the answer then arrives `aborted`, once the command has exited.
-    const stop = (): void => {
-        const kill: ForkKill = { kill: id };
-        // A channel that cannot carry the kill is a dead forker, whose exit rejects this run anyway.
-        channel.send(kill, () => undefined);
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    const done = (): void => signal?.removeEventListener("abort", stop);
     return await new Promise<GitRun>((resolve, reject) => {
-        inFlight.set(id, {
+        let stop: () => void = () => undefined;
+        const waiting: WaitingRun = {
+            command: label,
             resolve: (value) => {
-                done();
+                signal?.removeEventListener("abort", stop);
                 resolve(value);
             },
             reject: (error) => {
-                done();
+                signal?.removeEventListener("abort", stop);
                 reject(error);
             },
-        });
+        };
+        if (channel === undefined) {
+            const merged = { ...process.env, ...ownEnv, ...options.env };
+            const env = options.untranslated === true ? untranslatedEnv(merged) : merged;
+            const run = runChild(command, args, { ...limits, env, onStderr }, (end) => settleRun(label, end, waiting.resolve, waiting.reject));
+            stop = run.stop;
+            signal?.addEventListener("abort", stop, { once: true });
+            return;
+        }
+        syncForkerBaseEnv(channel);
+        const id = nextRequestId;
+        nextRequestId += 1;
+        const request: ForkRequest = {
+            id,
+            command,
+            args,
+            ...limits,
+            ...(options.untranslated === true ? { untranslated: true } : {}),
+            ...(options.env !== undefined ? { envOverrides: options.env } : {}),
+        };
+        // Asks the forker to end this request; the answer then arrives as `stopped`, once the command has exited.
+        stop = () => {
+            const kill: ForkKill = { kill: id };
+            // A channel that cannot carry the kill is a dead forker, whose exit rejects this run anyway.
+            channel.send(kill, () => undefined);
+        };
+        signal?.addEventListener("abort", stop, { once: true });
+        inFlight.set(id, waiting);
         channel.channel?.ref?.();
         channel.send(request, (error) => {
             // The exit handler may already have rejected this id; settle/reject are then no-ops.
             if (error !== null) {
                 settle(id);
-                done();
-                reject(error);
+                waiting.reject(error);
             }
         });
     });
 };
 
-// Holds a bulk slot for exactly as long as git runs, in one bracket with `finally`; a slot leaked here stalls
-// agent-side git for good, and there is no timeout underneath to recover it.
+// Holds a bulk slot for exactly as long as git runs, in one bracket with `finally`: a slot leaked here stalls agent-side
+// git for good. A git that hangs gives its slot back when its limit ends it (limits.ts).
 const runGitSlotted = async (
     command: string,
     args: readonly string[],
     env: Readonly<Record<string, string>> | undefined,
     bulk: boolean,
     unbounded: boolean,
-    { signal, onStderr }: Pick<RunnerOptions, "signal" | "onStderr">,
+    { signal, onStderr, timeout, label }: Pick<RunnerOptions, "signal" | "onStderr"> & Pick<ForkedOptions, "timeout" | "label">,
 ): Promise<GitRun> => {
     // Untranslated: git's refusals are classified by their English words (LOCK_CONTENTION, @intentic/sandbox's git.ts).
     const options: ForkedOptions = {
@@ -436,6 +437,8 @@ const runGitSlotted = async (
         untranslated: true,
         ...(env === undefined ? {} : { env }),
         ...(signal === undefined ? {} : { signal }),
+        ...(timeout === undefined ? {} : { timeout }),
+        ...(label === undefined ? {} : { label }),
         ...(onStderr === undefined ? {} : { onStderr }),
     };
     if (!bulk || unbounded) {
@@ -606,6 +609,14 @@ const runGit = async (
     const verb = subcommandOf(args) ?? "";
     const hooks = globalsFor(globals, verb, env);
     const unbounded = UNBOUNDED.has(verb);
+    // A repository's own hooks may run its whole test suite, and a run a person can stop is ended by that person.
+    const limitMs = env?.[REPO_HOOKS_ENV] === "run" || signal !== undefined ? undefined : gitLimitMs(verb, READ_ONLY_GIT_VERBS.has(verb));
+    const slotted = {
+        signal,
+        onStderr,
+        label: `git ${gitCommandLabel(args)}`,
+        ...(limitMs === undefined ? {} : { timeout: limitMs }),
+    };
     const from = process.hrtime.bigint();
     // Summed across attempts, not overwritten by the last one; each retry is a real git run.
     let execMs = 0;
@@ -626,7 +637,7 @@ const runGit = async (
         try {
             // Checked per attempt, so a stop that lands while backing off index.lock starts nothing more.
             signal?.throwIfAborted();
-            const output = await runGitSlotted(command!, [...rest, ...hooks.globals, "-C", dir, ...pathspecArgs(args)], hooks.env, bulk, unbounded, { signal, onStderr });
+            const output = await runGitSlotted(command!, [...rest, ...hooks.globals, "-C", dir, ...pathspecArgs(args)], hooks.env, bulk, unbounded, slotted);
             execMs += output.execMs;
             observe(attempt, false);
             return { stdout: output.stdout, stderr: output.stderr };

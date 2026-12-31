@@ -136,7 +136,7 @@ fn World.hear(mut w: World, of: u64) needs { reactor.System } fails { Wrong } {
 
 priv fn Netd.answer(mut n: Netd, question: netd_wire.Question) -> netd_wire.Answer {
     match question {
-        .Ping => .Pong,
+        .Ping => .Pong { boot: .None },
         .Preview { host, probe } => .Preview { route: n.route(host, probe) },
         .Terminal { query } => {
             n.planned.push(query.clone())

@@ -1,7 +1,7 @@
 import type { HostCheck, HostReport } from "@intentic/api-contract";
-import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
+import type { BootVitals, SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
 import { t } from "@intentic/ui/i18n";
-import type { Progress } from "../../../components/progress/progress";
+import { type Progress, spanWords } from "../../../components/progress/progress";
 import {
     ASLEEP_WAKE_PATIENCE_MS,
     type Diagnosis,
@@ -196,7 +196,25 @@ const hostedWayBack = (input: PresentationInput, rollbackFirst: boolean): Pick<D
     return { action: `restart-hosted`, otherActions: input.canRollBack ? [`rollback-hosted`] : [] };
 };
 
+// A daemon that is up and has a step of its start that never ends is not busy: waiting changes nothing, a restart does.
+const stuckNotice = (input: PresentationInput, boot: BootVitals, step: string, machine: string): DiagnosisNotice =>
+    notice(
+        {
+            title: t(`sandbox.wait.stuckTitle`, { name: input.name }),
+            body: t(`sandbox.wait.stuckFor`, { step, time: spanWords(boot.forS * 1000) }),
+            waiting: false,
+            tone: `warning`,
+            sayAtOnce: true,
+            otherActions: input.owner ? [input.lane === `hosted` ? `restart-hosted` : `fix`] : [],
+        },
+        chainOf([`ok`, `ok`, `ok`, `working`], machine),
+    );
+
 const busyNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, { kind: "busy" }>, machine: string): DiagnosisNotice => {
+    const boot = diagnosis.vitals?.boot;
+    if (boot?.state === `stuck` && boot.step !== undefined) {
+        return stuckNotice(input, boot, boot.step, machine);
+    }
     const reason = busyReason(diagnosis.vitals);
     const long = diagnosis.longMs >= BUSY_RESTART_AFTER_MS;
     const body = long

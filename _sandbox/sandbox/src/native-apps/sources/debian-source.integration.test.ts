@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { DEFAULT_PRIVACY_SHIELD } from "@intentic/sandbox-contract/schemas/privacy";
 import { unstubbed } from "@intentic/testing";
+import { pino } from "pino";
 import type { Services } from "../../composition.js";
 import { appDeclaration, appSteps, declaredAppNames } from "../../environment/apps/apps.js";
 import { environmentSourcesOf } from "../../environment-composers.js";
@@ -16,6 +17,7 @@ import { customPath } from "../../environment/overlay.js";
 import { fileRuntimeInstallsStore } from "../../environment/runtime-installs.js";
 import { commitOnly } from "../../git/changes/changes-index.js";
 import { PROVIDER_MODULES } from "../../runtimes/runtime-table.js";
+import { createBootTracker } from "../../system/boot/boot.js";
 import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { declareInEnvironment, undeclareFromEnvironment } from "./debian-source.js";
 
@@ -43,6 +45,7 @@ const world = () => {
         providerModules: PROVIDER_MODULES,
         config: unstubbed<Services["config"]>("config", { sandbox, extensionsDir: join(repoRoot(import.meta.url), "_extensions"), openaiApiKey: "" }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
+        boot: createBootTracker(pino({ level: "silent" })),
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { mainDir: () => root, withRepoLock: (_repo, run) => run() }),
         git: unstubbed<Services["git"]>("git", { commitOnly }),
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile, write: writeWorkspaceFile, remove: removeWorkspacePath }),

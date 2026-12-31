@@ -9,6 +9,7 @@ import { holdCloneNotice } from "../../features/workspace/explorer/useAddRepo";
 import { useAppUpdate, type AppUpdate } from "../../app/appUpdate";
 import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/analyticsConsent";
 import { hold, type NotificationInput, type NotificationTone } from "../../workbench/notifications/notifications";
+import { holdStuckBoot } from "./stuckBoot";
 import { holdStaleAnswer } from "../../workbench/notifications/staleAnswers";
 import { onScreen } from "../../workbench/window/onScreen";
 import { useLocalShortcut } from "../../client/endpoint/localShortcut";
@@ -371,6 +372,7 @@ export const startNotificationSources = (): void => {
     });
 
     holdSandboxOutage(signInAgain);
+    holdStuckBoot(() => router.currentRoute.value);
     holdStaleAnswer();
 
     // Only what is to be asked: an update that waits for the reader to be away (app/appUpdate.ts) is no offer, and is taken

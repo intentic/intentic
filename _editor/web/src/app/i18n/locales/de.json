@@ -11876,7 +11876,12 @@
             "usual": "Dauert meist etwa {usual}",
             "late": "Dauert länger als sonst",
             "details": "Details",
-            "stepsDone": "{done} von {total}"
+            "stepsDone": "{done} von {total}",
+            "stuck": "Hängt bei „{step}“.",
+            "restOpen": "Dateien, Terminals und Einstellungen funktionieren solange.",
+            "stuckTitle": "Ein Teil von {name} ist nicht gestartet",
+            "stuckRestart": "Wenn das so bleibt, starte die Sandbox neu.",
+            "stuckFor": "Sie läuft, hängt aber seit {time} bei „{step}“. Ein Neustart beendet diesen Schritt."
         },
         "savingsCard": {
             "howMeasured": "Wie {title} gemessen wird"

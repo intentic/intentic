@@ -27,6 +27,7 @@ import { runnerViewTickets } from "../runners/uplink/runner-view-tickets.js";
 import { tellRunnersRevoked } from "../runners/live/runner-revoke.js";
 import { netdCheckoutFeed, useCheckoutFeed } from "../git/feed/checkout-feed.js";
 import { answerPreview, isHandedBackPreview, PREVIEW_PROBE_PATH, type PreviewDeps, previewRoute } from "../panels/preview-routes.js";
+import { bootReport } from "../system/boot/boot-areas.js";
 import { type ReachPosture, reachPosture, tunnelUrl } from "../system/listeners/reach-posture.js";
 import { type LocalCertificate, readLocalCertificate, startLocalCertificateRenewal } from "../system/tls/local-cert.js";
 import { publicRoot } from "../public/public-files.js";
@@ -474,6 +475,8 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
                     return runnerViewTickets.redeem(question);
             }
         },
+        // So netd tells a daemon that is up and serves nothing from one that is well (its vitals).
+        booting: () => bootReport(services.boot.progress()),
         // netd repeats where the tunnel stands to every Node that says hello; only a change is news.
         onTunnel: tunnelReports(logger, services.pushSender, () => services.reach.tunnelUp()),
         // A password the person typed at a hidden prompt in an editor terminal: Passwords may keep it (terminal-capture.ts).

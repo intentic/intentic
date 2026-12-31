@@ -9,6 +9,7 @@ import { firstTextPages, streamingPages } from "./streamedSearch";
 import { useSearchOptions } from "./useSearchOptions";
 import { isShared, workspaceDir, workspaceView } from "../../../app/workspaceScope";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { areaReachable } from "../../../client/sandbox/wake/sandboxAway";
 import { keepWithinSandbox, WORKSPACE_SEARCH } from "../../../lib/queryKeys";
 
 // Search over /work via the sandbox daemon (workspace.search). Two scopes, two verbs:
@@ -48,7 +49,7 @@ export function useWorkspaceSearch(filter: Ref<string>, scope: SearchScope, acti
     const debouncedInclude = useSettled(include, debounceMs, { trim: true });
 
     // The daemon rejects queries under 2 chars (contract's min length); short input just disables the query.
-    const enabled = computed(() => reachable.value && active.value && debounced.value.length >= 2);
+    const enabled = computed(() => (reachable.value || areaReachable(`files`)) && active.value && debounced.value.length >= 2);
     // Only `text` reads the match switches, `files` has no pattern to apply them to.
     const input = computed(() => {
         const search: ProcedureInput<`workspace.search`> = { query: debounced.value, mode: VERB[scope] };

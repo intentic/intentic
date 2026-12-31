@@ -6,6 +6,7 @@ import type { Services } from "../composition.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../conversations/registry/agents-store.testing.js";
 import { errorCode, proven } from "../harness/route-client.testing.js";
+import { createBootTracker } from "../system/boot/boot.js";
 import { createLogger } from "../logger.js";
 import { diskTree } from "./disk-tree.testing.js";
 import { checkoutFollow, closeCheckoutFollow, FOLLOW_LEASE_MS } from "./watch/checkout-follow.js";
@@ -23,7 +24,9 @@ let worktrees: string;
 const routesOver = (entries: readonly PersistedAgent[]) => {
     const main = join(base, "work");
     return createWorkspaceFollowRoutes(
-        unstubbed<Pick<Services, "agents" | "workspaceScope" | "logger">>("services", {
+        unstubbed<Pick<Services, "agents" | "workspaceScope" | "logger" | "boot">>("services", {
+            // No chain declared, so open from birth.
+            boot: createBootTracker(createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" })),
             agents: unstubbed<Services["agents"]>("agents", { entry: (id) => entries.find((entry) => entry.id === id) }),
             workspaceScope: unstubbed<Services["workspaceScope"]>("workspaceScope", {
                 main,

@@ -5,9 +5,10 @@ import { type Actor, NOBODY, personOf } from "./auth/actor.js";
 import { opt } from "./opt.js";
 
 // The Hono env: admission (app.ts) stashes who the request comes from and what they may see and change here
-// (auth/actor.ts), which the oRPC context below carries to handlers, plus the resolved route matched once per request.
+// (auth/actor.ts), which the oRPC context below carries to handlers, plus the resolved route matched once per request
+// and why the boot keeps its area closed, where it does.
 export interface AppEnv {
-    Variables: { actor: Actor; route?: ContractRoute | undefined; routeResolved?: boolean };
+    Variables: { actor: Actor; route?: ContractRoute | undefined; routeResolved?: boolean; bootHold?: string | undefined };
 }
 
 /** Who a request comes from; nobody, who reaches nothing, where nothing admitted it. */

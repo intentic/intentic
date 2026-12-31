@@ -23,6 +23,7 @@ const writeRoute = procedure.meta({ floor: "maintainer", control: "never", panel
 // Every write answers the whole view again, so the editor shows what each use case answers after the change.
 export const guardrailsContract = {
     get: readRoute
+        .meta({ area: "settings" })
         .route({
             method: "GET",
             path: "/guardrails",

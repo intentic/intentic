@@ -10639,7 +10639,12 @@
             "usual": "Zwykle trwa to około {usual}",
             "late": "Trwa dłużej niż zwykle",
             "details": "Szczegóły",
-            "stepsDone": "{done} z {total}"
+            "stepsDone": "{done} z {total}",
+            "stuck": "Utknął na „{step}”.",
+            "restOpen": "Pliki, terminale i ustawienia działają w tym czasie.",
+            "stuckTitle": "Część {name} się nie uruchomiła",
+            "stuckRestart": "Jeśli tak zostanie, uruchom sandbox ponownie.",
+            "stuckFor": "Działa, ale od {time} stoi na „{step}”. Ponowne uruchomienie kończy ten krok."
         },
         "savingsCard": {
             "howMeasured": "Jak mierzymy: {title}"

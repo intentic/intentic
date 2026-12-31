@@ -59,6 +59,17 @@
               "answer": {
                 "const": "pong",
                 "type": "string"
+              },
+              "boot": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BootReport"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Absent once every area is open, and from an older Node, which says nothing of them."
               }
             },
             "required": [
@@ -96,6 +107,34 @@
             "type": "object"
           }
         ]
+      },
+      "BootReport": {
+        "description": "Which of the daemon's areas are still closed, and what they wait for. Said with every pong until all of them are open: a\nNode whose event loop turns is up, and may all the same serve nothing.",
+        "properties": {
+          "opening": {
+            "description": "The areas not open yet, by the names the contract gives them (`files`, `terminals`, …).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "overdue": {
+            "description": "Whether that step is still running past the time it was given.",
+            "type": "boolean"
+          },
+          "step": {
+            "description": "The step of the start they wait for, in the words a person is shown: the one that ran out of its time, where one did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "opening",
+          "overdue"
+        ],
+        "type": "object"
       },
       "Certificate": {
         "description": "A PEM certificate chain and its PEM private key.",

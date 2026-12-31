@@ -42,8 +42,24 @@ test "a preview question is a plain one unless it says probe" {
 test "a ping is a bare question and its pong a bare answer" {
     let ask: ToNode = .Ask { id: 9, question: .Ping }
     assert both_ways(r#"{"kind":"ask","id":9,"question":{"question":"ping"}}"#, ask)
-    let answer: FromNode = .Answer { id: 9, answer: .Pong }
+    let answer: FromNode = .Answer { id: 9, answer: .Pong { boot: .None } }
     assert both_ways(r#"{"kind":"answer","id":9,"answer":{"answer":"pong"}}"#, answer)
+}
+
+// An older netd reads it as the bare pong it knows, and an older Node never says it.
+test "a pong names what the daemon has yet to open" {
+    let boot: BootReport = BootReport { opening: ["agents", "automations"], step: .Some("Preparing the workspace repo"), overdue: true }
+    let answer: FromNode = .Answer { id: 9, answer: .Pong { boot: .Some(boot) } }
+    assert both_ways(
+        r#"{"kind":"answer","id":9,"answer":{"answer":"pong","boot":{"opening":["agents","automations"],"step":"Preparing the workspace repo","overdue":true}}}"#,
+        answer,
+    )
+}
+
+// How an older netd reads that pong: the bare answer it knows, and what it does not know beside it left alone.
+test "a bare question or answer is read past what a newer side adds to it" {
+    let ask: ToNode = .Ask { id: 9, question: .Ping }
+    assert jsonx.decode<ToNode>(r#"{"kind":"ask","id":9,"question":{"question":"ping","boot":{"opening":["agents"],"overdue":true}}}"#)? == ask
 }
 
 // An older Node reads `connected` alone and a newer one the rest; an older netd's frame reads as a bare state.

@@ -36,6 +36,7 @@ const devRoute = procedure.meta({ agent: true });
 // /extensions/{id}/bundle`, not part of this oRPC contract: raw ESM bytes aren't a JSON payload.
 export const extensionsContract = {
     list: procedure
+        .meta({ area: "extensions" })
         .route({
             method: "GET",
             path: "/extensions",
@@ -79,6 +80,7 @@ export const extensionsContract = {
         .input(CapabilityIdParamSchema)
         .output(ExtensionRemovedSchema),
     settings: procedure
+        .meta({ area: "extensions" })
         .route({
             method: "GET",
             path: "/extensions/{id}/settings",
@@ -221,6 +223,7 @@ export const extensionsContract = {
         .output(OkSchema),
     // Declared via `contributes.processes`; the terminals list shows each one's log as `svc-ext-<id>-<name>`.
     processStatus: procedure
+        .meta({ area: "extensions" })
         .route({
             method: "GET",
             path: "/extensions/{id}/processes/{name}",

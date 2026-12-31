@@ -328,6 +328,7 @@ export const systemContract = {
         .meta({ beforeBoot: true })
         .output(TerminalsListSchema),
     killTerminal: systemRoute
+        .meta({ area: "terminals" })
         .route({
             method: "DELETE",
             path: "/system/terminals/{name}",
@@ -338,6 +339,7 @@ export const systemContract = {
         .output(OkSchema),
     // The panel's ×: hidden now, ended at `closeAt` unless reopened, the ending the same as killTerminal's.
     closeTerminal: systemRoute
+        .meta({ area: "terminals" })
         .route({
             method: "POST",
             path: "/system/terminals/{name}/close",
@@ -348,6 +350,7 @@ export const systemContract = {
         .input(TerminalNameParamSchema)
         .output(TerminalCloseSchema),
     reopenTerminal: systemRoute
+        .meta({ area: "terminals" })
         .route({
             method: "POST",
             path: "/system/terminals/{name}/reopen",
@@ -357,6 +360,7 @@ export const systemContract = {
         .input(TerminalNameParamSchema)
         .output(TerminalReopenSchema),
     forceQuitTerminal: systemRoute
+        .meta({ area: "terminals" })
         .route({
             method: "POST",
             path: "/system/terminals/{name}/force-quit",
@@ -368,6 +372,7 @@ export const systemContract = {
         .output(TerminalForceQuitSchema),
     // Scrollback as selectable text; the live view is a tmux alternate screen, with nothing in the page to select.
     terminalScrollback: systemRoute
+        .meta({ area: "terminals" })
         .route({
             method: "GET",
             path: "/system/terminals/{name}/scrollback",

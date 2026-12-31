@@ -35,11 +35,14 @@ import { ChooseHandoffSchema, NextMessageQuerySchema, NextMessageStartSchema } f
 import { QuestionDraftReadSchema, QuestionDraftStateSchema, QuestionDraftWriteSchema } from "../schemas/composer-drafts.js";
 import { OkSchema } from "../schemas/shared.js";
 
+// Answered once the conversations are loaded and turns may run (protocol/boot-areas.ts).
+const agentRoute = procedure.meta({ area: "agents" });
+
 // A turn executes as a detached daemon-side run. `run` starts it, or says the message into the running turn, or queues it
 // for the next; `attach` streams it to any number of clients (replay then live, no special stream for the initiator),
 // `reply` un-parks it, `steer` injects a message, `stop` hard-cancels it, and the queue's four doors change what waits.
 export const agentContract = {
-    run: procedure
+    run: agentRoute
         .route({
             method: "POST",
             path: "/agent",
@@ -51,7 +54,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true, control: "editor" })
         .input(AgentRunSchema)
         .output(MessageReceiptSchema),
-    attach: procedure
+    attach: agentRoute
         .route({
             method: "POST",
             path: "/agent/attach",
@@ -63,7 +66,7 @@ export const agentContract = {
         .meta({ floor: "viewer", guest: true, stream: true, control: "read" })
         .input(AttachTurnSchema)
         .output(streamOf(AttachFrameSchema)),
-    questionDraft: procedure
+    questionDraft: agentRoute
         .route({
             method: "GET",
             path: "/agent/question-draft",
@@ -73,7 +76,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true, control: "editor" })
         .input(QuestionDraftReadSchema)
         .output(QuestionDraftStateSchema),
-    writeQuestionDraft: procedure
+    writeQuestionDraft: agentRoute
         .route({
             method: "POST",
             path: "/agent/question-draft",
@@ -83,7 +86,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true, control: "editor" })
         .input(QuestionDraftWriteSchema)
         .output(QuestionDraftStateSchema),
-    reply: procedure
+    reply: agentRoute
         .route({
             method: "POST",
             path: "/agent/reply",
@@ -94,7 +97,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true, control: "editor" })
         .input(AgentReplySchema)
         .output(OkSchema),
-    steer: procedure
+    steer: agentRoute
         .route({
             method: "POST",
             path: "/agent/steer",
@@ -105,7 +108,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(SteerSchema)
         .output(MessageReceiptSchema),
-    stop: procedure
+    stop: agentRoute
         .route({
             method: "POST",
             path: "/agent/stop",
@@ -117,7 +120,7 @@ export const agentContract = {
         .input(StopTurnSchema)
         .output(StopResultSchema),
     // CONFLICT once the turn's request has left for its provider, or when that run is no longer the live one.
-    rerouteTurn: procedure
+    rerouteTurn: agentRoute
         .route({
             method: "POST",
             path: "/agent/reroute",
@@ -129,7 +132,7 @@ export const agentContract = {
         .input(RerouteTurnSchema)
         .output(StartedTurnSchema),
     // PRECONDITION_FAILED when the message changed since it was read; NOT_FOUND when it is no longer waiting.
-    queueEdit: procedure
+    queueEdit: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/edit",
@@ -141,7 +144,7 @@ export const agentContract = {
         .input(QueueEditSchema)
         .output(ConversationQueueSchema),
     // PRECONDITION_FAILED when the message changed since it was read; NOT_FOUND when it is no longer waiting.
-    queueRemove: procedure
+    queueRemove: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/remove",
@@ -152,7 +155,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(QueuedMessageRefSchema)
         .output(QueueTakenBackSchema),
-    queueResume: procedure
+    queueResume: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/resume",
@@ -163,7 +166,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(QueueResumeSchema)
         .output(QueueResumedSchema),
-    queueReroute: procedure
+    queueReroute: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/reroute",
@@ -175,7 +178,7 @@ export const agentContract = {
         .input(QueueRerouteSchema)
         .output(ConversationQueueSchema),
     // NOT_FOUND when nothing waits; BAD_REQUEST when the conversation named to wait for is unknown or archived.
-    queueSchedule: procedure
+    queueSchedule: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/schedule",
@@ -187,7 +190,7 @@ export const agentContract = {
         .input(QueueScheduleSchema)
         .output(ConversationQueueSchema),
     // NOT_FOUND for a conversation the sandbox does not have; BAD_REQUEST when the conversation named to wait for cannot land.
-    queueContinue: procedure
+    queueContinue: agentRoute
         .route({
             method: "POST",
             path: "/agent/queue/continue",
@@ -199,7 +202,7 @@ export const agentContract = {
         .input(QueueContinueSchema)
         .output(ConversationQueueSchema),
     // CONFLICT while a turn already runs (the client follows it); NOT_FOUND when nothing is held (it falls back to `run`).
-    resume: procedure
+    resume: agentRoute
         .route({
             method: "POST",
             path: "/agent/resume",
@@ -213,7 +216,7 @@ export const agentContract = {
         .output(StartedTurnSchema),
     // CONFLICT while the model is generating (a turn parked on a card may move); NOT_FOUND for an unknown conversation;
     // BAD_REQUEST for a conversation on an API key, and for an account another provider lists (a provider move is a turn's).
-    switchAccount: procedure
+    switchAccount: agentRoute
         .route({
             method: "POST",
             path: "/agent/account",
@@ -226,7 +229,7 @@ export const agentContract = {
         .output(AccountSwitchedSchema),
     // NOT_FOUND for an unknown conversation; BAD_REQUEST for an account another provider lists. Never a conflict: a pick
     // made while a turn runs is the next turn's.
-    pick: procedure
+    pick: agentRoute
         .route({
             method: "POST",
             path: "/agent/pick",
@@ -238,7 +241,7 @@ export const agentContract = {
         .input(PickServingSchema)
         .output(ServingPickedSchema),
     // NOT_FOUND when no spent allowance holds a turn there, or the hand-off named is not one this turn can take.
-    chooseHandoff: procedure
+    chooseHandoff: agentRoute
         .route({
             method: "POST",
             path: "/agent/handoff",
@@ -249,7 +252,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true })
         .input(ChooseHandoffSchema)
         .output(OkSchema),
-    nextMessage: procedure
+    nextMessage: agentRoute
         .route({
             method: "GET",
             path: "/agent/next-message",
@@ -262,7 +265,7 @@ export const agentContract = {
         .output(NextMessageStartSchema),
     // CONFLICT while a turn is running; NOT_FOUND when the message has no checkpoint; PRECONDITION_FAILED when the
     // position no longer holds the message named.
-    rewind: procedure
+    rewind: agentRoute
         .route({
             method: "POST",
             path: "/agent/rewind",
@@ -273,7 +276,7 @@ export const agentContract = {
         .meta({ floor: "collaborator", guest: true, guided: false })
         .input(RewindTurnSchema)
         .output(RewindResultSchema),
-    commands: procedure
+    commands: agentRoute
         .route({
             method: "GET",
             path: "/agent/commands",
@@ -286,7 +289,7 @@ export const agentContract = {
         .output(AgentCommandsSchema),
     // Never throws: no offer, no roles, no model, or a deadline are all "nothing chosen" with a reason; the composer
     // is waiting.
-    routeChat: procedure
+    routeChat: agentRoute
         .route({
             method: "POST",
             path: "/agent/route-chat",
@@ -298,7 +301,7 @@ export const agentContract = {
         .meta({ floor: "collaborator" })
         .input(ChatRouteAskSchema)
         .output(ChatRouteSchema),
-    refusals: procedure
+    refusals: agentRoute
         .route({
             method: "GET",
             path: "/agent/refusals",

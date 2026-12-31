@@ -67,6 +67,10 @@ const resolvedRouteOf = (c: Context<AppEnv>): ContractRoute | undefined => {
 // route serves it.
 const policyOf = (c: Context<AppEnv>): RouteMeta => resolvedRouteOf(c)?.meta ?? {};
 
+// Whether a read names somebody's copy of the workspace, a conversation's checkout or a branch's, which are there once
+// the conversations are. The scopes a body carries wait where they are read (workspace/workspace-reads.ts).
+const namesCopy = (c: Context<AppEnv>): boolean => c.req.query("agent") !== undefined || c.req.query("branch") !== undefined;
+
 // The label a request's git runs are counted under: the contract route it matched, never the raw path, whose ids would
 // split one route into thousands of callers.
 const gitCallerOfRequest = (route: ContractRoute | undefined): string => `http ${route?.name ?? "unrouted"}`;
@@ -171,19 +175,24 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     app.use("*", timedRequests(services));
 
     // The boot gate, first so nothing below runs against half-built state; waiting here is strictly less than the
-    // connection-refused window it replaces.
+    // connection-refused window it replaces. A route waits for the area it names, or for the whole boot (boot-areas.ts).
     // Read per request, never captured: a boot tracker main() declares after the app is built still gates requests that
     // arrive next.
     app.use("*", async (c, next) => {
-        if (policyOf(c).beforeBoot !== true) {
-            await services.boot.converged;
+        const { beforeBoot, area } = policyOf(c);
+        const { boot } = services;
+        // A preflight reads nothing of the daemon's; held, it would hold the call behind it on another route's area.
+        if (beforeBoot === true || (boot.byArea && c.req.method === "OPTIONS")) {
+            return next();
         }
+        c.set("bootHold", (await boot.admitted(area)) ?? (namesCopy(c) ? await boot.admitted("agents") : undefined));
         return next();
     });
 
     // The audit trail's request side (audit/audit-http.ts): above authentication, so a refused change is recorded beside
     // an accepted one, and inside the boot gate, so nothing is recorded against half-built state.
-    app.use("*", auditRequests(services.audit));
+    const audited = auditRequests(services.audit);
+    app.use("*", (c, next) => (c.get("bootHold") === undefined ? audited(c, next) : next()));
 
     // CORS is emitted in every auth mode, from the same allowlist the authorizer would use.
     // The local profile needs it too: its host serves the app from its own origin, so the browser preflights loopback
@@ -235,6 +244,13 @@ export const createApp = (services: Services): Hono<AppEnv> => {
             maxAge: 7200,
         }),
     );
+
+    // Below the CORS headers, or a browser could not read why. A step of the boot that could not be stopped keeps this
+    // request's area closed, and may for good: said now, rather than holding the caller for as long.
+    app.use("*", async (c, next) => {
+        const held = c.get("bootHold");
+        return held === undefined ? next() : c.json({ error: held, reason: "boot" }, 503, { "retry-after": "30" });
+    });
 
     if (services.auth !== undefined) {
         const authorize = services.auth.authorize;

@@ -8,7 +8,9 @@ import { createMediaTickets } from "../../auth/tokens/media-tickets.js";
 import { pageMediaKeyPath, signPageMedia } from "../../workspace/files/stored/stored-page-media.js";
 import { pageMediaBinding } from "./page-media.routes.js";
 import { unstubbed } from "@intentic/testing";
+import { pino } from "pino";
 import { errorCode, routesClient } from "../../harness/route-client.testing.js";
+import { createBootTracker } from "../../system/boot/boot.js";
 import { PAGES_DIR } from "../../workspace/files/stored/stored-pages.js";
 import { createPagesRoutes, type PagesRoutesDeps } from "./pages.routes.js";
 
@@ -45,6 +47,7 @@ const client = (root: string, tickets = createMediaTickets(), caller?: ProvenCal
         pagesContract,
         createPagesRoutes(
             unstubbed<PagesRoutesDeps>("pages", {
+                boot: createBootTracker(pino({ level: "silent" })),
                 workspace: unstubbed<PagesRoutesDeps["workspace"]>("workspace", { root }),
                 capabilities: unstubbed<PagesRoutesDeps["capabilities"]>("capabilities", { list: async () => [] }),
                 agents: unstubbed<PagesRoutesDeps["agents"]>("agents", {

@@ -110,8 +110,8 @@ priv fn Bench.ping(mut b: Bench, node: u64) needs { reactor.System, std.sys.Fs, 
         assert false
         return
     }
-    b.say(node, .Answer { id, answer: .Pong })?
-    assert b.take()? == [Heard.Replied { asked: .Ping { connection: 9 }, reply: .Answered(.Pong) }]
+    b.say(node, .Answer { id, answer: .Pong { boot: .None } })?
+    assert b.take()? == [Heard.Replied { asked: .Ping { connection: 9 }, reply: .Answered(.Pong { boot: .None }) }]
 }
 
 test "a question is answered by its id and a hello marks node up" {

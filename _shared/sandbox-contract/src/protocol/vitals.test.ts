@@ -26,6 +26,14 @@ it("reads a lag or pressure it cannot make out as unknown, and keeps the rest", 
     expect(parseVitals({ ...up, since: "later" })).toEqual(up);
 });
 
+it("reads what of the daemon is still closed, and leaves out a standing it does not know", () => {
+    // The JSON browser-wire's own test pins for a daemon that is up and stuck.
+    const boot = { state: "stuck", opening: ["agents"], step: "Preparing the workspace repo", forS: 1140 };
+    expect(parseVitals({ ...up, boot })?.boot).toEqual({ ...boot, state: "stuck" });
+    expect(parseVitals({ ...up, boot: { state: "opening", opening: ["files"], forS: 3 } })?.boot).toEqual({ state: "opening", opening: ["files"], forS: 3 });
+    expect(parseVitals({ ...up, boot: { ...boot, state: "later" } })).toEqual(up);
+});
+
 it("is undefined for anything that is not netd's answer", () => {
     // An older sandbox forwards the path to Node, which answers 404 as JSON, or a preview's HTML page.
     expect(parseVitals({ error: "Not Found" })).toBeUndefined();

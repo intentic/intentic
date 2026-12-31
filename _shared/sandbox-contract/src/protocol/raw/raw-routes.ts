@@ -36,16 +36,16 @@ export const RAW_ROUTES = {
     // serves those paths alone (the daemon's conversations/produced-files.ts).
     "GET /agents/{id}/documents/raw": { guest: true, lane: "bulk" },
     // The bytes behind the workspace reads; each applies the caller's fence itself.
-    "GET /workspace/raw": { guest: true, lane: "bulk" },
+    "GET /workspace/raw": { area: "files", guest: true, lane: "bulk" },
     // No door, unlike media: the page fetches a thumbnail itself, so the request carries the header.
-    "GET /workspace/thumb": { guest: true },
+    "GET /workspace/thumb": { area: "files", guest: true },
     // Fetched by a <video>/<audio> tag, which sends no header: its scoped ticket is checked in the handler.
-    "GET /workspace/media": { auth: "door", guest: true, lane: "bulk" },
+    "GET /workspace/media": { area: "files", auth: "door", guest: true, lane: "bulk" },
     // Navigated to for a ZIP of a selection, so no header either: the ticket it carries names the selection.
-    "GET /workspace/download": { auth: "door", guest: true, lane: "bulk" },
+    "GET /workspace/download": { area: "files", auth: "door", guest: true, lane: "bulk" },
     // A previewed web page and the files it names, loaded by a frame, which sends no header: the ticket is the path's
     // first segment, so the page's relative addresses carry it, and it is checked in the handler.
-    "GET /workspace/preview/{ticket}/*": { auth: "door", guest: true },
+    "GET /workspace/preview/{ticket}/*": { area: "files", auth: "door", guest: true },
     // A shown page's video or audio, streamed in ranges to a player inside the page's sealed frame, which sends no header:
     // the ticket (pages.mediaTicket) is checked in the handler, against the files the page named when it was shown.
     "GET /pages/media/{ticket}/{index}": { auth: "door", guest: true, lane: "bulk" },
@@ -53,7 +53,7 @@ export const RAW_ROUTES = {
     // it, which a fence over the page's own path says nothing about.
     "GET /pages/picture": {},
     // An attachment is part of the message it rides with; any other target edits the shared tree.
-    "POST /workspace/upload": { floor: "writer", attachmentFloor: "collaborator", lane: "bulk" },
+    "POST /workspace/upload": { area: "files", floor: "writer", attachmentFloor: "collaborator", lane: "bulk" },
     "POST /workspace/upload-diff": {},
     // A part of a file put here for one send ("Send to…", sends.contract.ts): it lands in no folder, only where that send goes.
     "POST /sends/upload": { floor: "viewer", control: "never", lane: "bulk" },

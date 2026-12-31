@@ -79,7 +79,7 @@ export const createWorkspaceRoutes = (services: Services) => {
     // Resolves a write target inside the shared tree; no write route can ever target a conversation's checkout, and an
     // archive's contents are read-only: nothing here repacks a zip.
     const contained = async (context: OrpcContext, relPath: string, view: WorkspaceScope = {}): Promise<string> => {
-        refuseUnseenAgent(context, view.agent);
+        await refuseUnseenCopy(context, view);
         const root = await workspaceWriteRootFor(services.workspaceScope, view, relPath);
         if (await insideArchive(root, relPath)) {
             throw new ORPCError("BAD_REQUEST", { message: "an archive's contents are read-only; extract it to change them" });
@@ -114,7 +114,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         }
     };
     // Whose copy, and whether this caller may look there: shared with the tickets (workspace-tickets.routes.ts).
-    const { fenceFor, refuseUnseenAgent, scopedRead } = workspaceReads(services);
+    const { fenceFor, refuseUnseenCopy, scopedRead } = workspaceReads(services);
     // Zone and sandbox id used to build per-app preview URLs (preview-<panel>-<id>.<zone>).
     const { zone, sandboxId } = publicAddressOf(services.config);
     // Resolves and validates the {repo} path param for the apps extension's routes; the repo must already exist.
@@ -138,6 +138,19 @@ export const createWorkspaceRoutes = (services: Services) => {
         const named = await monorepoOf(context, repo);
         return { repo: named, dir: join(services.workspace.root, named) };
     };
+    // A folder that holds a repository is moved or deleted once the boot is through with the repositories: until then it may
+    // be taking that one's git dir to the history volume (git/remote/repo-git-dirs.ts), which would then lead nowhere.
+    const repositoriesSettled = async (...absPaths: string[]): Promise<void> => {
+        const { boot, workspace } = services;
+        if (boot.isOpen("agents")) {
+            return;
+        }
+        const repos = (await discoverRepos(workspace.root)).map((repo) => join(workspace.root, repo));
+        const held = absPaths.some((path) => repos.some((repo) => isInside(path, repo))) ? await boot.admitted("agents") : undefined;
+        if (held !== undefined) {
+            throw new ORPCError("SERVICE_UNAVAILABLE", { message: held });
+        }
+    };
     // Every file write below ends here: history hears of it, and the resident tree is asked to re-list what it touched
     // as the write is answered rather than after the watcher's next batch, so the delta confirming it follows at once.
     const wrote = (...absPaths: string[]): void => {
@@ -153,14 +166,14 @@ export const createWorkspaceRoutes = (services: Services) => {
         // A fenced caller is shown their own folders and the ancestors leading to them, rather than the whole tree
         // with most of it refusing on click.
         tree: i.tree.handler(async ({ input, context }) => {
-            refuseUnseenAgent(context, input.agent);
+            await refuseUnseenCopy(context, input);
             const tree = await scopedTree(scope, services.workspaceTree, input);
             return fencedTree(await fenceFor(context), tree);
         }),
         // Lazy-loads children of a dir the tree skipped (node_modules, .git, ...), or a bounded subtree for a consumer
         // avoiding per-directory requests. A zip or tar lists like the folder it holds, unpacked on first ask.
         children: i.children.handler(async ({ input, context }) => {
-            refuseUnseenAgent(context, input.agent);
+            await refuseUnseenCopy(context, input);
             // Reachable, not allowed: opening `finance` to reach the one report inside it is the point of a fence on
             // `finance/reports`, and the listing below is pruned to what leads somewhere.
             const fence = await fenceFor(context);
@@ -192,7 +205,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         // Resolves which workspace file a named reference means (chat prose, terminal output, a tool chip); wires
         // resolveReference to the workspace's guards, to the file search, and to the conversation's own changes.
         resolve: i.resolve.handler(async ({ input, signal, context }) => {
-            refuseUnseenAgent(context, input.agent);
+            await refuseUnseenCopy(context, input);
             // The fence applies to the ANSWER, not the question: the input is a fragment somebody wrote, and matching
             // it against the tree is exactly how a fenced caller would learn a path outside their folders exists.
             const fence = await fenceFor(context);
@@ -229,6 +242,7 @@ export const createWorkspaceRoutes = (services: Services) => {
         delete: i.delete.handler(async ({ input, context }) => {
             const target = await contained(context, input.path, input.view);
             await refuseKeptFolder(await workspaceRootFor(services.workspaceScope, input.view ?? {}), target);
+            await repositoriesSettled(target);
             const trashed = await services.files.trash.put(target, input.path);
             wrote(target);
             return trashed === undefined ? ({ ok: true } as const) : ({ ok: true, trashed } as const);
@@ -251,6 +265,7 @@ export const createWorkspaceRoutes = (services: Services) => {
             const [from, to] = [await contained(context, input.from, input.view), await contained(context, input.to, input.view)];
             await refuseKeptFolder(await workspaceRootFor(services.workspaceScope, input.view ?? {}), from);
             await refuseKeptFolder(await workspaceRootFor(services.workspaceScope, input.view ?? {}), to);
+            await repositoriesSettled(from, to);
             // Never over an entry: what is there goes to the trash first if the caller means to replace it, so a delete
             // can take it back, which a rename over it never could.
             if (await moveTargetTaken(from, to)) {

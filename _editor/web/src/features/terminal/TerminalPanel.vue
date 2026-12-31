@@ -8,6 +8,7 @@ import { formatChord, isApplePlatform } from "../../workbench/commands/keybindin
 import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
 import { postReply } from "../../client/sandbox/streams/turnStream";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { areaReachable } from "../../client/sandbox/wake/sandboxAway";
 import FindBar from "../../components/FindBar.vue";
 import BackgroundProcesses from "./BackgroundProcesses.vue";
 import TerminalBookmark from "./panel/TerminalBookmark.vue";
@@ -110,8 +111,10 @@ watch(
 );
 // Reachability regained catches an outage longer than the refused-list retries cover: an unreachable daemon reports no
 // session change at all.
-watch(useSandbox().reachable, (isReachable) => {
-    if (isReachable) {
+const sandbox = useSandbox();
+const terminalsAnswer = computed(() => sandbox.reachable.value || areaReachable(`terminals`));
+watch(terminalsAnswer, (answers) => {
+    if (answers) {
         void tabs.refresh().catch(() => undefined);
     }
 });

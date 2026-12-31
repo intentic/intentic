@@ -191,8 +191,12 @@ export const putScratchBack = async (historyRoot: string, logger: ScratchLogger,
             try {
                 if (await missing(join(tmp, name))) {
                     await copyWhole(join(dir, name), join(stage, name));
-                    await rename(join(stage, name), join(tmp, name));
-                    putBack += 1;
+                    // Asked again: a long copy may end after the daemon went on without it, and what was made at that name since
+                    // is newer.
+                    if (await missing(join(tmp, name))) {
+                        await rename(join(stage, name), join(tmp, name));
+                        putBack += 1;
+                    }
                 }
             } catch (error) {
                 logger.warn({ reason: errorMessage(error), entry: name }, "boot: one carried entry of /tmp could not be put back");

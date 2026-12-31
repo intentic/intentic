@@ -5,11 +5,14 @@ import { queryClient } from "../../lib/queryPersistence";
 import { reportQueryFreshness } from "./freshness/queryFreshness";
 import { readFailure } from "./useDaemonRoutes";
 import { useSandbox } from "./useSandbox";
+import { bootAreasOf } from "./daemon/bootAreaOf";
+import { areaReachable } from "./wake/sandboxAway";
 import { trackPerf } from "../../app/perf/perf";
 import { fetchShared } from "../../lib/windows/siblingQueries";
 import { type AccessReason, accessReasonOf } from "./access/accessReason";
 
-// Daemon-backed vue-query wrapper: every read gates on the active daemon being reachable, a failure surfaces as the
+// Daemon-backed vue-query wrapper: every read gates on the active daemon being reachable, or the one area of it that
+// answers the read while the rest is still starting (daemon/bootAreaOf.ts), a failure surfaces as the
 // message the daemon threw, and `loaded` says what the view has of it (@intentic/extension-api's `Loaded`). A read the
 // person's access refuses is not a failure: it surfaces as `locked`, with why, and never as `error`, and `loaded` reads
 // it as a read not asked for, so no view draws "couldn't load" for something that was never theirs to load.
@@ -29,7 +32,11 @@ export function useSandboxQuery<T, Selected = T>(
     const resolved = toValue(options);
     // SAFETY: the signature takes no other form.
     const asked = (): boolean => toValue(resolved.enabled as MaybeRefOrGetter<boolean | undefined>) !== false;
-    const canReach = computed(() => toValue(aimedAt) !== undefined || toValue(reachable) === true);
+    const areaAnswers = (): boolean => {
+        const areas = bootAreasOf(toValue(resolved.queryKey) ?? []);
+        return areas.length > 0 && areas.every((area) => areaReachable(area));
+    };
+    const canReach = computed(() => toValue(aimedAt) !== undefined || toValue(reachable) === true || areaAnswers());
     // Every daemon-backed read is timed here rather than at each call site, so none can skip it. `queryKey`'s first
     // element groups the table entry; the rest of the key varies per call and isn't part of the op name.
     const key = String(toValue(resolved.queryKey)?.[0] ?? `unknown`);

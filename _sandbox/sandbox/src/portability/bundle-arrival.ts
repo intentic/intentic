@@ -551,5 +551,8 @@ export const dropSpool = (spool: string): Promise<void> => rm(spool, { force: tr
 // Whatever a crash left behind: a spool never outlives its daemon, so everything in the directory on boot is abandoned
 // by definition.
 export const sweepArrivals = async (historyRoot: string): Promise<void> => {
-    await rm(arrivalsDir(historyRoot), { recursive: true, force: true });
+    const dir = arrivalsDir(historyRoot);
+    // The ones there now, by name: a delete that takes long must not reach an arrival unpacked meanwhile.
+    const abandoned = (await readdir(dir).catch(undefinedIfMissing)) ?? [];
+    await Promise.all(abandoned.map((name) => rm(join(dir, name), { recursive: true, force: true })));
 };

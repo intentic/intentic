@@ -99,6 +99,7 @@ import { type OrgAskSend, platformOrgAsk, platformOrgPolicyFetch } from "./syste
 import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
 import { type ReachReporter, createReachReporter } from "./system/listeners/reach-report.js";
 import { type BootTracker, createBootTracker } from "./system/boot/boot.js";
+import { rebuilt } from "./seams/rebuilt-parts.js";
 import { DAEMON_OWNER } from "./seams/workload-stamp.js";
 import { createResourceReaper, type ResourceReaper } from "./system/boot/reaper.js";
 import { inLogContext, openLogFiles } from "./logger.js";
@@ -183,7 +184,7 @@ export interface Services
     readonly logger: Logger;
     // Sink for the browser's own reports; undefined when there's nowhere to write, and the route says so.
     readonly clientLogger: Logger | undefined;
-    // Where the boot chain lives; app.ts gates every data route on `converged`, and /events streams its progress.
+    // Where the boot chain lives; app.ts holds every data route on it, and /events streams its progress.
     readonly boot: BootTracker;
     // Promises the daemon makes to itself, checked while running, reported and never thrown; read by diagnostics.
     readonly invariants: InvariantRegistry;
@@ -513,7 +514,7 @@ const createDaemonMembers = (
 ) => {
     const { config, logger, workspace, conversations, runtimeInstalls, processes, serviceProcesses, grants } = deps;
     // Born converged: main() closes the gate, so a test or host-internal preview build has nothing to wait for.
-    const boot = createBootTracker(logger);
+    const boot = createBootTracker(logger, { byArea: rebuilt("boot-areas") });
     const presentation = daemonPresentation(config, () => askPresentation(config), logger);
     return {
         config,

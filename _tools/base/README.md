@@ -12,7 +12,7 @@ A helper belongs here when more than one tier applies the same rule. Two copies 
 - Cancel async work with an `AbortSignal`.
 - Register teardown in a `DisposableStore` when you create the thing.
 - Write files with `writeFileAtomic`, and download them with `download`: it resumes, notices a stall and checks the digest.
-- Every git command goes through the `git/` runner, which syncs writes so a crash does not corrupt the repository.
+- Every git command goes through the `git/` runner, which syncs writes so a crash does not corrupt the repository and ends a command that outlives its limit ([limits.ts](src/git/limits.ts)). Cloning, fetching, pushing and housekeeping have none.
 
 ## Key files
 

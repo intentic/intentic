@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { packageRoot } from "@intentic/constants/node";
 import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
+import { type CommandBounds, withCommandBounds } from "./limits.js";
 import {
     cancellableGit,
     defaultGit,
@@ -98,6 +99,39 @@ test("cancellableGit kills the git it is running when its signal aborts, and sta
     setTimeout(() => stop.abort(), 50);
     await expect(hung).rejects.toMatchObject({ name: "AbortError" });
     await expect(cancellableGit(stop.signal)(dir, ["status"])).rejects.toMatchObject({ name: "AbortError" });
+});
+
+// A boot step past its deadline: its git ends, it starts no more, and what it armed for later is not held to it.
+test("work bounded by a signal ends its git and starts no more, until the bound is lifted", async () => {
+    const dir = await tempRepo();
+    const stop = new AbortController();
+    let bounds: CommandBounds | undefined = { signal: stop.signal };
+    await withCommandBounds(
+        () => bounds,
+        async () => {
+            setTimeout(() => stop.abort(), 50);
+            const ended = await Promise.allSettled([defaultGit(dir, ["hash-object", "--stdin"]), forkedExec("sleep", ["60"])]);
+            expect(ended.map((run) => run.status === "rejected" && (run.reason as Error).name)).toEqual(["AbortError", "AbortError"]);
+            await expect(defaultGit(dir, ["status"])).rejects.toMatchObject({ name: "AbortError" });
+            bounds = undefined;
+            expect((await defaultGit(dir, ["rev-parse", "--is-inside-work-tree"])).stdout.trim()).toBe("true");
+        },
+    );
+});
+
+test("a git past its limit fails naming itself, and one that has no limit is not given one", async () => {
+    const dir = await tempRepo();
+    await withCommandBounds(
+        () => ({ limitMs: 150 }),
+        async () => {
+            await expect(defaultGit(dir, ["hash-object", "--stdin"])).rejects.toMatchObject({
+                code: "ETIMEDOUT",
+                message: expect.stringMatching(/^git hash-object --stdin was still running after \d+ s and was stopped$/u),
+            });
+            await exec("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+            await defaultGit(dir, ["fetch", "-q", "--upload-pack=sleep 0.5; git-upload-pack", dir, "HEAD"]);
+        },
+    );
 });
 
 // What git sees of the locale, printed by a shell alias git runs with its own environment.

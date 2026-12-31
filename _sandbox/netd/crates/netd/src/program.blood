@@ -211,7 +211,7 @@ priv fn follow_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd
     }
     if n.start.gate.turn(mut l) && !n.start.on_kept && n.start.build is .Some(build) { n.helpers.errand(.Booted { build: build.clone() }) }
     for answer in n.desk.late(now) { count(mut n, mut l, answer) }
-    while n.vitals.heart.turn(now) is .Some(beat) {
+    while n.vitals.beat(now) is .Some(beat) {
         match beat {
             .Ping { connection } => n.link.ask(mut l, .Ping, .Ping { connection }),
             .Stuck { verdict } => n.supervisor.stuck(verdict, now),
@@ -291,7 +291,7 @@ priv fn start(mut n: netd.state.Netd, now: u64, launch: netd.fallback.Launch) ne
 priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, move heard: netd.link.Heard) needs { netd.state.All } {
     match move heard {
         .Up { connection } => {
-            n.vitals.link(.Some(connection))
+            n.vitals.link(.Some(connection), l.now())
             // Its questions are its own, by numbers the one before used too.
             n.counting.clear()
             n.link.tell(mut l, n.vitals.tunnel.report())
@@ -302,10 +302,14 @@ priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.
             n.start.gate.said_hello(mut l)
             netd.proxy.node_is_up(mut n, mut l)
         },
-        .Down => n.vitals.link(.None),
+        .Down => n.vitals.link(.None, l.now()),
         .Replied { asked, reply } => match asked {
             // A refusal is an answer too: an older Node refuses a question it does not know, and does so at once.
-            .Ping { connection } => if !(reply is .Lost { .. }) { n.vitals.heart.answered(connection, l.now()) },
+            .Ping { connection } => match move reply {
+                .Lost { .. } => (),
+                .Answered(.Pong { boot }) => n.vitals.ponged(connection, move boot, l.now()),
+                _ => n.vitals.ponged(connection, .None, l.now()),
+            },
             _ => netd.proxy.replied(mut n, mut l, asked, move reply),
         },
         .Said(message) => said(mut n, mut l, message),

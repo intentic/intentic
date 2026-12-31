@@ -1,3 +1,5 @@
+import { BOOT_AREAS, type BootArea } from "@intentic/sandbox-contract/protocol/boot-areas";
+import { areaWaits } from "../../system/boot/boot-areas.js";
 import { BOOT_STEPS } from "../boot-chain.js";
 import { type OrderedStep, runInOrder } from "./boot-order.js";
 
@@ -112,3 +114,46 @@ test.each([
 ])("%s waits for %s: otherwise %s", (step, earlier) => {
     expect(waitsOf(step)).toContain(earlier);
 });
+
+// THE AREA TABLE, held as it is meant: what each area waits for on a boot with nothing to seed. A step that moves in or
+// out of a line here changes what a stuck one holds.
+const waits = areaWaits(BOOT_STEPS.map(({ key, label, after, opens }) => ({ key, label, opens, skipped: key === "definitionSeed", ...(after === undefined ? {} : { after }) })));
+const REPOS = ["sshAgent", "sshHosts", "sshKeys", "deploySecrets", "vaultSecrets", "staleSessions", "rootRepo", "lostGitDirs", "projectRepo", "repoGitDirs"];
+const TURNS = [
+    ...REPOS,
+    "appHomes",
+    "claudeState",
+    "referenceShelf",
+    "definitionSeed",
+    "agentsRegistry",
+    "pendingVersions",
+    "skills",
+    "projectNote",
+    "baseline",
+    "agentToken",
+    "scratch",
+    "leftWork",
+];
+test.each<[BootArea, readonly string[]]>([
+    ["files", ["referenceShelf"]],
+    ["terminals", ["sshAgent", "claudeState", "sshHosts", "sshKeys", "staleSessions", "agentToken"]],
+    ["settings", ["sshHosts", "sshKeys", "deploySecrets", "vaultSecrets"]],
+    ["extensions", [...REPOS, "appHomes", "agentToken"]],
+    ["agents", TURNS],
+    ["automations", TURNS],
+])("%s waits for its own steps", (area, steps) => {
+    expect([...(waits.get(area) ?? [])].toSorted()).toEqual(steps.toSorted());
+});
+
+test("a sandbox being filled from a definition holds every area until it is", () => {
+    const seeding = areaWaits(BOOT_STEPS.map(({ key, label, after, opens }) => ({ key, label, opens, ...(after === undefined ? {} : { after }) })));
+    expect(BOOT_AREAS.filter((area) => seeding.get(area)?.has("definitionSeed") !== true)).toEqual([]);
+});
+
+// Every step that puts a repository or a store out of its place for a while: given up on, it may be at it still.
+test.each(["appHomes", "claudeState", "vaultSecrets", "staleSessions", "rootRepo", "lostGitDirs", "projectRepo", "repoGitDirs", "definitionSeed", "pendingVersions", "baseline"])(
+    "%s is never overtaken while it runs",
+    (key) => {
+        expect(BOOT_STEPS.find((step) => step.key === key)?.keepsClosed).toEqual(expect.any(String));
+    },
+);

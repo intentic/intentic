@@ -96,6 +96,20 @@ pub struct BootProgress {
     pub started_at: Millis
     /// The whole chain, pending steps included, so a slow one can be named.
     pub steps: Vec<BootStep>
+    /// The parts of the sandbox by name, each `opening`, `open` or `degraded`; absent from a daemon that opens them all
+    /// at once.
+    @jsonx.Json(omit: true) pub areas: Option<std.BTreeMap<str, str>> = .None
+    /// The steps that failed or ran out of their time; absent while none has.
+    @jsonx.Json(omit: true) pub faults: Option<Vec<BootStepFault>> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct BootStepFault {
+    /// The step's `key`.
+    pub step: str
+    /// The parts that waited for it.
+    pub areas: Vec<str>
+    pub why: str
 }
 
 @derive(jsonx.Json, Eq)
@@ -105,6 +119,8 @@ pub struct BootStep {
     pub state: BootStepState
     /// Elapsed milliseconds, once finished.
     @jsonx.Json(omit: true) pub ms: Option<f64> = .None
+    /// Still running past the time it is given; absent otherwise.
+    @jsonx.Json(omit: true) pub overdue: Option<bool> = .None
 }
 
 @derive(jsonx.Json, Eq)

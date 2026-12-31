@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { join, relative } from "node:path";
 import { queueOnFile, readTextIfExists } from "@intentic/base/fs";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { within } from "@intentic/base/async";
+import { defaultGit, type GitRunner, withCommandBounds } from "@intentic/base/git";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import { isJsonObject } from "@intentic/sandbox-contract/documents";
@@ -157,6 +158,24 @@ const commitWrites = (services: SettingsVersionHost, documents: readonly string[
         )(),
     );
 
+// How long a request waits for its commit, and how long the commit itself may take: far past the slowest seen (a git
+// takes milliseconds here, 1 to 2 minutes on a machine twenty times over its cores), so only a git that hangs is met by
+// them. The write itself is on disk already, and its next one takes an uncommitted one along.
+const ANSWER_WITHIN_MS = 15_000;
+const COMMIT_WITHIN_MS = 5 * 60_000;
+
+// Runs a commit where a request waits for it, and answers once it is made or `ANSWER_WITHIN_MS` have passed. While the boot
+// still works on the repositories it is made after that instead: two gits on one index refuse or undo each other, and a
+// setting saved then must not wait for a git that may not answer.
+const beforeAnswer = async (services: SettingsVersionHost, commit: () => Promise<boolean>): Promise<void> => {
+    const bounded = (): Promise<boolean> => withCommandBounds(() => ({ limitMs: COMMIT_WITHIN_MS }), commit);
+    if (services.boot?.isOpen("agents") === false) {
+        void services.boot.opened("agents").then(bounded);
+        return;
+    }
+    await within(bounded, ANSWER_WITHIN_MS, undefined, { unref: true });
+};
+
 /** Commits every tracked document a store writes from now on, until the returned stop. */
 export const commitDocumentWrites = (services: SettingsVersionHost, git: GitRunner = defaultGit): (() => void) =>
     onDocumentWritten(({ document, path: file, before, after }) => {
@@ -171,7 +190,7 @@ export const commitDocumentWrites = (services: SettingsVersionHost, git: GitRunn
         const request = requests.getStore();
         if (request === undefined || request.answered) {
             // Never awaited by the write: a writer holding the repo lock would wait for itself.
-            void commitWrites(services, [path], [], undefined, git);
+            void beforeAnswer(services, () => commitWrites(services, [path], [], undefined, git));
         } else {
             request.documents.add(path);
         }
@@ -191,7 +210,7 @@ const committing = async <T>(services: SettingsVersionHost, subject: string | un
         // A document answers for itself, above.
         const files = [...(after ?? [])].filter((path) => before?.has(path) === false && !heldTexts.has(join(dir, path)));
         if (request.documents.size > 0 || files.length > 0) {
-            await commitWrites(services, [...request.documents], files, subject, git);
+            await beforeAnswer(services, () => commitWrites(services, [...request.documents], files, subject, git));
         }
     }
 };

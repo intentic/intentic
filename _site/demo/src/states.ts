@@ -55,6 +55,12 @@ export const DEMO_STATES = {
         what: `nothing on the board waits on the reader, so Attention holds at most the drafts`,
         at: `daemon/board/roster.ts`,
     },
+    boot: {
+        key: `intentic.demo.boot`,
+        values: [`stuck`],
+        what: `a sandbox that answers with a step of its start that never ends: files, terminals and settings open, its conversations not`,
+        at: `daemon/events.ts`,
+    },
     approvals: {
         key: `intentic.demo.approvals`,
         values: [`every`, `failures`, `history`, `empty`],

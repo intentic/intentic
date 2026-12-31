@@ -2242,6 +2242,55 @@
   "vitals": {
     "body": {
       "$defs": {
+        "BootStanding": {
+          "description": "Whether an area that is closed is on its way.",
+          "oneOf": [
+            {
+              "const": "opening",
+              "description": "The start is still going on.",
+              "type": "string"
+            },
+            {
+              "const": "stuck",
+              "description": "A step ran out of the time it was given, or the areas have been closed for far longer than any start takes: they may\nnever open. A fault of its own, unlike a daemon that is down or slow.",
+              "type": "string"
+            }
+          ]
+        },
+        "BootVitals": {
+          "description": "The areas of an `up` daemon that are still closed: it answers, and what belongs to them waits.",
+          "properties": {
+            "forS": {
+              "description": "Seconds since the daemon came up with them closed.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "opening": {
+              "description": "The areas not open yet (`files`, `terminals`, `settings`, `agents`, `extensions`, `automations`).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "state": {
+              "$ref": "#/$defs/BootStanding"
+            },
+            "step": {
+              "description": "The step of the start they wait for, in the words a person is shown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "opening",
+            "forS"
+          ],
+          "type": "object"
+        },
         "NodeLink": {
           "description": "Where netd's control link to Node stands.",
           "oneOf": [
@@ -2349,6 +2398,17 @@
       },
       "description": "The sandbox's proof of life, measured by netd and answered by it at [`VITALS_PATH`] whatever state Node is in:\nthe daemon's own heartbeat rides Node's event loop, so a sandbox busy enough to starve it would otherwise look dead.\nIt carries nothing of the workspace.",
       "properties": {
+        "boot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootVitals"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the daemon has yet to open, while it is `up` and has something. Absent once every area is open, while Node is\nnot `up`, and from an older netd or an older Node."
+        },
         "lagMs": {
           "description": "How long Node's event loop takes to answer netd, in milliseconds: the round trip of the last ping it\nanswered, or how long the one outstanding has waited when that is longer. netd pings every 2 s, only once\nthe previous ping is answered. Null before the first ping, and while Node is not `up`.",
           "format": "uint32",

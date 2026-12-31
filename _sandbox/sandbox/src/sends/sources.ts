@@ -37,7 +37,7 @@ export interface FoundSource {
     readonly open: (signal: AbortSignal) => Promise<OpenedSource>;
 }
 
-export type SourceDeps = Pick<Services, "agents" | "workspaceScope" | "s2s" | "ownerEmail" | "members" | "workspace" | "auth" | "hostHub">;
+export type SourceDeps = Pick<Services, "agents" | "workspaceScope" | "boot" | "s2s" | "ownerEmail" | "members" | "workspace" | "auth" | "hostHub">;
 
 const fileOnDisk = (path: string, name: string, size: number): OpenedSource => ({
     name,

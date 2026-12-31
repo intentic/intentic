@@ -14,7 +14,10 @@ import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 
 // The commit itself goes through the git slice rather than an import of git/: every settings page sits above git/ in
 // the daemon, and git/ reaches back up to most of them.
-export type SettingsVersionHost = Pick<Services, "agentWorktrees" | "git" | "logger">;
+export type SettingsVersionHost = Pick<Services, "agentWorktrees" | "git" | "logger"> & {
+    // Settings open before the boot is through with the repositories; absent where nothing is booting.
+    readonly boot?: Pick<Services["boot"], "isOpen" | "opened"> | undefined;
+};
 
 // Whether the file differs from HEAD (staged, unstaged or untracked); true when git cannot say, so a doubt keeps the
 // write uncommitted rather than committing somebody's work.

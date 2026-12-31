@@ -61,7 +61,7 @@ export const workspaceContract = {
             description:
                 "Every folder and file under the workspace root, as one walk. Name a conversation to read its own private copy of the tree instead of the shared one. Folders the daemon skips, such as installed packages, come back without their contents; ask for those separately.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .input(WorkspaceScopeSchema)
         .output(WorkspaceTreeSchema),
     // Lazy-loads a folder's children the tree walk skipped (node_modules, .git…) to bound its entry budget.
@@ -73,7 +73,7 @@ export const workspaceContract = {
             description:
                 "The entries inside a folder as one flat list. Direct children are the default, which is how the explorer opens a folder the full tree walk left closed; callers that need a small subtree can ask for up to five levels without a request per directory.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .input(WorkspaceChildrenQuerySchema)
         .output(WorkspaceChildrenSchema),
     // One window of a file's text plus its size, never the whole file: an unbounded read can stall the daemon.
@@ -85,7 +85,7 @@ export const workspaceContract = {
             description:
                 "A window of one file's text, plus how large the whole file is. Never the entire file: an unbounded read is how a single enormous log stalls the daemon for everyone, so ask for the slice you mean to show and page through if you need more.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .input(WorkspaceFileReadQuerySchema)
         .output(WorkspaceFileSchema),
     // The markdown shadow fileq keeps of a binary file; the read is a plain file read, no derivation triggered.
@@ -97,7 +97,7 @@ export const workspaceContract = {
             description:
                 "What a document, picture, recording or archive says, as text, from the shadow the sandbox keeps beside it. This is the same rendering an agent reads instead of the bytes, so it is also the way to check what one is working from. Nothing is derived here: a file with no shadow yet answers that it has none, and whether it could have one.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .input(WorkspaceDerivedQuerySchema)
         .output(WorkspaceDerivedSchema),
     // The lazy path, on demand: same convergence the background sweep runs, for one file someone is looking at.
@@ -110,7 +110,7 @@ export const workspaceContract = {
                 "Renders one file to text and answers with the result, for when its shadow is missing or you want it rebuilt. The same work the background pass does when that setting is on, so this is how a reader gets the text without turning it on for the whole workspace. Costs a parse of exactly one file; a format nothing can read says so rather than failing.",
         })
         // Rendering one file as text is reading it: a regenerable cache entry, one parse of a readable file.
-        .meta({ floor: "viewer", guest: true })
+        .meta({ area: "files", floor: "viewer", guest: true })
         .input(WorkspaceDerivedQuerySchema)
         .output(WorkspaceDerivedSchema),
     // A folder's pictures measured at once, so a gallery lays out its rows before the pictures themselves arrive. A body,
@@ -124,7 +124,7 @@ export const workspaceContract = {
                 "The width and height each picture or video is shown at, and a video's running time, for a list of workspace files. Only the files' headers are read, so a folder's worth costs little; a gallery uses it to lay out its rows before any picture has loaded. A file that is not a picture, or cannot be read, is simply left out.",
         })
         // Measuring is reading a file's header, and the answer is a few numbers per file.
-        .meta({ floor: "viewer", guest: true })
+        .meta({ area: "files", floor: "viewer", guest: true })
         .input(WorkspaceDimensionsQuerySchema)
         .output(WorkspaceDimensionsSchema),
     // Keeps a conversation's own copy of a file watched while a reader has it open (WorkspaceFollowCheckoutSchema); the
@@ -151,7 +151,7 @@ export const workspaceContract = {
                 "Mints the short-lived ticket a video or audio element hands to the streaming route, which serves byte ranges and so cannot carry an ordinary header. Minting it here means a caller can tell whether this sandbox streams media at all, rather than discovering it mid-playback.",
         })
         // Opening a media file is a read, and the ticket is strictly narrower than the bearer.
-        .meta({ floor: "viewer", guest: true })
+        .meta({ area: "files", floor: "viewer", guest: true })
         .input(WorkspaceMediaTicketQuerySchema)
         .output(WorkspaceMediaTicketSchema),
     // Mints the ticket GET /workspace/download (a plain Hono route streaming a ZIP, no oRPC shape) requires.
@@ -164,7 +164,7 @@ export const workspaceContract = {
                 "Mints the short-lived ticket the download route takes, bound to a selection of files and folders. The route answers one ZIP streamed straight from disk: folders whole, already-compressed formats stored as they are and everything else deflated. Minting it first means a missing or unreadable path is refused here, before the browser starts a download that cannot finish.",
         })
         // Downloading is a read, and the ticket is strictly narrower than the bearer.
-        .meta({ floor: "viewer", guest: true })
+        .meta({ area: "files", floor: "viewer", guest: true })
         .input(WorkspaceDownloadTicketQuerySchema)
         .output(WorkspaceDownloadTicketSchema),
     // Mints the ticket GET /workspace/preview/{ticket}/* (a plain Hono route serving a page and its files) requires.
@@ -177,7 +177,7 @@ export const workspaceContract = {
                 "Mints a short-lived address a frame loads a workspace web page from, so the page runs as it would on a static file server: its scripts, modules, fetches and links resolve against real addresses beside it. The address serves the files of the page's own repository, never hidden files or the sandbox's own state, and the page runs sandboxed, with no access to the editor or this API.",
         })
         // Previewing a page is reading it and the files beside it, and the ticket is narrower than the bearer.
-        .meta({ floor: "viewer", guest: true })
+        .meta({ area: "files", floor: "viewer", guest: true })
         .input(WorkspacePreviewTicketQuerySchema)
         .output(WorkspacePreviewTicketSchema),
     // Matches a prose-written path, often just a suffix, against the tree rather than trusting it as root-relative.
@@ -189,7 +189,7 @@ export const workspaceContract = {
             description:
                 "Matches a path somebody wrote in prose against the real tree and says which file it means. A path mentioned in a message is often only the tail of the real one, so this is the lookup behind every clickable file reference rather than a plain existence check.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .input(WorkspaceResolveQuerySchema)
         .output(WorkspaceResolveSchema),
     // `mode` picks text (the default) or file names; both are ripgrep walks of the tree as it is on disk.
@@ -201,7 +201,7 @@ export const workspaceContract = {
             description:
                 "Matching lines across the whole workspace grouped by file, or with the files mode the files whose names match, best first. Both read the tree as it is on disk, with no index in between. Long result sets resume from the cursor it hands back.",
         })
-        .meta({ guest: true, control: "editor" })
+        .meta({ area: "files", guest: true, control: "editor" })
         .input(WorkspaceSearchQuerySchema)
         .output(WorkspaceSearchResultSchema),
     // Text search only (`mode` find): the same first page, with the files found streamed ahead of it.
@@ -214,11 +214,12 @@ export const workspaceContract = {
                 "The plain-text search a search box runs, streamed: every file with a match is sent as soon as it is found, then the first page of the finished answer, exactly as the search route would have given it, with the cursor for the rest. Matches show while a search over a large tree is still reading it.",
         })
         // A read, POST only because it streams; held open for as long as the search runs.
-        .meta({ floor: "viewer", guest: true, stream: true, control: "editor" })
+        .meta({ area: "files", floor: "viewer", guest: true, stream: true, control: "editor" })
         .input(WorkspaceSearchQuerySchema)
         .output(streamOf(WorkspaceSearchFrameSchema)),
     // Deterministic, no-LLM classification into coarse buckets; read-only, applied only via the move route.
     classify: procedure
+        .meta({ area: "files" })
         .route({
             method: "GET",
             path: "/workspace/classify",
@@ -236,7 +237,7 @@ export const workspaceContract = {
             description: "Makes a folder, and any missing folders above it.",
         })
         // Editing the shared tree is the writer grant; each file route resolves its path inside the caller's fence.
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceDirSchema)
         .output(OkSchema),
     delete: procedure
@@ -247,7 +248,7 @@ export const workspaceContract = {
             description:
                 "Removes one entry and everything under it. It goes to the trash rather than being erased, and the answer carries the id that brings it back through the restore call for a day. The path travels in the body rather than the address, the same as every other write in this group.",
         })
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceFileQuerySchema.extend({ view: WorkspaceScopeSchema.optional() }))
         .output(WorkspaceDeletedSchema),
     restore: procedure
@@ -258,7 +259,7 @@ export const workspaceContract = {
             description:
                 "Puts an entry a delete sent to the trash back where it was, recreating the folders above it. Nothing is written over: when something new holds the name, it comes back beside it and the answer says where. Trash older than a day is gone.",
         })
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceRestoreSchema)
         .output(WorkspaceRestoredSchema),
     move: procedure
@@ -268,7 +269,7 @@ export const workspaceContract = {
             summary: "Move or rename something",
             description: "Moves one entry to a new path, which is also how you rename it.",
         })
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceMoveSchema)
         .output(OkSchema),
     copy: procedure
@@ -278,7 +279,7 @@ export const workspaceContract = {
             summary: "Copy a file or folder",
             description: "Duplicates one entry at a new path, recursively for a folder.",
         })
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceMoveSchema)
         .output(OkSchema),
     extract: procedure
@@ -289,7 +290,7 @@ export const workspaceContract = {
             description:
                 "Unpacks a zip or tar already in the workspace into a new folder beside it, named after the archive. An archive that is one folder of its own name lands as that folder rather than as it twice, and a .gz, .bz2, .xz or .zst holding a single file lands as that file. Nothing is ever written over: the answer says where it landed. Formats with no tool here, such as .7z and .rar, are refused.",
         })
-        .meta({ floor: "writer" })
+        .meta({ area: "files", floor: "writer" })
         .input(WorkspaceFileQuerySchema.extend({ view: WorkspaceScopeSchema.optional() }))
         .output(WorkspaceExtractSchema),
     // An imported project lacks node_modules/.venv; until this says ready, its type checks and tests can mislead.
@@ -319,7 +320,7 @@ export const workspaceContract = {
             summary: "Repos in the workspace",
             description: "Every git repo the daemon found in the workspace, with where each one sits and what it is called.",
         })
-        .meta({ guest: true })
+        .meta({ area: "files", guest: true })
         .output(ReposListSchema),
     addRepo: procedure
         .route({

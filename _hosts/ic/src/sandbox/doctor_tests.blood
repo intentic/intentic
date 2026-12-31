@@ -54,6 +54,15 @@ test "a warming daemon is a warning with its step not a failure" {
     assert daemon(health(r#"{"ready":true}"#), .None, "c") == passed()
 }
 
+test "a daemon that is up and stuck in its boot is a failure with the step and what it holds" {
+    let stuck = health(
+        r#"{"boot":{"ready":false,"areas":{"agents":"opening"},"steps":[{"key":"a","label":"A","state":"running","overdue":true}]}}"#,
+    )
+    let (problem, remedy, settled) = failed(daemon(stuck, .None, "intentic-sandbox-work"))
+    assert problem == "the daemon is up, but agents do not open: “A” is still running past its time." && !settled
+    assert remedy.starts_with("restart it: ic sandbox restart work")
+}
+
 test "announce states map to the link verdicts" {
     assert registration(health(r#"{"announce":{"state":"registered"}}"#), "c") == passed()
     let gave_up = health(

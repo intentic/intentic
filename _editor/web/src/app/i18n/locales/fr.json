@@ -11876,7 +11876,12 @@
             "usual": "Prend généralement environ {usual}",
             "late": "Plus long que d'habitude",
             "details": "Détails",
-            "stepsDone": "{done} sur {total}"
+            "stepsDone": "{done} sur {total}",
+            "stuck": "Bloqué sur « {step} ».",
+            "restOpen": "Les fichiers, les terminaux et les réglages fonctionnent en attendant.",
+            "stuckTitle": "Une partie de {name} n'a pas démarré",
+            "stuckRestart": "Si cela persiste, redémarrez le sandbox.",
+            "stuckFor": "Il tourne, mais il est bloqué sur « {step} » depuis {time}. Le redémarrer met fin à cette étape."
         },
         "savingsCard": {
             "howMeasured": "Comment {title} est mesuré"

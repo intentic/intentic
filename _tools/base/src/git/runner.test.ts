@@ -1,4 +1,5 @@
 import { literalPathspecs, pathspecArgs } from "./pathspecs.js";
+import { gitLimitMs } from "./limits.js";
 import { GIT_GLOBAL_ARGS, gitCommandLabel } from "./runner.js";
 
 // Git wildmatches a raw path (`report[1].txt` matches `report1.txt`), so what follows the last `--` is marked literal.
@@ -51,4 +52,14 @@ test("a command's label drops every -c value and a URL's credentials", () => {
     expect(gitCommandLabel(["-c", "http.extraheader=Authorization: Basic c2VjcmV0", "ls-remote", "--symref", "https://user:hunter2@example.com/x.git"])).toBe(
         "ls-remote --symref https://example.com/x.git",
     );
+});
+
+// The slowest git measured took 111 s, on a machine 20 times over its cores: a limit close to that would end real work.
+test("a hung git has a limit far past the slowest one measured, and a transfer or a repack has none", () => {
+    const slowest = 111_000;
+    expect(gitLimitMs("status", true)).toBeGreaterThan(slowest * 10);
+    expect(gitLimitMs("checkout", false)).toBeGreaterThan(slowest * 10);
+    for (const verb of ["clone", "fetch", "push", "submodule", "gc", "maintenance", "repack"]) {
+        expect(gitLimitMs(verb, false)).toBeUndefined();
+    }
 });

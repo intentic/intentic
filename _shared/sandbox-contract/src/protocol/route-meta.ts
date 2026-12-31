@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import type { ManageRight } from "../schemas/members.js";
 import type { MemberTier } from "../schemas/shared.js";
+import type { BootArea } from "./boot-areas.js";
 
 // Every route's policy, declared beside it: how a request authenticates, which member tier and which machine
 // credentials reach it, and how the daemon's outer middleware treats it. Each field has a default, so most routes
@@ -28,6 +29,9 @@ export interface RouteMeta {
     readonly embedded?: true;
     // Answers while the boot chain is still converging; everything else waits for it.
     readonly beforeBoot?: true;
+    // The area whose opening it waits for (boot-areas.ts); one that names none waits for the whole boot. Named only where
+    // nothing the handler reads or runs needs a step that area does not wait for.
+    readonly area?: BootArea;
     // Held open by design, so the request timer leaves it out.
     readonly stream?: true;
     // The lowest member tier that may call it. Absent: viewer for a read (GET, HEAD), maintainer for anything else.
@@ -75,8 +79,8 @@ export interface RouteMeta {
 // maintainer, so a route nobody classified can under-serve, never over-grant.
 export const defaultFloor = (method: string): MemberTier => (method === "GET" || method === "HEAD" ? "viewer" : "maintainer");
 
-// The fields that say how a request travels, not who may send it; every other RouteMeta field decides reach.
-type TransportField = "lane" | "netd";
+// The fields that say how a request travels and when it is answered, not who may send it; every other RouteMeta field decides reach.
+type TransportField = "lane" | "netd" | "area";
 
 // Every field that decides who reaches a route, with its default resolved, so an absent field and a declared one read
 // alike and loosening either is a changed value: what contract.lock.json records per route (`access:METHOD /path`),

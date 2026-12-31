@@ -5,6 +5,9 @@ import { effectScope, type EffectScope } from "vue";
 import { z } from "zod";
 import { queryClient } from "../../../lib/queryPersistence";
 import { SandboxHttpError, wordsOf } from "../sandboxHttpError";
+import { sandboxIs } from "../../../testing/sandboxAnswering";
+import { loadContract } from "../daemon/contract";
+import { setDaemonBoot } from "../useDaemonBoot";
 import { useSandboxQuery } from "../useSandboxQuery";
 
 let scope: EffectScope | undefined;
@@ -17,6 +20,8 @@ afterEach(() => {
     scope?.stop();
     scope = undefined;
     queryClient.clear();
+    sandboxIs(`idle`);
+    setDaemonBoot(undefined);
 });
 
 // The failure seen on a sandbox one release apart from the page: an extension kind this app's schema no longer lists.
@@ -66,5 +71,27 @@ describe(`useSandboxQuery`, () => {
         const { query, loaded } = scope.run(() => useSandboxQuery({ queryKey: [`tree`], queryFn: async () => [`main.ts`] }))!;
         expect(query.isFetching.value).toBe(false);
         expect(loaded.value.state).toBe(`waiting`);
+    });
+
+    // A step of the boot that hangs holds what needs it, not the file tree beside it.
+    it(`asks a sandbox still starting for what is open, and holds the rest`, async () => {
+        await loadContract();
+        sandboxIs(`online`);
+        setDaemonBoot({ ready: false, startedAt: 0, steps: [], areas: { files: `open`, agents: `opening` } });
+        scope = effectScope();
+        const read = (key: unknown[]) => scope!.run(() => useSandboxQuery({ queryKey: key, queryFn: async () => [`main.ts`] }))!;
+        const [tree, copy, agents, unnamed] = [
+            read([`workspace.tree`, {}, `s1`]),
+            // One conversation's copy of the files is there once the conversations are.
+            read([`workspace.tree`, { agent: `a1` }, `s1`]),
+            read([`agents.list`, `s1`]),
+            read([`git.changes`, `s1`]),
+        ];
+        await waitFor(() => expect(tree.loaded.value).toMatchObject({ state: `ready`, data: [`main.ts`] }));
+        expect([copy, agents, unnamed].map(({ query }) => query.fetchStatus.value)).toEqual([`idle`, `idle`, `idle`]);
+
+        setDaemonBoot({ ready: false, startedAt: 0, steps: [], areas: { files: `open`, agents: `open`, extensions: `opening` } });
+        await waitFor(() => expect([copy, agents].map(({ query }) => query.data.value)).toEqual([[`main.ts`], [`main.ts`]]));
+        expect(unnamed.query.fetchStatus.value).toBe(`idle`);
     });
 });

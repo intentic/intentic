@@ -135,6 +135,22 @@ pub struct BootProgress {
     pub started_at: Millis,
     /// The whole chain, pending steps included, so a slow one can be named.
     pub steps: Vec<BootStep>,
+    /// The parts of the sandbox by name, each `opening`, `open` or `degraded`; absent from a daemon that opens them all
+    /// at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub areas: Option<BTreeMap<String, String>>,
+    /// The steps that failed or ran out of their time; absent while none has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faults: Option<Vec<BootStepFault>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BootStepFault {
+    /// The step's `key`.
+    pub step: String,
+    /// The parts that waited for it.
+    pub areas: Vec<String>,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,6 +161,9 @@ pub struct BootStep {
     /// Elapsed milliseconds, once finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms: Option<f64>,
+    /// Still running past the time it is given; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overdue: Option<bool>,
 }
 
 open_enum! {

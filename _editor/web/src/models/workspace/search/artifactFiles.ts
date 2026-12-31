@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, type Ref } from "vue";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { areaReachable } from "../../../client/sandbox/wake/sandboxAway";
 import { keepWithinSandbox, WORKSPACE_SEARCH } from "../../../lib/queryKeys";
 
 // Quick-open's other half: the files agents leave in the artifacts folder (reports, pictures, videos). They stand in no
@@ -54,7 +55,7 @@ export function useArtifactFiles(query: Ref<string>, active: Ref<boolean>) {
     const { reachable } = useSandbox();
     const typed = computed(() => pathInArtifacts(query.value.trim()));
     const settled = useSettled(typed, DEBOUNCE_MS);
-    const enabled = computed(() => reachable.value && active.value && settled.value.length >= MIN_QUERY);
+    const enabled = computed(() => (reachable.value || areaReachable(`files`)) && active.value && settled.value.length >= MIN_QUERY);
     const input = computed(() => ({ query: settled.value, mode: `files` as const, dir: ARTIFACTS_DIR.slice(0, -1), limit: LIMIT }));
     const key = computed(() => WORKSPACE_SEARCH.of(input.value));
     const answer = useQuery({

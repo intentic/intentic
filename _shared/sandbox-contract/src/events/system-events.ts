@@ -5,6 +5,7 @@ import { ProviderCapacitySchema } from "../schemas/providers/capacity.js";
 import { MemberTierSchema, withLegacyTier } from "../schemas/shared.js";
 import { SwitchOffsSchema } from "../schemas/providers/refusals.js";
 import { WorkspaceTreeDeltaSchema } from "../schemas/workspace/workspace-tree.js";
+import { BootStepFaultSchema } from "../protocol/boot-areas.js";
 
 // Frames about the sandbox rather than a turn: liveness, boot progress, what moved (repos, refs, running processes,
 // presence, the fleet), and account headroom. One stream carries them all.
@@ -27,17 +28,23 @@ export const BootStepSchema = z.object({
     state: z.enum(["pending", "running", "done", "failed"]),
     // Elapsed ms, once the step has finished.
     ms: z.number().optional(),
+    // Still running past the time it was given. Absent once it is over, and from a daemon that gives its steps none.
+    overdue: z.literal(true).optional(),
 });
 export type BootStep = z.infer<typeof BootStepSchema>;
 
 // Where the daemon stands in its boot; listeners come up before state converges, so it can be reachable yet unable to
 // answer for a few seconds. The step list is sent whole, pending steps included, so the UI can name what's slow.
 export const BootProgressSchema = z.object({
-    // False only while the chain is still converging; the browser holds every daemon read until this is true.
+    // False only while the chain is still converging: true means every step is over, whatever the areas say.
     ready: z.boolean(),
     // Epoch ms the daemon started converging, so the browser can show elapsed time across a reconnect.
     startedAt: z.number(),
     steps: z.array(BootStepSchema),
+    // Where each area stands (protocol/boot-areas.ts `bootAreaState` reads it); absent from a daemon before the areas.
+    areas: z.record(z.string(), z.string()).optional(),
+    // The steps that failed or ran out of time; absent while every one goes well.
+    faults: z.array(BootStepFaultSchema).optional(),
 });
 export type BootProgress = z.infer<typeof BootProgressSchema>;
 

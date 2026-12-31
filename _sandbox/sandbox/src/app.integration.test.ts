@@ -167,6 +167,31 @@ test("the boot gate holds data routes until the chain converges, and lets the pr
     expect(await (await app.request("/health")).json()).toMatchObject({ boot: { ready: true } });
 });
 
+// By area: a route waits for its own, one that names none for the whole boot, and a preflight for nothing.
+test("with the areas on, a route is answered once its area is open, and a preflight before that", async () => {
+    const boot = createBootTracker(createLogger(testConfig), { byArea: true });
+    boot.declare([
+        { key: "keys", label: "Moving keys", after: [], opens: ["settings"] },
+        { key: "repo", label: "Preparing the repo", after: [], opens: ["agents"] },
+    ]);
+    const app = createApp(services({ boot }));
+    const answers: string[] = [];
+    const ask = (path: string): Promise<unknown> => Promise.resolve(app.request(path)).then(() => answers.push(path));
+    const asked = [ask("/settings"), ask("/agents"), ask("/system/info")];
+    const preflight = await app.request("/agents", { method: "OPTIONS", headers: { origin: "http://localhost:5173", "access-control-request-method": "GET" } });
+    expect(preflight.status).toBe(204);
+    expect(answers).toEqual([]);
+
+    await boot.step("keys", async () => undefined);
+    await asked[0];
+    expect(answers).toEqual(["/settings"]);
+    await boot.step("repo", async () => undefined);
+    await asked[1];
+    expect(answers).toEqual(["/settings", "/agents"]);
+    boot.finish();
+    await asked[2];
+});
+
 // WebSocket upgrades can't carry an Authorization header, so this route mints a one-shot ticket the URL carries instead.
 test("POST /system/ws-ticket mints for a verified caller only, and has nothing to bind in loopback mode", async () => {
     const minted = await postJson(createApp(services({ auth: { authorize: async () => proven("o@x.com", "owner"), authorizeOwner: rejectForbidden } })), "/system/ws-ticket");

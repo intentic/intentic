@@ -1,5 +1,5 @@
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
-import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
+import type { BootProgress, Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import type { SandboxHandlerInput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { Frames, type ProcedureCall } from "@intentic/contract-serve";
 import { homeSandboxOf } from "../fixture/home/sandboxAt";
@@ -22,13 +22,37 @@ watchOwnBrowser(() => {
     }
 });
 
+// `?boot=stuck`: the daemon as it reports itself with a git that hangs, in the areas it opens (sandbox-contract boot-areas.ts).
+const STUCK_BOOT: BootProgress = {
+    ready: false,
+    startedAt: STARTED_AT,
+    steps: [
+        { key: `referenceShelf`, label: `Ensuring the reference shelf`, state: `done`, ms: 16 },
+        { key: `rootRepo`, label: `Preparing the workspace repo`, state: `running`, overdue: true },
+        { key: `agentsRegistry`, label: `Loading conversations`, state: `pending` },
+    ],
+    areas: { files: `open`, terminals: `open`, settings: `open`, agents: `opening`, extensions: `opening`, automations: `opening` },
+    faults: [
+        {
+            step: `rootRepo`,
+            areas: [`agents`, `extensions`, `automations`],
+            why: `“Preparing the workspace repo” is still running past its 5 minutes and could not be stopped: an agent started now would work in a repository this is still writing to.`,
+        },
+    ],
+};
+
+const bootAt = (origin: string | undefined): BootProgress => {
+    const asleep = origin === undefined ? undefined : sleeperBoot(origin);
+    return asleep ?? (demoState(`boot`) === `stuck` ? STUCK_BOOT : { ready: true, startedAt: STARTED_AT, steps: [] });
+};
+
 // The stream's first frame. Names no routes, which the editor reads as a sandbox serving everything it knows, except for
 // a checkout-built sandbox behind this page (checkout/rebuild.ts), whose routes and prints say where it is behind.
 const helloFrame = (origin?: string): Hello => ({
     kind: `hello`,
     workspaceId: `demo-workspace`,
     build: `demo`,
-    boot: (origin === undefined ? undefined : sleeperBoot(origin)) ?? { ready: true, startedAt: STARTED_AT, steps: [] },
+    boot: bootAt(origin),
     ...checkoutRouteSurface(),
     // `?copies=too-old`: a sandbox from before copying.
     ...(demoState(`copies`) === `too-old` ? { routes: SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`copies.`)) } : {}),

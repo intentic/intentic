@@ -2,6 +2,7 @@
 export * from "./commands.js";
 export * from "./durability.js";
 export * from "./index-copy.js";
+export * from "./limits.js";
 export * from "./locks.js";
 export * from "./remote-http.js";
 export * from "./pathspecs.js";

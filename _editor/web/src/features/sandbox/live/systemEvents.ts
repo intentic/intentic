@@ -26,7 +26,7 @@ import { applyTreeChanged, markCheckoutChanged, markDerivedChanged, markWorkspac
 import { agentScope } from "../../../app/workspaceScope";
 import { dropKeptRoster, rosterAfterBoot, rosterFrame } from "./bootRoster";
 import { daemonRebuilt, dropSandboxLocalState, sandboxQueryPredicate, workspaceReplaced } from "./systemEventRouting";
-import { daemonReady, setDaemonBoot } from "../../../client/sandbox/useDaemonBoot";
+import { areaReady, setDaemonBoot } from "../../../client/sandbox/useDaemonBoot";
 import { setDaemonRoutesFor, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { setUploadEncodings } from "../../../client/sandbox/daemon/uploadEncodings";
 import { setVoiceCodecs } from "../../../client/sandbox/daemon/voiceCodecs";
@@ -262,13 +262,13 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             // A heartbeat means this connection has nothing queued, so the roster reconciles itself against this
             // revision
             // (auditRoster). A booting daemon's is not compared: its roster is being kept, not missed (bootRoster.ts).
-            if (daemonReady.value) {
+            if (areaReady(`agents`)) {
                 auditRoster(event.rev);
             }
             return;
         case `boot`:
             // Boot frame is a full snapshot, not a diff, like the roster frames.
-            setDaemonBoot({ ready: event.ready, startedAt: event.startedAt, steps: event.steps });
+            setDaemonBoot(event);
             rosterAfterBoot();
             return;
         case `presence`:

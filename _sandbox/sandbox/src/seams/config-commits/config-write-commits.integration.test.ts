@@ -20,6 +20,7 @@ import { commitOnly } from "../../git/changes/changes-index.js";
 import { fileRolesStore, rolesDocument } from "../../roles/roles-store.js";
 import { fileSandboxSettingsStore, settingsDocument } from "../../settings/settings-store.js";
 import { CONFIG_WRITES, commitConfigWrites, commitDocumentWrites, committingConfigWrites } from "./config-write-commits.js";
+import type { SettingsVersionHost } from "./settings-versions.js";
 
 // A real repository, the real stores, and a tiny app with the middleware in front of a few routes: what matters is what
 // git holds afterwards, a commit of exactly the files the app wrote, with the owner's own work around it left as it was.
@@ -62,7 +63,7 @@ const workspace = (): string => {
 
 // The daemon over `root`, its stores' writes committed from here to the end of the test. `settled` waits out the commits
 // no request waits for, which queue under the repo lock.
-const daemonOn = (root: string) => {
+const daemonOn = (root: string, boot?: SettingsVersionHost["boot"]) => {
     let lock: Promise<unknown> = Promise.resolve();
     // Holds the repo lock, as a land does, until the returned release.
     const land = (): (() => void) => {
@@ -70,7 +71,8 @@ const daemonOn = (root: string) => {
         lock = lock.then(() => promise);
         return resolve;
     };
-    const host = unstubbed<Pick<Services, "agentWorktrees" | "git" | "logger">>("services", {
+    const host = unstubbed<SettingsVersionHost>("services", {
+        boot,
         agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", {
             mainDir: () => root,
             withRepoLock: (_repo, run) => {
@@ -381,4 +383,25 @@ test("a workspace that ignores its settings folder keeps the write uncommitted, 
 
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
     expect((await settings.get()).chatPages).toBe(false);
+});
+
+// Settings open while the boot is still at work on the workspace's repository.
+test("a setting saved before the repositories are ready is answered at once and committed when they are", async () => {
+    const root = workspace();
+    const head = git(root, "rev-parse", "HEAD");
+    const ready = Promise.withResolvers<void>();
+    let open = false;
+    const daemon = daemonOn(root, { isOpen: () => open, opened: () => ready.promise });
+
+    await request(daemon, () => daemon.settings.patch(() => ({ chatPages: false })).then(() => undefined));
+    await daemon.settled();
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+
+    open = true;
+    ready.resolve();
+    await ready.promise;
+    await Promise.resolve();
+    await daemon.settled();
+    expect(commits(root, 1).at(-1)).toBe(settingsDocument.path);
+    expect(status(root)).toBe("");
 });

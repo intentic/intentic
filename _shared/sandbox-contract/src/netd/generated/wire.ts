@@ -4,7 +4,29 @@ export type Answer = { "answer": "preview", route: PreviewRoute, } | { "answer":
 /**
  * The member whose ticket opened it, lowercased; absent when the daemon runs without auth.
  */
-member?: string, } | { "answer": "pong" } | { "answer": "runnerView", allowed: boolean, member?: string, reason?: string, };
+member?: string, } | { "answer": "pong", 
+/**
+ * Absent once every area is open, and from an older Node, which says nothing of them.
+ */
+boot?: BootReport, } | { "answer": "runnerView", allowed: boolean, member?: string, reason?: string, };
+
+/**
+ * Which of the daemon's areas are still closed, and what they wait for. Said with every pong until all of them are open: a
+ * Node whose event loop turns is up, and may all the same serve nothing.
+ */
+export type BootReport = { 
+/**
+ * The areas not open yet, by the names the contract gives them (`files`, `terminals`, …).
+ */
+opening: Array<string>, 
+/**
+ * The step of the start they wait for, in the words a person is shown: the one that ran out of its time, where one did.
+ */
+step?: string, 
+/**
+ * Whether that step is still running past the time it was given.
+ */
+overdue: boolean, };
 
 /**
  * A PEM certificate chain and its PEM private key.

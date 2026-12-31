@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { Button, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import { areaReachable } from "../../client/sandbox/wake/sandboxAway";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import type { Conversation } from "../../models/conversations/session/conversation";
 import { homeConversation, homeConversationFor, homeShownFor, homeTalking, workConversationFor } from "../../models/home/homeChat";
@@ -89,7 +90,9 @@ watch(
 // while it wakes, boots or connects, and the cause with its ways back when something is wrong. Kept through the read of the
 // conversation itself, which would otherwise be a third thing to look at, and held back as the gate's is, so a switch to a
 // sandbox that answers in a moment shows none of it.
-const opening = computed(() => !sandbox.reachable.value || failure.value === undefined);
+// Its conversations are all the home needs of the sandbox, whatever else of it is still starting.
+const talks = computed(() => sandbox.reachable.value || areaReachable(`agents`));
+const opening = computed(() => !talks.value || failure.value === undefined);
 const held = useGateHold(
     () => (conversation.value === undefined && !noSandbox.value && opening.value ? (sandbox.activeSandboxId.value ?? ``) : undefined),
     () => stillWaking(sandbox.connection.value) && sandboxWait.value?.wake !== true,
@@ -127,7 +130,7 @@ const heldLine = computed((): string | undefined => {
     return undefined;
 });
 watch(
-    () => [sandbox.activeSandboxId.value, sandbox.reachable.value, noSandbox.value, tooOldForHome.value, retry.value] as const,
+    () => [sandbox.activeSandboxId.value, talks.value, noSandbox.value, tooOldForHome.value, retry.value] as const,
     async ([id, reachable, empty, tooOld], _old, cleanup) => {
         let current = true;
         cleanup(() => {

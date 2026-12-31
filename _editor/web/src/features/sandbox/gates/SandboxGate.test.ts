@@ -22,6 +22,8 @@ jest.doMock(`./established`, () => ({ useSandboxEstablished: () => computed(() =
 jest.doMock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => availability.value) }));
 
 const { setDaemonVersion } = await import("../../../client/sandbox/daemon/useDaemonVersion");
+const { setDaemonBoot } = await import("../../../client/sandbox/useDaemonBoot");
+const { sandboxIs } = await import("../../../testing/sandboxAnswering");
 const { default: SandboxGate } = await import("./SandboxGate.vue");
 
 // The shell's pages in both frames, each record saying its frame and page as the real table does.
@@ -59,6 +61,7 @@ beforeEach(() => {
     established.value = true;
     availability.value = `live`;
     setDaemonVersion(undefined);
+    sandboxIs(`idle`);
 });
 
 afterEach(() => {
@@ -117,6 +120,26 @@ it.each([
     connection.value = {};
     await nextTick();
     expect(shown(el)).toBe(`too-old`);
+});
+
+// Its files are open and one step holds its conversations: the page that needs only files is let through.
+it(`lets through the page whose part of a starting sandbox is open, and stands in front of the rest`, async () => {
+    reachable.value = false;
+    established.value = false;
+    availability.value = `warming`;
+    sandboxIs(`online`);
+    setDaemonBoot({ ready: false, startedAt: 0, steps: [], areas: { files: `open`, settings: `open`, terminals: `open`, agents: `opening` } });
+    const el = await mount(insidePath(BOX, page.workspace(`notes.md`)));
+    expect(shown(el)).toBe(`page`);
+    for (const open of [page.sandboxSettings(), page.terminal()]) {
+        await router.push(insidePath(BOX, open));
+        expect(shown(el)).toBe(`page`);
+    }
+    // Conversations are not open yet, and a page drawn from several parts waits for all of them.
+    for (const closed of [page.agents(), page.capabilities()]) {
+        await router.push(insidePath(BOX, closed));
+        expect(shown(el)).toBe(`connecting`);
+    }
 });
 
 // A switch to a sandbox not opened yet in this page: its card waits on the bare canvas while the connect may still

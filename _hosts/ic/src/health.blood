@@ -246,6 +246,7 @@ priv fn ready(container: str, since: Option<str>, answered: str)
     needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
 {
     let readiness = Readiness {}
+    let stuck: Option<str> = .None
     // A daemon that opened its journal and fell over before the first read below would otherwise answer nothing, and
     // pass for one too old to report anything.
     if ic.json.parse(answered) is .Some(first) { readiness.note(first) }
@@ -277,6 +278,7 @@ priv fn ready(container: str, since: Option<str>, answered: str)
             }
         }
         let step = if health is .Some(document) { running_step(document) ?? "" } else { "" }
+        stuck = if health is .Some(document) { stuck_boot(document) } else { .None }
         if step.len() > 0 && step != last_step {
             // The boot chain names its own steps; they are detail under the wait, never steps of their own: a terminal
             // shows the newest beside the spinner, a pipe gets one line each.
@@ -294,9 +296,10 @@ priv fn ready(container: str, since: Option<str>, answered: str)
             said: "the new version never finished converting the workspace state: its state journal was still open ${secs}s after it started answering.",
         }
     }
-    ic.ui.Screen.warn(
-        "the daemon is still warming up after 2 minutes — it keeps going in the background.\nWatch it with: docker logs -f $container",
-    )
+    let how = if stuck is .Some(why) { why.clone() } else {
+        "the daemon is still warming up after 2 minutes — it keeps going in the background."
+    }
+    ic.ui.Screen.warn("$how\nWatch it with: docker logs -f $container")
 }
 
 /// What one readiness wait has learned from the answers so far.
@@ -362,4 +365,36 @@ pub fn running_step(value: std.json.Value) -> Option<str> {
     for (_, member) in ic.json.members(value, "") { if running_step(member) is .Some(label) { return .Some(label) } }
     for member in ic.json.list(value, "") { if running_step(member) is .Some(label) { return .Some(label) } }
     .None
+}
+
+/// A daemon that is up while something in it does not open: what a health document says of a step of its boot that ran
+/// out of its time and has not ended (`steps[].overdue`), as a sentence, or `.None` where no step has. Told apart from a
+/// daemon that is down, which answers nothing, and from one still starting, whose steps are within their time.
+///
+/// The daemon's own words for the step (`boot.faults[].why`) say why nothing goes on without it, where that is so. One
+/// from before the deadlines reports no step overdue, whatever it waits on.
+pub fn stuck_boot(health: std.json.Value) -> Option<str> {
+    if ic.json.flag(health, "/boot/ready") != .Some(false) { return .None }
+    let late: Option<std.json.Value> = .None
+    for step in ic.json.list(health, "/boot/steps") {
+        if late is .None && ic.json.flag(step, "/overdue") == .Some(true) { late = .Some(step.clone()) }
+    }
+    let step = late?
+    let key = ic.json.text(step, "/key")?
+    let faults = ic.json.list(health, "/boot/faults")
+    let said: Option<str> = .None
+    for fault in faults { if ic.json.text(fault, "/step") == .Some(key.clone()) { said = ic.json.text(fault, "/why") } }
+    let why = said ?? "“${ic.json.text(step, "/label") ?? key}” is still running past its time."
+    let closed: Vec<str> = []
+    for (area, state) in ic.json.members(health, "/boot/areas") {
+        if state.as_str() == .Some("opening") { closed.push(area.clone()) }
+    }
+    let what = if closed.is_empty() { "it does not finish starting" } else { "${listed(closed)} do not open" }
+    .Some(ic.util.visible("the daemon is up, but $what: $why"))
+}
+
+/// "agents", "agents and automations", "agents, extensions and automations"; never of none.
+fn listed(names: [str]) -> str {
+    let last = names.len() - 1
+    if last == 0 { names[0].clone() } else { "${std.text.join(names[..last].to_vec(), ", ")} and ${names[last]}" }
 }

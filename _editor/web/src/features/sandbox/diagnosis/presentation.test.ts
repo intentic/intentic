@@ -36,6 +36,19 @@ const wakeStarted = report({ outcome: `healthy`, checks: [], waking: true });
 const wakeFailed = report({ outcome: `failed`, waking: true });
 
 const busy = (longMs: number): Diagnosis => ({ kind: `busy`, vitals: undefined, longMs });
+const stuck: Diagnosis = {
+    ...busy(60_000),
+    kind: `busy`,
+    vitals: {
+        node: `up`,
+        lagMs: 2,
+        restarts: 0,
+        uptimeS: 1_300,
+        pressure: null,
+        boot: { state: `stuck`, opening: [`agents`], step: `Preparing the workspace repo`, forS: 1_140 },
+    },
+    longMs: 60_000,
+};
 const hosted: Over = { lane: `hosted` };
 const member: Over = { owner: false };
 
@@ -44,6 +57,8 @@ it.each<{ name: string; diagnosis: Diagnosis; over?: Over; waiting: boolean; off
     { name: `busy for long`, diagnosis: busy(BUSY_RESTART_AFTER_MS), waiting: true, offers: [`or fix`] },
     { name: `busy for long, hosted`, diagnosis: busy(BUSY_RESTART_AFTER_MS), over: hosted, waiting: true, offers: [`or restart-hosted`] },
     { name: `busy for long, to a member`, diagnosis: busy(BUSY_RESTART_AFTER_MS), over: member, waiting: true, offers: [] },
+    { name: `up and stuck in its boot`, diagnosis: stuck, waiting: false, offers: [`or fix`] },
+    { name: `up and stuck in its boot, to a member`, diagnosis: stuck, over: member, waiting: false, offers: [] },
     { name: `redialling`, diagnosis: { kind: `not-dialled`, patient: true, lastReport: undefined }, waiting: true, offers: [] },
     { name: `not connected`, diagnosis: { kind: `not-dialled`, patient: false, lastReport: undefined }, waiting: false, offers: [`fix`] },
     { name: `not connected, to a member`, diagnosis: { kind: `not-dialled`, patient: false, lastReport: undefined }, over: member, waiting: false, offers: [] },
@@ -77,6 +92,15 @@ it.each<{ name: string; diagnosis: Diagnosis; over?: Over; waiting: boolean; off
     const shown = present(diagnosis, over);
     expect(shown.waiting).toBe(waiting);
     expect([...(shown.action === undefined ? [] : [shown.action]), ...shown.otherActions.map((other) => `or ${other}`)]).toEqual([...offers]);
+});
+
+it(`names what a daemon that is up is stuck on, and for how long, rather than calling it busy`, () => {
+    expect(present(stuck)).toMatchObject({
+        title: `Part of acme has not started`,
+        body: `It is up, but has been stuck on “Preparing the workspace repo” for 19 minutes. Restarting it ends that step.`,
+        tone: `warning`,
+        sayAtOnce: true,
+    });
 });
 
 it(`lists what the machine left for the reader, the failures first, beside what it found fine and nothing it skipped`, () => {

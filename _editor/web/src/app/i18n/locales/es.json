@@ -11876,7 +11876,12 @@
             "usual": "Suele tardar unos {usual}",
             "late": "Está tardando más de lo habitual",
             "details": "Detalles",
-            "stepsDone": "{done} de {total}"
+            "stepsDone": "{done} de {total}",
+            "stuck": "Atascado en «{step}».",
+            "restOpen": "Mientras tanto funcionan los archivos, las terminales y los ajustes.",
+            "stuckTitle": "Una parte de {name} no ha arrancado",
+            "stuckRestart": "Si sigue así, reinicia el sandbox.",
+            "stuckFor": "Está en marcha, pero lleva {time} atascado en «{step}». Reiniciarlo termina ese paso."
         },
         "savingsCard": {
             "howMeasured": "Cómo se mide {title}"

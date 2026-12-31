@@ -1,4 +1,5 @@
 import type { HostReport } from "@intentic/api-contract";
+import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
 import { formatElapsed, formatTime } from "@intentic/ui";
 import type { ConnectionState } from "../../../client/sandbox/connection";
 import type { Diagnosis, Evidence, NetdProbe } from "./diagnose";
@@ -20,13 +21,19 @@ export interface OutageDetailsInput {
 
 const ago = (at: number, now: number): string => `${formatTime(at)} (${formatElapsed((now - at) / 1000)} ago)`;
 
+// What of a daemon that is up has not opened, and the step it waits for.
+const bootWords = ({ boot }: SandboxVitals): string =>
+    boot === undefined
+        ? ``
+        : `; ${boot.state === `stuck` ? `stuck` : `still starting`} for ${formatElapsed(boot.forS)}${boot.step === undefined ? `` : ` on "${boot.step}"`}, not open: ${boot.opening.join(`, `)}`;
+
 const netdLine = (netd: NetdProbe): string => {
     switch (netd.kind) {
         case `vitals`: {
             const { vitals } = netd;
             const pressure = vitals.pressure === null ? `` : `, pressure cpu ${vitals.pressure.cpu}% memory ${vitals.pressure.memory}% io ${vitals.pressure.io}%`;
             const lag = vitals.lagMs === null ? `` : `, event-loop lag ${vitals.lagMs} ms`;
-            return `sandbox address: netd answered; daemon ${vitals.node}, ${vitals.restarts} restart(s), up ${formatElapsed(vitals.uptimeS)}${lag}${pressure}`;
+            return `sandbox address: netd answered; daemon ${vitals.node}, ${vitals.restarts} restart(s), up ${formatElapsed(vitals.uptimeS)}${lag}${pressure}${bootWords(vitals)}`;
         }
         case `answered`:
             return `sandbox address: answered (no vitals)`;

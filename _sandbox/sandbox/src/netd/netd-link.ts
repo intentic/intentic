@@ -5,6 +5,7 @@ import {
     FRAME_LENGTH_BYTES,
     FRAME_MAX_BYTES,
     type Answer,
+    type BootReport,
     type FromNode,
     type NetdAnswer,
     type NetdQuestion,
@@ -54,6 +55,8 @@ interface NetdLinkOptions {
     // Answers netd's questions; a throw goes back as a refusal carrying its message.
     readonly answer: (question: NetdAsks) => Promise<Answer>;
     readonly onTunnel: (connected: boolean, report: TunnelReport) => void;
+    // What the daemon has yet to open, said with every pong; undefined once nothing is. Absent: nothing is said of it.
+    readonly booting?: () => BootReport | undefined;
     // A line the person typed with echo off in one of the editor's terminals (terminal-capture.ts takes it from here).
     // Absent: such a line is dropped where it lands.
     readonly onHiddenLine?: (line: HiddenLineReport) => void;
@@ -199,7 +202,8 @@ export const connectNetd = async (options: NetdLinkOptions): Promise<NetdLink> =
                 // Answered where it lands, with nothing else between: the round trip is how netd reads this event
                 // loop's lag (the vitals it answers for the sandbox), so it must cost the loop nothing but its turn.
                 if (question.question === "ping") {
-                    tell({ kind: "answer", id, answer: { answer: "pong" } });
+                    const boot = options.booting?.();
+                    tell({ kind: "answer", id, answer: { answer: "pong", ...(boot === undefined ? {} : { boot }) } });
                     return;
                 }
                 options.answer(question).then(

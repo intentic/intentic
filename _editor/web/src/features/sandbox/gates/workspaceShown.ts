@@ -1,7 +1,9 @@
+import type { BootArea } from "@intentic/sandbox-contract/protocol/boot-areas";
 import { computed, type ComputedRef } from "vue";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { daemonTooOld } from "../../../client/sandbox/daemon/useDaemonVersion";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { areaReachable } from "../../../client/sandbox/wake/sandboxAway";
 import { sandboxRequiresGate } from "../overview/availability";
 import { useSandboxAvailability } from "../overview/useSandboxAvailability";
 import { useSandboxEstablished } from "./established";
@@ -19,7 +21,8 @@ export interface SandboxGateState {
     readonly shown: ComputedRef<string | undefined>;
 }
 
-export const useSandboxGateState = (): SandboxGateState => {
+/** `area` is what the page on screen is drawn from (pageArea.ts), where one part of the sandbox is enough for it. */
+export const useSandboxGateState = (area: () => BootArea | undefined = () => undefined): SandboxGateState => {
     const { reachable, connection } = useSandbox();
     // A 403 (daemon refused this account) reads off the failure's tag rather than a separate sticky boolean.
     const denied = computed(() => connection.value.failure?.kind === `forbidden`);
@@ -27,7 +30,8 @@ export const useSandboxGateState = (): SandboxGateState => {
     // restored from the last visit, which is what a phone's board draws (established.ts).
     const established = useSandboxEstablished();
     const availability = useSandboxAvailability(established);
-    const gated = computed(() => sandboxRequiresGate(reachable.value, established.value, availability.value));
+    const usable = computed(() => reachable.value || (area() !== undefined && areaReachable(area())));
+    const gated = computed(() => sandboxRequiresGate(usable.value, established.value, availability.value));
     const shown = computed(() =>
         !denied.value && !daemonTooOld.value && !gated.value && reachable.value && established.value ? activeSandboxId.value : undefined,
     );

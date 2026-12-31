@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import { here, linkOf, page, pageCovers, type PageLink } from "../../../lib/routes/links";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { areaReachable } from "../../../client/sandbox/wake/sandboxAway";
 import { directMode } from "../../../client/directory/directState";
 import { platformHealth } from "../../../lib/platform/platformHealth";
 import { useBrowsersQuery } from "../../../features/browsers/browsersQuery";
@@ -43,7 +44,9 @@ export function useRuntimeChips(): RuntimeChips {
     };
 
     const { canShip } = useTier();
-    const { reachable } = useSandbox();
+    const sandbox = useSandbox();
+    // A shell opens as soon as terminals do, which can be before the rest of a starting sandbox.
+    const reachable = computed(() => sandbox.reachable.value || areaReachable(`terminals`));
     const terminal = useTerminalPanel();
     const terminalDoor = useTerminalDoor();
     const activity = useTerminalActivity();

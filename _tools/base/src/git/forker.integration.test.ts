@@ -68,8 +68,8 @@ test("an argv past ARG_MAX fails that one call (E2BIG) and the forker answers th
 });
 
 // A commit or stage run a person stops (cancellableGit) forks from this child too, so the child kills for it: the one
-// request named, answered `aborted` once its command has exited, and nothing else in flight.
-test("a kill ends the one request it names, as aborted, and leaves a finished request's answer as it was", async () => {
+// request named, answered `stopped` once its command has exited, and nothing else in flight.
+test("a kill ends the one request it names, as stopped, and leaves a finished request's answer as it was", async () => {
     const probe = startForker();
     try {
         const limits = { maxBuffer: 1024 * 1024 };
@@ -78,21 +78,49 @@ test("a kill ends the one request it names, as aborted, and leaves a finished re
         probe.kill(hung.id);
         // Answered at all inside the test's timeout means killed: `sleep 30` outlasts it.
         const stopped = await hung.answer;
-        expect(stopped.aborted).toBe(true);
+        expect(stopped.ended).toBe("stopped");
         const spared = await neighbour.answer;
-        expect(spared.aborted).toBeUndefined();
+        expect(spared.ended).toBeUndefined();
         expect(spared.stdout.trim()).toBe("neighbour");
         // Already answered: a late kill reaches nothing, and the next request is answered as usual.
         const finished = await probe.ask({ command: "echo", args: ["done"], ...limits });
         probe.kill(neighbour.id);
         const after = await probe.ask({ command: "echo", args: ["after"], ...limits });
-        expect(finished.aborted).toBeUndefined();
-        expect(after.aborted).toBeUndefined();
+        expect(finished.ended).toBeUndefined();
+        expect(after.ended).toBeUndefined();
         expect(after.stdout.trim()).toBe("after");
     } finally {
         probe.stop();
     }
 });
+
+// A `git` that is a wrapper script leaves its child holding the output after it ends; a limit that ended only the script
+// would answer when the child does, which for a hang is never.
+test("a command past its limit is ended with what it started, and says so", async () => {
+    const probe = startForker();
+    try {
+        const late = await probe.ask({ command: "sh", args: ["-c", "echo begun; sleep 600; echo over"], maxBuffer: 1024 * 1024, timeout: 200 });
+        expect(late.ended).toBe("timeout");
+        expect(late.stdout.trim()).toBe("begun");
+        const inTime = await probe.ask({ command: "echo", args: ["quick"], maxBuffer: 1024 * 1024, timeout: 5_000 });
+        expect(inTime.ended).toBeUndefined();
+        expect(inTime.stdout.trim()).toBe("quick");
+    } finally {
+        probe.stop();
+    }
+});
+
+test("a command that ignores SIGTERM is killed, and its caller answered", async () => {
+    const probe = startForker();
+    try {
+        const stubborn = await probe.ask({ command: "sh", args: ["-c", "trap '' TERM; while :; do sleep 0.2; done"], maxBuffer: 1024 * 1024, timeout: 200 });
+        expect(stubborn.ended).toBe("timeout");
+        expect(stubborn.failure?.message).toEqual(expect.any(String));
+    } finally {
+        probe.stop();
+    }
+    // The runner gives a command seconds between asking it to end and killing it.
+}, 20_000);
 
 test("synced baseEnv and per-request envOverrides avoid resending full env on each call", async () => {
     const probe = startForker();

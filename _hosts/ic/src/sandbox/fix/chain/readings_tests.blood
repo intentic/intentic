@@ -430,3 +430,16 @@ test "only dockers own word that there is none is an absence" {
         }
     }
 }
+
+test "a daemon stuck in its boot is a warning that names it and is restarted only in front of a person" {
+    let facts = answering(
+        r#"{"boot":{"ready":false,"areas":{"agents":"opening"},"steps":[{"key":"a","label":"A","state":"running","overdue":true}]}}"#,
+    )
+    let check = daemon(facts, [])
+    assert check.state is .Warn && check.repair() is .None
+    assert (check.problem ?? "").starts_with("the daemon is up, but agents do not open: “A”")
+    // A person watching the fix is offered the restart, once.
+    let attended = ChainFacts { attended: true, ..facts.clone() }
+    assert daemon(attended, []).repair() == .Some(.Restart)
+    assert daemon(attended, [.Restart]).state is .Warn
+}

@@ -15,12 +15,15 @@ import { AutomationConflictSchema, AutomationWriteSchema } from "../schemas/auto
 import { SavedSchema } from "../schemas/revisions.js";
 import { DoorTokenSchema, OkSchema } from "../schemas/shared.js";
 
+// Answered once a rule may fire (protocol/boot-areas.ts).
+const automationRoute = procedure.meta({ area: "automations" });
+
 // Automations manifest (scheduled agent wake-ups); `pending*` is the owner's approval queue for wakes a
 // `requireApproval` automation holds instead of firing directly.
 export const automationsContract = {
     // The `automations` CLI reads it on the agent token; a door's credential is attached for an operator only, which no
     // read of an agent's is.
-    list: procedure
+    list: automationRoute
         .meta({ agent: true })
         .route({
             method: "GET",
@@ -31,7 +34,7 @@ export const automationsContract = {
         .output(AutomationsListSchema),
     // A source only, never a guard command: a command run here would carry whichever role's credentials the caller
     // named, and the agent can run its own command in its own shell.
-    check: procedure
+    check: automationRoute
         .meta({ agent: true })
         .route({
             method: "POST",
@@ -44,7 +47,7 @@ export const automationsContract = {
         .output(WatchCheckResultSchema),
     // The `automations sources` CLI reads it on the agent token, so an agent can name a listener it may propose; it
     // holds labels and event names only, never a credential.
-    catalog: procedure
+    catalog: automationRoute
         .meta({ agent: true })
         .route({
             method: "GET",
@@ -55,7 +58,7 @@ export const automationsContract = {
         })
         .output(AutomationCatalogSchema),
     // CONFLICT when the automation moved past the `revision` named.
-    upsert: procedure
+    upsert: automationRoute
         .route({
             method: "POST",
             path: "/automations",
@@ -66,7 +69,7 @@ export const automationsContract = {
         .input(AutomationWriteSchema)
         .output(SavedSchema)
         .errors({ CONFLICT: { status: 409, message: "this automation changed since it was read", data: AutomationConflictSchema } }),
-    setEnabled: procedure
+    setEnabled: automationRoute
         .meta({ agent: "lasting" })
         .route({
             method: "POST",
@@ -76,7 +79,7 @@ export const automationsContract = {
         })
         .input(AutomationEnabledInputSchema)
         .output(OkSchema),
-    remove: procedure
+    remove: automationRoute
         .meta({ agent: "card" })
         .route({
             method: "DELETE",
@@ -86,7 +89,7 @@ export const automationsContract = {
         })
         .input(AutomationIdParamSchema)
         .output(OkSchema),
-    rotateToken: procedure
+    rotateToken: automationRoute
         .route({
             method: "POST",
             path: "/automations/{id}/rotate-token",
@@ -99,7 +102,7 @@ export const automationsContract = {
         .input(AutomationIdParamSchema)
         .output(DoorTokenSchema),
     // Skips only the approval gate, since pressing this button is the owner's approval.
-    run: procedure
+    run: automationRoute
         .meta({ agent: "lasting" })
         .route({
             method: "POST",
@@ -110,7 +113,7 @@ export const automationsContract = {
         })
         .input(AutomationIdParamSchema)
         .output(OkSchema),
-    senders: procedure
+    senders: automationRoute
         .route({
             method: "GET",
             path: "/automations/senders/{provider}",
@@ -120,7 +123,7 @@ export const automationsContract = {
         })
         .input(SendersProviderParamSchema)
         .output(SendersRosterSchema),
-    pendingList: procedure
+    pendingList: automationRoute
         .route({
             method: "GET",
             path: "/automations/pending",
@@ -128,7 +131,7 @@ export const automationsContract = {
             description: "The queue an automation set to ask first lands in each time it would have fired.",
         })
         .output(AutomationApprovalsListSchema),
-    approve: procedure
+    approve: automationRoute
         .route({
             method: "POST",
             path: "/automations/pending/{id}/approve",
@@ -139,7 +142,7 @@ export const automationsContract = {
         .meta({ extension: false })
         .input(AutomationApprovalIdParamSchema)
         .output(OkSchema),
-    reject: procedure
+    reject: automationRoute
         .route({
             method: "POST",
             path: "/automations/pending/{id}/reject",

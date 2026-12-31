@@ -51,6 +51,7 @@ const FIELDS = {
     control: "reach",
     lane: "transport",
     netd: "transport",
+    area: "transport",
 } as const satisfies Record<keyof RouteMeta, "reach" | "transport">;
 
 // Every route's declaration itself is pinned in the contract's lock (contract.lock.json `access:` entries, read by
