@@ -767,6 +767,8 @@
 .chat-spine-wash {
     --wash-ink: var(--color-content);
     --wash-depth: 2%;
+    /* The clock is taller than a quiet band and overflows above it. Clear the visible figures, not just the band's box. */
+    --ui-tooltip-gap: 12px;
     --wash-dots: radial-gradient(circle, color-mix(in oklab, var(--wash-ink) var(--wash-depth), transparent) 0.7px, transparent 1.1px) 0 0 / 3px 3px;
     display: flex;
     align-items: center;

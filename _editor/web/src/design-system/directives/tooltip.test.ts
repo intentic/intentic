@@ -81,6 +81,28 @@ it(`raises nothing on a popup trigger while its popup is up`, () => {
 
 // A card on the board whose marks one panel explains (models/fleet/board/peek.ts): a glyph in it raises no box of its own,
 // while a press still says what pressing it does.
+it(`lets an anchor clear content that overflows its layout box`, () => {
+    const { anchor, done } = anchored(`Archive`);
+    const measure = jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains(`anchor`)) {
+            return new DOMRect(100, 200, 40, 10);
+        }
+        return new DOMRect(0, 0, 80, 20);
+    });
+    try {
+        hover(anchor);
+        expect(box()?.style.top).toBe(`174px`);
+        anchor.dispatchEvent(new MouseEvent(`mouseleave`));
+
+        anchor.style.setProperty(`--ui-tooltip-gap`, `12px`);
+        hover(anchor);
+        expect(box()?.style.top).toBe(`168px`);
+    } finally {
+        done();
+        measure.mockRestore();
+    }
+});
+
 it(`leaves a part's marks to the panel that explains them, and keeps its presses' labels`, () => {
     const press = anchored(`Archive`);
     const card = document.createElement(`article`);

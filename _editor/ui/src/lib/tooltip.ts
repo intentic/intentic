@@ -158,7 +158,13 @@ const read = (binding: Binding): Pick<TooltipState, "said" | "key" | "side" | "o
         said,
         key: said === undefined ? `` : said.kind === `label` ? said.text : JSON.stringify(said.tip),
         side:
-            binding.modifiers.bottom === true ? `bottom` : binding.modifiers.left === true ? `left` : binding.modifiers.right === true ? `right` : `top`,
+            binding.modifiers.bottom === true
+                ? `bottom`
+                : binding.modifiers.left === true
+                  ? `left`
+                  : binding.modifiers.right === true
+                    ? `right`
+                    : `top`,
         overflowOnly: binding.modifiers.overflow === true,
         lines: binding.modifiers.lines === true,
     };
@@ -213,7 +219,7 @@ const isClipped = (el: HTMLElement): boolean =>
 
 // Where the box goes, in the anchor's own window: centred across the anchor on the wanted side, flipped only
 // when that helps (placeAnchored's rule).
-const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window): void => {
+const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window, gap: number): void => {
     const { width, height } = box.getBoundingClientRect();
     const placed = placeAnchored({
         anchor,
@@ -221,11 +227,22 @@ const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window): v
         view: { width: view.innerWidth, height: view.innerHeight },
         side: wanted,
         cross: `center`,
-        gap: GAP,
+        gap,
         edge: EDGE,
     });
     box.style.left = `${Math.round(placed.left)}px`;
     box.style.top = `${Math.round(placed.top)}px`;
+};
+
+// Most anchors need only the standard gap. One whose visible content overflows its box can declare a larger gap in px,
+// so the tip clears what the reader sees rather than merely the element's layout box.
+const gapOf = (el: HTMLElement, view: Window): number => {
+    const declared = view.getComputedStyle(el).getPropertyValue(`--ui-tooltip-gap`);
+    if (declared.trim() === ``) {
+        return GAP;
+    }
+    const gap = Number.parseFloat(declared);
+    return Number.isFinite(gap) ? gap : GAP;
 };
 
 const attach = (el: HTMLElement, binding: Binding): void => {
@@ -261,7 +278,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
             }
             box.appendChild(body);
             doc.body.appendChild(box);
-            place(box, el.getBoundingClientRect(), state.side, view);
+            place(box, el.getBoundingClientRect(), state.side, view, gapOf(el, view));
             box.style.visibility = ``;
             state.box = box;
             shown.set(state, el);
